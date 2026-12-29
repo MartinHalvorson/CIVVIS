@@ -1,0 +1,270 @@
+diff --git a/src/ai/advanced/gold_buys_the_production_tile.rs b/src/ai/advanced/gold_buys_the_production_tile.rs
+index cb629328e9..258e768b42 100644
+--- a/src/ai/advanced/gold_buys_the_production_tile.rs
++++ b/src/ai/advanced/gold_buys_the_production_tile.rs
+@@ -36,6 +36,11 @@
+ //! the citizen would leave, too. In 20261214T073309Z turn 19, the apparent
+ //! upgrade would replace 2 Food and 3 Gold. It went unworked for ten turns.
+ //! Keep richer tiles and visible resources eligible.
++//!
++//! A second check asks if the city already has room for two citizens on
++//! equally productive land. At Chengdu on turn 29 of 20261229T042750Z,
++//! three unused 2 Food, 2 Production plots were already inside the border.
++//! A fourth cost 45 Gold and went unworked for the following ten turns.
+ 
+ use super::*;
+ 
+@@ -51,17 +56,80 @@ const PRODUCTION_TILE_ATTACK_MEMORY: u32 = 4;
+ /// One candidate: (production, food, cheaper-first price, city, tile).
+ type Candidate = (i64, i64, i64, u32, Pos);
+ 
+-/// An observed city may keep the citizen on the better Food tile. Only
+-/// screen the bare minimum purchase. A richer tile or a resource can pay
+-/// for the land even if the governor waits to assign a worker.
++/// Leave a spare for growth. If the host has already left two such plots
++/// idle, a third is unlikely to change the governor's assignment. At least
++/// one must be out of reach of every other city that could take it over.
++fn has_spare_production_tiles(g: &Game, cid: u32, worked: &[Pos], offer: Yields) -> bool {
++    use crate::game::CITY_WORK_RANGE;
++
++    let city = &g.cities[&cid];
++    let mut first = None;
++    let mut exclusive = false;
++    for &pos in &city.owned_tiles {
++        if pos == city.pos
++            || Some(pos) == first
++            || !g.host_observed.contains(&pos)
++            || worked.contains(&pos)
++            || g.wdist_capped(city.pos, pos, CITY_WORK_RANGE) > CITY_WORK_RANGE
++        {
++            continue;
++        }
++        let tile = &g.map.tiles[&pos];
++        if tile.owner_city != Some(cid)
++            || tile.district.is_some()
++            || tile.wonder.is_some()
++            || tile.is_a_building_site()
++            || tile.pillaged
++            || tile.improvement.is_some_and(|imp| {
++                imp == "national_park"
++                    || g.rules
++                        .improvements
++                        .get(imp)
++                        .is_none_or(|spec| spec.effects.get("unworkable").is_some_and(|&v| v > 0.0))
++            })
++            || tile.flooded
++            || tile.submerged
++            || g.rules.is_water(tile)
++            || !g.rules.is_passable(tile)
++            || g.unit_ids_at(pos)
++                .iter()
++                .any(|id| g.units[id].owner != city.owner)
++        {
++            continue;
++        }
++        let idle = g.workable_tile_yields(pos);
++        if idle.food < offer.food
++            || idle.production < offer.production
++            || idle.gold < offer.gold
++            || idle.science < offer.science
++            || idle.culture < offer.culture
++            || idle.faith < offer.faith
++        {
++            continue;
++        }
++        exclusive = exclusive
++            || !g.cities.values().any(|other| {
++                other.owner == city.owner
++                    && other.pos != city.pos
++                    && g.wdist_capped(other.pos, pos, CITY_WORK_RANGE) <= CITY_WORK_RANGE
++            });
++        if exclusive && first.is_some() {
++            return true;
++        }
++        first.get_or_insert(pos);
++    }
++    false
++}
++
++/// An observed city may keep the citizen on the better Food tile. A
++/// richer tile or a resource can pay for the land even if the governor
++/// waits to assign a worker.
+ fn plain_tile_lacks_upgrade(g: &Game, pid: usize, cid: u32, pos: Pos) -> bool {
+     let Some(worked) = g.observed_city_worked_tiles.get(&cid) else {
+         return false;
+     };
+     let tile = g.workable_tile_yields(pos);
+-    if tile.food >= 2.0
+-        || tile.production > PRODUCTION_TILE_MIN_PRODUCTION
+-        || tile.gold > 0.0
++    if tile.gold > 0.0
+         || tile.science > 0.0
+         || tile.culture > 0.0
+         || tile.faith > 0.0
+@@ -72,6 +140,19 @@ fn plain_tile_lacks_upgrade(g: &Game, pid: usize, cid: u32, pos: Pos) -> bool {
+     {
+         return false;
+     }
++    // The common 1/2, 2/2 and 1/3 plots. Keep exceptional yields and
++    // purchases outside the host's sight on their existing path.
++    if tile.food >= 1.0
++        && tile.production >= PRODUCTION_TILE_MIN_PRODUCTION
++        && tile.food + tile.production <= 4.0
++        && g.host_observed.contains(&pos)
++        && has_spare_production_tiles(g, cid, worked, tile)
++    {
++        return true;
++    }
++    if tile.food >= 2.0 || tile.production > PRODUCTION_TILE_MIN_PRODUCTION {
++        return false;
++    }
+     // With less than one Housing left, growth runs at a quarter rate
+     // or slower. Trading Food for Production can be worth it there.
+     if g.city_housing_headroom(&g.cities[&cid]) < 1.0 {
+diff --git a/src/ai/advanced/gold_buys_the_production_tile/tests.rs b/src/ai/advanced/gold_buys_the_production_tile/tests.rs
+index 1ec5b8722b..f5b06dda04 100644
+--- a/src/ai/advanced/gold_buys_the_production_tile/tests.rs
++++ b/src/ai/advanced/gold_buys_the_production_tile/tests.rs
+@@ -82,6 +82,142 @@ fn observed_hill_choice() -> (Game, u32, Pos, Pos) {
+     (game, city, hill, first)
+ }
+ 
++/// An offer and two unused plots each pay 2 Food and 2 Production.
++/// The city also works a 2/2 and a poorer job that qualifies the offer.
++fn two_spare_hills() -> (Game, u32, Pos, [Pos; 2]) {
++    let (mut game, city, offer, _) = observed_hill_choice();
++    let centre = game.cities[&city].pos;
++    let worked = &game.observed_city_worked_tiles[&city];
++    let mut free = game
++        .nbrs(centre)
++        .into_iter()
++        .filter(|p| game.map.tiles[p].owner_city == Some(city) && !worked.contains(p));
++    let spare = [free.next().unwrap(), free.next().unwrap()];
++    for pos in [offer, spare[0], spare[1]] {
++        let tile = game.map.tiles.get_mut(&pos).unwrap();
++        tile.terrain = crate::name!("grassland");
++        tile.hills = true;
++        tile.feature = Some(crate::name!("forest"));
++        Arc::make_mut(&mut game.host_observed).insert(pos);
++    }
++    (game, city, offer, spare)
++}
++
++#[test]
++fn the_next_two_citizens_already_have_the_offered_job() {
++    let (mut game, city, offer, spare) = two_spare_hills();
++    let ai = armed();
++    let plan = ai.assess(&game, 0);
++    assert!(!ai.production_tile_purchase(&mut game, 0, &plan));
++    assert_eq!(game.players[0].gold, 500.0);
++    // One matching spare leaves room to buy another. The occupied 2/2
++    // cannot be counted again.
++    game.map.tiles.get_mut(&spare[0]).unwrap().feature = None;
++    assert!(ai.production_tile_purchase(&mut game, 0, &plan));
++    assert_eq!(game.map.tiles[&offer].owner_city, Some(city));
++}
++
++#[test]
++fn more_production_with_less_food_cannot_replace_the_offered_job() {
++    let (mut game, _, offer, spare) = two_spare_hills();
++    Arc::make_mut(&mut game.observed_tile_yield_adjustments).insert(
++        spare[1],
++        Yields {
++            food: -1.0,
++            production: 1.0,
++            ..Yields::default()
++        },
++    );
++    let ai = armed();
++    let plan = ai.assess(&game, 0);
++    assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, offer);
++}
++
++#[test]
++fn two_shared_plots_leave_the_purchase_open() {
++    let (mut game, city, offer, spare) = two_spare_hills();
++    let mut neighbor = game.cities[&city].clone();
++    neighbor.id = 999;
++    let centre = neighbor.pos;
++    neighbor.pos = game
++        .wdisk(centre, 4)
++        .into_iter()
++        .find(|&p| game.wdist(p, centre) == 4 && spare.iter().all(|&s| game.wdist(p, s) <= 3))
++        .unwrap();
++    neighbor.owned_tiles.clear();
++    game.cities.insert(neighbor.id, neighbor);
++    assert!(!plain_tile_lacks_upgrade(&game, 0, city, offer));
++    game.cities.remove(&999);
++    assert!(plain_tile_lacks_upgrade(&game, 0, city, offer));
++}
++
++#[test]
++fn the_city_can_still_buy_the_mix_of_food_and_production_it_lacks() {
++    let (mut game, city, offer, spare) = two_spare_hills();
++    let ai = armed();
++    let plan = ai.assess(&game, 0);
++    let extra = game
++        .wdisk(game.cities[&city].pos, 3)
++        .into_iter()
++        .find(|&p| p != offer && game.plot_purchase_cost(0, city, p).is_some())
++        .unwrap();
++    Arc::make_mut(&mut game.host_observed).insert(extra);
++    let alternative = game.map.tiles.get_mut(&extra).unwrap();
++    alternative.terrain = crate::name!("plains");
++    alternative.hills = true;
++    alternative.feature = Some(crate::name!("forest"));
++    assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, extra);
++    for pos in spare {
++        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("plains");
++    }
++    assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, offer);
++}
++
++#[test]
++fn only_visible_available_land_in_the_same_city_counts() {
++    let (game, city, offer, [spare, _]) = two_spare_hills();
++    assert!(plain_tile_lacks_upgrade(&game, 0, city, offer));
++    let mut unknown = game.clone();
++    Arc::make_mut(&mut unknown.host_observed).remove(&spare);
++    assert!(!plain_tile_lacks_upgrade(&unknown, 0, city, offer));
++    let mut other = game.clone();
++    other.map.tiles.get_mut(&spare).unwrap().owner_city = None;
++    assert!(!plain_tile_lacks_upgrade(&other, 0, city, offer));
++    let mut built = game.clone();
++    built.map.tiles.get_mut(&spare).unwrap().district = Some(crate::name!("campus"));
++    assert!(!plain_tile_lacks_upgrade(&built, 0, city, offer));
++    let mut ordinary = game;
++    Arc::make_mut(&mut ordinary.observed_city_worked_tiles).clear();
++    assert!(!plain_tile_lacks_upgrade(&ordinary, 0, city, offer));
++}
++
++#[test]
++fn an_idle_mine_counts_until_pillaged() {
++    let (mut game, city, offer, [spare, _]) = two_spare_hills();
++    let tile = game.map.tiles.get_mut(&spare).unwrap();
++    tile.feature = None;
++    tile.improvement = Some(crate::name!("mine"));
++    assert!(plain_tile_lacks_upgrade(&game, 0, city, offer));
++    game.map.tiles.get_mut(&spare).unwrap().pillaged = true;
++    assert!(!plain_tile_lacks_upgrade(&game, 0, city, offer));
++}
++
++#[test]
++fn a_resource_or_an_extra_yield_is_more_than_a_duplicate() {
++    let (mut game, city, offer, _) = two_spare_hills();
++    Arc::make_mut(&mut game.observed_tile_yield_adjustments).insert(
++        offer,
++        Yields {
++            gold: 1.0,
++            ..Yields::default()
++        },
++    );
++    assert!(!plain_tile_lacks_upgrade(&game, 0, city, offer));
++    Arc::make_mut(&mut game.observed_tile_yield_adjustments).clear();
++    game.map.tiles.get_mut(&offer).unwrap().resource = Some(crate::name!("deer"));
++    assert!(!plain_tile_lacks_upgrade(&game, 0, city, offer));
++}
++
+ #[test]
+ fn the_city_keeps_its_gold_when_the_only_production_gain_costs_as_much_food() {
+     let (mut game, city, hill, _) = observed_hill_choice();

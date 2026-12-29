@@ -1,0 +1,3325 @@
+[
+ {
+  "tag": "civvis-t12-20261229T014207Z",
+  "label": "study",
+  "lane": "culture",
+  "last": 100,
+  "first": {},
+  "counts": {
+   "routes": 70,
+   "domestic": 1,
+   "turns": 100
+  },
+  "trades": [],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-20261223T170821Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 84,
+  "first": {
+   "hired": 22,
+   "on": 26,
+   "promo": 44
+  },
+  "counts": {
+   "routes": 59,
+   "domestic": 27,
+   "turns": 84,
+   "hired": 63,
+   "hired_all": 58,
+   "hired_dom": 27,
+   "hired_to": 2,
+   "hired_from": 22,
+   "on": 49,
+   "on_all": 51,
+   "on_dom": 24,
+   "on_to": 2,
+   "on_from": 22,
+   "promo": 31,
+   "promo_all": 35,
+   "promo_dom": 19,
+   "promo_to": 2,
+   "promo_from": 17,
+   "matched_promo": 4
+  },
+  "trades": [
+   {
+    "tag": "civvis-20261223T170821Z",
+    "t": 72,
+    "f": 0,
+    "at": [
+     42,
+     33
+    ],
+    "trader": 1310721,
+    "city": "Ziz",
+    "pop": 3,
+    "surplus": 1,
+    "housing": 3,
+    "amenities": -1,
+    "cash": 13,
+    "net": -1.09766,
+    "taken": true,
+    "to": [
+     47,
+     36
+    ],
+    "magnus": [
+     47,
+     36
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 2,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 2,
+     "production": 1,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-20261224T012700Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {
+   "hired": 22,
+   "on": 26,
+   "promo": 37
+  },
+  "counts": {
+   "routes": 246,
+   "domestic": 188,
+   "turns": 100,
+   "hired": 79,
+   "hired_all": 241,
+   "hired_dom": 188,
+   "hired_to": 55,
+   "hired_from": 18,
+   "on": 71,
+   "on_all": 230,
+   "on_dom": 181,
+   "on_to": 51,
+   "on_from": 18,
+   "promo": 60,
+   "promo_all": 220,
+   "promo_dom": 177,
+   "promo_to": 51,
+   "promo_from": 14,
+   "matched_promo": 13
+  },
+  "trades": [
+   {
+    "tag": "civvis-20261224T012700Z",
+    "t": 54,
+    "f": 0,
+    "at": [
+     17,
+     27
+    ],
+    "trader": 917511,
+    "city": "Tyre",
+    "pop": 8,
+    "surplus": 7,
+    "housing": 10,
+    "amenities": 2,
+    "cash": 97,
+    "net": 12,
+    "taken": true,
+    "to": [
+     18,
+     23
+    ],
+    "magnus": [
+     18,
+     23
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   },
+   {
+    "tag": "civvis-20261224T012700Z",
+    "t": 86,
+    "f": 0,
+    "at": [
+     17,
+     27
+    ],
+    "trader": 1114116,
+    "city": "Tyre",
+    "pop": 11,
+    "surplus": 5,
+    "housing": 10,
+    "amenities": 0,
+    "cash": 42,
+    "net": 25.5,
+    "taken": true,
+    "to": [
+     18,
+     23
+    ],
+    "magnus": [
+     18,
+     23
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   },
+   {
+    "tag": "civvis-20261224T012700Z",
+    "t": 86,
+    "f": 0,
+    "at": [
+     17,
+     27
+    ],
+    "trader": 917511,
+    "city": "Tyre",
+    "pop": 11,
+    "surplus": 5,
+    "housing": 10,
+    "amenities": 0,
+    "cash": 42,
+    "net": 25.5,
+    "taken": false,
+    "to": [
+     68,
+     31
+    ],
+    "magnus": [
+     18,
+     23
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 1,
+     "faith": 1,
+     "food": 0,
+     "gold": 10,
+     "production": 0,
+     "science": 1
+    },
+    "own": false,
+    "highest": false
+   },
+   {
+    "tag": "civvis-20261224T012700Z",
+    "t": 98,
+    "f": 0,
+    "at": [
+     14,
+     28
+    ],
+    "trader": 4522023,
+    "city": "Byblos",
+    "pop": 6,
+    "surplus": 3,
+    "housing": 7,
+    "amenities": 1,
+    "cash": 114,
+    "net": 64,
+    "taken": true,
+    "to": [
+     18,
+     23
+    ],
+    "magnus": [
+     18,
+     23
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t11-20261228T005633Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {},
+  "counts": {
+   "routes": 84,
+   "domestic": 55,
+   "turns": 100
+  },
+  "trades": [],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t11-20261228T011145Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {
+   "hired": 64,
+   "on": 68,
+   "promo": 83
+  },
+  "counts": {
+   "routes": 90,
+   "domestic": 60,
+   "turns": 100,
+   "hired": 37,
+   "hired_all": 77,
+   "hired_dom": 47,
+   "hired_to": 10,
+   "hired_from": 0,
+   "on": 29,
+   "on_all": 65,
+   "on_dom": 35,
+   "on_to": 6,
+   "on_from": 0,
+   "promo": 18,
+   "promo_all": 51,
+   "promo_dom": 21,
+   "promo_to": 0,
+   "promo_from": 0,
+   "matched_promo": 3
+  },
+  "trades": [
+   {
+    "tag": "civvis-t11-20261228T011145Z",
+    "t": 86,
+    "f": 0,
+    "at": [
+     27,
+     36
+    ],
+    "trader": 1048584,
+    "city": "Ottawa",
+    "pop": 12,
+    "surplus": 10,
+    "housing": 13,
+    "amenities": -2,
+    "cash": 151,
+    "net": 7.60547,
+    "taken": false,
+    "to": [
+     24,
+     29
+    ],
+    "magnus": [
+     30,
+     29
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 1,
+     "faith": 0,
+     "food": 0,
+     "gold": 7,
+     "production": 0,
+     "science": 1
+    },
+    "own": false,
+    "highest": false
+   },
+   {
+    "tag": "civvis-t11-20261228T011145Z",
+    "t": 89,
+    "f": 0,
+    "at": [
+     27,
+     36
+    ],
+    "trader": 2293777,
+    "city": "Ottawa",
+    "pop": 12,
+    "surplus": 10,
+    "housing": 13,
+    "amenities": -3,
+    "cash": 50,
+    "net": 29.2031,
+    "taken": false,
+    "to": [
+     28,
+     22
+    ],
+    "magnus": [
+     30,
+     29
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 0,
+     "gold": 10.5,
+     "production": 0,
+     "science": 1
+    },
+    "own": false,
+    "highest": false
+   },
+   {
+    "tag": "civvis-t11-20261228T011145Z",
+    "t": 95,
+    "f": 0,
+    "at": [
+     27,
+     36
+    ],
+    "trader": 2424846,
+    "city": "Ottawa",
+    "pop": 12,
+    "surplus": 10,
+    "housing": 13,
+    "amenities": 0,
+    "cash": 160,
+    "net": 74.8047,
+    "taken": false,
+    "to": [
+     21,
+     27
+    ],
+    "magnus": [
+     30,
+     29
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 1,
+     "faith": 1,
+     "food": 0,
+     "gold": 8,
+     "production": 2,
+     "science": 2
+    },
+    "own": false,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t11-20261228T041544Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {
+   "hired": 74,
+   "on": 78,
+   "promo": 78
+  },
+  "counts": {
+   "routes": 83,
+   "domestic": 35,
+   "turns": 100,
+   "hired": 27,
+   "hired_all": 44,
+   "hired_dom": 20,
+   "hired_to": 20,
+   "hired_from": 0,
+   "receipts": 1,
+   "on": 23,
+   "on_all": 40,
+   "on_dom": 20,
+   "on_to": 20,
+   "on_from": 0,
+   "promo": 23,
+   "promo_all": 40,
+   "promo_dom": 20,
+   "promo_to": 20,
+   "promo_from": 0,
+   "matched_promo": 2,
+   "unique": 1
+  },
+  "trades": [
+   {
+    "tag": "civvis-t11-20261228T041544Z",
+    "t": 80,
+    "f": 0,
+    "at": [
+     63,
+     12
+    ],
+    "trader": 2424845,
+    "city": "Quebec City",
+    "pop": 4,
+    "surplus": 4,
+    "housing": 6,
+    "amenities": 4,
+    "cash": 42,
+    "net": 13.5977,
+    "taken": true,
+    "to": [
+     66,
+     14
+    ],
+    "magnus": [
+     66,
+     14
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   },
+   {
+    "tag": "civvis-t11-20261228T041544Z",
+    "t": 88,
+    "f": 0,
+    "at": [
+     66,
+     10
+    ],
+    "trader": 786438,
+    "city": "Ottawa",
+    "pop": 9,
+    "surplus": 8,
+    "housing": 11,
+    "amenities": 2,
+    "cash": 81,
+    "net": 4,
+    "taken": false,
+    "to": [
+     3,
+     34
+    ],
+    "magnus": [
+     66,
+     14
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 0,
+     "gold": 14.9727,
+     "production": 0,
+     "science": 2
+    },
+    "own": false,
+    "highest": false
+   }
+  ],
+  "cleared": [
+   {
+    "t": 74,
+    "f": 0,
+    "unit": 2031629,
+    "pos": [
+     64,
+     13
+    ],
+    "feature": "FEATURE_FOREST",
+    "city": "Quebec City",
+    "queue": null,
+    "governor": false,
+    "magnus": false
+   }
+  ]
+ },
+ {
+  "tag": "civvis-t11-20261229T051458Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {
+   "hired": 75,
+   "on": 79
+  },
+  "counts": {
+   "routes": 55,
+   "domestic": 23,
+   "turns": 100,
+   "hired": 26,
+   "hired_all": 25,
+   "hired_dom": 0,
+   "hired_to": 0,
+   "hired_from": 0,
+   "on": 14,
+   "on_all": 13,
+   "on_dom": 0,
+   "on_to": 0,
+   "on_from": 0
+  },
+  "trades": [],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t12-20261224T191127Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {
+   "hired": 26,
+   "on": 30,
+   "promo": 41
+  },
+  "counts": {
+   "routes": 87,
+   "domestic": 45,
+   "turns": 100,
+   "hired": 75,
+   "hired_all": 86,
+   "hired_dom": 44,
+   "hired_to": 33,
+   "hired_from": 0,
+   "on": 67,
+   "on_all": 78,
+   "on_dom": 36,
+   "on_to": 29,
+   "on_from": 0,
+   "promo": 56,
+   "promo_all": 68,
+   "promo_dom": 26,
+   "promo_to": 19,
+   "promo_from": 0,
+   "matched_promo": 4
+  },
+  "trades": [
+   {
+    "tag": "civvis-t12-20261224T191127Z",
+    "t": 56,
+    "f": 0,
+    "at": [
+     60,
+     27
+    ],
+    "trader": 458756,
+    "city": "Mekele",
+    "pop": 6,
+    "surplus": 4,
+    "housing": 7,
+    "amenities": 0,
+    "cash": 90,
+    "net": 17,
+    "taken": false,
+    "to": [
+     54,
+     22
+    ],
+    "magnus": [
+     57,
+     29
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 2,
+     "food": 1,
+     "gold": 6,
+     "production": 0,
+     "science": 0
+    },
+    "own": false,
+    "highest": false
+   },
+   {
+    "tag": "civvis-t12-20261224T191127Z",
+    "t": 78,
+    "f": 0,
+    "at": [
+     60,
+     27
+    ],
+    "trader": 458756,
+    "city": "Mekele",
+    "pop": 8,
+    "surplus": 9,
+    "housing": 9,
+    "amenities": -3,
+    "cash": 98,
+    "net": 10.6055,
+    "taken": true,
+    "to": [
+     57,
+     29
+    ],
+    "magnus": [
+     57,
+     29
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   },
+   {
+    "tag": "civvis-t12-20261224T191127Z",
+    "t": 94,
+    "f": 0,
+    "at": [
+     60,
+     27
+    ],
+    "trader": 458756,
+    "city": "Mekele",
+    "pop": 10,
+    "surplus": 8,
+    "housing": 9,
+    "amenities": 2,
+    "cash": 238,
+    "net": 35,
+    "taken": false,
+    "to": [
+     47,
+     32
+    ],
+    "magnus": [
+     57,
+     29
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 2,
+     "food": 0,
+     "gold": 5.51953,
+     "production": 0,
+     "science": 0
+    },
+    "own": false,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t12-20261224T192803Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {
+   "hired": 25,
+   "on": 29,
+   "promo": 42
+  },
+  "counts": {
+   "routes": 113,
+   "domestic": 95,
+   "turns": 100,
+   "hired": 76,
+   "hired_all": 113,
+   "hired_dom": 95,
+   "hired_to": 32,
+   "hired_from": 44,
+   "on": 72,
+   "on_all": 113,
+   "on_dom": 95,
+   "on_to": 32,
+   "on_from": 44,
+   "promo": 59,
+   "promo_all": 113,
+   "promo_dom": 95,
+   "promo_to": 32,
+   "promo_from": 44,
+   "matched_promo": 9
+  },
+  "trades": [
+   {
+    "tag": "civvis-t12-20261224T192803Z",
+    "t": 46,
+    "f": 0,
+    "at": [
+     65,
+     28
+    ],
+    "trader": 1048584,
+    "city": "Chucuito",
+    "pop": 7,
+    "surplus": 10,
+    "housing": 8,
+    "amenities": -1,
+    "cash": 29,
+    "net": 11.6016,
+    "taken": false,
+    "to": [
+     63,
+     33
+    ],
+    "magnus": [
+     61,
+     29
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 2,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   },
+   {
+    "tag": "civvis-t12-20261224T192803Z",
+    "t": 66,
+    "f": 0,
+    "at": [
+     65,
+     28
+    ],
+    "trader": 1048584,
+    "city": "Chucuito",
+    "pop": 8,
+    "surplus": 9,
+    "housing": 8,
+    "amenities": -1,
+    "cash": 30,
+    "net": 10.3047,
+    "taken": true,
+    "to": [
+     61,
+     29
+    ],
+    "magnus": [
+     61,
+     29
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   },
+   {
+    "tag": "civvis-t12-20261224T192803Z",
+    "t": 82,
+    "f": 0,
+    "at": [
+     65,
+     28
+    ],
+    "trader": 1048584,
+    "city": "Chucuito",
+    "pop": 9,
+    "surplus": 11,
+    "housing": 9,
+    "amenities": -2,
+    "cash": 139,
+    "net": 26.1016,
+    "taken": true,
+    "to": [
+     61,
+     29
+    ],
+    "magnus": [
+     61,
+     29
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t12-20261224T194046Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {
+   "hired": 36,
+   "on": 40,
+   "promo": 50
+  },
+  "counts": {
+   "routes": 59,
+   "domestic": 15,
+   "turns": 100,
+   "hired": 65,
+   "hired_all": 47,
+   "hired_dom": 15,
+   "hired_to": 0,
+   "hired_from": 15,
+   "on": 56,
+   "on_all": 40,
+   "on_dom": 13,
+   "on_to": 0,
+   "on_from": 13,
+   "promo": 46,
+   "promo_all": 30,
+   "promo_dom": 3,
+   "promo_to": 0,
+   "promo_from": 3,
+   "matched_promo": 3
+  },
+  "trades": [
+   {
+    "tag": "civvis-t12-20261224T194046Z",
+    "t": 85,
+    "f": 0,
+    "at": [
+     20,
+     15
+    ],
+    "trader": 2031626,
+    "city": "Karlstad",
+    "pop": 3,
+    "surplus": 2,
+    "housing": 2,
+    "amenities": 1,
+    "cash": 53,
+    "net": 19,
+    "taken": false,
+    "to": [
+     21,
+     19
+    ],
+    "magnus": [
+     16,
+     21
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 0,
+     "gold": 3,
+     "production": 0,
+     "science": 0
+    },
+    "own": false,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t12-20261224T195337Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {},
+  "counts": {
+   "routes": 54,
+   "domestic": 54,
+   "turns": 100
+  },
+  "trades": [],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t12-20261224T200507Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 63,
+  "first": {
+   "hired": 27,
+   "on": 31
+  },
+  "counts": {
+   "routes": 10,
+   "domestic": 0,
+   "turns": 63,
+   "hired": 37,
+   "hired_all": 10,
+   "hired_dom": 0,
+   "hired_to": 0,
+   "hired_from": 0,
+   "on": 23,
+   "on_all": 3,
+   "on_dom": 0,
+   "on_to": 0,
+   "on_from": 0
+  },
+  "trades": [],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t12-20261224T201046Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {
+   "hired": 25,
+   "on": 29,
+   "promo": 56
+  },
+  "counts": {
+   "routes": 103,
+   "domestic": 77,
+   "turns": 100,
+   "hired": 76,
+   "hired_all": 98,
+   "hired_dom": 72,
+   "hired_to": 47,
+   "hired_from": 19,
+   "on": 68,
+   "on_all": 90,
+   "on_dom": 64,
+   "on_to": 47,
+   "on_from": 15,
+   "promo": 45,
+   "promo_all": 69,
+   "promo_dom": 43,
+   "promo_to": 43,
+   "promo_from": 0,
+   "matched_promo": 4
+  },
+  "trades": [
+   {
+    "tag": "civvis-t12-20261224T201046Z",
+    "t": 67,
+    "f": 0,
+    "at": [
+     16,
+     22
+    ],
+    "trader": 327682,
+    "city": "Ngulu Mapu",
+    "pop": 9,
+    "surplus": 1,
+    "housing": 9,
+    "amenities": -2,
+    "cash": 11,
+    "net": 0.402344,
+    "taken": true,
+    "to": [
+     15,
+     18
+    ],
+    "magnus": [
+     15,
+     18
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   },
+   {
+    "tag": "civvis-t12-20261224T201046Z",
+    "t": 83,
+    "f": 0,
+    "at": [
+     16,
+     22
+    ],
+    "trader": 327682,
+    "city": "Ngulu Mapu",
+    "pop": 9,
+    "surplus": 4,
+    "housing": 11,
+    "amenities": 2,
+    "cash": 66,
+    "net": 24,
+    "taken": true,
+    "to": [
+     15,
+     18
+    ],
+    "magnus": [
+     15,
+     18
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t12-20261228T013647Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {},
+  "counts": {
+   "routes": 112,
+   "domestic": 10,
+   "turns": 100
+  },
+  "trades": [],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t12-20261228T015046Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {
+   "hired": 81,
+   "on": 85,
+   "promo": 86
+  },
+  "counts": {
+   "routes": 91,
+   "domestic": 13,
+   "turns": 100,
+   "receipts": 1,
+   "hired": 20,
+   "hired_all": 58,
+   "hired_dom": 5,
+   "hired_to": 0,
+   "hired_from": 0,
+   "on": 16,
+   "on_all": 46,
+   "on_dom": 1,
+   "on_to": 0,
+   "on_from": 0,
+   "promo": 15,
+   "promo_all": 43,
+   "promo_dom": 0,
+   "promo_to": 0,
+   "promo_from": 0,
+   "matched_promo": 2,
+   "unique": 1
+  },
+  "trades": [],
+  "cleared": [
+   {
+    "t": 68,
+    "f": 0,
+    "unit": 1703950,
+    "pos": [
+     64,
+     7
+    ],
+    "feature": "FEATURE_FOREST",
+    "city": "Winnipeg",
+    "queue": "BUILDING_MAHABODHI_TEMPLE",
+    "governor": false,
+    "magnus": false
+   }
+  ]
+ },
+ {
+  "tag": "civvis-t12-20261228T020543Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {
+   "hired": 60,
+   "on": 64,
+   "promo": 81
+  },
+  "counts": {
+   "routes": 42,
+   "domestic": 0,
+   "turns": 100,
+   "hired": 41,
+   "hired_all": 42,
+   "hired_dom": 0,
+   "hired_to": 0,
+   "hired_from": 0,
+   "on": 37,
+   "on_all": 42,
+   "on_dom": 0,
+   "on_to": 0,
+   "on_from": 0,
+   "promo": 20,
+   "promo_all": 32,
+   "promo_dom": 0,
+   "promo_to": 0,
+   "promo_from": 0,
+   "matched_promo": 2
+  },
+  "trades": [],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t12-20261228T022501Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {
+   "hired": 62,
+   "on": 66,
+   "promo": 76
+  },
+  "counts": {
+   "routes": 81,
+   "domestic": 81,
+   "turns": 100,
+   "hired": 39,
+   "hired_all": 65,
+   "hired_dom": 65,
+   "hired_to": 0,
+   "hired_from": 37,
+   "on": 35,
+   "on_all": 61,
+   "on_dom": 61,
+   "on_to": 0,
+   "on_from": 33,
+   "promo": 25,
+   "promo_all": 47,
+   "promo_dom": 47,
+   "promo_to": 0,
+   "promo_from": 23,
+   "matched_promo": 3
+  },
+  "trades": [
+   {
+    "tag": "civvis-t12-20261228T022501Z",
+    "t": 87,
+    "f": 0,
+    "at": [
+     62,
+     10
+    ],
+    "trader": 2490382,
+    "city": "Ottawa",
+    "pop": 9,
+    "surplus": 3,
+    "housing": 12,
+    "amenities": 0,
+    "cash": 34,
+    "net": 4.60156,
+    "taken": false,
+    "to": [
+     66,
+     13
+    ],
+    "magnus": [
+     65,
+     9
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t12-20261228T024416Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {
+   "hired": 62,
+   "on": 66,
+   "promo": 79
+  },
+  "counts": {
+   "routes": 91,
+   "domestic": 68,
+   "turns": 100,
+   "hired": 39,
+   "hired_all": 52,
+   "hired_dom": 52,
+   "hired_to": 14,
+   "hired_from": 0,
+   "on": 31,
+   "on_all": 43,
+   "on_dom": 43,
+   "on_to": 10,
+   "on_from": 0,
+   "promo": 18,
+   "promo_all": 32,
+   "promo_dom": 32,
+   "promo_to": 0,
+   "promo_from": 0,
+   "matched_promo": 1
+  },
+  "trades": [
+   {
+    "tag": "civvis-t12-20261228T024416Z",
+    "t": 94,
+    "f": 0,
+    "at": [
+     6,
+     9
+    ],
+    "trader": 4128791,
+    "city": "Victoria",
+    "pop": 6,
+    "surplus": 8,
+    "housing": 6,
+    "amenities": 0,
+    "cash": 159,
+    "net": 48,
+    "taken": false,
+    "to": [
+     14,
+     4
+    ],
+    "magnus": [
+     11,
+     10
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 2,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t12-20261228T030424Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {
+   "hired": 77,
+   "on": 81,
+   "promo": 96
+  },
+  "counts": {
+   "routes": 61,
+   "domestic": 26,
+   "turns": 100,
+   "hired": 24,
+   "hired_all": 24,
+   "hired_dom": 1,
+   "hired_to": 0,
+   "hired_from": 0,
+   "on": 19,
+   "on_all": 18,
+   "on_dom": 0,
+   "on_to": 0,
+   "on_from": 0,
+   "promo": 4,
+   "promo_all": 4,
+   "promo_dom": 0,
+   "promo_to": 0,
+   "promo_from": 0,
+   "matched_promo": 1
+  },
+  "trades": [
+   {
+    "tag": "civvis-t12-20261228T030424Z",
+    "t": 99,
+    "f": 0,
+    "at": [
+     51,
+     34
+    ],
+    "trader": 3538959,
+    "city": "Windsor",
+    "pop": 3,
+    "surplus": 2,
+    "housing": 4,
+    "amenities": 1,
+    "cash": 157,
+    "net": 19,
+    "taken": true,
+    "to": [
+     47,
+     35
+    ],
+    "magnus": [
+     47,
+     35
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t12-20261228T031417Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {
+   "hired": 59,
+   "on": 63,
+   "promo": 82
+  },
+  "counts": {
+   "routes": 99,
+   "domestic": 76,
+   "turns": 100,
+   "hired": 42,
+   "hired_all": 63,
+   "hired_dom": 40,
+   "hired_to": 0,
+   "hired_from": 0,
+   "on": 38,
+   "on_all": 60,
+   "on_dom": 37,
+   "on_to": 0,
+   "on_from": 0,
+   "receipts": 1,
+   "promo": 19,
+   "promo_all": 38,
+   "promo_dom": 19,
+   "promo_to": 0,
+   "promo_from": 0,
+   "unique": 1
+  },
+  "trades": [],
+  "cleared": [
+   {
+    "t": 73,
+    "f": 0,
+    "unit": 2031623,
+    "pos": [
+     59,
+     10
+    ],
+    "feature": "FEATURE_FOREST",
+    "city": "Quebec City",
+    "queue": "BUILDING_MAHABODHI_TEMPLE",
+    "governor": true,
+    "magnus": true
+   }
+  ]
+ },
+ {
+  "tag": "civvis-t12-20261228T052321Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {
+   "hired": 76,
+   "on": 80,
+   "promo": 97
+  },
+  "counts": {
+   "routes": 57,
+   "domestic": 21,
+   "turns": 100,
+   "receipts": 2,
+   "hired": 25,
+   "hired_all": 33,
+   "hired_dom": 6,
+   "hired_to": 6,
+   "hired_from": 0,
+   "on": 21,
+   "on_all": 29,
+   "on_dom": 6,
+   "on_to": 6,
+   "on_from": 0,
+   "promo": 4,
+   "promo_all": 11,
+   "promo_dom": 4,
+   "promo_to": 4,
+   "promo_from": 0,
+   "matched_promo": 1,
+   "unique": 2
+  },
+  "trades": [],
+  "cleared": [
+   {
+    "t": 71,
+    "f": 0,
+    "unit": 1638410,
+    "pos": [
+     64,
+     34
+    ],
+    "feature": "FEATURE_FOREST",
+    "city": "Quebec City",
+    "queue": null,
+    "governor": false,
+    "magnus": false
+   },
+   {
+    "t": 73,
+    "f": 0,
+    "unit": 1769484,
+    "pos": [
+     61,
+     31
+    ],
+    "feature": "FEATURE_FOREST",
+    "city": "Quebec City",
+    "queue": "BUILDING_MAHABODHI_TEMPLE",
+    "governor": false,
+    "magnus": false
+   }
+  ]
+ },
+ {
+  "tag": "civvis-t12-20261228T195514Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "last": 100,
+  "first": {},
+  "counts": {
+   "routes": 50,
+   "domestic": 0,
+   "turns": 100
+  },
+  "trades": [],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-20261223T052403Z",
+  "label": "study",
+  "lane": "religious",
+  "last": 100,
+  "first": {
+   "hired": 67,
+   "on": 71
+  },
+  "counts": {
+   "routes": 82,
+   "domestic": 13,
+   "turns": 100,
+   "hired": 34,
+   "hired_all": 51,
+   "hired_dom": 0,
+   "hired_to": 0,
+   "hired_from": 0,
+   "on": 30,
+   "on_all": 47,
+   "on_dom": 0,
+   "on_to": 0,
+   "on_from": 0
+  },
+  "trades": [],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-20261223T070733Z",
+  "label": "study",
+  "lane": "religious",
+  "last": 100,
+  "first": {
+   "hired": 65,
+   "on": 69,
+   "promo": 94
+  },
+  "counts": {
+   "routes": 121,
+   "domestic": 0,
+   "turns": 100,
+   "hired": 36,
+   "hired_all": 76,
+   "hired_dom": 0,
+   "hired_to": 0,
+   "hired_from": 0,
+   "on": 28,
+   "on_all": 65,
+   "on_dom": 0,
+   "on_to": 0,
+   "on_from": 0,
+   "promo": 7,
+   "promo_all": 21,
+   "promo_dom": 0,
+   "promo_to": 0,
+   "promo_from": 0,
+   "matched_promo": 3
+  },
+  "trades": [
+   {
+    "tag": "civvis-20261223T070733Z",
+    "t": 97,
+    "f": 0,
+    "at": [
+     25,
+     38
+    ],
+    "trader": 4784145,
+    "city": "Moscow",
+    "pop": 6,
+    "surplus": -2,
+    "housing": 8,
+    "amenities": 0,
+    "cash": 161,
+    "net": 49,
+    "taken": false,
+    "to": [
+     46,
+     34
+    ],
+    "magnus": [
+     18,
+     35
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 2,
+     "faith": 0,
+     "food": 0,
+     "gold": 13,
+     "production": 0,
+     "science": 4
+    },
+    "own": false,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-20261223T073909Z",
+  "label": "study",
+  "lane": "religious",
+  "last": 100,
+  "first": {
+   "hired": 27,
+   "on": 31,
+   "promo": 59
+  },
+  "counts": {
+   "routes": 114,
+   "domestic": 15,
+   "turns": 100,
+   "hired": 74,
+   "hired_all": 114,
+   "hired_dom": 15,
+   "hired_to": 0,
+   "hired_from": 0,
+   "on": 70,
+   "on_all": 110,
+   "on_dom": 11,
+   "on_to": 0,
+   "on_from": 0,
+   "promo": 42,
+   "promo_all": 83,
+   "promo_dom": 0,
+   "promo_to": 0,
+   "promo_from": 0,
+   "matched_promo": 6
+  },
+  "trades": [
+   {
+    "tag": "civvis-20261223T073909Z",
+    "t": 62,
+    "f": 0,
+    "at": [
+     60,
+     35
+    ],
+    "trader": 851975,
+    "city": "St. Petersburg",
+    "pop": 7,
+    "surplus": 3,
+    "housing": 10,
+    "amenities": 0,
+    "cash": 41,
+    "net": 3,
+    "taken": false,
+    "to": [
+     59,
+     24
+    ],
+    "magnus": [
+     54,
+     38
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 2,
+     "faith": 1,
+     "food": 0,
+     "gold": 3,
+     "production": 1,
+     "science": 8
+    },
+    "own": false,
+    "highest": false
+   },
+   {
+    "tag": "civvis-20261223T073909Z",
+    "t": 76,
+    "f": 0,
+    "at": [
+     57,
+     36
+    ],
+    "trader": 4456472,
+    "city": "Yaroslavl",
+    "pop": 7,
+    "surplus": 4,
+    "housing": 9,
+    "amenities": 0,
+    "cash": 59,
+    "net": 6,
+    "taken": false,
+    "to": [
+     59,
+     24
+    ],
+    "magnus": [
+     54,
+     38
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 3,
+     "faith": 1,
+     "food": 0,
+     "gold": 6,
+     "production": 1,
+     "science": 8
+    },
+    "own": false,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-20261223T084202Z",
+  "label": "study",
+  "lane": "religious",
+  "last": 100,
+  "first": {},
+  "counts": {
+   "routes": 50,
+   "domestic": 30,
+   "turns": 100
+  },
+  "trades": [],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-20261223T093630Z",
+  "label": "study",
+  "lane": "religious",
+  "last": 100,
+  "first": {
+   "hired": 25,
+   "on": 29,
+   "promo": 59
+  },
+  "counts": {
+   "routes": 80,
+   "domestic": 15,
+   "turns": 100,
+   "hired": 76,
+   "hired_all": 80,
+   "hired_dom": 15,
+   "hired_to": 0,
+   "hired_from": 15,
+   "on": 67,
+   "on_all": 65,
+   "on_dom": 15,
+   "on_to": 0,
+   "on_from": 15,
+   "promo": 37,
+   "promo_all": 48,
+   "promo_dom": 15,
+   "promo_to": 0,
+   "promo_from": 15,
+   "receipts": 1,
+   "matched_promo": 5,
+   "unique": 1
+  },
+  "trades": [],
+  "cleared": [
+   {
+    "t": 59,
+    "f": 0,
+    "unit": 2818079,
+    "pos": [
+     20,
+     40
+    ],
+    "feature": "FEATURE_FOREST",
+    "city": "Novgorod",
+    "queue": "BUILDING_MAHABODHI_TEMPLE",
+    "governor": true,
+    "magnus": false
+   }
+  ]
+ },
+ {
+  "tag": "civvis-20261224T003101Z",
+  "label": "study",
+  "lane": "religious",
+  "last": 100,
+  "first": {
+   "hired": 60,
+   "on": 64
+  },
+  "counts": {
+   "routes": 67,
+   "domestic": 38,
+   "turns": 100,
+   "hired": 41,
+   "hired_all": 39,
+   "hired_dom": 25,
+   "hired_to": 0,
+   "hired_from": 0,
+   "on": 37,
+   "on_all": 35,
+   "on_dom": 21,
+   "on_to": 0,
+   "on_from": 0
+  },
+  "trades": [],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-20261224T005956Z",
+  "label": "study",
+  "lane": "religious",
+  "last": 100,
+  "first": {
+   "hired": 33,
+   "on": 37,
+   "promo": 78
+  },
+  "counts": {
+   "routes": 46,
+   "domestic": 9,
+   "turns": 100,
+   "hired": 68,
+   "hired_all": 37,
+   "hired_dom": 0,
+   "hired_to": 0,
+   "hired_from": 0,
+   "on": 59,
+   "on_all": 37,
+   "on_dom": 0,
+   "on_to": 0,
+   "on_from": 0,
+   "promo": 23,
+   "promo_all": 15,
+   "promo_dom": 0,
+   "promo_to": 0,
+   "promo_from": 0,
+   "matched_promo": 2
+  },
+  "trades": [
+   {
+    "tag": "civvis-20261224T005956Z",
+    "t": 81,
+    "f": 0,
+    "at": [
+     18,
+     10
+    ],
+    "trader": 1638403,
+    "city": "Solikamsk",
+    "pop": 5,
+    "surplus": 7,
+    "housing": 6,
+    "amenities": -1,
+    "cash": 52,
+    "net": -6.39844,
+    "taken": false,
+    "to": [
+     19,
+     20
+    ],
+    "magnus": [
+     15,
+     8
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 2,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 6,
+     "faith": 0,
+     "food": 0,
+     "gold": 11,
+     "production": 1,
+     "science": 7
+    },
+    "own": false,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-20261224T014001Z",
+  "label": "study",
+  "lane": "religious",
+  "last": 100,
+  "first": {
+   "hired": 72,
+   "on": 76
+  },
+  "counts": {
+   "routes": 15,
+   "domestic": 0,
+   "turns": 100,
+   "hired": 29,
+   "hired_all": 15,
+   "hired_dom": 0,
+   "hired_to": 0,
+   "hired_from": 0,
+   "on": 25,
+   "on_all": 15,
+   "on_dom": 0,
+   "on_to": 0,
+   "on_from": 0,
+   "receipts": 1,
+   "unique": 1
+  },
+  "trades": [],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-20261224T022943Z",
+  "label": "study",
+  "lane": "religious",
+  "last": 100,
+  "first": {
+   "hired": 36,
+   "on": 40,
+   "promo": 69
+  },
+  "counts": {
+   "routes": 75,
+   "domestic": 15,
+   "turns": 100,
+   "hired": 65,
+   "hired_all": 69,
+   "hired_dom": 9,
+   "hired_to": 0,
+   "hired_from": 9,
+   "on": 56,
+   "on_all": 60,
+   "on_dom": 5,
+   "on_to": 0,
+   "on_from": 5,
+   "promo": 27,
+   "promo_all": 33,
+   "promo_dom": 0,
+   "promo_to": 0,
+   "promo_from": 0,
+   "matched_promo": 2
+  },
+  "trades": [
+   {
+    "tag": "civvis-20261224T022943Z",
+    "t": 93,
+    "f": 0,
+    "at": [
+     57,
+     42
+    ],
+    "trader": 5701682,
+    "city": "Moscow",
+    "pop": 5,
+    "surplus": 4,
+    "housing": 11,
+    "amenities": -1,
+    "cash": 109,
+    "net": 14.2031,
+    "taken": false,
+    "to": [
+     65,
+     32
+    ],
+    "magnus": [
+     58,
+     38
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 2,
+     "faith": 0,
+     "food": 0,
+     "gold": 13,
+     "production": 2,
+     "science": 5
+    },
+    "own": false,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-20261224T030320Z",
+  "label": "study",
+  "lane": "religious",
+  "last": 100,
+  "first": {
+   "hired": 32,
+   "on": 36,
+   "promo": 69
+  },
+  "counts": {
+   "routes": 89,
+   "domestic": 15,
+   "turns": 100,
+   "hired": 69,
+   "hired_all": 77,
+   "hired_dom": 15,
+   "hired_to": 15,
+   "hired_from": 0,
+   "on": 65,
+   "on_all": 73,
+   "on_dom": 15,
+   "on_to": 15,
+   "on_from": 0,
+   "promo": 32,
+   "promo_all": 42,
+   "promo_dom": 0,
+   "promo_to": 0,
+   "promo_from": 0,
+   "matched_promo": 3
+  },
+  "trades": [
+   {
+    "tag": "civvis-20261224T030320Z",
+    "t": 81,
+    "f": 0,
+    "at": [
+     28,
+     37
+    ],
+    "trader": 393220,
+    "city": "St. Petersburg",
+    "pop": 7,
+    "surplus": 4,
+    "housing": 9,
+    "amenities": 1,
+    "cash": 56,
+    "net": -15,
+    "taken": false,
+    "to": [
+     24,
+     17
+    ],
+    "magnus": [
+     31,
+     35
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 4,
+     "faith": 1,
+     "food": 0,
+     "gold": 4.65625,
+     "production": 1,
+     "science": 7
+    },
+    "own": false,
+    "highest": false
+   },
+   {
+    "tag": "civvis-20261224T030320Z",
+    "t": 98,
+    "f": 0,
+    "at": [
+     28,
+     37
+    ],
+    "trader": 4587540,
+    "city": "St. Petersburg",
+    "pop": 8,
+    "surplus": 6,
+    "housing": 13,
+    "amenities": 0,
+    "cash": 159,
+    "net": 45.2852,
+    "taken": false,
+    "to": [
+     13,
+     24
+    ],
+    "magnus": [
+     31,
+     35
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 3,
+     "faith": 0,
+     "food": 0,
+     "gold": 4,
+     "production": 1,
+     "science": 7
+    },
+    "own": false,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t12-20261229T002614Z",
+  "label": "study",
+  "lane": "religious",
+  "last": 100,
+  "first": {},
+  "counts": {
+   "routes": 62,
+   "domestic": 51,
+   "turns": 100
+  },
+  "trades": [],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-20261223T152003Z",
+  "label": "study",
+  "lane": "science",
+  "last": 100,
+  "first": {
+   "hired": 25,
+   "on": 29,
+   "promo": 48
+  },
+  "counts": {
+   "routes": 74,
+   "domestic": 68,
+   "turns": 100,
+   "hired": 76,
+   "hired_all": 74,
+   "hired_dom": 68,
+   "hired_to": 44,
+   "hired_from": 24,
+   "on": 72,
+   "on_all": 74,
+   "on_dom": 68,
+   "on_to": 44,
+   "on_from": 24,
+   "promo": 53,
+   "promo_all": 60,
+   "promo_dom": 54,
+   "promo_to": 44,
+   "promo_from": 10,
+   "matched_promo": 5,
+   "receipts": 1,
+   "unique": 1
+  },
+  "trades": [
+   {
+    "tag": "civvis-20261223T152003Z",
+    "t": 67,
+    "f": 0,
+    "at": [
+     20,
+     11
+    ],
+    "trader": 1769486,
+    "city": "R\u00e2-Kedet",
+    "pop": 5,
+    "surplus": 3,
+    "housing": 6,
+    "amenities": 2,
+    "cash": 30,
+    "net": 11,
+    "taken": true,
+    "to": [
+     17,
+     12
+    ],
+    "magnus": [
+     17,
+     12
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   },
+   {
+    "tag": "civvis-20261223T152003Z",
+    "t": 83,
+    "f": 0,
+    "at": [
+     20,
+     11
+    ],
+    "trader": 1769486,
+    "city": "R\u00e2-Kedet",
+    "pop": 6,
+    "surplus": 3,
+    "housing": 8,
+    "amenities": 1,
+    "cash": 59,
+    "net": 23,
+    "taken": true,
+    "to": [
+     17,
+     12
+    ],
+    "magnus": [
+     17,
+     12
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   },
+   {
+    "tag": "civvis-20261223T152003Z",
+    "t": 88,
+    "f": 0,
+    "at": [
+     17,
+     7
+    ],
+    "trader": 2490369,
+    "city": "Memphis",
+    "pop": 6,
+    "surplus": 1,
+    "housing": 10,
+    "amenities": 0,
+    "cash": 86,
+    "net": 32,
+    "taken": true,
+    "to": [
+     17,
+     12
+    ],
+    "magnus": [
+     17,
+     12
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t11-20261229T042750Z",
+  "label": "study",
+  "lane": "science",
+  "last": 100,
+  "first": {
+   "hired": 32,
+   "on": 36,
+   "promo": 54
+  },
+  "counts": {
+   "routes": 120,
+   "domestic": 91,
+   "turns": 100,
+   "hired": 69,
+   "hired_all": 120,
+   "hired_dom": 91,
+   "hired_to": 54,
+   "hired_from": 27,
+   "on": 58,
+   "on_all": 97,
+   "on_dom": 72,
+   "on_to": 50,
+   "on_from": 19,
+   "promo": 40,
+   "promo_all": 85,
+   "promo_dom": 60,
+   "promo_to": 38,
+   "promo_from": 19,
+   "matched_promo": 7
+  },
+  "trades": [
+   {
+    "tag": "civvis-t11-20261229T042750Z",
+    "t": 57,
+    "f": 0,
+    "at": [
+     19,
+     17
+    ],
+    "trader": 1048585,
+    "city": "Chengdu",
+    "pop": 6,
+    "surplus": 4,
+    "housing": 9,
+    "amenities": 0,
+    "cash": 37,
+    "net": 8,
+    "taken": true,
+    "to": [
+     20,
+     21
+    ],
+    "magnus": [
+     20,
+     21
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   },
+   {
+    "tag": "civvis-t11-20261229T042750Z",
+    "t": 73,
+    "f": 0,
+    "at": [
+     19,
+     17
+    ],
+    "trader": 1048585,
+    "city": "Chengdu",
+    "pop": 9,
+    "surplus": 9,
+    "housing": 11,
+    "amenities": -1,
+    "cash": 51,
+    "net": 6.20312,
+    "taken": true,
+    "to": [
+     20,
+     21
+    ],
+    "magnus": [
+     20,
+     21
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t12-20261224T202542Z",
+  "label": "study",
+  "lane": "science",
+  "last": 100,
+  "first": {
+   "hired": 25,
+   "on": 29,
+   "promo": 39
+  },
+  "counts": {
+   "routes": 135,
+   "domestic": 91,
+   "turns": 100,
+   "hired": 76,
+   "hired_all": 126,
+   "hired_dom": 91,
+   "hired_to": 8,
+   "hired_from": 83,
+   "on": 72,
+   "on_all": 123,
+   "on_dom": 90,
+   "on_to": 8,
+   "on_from": 82,
+   "promo": 62,
+   "promo_all": 113,
+   "promo_dom": 80,
+   "promo_to": 8,
+   "promo_from": 72,
+   "matched_promo": 8,
+   "receipts": 1,
+   "unique": 1
+  },
+  "trades": [
+   {
+    "tag": "civvis-t12-20261224T202542Z",
+    "t": 95,
+    "f": 0,
+    "at": [
+     17,
+     23
+    ],
+    "trader": 2949137,
+    "city": "Kish",
+    "pop": 9,
+    "surplus": 5,
+    "housing": 10,
+    "amenities": 1,
+    "cash": 130,
+    "net": 93,
+    "taken": true,
+    "to": [
+     16,
+     19
+    ],
+    "magnus": [
+     16,
+     19
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   }
+  ],
+  "cleared": [
+   {
+    "t": 67,
+    "f": 0,
+    "unit": 1441792,
+    "pos": [
+     23,
+     13
+    ],
+    "feature": "FEATURE_FOREST",
+    "city": "Isin",
+    "queue": "DISTRICT_CAMPUS",
+    "governor": true,
+    "magnus": false
+   }
+  ]
+ },
+ {
+  "tag": "civvis-t12-20261224T203545Z",
+  "label": "study",
+  "lane": "science",
+  "last": 100,
+  "first": {
+   "hired": 29,
+   "on": 33,
+   "promo": 50
+  },
+  "counts": {
+   "routes": 116,
+   "domestic": 116,
+   "turns": 100,
+   "hired": 72,
+   "hired_all": 116,
+   "hired_dom": 116,
+   "hired_to": 46,
+   "hired_from": 0,
+   "on": 68,
+   "on_all": 116,
+   "on_dom": 116,
+   "on_to": 46,
+   "on_from": 0,
+   "promo": 51,
+   "promo_all": 110,
+   "promo_dom": 110,
+   "promo_to": 40,
+   "promo_from": 0,
+   "matched_promo": 6
+  },
+  "trades": [
+   {
+    "tag": "civvis-t12-20261224T203545Z",
+    "t": 63,
+    "f": 0,
+    "at": [
+     61,
+     10
+    ],
+    "trader": 983042,
+    "city": "Birmingham",
+    "pop": 5,
+    "surplus": 0,
+    "housing": 5,
+    "amenities": -3,
+    "cash": 14,
+    "net": 3.20312,
+    "taken": false,
+    "to": [
+     57,
+     17
+    ],
+    "magnus": [
+     57,
+     13
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 2,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   },
+   {
+    "tag": "civvis-t12-20261224T203545Z",
+    "t": 67,
+    "f": 0,
+    "at": [
+     57,
+     17
+    ],
+    "trader": 1441803,
+    "city": "Liverpool",
+    "pop": 6,
+    "surplus": 2,
+    "housing": 7,
+    "amenities": -2,
+    "cash": 45,
+    "net": 9.00391,
+    "taken": false,
+    "to": [
+     61,
+     10
+    ],
+    "magnus": [
+     57,
+     13
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   },
+   {
+    "tag": "civvis-t12-20261224T203545Z",
+    "t": 70,
+    "f": 0,
+    "at": [
+     54,
+     15
+    ],
+    "trader": 1638414,
+    "city": "Bristol",
+    "pop": 3,
+    "surplus": 2,
+    "housing": 4,
+    "amenities": -1,
+    "cash": 66,
+    "net": 9.80469,
+    "taken": false,
+    "to": [
+     61,
+     10
+    ],
+    "magnus": [
+     57,
+     13
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   },
+   {
+    "tag": "civvis-t12-20261224T203545Z",
+    "t": 81,
+    "f": 0,
+    "at": [
+     61,
+     10
+    ],
+    "trader": 983042,
+    "city": "Birmingham",
+    "pop": 5,
+    "surplus": 0,
+    "housing": 5,
+    "amenities": 0,
+    "cash": 106,
+    "net": 17.6016,
+    "taken": false,
+    "to": [
+     54,
+     15
+    ],
+    "magnus": [
+     57,
+     13
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 2,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   },
+   {
+    "tag": "civvis-t12-20261224T203545Z",
+    "t": 85,
+    "f": 0,
+    "at": [
+     57,
+     17
+    ],
+    "trader": 1441803,
+    "city": "Liverpool",
+    "pop": 6,
+    "surplus": 0,
+    "housing": 8,
+    "amenities": 1,
+    "cash": 133,
+    "net": 29,
+    "taken": true,
+    "to": [
+     57,
+     13
+    ],
+    "magnus": [
+     57,
+     13
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   },
+   {
+    "tag": "civvis-t12-20261224T203545Z",
+    "t": 88,
+    "f": 0,
+    "at": [
+     54,
+     15
+    ],
+    "trader": 1638414,
+    "city": "Bristol",
+    "pop": 5,
+    "surplus": -1,
+    "housing": 9,
+    "amenities": 0,
+    "cash": 225,
+    "net": 35,
+    "taken": true,
+    "to": [
+     57,
+     13
+    ],
+    "magnus": [
+     57,
+     13
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t12-20261224T204824Z",
+  "label": "study",
+  "lane": "science",
+  "last": 76,
+  "first": {
+   "hired": 26,
+   "on": 30,
+   "promo": 47
+  },
+  "counts": {
+   "routes": 27,
+   "domestic": 15,
+   "turns": 76,
+   "hired": 51,
+   "hired_all": 27,
+   "hired_dom": 15,
+   "hired_to": 0,
+   "hired_from": 15,
+   "on": 47,
+   "on_all": 27,
+   "on_dom": 15,
+   "on_to": 0,
+   "on_from": 15,
+   "promo": 30,
+   "promo_all": 15,
+   "promo_dom": 3,
+   "promo_to": 0,
+   "promo_from": 3,
+   "matched_promo": 4
+  },
+  "trades": [],
+  "cleared": []
+ },
+ {
+  "tag": "civvis-t12-20261224T205307Z",
+  "label": "study",
+  "lane": "science",
+  "last": 100,
+  "first": {
+   "hired": 32,
+   "on": 36,
+   "promo": 58
+  },
+  "counts": {
+   "routes": 267,
+   "domestic": 228,
+   "turns": 100,
+   "hired": 69,
+   "hired_all": 259,
+   "hired_dom": 220,
+   "hired_to": 66,
+   "hired_from": 154,
+   "on": 65,
+   "on_all": 255,
+   "on_dom": 216,
+   "on_to": 62,
+   "on_from": 154,
+   "promo": 43,
+   "promo_all": 228,
+   "promo_dom": 189,
+   "promo_to": 41,
+   "promo_from": 148,
+   "matched_promo": 16,
+   "receipts": 1,
+   "unique": 1
+  },
+  "trades": [
+   {
+    "tag": "civvis-t12-20261224T205307Z",
+    "t": 63,
+    "f": 0,
+    "at": [
+     22,
+     38
+    ],
+    "trader": 458755,
+    "city": "Alexandroupoli",
+    "pop": 5,
+    "surplus": -1,
+    "housing": 6,
+    "amenities": -1,
+    "cash": 166,
+    "net": 23.5039,
+    "taken": true,
+    "to": [
+     26,
+     36
+    ],
+    "magnus": [
+     26,
+     36
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   },
+   {
+    "tag": "civvis-t12-20261224T205307Z",
+    "t": 83,
+    "f": 0,
+    "at": [
+     22,
+     38
+    ],
+    "trader": 458755,
+    "city": "Alexandroupoli",
+    "pop": 6,
+    "surplus": -2,
+    "housing": 9,
+    "amenities": 1,
+    "cash": 299,
+    "net": 34,
+    "taken": true,
+    "to": [
+     26,
+     36
+    ],
+    "magnus": [
+     26,
+     36
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   }
+  ],
+  "cleared": [
+   {
+    "t": 62,
+    "f": 0,
+    "unit": 1638409,
+    "pos": [
+     22,
+     33
+    ],
+    "feature": "FEATURE_FOREST",
+    "city": "Amphipolis",
+    "queue": "BUILDING_GRANARY",
+    "governor": true,
+    "magnus": false
+   }
+  ]
+ },
+ {
+  "tag": "civvis-t12-20261229T012213Z",
+  "label": "study",
+  "lane": "science",
+  "last": 100,
+  "first": {
+   "hired": 33,
+   "on": 37,
+   "promo": 59
+  },
+  "counts": {
+   "routes": 125,
+   "domestic": 109,
+   "turns": 100,
+   "hired": 68,
+   "hired_all": 118,
+   "hired_dom": 102,
+   "hired_to": 73,
+   "hired_from": 29,
+   "on": 64,
+   "on_all": 114,
+   "on_dom": 98,
+   "on_to": 69,
+   "on_from": 29,
+   "promo": 42,
+   "promo_all": 92,
+   "promo_dom": 76,
+   "promo_to": 47,
+   "promo_from": 29,
+   "matched_promo": 5
+  },
+  "trades": [
+   {
+    "tag": "civvis-t12-20261229T012213Z",
+    "t": 63,
+    "f": 0,
+    "at": [
+     12,
+     10
+    ],
+    "trader": 1441803,
+    "city": "Walata",
+    "pop": 5,
+    "surplus": 3,
+    "housing": 7,
+    "amenities": 0,
+    "cash": 62,
+    "net": 33,
+    "taken": true,
+    "to": [
+     7,
+     10
+    ],
+    "magnus": [
+     7,
+     10
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   },
+   {
+    "tag": "civvis-t12-20261229T012213Z",
+    "t": 83,
+    "f": 0,
+    "at": [
+     12,
+     10
+    ],
+    "trader": 1441803,
+    "city": "Walata",
+    "pop": 7,
+    "surplus": 0,
+    "housing": 9,
+    "amenities": -1,
+    "cash": 145,
+    "net": 44.4023,
+    "taken": true,
+    "to": [
+     7,
+     10
+    ],
+    "magnus": [
+     7,
+     10
+    ],
+    "mg_offer": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "chosen": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "own": true,
+    "highest": false
+   }
+  ],
+  "cleared": []
+ }
+]

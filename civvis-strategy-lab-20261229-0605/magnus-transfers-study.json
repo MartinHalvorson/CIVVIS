@@ -1,0 +1,7499 @@
+[
+ {
+  "game": "civvis-20261223T170821Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "turn": 47,
+  "frame": 0,
+  "trader": 589830,
+  "from_xy": [
+   45,
+   27
+  ],
+  "city": "Tyre",
+  "population": 6,
+  "build": null,
+  "quote": {
+   "dest": 196610,
+   "dest_player": 0,
+   "dest_x": 45,
+   "dest_y": 23,
+   "origin": 65536,
+   "origin_x": 45,
+   "origin_y": 27,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 0,
+    "production": 2,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": true,
+  "gold": 47,
+  "net": 5.30469,
+  "alternatives": [
+   {
+    "city": "Aynook",
+    "at": [
+     45,
+     23
+    ],
+    "pop": 4,
+    "housing": 6,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "amenities",
+     "production"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-20261223T170821Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "turn": 49,
+  "frame": 0,
+  "trader": 1310721,
+  "from_xy": [
+   45,
+   27
+  ],
+  "city": "Tyre",
+  "population": 6,
+  "build": null,
+  "quote": {
+   "dest": 196610,
+   "dest_player": 4,
+   "dest_x": 49,
+   "dest_y": 21,
+   "origin": 65536,
+   "origin_x": 45,
+   "origin_y": 27,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 0,
+    "gold": 4,
+    "production": 1,
+    "science": 0
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 55,
+  "net": 2.20312,
+  "alternatives": [
+   {
+    "city": "Aynook",
+    "at": [
+     45,
+     23
+    ],
+    "pop": 4,
+    "housing": 6,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-20261223T170821Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "turn": 61,
+  "frame": 0,
+  "trader": 1310721,
+  "from_xy": [
+   45,
+   27
+  ],
+  "city": "Tyre",
+  "population": 8,
+  "build": null,
+  "quote": {
+   "dest": 65536,
+   "dest_player": 13,
+   "dest_x": 50,
+   "dest_y": 38,
+   "origin": 65536,
+   "origin_x": 45,
+   "origin_y": 27,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 0,
+    "gold": 6,
+    "production": 0,
+    "science": 0
+   }
+  },
+  "domestic": false,
+  "at_war": true,
+  "gold": 41,
+  "net": 4,
+  "alternatives": [
+   {
+    "city": "Ziz",
+    "at": [
+     42,
+     33
+    ],
+    "pop": 2,
+    "housing": 3,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Aynook",
+    "at": [
+     45,
+     23
+    ],
+    "pop": 5,
+    "housing": 6,
+    "food_surplus": 5,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Lixus",
+    "at": [
+     47,
+     36
+    ],
+    "pop": 3,
+    "housing": 5,
+    "food_surplus": 6,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T192803Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "turn": 68,
+  "frame": 0,
+  "trader": 2097161,
+  "from_xy": [
+   61,
+   29
+  ],
+  "city": "Qusqu",
+  "population": 10,
+  "build": null,
+  "quote": {
+   "dest": 131073,
+   "dest_player": 0,
+   "dest_x": 63,
+   "dest_y": 33,
+   "origin": 65536,
+   "origin_x": 61,
+   "origin_y": 29,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 3,
+    "gold": 0,
+    "production": 2,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 54,
+  "net": 13.7031,
+  "alternatives": [
+   {
+    "city": "Wanuku",
+    "at": [
+     63,
+     33
+    ],
+    "pop": 7,
+    "housing": 10,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "amenities"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Kitu Kara",
+    "at": [
+     68,
+     27
+    ],
+    "pop": 5,
+    "housing": 6,
+    "food_surplus": 5,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "amenities"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ollantaytambo",
+    "at": [
+     62,
+     25
+    ],
+    "pop": 6,
+    "housing": 8,
+    "food_surplus": 8,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "amenities"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Antawaylla",
+    "at": [
+     69,
+     31
+    ],
+    "pop": 3,
+    "housing": 4,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ayacuchu",
+    "at": [
+     58,
+     26
+    ],
+    "pop": 1,
+    "housing": 3,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "amenities"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T192803Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "turn": 81,
+  "frame": 0,
+  "trader": 2555904,
+  "from_xy": [
+   61,
+   29
+  ],
+  "city": "Qusqu",
+  "population": 13,
+  "build": null,
+  "quote": {
+   "dest": 65536,
+   "dest_player": 9,
+   "dest_x": 60,
+   "dest_y": 37,
+   "origin": 65536,
+   "origin_x": 61,
+   "origin_y": 29,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 0,
+    "gold": 3,
+    "production": 0,
+    "science": 0
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 115,
+  "net": 19.6016,
+  "alternatives": [
+   {
+    "city": "Wanuku",
+    "at": [
+     63,
+     33
+    ],
+    "pop": 9,
+    "housing": 10,
+    "food_surplus": 7,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Kitu Kara",
+    "at": [
+     68,
+     27
+    ],
+    "pop": 6,
+    "housing": 7,
+    "food_surplus": 6,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ollantaytambo",
+    "at": [
+     62,
+     25
+    ],
+    "pop": 8,
+    "housing": 11,
+    "food_surplus": 10,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Antawaylla",
+    "at": [
+     69,
+     31
+    ],
+    "pop": 3,
+    "housing": 4,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ayacuchu",
+    "at": [
+     58,
+     26
+    ],
+    "pop": 4,
+    "housing": 6,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Chan Chan",
+    "at": [
+     57,
+     30
+    ],
+    "pop": 1,
+    "housing": 5,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T192803Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "turn": 87,
+  "frame": 0,
+  "trader": 2949124,
+  "from_xy": [
+   61,
+   29
+  ],
+  "city": "Qusqu",
+  "population": 14,
+  "build": null,
+  "quote": {
+   "dest": 196610,
+   "dest_player": 0,
+   "dest_x": 65,
+   "dest_y": 28,
+   "origin": 65536,
+   "origin_x": 61,
+   "origin_y": 29,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 0,
+    "production": 2,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 82,
+  "net": 27,
+  "alternatives": [
+   {
+    "city": "Wanuku",
+    "at": [
+     63,
+     33
+    ],
+    "pop": 9,
+    "housing": 10,
+    "food_surplus": 5,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Kitu Kara",
+    "at": [
+     68,
+     27
+    ],
+    "pop": 7,
+    "housing": 7,
+    "food_surplus": 8,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ollantaytambo",
+    "at": [
+     62,
+     25
+    ],
+    "pop": 10,
+    "housing": 11,
+    "food_surplus": 11,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Antawaylla",
+    "at": [
+     69,
+     31
+    ],
+    "pop": 4,
+    "housing": 4,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ayacuchu",
+    "at": [
+     58,
+     26
+    ],
+    "pop": 5,
+    "housing": 6,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Chan Chan",
+    "at": [
+     57,
+     30
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T192803Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "turn": 88,
+  "frame": 0,
+  "trader": 2097161,
+  "from_xy": [
+   61,
+   29
+  ],
+  "city": "Qusqu",
+  "population": 14,
+  "build": "PROJECT_SEND_AID",
+  "quote": {
+   "dest": 131073,
+   "dest_player": 0,
+   "dest_x": 63,
+   "dest_y": 33,
+   "origin": 65536,
+   "origin_x": 61,
+   "origin_y": 29,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 4,
+    "gold": 0,
+    "production": 2,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 136,
+  "net": 30,
+  "alternatives": [
+   {
+    "city": "Wanuku",
+    "at": [
+     63,
+     33
+    ],
+    "pop": 9,
+    "housing": 10,
+    "food_surplus": 5,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Kitu Kara",
+    "at": [
+     68,
+     27
+    ],
+    "pop": 7,
+    "housing": 7,
+    "food_surplus": 8,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ollantaytambo",
+    "at": [
+     62,
+     25
+    ],
+    "pop": 10,
+    "housing": 11,
+    "food_surplus": 11,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Antawaylla",
+    "at": [
+     69,
+     31
+    ],
+    "pop": 4,
+    "housing": 4,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ayacuchu",
+    "at": [
+     58,
+     26
+    ],
+    "pop": 5,
+    "housing": 6,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Chan Chan",
+    "at": [
+     57,
+     30
+    ],
+    "pop": 3,
+    "housing": 5,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T192803Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "turn": 98,
+  "frame": 0,
+  "trader": 3997721,
+  "from_xy": [
+   61,
+   29
+  ],
+  "city": "Qusqu",
+  "population": 16,
+  "build": null,
+  "quote": {
+   "dest": 327684,
+   "dest_player": 0,
+   "dest_x": 62,
+   "dest_y": 25,
+   "origin": 65536,
+   "origin_x": 61,
+   "origin_y": 29,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 0,
+    "production": 2,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": true,
+  "gold": 104,
+  "net": 32,
+  "alternatives": [
+   {
+    "city": "Wanuku",
+    "at": [
+     63,
+     33
+    ],
+    "pop": 11,
+    "housing": 13,
+    "food_surplus": 10,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "size"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ollantaytambo",
+    "at": [
+     62,
+     25
+    ],
+    "pop": 10,
+    "housing": 11,
+    "food_surplus": 10,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "size",
+     "housing",
+     "danger"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Antawaylla",
+    "at": [
+     69,
+     31
+    ],
+    "pop": 4,
+    "housing": 4,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ayacuchu",
+    "at": [
+     58,
+     26
+    ],
+    "pop": 5,
+    "housing": 6,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Chan Chan",
+    "at": [
+     57,
+     30
+    ],
+    "pop": 4,
+    "housing": 6,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ayaviri",
+    "at": [
+     54,
+     36
+    ],
+    "pop": 1,
+    "housing": 2,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "housing"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T192803Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "turn": 100,
+  "frame": 0,
+  "trader": 3997721,
+  "from_xy": [
+   61,
+   29
+  ],
+  "city": "Qusqu",
+  "population": 16,
+  "build": null,
+  "quote": {
+   "dest": 393221,
+   "dest_player": 0,
+   "dest_x": 69,
+   "dest_y": 31,
+   "origin": 65536,
+   "origin_x": 61,
+   "origin_y": 29,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 3,
+    "gold": 0,
+    "production": 1,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": true,
+  "gold": 42,
+  "net": 34,
+  "alternatives": [
+   {
+    "city": "Wanuku",
+    "at": [
+     63,
+     33
+    ],
+    "pop": 11,
+    "housing": 13,
+    "food_surplus": 10,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "size"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Chucuito",
+    "at": [
+     65,
+     28
+    ],
+    "pop": 12,
+    "housing": 13,
+    "food_surplus": 18,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "size",
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Antawaylla",
+    "at": [
+     69,
+     31
+    ],
+    "pop": 4,
+    "housing": 5,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ayacuchu",
+    "at": [
+     58,
+     26
+    ],
+    "pop": 6,
+    "housing": 6,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Chan Chan",
+    "at": [
+     57,
+     30
+    ],
+    "pop": 4,
+    "housing": 6,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ayaviri",
+    "at": [
+     54,
+     36
+    ],
+    "pop": 2,
+    "housing": 2,
+    "food_surplus": 5,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "housing"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T194046Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "turn": 53,
+  "frame": 0,
+  "trader": 524294,
+  "from_xy": [
+   12,
+   20
+  ],
+  "city": "Stockholm",
+  "population": 4,
+  "build": "DISTRICT_COMMERCIAL_HUB",
+  "quote": {
+   "dest": 65536,
+   "dest_player": 12,
+   "dest_x": 18,
+   "dest_y": 26,
+   "origin": 65536,
+   "origin_x": 12,
+   "origin_y": 20,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 0,
+    "gold": 3,
+    "production": 0,
+    "science": 0
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 138,
+  "net": 22.2969,
+  "alternatives": [
+   {
+    "city": "V\u00e4ster\u00e5s",
+    "at": [
+     9,
+     18
+    ],
+    "pop": 4,
+    "housing": 4,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Uppsala",
+    "at": [
+     16,
+     21
+    ],
+    "pop": 4,
+    "housing": 5,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Link\u00f6ping",
+    "at": [
+     13,
+     16
+    ],
+    "pop": 3,
+    "housing": 5,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T194046Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "turn": 88,
+  "frame": 0,
+  "trader": 2162689,
+  "from_xy": [
+   16,
+   21
+  ],
+  "city": "Uppsala",
+  "population": 7,
+  "build": null,
+  "quote": {
+   "dest": 262147,
+   "dest_player": 2,
+   "dest_x": 5,
+   "dest_y": 21,
+   "origin": 196610,
+   "origin_x": 16,
+   "origin_y": 21,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 0,
+    "gold": 4,
+    "production": 2,
+    "science": 1
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 132,
+  "net": 29,
+  "alternatives": [
+   {
+    "city": "Link\u00f6ping",
+    "at": [
+     13,
+     16
+    ],
+    "pop": 5,
+    "housing": 5,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Karlstad",
+    "at": [
+     20,
+     15
+    ],
+    "pop": 3,
+    "housing": 2,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261228T020543Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "turn": 87,
+  "frame": 0,
+  "trader": 2818064,
+  "from_xy": [
+   49,
+   37
+  ],
+  "city": "Montr\u00e9al",
+  "population": 7,
+  "build": null,
+  "quote": {
+   "dest": 65536,
+   "dest_player": 5,
+   "dest_x": 61,
+   "dest_y": 33,
+   "origin": 131073,
+   "origin_x": 49,
+   "origin_y": 37,
+   "yields": {
+    "culture": 1,
+    "faith": 0,
+    "food": 0,
+    "gold": 5,
+    "production": 0,
+    "science": 1
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 137,
+  "net": 33.6094,
+  "alternatives": [
+   {
+    "city": "Ottawa",
+    "at": [
+     52,
+     35
+    ],
+    "pop": 8,
+    "housing": 10,
+    "food_surplus": 7,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Hamilton",
+    "at": [
+     48,
+     32
+    ],
+    "pop": 5,
+    "housing": 7,
+    "food_surplus": 5,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261228T020543Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "turn": 96,
+  "frame": 0,
+  "trader": 1966088,
+  "from_xy": [
+   49,
+   37
+  ],
+  "city": "Montr\u00e9al",
+  "population": 9,
+  "build": null,
+  "quote": {
+   "dest": 458758,
+   "dest_player": 5,
+   "dest_x": 67,
+   "dest_y": 28,
+   "origin": 131073,
+   "origin_x": 49,
+   "origin_y": 37,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 0,
+    "gold": 8.71094,
+    "production": 1,
+    "science": 1
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 291,
+  "net": 33.6953,
+  "alternatives": [
+   {
+    "city": "Ottawa",
+    "at": [
+     52,
+     35
+    ],
+    "pop": 10,
+    "housing": 11,
+    "food_surplus": 13,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Hamilton",
+    "at": [
+     48,
+     32
+    ],
+    "pop": 6,
+    "housing": 8,
+    "food_surplus": 5,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261228T022501Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "turn": 76,
+  "frame": 0,
+  "trader": 1245196,
+  "from_xy": [
+   65,
+   9
+  ],
+  "city": "Quebec City",
+  "population": 8,
+  "build": "UNIT_SETTLER",
+  "quote": {
+   "dest": 196610,
+   "dest_player": 0,
+   "dest_x": 66,
+   "dest_y": 13,
+   "origin": 131073,
+   "origin_x": 65,
+   "origin_y": 9,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 3,
+    "gold": 0,
+    "production": 2,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 16,
+  "net": 10.3555,
+  "alternatives": [
+   {
+    "city": "Ottawa",
+    "at": [
+     62,
+     10
+    ],
+    "pop": 7,
+    "housing": 10,
+    "food_surplus": 6,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "ongoing work",
+     "size",
+     "production"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Montr\u00e9al",
+    "at": [
+     66,
+     13
+    ],
+    "pop": 8,
+    "housing": 9,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "ongoing work",
+     "size",
+     "housing",
+     "amenities",
+     "production"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Halifax",
+    "at": [
+     66,
+     17
+    ],
+    "pop": 3,
+    "housing": 5,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "ongoing work",
+     "production"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Hamilton",
+    "at": [
+     60,
+     16
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "ongoing work",
+     "amenities",
+     "production"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261228T022501Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "turn": 92,
+  "frame": 0,
+  "trader": 1245196,
+  "from_xy": [
+   65,
+   9
+  ],
+  "city": "Quebec City",
+  "population": 9,
+  "build": null,
+  "quote": {
+   "dest": 65536,
+   "dest_player": 0,
+   "dest_x": 62,
+   "dest_y": 10,
+   "origin": 131073,
+   "origin_x": 65,
+   "origin_y": 9,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 0,
+    "production": 3,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 84,
+  "net": 17.4023,
+  "alternatives": [
+   {
+    "city": "Ottawa",
+    "at": [
+     62,
+     10
+    ],
+    "pop": 9,
+    "housing": 11,
+    "food_surplus": 6,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "amenities",
+     "production"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Montr\u00e9al",
+    "at": [
+     66,
+     13
+    ],
+    "pop": 9,
+    "housing": 9,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing",
+     "production"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Halifax",
+    "at": [
+     66,
+     17
+    ],
+    "pop": 4,
+    "housing": 7,
+    "food_surplus": 6,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "production"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Hamilton",
+    "at": [
+     60,
+     16
+    ],
+    "pop": 5,
+    "housing": 7,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "production"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Winnipeg",
+    "at": [
+     63,
+     14
+    ],
+    "pop": 4,
+    "housing": 5,
+    "food_surplus": 9,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "production"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Toronto",
+    "at": [
+     63,
+     6
+    ],
+    "pop": 4,
+    "housing": 6,
+    "food_surplus": 5,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "production"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Victoria",
+    "at": [
+     70,
+     8
+    ],
+    "pop": 1,
+    "housing": 3,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "amenities",
+     "production"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261228T052321Z",
+  "label": "study",
+  "lane": "diplomatic",
+  "turn": 97,
+  "frame": 0,
+  "trader": 3538965,
+  "from_xy": [
+   62,
+   33
+  ],
+  "city": "Quebec City",
+  "population": 8,
+  "build": null,
+  "quote": {
+   "dest": 458758,
+   "dest_player": 5,
+   "dest_x": 48,
+   "dest_y": 37,
+   "origin": 131073,
+   "origin_x": 62,
+   "origin_y": 33,
+   "yields": {
+    "culture": 1,
+    "faith": 0,
+    "food": 0,
+    "gold": 8.875,
+    "production": 1,
+    "science": 1
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 141,
+  "net": 45,
+  "alternatives": [
+   {
+    "city": "Vancouver",
+    "at": [
+     56,
+     39
+    ],
+    "pop": 7,
+    "housing": 7,
+    "food_surplus": 8,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Kingston",
+    "at": [
+     66,
+     30
+    ],
+    "pop": 7,
+    "housing": 9,
+    "food_surplus": 8,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Windsor",
+    "at": [
+     66,
+     34
+    ],
+    "pop": 3,
+    "housing": 5,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Halifax",
+    "at": [
+     69,
+     31
+    ],
+    "pop": 2,
+    "housing": 3,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-20261223T093630Z",
+  "label": "study",
+  "lane": "religious",
+  "turn": 76,
+  "frame": 0,
+  "trader": 1703955,
+  "from_xy": [
+   21,
+   37
+  ],
+  "city": "St. Petersburg",
+  "population": 6,
+  "build": null,
+  "quote": {
+   "dest": 196610,
+   "dest_player": 0,
+   "dest_x": 18,
+   "dest_y": 39,
+   "origin": 65536,
+   "origin_x": 21,
+   "origin_y": 37,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 3,
+    "gold": 0,
+    "production": 2,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": true,
+  "gold": 201,
+  "net": 14,
+  "alternatives": [
+   {
+    "city": "Astrakhan",
+    "at": [
+     25,
+     36
+    ],
+    "pop": 4,
+    "housing": 5,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "housing",
+     "production"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Novgorod",
+    "at": [
+     18,
+     39
+    ],
+    "pop": 4,
+    "housing": 4,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "housing",
+     "production"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Voronezh",
+    "at": [
+     13,
+     37
+    ],
+    "pop": 4,
+    "housing": 6,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "production"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Tula",
+    "at": [
+     28,
+     34
+    ],
+    "pop": 4,
+    "housing": 4,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "housing",
+     "production"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Moscow",
+    "at": [
+     10,
+     38
+    ],
+    "pop": 3,
+    "housing": 5,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "production"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Vologda",
+    "at": [
+     26,
+     40
+    ],
+    "pop": 1,
+    "housing": 5,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "production"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Kazan",
+    "at": [
+     13,
+     42
+    ],
+    "pop": 1,
+    "housing": 3,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "production"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-20261223T093630Z",
+  "label": "study",
+  "lane": "religious",
+  "turn": 88,
+  "frame": 0,
+  "trader": 5570593,
+  "from_xy": [
+   21,
+   37
+  ],
+  "city": "St. Petersburg",
+  "population": 7,
+  "build": null,
+  "quote": {
+   "dest": 65536,
+   "dest_player": 2,
+   "dest_x": 16,
+   "dest_y": 22,
+   "origin": 65536,
+   "origin_x": 21,
+   "origin_y": 37,
+   "yields": {
+    "culture": 4,
+    "faith": 1,
+    "food": 1,
+    "gold": 4,
+    "production": 2,
+    "science": 6
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 129,
+  "net": 17,
+  "alternatives": [
+   {
+    "city": "Astrakhan",
+    "at": [
+     25,
+     36
+    ],
+    "pop": 4,
+    "housing": 4,
+    "food_surplus": -2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Novgorod",
+    "at": [
+     18,
+     39
+    ],
+    "pop": 3,
+    "housing": 5,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Voronezh",
+    "at": [
+     13,
+     37
+    ],
+    "pop": 6,
+    "housing": 8,
+    "food_surplus": 7,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Tula",
+    "at": [
+     28,
+     34
+    ],
+    "pop": 3,
+    "housing": 4,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Moscow",
+    "at": [
+     10,
+     38
+    ],
+    "pop": 4,
+    "housing": 5,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Vologda",
+    "at": [
+     26,
+     40
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Kazan",
+    "at": [
+     13,
+     42
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Yaroslavl",
+    "at": [
+     22,
+     42
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Solikamsk",
+    "at": [
+     16,
+     43
+    ],
+    "pop": 2,
+    "housing": 3,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-20261223T093630Z",
+  "label": "study",
+  "lane": "religious",
+  "turn": 90,
+  "frame": 0,
+  "trader": 5701663,
+  "from_xy": [
+   21,
+   37
+  ],
+  "city": "St. Petersburg",
+  "population": 8,
+  "build": null,
+  "quote": {
+   "dest": 131073,
+   "dest_player": 2,
+   "dest_x": 18,
+   "dest_y": 19,
+   "origin": 65536,
+   "origin_x": 21,
+   "origin_y": 37,
+   "yields": {
+    "culture": 4,
+    "faith": 1,
+    "food": 0,
+    "gold": 4,
+    "production": 1,
+    "science": 6
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 42,
+  "net": 28,
+  "alternatives": [
+   {
+    "city": "Astrakhan",
+    "at": [
+     25,
+     36
+    ],
+    "pop": 4,
+    "housing": 4,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Novgorod",
+    "at": [
+     18,
+     39
+    ],
+    "pop": 4,
+    "housing": 5,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Voronezh",
+    "at": [
+     13,
+     37
+    ],
+    "pop": 7,
+    "housing": 8,
+    "food_surplus": 7,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Tula",
+    "at": [
+     28,
+     34
+    ],
+    "pop": 3,
+    "housing": 4,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Vologda",
+    "at": [
+     26,
+     40
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Kazan",
+    "at": [
+     13,
+     42
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Yaroslavl",
+    "at": [
+     22,
+     42
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Solikamsk",
+    "at": [
+     16,
+     43
+    ],
+    "pop": 2,
+    "housing": 3,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Smolensk",
+    "at": [
+     21,
+     33
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-20261223T093630Z",
+  "label": "study",
+  "lane": "religious",
+  "turn": 92,
+  "frame": 0,
+  "trader": 1703955,
+  "from_xy": [
+   21,
+   37
+  ],
+  "city": "St. Petersburg",
+  "population": 8,
+  "build": null,
+  "quote": {
+   "dest": 196610,
+   "dest_player": 2,
+   "dest_x": 21,
+   "dest_y": 21,
+   "origin": 65536,
+   "origin_x": 21,
+   "origin_y": 37,
+   "yields": {
+    "culture": 3,
+    "faith": 1,
+    "food": 0,
+    "gold": 4,
+    "production": 1,
+    "science": 6
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 113,
+  "net": 37,
+  "alternatives": [
+   {
+    "city": "Astrakhan",
+    "at": [
+     25,
+     36
+    ],
+    "pop": 4,
+    "housing": 4,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Novgorod",
+    "at": [
+     18,
+     39
+    ],
+    "pop": 4,
+    "housing": 5,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Voronezh",
+    "at": [
+     13,
+     37
+    ],
+    "pop": 7,
+    "housing": 8,
+    "food_surplus": 8,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Tula",
+    "at": [
+     28,
+     34
+    ],
+    "pop": 4,
+    "housing": 6,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Vologda",
+    "at": [
+     26,
+     40
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Kazan",
+    "at": [
+     13,
+     42
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Yaroslavl",
+    "at": [
+     22,
+     42
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Solikamsk",
+    "at": [
+     16,
+     43
+    ],
+    "pop": 2,
+    "housing": 3,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Smolensk",
+    "at": [
+     21,
+     33
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-20261223T093630Z",
+  "label": "study",
+  "lane": "religious",
+  "turn": 100,
+  "frame": 0,
+  "trader": 6881328,
+  "from_xy": [
+   21,
+   37
+  ],
+  "city": "St. Petersburg",
+  "population": 8,
+  "build": null,
+  "quote": {
+   "dest": 262147,
+   "dest_player": 5,
+   "dest_x": 9,
+   "dest_y": 15,
+   "origin": 65536,
+   "origin_x": 21,
+   "origin_y": 37,
+   "yields": {
+    "culture": 4,
+    "faith": 1,
+    "food": 0,
+    "gold": 4,
+    "production": 0,
+    "science": 1
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 191,
+  "net": 65,
+  "alternatives": [
+   {
+    "city": "Astrakhan",
+    "at": [
+     25,
+     36
+    ],
+    "pop": 5,
+    "housing": 5,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Novgorod",
+    "at": [
+     18,
+     39
+    ],
+    "pop": 4,
+    "housing": 9,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Voronezh",
+    "at": [
+     13,
+     37
+    ],
+    "pop": 7,
+    "housing": 8,
+    "food_surplus": 8,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Tula",
+    "at": [
+     28,
+     34
+    ],
+    "pop": 5,
+    "housing": 6,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Vologda",
+    "at": [
+     26,
+     40
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Kazan",
+    "at": [
+     13,
+     42
+    ],
+    "pop": 3,
+    "housing": 8,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Yaroslavl",
+    "at": [
+     22,
+     42
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Solikamsk",
+    "at": [
+     16,
+     43
+    ],
+    "pop": 2,
+    "housing": 3,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Smolensk",
+    "at": [
+     21,
+     33
+    ],
+    "pop": 4,
+    "housing": 6,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-20261224T005956Z",
+  "label": "study",
+  "lane": "religious",
+  "turn": 93,
+  "frame": 0,
+  "trader": 1638403,
+  "from_xy": [
+   15,
+   8
+  ],
+  "city": "St. Petersburg",
+  "population": 8,
+  "build": null,
+  "quote": {
+   "dest": 327684,
+   "dest_player": 2,
+   "dest_x": 19,
+   "dest_y": 20,
+   "origin": 65536,
+   "origin_x": 15,
+   "origin_y": 8,
+   "yields": {
+    "culture": 7,
+    "faith": 0,
+    "food": 0,
+    "gold": 5,
+    "production": 1,
+    "science": 9
+   }
+  },
+  "domestic": false,
+  "at_war": true,
+  "gold": 51,
+  "net": 13,
+  "alternatives": [
+   {
+    "city": "Tula",
+    "at": [
+     12,
+     4
+    ],
+    "pop": 3,
+    "housing": 5,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 2,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Astrakhan",
+    "at": [
+     21,
+     8
+    ],
+    "pop": 3,
+    "housing": 6,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 2,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-20261224T022943Z",
+  "label": "study",
+  "lane": "religious",
+  "turn": 81,
+  "frame": 0,
+  "trader": 589828,
+  "from_xy": [
+   58,
+   38
+  ],
+  "city": "St. Petersburg",
+  "population": 6,
+  "build": null,
+  "quote": {
+   "dest": 65536,
+   "dest_player": 1,
+   "dest_x": 65,
+   "dest_y": 32,
+   "origin": 65536,
+   "origin_x": 58,
+   "origin_y": 38,
+   "yields": {
+    "culture": 2,
+    "faith": 0,
+    "food": 0,
+    "gold": 4,
+    "production": 2,
+    "science": 5
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 57,
+  "net": 3.59766,
+  "alternatives": [
+   {
+    "city": "Moscow",
+    "at": [
+     57,
+     42
+    ],
+    "pop": 4,
+    "housing": 8,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "production",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Voronezh",
+    "at": [
+     61,
+     39
+    ],
+    "pop": 5,
+    "housing": 10,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "production",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-20261223T152003Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 49,
+  "frame": 0,
+  "trader": 851971,
+  "from_xy": [
+   17,
+   12
+  ],
+  "city": "Thebes",
+  "population": 5,
+  "build": "BUILDING_WALLS",
+  "quote": {
+   "dest": 262147,
+   "dest_player": 0,
+   "dest_x": 13,
+   "dest_y": 11,
+   "origin": 65536,
+   "origin_x": 17,
+   "origin_y": 12,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 2,
+    "production": 2,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 74,
+  "net": 15,
+  "alternatives": [
+   {
+    "city": "R\u00e2-Kedet",
+    "at": [
+     20,
+     11
+    ],
+    "pop": 4,
+    "housing": 5,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 2,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "ongoing work",
+     "housing",
+     "production",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Memphis",
+    "at": [
+     17,
+     7
+    ],
+    "pop": 4,
+    "housing": 5,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 2,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "ongoing work",
+     "housing",
+     "production",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "\u1ec9wnw",
+    "at": [
+     13,
+     11
+    ],
+    "pop": 4,
+    "housing": 6,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 2,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "ongoing work",
+     "production",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Shedet",
+    "at": [
+     21,
+     6
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 2,
+     "production": 1,
+     "science": 0
+    },
+    "skip": [
+     "ongoing work",
+     "production",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-20261223T152003Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 94,
+  "frame": 0,
+  "trader": 2686984,
+  "from_xy": [
+   17,
+   12
+  ],
+  "city": "Thebes",
+  "population": 9,
+  "build": "UNIT_BUILDER",
+  "quote": {
+   "dest": 262147,
+   "dest_player": 3,
+   "dest_x": 12,
+   "dest_y": 22,
+   "origin": 65536,
+   "origin_x": 17,
+   "origin_y": 12,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 0,
+    "gold": 6,
+    "production": 2,
+    "science": 1
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 125,
+  "net": 38.0117,
+  "alternatives": [
+   {
+    "city": "\u1ec9wnw",
+    "at": [
+     13,
+     11
+    ],
+    "pop": 6,
+    "housing": 6,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Shedet",
+    "at": [
+     21,
+     6
+    ],
+    "pop": 6,
+    "housing": 5,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Swenett",
+    "at": [
+     13,
+     7
+    ],
+    "pop": 4,
+    "housing": 4,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Nekhen",
+    "at": [
+     23,
+     13
+    ],
+    "pop": 4,
+    "housing": 5,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Apu",
+    "at": [
+     16,
+     3
+    ],
+    "pop": 2,
+    "housing": 3,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t11-20261229T042750Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 89,
+  "frame": 0,
+  "trader": 1048585,
+  "from_xy": [
+   19,
+   17
+  ],
+  "city": "Chengdu",
+  "population": 11,
+  "build": "BUILDING_CASTLE",
+  "quote": {
+   "dest": 262147,
+   "dest_player": 4,
+   "dest_x": 18,
+   "dest_y": 29,
+   "origin": 131073,
+   "origin_x": 19,
+   "origin_y": 17,
+   "yields": {
+    "culture": 1,
+    "faith": 1,
+    "food": 0,
+    "gold": 8,
+    "production": 1,
+    "science": 1
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 151,
+  "net": 24.1055,
+  "alternatives": [
+   {
+    "city": "Beijing",
+    "at": [
+     16,
+     19
+    ],
+    "pop": 10,
+    "housing": 12,
+    "food_surplus": 13,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "ongoing work",
+     "size",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Longxi",
+    "at": [
+     16,
+     15
+    ],
+    "pop": 7,
+    "housing": 12,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "ongoing work",
+     "size",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Jiaodong",
+    "at": [
+     23,
+     19
+    ],
+    "pop": 5,
+    "housing": 6,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "ongoing work",
+     "housing",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Guangzhou",
+    "at": [
+     23,
+     24
+    ],
+    "pop": 5,
+    "housing": 6,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "ongoing work",
+     "housing",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t11-20261229T042750Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 90,
+  "frame": 0,
+  "trader": 1966090,
+  "from_xy": [
+   19,
+   17
+  ],
+  "city": "Chengdu",
+  "population": 11,
+  "build": null,
+  "quote": {
+   "dest": 65536,
+   "dest_player": 0,
+   "dest_x": 20,
+   "dest_y": 21,
+   "origin": 131073,
+   "origin_x": 19,
+   "origin_y": 17,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 3,
+    "gold": 0,
+    "production": 3,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 173,
+  "net": 30.1055,
+  "alternatives": [
+   {
+    "city": "Beijing",
+    "at": [
+     16,
+     19
+    ],
+    "pop": 11,
+    "housing": 12,
+    "food_surplus": 16,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing",
+     "amenities"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Longxi",
+    "at": [
+     16,
+     15
+    ],
+    "pop": 7,
+    "housing": 12,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Jiaodong",
+    "at": [
+     23,
+     19
+    ],
+    "pop": 5,
+    "housing": 6,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "amenities"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Guangzhou",
+    "at": [
+     23,
+     24
+    ],
+    "pop": 5,
+    "housing": 6,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "amenities"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t11-20261229T042750Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 99,
+  "frame": 0,
+  "trader": 1048585,
+  "from_xy": [
+   19,
+   17
+  ],
+  "city": "Chengdu",
+  "population": 13,
+  "build": null,
+  "quote": {
+   "dest": 131073,
+   "dest_player": 5,
+   "dest_x": 5,
+   "dest_y": 16,
+   "origin": 131073,
+   "origin_x": 19,
+   "origin_y": 17,
+   "yields": {
+    "culture": 1,
+    "faith": 0,
+    "food": 0,
+    "gold": 6.65625,
+    "production": 1,
+    "science": 3
+   }
+  },
+  "domestic": false,
+  "at_war": true,
+  "gold": 220,
+  "net": -0.191406,
+  "alternatives": [
+   {
+    "city": "Beijing",
+    "at": [
+     16,
+     19
+    ],
+    "pop": 12,
+    "housing": 13,
+    "food_surplus": 20,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "size",
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Longxi",
+    "at": [
+     16,
+     15
+    ],
+    "pop": 7,
+    "housing": 12,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "size",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Jiaodong",
+    "at": [
+     23,
+     19
+    ],
+    "pop": 7,
+    "housing": 7,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "size",
+     "housing",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Guangzhou",
+    "at": [
+     23,
+     24
+    ],
+    "pop": 7,
+    "housing": 8,
+    "food_surplus": 6,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "size",
+     "housing",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Handan",
+    "at": [
+     16,
+     11
+    ],
+    "pop": 2,
+    "housing": 3,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Changsha",
+    "at": [
+     23,
+     15
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T202542Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 43,
+  "frame": 0,
+  "trader": 393220,
+  "from_xy": [
+   16,
+   19
+  ],
+  "city": "Uruk",
+  "population": 5,
+  "build": "UNIT_SETTLER",
+  "quote": {
+   "dest": 131073,
+   "dest_player": 0,
+   "dest_x": 17,
+   "dest_y": 23,
+   "origin": 65536,
+   "origin_x": 16,
+   "origin_y": 19,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 1,
+    "gold": 0,
+    "production": 1,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 50,
+  "net": 13,
+  "alternatives": [
+   {
+    "city": "Kish",
+    "at": [
+     17,
+     23
+    ],
+    "pop": 4,
+    "housing": 5,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "ongoing work",
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Nippur",
+    "at": [
+     20,
+     17
+    ],
+    "pop": 4,
+    "housing": 5,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "ongoing work",
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Bad-Tibira",
+    "at": [
+     15,
+     26
+    ],
+    "pop": 2,
+    "housing": 2,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "ongoing work",
+     "housing"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T202542Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 59,
+  "frame": 0,
+  "trader": 393220,
+  "from_xy": [
+   16,
+   19
+  ],
+  "city": "Uruk",
+  "population": 7,
+  "build": null,
+  "quote": {
+   "dest": 131073,
+   "dest_player": 0,
+   "dest_x": 17,
+   "dest_y": 23,
+   "origin": 65536,
+   "origin_x": 16,
+   "origin_y": 19,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 0,
+    "production": 1,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 135,
+  "net": 20,
+  "alternatives": [
+   {
+    "city": "Kish",
+    "at": [
+     17,
+     23
+    ],
+    "pop": 5,
+    "housing": 5,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Nippur",
+    "at": [
+     20,
+     17
+    ],
+    "pop": 5,
+    "housing": 8,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   },
+   {
+    "city": "Bad-Tibira",
+    "at": [
+     15,
+     26
+    ],
+    "pop": 4,
+    "housing": 5,
+    "food_surplus": 6,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Isin",
+    "at": [
+     24,
+     15
+    ],
+    "pop": 3,
+    "housing": 3,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T202542Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 63,
+  "frame": 0,
+  "trader": 1572870,
+  "from_xy": [
+   16,
+   19
+  ],
+  "city": "Uruk",
+  "population": 8,
+  "build": null,
+  "quote": {
+   "dest": 196610,
+   "dest_player": 0,
+   "dest_x": 20,
+   "dest_y": 17,
+   "origin": 65536,
+   "origin_x": 16,
+   "origin_y": 19,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 0,
+    "production": 1,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 49,
+  "net": 18,
+  "alternatives": [
+   {
+    "city": "Kish",
+    "at": [
+     17,
+     23
+    ],
+    "pop": 5,
+    "housing": 5,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Nippur",
+    "at": [
+     20,
+     17
+    ],
+    "pop": 5,
+    "housing": 8,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   },
+   {
+    "city": "Bad-Tibira",
+    "at": [
+     15,
+     26
+    ],
+    "pop": 5,
+    "housing": 5,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Isin",
+    "at": [
+     24,
+     15
+    ],
+    "pop": 3,
+    "housing": 3,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ur",
+    "at": [
+     17,
+     15
+    ],
+    "pop": 1,
+    "housing": 3,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T202542Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 75,
+  "frame": 0,
+  "trader": 393220,
+  "from_xy": [
+   16,
+   19
+  ],
+  "city": "Uruk",
+  "population": 10,
+  "build": "DISTRICT_INDUSTRIAL_ZONE",
+  "quote": {
+   "dest": 524295,
+   "dest_player": 2,
+   "dest_x": 15,
+   "dest_y": 30,
+   "origin": 65536,
+   "origin_x": 16,
+   "origin_y": 19,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 0,
+    "gold": 12,
+    "production": 0,
+    "science": 1
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 75,
+  "net": 24,
+  "alternatives": [
+   {
+    "city": "Kish",
+    "at": [
+     17,
+     23
+    ],
+    "pop": 6,
+    "housing": 9,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Nippur",
+    "at": [
+     20,
+     17
+    ],
+    "pop": 7,
+    "housing": 9,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Bad-Tibira",
+    "at": [
+     15,
+     26
+    ],
+    "pop": 5,
+    "housing": 7,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Isin",
+    "at": [
+     24,
+     15
+    ],
+    "pop": 4,
+    "housing": 5,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ur",
+    "at": [
+     17,
+     15
+    ],
+    "pop": 2,
+    "housing": 6,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Lagash",
+    "at": [
+     20,
+     13
+    ],
+    "pop": 2,
+    "housing": 3,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Shuruppak",
+    "at": [
+     17,
+     11
+    ],
+    "pop": 3,
+    "housing": 3,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T202542Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 83,
+  "frame": 0,
+  "trader": 1572870,
+  "from_xy": [
+   16,
+   19
+  ],
+  "city": "Uruk",
+  "population": 10,
+  "build": "BUILDING_WORKSHOP",
+  "quote": {
+   "dest": 131073,
+   "dest_player": 0,
+   "dest_x": 17,
+   "dest_y": 23,
+   "origin": 65536,
+   "origin_x": 16,
+   "origin_y": 19,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 3,
+    "gold": 0,
+    "production": 3,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 101,
+  "net": 61.8008,
+  "alternatives": [
+   {
+    "city": "Kish",
+    "at": [
+     17,
+     23
+    ],
+    "pop": 8,
+    "housing": 10,
+    "food_surplus": 7,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Nippur",
+    "at": [
+     20,
+     17
+    ],
+    "pop": 7,
+    "housing": 11,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Bad-Tibira",
+    "at": [
+     15,
+     26
+    ],
+    "pop": 6,
+    "housing": 7,
+    "food_surplus": 10,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Isin",
+    "at": [
+     24,
+     15
+    ],
+    "pop": 5,
+    "housing": 8,
+    "food_surplus": 7,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "amenities"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ur",
+    "at": [
+     17,
+     15
+    ],
+    "pop": 3,
+    "housing": 6,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   },
+   {
+    "city": "Lagash",
+    "at": [
+     20,
+     13
+    ],
+    "pop": 2,
+    "housing": 3,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Shuruppak",
+    "at": [
+     17,
+     11
+    ],
+    "pop": 4,
+    "housing": 3,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Eridu",
+    "at": [
+     23,
+     19
+    ],
+    "pop": 1,
+    "housing": 3,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T202542Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 87,
+  "frame": 0,
+  "trader": 2424843,
+  "from_xy": [
+   16,
+   19
+  ],
+  "city": "Uruk",
+  "population": 11,
+  "build": null,
+  "quote": {
+   "dest": 65536,
+   "dest_player": 11,
+   "dest_x": 11,
+   "dest_y": 20,
+   "origin": 65536,
+   "origin_x": 16,
+   "origin_y": 19,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 1,
+    "gold": 10,
+    "production": 1,
+    "science": 0
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 259,
+  "net": 61,
+  "alternatives": [
+   {
+    "city": "Kish",
+    "at": [
+     17,
+     23
+    ],
+    "pop": 8,
+    "housing": 10,
+    "food_surplus": 7,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Nippur",
+    "at": [
+     20,
+     17
+    ],
+    "pop": 7,
+    "housing": 9,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Bad-Tibira",
+    "at": [
+     15,
+     26
+    ],
+    "pop": 7,
+    "housing": 7,
+    "food_surplus": 8,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Isin",
+    "at": [
+     24,
+     15
+    ],
+    "pop": 6,
+    "housing": 8,
+    "food_surplus": 6,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ur",
+    "at": [
+     17,
+     15
+    ],
+    "pop": 3,
+    "housing": 6,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Lagash",
+    "at": [
+     20,
+     13
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Shuruppak",
+    "at": [
+     17,
+     11
+    ],
+    "pop": 4,
+    "housing": 5,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Eridu",
+    "at": [
+     23,
+     19
+    ],
+    "pop": 2,
+    "housing": 4,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T202542Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 98,
+  "frame": 0,
+  "trader": 3407887,
+  "from_xy": [
+   16,
+   19
+  ],
+  "city": "Uruk",
+  "population": 11,
+  "build": null,
+  "quote": {
+   "dest": 196610,
+   "dest_player": 0,
+   "dest_x": 20,
+   "dest_y": 17,
+   "origin": 65536,
+   "origin_x": 16,
+   "origin_y": 19,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 0,
+    "production": 3,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 116,
+  "net": 110,
+  "alternatives": [
+   {
+    "city": "Bad-Tibira",
+    "at": [
+     15,
+     26
+    ],
+    "pop": 7,
+    "housing": 7,
+    "food_surplus": 11,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Isin",
+    "at": [
+     24,
+     15
+    ],
+    "pop": 7,
+    "housing": 8,
+    "food_surplus": 7,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Ur",
+    "at": [
+     17,
+     15
+    ],
+    "pop": 4,
+    "housing": 6,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   },
+   {
+    "city": "Lagash",
+    "at": [
+     20,
+     13
+    ],
+    "pop": 4,
+    "housing": 5,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Shuruppak",
+    "at": [
+     17,
+     11
+    ],
+    "pop": 5,
+    "housing": 6,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Eridu",
+    "at": [
+     23,
+     19
+    ],
+    "pop": 3,
+    "housing": 4,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Victoria",
+    "at": [
+     21,
+     24
+    ],
+    "pop": 9,
+    "housing": 9,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "housing"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Larsa",
+    "at": [
+     14,
+     9
+    ],
+    "pop": 1,
+    "housing": 5,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 4,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T204824Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 50,
+  "frame": 0,
+  "trader": 786440,
+  "from_xy": [
+   7,
+   22
+  ],
+  "city": "London",
+  "population": 4,
+  "build": "UNIT_ARCHER",
+  "quote": {
+   "dest": 65536,
+   "dest_player": 9,
+   "dest_x": 13,
+   "dest_y": 9,
+   "origin": 65536,
+   "origin_x": 7,
+   "origin_y": 22,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 0,
+    "gold": 3,
+    "production": 0,
+    "science": 1
+   }
+  },
+  "domestic": false,
+  "at_war": true,
+  "gold": 123,
+  "net": 11,
+  "alternatives": [
+   {
+    "city": "Leeds",
+    "at": [
+     8,
+     18
+    ],
+    "pop": 5,
+    "housing": 6,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "size",
+     "housing",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T204824Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 54,
+  "frame": 0,
+  "trader": 786440,
+  "from_xy": [
+   7,
+   22
+  ],
+  "city": "London",
+  "population": 5,
+  "build": "UNIT_ARCHER",
+  "quote": {
+   "dest": 131073,
+   "dest_player": 0,
+   "dest_x": 8,
+   "dest_y": 18,
+   "origin": 65536,
+   "origin_x": 7,
+   "origin_y": 22,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 0,
+    "production": 1,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": true,
+  "gold": 49,
+  "net": 6,
+  "alternatives": [
+   {
+    "city": "Leeds",
+    "at": [
+     8,
+     18
+    ],
+    "pop": 5,
+    "housing": 6,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "size",
+     "housing",
+     "amenities",
+     "danger"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T204824Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 61,
+  "frame": 0,
+  "trader": 1376261,
+  "from_xy": [
+   7,
+   22
+  ],
+  "city": "London",
+  "population": 5,
+  "build": null,
+  "quote": {
+   "dest": 262147,
+   "dest_player": 2,
+   "dest_x": 13,
+   "dest_y": 21,
+   "origin": 65536,
+   "origin_x": 7,
+   "origin_y": 22,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 0,
+    "gold": 3,
+    "production": 1,
+    "science": 1
+   }
+  },
+  "domestic": false,
+  "at_war": true,
+  "gold": 21,
+  "net": -2,
+  "alternatives": []
+ },
+ {
+  "game": "civvis-t12-20261224T204824Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 71,
+  "frame": 0,
+  "trader": 1376261,
+  "from_xy": [
+   7,
+   22
+  ],
+  "city": "London",
+  "population": 6,
+  "build": "BUILDING_MONUMENT",
+  "quote": {
+   "dest": 851979,
+   "dest_player": 3,
+   "dest_x": 9,
+   "dest_y": 9,
+   "origin": 65536,
+   "origin_x": 7,
+   "origin_y": 22,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 0,
+    "gold": 6,
+    "production": 0,
+    "science": 0
+   }
+  },
+  "domestic": false,
+  "at_war": true,
+  "gold": 92,
+  "net": 7,
+  "alternatives": []
+ },
+ {
+  "game": "civvis-t12-20261224T205307Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 59,
+  "frame": 0,
+  "trader": 1507330,
+  "from_xy": [
+   26,
+   36
+  ],
+  "city": "Pella",
+  "population": 5,
+  "build": "UNIT_BUILDER",
+  "quote": {
+   "dest": 262147,
+   "dest_player": 0,
+   "dest_x": 29,
+   "dest_y": 37,
+   "origin": 65536,
+   "origin_x": 26,
+   "origin_y": 36,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 0,
+    "production": 2,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 66,
+  "net": 22.9023,
+  "alternatives": [
+   {
+    "city": "Methone",
+    "at": [
+     26,
+     32
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [],
+    "strict": false
+   },
+   {
+    "city": "Alexandria by the Latmus",
+    "at": [
+     29,
+     37
+    ],
+    "pop": 4,
+    "housing": 6,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T205307Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 65,
+  "frame": 0,
+  "trader": 1900558,
+  "from_xy": [
+   26,
+   36
+  ],
+  "city": "Pella",
+  "population": 6,
+  "build": "BUILDING_GRANARY",
+  "quote": {
+   "dest": 327684,
+   "dest_player": 0,
+   "dest_x": 23,
+   "dest_y": 34,
+   "origin": 65536,
+   "origin_x": 26,
+   "origin_y": 36,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 0,
+    "production": 2,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 213,
+  "net": 26.6055,
+  "alternatives": [
+   {
+    "city": "Methone",
+    "at": [
+     26,
+     32
+    ],
+    "pop": 3,
+    "housing": 5,
+    "food_surplus": -3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "amenities"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Alexandria by the Latmus",
+    "at": [
+     29,
+     37
+    ],
+    "pop": 5,
+    "housing": 8,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "amenities"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Amphipolis",
+    "at": [
+     23,
+     34
+    ],
+    "pop": 1,
+    "housing": 2,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T205307Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 70,
+  "frame": 0,
+  "trader": 2097165,
+  "from_xy": [
+   26,
+   36
+  ],
+  "city": "Pella",
+  "population": 7,
+  "build": null,
+  "quote": {
+   "dest": 196610,
+   "dest_player": 0,
+   "dest_x": 26,
+   "dest_y": 32,
+   "origin": 65536,
+   "origin_x": 26,
+   "origin_y": 36,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 1,
+    "gold": 0,
+    "production": 2,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 200,
+  "net": 22,
+  "alternatives": [
+   {
+    "city": "Methone",
+    "at": [
+     26,
+     32
+    ],
+    "pop": 2,
+    "housing": 6,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   },
+   {
+    "city": "Alexandria by the Latmus",
+    "at": [
+     29,
+     37
+    ],
+    "pop": 5,
+    "housing": 8,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   },
+   {
+    "city": "Amphipolis",
+    "at": [
+     23,
+     34
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T205307Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 71,
+  "frame": 0,
+  "trader": 1245194,
+  "from_xy": [
+   26,
+   36
+  ],
+  "city": "Pella",
+  "population": 7,
+  "build": null,
+  "quote": {
+   "dest": 131073,
+   "dest_player": 0,
+   "dest_x": 22,
+   "dest_y": 38,
+   "origin": 65536,
+   "origin_x": 26,
+   "origin_y": 36,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 0,
+    "production": 2,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 222,
+  "net": 29,
+  "alternatives": [
+   {
+    "city": "Methone",
+    "at": [
+     26,
+     32
+    ],
+    "pop": 2,
+    "housing": 6,
+    "food_surplus": 3,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   },
+   {
+    "city": "Alexandria by the Latmus",
+    "at": [
+     29,
+     37
+    ],
+    "pop": 6,
+    "housing": 8,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   },
+   {
+    "city": "Amphipolis",
+    "at": [
+     23,
+     34
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T205307Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 75,
+  "frame": 0,
+  "trader": 1507330,
+  "from_xy": [
+   26,
+   36
+  ],
+  "city": "Pella",
+  "population": 8,
+  "build": null,
+  "quote": {
+   "dest": 65536,
+   "dest_player": 6,
+   "dest_x": 27,
+   "dest_y": 22,
+   "origin": 65536,
+   "origin_x": 26,
+   "origin_y": 36,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 0,
+    "gold": 3,
+    "production": 0,
+    "science": 0
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 333,
+  "net": 23.4062,
+  "alternatives": [
+   {
+    "city": "Methone",
+    "at": [
+     26,
+     32
+    ],
+    "pop": 3,
+    "housing": 6,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Alexandria by the Latmus",
+    "at": [
+     29,
+     37
+    ],
+    "pop": 6,
+    "housing": 8,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Amphipolis",
+    "at": [
+     23,
+     34
+    ],
+    "pop": 2,
+    "housing": 2,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T205307Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 76,
+  "frame": 0,
+  "trader": 2228239,
+  "from_xy": [
+   26,
+   36
+  ],
+  "city": "Pella",
+  "population": 8,
+  "build": "BUILDING_CONSULATE",
+  "quote": {
+   "dest": 262147,
+   "dest_player": 0,
+   "dest_x": 29,
+   "dest_y": 37,
+   "origin": 65536,
+   "origin_x": 26,
+   "origin_y": 36,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 0,
+    "production": 2,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 236,
+  "net": 32,
+  "alternatives": [
+   {
+    "city": "Methone",
+    "at": [
+     26,
+     32
+    ],
+    "pop": 3,
+    "housing": 6,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   },
+   {
+    "city": "Alexandria by the Latmus",
+    "at": [
+     29,
+     37
+    ],
+    "pop": 6,
+    "housing": 8,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   },
+   {
+    "city": "Amphipolis",
+    "at": [
+     23,
+     34
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T205307Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 77,
+  "frame": 0,
+  "trader": 2359312,
+  "from_xy": [
+   26,
+   36
+  ],
+  "city": "Pella",
+  "population": 8,
+  "build": null,
+  "quote": {
+   "dest": 589831,
+   "dest_player": 2,
+   "dest_x": 18,
+   "dest_y": 28,
+   "origin": 65536,
+   "origin_x": 26,
+   "origin_y": 36,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 0,
+    "gold": 3,
+    "production": 1,
+    "science": 1
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 133,
+  "net": 29,
+  "alternatives": [
+   {
+    "city": "Methone",
+    "at": [
+     26,
+     32
+    ],
+    "pop": 3,
+    "housing": 6,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Alexandria by the Latmus",
+    "at": [
+     29,
+     37
+    ],
+    "pop": 6,
+    "housing": 8,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Amphipolis",
+    "at": [
+     23,
+     34
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Alexandria",
+    "at": [
+     29,
+     29
+    ],
+    "pop": 1,
+    "housing": 5,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T205307Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 81,
+  "frame": 0,
+  "trader": 1900558,
+  "from_xy": [
+   26,
+   36
+  ],
+  "city": "Pella",
+  "population": 9,
+  "build": null,
+  "quote": {
+   "dest": 327684,
+   "dest_player": 0,
+   "dest_x": 23,
+   "dest_y": 34,
+   "origin": 65536,
+   "origin_x": 26,
+   "origin_y": 36,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 0,
+    "production": 2,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 236,
+  "net": 20,
+  "alternatives": [
+   {
+    "city": "Methone",
+    "at": [
+     26,
+     32
+    ],
+    "pop": 4,
+    "housing": 7,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   },
+   {
+    "city": "Alexandria by the Latmus",
+    "at": [
+     29,
+     37
+    ],
+    "pop": 6,
+    "housing": 10,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   },
+   {
+    "city": "Amphipolis",
+    "at": [
+     23,
+     34
+    ],
+    "pop": 2,
+    "housing": 6,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   },
+   {
+    "city": "Alexandria",
+    "at": [
+     29,
+     29
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 5,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [],
+    "strict": true
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T205307Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 86,
+  "frame": 0,
+  "trader": 2097165,
+  "from_xy": [
+   26,
+   36
+  ],
+  "city": "Pella",
+  "population": 10,
+  "build": null,
+  "quote": {
+   "dest": 196610,
+   "dest_player": 0,
+   "dest_x": 26,
+   "dest_y": 32,
+   "origin": 65536,
+   "origin_x": 26,
+   "origin_y": 36,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 1,
+    "gold": 2,
+    "production": 2,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 424,
+  "net": 60,
+  "alternatives": [
+   {
+    "city": "Methone",
+    "at": [
+     26,
+     32
+    ],
+    "pop": 4,
+    "housing": 7,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Alexandria by the Latmus",
+    "at": [
+     29,
+     37
+    ],
+    "pop": 6,
+    "housing": 10,
+    "food_surplus": 2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Amphipolis",
+    "at": [
+     23,
+     34
+    ],
+    "pop": 2,
+    "housing": 3,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Alexandria",
+    "at": [
+     29,
+     29
+    ],
+    "pop": 3,
+    "housing": 4,
+    "food_surplus": -1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Pydna",
+    "at": [
+     27,
+     26
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 6,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T205307Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 91,
+  "frame": 0,
+  "trader": 1245194,
+  "from_xy": [
+   26,
+   36
+  ],
+  "city": "Pella",
+  "population": 11,
+  "build": "BUILDING_APADANA",
+  "quote": {
+   "dest": 131073,
+   "dest_player": 0,
+   "dest_x": 22,
+   "dest_y": 38,
+   "origin": 65536,
+   "origin_x": 26,
+   "origin_y": 36,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 2,
+    "production": 2,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 319,
+  "net": 67,
+  "alternatives": [
+   {
+    "city": "Methone",
+    "at": [
+     26,
+     32
+    ],
+    "pop": 4,
+    "housing": 8,
+    "food_surplus": 6,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Alexandria by the Latmus",
+    "at": [
+     29,
+     37
+    ],
+    "pop": 7,
+    "housing": 10,
+    "food_surplus": -2,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "size",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Amphipolis",
+    "at": [
+     23,
+     34
+    ],
+    "pop": 2,
+    "housing": 8,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Alexandria",
+    "at": [
+     29,
+     29
+    ],
+    "pop": 3,
+    "housing": 6,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Pydna",
+    "at": [
+     27,
+     26
+    ],
+    "pop": 4,
+    "housing": 7,
+    "food_surplus": 9,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T205307Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 92,
+  "frame": 0,
+  "trader": 1507330,
+  "from_xy": [
+   26,
+   36
+  ],
+  "city": "Pella",
+  "population": 11,
+  "build": "BUILDING_APADANA",
+  "quote": {
+   "dest": 786442,
+   "dest_player": 2,
+   "dest_x": 21,
+   "dest_y": 27,
+   "origin": 65536,
+   "origin_x": 26,
+   "origin_y": 36,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 0,
+    "gold": 5,
+    "production": 1,
+    "science": 1
+   }
+  },
+  "domestic": false,
+  "at_war": false,
+  "gold": 370,
+  "net": 53.3008,
+  "alternatives": [
+   {
+    "city": "Methone",
+    "at": [
+     26,
+     32
+    ],
+    "pop": 5,
+    "housing": 8,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Alexandria by the Latmus",
+    "at": [
+     29,
+     37
+    ],
+    "pop": 6,
+    "housing": 10,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Amphipolis",
+    "at": [
+     23,
+     34
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Alexandria",
+    "at": [
+     29,
+     29
+    ],
+    "pop": 3,
+    "housing": 4,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Pydna",
+    "at": [
+     27,
+     26
+    ],
+    "pop": 4,
+    "housing": 8,
+    "food_surplus": 11,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T205307Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 94,
+  "frame": 0,
+  "trader": 1507330,
+  "from_xy": [
+   26,
+   36
+  ],
+  "city": "Pella",
+  "population": 11,
+  "build": "PROJECT_ENHANCE_DISTRICT_CAMPUS",
+  "quote": {
+   "dest": 524295,
+   "dest_player": 3,
+   "dest_x": 45,
+   "dest_y": 11,
+   "origin": 65536,
+   "origin_x": 26,
+   "origin_y": 36,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 0,
+    "gold": 8,
+    "production": 0,
+    "science": 1
+   }
+  },
+  "domestic": false,
+  "at_war": true,
+  "gold": 346,
+  "net": 54,
+  "alternatives": [
+   {
+    "city": "Methone",
+    "at": [
+     26,
+     32
+    ],
+    "pop": 5,
+    "housing": 8,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Alexandria by the Latmus",
+    "at": [
+     29,
+     37
+    ],
+    "pop": 6,
+    "housing": 10,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Amphipolis",
+    "at": [
+     23,
+     34
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Alexandria",
+    "at": [
+     29,
+     29
+    ],
+    "pop": 3,
+    "housing": 5,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Pydna",
+    "at": [
+     27,
+     26
+    ],
+    "pop": 5,
+    "housing": 8,
+    "food_surplus": 11,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T205307Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 94,
+  "frame": 0,
+  "trader": 2359312,
+  "from_xy": [
+   26,
+   36
+  ],
+  "city": "Pella",
+  "population": 11,
+  "build": "PROJECT_ENHANCE_DISTRICT_CAMPUS",
+  "quote": {
+   "dest": 393221,
+   "dest_player": 0,
+   "dest_x": 29,
+   "dest_y": 29,
+   "origin": 65536,
+   "origin_x": 26,
+   "origin_y": 36,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 1,
+    "gold": 2,
+    "production": 1,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": true,
+  "gold": 346,
+  "net": 54,
+  "alternatives": [
+   {
+    "city": "Methone",
+    "at": [
+     26,
+     32
+    ],
+    "pop": 5,
+    "housing": 8,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "amenities",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Alexandria by the Latmus",
+    "at": [
+     29,
+     37
+    ],
+    "pop": 6,
+    "housing": 10,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Amphipolis",
+    "at": [
+     23,
+     34
+    ],
+    "pop": 2,
+    "housing": 5,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Alexandria",
+    "at": [
+     29,
+     29
+    ],
+    "pop": 3,
+    "housing": 5,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "other"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Pydna",
+    "at": [
+     27,
+     26
+    ],
+    "pop": 5,
+    "housing": 8,
+    "food_surplus": 11,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 2,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261224T205307Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 100,
+  "frame": 0,
+  "trader": 2228239,
+  "from_xy": [
+   26,
+   36
+  ],
+  "city": "Pella",
+  "population": 12,
+  "build": null,
+  "quote": {
+   "dest": 262147,
+   "dest_player": 0,
+   "dest_x": 29,
+   "dest_y": 37,
+   "origin": 65536,
+   "origin_x": 26,
+   "origin_y": 36,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 0,
+    "production": 3,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": true,
+  "gold": 73,
+  "net": 55,
+  "alternatives": [
+   {
+    "city": "Methone",
+    "at": [
+     26,
+     32
+    ],
+    "pop": 6,
+    "housing": 8,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "war"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Alexandria by the Latmus",
+    "at": [
+     29,
+     37
+    ],
+    "pop": 6,
+    "housing": 10,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "war"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Amphipolis",
+    "at": [
+     23,
+     34
+    ],
+    "pop": 3,
+    "housing": 5,
+    "food_surplus": 0,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "war"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Alexandria",
+    "at": [
+     29,
+     29
+    ],
+    "pop": 3,
+    "housing": 7,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "danger"
+    ],
+    "strict": false
+   },
+   {
+    "city": "Pydna",
+    "at": [
+     27,
+     26
+    ],
+    "pop": 7,
+    "housing": 8,
+    "food_surplus": 9,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 6,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "size",
+     "housing"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261229T012213Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 65,
+  "frame": 0,
+  "trader": 1572874,
+  "from_xy": [
+   7,
+   10
+  ],
+  "city": "Niani",
+  "population": 7,
+  "build": "UNIT_BUILDER",
+  "quote": {
+   "dest": 196610,
+   "dest_player": 0,
+   "dest_x": 12,
+   "dest_y": 10,
+   "origin": 65536,
+   "origin_x": 7,
+   "origin_y": 10,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 0,
+    "production": 3,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": false,
+  "gold": 47,
+  "net": 43,
+  "alternatives": [
+   {
+    "city": "Gao",
+    "at": [
+     14,
+     15
+    ],
+    "pop": 4,
+    "housing": 5,
+    "food_surplus": 4,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "housing",
+     "production"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261229T012213Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 78,
+  "frame": 0,
+  "trader": 393218,
+  "from_xy": [
+   7,
+   10
+  ],
+  "city": "Niani",
+  "population": 8,
+  "build": null,
+  "quote": {
+   "dest": 196610,
+   "dest_player": 0,
+   "dest_x": 12,
+   "dest_y": 10,
+   "origin": 65536,
+   "origin_x": 7,
+   "origin_y": 10,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 2,
+    "gold": 2,
+    "production": 3,
+    "science": 0
+   }
+  },
+  "domestic": true,
+  "at_war": true,
+  "gold": 195,
+  "net": 41.2031,
+  "alternatives": [
+   {
+    "city": "Timbuktu",
+    "at": [
+     9,
+     13
+    ],
+    "pop": 1,
+    "housing": 2,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 2,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "housing",
+     "production",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ },
+ {
+  "game": "civvis-t12-20261229T012213Z",
+  "label": "study",
+  "lane": "science",
+  "turn": 84,
+  "frame": 0,
+  "trader": 2490371,
+  "from_xy": [
+   7,
+   10
+  ],
+  "city": "Niani",
+  "population": 8,
+  "build": null,
+  "quote": {
+   "dest": 65536,
+   "dest_player": 12,
+   "dest_x": 24,
+   "dest_y": 11,
+   "origin": 65536,
+   "origin_x": 7,
+   "origin_y": 10,
+   "yields": {
+    "culture": 0,
+    "faith": 0,
+    "food": 0,
+    "gold": 3,
+    "production": 1,
+    "science": 0
+   }
+  },
+  "domestic": false,
+  "at_war": true,
+  "gold": 62,
+  "net": 41.4023,
+  "alternatives": [
+   {
+    "city": "Timbuktu",
+    "at": [
+     9,
+     13
+    ],
+    "pop": 1,
+    "housing": 2,
+    "food_surplus": 1,
+    "quote": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "skip": [
+     "war",
+     "housing",
+     "other"
+    ],
+    "strict": false
+   }
+  ]
+ }
+]
