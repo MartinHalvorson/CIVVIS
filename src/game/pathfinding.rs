@@ -955,7 +955,9 @@ impl Game {
             to_index = Some(ti);
             let class = traversal?;
             let to_tile = &map_tiles[ti];
-            if !tables.can_traverse_indexed(class, ti, to_tile, city_slots) {
+            if !tables.can_traverse_indexed(class, ti, to_tile, city_slots)
+                || self.encampment_blocks(unit)(to)
+            {
                 return None;
             }
             // Adjacent 1-step fast path: when `to` is a direct neighbor of
@@ -1190,7 +1192,7 @@ impl Game {
         let _memo = self.movement_query_memo();
         let ground = RoadGround::new(
             self,
-            unit.owner,
+            unit,
             traversal_zones.as_slice(),
             territory_access.as_slice(),
         );
@@ -1471,6 +1473,13 @@ impl Game {
                 key = vision_key(&[key, owner as u64, access as u64]);
             }
         }
+        // A religious unit has the same territorial access in peace and
+        // war, but not the same access to unfinished Encampments.
+        if !self.encampment_sites.is_empty() {
+            for (x, y) in self.closed_encampments(unit) {
+                key = vision_key(&[key, x as u64, y as u64]);
+            }
+        }
         key
     }
 
@@ -1510,15 +1519,56 @@ impl Game {
         territory_access: &[bool],
     ) -> bool {
         let unit = &self.units[&uid];
-        if self
-            .territory_owner_at(pos)
-            .is_some_and(|owner| !territory_access[owner])
+        if self.encampment_blocks(unit)(pos)
+            || self
+                .territory_owner_at(pos)
+                .is_some_and(|owner| !territory_access[owner])
         {
             return false;
         }
         self.city_at(pos)
             .map(|cid| self.cities[&cid].owner == unit.owner)
             .unwrap_or(true)
+    }
+
+    fn closed_encampments(&self, unit: &Unit) -> impl Iterator<Item = Pos> + '_ {
+        let blocked = self.encampment_blocks(unit);
+        self.encampment_sites
+            .keys()
+            .copied()
+            .filter(move |&pos| blocked(pos))
+    }
+
+    /// Apply the observing unit's extra restrictions to a private copy
+    /// of the blocked tiles. Leave the shared city and border mask intact.
+    fn unit_route_masks(&self, unit: &Unit, access: &[bool], any_denied: bool) -> RouteCityMasks {
+        let mut masks = self.build_route_city_masks(unit.owner, access, any_denied);
+        if !self.encampment_sites.is_empty() {
+            self.block_encampment_routes(unit, access, &mut masks);
+        }
+        masks
+    }
+
+    fn block_encampment_routes(&self, unit: &Unit, access: &[bool], masks: &mut RouteCityMasks) {
+        for pos in self.closed_encampments(unit) {
+            let Some(index) = self.map.tiles.index_of(pos) else {
+                continue;
+            };
+            let words = masks.3.get_or_insert_with(|| {
+                // Oversized maps usually test each tile on demand.
+                // Preserve all their city and border restrictions.
+                let len = self.map.tiles.len();
+                let mut bits = vec![0; len.div_ceil(64)];
+                let cities = self.city_by_pos.slots().as_slice();
+                for i in 0..len {
+                    if !self.can_path_through_index(unit.owner, i, access, cities) {
+                        bits[i >> 6] |= 1u64 << (i & 63);
+                    }
+                }
+                Arc::new(bits)
+            });
+            Arc::make_mut(words)[index >> 6] |= 1u64 << (index & 63);
+        }
     }
 
     /// [`Self::can_path_through_known_traversable`] for the tile at grid
@@ -2175,7 +2225,7 @@ impl Game {
         let city_slots = self.city_by_pos.slots().as_slice();
         let any_territory_denied = territory_access.iter().any(|&ok| !ok);
         let (city_bits_fit, denied_city_bits, foreign_city_bits, blocked_tile_bits) =
-            self.build_route_city_masks(owner, territory_access.as_slice(), any_territory_denied);
+            self.unit_route_masks(unit, territory_access.as_slice(), any_territory_denied);
         let blocked_tile_slice: Option<&[u64]> = blocked_tile_bits
             .as_deref()
             .filter(|bits| bits.len() * 64 >= map_tiles.len())
@@ -5491,7 +5541,7 @@ impl Game {
         let city_slots = self.city_by_pos.slots().as_slice();
         let any_territory_denied = territory_access.iter().any(|&ok| !ok);
         let (city_bits_fit, denied_city_bits, foreign_city_bits, blocked_tile_bits) =
-            self.build_route_city_masks(owner, territory_access, any_territory_denied);
+            self.unit_route_masks(unit, territory_access, any_territory_denied);
         let distance = Arc::make_mut(&mut field.distance);
         let frontier = &mut field.frontier;
         let blocked_tile_slice: Option<&[u64]> = blocked_tile_bits
@@ -6113,6 +6163,7 @@ impl Game {
             tables.unit_flags(u.kind)
         };
         let unit_is_religious = (uflags & PF_U_RELIGIOUS) != 0;
+        let encampment_blocks = self.encampment_blocks(u);
         let uid = u.id;
         move |_from_index, to_index, from_tile, to_tile| {
             if trav_base_bit == 0 {
@@ -6137,6 +6188,9 @@ impl Game {
                 return false;
             }
             let pos = to_tile.pos;
+            if encampment_blocks(pos) {
+                return false;
+            }
             if let Some(patrols) = enemy_patrols.as_deref() {
                 if self.flow_passer_enemy_patrol_blocks(patrols, u.owner, war_mask, pos) {
                     return false;
