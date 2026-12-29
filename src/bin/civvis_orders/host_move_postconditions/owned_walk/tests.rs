@@ -160,6 +160,89 @@ fn no_credit_for_another_players_unit_or_an_incomplete_walk() {
     assert_eq!(first_leg(&person, &next, &steps()), missing);
 }
 
+fn retreat(kind: &str) -> (PendingOrders, StateSnapshot, Vec<Value>) {
+    // Turn 181. A Galley at (48,5) could reach the Missionary. The
+    // controller changed its replan from (47,5) to (50,7).
+    let mut pending = march();
+    pending.turn = 181;
+    pending.frame = 1;
+    pending.before = board(181, 1, (49, 6));
+    pending.before.units[0].kind = kind.into();
+    pending.orders.truncate(1);
+    pending.orders[0].pos = Some((47, 5));
+    let mut next = board(182, 0, (50, 7));
+    next.units[0].kind = kind.into();
+    let step = |x, y, a, b| {
+        json!({"ctx":"agent","kind":"host_move","run":"game","turn":181,
+        "unit":ID,"unit_kind":kind,"from_x":x,"from_y":y,"x":a,"y":b,
+        "locally_visible":false,"state_change":false})
+    };
+    let rows = vec![
+        json!({"kind":"state","run":"game","ctx":"agent","turn":181,"frame":1}),
+        json!({"kind":"spreader_escaped","run":"game","ctx":"agent","turn":181,
+            "unit":ID,"from":[49,6],"want":[47,5],"sent":[50,7]}),
+        step(49, 6, 50, 6),
+        step(50, 6, 50, 7),
+        json!({"kind":"state","run":"game","ctx":"agent","turn":182,"frame":0}),
+    ];
+    (pending, next, rows)
+}
+
+#[test]
+fn the_next_board_and_its_steps_confirm_the_spreaders_escape() {
+    for kind in ["UNIT_MISSIONARY", "UNIT_APOSTLE"] {
+        let (pending, next, rows) = retreat(kind);
+        assert_eq!(
+            judge_walk(&pending, &next, &next, &rows),
+            [Verdict::Verified]
+        );
+        let mut stalled = pending.before.clone();
+        stalled.turn = 182;
+        stalled.frame = 0;
+        assert_eq!(
+            judge_walk(&pending, &stalled, &stalled, &rows),
+            [Verdict::Failed("did_not_move".into())]
+        );
+    }
+}
+
+#[test]
+fn a_retreat_needs_one_matching_redirect_and_an_unbroken_walk() {
+    let (pending, next, rows) = retreat("UNIT_APOSTLE");
+    let failed = [Verdict::Failed("moved_away".into())];
+    for (key, value) in [
+        ("from", json!([49, 7])),
+        ("want", json!([48, 5])),
+        ("sent", json!([50, 6])),
+        ("sent", json!([4294967346_u64, 7])),
+        ("unit", json!(1)),
+        ("turn", json!(180)),
+        ("run", json!("another")),
+    ] {
+        let mut broken = rows.clone();
+        broken[1][key] = value;
+        assert_eq!(judge_walk(&pending, &next, &next, &broken), failed, "{key}");
+    }
+    for i in 0..rows.len() {
+        let mut missing = rows.clone();
+        missing.remove(i);
+        assert_eq!(judge_walk(&pending, &next, &next, &missing), failed, "{i}");
+    }
+    for event in [
+        rows[1].clone(),
+        rows[2].clone(),
+        json!({"kind":"seat"}),
+        json!({"kind":"order_refused","ctx":"agent","run":"game",
+                    "turn":181,"unit":ID,"verb":"MOVE_TO","x":50,"y":7}),
+    ] {
+        let mut broken = rows.clone();
+        broken.insert(2, event);
+        assert_eq!(judge_walk(&pending, &next, &next, &broken), failed);
+    }
+    let (wrong, next, rows) = retreat("UNIT_KNIGHT");
+    assert_eq!(judge_walk(&wrong, &next, &next, &rows), failed);
+}
+
 fn charge() -> (PendingOrders, StateSnapshot, StateSnapshot, Vec<Value>) {
     // Turn 62. A Knight crossed both ordered tiles, struck from the
     // second and advanced. It had died by the opening of turn 63.
