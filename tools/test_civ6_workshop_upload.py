@@ -187,7 +187,39 @@ class UploadTest(unittest.TestCase):
         data = dict(game(True), resume=game(False), mixer=mixer)
         path = self.stage / "handoffs.json"
         path.write_text(json.dumps(data))
+        self.write_saves(new)
         return path, data
+
+    def write_saves(self, new, **played):
+        """What `workshop.py verify --play --after` prints, for the build that players have here."""
+        found = dict(games=9, older_build=rivals.build_id(self.old), older_saves=4, restored_strategies=7)
+        path = self.stage / "games.json"
+        path.write_text(json.dumps(dict(payload_sha256=up.file_hashes(new), played={**found, **played})))
+        return path
+
+    @mock.patch.object(up, "check_handoffs", new=lambda new: None)
+    def test_saves_of_the_version_players_have_must_go_on_with_these_files(self):
+        new = self.candidate()
+        self.with_browser(new)
+        self.write_trial(new)
+        path = self.stage / "games.json"
+        good = json.loads(path.read_text())
+        for changed, words in [
+                (None, "need games.json"), ({}, "need games.json"), (dict(good, played=None), "need games.json"),
+                # `verify` without --play, and --play without --after, name no older build.
+                (dict(payload_sha256=good["payload_sha256"]), "need games.json"),
+                (dict(good, played=dict(games=9)), "need games.json"),
+                (dict(good, payload_sha256=dict(good["payload_sha256"], **{rivals.MANIFEST: "0" * 64})), "other files"),
+                (dict(good, played=dict(good["played"], older_build="0" * 12)), "players have"),
+                (dict(good, played=dict(good["played"], older_saves=0)), "no save of the live version"),
+                (dict(good, played=dict(good["played"], restored_strategies=True)), "no save of the live version")]:
+            path.write_text(json.dumps(changed))
+            with self.subTest(words=words):
+                self.refused(words, up.upload, self.steam, new, live_copy=self.copy)
+        path.unlink()
+        self.refused("need games.json", up.upload, self.steam, new, live_copy=self.copy)
+        self.assertFalse(up.receipt(new).exists())
+        self.assertEqual(self.steam.sent, [])
 
     @mock.patch.object(up, "check_handoffs", new=lambda new: None)
     def test_only_live_handoffs_of_this_package_can_ship(self):
@@ -293,6 +325,7 @@ class UploadTest(unittest.TestCase):
         self.assertEqual((kept["replaces"], kept["version"]), (rivals.build_id(self.old), self.number))
         self.assertIn("finished", kept)
         self.assertEqual(kept["handoffs_sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertEqual(kept["games_sha256"], hashlib.sha256((self.stage / "games.json").read_bytes()).hexdigest())
         self.assertEqual(kept["parity"], new["parity"])
 
         (self.copy / rivals.MANIFEST).write_bytes(self.old[rivals.MANIFEST].encode("utf-8"))
