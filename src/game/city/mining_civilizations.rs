@@ -89,10 +89,7 @@ impl Game {
         let stands_on = |terrain: Name| self.map.tiles[&center].terrain == terrain;
         if self.has_last_best_west(pid) {
             yields.food = f64::from(u8::from(stands_on(crate::name!("tundra"))));
-        } else if self.owns_civ_unique(pid, "Mali")
-            && self.players[pid]
-                .civics
-                .contains(&crate::name!("foreign_trade"))
+        } else if self.league_centers_pay_faith(pid)
             && (stands_on(crate::name!("desert"))
                 || self
                     .city_at(center)
@@ -101,6 +98,16 @@ impl Game {
             yields.faith = 2.0;
         }
         yields
+    }
+
+    /// Whether BBG's Mali has its Faith from City Centers yet. The value of a site
+    /// changes with it, and no tile is written.
+    pub(crate) fn league_centers_pay_faith(&self, pid: usize) -> bool {
+        self.base_ruleset.uses_bbg()
+            && self.owns_civ_unique(pid, "Mali")
+            && self.players[pid]
+                .civics
+                .contains(&crate::name!("foreign_trade"))
     }
 
     /// `TRAIT_PURCHASE_COMMERCIAL_HUB_BUILDINGS_FAITH`: Mali buys the

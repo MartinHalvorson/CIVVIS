@@ -586,7 +586,7 @@
   .games-tile-value { color: #fff; font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; text-align: right; white-space: nowrap; }
   .games-tile.is-sub .games-tile-value { font-size: 21px; }
   .games-tile-unit { color: var(--muted); font-size: 11.5px; font-weight: 500; }
-  .games-tile-max { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; line-height: 1.3; text-align: right; white-space: nowrap; }
+  .games-tile-tournaments, .games-tile-max { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; line-height: 1.3; text-align: right; white-space: nowrap; }
   .games-tile-max[hidden] { display: none; }
   .games-tile-max b { color: var(--text); font-weight: 700; }
   .games-tile-spark { display: block; width: 104px; height: 36px; overflow: visible; }
@@ -936,6 +936,7 @@
         </span>
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total></span>
+          <span class="games-tile-tournaments" data-games-tournaments hidden></span>
           <span class="games-tile-max" data-games-max hidden></span>
         </span>
         <svg class="games-tile-spark" data-games-spark width="104" height="36" viewBox="0 0 104 36" aria-hidden="true"></svg>
@@ -1179,6 +1180,11 @@
       const week = Number.isFinite(part.week) ? count(part.week) : null;
       tile.querySelector("[data-games-total]").textContent = fmt(total);
       const spark = tile.querySelector("[data-games-spark]"), daily = Array.isArray(part.daily) ? part.daily.map(count) : [];
+      const tournaments = tile.querySelector("[data-games-tournaments]");
+      if (tournaments && count(part.tournaments)) {
+        tournaments.textContent = fmt(part.tournaments) + (part.tournaments === 1 ? " tournament" : " tournaments");
+        tournaments.hidden = false;
+      }
       const maxEl = tile.querySelector("[data-games-max]");
       if (maxEl) {
         let peak = 0, peakAt = -1;

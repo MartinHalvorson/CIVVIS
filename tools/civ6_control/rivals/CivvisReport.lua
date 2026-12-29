@@ -178,6 +178,12 @@ local books = {
         "Check the diplomatic standings before voting. The Statue of Liberty is worth four points in Gathering Storm."},
     {"SiegeTheDay", "Domination", "Gather a field army before pressing for capitals. Bring air power into late wars.",
         "Scout the approaches to your capital. Protect ranged units behind walls and deny the attacker a safe base for aircraft."},
+    {"JackOfAllTrades", "Balanced", "Expand steadily, play to the map and civ strengths, then pivot to the most open victory.",
+        "Watch which districts it stacks first to spot its pivot early. Keep pace in cities and Science."},
+    {"ForwardSettle", "Expansion", "Claim contested land early with aggressive Settlers, then turn a wide empire into a win.",
+        "Scout chokepoints and settle key land before it arrives. Watch for loyalty pressure and border wars."},
+    {"ProdMaxxer", "Industry", "Build an Industrial Zone core first, then use high Production to rush an open victory.",
+        "Contest Great Engineers and keep your Production up. Pillage Industrial Zones if war breaks out."},
 }
 local names = {
     FOUND = "Race for a Prophet", TEMPLE = "Establish Holy Sites", SPREAD = "Send Apostles",

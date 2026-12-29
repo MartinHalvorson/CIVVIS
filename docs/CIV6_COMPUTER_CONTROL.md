@@ -1,5 +1,12 @@
 # Computer control for Civilization VI
 
+> **Want to play against CIVVIS AI in Civilization VI?** You do not need any
+> command below — subscribe to the free **CIVVIS AI fix** Steam Workshop mod
+> ([Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) or
+> [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md)). This document covers the automated
+> benchmark harness (`tools/civ6_play.py`) that lets CIVVIS play the human seat
+> in Civ VI for testing and Elo measurement.
+
 In the [autoplay trials](GROUNDING.md), Firaxis played every seat. Those
 games let us compare rules and outcomes across engines. To test a CIVVIS
 strategy, the controller plays the human seat in a Single Player game.

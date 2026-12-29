@@ -70,6 +70,7 @@ Both pages carry the same empty slot,
     `to`.
   - **prior**: the games of the `SPAN` days before those.
   - **total**: every game, and **undated** those of them with no day.
+  - **tournaments** on `self_play` counts reports contributing games to the total.
   - **from**: the UTC day of the first game (or `None` when no dated games
     exist), and **daily**: the games that ended on each UTC day from `from`
     to the day of `to`, a day with none included.
@@ -546,7 +547,10 @@ def record(
     (`hotseat_rows`), and the people's ledger (`people_rows`). Any unreadable
     source is `None`. Returns `None` when no kind has a record."""
     to = to.astimezone(UTC).replace(microsecond=0)
-    self_play = kind(self_play_games(found, to), to) if found else None
+    tournaments = self_play_games(found or [], to)
+    self_play = kind(tournaments, to)
+    if self_play is not None:
+        self_play["tournaments"] = sum(at is None or at <= to for at, _ in tournaments)
     firaxis = kind(firaxis_games(rows), to) if rows else None
     has_hotseat_source = hotseat_rows is not None or bool(rows)
     firaxis_self_play = (

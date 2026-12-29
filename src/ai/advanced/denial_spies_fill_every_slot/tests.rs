@@ -432,3 +432,52 @@ fn the_live_list_fills_a_religion_seats_spy_slots() {
     ai.claim_queues_for_denial_spies(&mut g, 0, &plan(GrandStrategy::Religion));
     assert_eq!(training(&g).len(), 2, "both Spy slots train");
 }
+
+#[test]
+fn planning_stand_in_spies_yield_to_recovery_and_spare_core_districts_with_frozen_parity() {
+    let (mut g, ours) = board(false);
+    let ranked = by_production(&g, &ours);
+    let best = ranked[0];
+    let second = ranked[1];
+    let library = Item::Building {
+        building: crate::name!("library"),
+    };
+    g.cities.get_mut(&best).unwrap().queue = vec![library.clone()];
+    g.board_written();
+
+    let ai = seat(VictoryTarget::Science, true);
+    assert!(ai.denial_is_stand_in(&g, 0));
+
+    // In wartime Recovery with no real space racer, stand-in Spies do not
+    // hijack queues.
+    let mut rec_g = g.clone();
+    ai.claim_queues_for_denial_spies(&mut rec_g, 0, &plan(GrandStrategy::Recovery));
+    assert!(
+        training(&rec_g).is_empty(),
+        "planning seat pauses speculative stand-in Spies during Recovery"
+    );
+
+    // At peace, a stand-in Spy spares a core Library in the top city and
+    // routes to the next idle city instead.
+    let mut live_g = g.clone();
+    ai.claim_queues_for_denial_spies(&mut live_g, 0, &plan(GrandStrategy::Science));
+    assert_eq!(
+        live_g.cities[&best].queue.first(),
+        Some(&library),
+        "stand-in Spy spares core Library queue"
+    );
+    assert!(
+        training(&live_g).contains(&second),
+        "stand-in Spy uses idle secondary city instead"
+    );
+
+    // Frozen rival preserves legacy displacement behavior.
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = g;
+    frozen.claim_queues_for_denial_spies(&mut frozen_g, 0, &plan(GrandStrategy::Recovery));
+    assert!(
+        training(&frozen_g).contains(&best),
+        "frozen rival preserves legacy stand-in Spy preemption"
+    );
+}

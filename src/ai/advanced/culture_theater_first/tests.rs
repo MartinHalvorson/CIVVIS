@@ -1026,3 +1026,49 @@ fn culture_first_building_skips_paused_district_and_keeps_frozen_parity() {
         "frozen rival chair preserves pre-fix first Amphitheater selection"
     );
 }
+
+#[test]
+fn planning_first_art_museum_spares_queued_archaeological_museum_with_frozen_parity() {
+    let (mut game, cities, museum) = theaters_ready_for_art();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_culture_seat_theater_first_2();
+    let plan = ai.assess(&game, 0);
+    // Find the city the legacy claim would pick first, then queue an
+    // Archaeological Museum there.
+    let mut probe = game.clone();
+    ai.claim_culture_theaters(&mut probe, 0, &plan);
+    let first = cities
+        .iter()
+        .copied()
+        .find(|cid| probe.cities[cid].queue.first() == Some(&museum))
+        .expect("fixture: one Theater city claims the first Art Museum");
+    let dig_museum = Item::Building {
+        building: crate::name!("archaeological_museum"),
+    };
+    game.cities.get_mut(&first).unwrap().queue = vec![dig_museum.clone()];
+    game.board_written();
+
+    let mut live = game.clone();
+    ai.claim_culture_theaters(&mut live, 0, &plan);
+    assert_eq!(
+        live.cities[&first].queue.first(),
+        Some(&dig_museum),
+        "planning Culture seat keeps queued Archaeological Museum instead of overwriting with Art Museum"
+    );
+    assert!(
+        cities
+            .iter()
+            .any(|&cid| cid != first && live.cities[&cid].queue.first() == Some(&museum)),
+        "another Theater city opens the empire's first Art Museum instead"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = game;
+    frozen.claim_culture_theaters(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&first].queue.first(),
+        Some(&museum),
+        "frozen rival chair preserves legacy first Art Museum preemption"
+    );
+}

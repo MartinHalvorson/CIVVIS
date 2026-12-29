@@ -767,37 +767,54 @@ end
 
 local encode;
 do
-	-- A table can reuse the last row's field order only if every key
-	-- matches and the count is identical. Cache string-keyed rows only.
-	local function fields(v, n, cache, memo)
-		local keys = cache and cache[n];
-		if keys then
-			-- Compare the actual fields. Looking up missing values on v
-			-- can run a metatable's fallback and accept the wrong names.
+	-- Rows with the same width often alternate between different fields.
+	-- Follow the actual keys while counting them. A different iteration
+	-- order can miss the cache but cannot match the wrong set of fields.
+	local function fields(v, n, cache, node, memo)
+		local keys = node and node[cache];
+		-- Keep the previous single row per width for wide records and
+		-- when the path budget is spent. Check actual keys, since a
+		-- metatable on v could supply values for missing fields.
+		if not keys and cache and cache[n] then
+			keys = cache[n];
 			local names = keys.names;
+			if not names then
+				names = {};
+				for i = 1, n do names[keys[i]] = true; end
+				keys.names = names;
+			end
 			for k in pairs(v) do
 				if not names[k] then keys = nil; break; end
 			end
-			if keys then
-				if not keys.prefix then
-					keys.prefix = {};
-					for i = 1, n do keys.prefix[i] = (i == 1 and "{" or ",") .. wireQuote(keys[i], memo) .. ":"; end
-				end
-				return keys;
+		end
+		if keys then
+			if not keys.prefix then
+				keys.prefix = {};
+				for i = 1, n do keys.prefix[i] = (i == 1 and "{" or ",") .. wireQuote(keys[i], memo) .. ":"; end
 			end
+			return keys;
 		end
 		keys = {};
 		for k in pairs(v) do
 			if type(k) ~= "string" then cache = nil; k = tostring(k); end
 			keys[#keys + 1] = k;
 		end
-		table.sort(keys);
-		if cache then
-			local names = {};
-			for i = 1, n do names[keys[i]] = true; end
-			keys.names = names;
+		-- Save short, string-keyed rows in traversal order before sorting.
+		-- Bound space even if every row on a large map has different keys.
+		if cache and n <= 32 and n <= cache.left then
+			cache.left = cache.left - n;
+			node = cache.root;
+			for i = 1, n do
+				local k = keys[i];
+				if not node[k] then node[k] = {}; end
+				node = node[k];
+			end
+			-- Only a complete path matches. No field can be this table.
+			node[cache] = keys;
+		elseif cache then
 			cache[n] = keys;
 		end
+		table.sort(keys);
 		return keys;
 	end
 	-- Write each token into a single buffer instead of joining a new
@@ -830,8 +847,11 @@ do
 		elseif t == "string" then
 			out[at] = wireQuote(v, memo);
 		elseif t == "table" then
-			local n = 0;
-			for _ in pairs(v) do n = n + 1; end
+			local n, node = 0, cache and cache.root;
+			for k in pairs(v) do
+				n = n + 1;
+				if node then node = node[k]; end
+			end
 			if n == 0 then
 				out[at] = "[]";
 			elseif #v == n then
@@ -841,12 +861,20 @@ do
 				end
 				out[at] = "]";
 			else
-				local keys = fields(v, n, cache, memo);
+				local keys = fields(v, n, cache, node, memo);
 				local prefix = keys.prefix;
 				for i = 1, n do
 					local k = keys[i];
 					out[at] = prefix and prefix[i] or (i == 1 and "{" or ",") .. wireQuote(k, memo) .. ":";
-					at = append(v[k], memo, cache, out, at + 1) + 1;
+					-- Repeated scalar values already have their wire text.
+					-- Leave the buffer boundary to append's usual flush.
+					local child = v[k];
+					local token = memo and memo[child];
+					if token and at < 4096 then
+						out[at + 1], at = token, at + 2;
+					else
+						at = append(child, memo, cache, out, at + 1) + 1;
+					end
 				end
 				out[at] = "}";
 			end
@@ -860,7 +888,7 @@ do
 		-- Lua distinguishes string, number and boolean keys. These
 		-- repeated values share the same event lifetime as quoted names.
 		if memo then memo[true], memo[false], memo[0], memo[1] = "true", "false", "0", "1"; end
-		local n = append(v, memo, memo and {}, out, 1);
+		local n = append(v, memo, memo and {root = {}, left = 1024}, out, 1);
 		local tail = table.concat(out, "", 1, n);
 		if not out.chunks then return tail; end
 		out.chunks[#out.chunks + 1] = tail;

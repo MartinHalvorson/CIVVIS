@@ -109,6 +109,7 @@ def own_ai(version: str = "") -> dict[str, str]:
         "CivvisSetup.sql": source("CivvisSetup.sql") + "\n" + source("CivvisBonusOptions.sql"),
         "CivvisPriorities.sql": priorities.sql(),
         "CivvisVotes.sql": source("CivvisVotes.sql"),
+        "CivvisVotesXP2.sql": source("CivvisVotesXP2.sql"),
         "CivvisRivals.lua": game,
         "CivvisReport.xml": source("CivvisReport.xml"),
         "CivvisReport.lua": pace + "".join(source(name + ".lua") for name in (
@@ -200,12 +201,6 @@ DEAL_ACTIONS = (
 )
 
 
-#: After the lists of every other AI mod we know of.
-LATE_PLANS = "CivvisLatePlans.sql"
-LATE_ACTIONS = (f'    <UpdateDatabase id="CivvisLatePlans">\n      <Properties><LoadOrder>100002</LoadOrder></Properties>\n'
-                f'      <File>{LATE_PLANS}</File>\n    </UpdateDatabase>\n')
-
-
 def release() -> dict[str, str]:
     """Only this assembly goes to subscribers. No stale or missing planner fallback at build time."""
     from workshop_planner import certified
@@ -226,13 +221,12 @@ def version_date() -> str:
 def files(pages: dict[str, str] | None = None) -> dict[str, str]:
     """The benchmark can exercise the fallback scripts alone. Steam always supplies the pages."""
     extra = {**bonuses(), DEAL_SCREEN: (SOURCE / "DealScreen.lua").read_text(encoding="utf-8"),
-             QUICK_DEALS_SCREEN: (SOURCE / "QuickDeals.lua").read_text(encoding="utf-8"),
-             LATE_PLANS: (SOURCE / LATE_PLANS).read_text(encoding="utf-8")}
+             QUICK_DEALS_SCREEN: (SOURCE / "QuickDeals.lua").read_text(encoding="utf-8")}
     seats = solo.payload(embedded=pages is not None)
     # Only stamp the subscriber build. Benchmark identities depend on content alone.
     payload = {**own_ai(version_date() if pages is not None else ""), **extra, **seats}
     listed = "".join(f"    <File>{name}</File>\n" for name in (*extra, *seats))
-    actions = BONUS_ACTIONS + DEAL_ACTIONS + solo.actions(embedded=pages is not None) + LATE_ACTIONS
+    actions = BONUS_ACTIONS + DEAL_ACTIONS + solo.actions(embedded=pages is not None)
     if pages is not None:
         if "CivvisPlanner.lua" not in pages or payload.keys() & pages.keys():
             raise ValueError("missing or conflicting Workshop planner")
