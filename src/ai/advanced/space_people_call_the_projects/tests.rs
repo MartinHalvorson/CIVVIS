@@ -862,7 +862,7 @@ fn large_no_barbarians_board_banks_space_people_before_pad_with_parity() {
     let mut big = Game::new_full(6, 74, 46, 91_215, 250, 0, false);
     big.barb_pid = None;
     big.turn = g.turn;
-    big.victory_conditions = g.victory_conditions.clone();
+    big.victory_conditions = g.victory_conditions;
     big.players[0] = g.players[0].clone();
     let big_state = crate::mirror::StateSnapshot {
         turn: big.turn,
