@@ -32,6 +32,34 @@ def natural(name: str) -> int:
 
 class Memory(unittest.TestCase):
     @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
+    def test_unused_words_stay_implicit_during_incremental_growth(self):
+        memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
+        code = """
+        local M,initial,maximum={},1,256
+        function M.step() end
+        """ + memory.read_text(encoding="utf-8") + """
+        -- Standard Rules grows from 140 pages to 145, then to 150.
+        local m=M.new()
+        assert(M.grow(m,139)==1)
+        local edge=m.limit
+        M.store32(m,edge-4,1234)
+        assert(M.grow(m,5)==140)
+        assert(M.load32(m,edge-4)==1234)
+        local first,last=edge/4,m.limit/4-1
+        assert(m[first]==0 and rawget(m,first)==nil)
+        assert(m[last]==0 and rawget(m,last)==nil and m[last+1]==nil)
+        -- A copy from untouched words must zero an already populated range.
+        M.fill(m,edge-120,255,120)
+        M.copy120(m,edge-120,edge)
+        assert(M.read(m,edge-120,120)==string.rep(string.char(0),120))
+        M.store32(m,edge,4321)
+        assert(M.grow(m,5)==145 and m.limit==150*65536)
+        assert(M.load32(m,edge)==4321 and m[last+1]==0 and rawget(m,last+1)==nil)
+        assert(not pcall(M.write,m,m.limit,"x"))
+        """
+        subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
+
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_large_growth_leaves_unused_words_zero_and_private(self):
         memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
         code = """

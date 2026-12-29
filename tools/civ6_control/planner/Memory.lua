@@ -45,7 +45,10 @@ do
         return m
     end
 
-    -- Leave room for writes before Lua doubles the array at 256 pages.
+    -- Lua sizes the array by the number of keys, including explicit
+    -- zeroes. Keep the first growth past 128 pages dense, then leave
+    -- room for actual writes before the array doubles again. On the
+    -- midgame replay, filling through 192 pages cost an extra 54 MiB.
     local unused = {__index=function(m,i)
         if type(i)=="number" and i>=0 and i%1==0 and i*4<m.limit then return 0 end
     end}
@@ -54,7 +57,7 @@ do
         local old = m.size
         if n > maximum-old then return 4294967295 end
         if n==0 then return old end
-        if old+n<=192 then
+        if old+n<=144 then
             for i=old*16384,(old+n)*16384-1 do m[i]=0 end
         else
             setmetatable(m,unused)
