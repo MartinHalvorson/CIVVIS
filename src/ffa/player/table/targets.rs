@@ -5,7 +5,7 @@ use civvis::shared_sort::SharedSort;
 
 // When a pact is about to lapse and an army is already in sight, cover
 // an empty border city with a nearby reserve. Never strip a garrison.
-pub(super) fn cover(v: &Game, pid: usize, rival: usize) -> Option<Order> {
+pub(super) fn cover(v: &Game, pid: usize, rival: usize, postwar: bool) -> Option<Order> {
     let military = |owner| {
         v.player_unit_ids(owner)
             .into_iter()
@@ -27,7 +27,9 @@ pub(super) fn cover(v: &Game, pid: usize, rival: usize) -> Option<Order> {
         if mine.iter().any(|u| u.pos == home)
             || theirs
                 .iter()
-                .filter(|u| v.map.distance(home, u.pos) <= 4)
+                .filter(|u| {
+                    v.map.distance(home, u.pos) <= 4 && (!postwar || v.player_can_see(pid, u.pos))
+                })
                 .count()
                 < 2
         {
@@ -36,7 +38,8 @@ pub(super) fn cover(v: &Game, pid: usize, rival: usize) -> Option<Order> {
         let guard = mine
             .iter()
             .filter(|u| {
-                u.moves_left > 0.
+                (!postwar || (u.linked_to.is_none() && v.unit_ids_at(u.pos).len() == 1))
+                    && u.moves_left > 0.
                     && v.city_at(u.pos).is_none()
                     && v.map.distance(home, u.pos) <= 2
                     && v.rules.units[u.kind].domain.as_deref() != Some("sea")
@@ -55,11 +58,58 @@ pub(super) fn cover(v: &Game, pid: usize, rival: usize) -> Option<Order> {
             if test.apply(pid, &action).is_ok()
                 && test.units.get(&unit.id).is_some_and(|u| u.pos == home)
             {
+                if postwar {
+                    if exposed(v, test, pid, rival, city, &theirs) {
+                        return Some(Order::new(action, "postwar_guard"));
+                    }
+                    continue;
+                }
                 return Some(Order::new(action, "pact_expiring"));
             }
         }
     }
     None
+}
+
+// Save a reserve for an unwalled town that it can reinforce. Allow
+// one 20 HP upkeep tick over half health for uncertain turn order, and
+// require the strongest visible taker to be within five after cover.
+fn exposed(
+    v: &Game,
+    mut guard: Game,
+    pid: usize,
+    rival: usize,
+    city: u32,
+    army: &[&civvis::game::Unit],
+) -> bool {
+    let c = &v.cities[&city];
+    let gain = guard.city_strength(city) - v.city_strength(city);
+    if c.wall_hp > 0 || c.hp < 120 || gain <= 0. {
+        return false;
+    }
+    // A neutral movement query stops at our closed border. Test only
+    // on the disposable player view. The sole real order is a walk.
+    if !v.has_open_borders(rival, pid) {
+        let war = Action::DeclareWar { player: rival };
+        if !guard
+            .legal_actions_within(pid, super::ActionFamilies::DIPLOMACY)
+            .contains(&war)
+            || guard.apply(pid, &war).is_err()
+        {
+            return false;
+        }
+    }
+    army.iter()
+        .filter(|u| {
+            v.map.distance(c.pos, u.pos) <= 2
+                && v.player_can_see(pid, u.pos)
+                && v.rules.units[u.kind].is_melee_capable()
+                && guard.attack_reach(u.id).contains(&c.pos)
+        })
+        .filter_map(|u| v.city_melee_exchange_strengths(u.id, city))
+        .map(|(attack, defense)| attack - defense)
+        .max_by(f64::total_cmp)
+        .is_some_and(|edge| edge >= 0. && edge <= gain + 5.)
 }
 
 #[derive(Default)]
