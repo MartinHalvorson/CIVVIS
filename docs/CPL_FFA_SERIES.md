@@ -51,7 +51,7 @@ separate from development and control games.
 The pressure exercises require a CLI with the `ffa-raid` opponent. The
 practice field requires `ffa` as a player. Builder review requires the
 replay option. Those features are part of the
-[practice players change](https://github.com/MartinHalvorson/CIVVIS/pull/12478).
+[practice players change](https://civvis.ai/github/pull/12478).
 With an older CLI, run the control above before committing to a series.
 
 | Option at preparation | Exercise |
