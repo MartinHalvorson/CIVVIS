@@ -26988,7 +26988,7 @@ function victoryDescription(victory, metric, team = false) {
       `${metric.capitals || 0} of ${metric.target || 0} original capitals ` +
       (team ? "held by its team, its own included" : "controlled, their own counted");
   }
-  return `${compactStat(metric.points || 0)} points${team ? " for its whole team" : ""} · ` +
+  return `${compactStat(metric.points || 0)} ${(metric.points || 0) === 1 ? "point" : "points"}${team ? " for its whole team" : ""} · ` +
     `the highest ${team ? "team " : ""}score at the turn limit wins; ` +
     `the bar fills as turns are played, less for those behind the leader`;
 }
@@ -28823,9 +28823,13 @@ function drawDossierWindows(majors, rankById, relationById) {
 // setting up a game was shown it: a visitor who watched asked on 2026-11-13
 // that "leaders and civs should have abilities", which they had.
 function civAbilityLine(civ, leader) {
-  const ability = typeof fdAbility === "function" ? fdAbility(civ, leader) : null; // that script may still be coming
-  if (!ability?.text) return "";
-  return `<p class="dossier-ability">${ability.name ? `<b>${escapeAttr(ability.name)}</b> ` : ""}${escapeAttr(ability.text)}</p>`;
+  const abilities = typeof fdAbilities === "function" ? fdAbilities(civ, leader)
+    : (typeof fdAbility === "function" ? [fdAbility(civ, leader)] : []); // that script may still be coming
+  const parts = abilities.filter(ability => ability?.text);
+  if (!parts.length) return "";
+  return `<p class="dossier-ability">${parts.map(ability =>
+    `<span class="dossier-ability-part">${ability.name ? `<b>${escapeAttr(ability.name)}</b> ` : ""}${escapeAttr(ability.text)}</span>`
+  ).join(" ")}</p>`;
 }
 
 // A dossier answers "what is this civilization actually trying to do", which
@@ -32630,7 +32634,7 @@ function drawGeneProgram() {
   const seats = program.ranking?.seats || 0;
   const through = geneRankingDate(program.ranking?.newest_end);
   sum.textContent = `${inForce.length} on`;
-  sum.title = `${inForce.length} genes are steering ` + (live ? "this player" : "every major civilization in this game") + ".";
+  sum.title = `${inForce.length} ${inForce.length === 1 ? "gene is" : "genes are"} steering ` + (live ? "this player" : "every major civilization in this game") + ".";
   const story = live && armed.length
     ? `Each gene is one named rule. ${base.length} are the default set, most chosen by ` +
       `Prince self-play results. We turned on ${armed.length} more for real Civ VI games.`
