@@ -145,7 +145,9 @@ local function foundPantheon(player, lane)
     local best, choice = 0, nil
     for name, value in pairs(worth) do
         local row = GameInfo.Beliefs["BELIEF_" .. name]
-        if row and value > best and not beliefs:IsInSomePantheon(row.Index) then best, choice = value, row end
+        -- Another mod may have taken a stock belief out of the pantheons without deleting it.
+        if row and row.BeliefClassType == "BELIEF_CLASS_PANTHEON" and value > best
+                and not beliefs:IsInSomePantheon(row.Index) then best, choice = value, row end
     end
     if not choice then return end
     -- The call takes the Faith itself.

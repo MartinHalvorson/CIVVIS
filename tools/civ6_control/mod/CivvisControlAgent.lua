@@ -1824,6 +1824,25 @@ local function typeName(kindTable, hash)
 	end);
 end
 
+-- The game's speed under the name the planner prices it by. It knows Civ VI's own five
+-- and takes any other for Standard, but other mods add speeds ("until the Medieval era",
+-- Real Era Stop) and change what one costs. So the seat names the shipped speed whose
+-- cost is nearest: `GameSpeeds.CostMultiplier`, Base/Assets/Gameplay/Data/GameSpeeds.xml.
+CivvisK.SPEED_COSTS = { { "ONLINE", 50 }, { "QUICK", 67 }, { "STANDARD", 100 }, { "EPIC", 150 }, { "MARATHON", 300 } };
+function CivvisK.gameSpeed(name)
+	local cost = tonumber(try(function()
+		local row = name ~= "?" and GameInfo.GameSpeeds[name];
+		return row and row.CostMultiplier or nil;
+	end, nil));
+	if cost == nil or cost <= 0 then return name; end
+	local best, apart = name, nil;
+	for _, speed in ipairs(CivvisK.SPEED_COSTS) do
+		local ratio = math.max(cost / speed[2], speed[2] / cost);
+		if apart == nil or ratio < apart then best, apart = "GAMESPEED_" .. speed[1], ratio; end
+	end
+	return best;
+end
+
 -- What a city is CURRENTLY building, as a name rather than a hash.
 --
 -- ★★★★ `GetCurrentProductionTypeHash()` returns a signed hash, and the export
@@ -1977,8 +1996,8 @@ local function survey()
 		end, "?") or "?",
 		difficulty = typeName(GameInfo.Difficulties,
 			try(function() return GameConfiguration.GetHandicapType(); end)) or "?",
-		speed = typeName(GameInfo.GameSpeeds,
-			try(function() return GameConfiguration.GetGameSpeedType(); end)) or "?",
+		speed = CivvisK.gameSpeed(typeName(GameInfo.GameSpeeds,
+			try(function() return GameConfiguration.GetGameSpeedType(); end)) or "?"),
 		-- What a later start gives lasts all game: a new city comes with buildings,
 		-- districts are cheaper. Read as in LoadScreen.lua:256.
 		start_era = try(function()
