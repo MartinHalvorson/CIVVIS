@@ -17757,6 +17757,7 @@ CivvisTrade.close = function(pid, subject, why, already_closed, detail)
 	local trade = CivvisTrade;
 	local session = trade.sessions[subject];
 	trade.sessions[subject] = nil;
+	trade.screenFreeAt = try(function() return CivvisClock.now(); end, nil);
 	if not already_closed and session ~= nil and session.sessionID ~= nil then
 		pcall(function() DiplomacyManager.CloseSession(session.sessionID); end);
 	end
@@ -40622,6 +40623,15 @@ end;
 -- The hold ran out 448 times (`opening_unasked`), 2,562 s in all; bounded at
 -- 3 s those same holds are 556 s. A session that opens after the release is
 -- closed and asked again next turn (see "CLOSED, NOT ASKED").
+--
+-- ★ A PEACE OFFER'S THREE SECONDS START WHEN THE SCREEN IS FREE. All of a
+-- turn's offers open together and wait for one leader screen, so the first
+-- talk used up the time of the rest. Live 2026-12-28 and 29 (30 Deity games),
+-- the first offer of a turn went unheard 13 times in 159 and a later one 54
+-- times in 56: in civvis-t12-20261229T012213Z Germany did not hear one from
+-- turn 159 to 171, behind a Macedon that never agreed. The 22 later offers
+-- that were heard went out within 1.8 s of the talk before them. An enemy
+-- that hears its first offer of a war accepts 63 times in 146.
 CivvisTrade.OPENING_HOLD_SECONDS = 3;
 CivvisTrade.holdSeconds = function(opening)
 	local limit = tonumber(cfg.DealAnswerHoldSeconds) or 30;
@@ -40644,23 +40654,29 @@ CivvisTrade.holdsEndTurn = function(turn)
 	-- Opening, asked and counter-wait sessions still own a live UI reply.
 	-- Native 20261108T084123Z t147 forced EndTurn between a queued opening
 	-- and its answer. The abandoned-ask hold below did not cover that gap.
-	for subject, session in pairs(CivvisTrade.sessions) do
-		local at = session.reply_at or session.opened_at;
-		if session.turn == turn and type(at) == "number"
-				and not session.end_turn_hold_expired then
-			local now = CivvisClock.now();
-			local opening = session.reply_at == nil;
-			local limit = CivvisTrade.holdSeconds(opening);
-			if type(now) == "number" and now >= at and now - at < limit then
-				if not session.end_turn_hold_reported then
-					session.end_turn_hold_reported = true;
-					emit("deal_active_hold", { turn = turn, target = subject, phase = "holding" });
+	-- The talk on the screen first: nothing queued behind it runs out of time
+	-- while its answer is awaited.
+	for _, opening in ipairs({ false, true }) do
+		for subject, session in pairs(CivvisTrade.sessions) do
+			local at = session.reply_at or session.opened_at;
+			if session.turn == turn and type(at) == "number" and opening == (session.reply_at == nil)
+					and not session.end_turn_hold_expired then
+				local now = CivvisClock.now();
+				local free = CivvisTrade.screenFreeAt;
+				if opening and session.kind == "peace" and type(free) == "number" and free > at then
+					at = free;
 				end
-				return true;
+				if type(now) == "number" and now >= at and now - at < CivvisTrade.holdSeconds(opening) then
+					if not session.end_turn_hold_reported then
+						session.end_turn_hold_reported = true;
+						emit("deal_active_hold", { turn = turn, target = subject, phase = "holding" });
+					end
+					return true;
+				end
+				session.end_turn_hold_expired = true;
+				emit("deal_active_hold", { turn = turn, target = subject,
+					phase = "released", why = opening and "opening_unasked" or "expired_or_clock" });
 			end
-			session.end_turn_hold_expired = true;
-			emit("deal_active_hold", { turn = turn, target = subject,
-				phase = "released", why = opening and "opening_unasked" or "expired_or_clock" });
 		end
 	end
 	local hold = CivvisTrade.turnHold;
