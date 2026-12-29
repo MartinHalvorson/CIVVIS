@@ -1127,7 +1127,7 @@ class ThePage(unittest.TestCase):
         self.assertIn('"https://www.youtube-nocookie.com/embed/" + record.id + "?autoplay=1&rel=0&playsinline=1&loop=1&playlist=" + record.id;', press)
         # A press that asks for a new tab is the link it is.
         self.assertIn("if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button) return;", press)
-        self.assertIn('<a class="perf-poster" id="perf-poster" target="_blank" rel="noreferrer">', PAGE)
+        self.assertIn('<a class="perf-poster" id="perf-poster" aria-label="Play the fastest game on video" target="_blank" rel="noreferrer">', PAGE)
         self.assertIn("poster.href = watch(record);", PAGE)
 
     def test_the_video_then_the_times_with_one_control_over_them(self):
