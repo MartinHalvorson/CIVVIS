@@ -437,14 +437,19 @@ class Simulator(unittest.TestCase):
                                  r'          <div class="home-menu">\n')
         self.assertEqual(re.findall(r">([^<>\n]+)</(?:a|span)>", folder)[1:],
                          [*listed_under("landing.html", '<div class="site-folder">')[:-3], "Thought exercises", *GAMES])
-        self.assertTrue(folder.endswith(
-            '            <span class="home-group">Thought exercises</span>\n'
-            '            <a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">CIVVIS: Edge of Tomorrow</a>\n'
-            '            <a class="home-link" id="strangelink" href="doctor-strange" target="_top">Doctor Strange\'s CIVVIS</a>\n'
-            '            <a class="home-link" id="moneyballlink" href="moneyball" target="_top">CIVVIS: Moneyball</a>\n'
-            '          </div>\n'
-            '        </div>\n'
-            '      '), folder[-600:])
+        self.assertRegex(
+            folder,
+            r'            <span class="home-group">Thought exercises</span>\n'
+            r'            <a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top" title="[^"]+">CIVVIS: Edge of Tomorrow</a>\n'
+            r'            <a class="home-link" id="strangelink" href="doctor-strange" target="_top" title="[^"]+">Doctor Strange\'s CIVVIS</a>\n'
+            r'            <a class="home-link" id="moneyballlink" href="moneyball" target="_top" title="[^"]+">CIVVIS: Moneyball</a>\n'
+            r'          </div>\n'
+            r'        </div>\n'
+            r'      $',
+        )
+        # Every nav link in the simulator carries a plain-English hover tooltip.
+        for link in re.findall(r'<a class="home-link" [^>]+>', nav):
+            self.assertRegex(link, r'title="[^"]+"', link)
         # The list is shut until the folder is pointed at, tabbed to or
         # tapped, and drops under the folder, inside the panel.
         menu = VIEWER[VIEWER.index("  .home-menu {\n"):]

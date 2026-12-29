@@ -1019,16 +1019,16 @@ class TournamentsPage(unittest.TestCase):
                       r'\s*</div>\s*</div>\s*</nav>'),
             (VIEWER, r'id="civ6betalink" [^>]*>Battle CIVVIS AI\n'
                      r'<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>\s*'
-                     r'<a class="home-link" id="watchlink" href="\./" target="_top">CIVVIS</a>\s*'
-                     r'<a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>\s*'
-                     r'<a class="home-link" id="homelink" href="/home" target="_top">Home</a>\s*'
+                     r'<a class="home-link" id="watchlink" href="\./" target="_top"[^>]*>CIVVIS</a>\s*'
+                     r'<a class="home-link" id="playlink" href="debugger" target="_top"[^>]*>AI Debugger</a>\s*'
+                     r'<a class="home-link" id="homelink" href="/home" target="_top"[^>]*>Home</a>\s*'
                      r'<div class="home-folder" id="otherfolder">\s*'
                      r'<a class="home-link" id="otherlink" href="/charts/general" target="_top"[^>]*>Other</a>\s*'
-                     r'<div class="home-menu">[\s\S]*?<a class="home-link" href="/charts/tournaments" target="_top">Tournaments</a>'
+                     r'<div class="home-menu">[\s\S]*?<a class="home-link" href="/charts/tournaments" target="_top"[^>]*>Tournaments</a>'
                      r'[\s\S]*?<span class="home-group">Thought exercises</span>\s*'
-                     r'<a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top">[^<]*</a>\s*'
-                     r'<a class="home-link" id="strangelink" href="doctor-strange" target="_top">[^<]*</a>\s*'
-                     r'<a class="home-link" id="moneyballlink" href="moneyball" target="_top">[^<]*</a>\s*'
+                     r'<a class="home-link" id="tomorrowlink" href="edge-of-tomorrow" target="_top"[^>]*>[^<]*</a>\s*'
+                     r'<a class="home-link" id="strangelink" href="doctor-strange" target="_top"[^>]*>[^<]*</a>\s*'
+                     r'<a class="home-link" id="moneyballlink" href="moneyball" target="_top"[^>]*>[^<]*</a>\s*'
                      r'</div>\s*</div>\s*</nav>'),
         ):
             self.assertRegex(page, pattern)

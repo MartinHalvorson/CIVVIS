@@ -1545,7 +1545,7 @@ class TheSiteList(unittest.TestCase):
         for page in (RESEARCH, PERFORMANCE, TOURNAMENTS):
             self.assertIn(listed, page)
         self.assertIn(listed.replace('href="../', 'href="../charts/'), LANDING)
-        self.assertIn('<a class="home-link" href="/charts/civ-ai-interpretability" target="_top">Civ AI Interpretability</a>', VIEWER)
+        self.assertRegex(VIEWER, r'<a class="home-link" href="/charts/civ-ai-interpretability" target="_top"[^>]*>Civ AI Interpretability</a>')
 
     def test_publishing_builds_the_page_into_a_lane_whose_revision_has_it(self):
         # The lane's own page, filled by the lane's own script: a lane is one
