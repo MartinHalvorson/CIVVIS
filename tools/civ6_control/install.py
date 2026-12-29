@@ -1097,12 +1097,13 @@ def _bench_votes(target: Path, config: dict) -> None:
         if rival_mods.parse_opponents(config.get("RivalMods")) == [opponent]:
             blocked = (published,) if testing else (trial,)
 
-    # Run after the two possible builds (order 900). Name only our own lists,
-    # children first, whether or not this database enforces cascading deletes.
+    # Run after the two possible builds (CivvisVotes.sql / CivvisVotesXP2.sql).
+    # Name only our own lists, children first, whether or not this database
+    # enforces cascading deletes.
     names = " OR ".join(f"ListType GLOB '{name}'" for name in blocked)
     sql = "".join(f"DELETE FROM {table} WHERE {names};\n"
                   for table in ("AiFavoredItems", "AiLists", "AiListTypes"))
-    _bench_database(target, "InGameActions", "CivvisBenchVotes", 1000, sql)
+    _bench_database(target, "InGameActions", "CivvisBenchVotes", 300000200, sql)
 
 
 def _bench_lineup(target: Path, config: dict) -> None:

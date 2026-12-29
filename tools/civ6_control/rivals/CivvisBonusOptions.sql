@@ -11,7 +11,7 @@ INSERT INTO Parameters
    ConfigurationId, GroupId, SortIndex, SupportsLANMultiplayer, SupportsInternetMultiplayer,
    SupportsPlayByCloud)
 SELECT 'CivvisBonuses', 'CIVVIS bonuses', 'Set AI difficulty bonuses for CIVVIS rivals independently of your own difficulty. Choose Lv 4 (Prince) - No bonuses for fair play with zero AI cheats, or Lv 8 (Deity) for full bonuses. Human players, city-states and original Firaxis opponents keep their normal rules.',
-   'CivvisBonusLevels', 'difficulty', 'Game', 'CIVVIS_BONUSES', 'GameOptions', 55, Network, Network, Network
+   'CivvisBonusLevels', 'difficulty', 'Game', 'CIVVIS_BONUSES', 'GameOptions', 47, Network, Network, Network
 FROM CivvisAddPicker;
 
 INSERT INTO ParameterDependencies
