@@ -15804,6 +15804,15 @@ function CivvisTiles.openBoard(start, player, pid, turn)
 	return true;
 end
 
+-- A publication can start the read immediately before the next
+-- control poll. That poll may still be part of the very same draw.
+function CivvisTiles.pollBoard()
+	local read = CivvisTiles.reading;
+	if not read.polled then read.polled = true; return false; end
+	read.ready = true;
+	return true;
+end
+
 local function exportTiles(player, pid, turn, frame, deltaOnly)
 	if cfg.ExportState ~= true then return; end
 	local every = cfg.TileExportEvery or 25;
@@ -16215,12 +16224,15 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					};
 					if index >= (cfg.TileChunk or 250) then
 						flush(); index = 0;
-						-- A small read, a replan, or a slow display should
-						-- never wait a long series of frames for its map.
+						-- At most 13 pauses on a Huge map. On slow displays
+						-- read four chunks at a time after 0.8 s. Taking the
+						-- whole remainder at once cost another 227 ms.
 						local read = CivvisTiles.reading;
 						if not deltaOnly and read and chunks % 2 == 0 and chunks <= 26 then
 							local now = CivvisClock.now();
-							if now and read.since and now - read.since < .8 then coroutine.yield(); end
+							if now and read.since and (now - read.since < .8 or chunks % 4 == 2) then
+								coroutine.yield();
+							end
 						end
 					end
 				end
@@ -43425,8 +43437,7 @@ CivvisQueue.onPeekPulse = function()
 	-- Publications can repeat within the same draw. Only the poll from
 	-- the Single Player frame clock grants another part of the opening.
 	if CivvisTiles.reading then
-		CivvisTiles.reading.ready = true;
-		tick();
+		if CivvisTiles.pollBoard() then tick(); end
 		return;
 	end
 	-- A played turn waiting for the CIVVIS page: tick quietly until it paints.
