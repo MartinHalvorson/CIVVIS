@@ -54,11 +54,11 @@ SIDES = {
     # they are read from, whichever board's self-play is drawn: on the
     # four-player board a hardest level that is only a bound has nothing said.
     ("6p", "off"): (reading(OURS, THEIRS, {"holy": (1970.2, 61, ""), "deity": (1983.4, "")}),
-                    "HolyRoller, our best by self-play, is 13 below Lv 8 (Deity) in Civilization VI itself, 1,970 to 1,983. The gap is known to ±61, so either could be the stronger."),
+                    "On the leaderboard above, HolyRoller (our best by self-play) is 13 below Lv 8 (Deity) in Civilization VI itself, 1,970 to 1,983. The gap is known to ±61, so either could be the stronger."),
     ("6p", "on"): (reading(OURS, THEIRS, {"holy": (1822.0, 70, ""), "deity": (1674.0, "")}),
-                   "HolyRoller, our best by self-play, is 148 above Lv 8 (Deity) in Civilization VI itself, 1,822 to 1,674. That is clear of its ±70 margin."),
+                   "On the leaderboard above, HolyRoller (our best by self-play) is 148 above Lv 8 (Deity) in Civilization VI itself, 1,822 to 1,674. That is clear of its ±70 margin."),
     ("4p", "off"): (reading(OURS, THEIRS, {}),
-                    "HolyRoller, our best by self-play, is 13 below Lv 8 (Deity) in Civilization VI itself, 1,970 to 1,983. The gap is known to ±61, so either could be the stronger."),
+                    "On the leaderboard above, HolyRoller (our best by self-play) is 13 below Lv 8 (Deity) in Civilization VI itself, 1,970 to 1,983. The gap is known to ±61, so either could be the stronger."),
     ("4p", "on"): (reading(OURS, {8: ("Deity", 2400.0, 400, "lower"), 4: THEIRS[4]}, {}), None),
 }
 
@@ -166,7 +166,7 @@ class Graph(unittest.TestCase):
     def test_a_gap_the_table_cannot_give_is_not_made_up(self):
         # Never met there, or met and always beaten: the table has no figure,
         # or a bound, and a gap from either would be a number about nothing.
-        few = "HolyRoller, our best by self-play, has too few games in Civilization VI to be set against Lv 8 (Deity)."
+        few = "On the leaderboard above, HolyRoller (our best by self-play) has too few games in Civilization VI to be set against Lv 8 (Deity)."
         for met in ({"deity": (1983.4, "")}, {"holy": (1200.0, 300, "upper"), "deity": (1983.4, "")}, {"holy": (1970.2, 61, ""), "deity": (2400.0, "lower")}):
             opened(self.dev, self.written({**{side: data for side, (data, _) in SIDES.items()}, ("6p", "off"): reading(OURS, THEIRS, met)}), 1280)
             self.assertEqual(self.picked("6p", "off", 'document.getElementById("elo-over-time-say").textContent'), few, met)
@@ -206,7 +206,7 @@ class Graph(unittest.TestCase):
                 // The newest fit's level has room of its own before the edge.
                 [...svg.querySelectorAll(".elo-line:not(.is-level)")].map((line) => { const [, from, to] = line.getAttribute("d").match(/H([\\d.]+)V[\\d.]+H([\\d.]+)$/);
                     return Math.round(to - from); })]; })()"""
-        met = "HolyRoller, our best by self-play, is 13 below Lv 8 (Deity) in Civilization VI itself, 1,970 to 1,983."
+        met = "On the leaderboard above, HolyRoller (our best by self-play) is 13 below Lv 8 (Deity) in Civilization VI itself, 1,970 to 1,983."
         most = "↓ Lv 4 (Prince) is a ceiling (“at most”): no win over us."
         why = "↑ CIVVIS ratings are floors (“at least”) since Dec 13: the simulator’s Lv 4 (Prince), which sets the scale, won none of its games. " + most
         said, floor, arrows, room = self.picked("6p", "off", read)
