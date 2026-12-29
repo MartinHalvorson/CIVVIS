@@ -10144,15 +10144,24 @@ CivvisMenus.buildable = function(city)
 	-- separately so a single bad item cannot hide the rest of the menu.
 	local canProduce = try(function() return queue.CanProduce; end);
 	if not canProduce then return {}; end
+	-- ProductionPanel.lua:2121,2160,2172 changes the formation on a
+	-- synchronous query. Reset both keys, even after the Army check.
+	-- Never lend a query table to an order or another city.
+	local form = {};
+	local function formation(hash, tier)
+		form.UnitType, form.MilitaryFormationType = hash, tier;
+		return form;
+	end
 	local function listed(arg)
 		local ok, shown = pcall(canProduce, queue, arg, true);
-		if not ok then CivvisK.noteError(shown, "try"); end
+		if not ok then form = {}; CivvisK.noteError(shown, "try"); end
 		return ok and shown == true;
 	end
 	-- The three-argument form returns (can, results); a raise is "no".
 	local function startable(arg)
 		local ok, can, results = pcall(canProduce, queue, arg, false, true);
 		if ok and can == true then return true, results; end
+		if not ok then form = {}; end
 		return false, nil;
 	end
 	local out = {};
@@ -10193,7 +10202,8 @@ CivvisMenus.buildable = function(city)
 		if not row.MustPurchase then
 			local arg = row.Hash;
 			if standard ~= nil then
-				arg = { UnitType = row.Hash, MilitaryFormationType = standard };
+				form.UnitType, form.MilitaryFormationType = row.Hash, standard;
+				arg = form;
 			end
 			if listed(arg) then
 				local can, results = startable(arg);
@@ -10213,7 +10223,7 @@ CivvisMenus.buildable = function(city)
 						return results[CityOperationResults.CAN_TRAIN_CORPS] == true;
 					end, false);
 					if corps ~= nil and canCorps
-							and startable({ UnitType = row.Hash, MilitaryFormationType = corps }) then
+							and startable(formation(row.Hash, corps)) then
 						out[#out + 1] = {
 							t = row.UnitType,
 							f = 1,
@@ -10226,7 +10236,7 @@ CivvisMenus.buildable = function(city)
 						return results[CityOperationResults.CAN_TRAIN_ARMY] == true;
 					end, false);
 					if army ~= nil and canArmy
-							and startable({ UnitType = row.Hash, MilitaryFormationType = army }) then
+							and startable(formation(row.Hash, army)) then
 						out[#out + 1] = {
 							t = row.UnitType,
 							f = 2,
