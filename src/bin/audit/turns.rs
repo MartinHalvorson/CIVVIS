@@ -24,6 +24,8 @@ struct UnitBefore {
     kind: Name,
     pos: Pos,
     hp: i32,
+    /// The city-state it was on loan from.
+    levied_from: Option<usize>,
 }
 
 /// The parts of the board a turn is held to, as they stood before it.
@@ -101,6 +103,7 @@ impl Before {
                         kind: unit.kind,
                         pos: unit.pos,
                         hp: unit.hp,
+                        levied_from: unit.levied_from,
                     };
                     (*id, was)
                 })
@@ -200,9 +203,13 @@ fn is_religious(g: &Game, kind: Name) -> bool {
     g.rules.units[kind].class == "religious"
 }
 
-/// A Levy hands a city-state's soldiers over and back without a war.
-fn is_levy(g: &Game, kind: Name, from: usize, to: usize) -> bool {
-    g.rules.units[kind].class == "military" && (g.players[from].is_minor || g.players[to].is_minor)
+/// A Levy hands a city-state's soldiers over and back without a war. They go home in the
+/// moment another player wins the city-state, who may levy them again in the same turn.
+fn is_levy(g: &Game, was: &UnitBefore, unit: &Unit) -> bool {
+    let minor = |owner: usize| g.players[owner].is_minor;
+    let hired_anew = was.levied_from.is_some() && was.levied_from == unit.levied_from;
+    g.rules.units[was.kind].class == "military"
+        && (minor(was.owner) || minor(unit.owner) || hired_anew)
 }
 
 /// Holds the turn `before.pid` has just played to the rules.
@@ -239,9 +246,7 @@ pub(super) fn audit_player_turn(
             Some(unit) if unit.owner != was.owner => {
                 // The taker need not be the player who acted: Free Cities, at war
                 // with everyone, may take one in the upkeep that follows.
-                if !g.is_at_war(was.owner, unit.owner)
-                    && !is_levy(g, was.kind, was.owner, unit.owner)
-                {
+                if !g.is_at_war(was.owner, unit.owner) && !is_levy(g, was, unit) {
                     found.violation(
                         "a unit changed hands at peace",
                         format!(
@@ -618,9 +623,7 @@ fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
                     // where it stands.
                     let stood = |id: &u32, unit: &Unit| {
                         before.units.get(id).is_some_and(|was| {
-                            was.pos == pos
-                                && (was.owner == unit.owner
-                                    || is_levy(g, unit.kind, was.owner, unit.owner))
+                            was.pos == pos && (was.owner == unit.owner || is_levy(g, was, unit))
                         })
                     };
                     let formed = !stood(a, one) || !stood(b, two);
@@ -877,6 +880,21 @@ mod tests {
             let before = Before::read(&g, 0);
             g.units.get_mut(&ours).unwrap().owner = to;
             assert!(!violations(&g, &before).contains(&shared));
+        }
+    }
+
+    #[test]
+    fn an_army_may_be_levied_from_one_suzerain_to_the_next_in_a_turn() {
+        for (before_it, after_it, legal) in [(1, 1, true), (1, 2, false)] {
+            let mut g = Game::new_with(GameOptions::new(3, 24, 16, 6_106, 250, 0));
+            let warrior = (g.player_unit_ids(2).into_iter())
+                .find(|id| g.units[id].kind == "warrior")
+                .expect("a Warrior to begin with");
+            g.units.get_mut(&warrior).unwrap().levied_from = Some(before_it);
+            let before = Before::read(&g, 0);
+            let unit = g.units.get_mut(&warrior).unwrap();
+            (unit.owner, unit.levied_from) = (0, Some(after_it));
+            assert_eq!(violations(&g, &before).is_empty(), legal);
         }
     }
 
