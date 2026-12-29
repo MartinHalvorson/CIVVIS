@@ -15815,6 +15815,47 @@ CivvisTiles.markFields = setmetatable({}, {
 });
 for i = -16, 128 do CivvisTiles.markFields[i] = ":" .. i; end
 
+-- An Earth Satellite can reveal a Huge map in a single turn. On the
+-- Mac the opening read sent 28 chunks and occupied a draw for 235 ms.
+-- Only the embedded seat has both a private worker and a UI poll that
+-- can resume it. Keep turn setup, the terrain and the final state in
+-- order. The planner wakes only on that final state.
+function CivvisTiles.openBoard(start, player, pid, turn)
+	local read = CivvisTiles.reading;
+	if start then
+		CivvisTiles.reading = nil;
+		local open = cfg.SoloEmbedded == true and ExposedMembers.CivvisSoloOpen;
+		local co = coroutine;
+		if not open or open.seat ~= pid or not (co and co.create and co.resume and co.status and co.yield) then
+			start(player, pid, turn);
+			return true;
+		end
+		read = { open = open, turn = turn, thread = co.create(start), since = CivvisClock.now() };
+		CivvisTiles.reading = read;
+	else
+		if read.open ~= ExposedMembers.CivvisSoloOpen or read.open.close or read.turn ~= turn or read.open.seat ~= pid then
+			CivvisTiles.reading = nil;
+			return false;
+		end
+		if not read.ready then return false; end
+		read.ready = nil;
+	end
+	local ok, why = coroutine.resume(read.thread, player, pid, turn);
+	if ok and coroutine.status(read.thread) == "suspended" then return false; end
+	CivvisTiles.reading = nil;
+	if not ok then error(why); end
+	return true;
+end
+
+-- A publication can start the read immediately before the next
+-- control poll. That poll may still be part of the very same draw.
+function CivvisTiles.pollBoard()
+	local read = CivvisTiles.reading;
+	if not read.polled then read.polled = true; return false; end
+	read.ready = true;
+	return true;
+end
+
 local function exportTiles(player, pid, turn, frame, deltaOnly)
 	if cfg.ExportState ~= true then return; end
 	local every = cfg.TileExportEvery or 25;
@@ -16226,6 +16267,16 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					};
 					if index >= (cfg.TileChunk or 250) then
 						flush(); index = 0;
+						-- At most 13 pauses on a Huge map. On slow displays
+						-- read four chunks at a time after 0.8 s. Taking the
+						-- whole remainder at once cost another 227 ms.
+						local read = CivvisTiles.reading;
+						if not deltaOnly and read and chunks % 2 == 0 and chunks <= 26 then
+							local now = CivvisClock.now();
+							if now and read.since and (now - read.since < .8 or chunks % 4 == 2) then
+								coroutine.yield();
+							end
+						end
 					end
 				end
 			end
@@ -42416,10 +42467,16 @@ local function tick()
 				-- has answered. `GameCoreEventPublishComplete` fires many times per
 				-- frame, so "later this turn" costs no wall clock the game was not
 				-- already spending.
-				beginTurn(player, pid, turn);
+				if cfg.SoloEmbedded == true then
+					if not CivvisTiles.openBoard(beginTurn, player, pid, turn) then return; end
+				else
+					beginTurn(player, pid, turn);
+				end
 			else
 				playTurn(player, pid, turn);
 			end
+		elseif CivvisTiles.reading then
+			if not CivvisTiles.openBoard(nil, player, pid, turn) then return; end
 		end
 
 		if CivvisBoard.operatorHold(turn) then return; end
@@ -43467,6 +43524,12 @@ CivvisQueue.onPeekPulse = function()
 	-- Orders the brain wrote for a held turn stay landed until it resumes; the
 	-- UI pulse above owns the held game's ticks.
 	if CivvisBoard.hold.held then return; end
+	-- Publications can repeat within the same draw. Only the poll from
+	-- the Single Player frame clock grants another part of the opening.
+	if CivvisTiles.reading then
+		if CivvisTiles.pollBoard() then tick(); end
+		return;
+	end
 	-- A played turn waiting for the CIVVIS page: tick quietly until it paints.
 	-- One peek per wait: the tick sets it again while the page still trails,
 	-- so a turn that ended some other way cannot leave this ticking.
