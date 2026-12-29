@@ -292,14 +292,14 @@ class ProtectedInstallTest(unittest.TestCase):
         their_units = rivals.split("local theirUnits = {};", 1)[1].split(
             "rivals[#rivals + 1] = {", 1
         )[0]
-        gate = 'if name ~= "UNIT_SPY" and CivvisUnitVisible(pid, unit) then'
+        gate = 'if name == "UNIT_SPY" or name == "?" then return; end'
 
         self.assertIn("local name = unitTypeName(unit);", their_units)
-        self.assertIn(gate, their_units)
-        self.assertLess(
-            their_units.index(gate),
-            their_units.index("theirUnits[#theirUnits + 1]"),
-        )
+        sight = "local seen, ux, uy = CivvisUnitVisible(pid, unit);"
+        self.assertLess(their_units.index(gate), their_units.index(sight))
+        self.assertLess(their_units.index(sight), their_units.index("if seen then"))
+        self.assertLess(their_units.index("if seen then"), their_units.index("theirUnits[#theirUnits + 1]"))
+        self.assertIn("x = ux, y = uy, kind = name", their_units)
 
     def test_state_export_keeps_completed_strategic_projects_out_of_city_queues(self) -> None:
         """A fresh mirror needs player history, not just the current queue.
