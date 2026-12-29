@@ -96,9 +96,9 @@ class WorkshopGalleryTest(unittest.TestCase):
         for phrase in ("Verified in Real Civ VI", "Try Live in Browser", "AI Debugger", "civvis.ai"):
             self.assertIn(phrase, proof)
 
-        # Single naming rule across all cards (never legacy CIVVIS Rivals).
+        # Single naming rule across all cards (matching Workshop.txt: no legacy Rivals wording).
         for filename, html_text in cards.items():
-            self.assertNotIn("CIVVIS Rivals", html_text, filename)
+            self.assertNotRegex(html_text, r"(?i)\brivals?\b", filename)
 
     def test_committed_jpegs_meet_steam_workshop_specs(self):
         for filename in gallery.cards_html():
