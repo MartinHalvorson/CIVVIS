@@ -7121,15 +7121,6 @@
     .empire-tabs button { flex: none; }
     body.civ6-frame.city-open #actionpanel { visibility: hidden; }
     .city-build { bottom: var(--panel-edge); }
-    /* On short landscape phones, stacking the lens banner above the minimap
-       pushes it behind the top strip; seat it at the bottom between the
-       minimap and the action corner, clear of the leader ribbon above. */
-    body.civ6-frame #modeline {
-      top: auto; bottom: var(--panel-edge);
-      left: calc(var(--panel-edge) + var(--world-minimap-width, 336px) + var(--panel-gap));
-      max-width: min(360px, calc(100% - var(--world-minimap-width, 336px) - var(--solo-action-width) - 4 * var(--panel-edge)));
-    }
-    body.civ6-frame.overlay-minimap-hidden #modeline { left: var(--panel-edge); }
     /* Too short to dock both beside the minimap (including modern 844-932px
        landscape phones): the city and its list share one side-by-side sheet. */
     @container map-stage (max-width: 960px) {
@@ -7153,6 +7144,30 @@
     body.civ6-frame #ubar {
       max-width: calc(100% - var(--solo-action-width) - 3 * var(--panel-edge));
       bottom: calc(var(--panel-edge) + var(--panel-control-height) + var(--panel-gap));
+    }
+  }
+  /* On short landscape phones (e.g. 667x375 to 932x430), hide the tall desktop
+     minimap and world tracker, compact the unit bar & action corner, and place
+     the lens banner under the top-left bar so no HUD panels overlap. */
+  @media (min-width: 641px) and (max-height: 480px) {
+    body.civ6-frame .minimap-frame,
+    body.civ6-frame #worldtracker { display: none; }
+    body.civ6-frame #actionpanel :is(.action-eyebrow, .action-sub) { display: none; }
+    body.civ6-frame #ubar {
+      left: var(--panel-edge); right: auto;
+      bottom: calc(var(--panel-edge) + var(--panel-control-height) + var(--panel-gap));
+      max-width: min(350px, calc(100% - var(--solo-action-width) - 3 * var(--panel-edge)));
+      padding: 6px 10px 3px;
+      max-height: calc(100% - var(--solo-below-bars, 102px) - var(--panel-control-height) - 3 * var(--panel-edge));
+      overflow-y: auto;
+    }
+    body.civ6-frame #ubar .ubar-head { margin-bottom: 3px; }
+    body.civ6-frame #ubar .ubar-note { margin-bottom: 5px; font-size: 12px; line-height: 1.28; }
+    body.civ6-frame #ubar > button { margin: 0 4px 4px 0; padding: 5px 9px; }
+    body.civ6-frame #modeline {
+      top: var(--solo-below-bars, 102px); bottom: auto; left: var(--panel-edge);
+      padding: 4px 9px; font-size: 11px; line-height: 1.24;
+      max-width: min(440px, calc(100% - var(--solo-action-width) - 3 * var(--panel-edge)));
     }
   }
   /* On 641-900px tablets, lift the lens banner above the selected unit bar so
