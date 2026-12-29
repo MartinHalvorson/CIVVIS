@@ -964,7 +964,7 @@
               <svg class="bt-ws-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="17" cy="17" r="2.5"/></svg>
             </div>
             <div>Leave <b>Choose AI</b> on its default (below <b>Game Modes</b> in Gathering Storm) with <b>Computer</b> opponents — usual bonuses from Prince up, or set <b>CIVVIS bonuses</b> independently in Advanced Setup.</div>
-            <div class="bt-ws-foot">Works with Standard Rules, Rise &amp; Fall, and Gathering Storm (and UI mods like Quick Deals).</div>
+            <div class="bt-ws-foot">Windows, macOS &amp; Linux · Standard Rules, Rise &amp; Fall &amp; Gathering Storm (disable other AI overhauls like RHAI; UI mods like Quick Deals work).</div>
           </li>
           <li class="bt-ws-step">
             <div class="bt-ws-head">
@@ -998,6 +998,7 @@
                 <div class="bt-mock-row is-focus"><span class="bt-mock-label">CIVVIS bonuses</span> <span class="bt-mock-select">Match difficulty ▾</span></div>
                 <div class="bt-mock-sub">Or pick independently: zero-bonus Prince up to Deity+2.</div>
                 <div class="bt-mock-check"><span class="bt-mock-box" aria-hidden="true">✓</span> <span>CIVVIS competition tactics</span></div>
+                <div class="bt-mock-check"><span class="bt-mock-box" aria-hidden="true">✓</span> <span>Show CIVVIS strategies</span></div>
               </div>
               <div class="bt-screen-cap">Leave on default or decouple rival handicaps from your own.</div>
             </div>
@@ -1030,7 +1031,7 @@
       <details class="bt-ai-help">
         <summary>Other AI choices and setup help</summary>
         <ul class="bt-list">
-          <li><b>Finding the menu:</b> In <b>Advanced Setup</b>, look for <b>Choose AI above Game Difficulty</b>. Tested in Single Player on macOS with Standard Rules, Rise and Fall, and Gathering Storm. If the menu is missing, open <b>Additional Content → Mods</b> from the main menu and make sure <b>CIVVIS AI fix</b> is enabled.</li>
+          <li><b>Finding the menu:</b> In <b>Advanced Setup</b>, look for <b>Choose AI above Game Difficulty</b>. Because the Steam Workshop mod is pure SQL/Lua inside Civ VI, it runs on Windows, macOS, and Linux / Steam Deck with Standard Rules, Rise and Fall, and Gathering Storm (primarily tested on macOS). If the menu is missing, open <b>Additional Content → Mods</b> from the main menu and make sure <b>CIVVIS AI fix</b> is enabled.</li>
           <li><b>Mod versions &amp; defaults:</b> Steam keeps the mod up to date, and <b>Additional Content → Mods</b> shows your version. From version 12 the default is <b>CIVVIS - civvis.ai lineup</b>. In earlier versions it is <b>CIVVIS - Mixed AI Strategies</b>.</li>
           <li><b>Built-in planner (version 13+):</b> In Single Player, the mod runs cities, research, deals and unit orders inside Civ VI — leave the app closed to use it. If the report says <b>CIVVIS stopped</b>, Civ VI takes over moves; reload the save to try again.</li>
           <li><b>Lineups:</b> The <b>civvis.ai lineup</b> weights rivals toward the highest-ranked strategies on this site, and each rival keeps its strategy when you reload a save. Choose <b>Mixed AI Strategies</b> with at least <b>five Computer opponents</b> and <b>all victory types</b> in Gathering Storm to meet all five specialists (Culture, Religion, Science, Diplomacy and Domination). Choose <b>CIVVIS + Firaxis</b> with at least two <b>Computer</b> opponents to alternate slot by slot (starting with CIVVIS), or <b>Firaxis (original AI)</b> to turn CIVVIS off for a game.</li>
@@ -1057,7 +1058,7 @@
         <summary>Quick troubleshooting &amp; FAQ</summary>
         <ul class="bt-list">
           <li><b>Is this an LLM (like ChatGPT)? Does it need internet?</b> No — CIVVIS is a fast, deterministic game-strategy engine built directly into the mod. It needs no API keys, no cloud calls, no internet connection, and no account, and never alters base game files.</li>
-          <li><b>Which rulesets, expansions &amp; game modes work?</b> The Steam Workshop mod works on <b>Standard Rules</b>, <b>Rise and Fall</b>, and <b>Gathering Storm</b> (no expansion required — only the optional desktop app below needs Gathering Storm). Official game modes such as Barbarian Clans, Secret Societies, Heroes &amp; Legends, and Monopolies work alongside CIVVIS; scenarios and the tutorial keep stock AI.</li>
+          <li><b>Which rulesets, expansions &amp; game modes work?</b> The Steam Workshop mod runs inside Civ VI on <b>Windows, macOS, and Linux / Steam Deck</b> with <b>Standard Rules</b>, <b>Rise and Fall</b>, and <b>Gathering Storm</b> (no expansion required — only the optional desktop app below requires Apple silicon Mac or 64-bit Windows with Gathering Storm). Official game modes such as Barbarian Clans, Secret Societies, Heroes &amp; Legends, and Monopolies work alongside CIVVIS; scenarios and the tutorial keep stock AI.</li>
           <li><b>Missing Choose AI menu?</b> Open <b>Additional Content → Mods</b> from Civ VI&#8217;s main menu, confirm <b>CIVVIS AI fix</b> is enabled, and start a standard ruleset game (scenarios and the tutorial keep stock AI).</li>
           <li><b>Existing saves &amp; switching back:</b> Start a new game to play with CIVVIS AI fix and keep the mod enabled when reloading that save. To play a regular Firaxis game later without unsubscribing, pick <b>Firaxis (original AI)</b> under <b>Choose AI</b>.</li>
           <li><b>Other mods:</b> UI mods such as Quick Deals, Detailed Map Tacks, and Extended Policy Cards work alongside CIVVIS. Avoid stacking two major AI overhauls at once (disable RHAI, Real Strategy, or AI+).</li>
@@ -1319,8 +1320,8 @@
     <details class="bt-more">
       <summary>Good to know</summary>
       <ul class="bt-list">
-        <li>Needs: Steam (not Epic) on an Apple silicon Mac or 64-bit Windows. No Intel Mac version.</li>
-        <li>Linux: CIVVIS itself runs there (civvis.ai in a browser, or the engine built from source), and Civ 6 has a Linux version on Steam, but the CIVVIS download that plays inside Civ 6 is Mac and Windows only for now.</li>
+        <li>Needs (desktop app): Steam (not Epic) on an Apple silicon Mac or 64-bit Windows with Gathering Storm. No Intel Mac version — for Single Player on any platform or base Civ VI, use the <a href="#steam-workshop">Steam Workshop mod</a> above.</li>
+        <li>Linux: CIVVIS itself runs there (civvis.ai in a browser, or the engine built from source), and Civ 6 has a Linux version on Steam, but the CIVVIS download that plays inside Civ 6 is Mac and Windows only for now. For Single Player on Linux or Steam Deck, subscribe to the <a href="#steam-workshop">Steam Workshop mod</a> above.</li>
         <li>Opponents: pick above <span class="bt-ui">Play</span>. <span class="bt-ui">The all-rounder in every seat</span>, <span class="bt-ui">The highest rated agent in every seat</span>, <span class="bt-ui">A mix of specialists</span> (religion, culture, science, conquest), or <span class="bt-ui">Choose each seat</span>, where a seat can also go to Civ 6&#8217;s own AI.</li>
         <li>Mods: <b>Standard UI mods (7)</b> (Quick Deals, Detailed Map Tacks, Extended Policy Cards, Better Report Screen, Better Trade Screen, Better Builder Charges Tracking, Sukritact&#8217;s Simple UI Adjustments) are on by default, and <b>Better Balanced Starts (BBS)</b> is an optional toggle. CIVVIS fetches any missing ones through your running Steam client without subscribing your account, skips mods you already subscribe to, and cleans up its copies when stopped.</li>
         <li>If Civ 6 stays on its main menu: <b>Multiplayer → Hot Seat</b>, set a player to <b>Human</b> for each seat CIVVIS should play, then <span class="bt-ui">Confirm Settings</span> and <span class="bt-ui">Start Game</span>.</li>

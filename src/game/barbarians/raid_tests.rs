@@ -251,7 +251,10 @@ fn an_assault_takes_a_larger_party_with_siege_units() {
     ] {
         game.set_barbarian_difficulty(difficulty).unwrap();
         for (assaulting, wanted) in [(false, raid), (true, assault)] {
-            game.barbarian_plans(home).assaulting = assaulting;
+            let level = game.barbarian_level_against(0);
+            let plans = game.barbarian_plans(home);
+            plans.assaulting = assaulting;
+            plans.level = Some(level);
             let counts = game.barbarian_party_wanted(home).map(|(_, count)| count);
             assert_eq!(counts, wanted, "{difficulty}");
         }
@@ -345,26 +348,66 @@ fn a_beaten_camp_lies_low() {
     assert!(game.barbarian_raid_gathers(home));
 }
 
+/// The guard is one of the camp's units: its kill and its death count as any
+/// other's. A blow that kills nobody changes nothing.
 #[test]
-fn kills_embolden_a_camp_and_blows_on_its_guard_cow_it() {
+fn only_deaths_move_a_camps_boldness() {
     let (mut game, home, _) = marching_board();
     let raider = game.barbarian_party(home)[0];
     let guard = game.barb_camp_guards[&home];
-    let bold = game.barb_boldness[&home];
-    game.note_barbarian_kill(raider);
-    assert_eq!(game.barb_boldness[&home], bold + BOLDNESS_PER_KILL);
+    let mut bold = game.barb_boldness[&home];
+    for killer in [raider, guard] {
+        game.note_barbarian_kill(killer);
+        bold += BOLDNESS_PER_KILL;
+        assert_eq!(game.barb_boldness[&home], bold);
+    }
     let archer = game.spawn_unit("archer", 0, home);
-    game.apply_unit_damage(archer, guard, 10);
-    assert_eq!(
-        game.barb_boldness[&home],
-        bold + BOLDNESS_PER_KILL + BOLDNESS_PER_CAMP_ATTACK
-    );
-    game.apply_unit_damage(archer, raider, 10);
-    assert_eq!(
-        game.barb_boldness[&home],
-        bold + BOLDNESS_PER_KILL + BOLDNESS_PER_CAMP_ATTACK,
-        "a blow on a raider is not one on the camp"
-    );
+    for struck in [guard, raider] {
+        game.apply_unit_damage(archer, struck, 10);
+        assert_eq!(game.barb_boldness[&home], bold);
+    }
+    game.remove_unit(guard);
+    assert_eq!(game.barb_boldness[&home], bold + BOLDNESS_PER_RAIDER_LOST);
+}
+
+/// A game with a person at the table: every civilization is met at its own
+/// level, whatever the Barbarian setting says.
+#[test]
+fn a_party_is_sized_by_the_level_of_the_city_it_is_sent_against() {
+    let (mut game, home, target) = raided_board();
+    let size = |game: &Game| -> usize {
+        let places = game.barbarian_party_wanted(home);
+        places.iter().map(|(_, count)| count).sum()
+    };
+    let raid = |game: &mut Game, level: usize| {
+        game.end_barbarian_raid(home);
+        game.send_a_party_against(home, target, false, level);
+    };
+    game.difficulty = "deity".to_string();
+    // Nobody sits here: the one setting, Emperor, holds.
+    let level = game.barbarian_level_against(0);
+    raid(&mut game, level);
+    assert_eq!((level, size(&game)), (5, 3));
+    assert!(!game.barbarians_assault_cities(home));
+
+    game.human_seats.insert(0);
+    let level = game.barbarian_level_against(0);
+    raid(&mut game, level);
+    assert_eq!((level, size(&game)), (7, 5));
+    assert!(game.barbarians_assault_cities(home));
+
+    // Dealt fair play, the same seat is met at Prince and its rival at Deity.
+    game.seat_cheat_levels.insert(0, 0);
+    assert_eq!(game.barbarian_level_against(0), 3);
+    assert_eq!(game.barbarian_level_against(1), 7);
+
+    // On the Scout's word alone a computer player's city is met at Prince.
+    assert_eq!(game.level_of_a_raid_at_once(1), 3);
+
+    // A measured table plays one level against everybody.
+    game.fixed_barbarian_level = true;
+    assert_eq!(game.barbarian_level_against(0), 5);
+    assert_eq!(game.level_of_a_raid_at_once(1), 5);
 }
 
 #[test]

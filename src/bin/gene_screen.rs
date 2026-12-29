@@ -384,6 +384,7 @@ fn tournament_options(options: GameOptions) -> GameOptions {
 
 fn with_barbarians(mut options: GameOptions, rung: &str) -> GameOptions {
     options.barbarian_difficulty = rung.to_string();
+    options.fixed_barbarian_level = true;
     options
 }
 
@@ -11031,17 +11032,14 @@ mod tests {
     /// The tournament's Barbarians know what half of a live Deity table's
     /// AIs know by each turn: no seat here plays Deity, so the rung has to
     /// bring that field with it (`DifficultySpec::barb_field_techs`). A
-    /// normal game's rung carries no clock.
+    /// normal game has no clock at any rung.
     #[test]
     fn tournament_barbarians_keep_the_deity_fields_clock() {
         let options = GameOptions::new(2, 12, 10, 42, 5, 0);
         let normal = Game::new_with(options.clone());
-        assert!(
-            normal.rules.difficulties[normal.barbarian_difficulty.as_str()]
-                .barb_field_techs
-                .is_empty()
-        );
+        assert!(!normal.fixed_barbarian_level);
         let game = Game::new_with(tournament_options(options));
+        assert!(game.fixed_barbarian_level);
         let clock = &game.rules.difficulties[SCREEN_BARBARIAN_DIFFICULTY].barb_field_techs;
         assert!(
             clock.len() > 60,

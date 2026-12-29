@@ -170,6 +170,16 @@ impl Before {
             })
             .collect()
     }
+
+    /// Every tile its unit `id` came over this turn, also those that one order for a whole
+    /// walk does not name.
+    pub(super) fn ground_walked(&self, g: &Game, id: u32) -> Vec<Pos> {
+        let trails = g.chronicle.unit_move_trails.iter();
+        let walks = trails.filter(|trail| trail.unit == id && trail.turn == self.turn);
+        let mut ground = self.steps_of(g, id);
+        ground.extend(walks.flat_map(|trail| trail.path.iter().copied()));
+        ground
+    }
 }
 
 /// Reports each standing fault once, not once for every turn it stands.
@@ -1034,6 +1044,28 @@ mod tests {
         g.apply(0, &Action::Move { unit, to }).unwrap();
         assert_eq!(before.steps_of(&g, unit), [to]);
         assert!(Before::read(&g, 0).steps_of(&g, unit).is_empty());
+    }
+
+    #[test]
+    fn a_walk_in_one_order_names_the_tiles_between() {
+        let (mut g, _) = board();
+        let (unit, from) = (g.player_unit_ids(0).into_iter())
+            .map(|id| (id, g.units[&id].pos))
+            .find(|(_, pos)| g.nbrs(*pos).len() == 6)
+            .unwrap();
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = civvis::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+        }
+        let to = (from.0 + 2, from.1);
+        g.units.get_mut(&unit).unwrap().moves_left = 2.0;
+        let before = Before::read(&g, 0);
+        g.apply(0, &Action::MoveTo { unit, to }).unwrap();
+        assert!(before.steps_of(&g, unit).is_empty());
+        let walked = before.ground_walked(&g, unit);
+        assert_eq!((walked.first(), walked.last()), (Some(&from), Some(&to)));
+        assert_eq!(walked.len(), 3);
     }
 
     #[test]

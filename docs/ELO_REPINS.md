@@ -4240,3 +4240,18 @@ The engine before this change measures **16,322 decisions /
 `0x681a_ad8b_db4c_6418`**. The legacy planning
 configuration and the five anchor profiles are unchanged. This re-pin records a rules
 boundary and does not establish stronger play.
+
+## v166 (2026-12-28) — Barbarian camps follow the game's own functions
+
+A camp raises what the Barbarians have learned and may build, on one clock, and its first Scout
+goes further than the next ones. The level of whose land it stands on sets the wait after a
+report and the size of a raid, only deaths change how bold it is, and its guard comes out for a
+blow and walks back. Games nobody sits at keep the level they had. A visitor listed these
+(#12155). The rules are in `FIDELITY.md`, "What a Barbarian camp raises, and when" and "What the
+guard of a Barbarian camp does".
+
+The engine before this change measures **17,869 decisions /
+`0x681a_ad8b_db4c_6418`**. The corrected engine measures **17,187 decisions /
+`0x38ae_c18f_8adc_f330`**. The legacy planning
+configuration and the five anchor profiles are unchanged. This re-pin records a rules
+boundary and does not establish stronger play.

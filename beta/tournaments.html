@@ -12,7 +12,7 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>Tournaments · CIVVIS.ai</title>
-<meta name="description" content="CIVVIS tournaments: series of games that each test a question, in Civilization VI against its own AI and AI mods, or in the simulator. Running, scheduled and finished.">
+<meta name="description" content="CIVVIS tournaments: series of games that each test a question, pitting no-cheat CIVVIS AI strategies against Firaxis AI (Prince–Deity), AI mods, and each other in Civilization VI and the simulator.">
 <link rel="canonical" href="https://civvis.ai/charts/tournaments/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
@@ -560,7 +560,12 @@
     --v-domination: #d55181;
     --v-score: #0ca30c;
   }
-  .sp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; margin: 12px 0 16px; }
+  .sp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(144px, 1fr)); gap: 10px; margin: 12px 0 16px; }
+  @media (max-width: 899px) {
+    .sp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sp-tiles > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  }
+  @media (max-width: 359px) { .sp-tiles { grid-template-columns: minmax(0, 1fr); } }
   .sp-tiles > div { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: linear-gradient(180deg, var(--panel-raised) 0%, color-mix(in srgb, var(--panel-raised) 65%, var(--panel)) 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04); }
   .sp-tiles dt { color: var(--faint); font-size: 11.5px; }
   .sp-tiles dd { margin: 2px 0 0; color: #fff; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -599,6 +604,7 @@
   .sp-tip strong { display: block; color: var(--text); font-weight: 600; }
   /* How the format changed, a dated line a change. */
   .sp-marks { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px 14px; margin: 12px 0 14px; padding: 10px 0 0; border-top: 1px solid var(--border); list-style: none; }
+  @media (max-width: 899px) { .sp-marks > li:last-child:nth-child(odd) { grid-column: 1 / -1; } }
   .sp-marks li { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
   .sp-marks time { display: block; color: var(--faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
   .sp-marks b { display: block; color: var(--text); font-weight: 600; }

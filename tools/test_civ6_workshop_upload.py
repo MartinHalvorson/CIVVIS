@@ -41,6 +41,7 @@ class FakeSteam:
     def __init__(self, live: dict[str, str]) -> None:
         self.live, self.sent, self.downloads = live, [], 0
         self.text, self.copy = "the old page", None
+        self.gallery_count = 0
         self.answer = SimpleNamespace(item=up.ITEM, agreement=False)
         self.row = {"owner": 7, "visibility": 0, "banned": False, "title": rivals.NAME.encode(),
                     "item": up.ITEM, "app": up.APP, "updated": 1,
@@ -61,6 +62,14 @@ class FakeSteam:
     def cover(self, picture):
         self.sent.append(picture)
         self.row["preview"] = 99
+        return self.answer
+
+    def additional_previews(self) -> int:
+        return self.gallery_count
+
+    def add_gallery(self, pictures):
+        self.sent.append(tuple(pictures))
+        self.gallery_count += len(pictures)
         return self.answer
 
     def download(self) -> None:
@@ -387,10 +396,49 @@ class UploadTest(unittest.TestCase):
         self.assertEqual(self.steam.sent, [])
 
     def test_the_cover_command_takes_no_build(self) -> None:
-        for words, args in (("takes no build", ["cover", str(self.stage)]), ("needs OUT", ["check"])):
+        for words, args in (("takes no build", ["cover", str(self.stage)]),
+                            ("takes no build", ["gallery", str(self.stage)]),
+                            ("needs OUT", ["check"])):
             with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
                 up.main(args)
             self.assertIn(words, said.getvalue())
+
+    def test_a_page_without_gallery_cards_gets_all_four_and_nothing_else_changes(self) -> None:
+        expected = up.default_gallery()
+        self.assertEqual([p.name for p in expected], [
+            "01-how-civvis-works.jpg",
+            "02-three-step-setup.jpg",
+            "03-eight-strategies.jpg",
+            "04-real-civ6-and-simulator.jpg",
+        ])
+        with mock.patch.object(self.steam, "until", lambda done, seconds, message: up.require(done(), message)):
+            result = up.gallery(self.steam)
+        self.assertTrue(result["uploaded"])
+        self.assertEqual(result["gallery_count"], 4)
+        self.assertEqual(result["files"], [p.name for p in expected])
+        self.assertEqual(self.steam.sent, [tuple(p.resolve() for p in expected)])
+        self.assertEqual((self.steam.live, self.steam.text), (self.old, "the old page"))
+
+    def test_existing_gallery_cards_are_not_duplicated(self) -> None:
+        self.steam.gallery_count = 4
+        result = up.gallery(self.steam)
+        self.assertFalse(result["uploaded"])
+        self.assertEqual(result["gallery_count"], 4)
+        self.assertEqual(self.steam.sent, [])
+
+    def test_only_valid_gallery_images_go_to_our_own_item(self) -> None:
+        large = self.tmp / "large.jpg"
+        large.write_bytes(b"x" * up.COVER_BYTES)
+        tiny = self.tmp / "ok.jpg"
+        tiny.write_bytes(b"ok")
+        link = self.tmp / "link.jpg"
+        link.symlink_to(tiny)
+        self.refused("no gallery images", up.gallery, self.steam, [])
+        for bad in ([large], [self.tmp / "missing.jpg"], [link]):
+            self.refused("less than 1 MiB", up.gallery, self.steam, bad)
+        self.steam.row["owner"] = 8
+        self.refused("does not own", up.gallery, self.steam, [tiny])
+        self.assertEqual(self.steam.sent, [])
 
     def test_an_upload_must_name_the_tested_build(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):

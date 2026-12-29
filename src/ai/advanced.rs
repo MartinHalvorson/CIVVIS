@@ -17204,12 +17204,19 @@ impl AdvancedAi {
             .map(|(_, religion)| religion)
     }
 
+    #[cfg(test)]
     fn culture_spending(&self, g: &mut Game, pid: usize) {
-        // The Faith held as the pass opens; the purchases below read it.
-        let faith_budget = g.players[pid].faith;
+        self.culture_spending_with_reserve(g, pid, 0.0);
+    }
+
+    fn culture_spending_with_reserve(&self, g: &mut Game, pid: usize, reserve: f64) {
         let has_rock_bands = g.players[pid].civics.contains(&Self::rock_band_civic(g));
         let culture_target = self.active_victory_target(g) == Some(VictoryTarget::Culture);
-        let try_buy_rock_band = |g: &mut Game| -> bool {
+        let mut spent_cities = BTreeSet::new();
+        let try_buy_rock_band = |g: &mut Game,
+                                 spent: &mut BTreeSet<u32>,
+                                 cap_active: Option<usize>|
+         -> bool {
             if !has_rock_bands {
                 return false;
             }
@@ -17218,25 +17225,55 @@ impl AdvancedAi {
                 .values()
                 .filter(|unit| unit.owner == pid && unit.kind == "rock_band")
                 .count();
+            if cap_active.is_some_and(|cap| active_bands >= cap) {
+                return false;
+            }
             if active_bands >= 2 {
                 // An assigned Culture race spends its affordable Faith on usable
                 // tours. A fixed two-band ceiling can strand the whole treasury
                 // while both bands travel; an absent venue should still hold it.
+                let promoted_bands = g
+                    .units
+                    .values()
+                    .filter(|unit| {
+                        unit.owner == pid && unit.kind == "rock_band" && !unit.promotions.is_empty()
+                    })
+                    .count();
                 let usable_tour = culture_target
-                    && g.units.values().any(|unit| {
-                        unit.owner == pid
-                            && unit.kind == "rock_band"
-                            && g.map.tiles.keys().any(|position| {
-                                g.rock_concert_has_venue(pid, unit.id, *position)
-                                    && g.route_distance(unit.id, *position, 0).is_some()
-                            })
-                    });
+                    && if promoted_bands > 0 {
+                        g.units.values().any(|unit| {
+                            unit.owner == pid
+                                && unit.kind == "rock_band"
+                                && g.map.tiles.keys().any(|position| {
+                                    g.rock_concert_has_venue(pid, unit.id, *position)
+                                        && g.route_distance(unit.id, *position, 0).is_some()
+                                })
+                        })
+                    } else if self.plays_planning_rules() {
+                        // Freshly bought Rock Bands do not promote until their
+                        // unit turn later in the phase; allow multi-band blitz
+                        // purchases while a met peaceful major has explored cities.
+                        g.cities.values().any(|city| {
+                            city.owner != pid
+                                && g.players[city.owner].alive
+                                && g.players[city.owner].is_major()
+                                && g.has_met(pid, city.owner)
+                                && !g.is_at_war(pid, city.owner)
+                                && g.players[pid].explored.contains(&city.pos)
+                        })
+                    } else {
+                        false
+                    };
                 if !usable_tour {
                     return false;
                 }
             }
+            let faith_budget = g.players[pid].faith;
             let band_cities = g.player_city_ids(pid);
             for city in band_cities {
+                if spent.contains(&city) {
+                    continue;
+                }
                 // Same correction as the religious units above: the shipped rules
                 // cost is the Standard-speed rate, and a Rock Band's price also
                 // climbs 100 per band this player has already bought. Reading the
@@ -17252,7 +17289,7 @@ impl AdvancedAi {
                 } else {
                     continue;
                 };
-                if faith_budget + f64::EPSILON < price {
+                if faith_budget + f64::EPSILON < price + reserve {
                     continue;
                 }
                 if g.apply(
@@ -17266,6 +17303,7 @@ impl AdvancedAi {
                 )
                 .is_ok()
                 {
+                    spent.insert(city);
                     return true;
                 }
             }
@@ -17273,9 +17311,23 @@ impl AdvancedAi {
         };
         // Once Rock Bands are unlocked on a Culture seat, spend the Faith
         // bank on Rock Bands before buying a Naturalist so the bank saved by
-        // `culture-banks-for-the-bands` actually buys concerts first.
-        if culture_target && has_rock_bands && try_buy_rock_band(g) {
-            return;
+        // `culture-banks-for-the-bands` actually buys concerts first. On a
+        // multi-city Culture empire with a deep Faith bank, buy up to three
+        // bands in distinct cities in a single turn instead of trickling 1/t.
+        if culture_target && has_rock_bands {
+            let max_buys = if self.plays_planning_rules() { 3 } else { 1 };
+            let mut bought = 0usize;
+            for pass in 0..max_buys {
+                let cap = if pass == 0 { None } else { Some(6) };
+                if try_buy_rock_band(g, &mut spent_cities, cap) {
+                    bought += 1;
+                } else {
+                    break;
+                }
+            }
+            if bought > 0 {
+                return;
+            }
         }
         let active_naturalists = g
             .units
@@ -17287,15 +17339,25 @@ impl AdvancedAi {
             // See `advanced/culture_band_bank.rs`.
             && !self.culture_band_bank_holds_naturalists(g, pid)
         {
+            let faith_budget = g.players[pid].faith;
+            let naturalist_reserve = reserve
+                + if self.plays_planning_rules() {
+                    self.culture_band_bank(g, pid)
+                } else {
+                    0.0
+                };
             let use_engine_price = self.engine_faith_price && self.plays_planning_rules();
-            if use_engine_price || faith_budget + f64::EPSILON >= g.naturalist_purchase_cost(pid) {
+            if use_engine_price
+                || faith_budget + f64::EPSILON
+                    >= g.naturalist_purchase_cost(pid) + naturalist_reserve
+            {
                 for city in g.player_city_ids(pid) {
                     if use_engine_price {
                         let Some(price) = g.unit_purchase_cost(pid, city, "naturalist", "faith")
                         else {
                             continue;
                         };
-                        if faith_budget + f64::EPSILON < price {
+                        if faith_budget + f64::EPSILON < price + naturalist_reserve {
                             continue;
                         }
                     }
@@ -17316,7 +17378,7 @@ impl AdvancedAi {
             }
         }
         if !(culture_target && has_rock_bands) {
-            let _ = try_buy_rock_band(g);
+            let _ = try_buy_rock_band(g, &mut spent_cities, None);
         }
     }
 

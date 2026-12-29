@@ -235,9 +235,13 @@ local sawPlayback = false
 local function checkFrame()
     local open = ExposedMembers.CivvisSoloOpen
     if not open then return end
+    -- Both quick options changed on turn 214 of a Huge game that
+    -- started with normal playback. Check each edge, log success once.
+    if UserConfiguration.IsQuickMovement() ~= false or UserConfiguration.IsQuickCombat() ~= false
+            or Options.GetGraphicsOption("Debug", "UIOnlyRendering") ~= 0 then
+        return false
+    end
     if not sawPlayback then
-        assert(UserConfiguration.IsQuickMovement() == false and UserConfiguration.IsQuickCombat() == false
-               and Options.GetGraphicsOption("Debug", "UIOnlyRendering") == 0)
         Automation.Log("CIVVISLAB playback normal\n")
         sawPlayback = true
     end
@@ -255,6 +259,8 @@ local function traceUpdate(update)
         local after, current = pcall(checkFrame)
         if not before or not after then
             Automation.Log("CIVVISLAB frame interrupted\n")
+        elseif seat == false or current == false then
+            Automation.Log("CIVVISLAB frame playback changed\n")
         elseif seat or current then
             local scale = tonumber(ExposedMembers.CivvisTimeScale) or 1
             Automation.Log(string.format("CIVVISLAB frame %d %.3f\n", seat or current, 1000 * dt / scale))
@@ -305,6 +311,8 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: 
                 playback = True
                 continue
             if trace and line.startswith("CIVVISLAB frame "):
+                if line.rstrip() == "CIVVISLAB frame playback changed":
+                    raise ValueError("handoff playback requires world rendering with Quick Movement and Quick Combat off")
                 match = re.fullmatch(r"CIVVISLAB frame (\d+) (\d+\.\d+)", line.rstrip())
                 if not match or pending is not None:
                     raise ValueError("interrupted handoff frame")

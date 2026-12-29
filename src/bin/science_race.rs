@@ -922,6 +922,7 @@ fn run_one(cfg: &Config, arm: &Arm, seed: u64) -> Value {
         victory_conditions: cfg.victories,
         difficulty: cfg.difficulty.clone(),
         barbarian_difficulty: cfg.barbarians.clone(),
+        fixed_barbarian_level: true,
         handicap_exempt: BTreeSet::from([cfg.seat]),
         ai_yield_rung: cfg
             .field

@@ -27,8 +27,13 @@ how to start in 3 steps, and all 8 built-in strategies at a glance.
    ```sh
    python3 tools/civ6_control/workshop_gallery.py
    ```
-2. On the [CIVVIS AI fix Steam Workshop page](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201),
-   open **Add/Edit Images & Videos** and upload `01-how-civvis-works.jpg`,
+2. **One-command upload via the signed-in Steam client** (when the Workshop item has no additional carousel images yet; does not ship a new mod version or force subscribers to re-download anything, and safely skips if additional preview media already exist):
+   ```sh
+   python3 tools/civ6_control/workshop_upload.py gallery
+   ```
+3. **Or upload/replace manually in Steam**: On the
+   [CIVVIS AI fix Steam Workshop page](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201),
+   open **Add/Edit Images & Videos** to upload, reorder, or replace `01-how-civvis-works.jpg`,
    `02-three-step-setup.jpg`, `03-eight-strategies.jpg`, and
    `04-real-civ6-and-simulator.jpg` (each is `1280×720`
    and well under Steam's 1 MiB image cap) behind the cover thumbnail

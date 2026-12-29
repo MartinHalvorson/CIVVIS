@@ -241,12 +241,31 @@ impl AdvancedAi {
     /// Monumentality Builders/Settlers/Traders, or Spies (live
     /// `rhai5-ffa-20261227T061532Z-p3`, 6 turns at up to 2,755 Faith) — are not
     /// soldiers either and must not hold back Culture Faith purchases.
+    /// Faith a Culture seat in `Recovery` keeps untouched for military
+    /// Faith-buying (Grand Master's Chapel, stricter while a city is under
+    /// threat) and home religious defense so surplus Faith above it can still
+    /// fund Rock Bands and Naturalists.
+    pub(super) fn recovery_culture_faith_reserve(&self, g: &Game, pid: usize) -> f64 {
+        let buys_soldiers = self.faith_buys_a_soldier(g, pid);
+        let soldier_reserve = if buys_soldiers {
+            if self.threatened_city(g, pid).is_some() {
+                g.game_speed.scale(1_800.0)
+            } else {
+                g.game_speed.scale(1_200.0)
+            }
+        } else {
+            0.0
+        };
+        let religious_reserve = if g.players[pid].religion.is_some() {
+            RECOVERY_RELIGIOUS_FAITH
+        } else {
+            0.0
+        };
+        soldier_reserve + religious_reserve
+    }
+
     fn recovery_faith_is_spare(&self, g: &Game, pid: usize) -> bool {
         if !self.observed_player && g.host_purchasable.is_empty() && self.plays_planning_rules() {
-            let buys_soldiers = self.faith_buys_a_soldier(g, pid);
-            if buys_soldiers && self.threatened_city(g, pid).is_some() {
-                return false;
-            }
             let has_rock_bands = g.players[pid].civics.contains(&Self::rock_band_civic(g));
             let has_park_sites = !g.national_park_sites(pid).is_empty();
             let mut culture_offer: Option<f64> = None;
@@ -262,26 +281,12 @@ impl AdvancedAi {
                     }
                 }
             }
-            let religious_offer = g.players[pid].religion.is_some();
-            // When Grand Master's Chapel (or similar) can buy soldiers with
-            // Faith during an unthreatened Recovery, keep a dedicated army
-            // reserve intact while letting surplus Faith above it still fund
-            // Rock Bands and Naturalists instead of hoarding thousands of Faith.
-            let soldier_reserve = if buys_soldiers {
-                g.game_speed.scale(1_200.0)
-            } else {
-                0.0
-            };
-            return culture_offer.is_some_and(|price| {
-                g.players[pid].faith
-                    >= price
-                        + soldier_reserve
-                        + if religious_offer {
-                            RECOVERY_RELIGIOUS_FAITH
-                        } else {
-                            0.0
-                        }
-            });
+            // `military_faith_spending` has already run earlier in the turn.
+            // Keep a dedicated army + religious reserve intact (larger when a
+            // city is actively threatened), while letting surplus Faith above
+            // it buy Rock Bands and Naturalists instead of hoarding thousands.
+            let reserve = self.recovery_culture_faith_reserve(g, pid);
+            return culture_offer.is_some_and(|price| g.players[pid].faith >= price + reserve);
         }
         let mut culture_offer: Option<f64> = None;
         let mut religious_offer = false;
@@ -951,6 +956,31 @@ mod tests {
         let mut frozen = AdvancedAi::targeting(VictoryTarget::Culture);
         frozen.victory_planning = false;
         assert!(!frozen.culture_lane_spends(&g, 0, &plan));
+
+        // Even when a city is actively threatened with Grand Master's Chapel,
+        // keep the stricter 1,800-Standard soldier reserve intact while letting
+        // deep surplus Faith above it fund Rock Bands instead of hoarding.
+        let city_pos = g.cities[&city].pos;
+        let threat_pos = g
+            .nbrs(city_pos)
+            .into_iter()
+            .find(|pos| g.map.get(*pos).is_some_and(|t| g.rules.is_passable(t)))
+            .expect("adjacent passable tile");
+        g.at_war.insert((0, 1));
+        g.at_war.insert((1, 0));
+        g.spawn_test_unit("tank", 1, threat_pos);
+        let threatened_reserve = g.game_speed.scale(1_800.0);
+        g.players[0].faith = band_price + threatened_reserve - 50.0;
+        assert!(ai.threatened_city(&g, 0).is_some());
+        assert!(
+            !ai.culture_lane_spends(&g, 0, &plan),
+            "below band + threatened soldier reserve stays held"
+        );
+        g.players[0].faith = band_price + threatened_reserve + 50.0;
+        assert!(
+            ai.culture_lane_spends(&g, 0, &plan),
+            "deep surplus Faith above the threatened soldier reserve still funds Culture units"
+        );
     }
 
     #[test]
