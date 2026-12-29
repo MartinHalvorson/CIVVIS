@@ -700,6 +700,37 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(w.lab.SEAT, key)
         self.assertTrue(self.root.is_dir())
 
+    def test_lineup_observer_handles_no_property_before_the_first_save(self):
+        self.write_controller_manifest()
+        target = self.root / "Agent.lua"
+        target.write_bytes((w.install.MOD_SOURCE / "CivvisControlAgent.lua").read_bytes())
+        w.gate_human(self.root, 3)
+        script = target.read_text(encoding="utf-8")
+        lua = self.lua51()
+        lua.execute("""
+            Events = {LocalPlayerTurnBegin={Add=function(fn) observe=fn end}}
+            Game = {GetLocalPlayer=function() return 0 end, GetCurrentGameTurn=function() return turn end,
+                    GetProperty=function(_, key)
+                        assert(key == "CivvisRivalsSite1")
+                        if turn == 2 then return "1=holy" end
+                    end}
+            GameConfiguration = {GetStartEra=function() return 0 end, GetStartTurn=function() return 1 end,
+                                 GetValue=function() end}
+            GameInfo = {Eras={[0]={EraType="ERA_ANCIENT"}}}
+            Map = {IsWrapX=function() return true end}
+            ExposedMembers = {CivvisRivalsSite=function() return "1=holy" end}
+            log = ""
+            Automation = {Log=function(line) log=log..line end}
+        """)
+        lua.execute(script[script.rindex("Events.LocalPlayerTurnBegin.Add(function()"):])
+        lua.execute("for n=1,3 do turn=n observe() end")
+        log = self.root / "Automation.log"
+        log.write_text(lua.globals().log)
+        self.assertIn("CIVVISLAB draw 1 1=holy nil\n", lua.globals().log)
+        self.assertEqual(w.draw(log, 1, 2, [1]), "1=holy")
+        with self.assertRaisesRegex(ValueError, "disagrees"):
+            w.draw(log, 1, 3, [1])
+
     def test_assigned_observer_checks_the_saved_lane_across_a_gap_in_the_seats(self):
         self.write_controller_manifest()
         target = self.root / "Agent.lua"
