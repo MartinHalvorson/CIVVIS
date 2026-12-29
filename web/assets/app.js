@@ -4122,13 +4122,19 @@ function syncDefaultMinimapGeometry() {
         HUD_LAYOUT.minimap.width = Math.round(side);
         HUD_LAYOUT.minimap.height = Math.round(side);
         area.style.setProperty("--minimap-height", `${Math.round(side)}px`);
+        miniCssSize = null;
         saveHudLayout();
       }
     }
     return;
   }
-  setCssProp(area.style, "--world-minimap-width", `${geometry.minimapWidth}px`);
-  setCssProp(area.style, "--minimap-height", `${geometry.minimapHeight}px`);
+  const nextWidth = `${geometry.minimapWidth}px`, nextHeight = `${geometry.minimapHeight}px`;
+  if (area.style.getPropertyValue("--world-minimap-width") !== nextWidth ||
+      area.style.getPropertyValue("--minimap-height") !== nextHeight) {
+    setCssProp(area.style, "--world-minimap-width", nextWidth);
+    setCssProp(area.style, "--minimap-height", nextHeight);
+    miniCssSize = null;
+  }
 }
 
 function hudWidgetMetrics(element) {
@@ -5562,7 +5568,16 @@ function hash2(q, r) {
 // forces a layout of whatever the turn has just written.
 let miniCssSize = null;
 if (typeof ResizeObserver === "function")
-  new ResizeObserver(() => { miniCssSize = null; }).observe(mini);
+  new ResizeObserver(entries => {
+    const box = entries?.[entries.length - 1]?.contentRect;
+    const w = box && box.width > 0 ? Math.round(box.width) : 0;
+    const h = box && box.height > 0 ? Math.round(box.height) : 0;
+    miniCssSize = null;
+    if (state && w > 0 && h > 0 &&
+        (mini.width !== Math.max(1, Math.round(w * DPR)) ||
+         mini.height !== Math.max(1, Math.round(h * DPR))))
+      drawMini();
+  }).observe(mini);
 function syncMiniCanvas() {
   if (!miniCssSize || typeof ResizeObserver !== "function")
     miniCssSize = {width:Math.max(1, Math.round(mini.clientWidth || 200)),
@@ -27353,8 +27368,8 @@ function hudTurnPlate() {
     (liveLevel ? `difficulty level ${liveLevel.level}, ${liveLevel.name}; ` : ``) +
     `game speed ${speedName}; ` +
     (fogRow ? `in-game fog ${state.tactics.fog ? "on" : "off"}; ` : ``) +
-    `${civCount} civilizations remaining, ${civsLost} eliminated; ` +
-    `${cityStateCount} city states remaining, ${cityStatesLost} eliminated; ` +
+    `${civCount} ${civCount === 1 ? "civilization" : "civilizations"} remaining, ${civsLost} eliminated; ` +
+    `${cityStateCount} ${cityStateCount === 1 ? "city-state" : "city-states"} remaining, ${cityStatesLost} eliminated; ` +
     `mode ${plateMode[0]}${plateMode[2] ? `, ${plateMode[2]}` : ""}; point of view ${platePov[0]}`;
   // A count and the toll it was taken out of are one reading, so they share a
   // row: the survivors keep the value's weight and colour, the fallen follow in
@@ -33152,7 +33167,7 @@ function drawEvents() {
   const nextScope = narrowed ? `${events.length} of ${held.length}` : "";
   if (scope.textContent !== nextScope) scope.textContent = nextScope;
   const nextTitle = narrowed
-    ? `${view} — ${events.length} of ${held.length} entries match this filter` : view;
+    ? `${view} — ${events.length} of ${held.length} ${held.length === 1 ? "entry" : "entries"} matching this filter` : view;
   if (scope.title !== nextTitle) scope.title = nextTitle;
   if (inClosedSidebarSection(el)) return;
   const signature = `${eventViewKey(state)}|${eventFilters.player}|${eventFilters.kind}|` +
@@ -33172,7 +33187,7 @@ function drawEvents() {
     el.innerHTML = `<div class="empty-state">${held.length
       ? "Nothing in this log matches that filter."
       : (playerView
-        ? `Waiting for ${player.civ}'s next turn…`
+        ? `Waiting for ${player.civ}’s next turn…`
         : "The world is quiet—for now.")}</div>`;
     return;
   }
