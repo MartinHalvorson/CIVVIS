@@ -1755,7 +1755,7 @@ console.log(JSON.stringify(out));
             self.assertEqual(self.page.count(rule), 1, rule)
         self.assertEqual(sorted(steps, key=self.page.index), steps)
         # Only a card with less room than the first scrolls it sideways.
-        self.assertIn("  @container final-standings (max-width: 790px) {\n    .final-standings tr > :is(:first-child, :last-child) { position: sticky;", self.page)
+        self.assertIn("  @container final-standings (max-width: 936px) {\n    .final-standings tr > :is(:first-child, :last-child) { position: sticky;", self.page)
         self.assertIn("  .final-stat.faith:has(.founded-religion-marker) { position: relative; padding-right: 17px; }\n", self.page)
 
     def test_the_winner_is_boxed_and_a_leader_tiled(self):
