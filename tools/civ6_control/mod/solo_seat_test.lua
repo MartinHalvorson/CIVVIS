@@ -135,6 +135,7 @@ local function game(refuse, set, X0)
 		Locale = { Lookup = function(text) return text end },
 		Automation = { Log = function(t) g.log[#g.log + 1] = t end, GetTime = function() return g.now or 0 end },
 		SlotStatus = { SS_TAKEN = 3, SS_COMPUTER = 1 },
+		CombatVisType = set and set.roles or { ATTACKER = 1, DEFENDER = 2 },
 		ActionTypes = { ACTION_ENDTURN = "end" }, InterfaceModeTypes = { SELECTION = "selection" },
 		GameInfo = set and set.info or { DiplomaticStates = { { StateType = "DIPLO_STATE_FRIENDLY" }, { StateType = "DIPLO_STATE_NEUTRAL" } }, Alliances = { ALLIANCE_RESEARCH = { Index = 0 } } },
 		PlayerConfigurations = setmetatable({}, { __index = function(_, id)
@@ -1290,8 +1291,10 @@ do
 end
 -- Combat is a temporary camera target. A missing end notification on
 -- one seat must not silence the next seat's visible movement.
-do
-	local h = game(0, {embedded=true, lineup="site"})
+-- The game uses role keys. On Mac the defender was in slot 1 and
+-- slot 2 held an unused participant. Also exercise a different layout.
+for _,roles in ipairs({{ATTACKER=0,DEFENDER=1,INTERCEPTOR=2},{ATTACKER=1,DEFENDER=2,INTERCEPTOR=3}}) do
+	local h = game(0, {embedded=true, lineup="site",roles=roles})
 	local hidden, style, restore
 	local zoom = .45
 	h.shared.Options = {GetUserOption=function(_, key)
@@ -1309,14 +1312,15 @@ do
 	h.shared.UI.SetRestoreMapZoom=function(value) restore = value end
 	h.shared.UI.RestoreMapZoom=function() zoom, restore = restore, nil end
 	fire(h.hooks.loaded); h.toFirst(); h.frame(.01)
-	local function fight(defender)
+	local function fight(defender, attacker, interceptor)
 		h.camera = nil
-		fire(h.hooks.attack,{{playerID=1,componentType=7,componentID=42},
-			{playerID=defender,componentType=7,componentID=43},x=6,y=4})
+		fire(h.hooks.attack,{[roles.ATTACKER]={playerID=attacker or 1,componentType=7,componentID=42},
+			[roles.DEFENDER]={playerID=defender,componentType=7,componentID=43},
+			[roles.INTERCEPTOR]={playerID=interceptor or -1,componentID=-1},x=6,y=4})
 		return h.camera
 	end
 	style = 2
-	assert(fight(2))
+	assert(fight(63), "a visible shot at a barbarian must follow the active attacker")
 	zoom = h.camera[3] or zoom
 	-- No CombatVisEnd for this first seat. Reserve the next rival
 	-- directly, as the first seat left without its normal End Turn.
@@ -1327,8 +1331,10 @@ do
 	assert(zoom == .45 and not restore, "an unfinished fight left the camera zoomed")
 	fire(h.hooks.done); h.close(2); h.toFirst(); h.frame(.01)
 	style = 1
+	assert(not fight(1,2), "the current seat is the defender, not the attacker")
+	fire(h.hooks.done)
 	hidden = 42
-	assert(not fight(2), "a hidden attacker must not direct the camera")
+	assert(not fight(2,1,0), "a hidden attacker must not direct the camera")
 	fire(h.hooks.done)
 	hidden = 43
 	assert(not fight(2), "a hidden defender must not direct the camera")
