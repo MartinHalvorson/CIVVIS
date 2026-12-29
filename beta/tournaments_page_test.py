@@ -2026,6 +2026,20 @@ class Drawn(unittest.TestCase):
             self.assertIn("+40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP", deity_tip, width)
         self.assertEqual(self.dev.console, [])
 
+    def test_player_standings_and_self_play_lanes_have_playbook_and_bonus_tooltips(self):
+        page = (ROOT / "beta" / "tournaments.html").read_text(encoding="utf-8")
+        for key in ("LeapOfFaith", "CultureShock", "MoonshotMaven", "SwingVote", "SiegeTheDay", "JackOfAllTrades", "ForwardSettle", "HammerTime"):
+            self.assertIn(f"{key}: ", page)
+        self.assertIn("const playerTip = (p) =>", page)
+        self.assertIn("if (tip) playerCell.title = tip;", page)
+        self.assertIn("if (LANE_TIPS[lane]) th.title = LANE_TIPS[lane];", page)
+        lane_tips = self.dev.evaluate(
+            "[...document.querySelectorAll('[data-lanes] tbody th')].map((th) => [th.textContent, th.title])"
+        )
+        if lane_tips:
+            for label, tip in lane_tips:
+                self.assertTrue(tip, f"missing tooltip on lane {label!r}")
+
 
 if __name__ == "__main__":
     unittest.main()

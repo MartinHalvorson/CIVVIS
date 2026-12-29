@@ -2038,6 +2038,15 @@ class TheLevelsAreToldApart(unittest.TestCase):
         self.assertEqual(PAGE.count(". The table above has its own."), 1)
         self.assertEqual(PAGE.count("Two scales, not to be compared: "), 2)
 
+    def test_elo_history_legend_and_table_include_playbooks_and_level_bonuses(self):
+        for key in ("holy", "tourist", "moonshot", "swing", "siege", "jack", "forward", "foundry"):
+            self.assertIn(f"{key}: ", PAGE)
+        self.assertIn("const lineNote = (line) =>", PAGE)
+        self.assertIn('li.title = line.name + (note ? " \\u2014 " + note : "") + " Hover to preview, click to pin.";', PAGE)
+        self.assertIn('if (note) th.title = line.name + " \\u2014 " + note;', PAGE)
+        self.assertIn('title="Expand every plotted rating snapshot and date as a full table">Every point as a table</summary>', PAGE)
+        self.assertIn('title="Read how simulator self-play and Civilization VI Firaxis benchmark ratings are fit">How it is counted</summary>', PAGE)
+
 
 if __name__ == "__main__":
     unittest.main()
