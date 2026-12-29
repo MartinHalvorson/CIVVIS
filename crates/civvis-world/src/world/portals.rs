@@ -340,7 +340,7 @@ mod tests {
             );
         }
         let topology: Topology =
-            serde_json::from_str(r#"{"Portals":{"zones":6,"radius":13}}"#).unwrap();
+            serde_json::from_str(r#"{"portals":{"zones":6,"radius":13}}"#).unwrap();
         let map = WorldMap::from_parts(TileGrid::from_tiles(width, height, tiles), topology, None);
         let zones = map.portal_zones().expect("the gates open");
         for (i, zone) in zones.iter().enumerate() {
