@@ -2036,11 +2036,13 @@
       const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
       const px = event.pageX != null ? event.pageX : (event.clientX || 0) + window.scrollX;
       const py = event.pageY != null ? event.pageY : (event.clientY || 0) + window.scrollY;
+      const minX = window.scrollX + 8, maxX = Math.max(minX, window.scrollX + document.documentElement.clientWidth - w - 8);
+      const minY = window.scrollY + 8, maxY = Math.max(minY, window.scrollY + window.innerHeight - h - 8);
       let x = px + pad, y = py + pad;
-      if (x + w > window.scrollX + document.documentElement.clientWidth - 8) x = px - w - pad;
-      if (y + h > window.scrollY + window.innerHeight - 8) y = py - h - pad;
-      tip.style.left = Math.max(4, x) + "px";
-      tip.style.top = Math.max(4, y) + "px";
+      if (x > maxX) x = px - w - pad;
+      if (y > maxY) y = py - h - pad;
+      tip.style.left = Math.max(minX, Math.min(maxX, x)) + "px";
+      tip.style.top = Math.max(minY, Math.min(maxY, y)) + "px";
     };
     const hideTip = () => { tip.hidden = true; };
 
