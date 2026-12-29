@@ -1514,7 +1514,10 @@ the agents rated above 1300 the finish followed the rating only weakly (correlat
 ### Where it does not apply
 
 A later start than the Ancient era, a Tactics arena and a board seen only in
-part get no reading. A live game of Civilization VI has the estimate below.
+part get no reading. A live game of Civilization VI on the page has the
+estimate below. In Civilization VI itself the CIVVIS mod shows **Your Elo**,
+which follows the outcome in the same way and is
+[fitted to recorded games of it](CIV6_WORKSHOP.md#how-the-player-estimate-is-calculated).
 
 ### A live game of Civilization VI
 

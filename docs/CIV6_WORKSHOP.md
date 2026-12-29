@@ -320,26 +320,33 @@ local game with an Ancient Era start, the first reading depends on speed.
 | First turn with Early Elo | 10 | 14 | 20 | 30 | 60 |
 | First turn with Est. Elo | 20 | 27 | 40 | 60 | 120 |
 
-**Early Elo** uses a small sample. Both readings measure how fast your
-empire is developing. Early leads often reverse.
+Your Elo says how strongly you are playing **this game**, on the scale of the
+Firaxis AI's difficulties: Prince is 1000, King 1386, Emperor 1662, Immortal
+1866 and Deity 1944. It starts from the empire you have built, then moves up
+or down with your chance of winning and how many rivals you are ahead of. A
+win always ends above where you started, and at least level with the strongest
+opponent you beat. A loss never does. **Early Elo** uses a small sample and can
+be hundreds of points off.
 
 For a breakdown, open **Reports → Global**, click **CIVVIS active**
 (or **CIVVIS AI fix**), and select **Your Elo**.
+It names the closest difficulty, and says what a win would make your Elo and what
+a loss from here would leave.
 It compares your score, Science and Culture with Prince and Deity AI at
 the same stage and highlights your strongest measure. You can check before
-meeting anyone. Reopening either screen recalculates the estimate, including
-after loading a save.
+meeting anyone, though until then only your own empire counts. Reopening
+either screen recalculates the estimate, including after loading a save.
 
-This is a rough estimate for **one game**. A religious rush can win with a
-small economy. A large empire can lead on score and still lose. At the end
-of a game against individual AI opponents the estimate takes account of the
-actual result, the number of opponents and their difficulties. Look for
-**Est. Elo** beside the tabs on the end screen. Hover for the breakdown.
-The estimate stays local. It adds nothing to the public leaderboard or
-your save.
+This is a rough estimate for **one game**. It reads of your rivals only what
+the World Rankings show of those you have met. At the end of a game against
+individual AI opponents the actual result takes the place of the chances.
+Look for **Est. Elo** beside the tabs on the end screen. Hover for the
+breakdown. The estimate stays local. It adds nothing to the public leaderboard
+or your save.
 
 Team games, games with other people and games with unconfirmed difficulties
-use pace alone. Later-era starts have only a result estimate. In Hot Seat
+rate your empire alone, without the result. Later-era starts have only a
+result estimate. In Hot Seat
 each person sees their own figures. Switching players hides the report.
 
 ## What opponents do
@@ -1179,31 +1186,38 @@ reads. The check runs outside Civ VI, so step 4 is still needed.
 
 ### How the player estimate is calculated
 
-The [report](../tools/civ6_control/rivals/PlayerElo.lua) uses two separate
-measurements. Neither needs a connection or the desktop engine.
+The [report](../tools/civ6_control/rivals/PlayerElo.lua) follows the outcome of
+the game, as [Game Elo](ELO.md#game-elo) on civvis.ai does, and needs no
+connection. `tools/game_elo/civ6.py` fits it to 1,512 recorded games of CIVVIS
+against the Firaxis AI from December 2026 and writes the numbers into the
+script. It starts no game.
 
-* **Pace.** Add the logs of one plus each of score, Science per turn and
-  Culture per turn. Equal proportional changes have equal weight. Place
-  that sum on a straight line between the sums for Prince (1000) and
-  Deity (1944), limiting the extrapolation to 400–2600. Interpolate the
-  benchmarks every turn, scaling time by the game speed cost multiplier.
-  Past Online turn 180 the report labels the projection and extends the
-  trend from turns 150–180. Display the estimate to the nearest ten.
-* **Result.** Only a finished game uses this adjustment. The opening
-  estimate before Online turn 20 never enters the result calculation.
-  Use [CIVVIS multiplayer Elo](ELO.md) strengths
-  `10^((Elo - 1000) / 400)`. The other side's strength is the sum over
-  the original opponents, including those eliminated. Use each seat's
-  applied bonus level or its ordinary difficulty, with Prince and Deity
-  as the limits of the measured scale. The Firaxis level stands in for
-  the difficulty of an AI fix or app opponent too. One virtual draw
-  against the pace estimate (1000 without a reading) keeps one win or
-  loss finite. Solve for the strength whose expected wins against pace
-  and the field add up to 1.5 after victory or 0.5 after defeat. With
-  1000 pace against five Prince opponents, a win gives 1360 and a loss
-  gives 920. Reopening the report adds no games.
+* **Where it starts.** The rating of the AI level that builds an empire like
+  yours by this turn, from score, military strength, cities, technologies,
+  Production, net Gold, Science, Culture and diplomatic points. Time is scaled
+  by the game speed cost multiplier. The standard error is about 180 points
+  around Online turn 30, 290 at turn 100 and 350 at turn 170. So the level of your
+  opponents counts too, for a fifth at turn 30 and half at turn 170.
+* **Your chances.** The same figures of every player you have met, without
+  Production, which the game shows nobody, and with two more: how many of the
+  tourists for a Culture Victory have come, and the steps of the Science
+  Victory. They give the chance of a win and of finishing ahead of each rival.
+  CIVVIS stands in for people here. It wins more often than an AI with the same
+  board, and the difference grows with the number of rivals. A rival you have
+  not met counts as the mean of those you have.
+* **The reading.** Your starting rating, plus 220 points for the change in your
+  chance of a win since before the game, plus 160 for the change in the share of
+  rivals you are ahead of. What your ratings promised beforehand is subtracted,
+  so beating Deity is worth more than beating Prince. A win is worth at least
+  the rating of the strongest opponent beaten. It is shown to the nearest ten
+  and never below 400.
+* **The result.** When the game ends, the chances become a win or a loss, and
+  the losers are placed by how close to winning each was. The first result
+  stays. Each opponent has the rating of their applied bonus level or ordinary
+  difficulty, with Prince and Deity as the limits of the measured scale. The
+  Firaxis level stands in for the difficulty of an AI fix or app opponent too.
 
-The calibration used ledger `2204c6eb6013987b46f81110217e31954ec43ec3`
+The levels' ratings and the table on the page used ledger `2204c6eb6013987b46f81110217e31954ec43ec3`
 and the readers at `146564ed2f`. From `home_rankings.results` take
 six-player Continents games from 2026-11-24 UTC onward with at least 15
 turns, `tag == game`, a win, rival victory or defeat, Online speed and no
@@ -1221,22 +1235,34 @@ use all 64 Prince games and the last 200 Deity games from the same set.
 At turn 10 only 6 Prince and 23 Deity rivals were visible. At turn 15
 there were 19 and 68 respectively.
 
-We checked the opening readings on the King, Emperor and Immortal games
-in the same set, weighting each game with a visible rival equally. The
-mean absolute error against AI difficulty was 227 Elo at turn 10
-(23 games), 205 at turn 15 (59) and 175 at turn 20 (85). These numbers
-measure how well the estimate recognizes AI pace. It is a poor predictor
-of victory. Across the 175 games, comparing the CIVVIS seat in each win
-with that seat in each loss at the same difficulty, the winning run had
-higher pace in 37% of pairs at turn 10, 46% at turn 15 and 51% at turn 20
-(2,043 pairs, giving ties half credit).
+Every figure below is for games the fit was not shown, a fifth of them at a
+time. "Before" is the pace estimate this replaced. The share of pairs says how
+often, of two CIVVIS games at one difficulty, the one it went on to win read
+higher (ties count half, and 50% is a coin toss):
 
-In a separate check on the first ten games at each of King, Emperor and
-Immortal, the built report rated 1,250 rival observations. Mean absolute
-error against the difficulty rating was 237 points, compared with 279
-using score alone, weighting each game equally. This checks the AI pace
-scale. Accuracy for humans, other setups and individual victory paths is
-unknown.
+| Online turns | Six players, before | now | Duels, before | now |
+| --- | ---: | ---: | ---: | ---: |
+| 10 to 25 | 56% | 54% | 53% | 53% |
+| 25 to 50 | 61% | 62% | 58% | 65% |
+| 50 to 75 | 67% | 70% | 59% | 73% |
+| 75 to 100 | 69% | 73% | 70% | 82% |
+| 100 to 125 | 72% | 76% | 77% | 85% |
+| 125 to 150 | 75% | 79% | 77% | 84% |
+| 150 and later | 79% | 84% | 80% | 86% |
+
+In six-player games CIVVIS won half. The chance behind its reading averaged 44%
+at turns 50 to 75 and 51% to 53% after that, and in duels, of which it won 23%,
+21% to 28%. In six-player games the pace estimate averaged 830 to 1,100 all
+game, then jumped to 2,229 for beating Deity or 808 for losing to it. Now it
+averages 1,500 to 1,600 from turn 75 on, then 2,068 or 1,542.
+
+An AI read the same way in those games averages 965 to 980 at Prince, 1,260 to
+1,315 at King, 1,575 to 1,590 at Emperor, 1,760 to 1,810 at Immortal and 1,935 to
+1,975 at Deity from turn 25 on.
+
+The weakest spot is the opening: before Online turn 25 the chances foretell
+CIVVIS's games worse than its record at the difficulty does. How well any of it
+holds for people, or on other maps, speeds and rules, is unknown.
 
 ### Measuring strength in the game
 
