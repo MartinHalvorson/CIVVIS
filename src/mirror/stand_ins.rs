@@ -20,8 +20,8 @@ const SHOOTERS: [&str; 5] = [
     "machine_gun",
 ];
 
-/// The soldiers of a promotion class, from the first on, for the classes the
-/// Heroes of Heroes & Legends come in.
+/// The soldiers of a promotion class, from the first on, covering Heroes &
+/// Legends as well as modded combat units across all military branches.
 fn line_of(class: &str) -> &'static [&'static str] {
     match class {
         "PROMOTION_CLASS_MELEE" => &FOOT,
@@ -41,7 +41,21 @@ fn line_of(class: &str) -> &'static [&'static str] {
             "tank",
             "modern_armor",
         ],
+        "PROMOTION_CLASS_SIEGE" => &[
+            "catapult",
+            "trebuchet",
+            "bombard",
+            "artillery",
+            "rocket_artillery",
+        ],
+        "PROMOTION_CLASS_RECON" => &["scout", "skirmisher", "ranger", "spec_ops"],
         "PROMOTION_CLASS_NAVAL_MELEE" => &["galley", "caravel", "ironclad", "destroyer"],
+        "PROMOTION_CLASS_NAVAL_RANGED" => {
+            &["quadrireme", "frigate", "battleship", "missile_cruiser"]
+        }
+        "PROMOTION_CLASS_NAVAL_RAIDER" => &["privateer", "submarine", "nuclear_submarine"],
+        "PROMOTION_CLASS_AIR_FIGHTER" => &["biplane", "fighter", "jet_fighter"],
+        "PROMOTION_CLASS_AIR_BOMBER" => &["bomber", "jet_bomber"],
         _ => &[],
     }
 }

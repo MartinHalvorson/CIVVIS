@@ -9799,8 +9799,9 @@ fn a_soldier_without_a_name_or_a_class_lands_by_its_strength() {
         ("ANANSI", "RANGED", 48, 60, "field_cannon"),
         // Nothing is known of its strength: the class alone decides, as before.
         ("ARTHUR", "HEAVY_CAVALRY", 0, 0, "knight"),
-        // And for a class without a line of its own.
-        ("NOBODY", "SIEGE", 45, 0, "catapult"),
+        // Siege now picks era strength too; support has no strength line of its own.
+        ("NOBODY", "SIEGE", 45, 0, "bombard"),
+        ("NOBODY", "SUPPORT", 10, 0, "battering_ram"),
     ] {
         let (hero, dropped, unmapped) = seen(&format!(
             r#""type":"UNIT_HERO_{kind}","class":"PROMOTION_CLASS_{class}","combat":{combat},"ranged":{ranged}"#
