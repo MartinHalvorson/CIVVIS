@@ -43,3 +43,6 @@ fn record_observed(world: Game, seat: usize, ai: &mut impl Ai) -> PlannedSeat {
     plan.bindings.include_upkeep(upkeep);
     plan
 }
+
+#[cfg(test)]
+mod tests;
