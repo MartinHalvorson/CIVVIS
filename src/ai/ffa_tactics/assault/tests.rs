@@ -345,6 +345,7 @@ fn defense_and_assault_share_the_same_short_allowance() {
 fn an_observed_city_in_memory_is_not_an_order_to_advance() {
     let (mut g, cid) = board();
     g.set_fog_memory(true);
+    g.cities.get_mut(&cid).unwrap().original_owner = 0;
     let remembered = g.remember_city(&g.cities[&cid]);
     g.players[0].remembered_cities.insert(cid, remembered);
     g.players[0].explored.insert(TARGET);
@@ -353,6 +354,7 @@ fn an_observed_city_in_memory_is_not_an_order_to_advance() {
     let observed = g.player_decision_view(0);
     assert!(observed.cities.contains_key(&cid));
     assert!(!observed.player_visibility(0).contains(&TARGET));
+    assert_eq!(recover(&mut g, 0, cid, 8), AssaultReport::default());
     assert_eq!(assault(&mut g, 0, 8), AssaultReport::default());
 }
 
@@ -386,7 +388,12 @@ fn a_returning_force_can_recover_a_town_an_enemy_actually_took() {
     assert_eq!(g.cities[&id].owner, 1);
     g.spawn_test_unit("knight", 0, (6, 10));
     g.spawn_test_unit("crossbowman", 0, (5, 10));
+    let mut direct = g.clone();
+    let rescue = recover(&mut direct, 0, id, 4);
+    assert_eq!(direct.cities[&id].owner, 0);
+    assert_eq!(rescue.pillages, 0);
     let result = assault(&mut g, 0, 4);
+    assert_eq!(rescue, result);
     assert_eq!((result.melee, result.refused), (1, 0));
     assert_eq!(g.cities[&id].owner, 0);
 }
@@ -470,4 +477,100 @@ fn nearby_hostile_population_only_matters_if_the_town_is_known() {
     assert!(seen.cities.contains_key(&rival));
     assert!(!on_frontier(&seen, 0, cid));
     assert_eq!(assault(&mut g, 0, 8), AssaultReport::default());
+}
+
+#[test]
+fn recovery_will_not_switch_to_a_second_visible_lost_town() {
+    let (mut g, main, _) = breach();
+    // Two different towns are open. The ordinary assault prefers the capital.
+    g.cities.get_mut(&main).unwrap().original_owner = 0;
+    let far = (19, 10);
+    let lost = g.city_at(far).unwrap();
+    let c = g.cities.get_mut(&lost).unwrap();
+    c.hp = 0;
+    c.occupied_from = Some(0);
+    let guard = g.spawn_test_unit("warrior", 0, (18, 10));
+
+    let mut general = g.clone();
+    assert_eq!(assault(&mut general, 0, 8).melee, 1);
+    assert_eq!(general.cities[&main].owner, 0);
+    assert_eq!(general.cities[&lost].owner, 1);
+
+    let before = g.log.len();
+    let result = recover(&mut g, 0, lost, usize::MAX);
+    assert_eq!((result.attempted, result.melee), (1, 1));
+    assert_eq!(g.log.len(), before + 1);
+    assert_eq!(
+        g.log.last(),
+        Some(&(
+            0,
+            Action::Attack {
+                unit: guard,
+                target: far
+            }
+        ))
+    );
+    assert_eq!(g.cities[&main].owner, 1);
+    assert_eq!(g.cities[&lost].owner, 0);
+    assert_eq!(g.current, 0);
+}
+
+#[test]
+fn a_stale_or_wrong_recovery_request_has_no_fallback() {
+    let (mut g, enemy, _) = breach();
+    let own = g.city_at(HOME).unwrap();
+    let before = g.log.len();
+    for invalid in [enemy, own, u32::MAX] {
+        assert_eq!(recover(&mut g, 0, invalid, 8), AssaultReport::default());
+    }
+    assert_eq!(g.log.len(), before);
+    assert_eq!(assault(&mut g, 0, 8).melee, 1);
+}
+
+#[test]
+fn recovery_needs_a_local_taker_and_keeps_the_escort() {
+    let (mut g, enemy) = board();
+    g.cities.get_mut(&enemy).unwrap().original_owner = 0;
+    g.spawn_test_unit("crossbowman", 0, BACK);
+    let empty = AssaultReport::default();
+    assert_eq!(recover(&mut g, 0, enemy, 8), empty);
+    g.spawn_test_unit("knight", 0, NEAR);
+    g.spawn_test_unit("settler", 0, NEAR);
+    assert_eq!(recover(&mut g, 0, enemy, 8), empty);
+    g.cities.get_mut(&enemy).unwrap().hp = 0;
+    assert_eq!(recover(&mut g, 0, enemy, 8), empty);
+}
+
+#[test]
+fn recovery_respects_the_same_guardrails_before_issuing_an_order() {
+    let (mut g, cid, _) = breach();
+    g.cities.get_mut(&cid).unwrap().original_owner = 0;
+    let before = g.log.len();
+    let empty = AssaultReport::default();
+    assert_eq!(recover(&mut g, 0, cid, 0), empty);
+    assert_eq!(recover(&mut g, 1, cid, 8), empty);
+    assert_eq!(recover(&mut g, usize::MAX, cid, 8), empty);
+    g.duel_trades = None;
+    assert_eq!(recover(&mut g, 0, cid, 8), empty);
+    g.duel_trades = Some(DuelTrades::CplFfa);
+    g.at_war.clear();
+    assert_eq!(recover(&mut g, 0, cid, 8), empty);
+    assert_eq!(g.log.len(), before);
+    g.at_war.insert((0, 1));
+    assert_eq!(recover(&mut g, 0, cid, 1).melee, 1);
+}
+
+#[test]
+fn recovery_does_not_divert_to_a_profitable_nearby_raid() {
+    let (mut g, cid, soldier) = mine();
+    let neighbor = g.city_at((19, 10)).unwrap();
+    g.map.tiles.get_mut(&NEAR).unwrap().owner_city = Some(neighbor);
+    g.cities.get_mut(&cid).unwrap().original_owner = 0;
+    // The nearby enemy mine pays gold but belongs to a different town.
+    g.spawn_test_unit("scout", 0, (18, 10));
+    let v = g.player_decision_view(0);
+    assert!(raid_value(&v, 0, cid, soldier).is_some());
+    let result = recover(&mut g, 0, cid, 8);
+    assert_eq!(result.pillages, 0);
+    assert!(!g.map.tiles[&NEAR].pillaged);
 }

@@ -29,6 +29,18 @@ pub struct AssaultReport {
 /// Recheck the board after each order. Hand the turn back on a refusal,
 /// loss of sight, capture, or when no further supported order is available.
 pub fn assault(game: &mut Game, pid: usize, remaining: usize) -> AssaultReport {
+    issue(game, pid, remaining, None)
+}
+
+/// Send the same bounded force to recover exactly one visible town
+/// founded by us or currently occupied at our expense. The caller can
+/// remember a recent loss, but the observation must still support it.
+/// Never switch targets or spend an input on a pillage during recovery.
+pub fn recover(game: &mut Game, pid: usize, city: u32, remaining: usize) -> AssaultReport {
+    issue(game, pid, remaining, Some(city))
+}
+
+fn issue(game: &mut Game, pid: usize, remaining: usize, recovery: Option<u32>) -> AssaultReport {
     let mut report = AssaultReport::default();
     let mut target = None;
     for _ in 0..remaining.min(MAX_ORDERS) {
@@ -44,7 +56,7 @@ pub fn assault(game: &mut Game, pid: usize, remaining: usize) -> AssaultReport {
             break;
         }
         let view = super::seat_view(game, pid);
-        let Some(order) = choose(&view, pid, &mut target) else {
+        let Some(order) = choose(&view, pid, &mut target, recovery) else {
             break;
         };
         report.attempted += 1;
@@ -128,13 +140,22 @@ fn on_frontier(v: &Game, pid: usize, cid: u32) -> bool {
     friendly > 0 && friendly + 10 * (candidate.pop - 1).max(1) >= hostile
 }
 
-fn select(v: &Game, pid: usize, army: &BTreeSet<u32>, visible: &BTreeSet<Pos>) -> Option<u32> {
+fn select(
+    v: &Game,
+    pid: usize,
+    army: &BTreeSet<u32>,
+    visible: &BTreeSet<Pos>,
+    recovery: Option<u32>,
+) -> Option<u32> {
     v.cities
         .values()
         .filter_map(|c| {
             if !v.players[c.owner].is_major()
                 || !v.is_at_war(pid, c.owner)
                 || !visible.contains(&c.pos)
+                || recovery.is_some_and(|id| {
+                    id != c.id || (c.original_owner != pid && c.occupied_from != Some(pid))
+                })
                 || !on_frontier(v, pid, c.id)
             {
                 return None;
@@ -199,11 +220,11 @@ fn raid_value(v: &Game, pid: usize, cid: u32, unit: u32) -> Option<(bool, i32, R
     ))
 }
 
-fn choose(v: &Game, pid: usize, focus: &mut Option<u32>) -> Option<Action> {
+fn choose(v: &Game, pid: usize, focus: &mut Option<u32>, recovery: Option<u32>) -> Option<Action> {
     let visible = v.player_visibility(pid);
     let army = field_army(v, pid);
     if focus.is_none() {
-        *focus = select(v, pid, &army, &visible);
+        *focus = select(v, pid, &army, &visible, recovery);
     }
     let c = v.cities.get(&(*focus)?)?;
     if !visible.contains(&c.pos) || !v.is_at_war(pid, c.owner) {
@@ -220,7 +241,7 @@ fn choose(v: &Game, pid: usize, focus: &mut Option<u32>) -> Option<Action> {
     let orders = v.legal_actions_within(pid, ActionFamilies::UNITS);
     let mut raiders = BTreeSet::new();
     let mut raid = None;
-    if supported {
+    if supported && recovery.is_none() {
         for order in &orders {
             let Action::Pillage { unit } = *order else {
                 continue;

@@ -4,8 +4,9 @@
 //! Use stationary shots and one-step retreats while orders remain. Decide on
 //! a new player observation after each result. In an existing war the caller
 //! may then ask for a short assault on a visible frontier city, including
-//! a legal ground pillage underfoot. The ordinary seat owns the remaining
-//! orders, city dispositions, diplomacy and end of turn.
+//! a legal ground pillage underfoot. It may instead name one lost town to
+//! recover. The ordinary seat owns the remaining orders, city dispositions,
+//! diplomacy and end of turn.
 
 use crate::game::{wounded_penalty, Action, ActionFamilies, Game, Unit};
 use crate::shared_sort::SharedSort;
@@ -14,7 +15,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod assault;
-pub use assault::{assault, AssaultReport};
+pub use assault::{assault, recover, AssaultReport};
 
 const MAX_ORDERS: usize = 4;
 
