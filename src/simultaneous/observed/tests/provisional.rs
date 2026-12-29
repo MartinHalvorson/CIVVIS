@@ -8,7 +8,18 @@ use std::cell::RefCell;
 #[test]
 fn hidden_pieces_cannot_change_the_allocator_or_a_second_look_at_the_new_city() {
     let start = table(2, 0);
-    let at = start.units[&start.player_unit_ids(1)[0]].pos;
+    let origin = start.units[&start.player_unit_ids(1)[0]].pos;
+    let at = start
+        .nbrs(origin)
+        .into_iter()
+        .find(|&pos| {
+            let tile = start.map.get(pos).unwrap();
+            start.units_at(pos).is_empty()
+                && !start.player_can_see(0, pos)
+                && start.rules.is_passable(tile)
+                && !start.rules.is_water(tile)
+        })
+        .unwrap();
     assert!(!start.has_met(0, 1));
     assert!(!start.player_can_see(0, at));
     let mut evidence = Vec::new();
@@ -47,7 +58,7 @@ fn hidden_pieces_cannot_change_the_allocator_or_a_second_look_at_the_new_city() 
         assert_eq!(g.player_city_ids(0), [first]);
         assert_eq!(g.next_id, first + 1);
         assert!(
-            matches!(g.cities[&first].queue.first(), Some(Item::Unit{unit}) if unit=="builder")
+            matches!(g.cities[&first].queue.first(), Some(Item::Unit { unit }) if unit == "builder")
         );
         assert_eq!(seen.borrow().len(), 2);
         evidence.push(seen.into_inner());
