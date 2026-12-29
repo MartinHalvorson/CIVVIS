@@ -12,9 +12,68 @@
 //! Ages instead of `wish_you_were_here` (+100% National Park Tourism and +50%
 //! Wonder Tourism for Culture) or `sky_and_stars` (+2 Aluminum/turn and free
 //! late-era Eurekas for Science).
+//!
+//! **The first two BBG ages are priced in yields.** BBG offers the same four
+//! dedications in the Classical and Medieval eras, and its Exodus is Drums of
+//! War: military Production and nothing for a religion. The lane scores put it
+//! first for every seat at war with a major. In Series 5, Games 1-4
+//! (2026-12-29, ten players), seven Heroic Ages took it. Four of those seats
+//! were not after Domination, and each of them left out Free Inquiry or Pen,
+//! Brush and Voice. With eight specialty districts Pen, Brush and Voice is +16
+//! Culture and +8 Gold, on a base near 20 Culture. Game 5's Brazil took Free
+//! Inquiry, Monumentality and Pen, Brush and Voice on turn 55 and went from 32
+//! to 71 Science and from 28 to 51 Culture in a turn. [`EarlyAge::worth`] adds
+//! up what each one pays.
 
 use super::*;
 use crate::shared_sort::SharedSort;
+
+/// Turns a Golden Age lasts at Online speed, for spending a Faith bank.
+const AGE_TURNS: f64 = 22.0;
+
+/// Faith that buys one Production of a civilian unit.
+const FAITH_A_PRODUCTION: f64 = 2.0;
+
+/// What one dedication of BBG's Classical and Medieval ages depends on.
+pub(super) struct EarlyAge {
+    pub(super) specialty_districts: usize,
+    /// Gold adjacency of the Commercial Hubs and Harbors.
+    pub(super) trade_adjacency: f64,
+    /// Faith in the bank and fifteen turns' income.
+    pub(super) faith: f64,
+    pub(super) expanding: bool,
+    pub(super) unimproved: usize,
+    pub(super) science: bool,
+    pub(super) conquest: bool,
+    pub(super) major_war: bool,
+}
+
+impl EarlyAge {
+    /// The yields a turn that `dedication` pays, or `None` for one that
+    /// belongs to a later BBG age.
+    pub(super) fn worth(&self, dedication: &str) -> Option<f64> {
+        let when = |held: bool, worth: f64| if held { worth } else { 0.0 };
+        match dedication {
+            // +2 Culture and +1 Gold a specialty district.
+            "pen_brush_and_voice" => Some(2.5 * self.specialty_districts as f64),
+            // The adjacency as Science, and a tenth more from each Eureka.
+            "free_inquiry" => {
+                Some(3.0 + self.trade_adjacency * if self.science { 1.3 } else { 1.0 })
+            }
+            // Civilian units for Faith; the discount is 10%, not 30%.
+            "monumentality" => Some(
+                2.0 + self.faith / (FAITH_A_PRODUCTION * AGE_TURNS)
+                    + when(self.expanding, 1.0)
+                    + when(self.unimproved >= 4, 1.0),
+            ),
+            // Drums of War: +15% Production toward military units.
+            "exodus_of_the_evangelists" => {
+                Some(3.0 + when(self.conquest, 8.0) + when(self.major_war, 5.0))
+            }
+            _ => None,
+        }
+    }
+}
 
 impl AdvancedAi {
     fn planning_golden_dedication_banks(g: &Game, pid: usize) -> bool {
@@ -99,13 +158,27 @@ impl AdvancedAi {
         let wonders: usize = cids.iter().map(|cid| g.cities[cid].wonders.len()).sum();
 
         let bbg = g.base_ruleset.uses_bbg();
+        if bbg {
+            let early = EarlyAge {
+                specialty_districts,
+                trade_adjacency: trade_adj,
+                faith: faith_horizon,
+                expanding,
+                unimproved,
+                science: is_science,
+                conquest: target == Some(VictoryTarget::Domination)
+                    || strategy == Some(GrandStrategy::Conquest),
+                major_war: at_major_war,
+            };
+            if let Some(worth) = early.worth(dedication) {
+                return 10.0 * worth;
+            }
+        }
         match dedication {
             "monumentality" => {
-                // Monumentality (-30% Builder/Settler Gold+Faith cost in GS,
-                // -10% in BBG, +2 Builder movement, Faith-buy civilians) leads
-                // Classical-Medieval when Faith or expansion is active; under
-                // BBG's 10% discount, high-district Pen, Brush and Voice or
-                // strong Free Inquiry can beat it when Faith is scarce.
+                // Monumentality (-30% Builder/Settler Gold+Faith cost, +2
+                // Builder movement, Faith-buy civilians) leads
+                // Classical-Medieval when Faith or expansion is active.
                 let faith_bonus = if faith_horizon >= 160.0 {
                     ((faith_horizon - 160.0) / 15.0).min(80.0)
                 } else {
@@ -113,12 +186,7 @@ impl AdvancedAi {
                 };
                 let expansion_bonus =
                     if expanding { 35.0 } else { 0.0 } + if unimproved >= 4 { 20.0 } else { 0.0 };
-                let base = if bbg && faith_horizon < 160.0 {
-                    240.0
-                } else {
-                    300.0
-                };
-                base + faith_bonus + expansion_bonus
+                300.0 + faith_bonus + expansion_bonus
             }
             "free_inquiry" => {
                 if is_science && faith_horizon < 160.0 && trade_adj >= 10.0 {
@@ -130,34 +198,14 @@ impl AdvancedAi {
                 }
             }
             "pen_brush_and_voice" => {
-                // BBG doubles Pen, Brush and Voice to +2 Culture and +1 Gold
-                // per specialty district (`sql/XP1/Other_XP1_or_XP2.sql:73-82`).
-                if bbg {
-                    if is_culture {
-                        250.0 + specialty_districts as f64 * 18.0
-                    } else {
-                        130.0 + specialty_districts as f64 * 14.0
-                    }
-                } else if is_culture {
+                if is_culture {
                     200.0 + specialty_districts as f64 * 10.0
                 } else {
                     85.0 + specialty_districts as f64 * 8.0
                 }
             }
             "exodus_of_the_evangelists" => {
-                // BBG replaces Exodus with Drums of War (+15% military
-                // Production, +1 Production on Encampments/buildings, +2
-                // Horses/Iron/Niter, Culture on kills;
-                // `sql/XP1/Other_XP1_or_XP2.sql:89-156`).
-                if bbg {
-                    if is_domination {
-                        350.0 + if at_major_war { 60.0 } else { 0.0 }
-                    } else if at_major_war {
-                        280.0
-                    } else {
-                        70.0
-                    }
-                } else if is_religion && (has_religion || self.prophet_race_open_for(g, pid)) {
+                if is_religion && (has_religion || self.prophet_race_open_for(g, pid)) {
                     450.0
                 } else if has_religion && g.victory_conditions.religious {
                     40.0

@@ -1,6 +1,7 @@
 //! Unit tests for all-lane Golden and Heroic Age dedication mastery
 //! (`golden_dedications.rs`).
 
+use super::golden_dedications::EarlyAge;
 use super::*;
 use crate::hex::offset_to_axial;
 
@@ -191,6 +192,31 @@ fn bbg_golden_dedications_respect_drums_of_war_and_renaissance_windows() {
         dom_g.players[0].dedications
     );
 
+    // A seat in recovery at war is not after Domination: with a few districts
+    // it takes their Culture and Gold (Series 5, Games 2-4, turns 56-58).
+    let mut weak_g = bbg_golden(2);
+    let cap = weak_g.player_city_ids(0)[0];
+    let ring = weak_g.nbrs(weak_g.cities[&cap].pos);
+    let districts = ["campus", "theater_square", "commercial_hub", "encampment"];
+    for (district, pos) in districts.into_iter().zip(ring) {
+        let name = crate::name::Name::new(district);
+        weak_g.map.tiles.get_mut(&pos).unwrap().district = Some(name);
+        let city = weak_g.cities.get_mut(&cap).unwrap();
+        city.districts.insert(name, pos);
+    }
+    weak_g.at_war.insert((0, 1));
+    weak_g.players[0].dedication_choices = 1;
+    weak_g.board_written();
+    let mut weak = AdvancedAi::targeting(VictoryTarget::Culture);
+    weak.dedicate_the_age(&mut weak_g, 0);
+    assert!(
+        weak_g.players[0]
+            .dedications
+            .contains("pen_brush_and_voice"),
+        "four districts and a war: Pen, Brush and Voice; got {:?}",
+        weak_g.players[0].dedications
+    );
+
     // BBG Renaissance Golden Age never asks for expired Monumentality/Exodus.
     let mut ren_g = bbg_golden(3);
     let mut cul = AdvancedAi::targeting(VictoryTarget::Culture);
@@ -200,4 +226,42 @@ fn bbg_golden_dedications_respect_drums_of_war_and_renaissance_windows() {
         "BBG expanding Renaissance Culture seat should pick Hic Sunt Dracones; got {:?}",
         ren_g.players[0].dedications
     );
+}
+
+/// The yields each of BBG's four early dedications pays a turn.
+#[test]
+fn bbg_early_dedications_are_ranked_by_what_they_pay() {
+    let seat = || EarlyAge {
+        specialty_districts: 8,
+        trade_adjacency: 6.0,
+        faith: 90.0,
+        expanding: true,
+        unimproved: 0,
+        science: true,
+        conquest: false,
+        major_war: true,
+    };
+    let best = |age: &EarlyAge| {
+        [
+            "exodus_of_the_evangelists",
+            "free_inquiry",
+            "monumentality",
+            "pen_brush_and_voice",
+        ]
+        .into_iter()
+        .max_by(|a, b| age.worth(a).unwrap().total_cmp(&age.worth(b).unwrap()))
+        .unwrap()
+    };
+    assert_eq!(best(&seat()), "pen_brush_and_voice");
+    let mut trader = seat();
+    trader.trade_adjacency = 16.0;
+    assert_eq!(best(&trader), "free_inquiry");
+    let mut pious = seat();
+    pious.faith = 1_000.0;
+    assert_eq!(best(&pious), "monumentality");
+    let mut raider = seat();
+    raider.specialty_districts = 4;
+    raider.conquest = true;
+    assert_eq!(best(&raider), "exodus_of_the_evangelists");
+    assert_eq!(seat().worth("hic_sunt_dracones"), None);
 }
