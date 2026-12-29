@@ -5,6 +5,64 @@ use crate::protocol::{game_from_save, save_value};
 use crate::rules::Rules;
 
 #[test]
+fn the_settler_reads_pressure_on_known_land_without_seeing_the_city() {
+    use crate::game::NativeSettlementPressure;
+    use std::sync::Arc;
+    let mut base = table(2, 0);
+    for id in base.units.keys().copied().collect::<Vec<_>>() {
+        base.remove_unit(id);
+    }
+    let land = (8, 10);
+    let water = (8, 11);
+    let hidden = (14, 10);
+    for tile in base.map.tiles.values_mut() {
+        *tile = crate::world::Tile::new(tile.pos);
+        tile.terrain = crate::name!("grassland");
+    }
+    base.map.tiles.get_mut(&water).unwrap().terrain = crate::name!("coast");
+    base.spawn_unit("settler", 0, land);
+    let city = base.place_city(1, hidden, None);
+    base.players[0].explored = [land, water].into_iter().collect();
+    base.board_written();
+    let mut pressure = Vec::new();
+    for pop in [1, 6] {
+        let mut g = base.clone();
+        g.cities.get_mut(&city).unwrap().pop = pop;
+        g.board_written();
+        let expected = g.board_settler_lens(0);
+        assert_eq!(expected.plots.len(), 1);
+        assert_eq!(expected.plots[0].0, land);
+        pressure.push(expected.plots[0].1);
+        play(&mut g, |view, pid| {
+            if pid != 0 {
+                assert!(view.observed_settlement_loyalty.is_none());
+                return;
+            }
+            for v in [&*view, &view.player_decision_view(pid)] {
+                assert_eq!(v.observed_settlement_loyalty.as_deref(), Some(&expected));
+                assert_eq!(v.map.get(hidden).unwrap().terrain, "unknown");
+                assert!(!v.cities.contains_key(&city));
+                assert!(v.native_settlement_pressure(1, land).is_none());
+            }
+        });
+    }
+    assert_ne!(pressure[0], pressure[1]);
+    base.observed_settlement_loyalty = Some(Arc::new(NativeSettlementPressure {
+        player: 0,
+        turn: base.turn,
+        plots: vec![(land, -9.75), (water, -4.), (hidden, 6.)],
+    }));
+    play(&mut base, |v, pid| {
+        if pid == 0 {
+            let lens = v.observed_settlement_loyalty.as_ref().unwrap();
+            assert_eq!(lens.plots, [(land, -9.75)]);
+        } else {
+            assert!(v.observed_settlement_loyalty.is_none());
+        }
+    });
+}
+
+#[test]
 fn only_the_voters_own_ballot_is_visible_even_on_a_second_look() {
     let mut g = neighbors();
     let resolution = crate::name!("trade_policy");
