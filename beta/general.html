@@ -529,6 +529,32 @@
   .gen-table td:first-child { color: var(--muted); }
   .gen-note { max-width: 860px; margin: 12px 0 0; color: var(--faint); font-size: 12px; line-height: 1.55; }
   .gen-note a { color: var(--accent); }
+  .foot-cta {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    padding: 16px 0 14px; border-top: 1px solid rgba(102, 192, 244, 0.14);
+  }
+  .foot-cta-label {
+    margin-right: 4px; color: var(--muted); font-size: 12px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .foot-link {
+    display: inline-flex; align-items: center; padding: 6px 12px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--panel); color: var(--text); font-size: 13px; font-weight: 600;
+    text-decoration: none; white-space: nowrap;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+  }
+  .foot-link:hover, .foot-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; transform: translateY(-1px); }
+  .foot-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .foot-link.is-battle {
+    border-color: rgba(232, 69, 75, 0.55);
+    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
+    box-shadow: 0 2px 10px rgba(225, 50, 55, 0.28);
+  }
+  .foot-link.is-battle:hover, .foot-link.is-battle:focus-visible {
+    border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
+  }
+  .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
 </style>
 </head>
 <body>
@@ -828,6 +854,17 @@
       <p class="gen-note" id="gen-read"></p>
     </div>
   </main>
+  <footer class="shell site-foot">
+    <nav class="foot-cta" aria-label="Next steps">
+      <span class="foot-cta-label">Ready to try CIVVIS?</span>
+      <a class="foot-link is-battle" href="../../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="foot-link" href="../../">Watch live simulator</a>
+      <a class="foot-link" href="../elo-rankings/">ELO Rankings</a>
+      <a class="foot-link" href="../win-analytics/">Win Analytics</a>
+      <a class="foot-link" href="../../home/">Home</a>
+    </nav>
+    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
+  </footer>
 
   <script type="application/json" id="general-data">null</script>
   <script>

@@ -1810,7 +1810,7 @@ function debugBuildBar() {
       <div id="dbg-condition-list" style="display:grid;gap:3px"></div>
       <div class="dbg-grid" id="dbg-category-list"></div>
       <label><input type="checkbox" data-dbg-field="important"> Any important event</label>
-      <label><input type="checkbox" data-dbg-field="every_seat"> Every civilization's events, not only mine</label>
+      <label><input type="checkbox" data-dbg-field="every_seat"> Every civilization’s events, not only mine</label>
       <div class="dbg-line"><button data-dbg="break-clear">Clear all</button></div>
     </div>`;
   document.body.appendChild(bar);
@@ -2041,6 +2041,11 @@ function debugBuildBar() {
       event.stopPropagation();
       debugAsk = null;
       drawDebugBar();
+      return;
+    }
+    if (event.key === "Escape" && debugSearchShown) {
+      event.stopPropagation();
+      debugSearchShow(false);
       return;
     }
     if (event.key === "Escape" && debugPopOpen) {
@@ -2978,8 +2983,8 @@ function debugDrawGenes(box, busy) {
       `<div class="dbg-gene-list">${found.slice(0, DEBUG_GENES_SHOWN).map(gene =>
         `<button data-dbg-ask="flip" value="${escapeAttr(gene.tag)}"${busy ? " disabled" : ""} ` +
         `title="Branch with ${escapeAttr(geneTitle(gene.tag))} switched ${gene.on ? "off" : "on"}. Its tag: ${escapeAttr(gene.tag)}">` +
-        `<b class="${gene.on ? "dbg-gene-on" : "dbg-gene-off"}">${gene.on ? "On" : "Off"}</b><span>${escapeAttr(geneTitle(gene.tag))}</span>` +
-        `<i>switch ${gene.on ? "off" : "on"}</i>${geneBlurb(gene.description) ? `<small>${escapeAttr(geneBlurb(gene.description))}</small>` : ""}</button>`).join("")}</div>` +
+        `<b class="${gene.on ? "dbg-gene-on" : "dbg-gene-off"}">${gene.on ? "On" : "Off"}</b> <span>${escapeAttr(geneTitle(gene.tag))}</span> ` +
+        `<i>switch ${gene.on ? "off" : "on"}</i>${geneBlurb(gene.description) ? ` <small>${escapeAttr(geneBlurb(gene.description))}</small>` : ""}</button>`).join("")}</div>` +
       (found.length > DEBUG_GENES_SHOWN ? `<p>${DEBUG_GENES_SHOWN} of ${found.length} shown: type more of a name to find the rest.</p>`
         : found.length ? "" : `<p>No gene ${ask.show === "all" ? "" : `${ask.show} `}matches “${escapeAttr(ask.find)}”.</p>`);
   }
@@ -5231,6 +5236,19 @@ function debugSearchDrawSoon() {
     // A window held while one screen and two change places is left as it stands.
     if (debugBar && !debugBar.hidden && !debugHeld) debugDrawSearch(debugBar);
   }, 120);
+}
+function closeDebuggerOverlay() {
+  if (debugAsk) { debugAsk = null; drawDebugBar(); return true; }
+  if (debugSearchShown) { debugSearchShow(false); return true; }
+  if (debugPopOpen) {
+    debugPopOpen = null;
+    if (document.activeElement instanceof HTMLElement && debugBar && debugBar.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
+    drawDebugBar();
+    return true;
+  }
+  return false;
 }
 function debugSearchShow(on, letter = null) {
   debugSearchShown = on;
@@ -11379,7 +11397,7 @@ function tomorrowMount() {
   bar.setAttribute("role", "toolbar");
   bar.setAttribute("aria-label", "CIVVIS: Edge of Tomorrow");
   bar.innerHTML = `
-    <div class="tmr-name"><b>CIVVIS: Edge of Tomorrow</b><span class="tmr-loop">Loop <i id="tmr-loop">1</i></span></div>
+    <div class="tmr-name"><b>CIVVIS: Edge of Tomorrow</b> <span class="tmr-loop">Loop <i id="tmr-loop">1</i></span></div>
     <div class="tmr-track">
       <div class="tmr-rail" id="tmr-rail" role="img"></div>
       <div class="tmr-said" id="tmr-said" role="status"></div>
@@ -11515,7 +11533,7 @@ function tomorrowDraw(measure = true) {
   else said = `Going badly? Jump back to turn ${wake}. What you saw stays marked here.`;
   debugDrawn(bar.querySelector("#tmr-said"), said);
   const jump = bar.querySelector("#tmr-jump");
-  debugDrawn(jump, `<span>↺ Jump back</span><small>to turn ${wake}</small>`);
+  debugDrawn(jump, `<span>↺ Jump back</span> <small>to turn ${wake}</small>`);
   jump.disabled = !idle || !tomorrowCanJump();
   jump.classList.toggle("tmr-due", !!t.fate && t.fate.how !== "won" && t.looking);
   jump.title = `Go back to turn ${wake} as the world stood then, and begin loop ${t.loop + 1}. ` +
@@ -12802,10 +12820,10 @@ function frontsDraw() {
     `<button type="button" class="fr-civ${player.alive === false ? " is-out" : ""}" data-fr-seat="${player.id}" aria-pressed="${player.id === seat}" ` +
     `style="background:${esc(pcol(player.id))};color:${esc(hudJerseyInk(player.id))}" title="Watch through ${esc(player.civ)}'s eyes">${esc(player.civ)}</button>`).join(""));
   const shape = fronts.shape;
-  setHtml(panel.querySelector(".fr-shape"), shape ? `<b>${esc(shape.label)}</b><span>${esc(shape.words || "")}</span>` +
-    (shape.since !== null || shape.was ? `<small>${shape.since !== null ? `Since turn ${shape.since}` : ""}${shape.was ? `${shape.since !== null ? " · " : ""}before that, ${esc(shape.was === "No wars" ? "no wars" : shape.was)}` : ""}</small>` : "") : "");
+  setHtml(panel.querySelector(".fr-shape"), shape ? `<b>${esc(shape.label)}</b> <span>${esc(shape.words || "")}</span>` +
+    (shape.since !== null || shape.was ? ` <small>${shape.since !== null ? `Since turn ${shape.since}` : ""}${shape.was ? `${shape.since !== null ? " · " : ""}before that, ${esc(shape.was === "No wars" ? "no wars" : shape.was)}` : ""}</small>` : "") : "");
   const lineList = (lines, most) => lines.length ? `<ol class="fr-lines">${lines.slice(-most).reverse().map(line =>
-    `<li><span class="fr-t">T${line.turn}</span><span class="${line.big ? "is-big" : ""}">${esc(line.text)}</span>` +
+    `<li><span class="fr-t">T${line.turn}</span> <span class="${line.big ? "is-big" : ""}">${esc(line.text)}</span> ` +
     (Array.isArray(line.at) ? `<button type="button" class="fr-at" data-fr-at="${line.at[0]},${line.at[1]}" title="Show this place on the map">⌖</button>` : "<span></span>") +
     `</li>`).join("")}</ol>` : "";
   const me = majors.find(player => player.id === seat);
@@ -12832,7 +12850,7 @@ function frontsDraw() {
         `<i style="flex:1;background:${esc(pcol(id))}"></i></span><span>${Math.round(theirs)}</span></div>` : "";
     const lines = fronts.lines.filter(line => frontsOnCard(line, seat) === id);
     return `<article class="fr-card${war ? " is-war" : ""}${gone ? " is-gone" : ""}" style="${chip(id)}" data-fr-rival="${id}">` +
-      `<div class="fr-card-head"><b>${esc(rival.civ)}</b><span class="fr-state">${esc(status)}</span></div>${tally}${arms}` +
+      `<div class="fr-card-head"><b>${esc(rival.civ)}</b> <span class="fr-state">${esc(status)}</span></div>${tally}${arms}` +
       (lines.length ? lineList(lines, FRONTS_CARD_LINES) : `<div class="fr-none">${war ? "No fighting yet." : "Nothing to report."}</div>`) + `</article>`;
   });
   setHtml(panel.querySelector(".fr-cards"), cards.join(""));
@@ -13081,7 +13099,7 @@ function worldsendDraw() {
   round.hidden = !worldsend.round;
   round.textContent = worldsend.round ? `Turn ${worldsend.round.turn}: ${worldsend.round.text}` : "";
   panel.querySelector(".we-log").innerHTML = lines.length
-    ? `<ol class="we-lines">${lines.map(line => `<li><span class="we-t">T${line.turn}</span><span>${esc(line.text)}</span>` +
+    ? `<ol class="we-lines">${lines.map(line => `<li><span class="we-t">T${line.turn}</span> <span>${esc(line.text)}</span> ` +
         `<button type="button" class="we-at" data-we-at="${line.at[0]},${line.at[1]}" title="Show this place on the map">⌖</button></li>`).join("")}</ol>`
     : `<div class="we-none">Nobody has been seen going round to the other side yet.</div>`;
 }

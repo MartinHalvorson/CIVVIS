@@ -447,6 +447,7 @@
   .fine { margin-top: 10px; }
   .fine > summary { width: max-content; max-width: 100%; color: var(--faint); font-size: 11.5px; cursor: pointer; }
   .fine > summary:hover, .fine[open] > summary { color: var(--accent); }
+  .fine > summary:focus-visible { color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .rank-note { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--border); color: var(--faint); font-size: 11.5px; line-height: 1.5; }
   .rank-note a { color: var(--accent); }
   details.fine > .rank-note { max-width: 860px; margin-top: 6px; padding-top: 0; border-top: 0; }
@@ -454,6 +455,7 @@
   .rnd-toc[hidden] { display: none; }
   .rnd-toc summary { padding: 10px 12px; color: var(--muted); font-size: 13px; cursor: pointer; }
   .rnd-toc summary:hover, .rnd-toc[open] summary { color: #fff; }
+  .rnd-toc summary:focus-visible { color: #fff; outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-md); }
   /* By question, a column each. Until 2026-12-24 it was 36 names in the
      order the charts were added. */
   .rnd-toc nav { columns: 4 220px; column-gap: 24px; padding: 2px 14px 6px; }
@@ -461,6 +463,33 @@
   .rnd-toc b { display: block; margin: 0 0 3px; color: #fff; font-size: 12.5px; font-weight: 700; }
   .rnd-toc a { display: block; padding: 3px 0; color: var(--muted); font-size: 12.5px; line-height: 1.4; text-decoration: none; }
   .rnd-toc a:hover, .rnd-toc a:focus-visible { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+  .rnd-toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  .foot-cta {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    padding: 16px 0 14px; border-top: 1px solid rgba(102, 192, 244, 0.14);
+  }
+  .foot-cta-label {
+    margin-right: 4px; color: var(--muted); font-size: 12px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .foot-link {
+    display: inline-flex; align-items: center; padding: 6px 12px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--panel); color: var(--text); font-size: 13px; font-weight: 600;
+    text-decoration: none; white-space: nowrap;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+  }
+  .foot-link:hover, .foot-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; transform: translateY(-1px); }
+  .foot-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .foot-link.is-battle {
+    border-color: rgba(232, 69, 75, 0.55);
+    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
+    box-shadow: 0 2px 10px rgba(225, 50, 55, 0.28);
+  }
+  .foot-link.is-battle:hover, .foot-link.is-battle:focus-visible {
+    border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
+  }
+  .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
 
   /* From AI Insights. */
   /* From AI Insights (`beta/insights.html` until 2026-12-04, operator: "move
@@ -587,6 +616,7 @@
   .rnd-civs .fine { margin-top: 10px; }
   .rnd-civs .fine > summary { width: max-content; max-width: 100%; color: var(--faint); font-size: 11.5px; cursor: pointer; }
   .rnd-civs .fine > summary:hover, .rnd-civs .fine[open] > summary { color: var(--accent); }
+  .rnd-civs .fine > summary:focus-visible { color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .rnd-civs details.fine > .rank-note { max-width: 860px; margin-top: 6px; padding-top: 0; border-top: 0; }
   .rnd-civs .rank-list { margin: 0; padding: 0; list-style: none; }
 
@@ -613,6 +643,7 @@
      fewer than ten games is faint. */
   .rnd-civs .civ-row { display: grid; grid-template-columns: minmax(0, 92px) minmax(0, 1fr) 84px; gap: 10px; align-items: center; padding: 4px 0; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.35; outline: none; }
   .rnd-civs .civ-row:hover .civ-row-fill, .rnd-civs .civ-row:focus-visible .civ-row-fill { background: var(--accent); }
+  .rnd-civs .civ-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
   .rnd-civs .civ-row:focus-visible .civ-row-name { text-decoration: underline; }
   .rnd-civs .civ-row-name { min-width: 0; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
   .rnd-civs .civ-row-track { position: relative; height: 8px; border-radius: 0 3px 3px 0; background: var(--border); }
@@ -831,6 +862,7 @@
   .rnd-civs .beat-track .beat-range { left: var(--from); width: var(--wide); top: 12px; height: 2px; background: var(--text); opacity: 0.55; box-shadow: none; }
   .rnd-civs .beat-track .beat-all { left: var(--from); top: 0; bottom: 0; border-left: 1px dashed var(--gold); opacity: 0.7; }
   .rnd-civs .beat-track:hover, .rnd-civs .beat-track:focus-visible { background: rgba(255, 255, 255, 0.05); }
+  .rnd-civs .beat-track:focus-visible { box-shadow: inset 0 0 0 1.5px var(--accent); border-radius: 3px; }
   @media (max-width: 620px) {
     .rnd-civs .beat-row { grid-template-columns: 1fr auto; padding-bottom: 4px; }
     .rnd-civs .beat-row > b { grid-area: 1 / 2; }
@@ -895,6 +927,7 @@
   .rnd-research .fine { margin-top: 10px; }
   .rnd-research .fine > summary { width: max-content; max-width: 100%; color: var(--faint); font-size: 11.5px; cursor: pointer; }
   .rnd-research .fine > summary:hover, .rnd-research .fine[open] > summary { color: var(--accent); }
+  .rnd-research .fine > summary:focus-visible { color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .rnd-research details.fine > .rank-note { max-width: 860px; margin-top: 6px; padding-top: 0; border-top: 0; }
 
   /* The controls: the level of the game's AI over the rest, then which games
@@ -1075,6 +1108,7 @@
   .rnd-perf .fine { margin-top: 10px; }
   .rnd-perf .fine > summary { width: max-content; max-width: 100%; color: var(--faint); font-size: 11.5px; cursor: pointer; }
   .rnd-perf .fine > summary:hover, .rnd-perf .fine[open] > summary { color: var(--accent); }
+  .rnd-perf .fine > summary:focus-visible { color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .rnd-perf details.fine > .rank-note { max-width: 860px; margin-top: 6px; padding-top: 0; border-top: 0; }
   /* The control, one row above everything it scopes: which games. */
   .rnd-perf .res-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 10px 0 4px; }
@@ -2231,6 +2265,17 @@
       </section>
     </div>
   </main>
+  <footer class="shell site-foot">
+    <nav class="foot-cta" aria-label="Next steps">
+      <span class="foot-cta-label">Ready to try CIVVIS?</span>
+      <a class="foot-link is-battle" href="../../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="foot-link" href="../../">Watch live simulator</a>
+      <a class="foot-link" href="../elo-rankings/">ELO Rankings</a>
+      <a class="foot-link" href="../win-analytics/">Win Analytics</a>
+      <a class="foot-link" href="../../home/">Home</a>
+    </nav>
+    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
+  </footer>
 
   <script type="application/json" id="insights-data">null</script>
   <script type="application/json" id="civ-data">null</script>

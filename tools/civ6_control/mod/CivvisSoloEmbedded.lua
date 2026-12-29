@@ -219,6 +219,7 @@ do
 		local recent, measured;
 		local shortSlices, sampling, quietPair, samples = 0, 0, 0, 0;
 		local firstLow, firstHigh, fallbackDraw, recovered;
+		local unconfirmedDraw, smallBatches;
 		local previousDt, previousLimit;
 		local budget, deadline, decisionBudget;
 		local function checkpoint()
@@ -254,7 +255,7 @@ do
 			-- timing, so a pause or a single slow draw cannot inflate it.
 			if not open or not pending then
 				shortSlices, sampling, samples, measured = 0, 0, 0, false;
-				fallbackDraw, recovered = nil, false;
+				fallbackDraw, unconfirmedDraw, recovered = nil, nil, false;
 			end
 			if sampling > 0 then
 				-- The previous callback can report the last busy draw. Take
@@ -266,6 +267,8 @@ do
 				if sampling == 1 then
 					local pair = (lastDraw + dt) / 2;
 					local low, high = math.min(quietPair, pair), math.max(quietPair, pair);
+					local earlier = draw;
+					fallbackDraw, unconfirmedDraw, smallBatches, recovered = nil, nil, 0, false;
 					draw = math.min(low, 0.5);
 					if samples == 1 then
 						firstLow, firstHigh = low, high;
@@ -274,6 +277,11 @@ do
 						-- quick. Keep the median of all four pairs in reserve.
 						local middle = (math.max(firstLow, low) + math.min(firstHigh, high)) / 2;
 						fallbackDraw = math.min(middle, high, 0.5);
+					end
+					-- Both pairs can catch the fast part of a slow cycle.
+					-- Keep the earlier draw in mind for a modest drop only.
+					if not fallbackDraw and low > 0.1 and earlier > low * 1.08 and low >= earlier * 0.75 then
+						unconfirmedDraw = (earlier + low) / 2;
 					end
 				end
 				priorDraw, lastDraw = lastDraw, dt;
@@ -313,6 +321,11 @@ do
 					cost = dt - draw;
 					if previousDt then
 						cost = (dt + previousDt - 2 * draw) * limit / (previousLimit + limit);
+						-- A consistently expensive planner also runs small
+						-- batches. Require a cheap pair before correcting drift.
+						if unconfirmedDraw and cost < target / 2 then
+							fallbackDraw, unconfirmedDraw = unconfirmedDraw, nil;
+						end
 						-- Even with the script, this pair is faster than
 						-- two measured draws. Ignore small timing jitter.
 						faster = measured and (dt + previousDt) / 2 < draw * 0.9;
@@ -341,19 +354,22 @@ do
 					if shortSlices == 6 or faster then
 						shortSlices, sampling, samples, measured = 0, 5, samples + 1, true;
 					end
-				elseif charged == 0 and fallbackDraw and limit <= 192 then
-					-- Both checks are spent. If another twelve batches stay
-					-- small, correct the draw by at most one 24 ms slice.
-					-- Keep a lower cap in case the renderer speeds up again.
-					shortSlices = shortSlices + 1;
-					if shortSlices == 12 then
+				else
+					shortSlices = 0;
+				end
+				-- Allow the second check even while watching for drift.
+				-- After twelve small batches adjust by at most 24 ms.
+				-- Keep the lower cap once both checks are spent.
+				if charged == 0 and sampling == 0 and (fallbackDraw or unconfirmedDraw) and limit <= 192 then
+					smallBatches = smallBatches + 1;
+					if smallBatches >= 12 and fallbackDraw then
 						if fallbackDraw > draw then
-							draw, recovered = math.min(fallbackDraw, draw + slice), true;
+							draw, recovered = math.min(fallbackDraw, draw + slice), samples == 2;
 						end
 						fallbackDraw = nil;
 					end
 				else
-					shortSlices = 0;
+					smallBatches = 0;
 				end
 				charged = nil;
 			end
