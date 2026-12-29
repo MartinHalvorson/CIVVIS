@@ -128,9 +128,9 @@ table as mixed batches fill the evidence window.
 - A gene's cost is fitted within each table, in units of one seat of six.
 - Genes about barbarians act only in the standard games.
 
-**What it costs.** On 20 games (seeds 990000100+, 2026-12-29) a CPL game took
-@CPL@ CPU-seconds and a standard one @STD@. A batch of 10,000 mixed games is
-about @X@ times the work of a standard one.
+**What it costs.** On one binary (2026-12-29, `games` profile) a CPL game took
+24.4 CPU-seconds (50 games) and a standard one 7.3 (40 games). A batch of
+10,000 mixed games is about 2.7 times the work of a standard one.
 
 To change the shares, pass the scheduler `--table-mix`
 ([CONTINUOUS_BATCH_OPERATIONS.md](CONTINUOUS_BATCH_OPERATIONS.md)).

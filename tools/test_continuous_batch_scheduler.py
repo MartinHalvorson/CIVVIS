@@ -4134,7 +4134,9 @@ class OperatorCommands(unittest.TestCase):
         self.assertEqual(scheduler.expected_seats(10_000, scheduler.STANDARD_ONLY), 60_000)
         rust = (scheduler.ROOT / scheduler.TABLE_MIX_SOURCE).read_text(encoding="utf-8")
         self.assertIn(f"const CPL_MAJORS: usize = {scheduler.TABLE_SEATS['cpl']};", rust)
-        for wrong in ("cpl", "cpl:x", "duel:3", "cpl:0", ""):
+        for right in (scheduler.TABLE_MIX, scheduler.STANDARD_ONLY, "cpl:100", "cpl:1,standard:1", "cpl:80,standard:20"):
+            self.assertEqual(scheduler.table_mix(right), right)
+        for wrong in ("cpl", "cpl:x", "duel:3", "cpl:0", "", "standard:100", "cpl:2,standard:1", "cpl:0,standard:1"):
             with self.assertRaises(argparse.ArgumentTypeError):
                 scheduler.table_mix(wrong)
 

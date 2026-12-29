@@ -1729,13 +1729,23 @@ def expected_seats(games: int, table_mix: str | None) -> int:
 
 
 def table_mix(value: str) -> str:
-    """A ``--table-mix`` value, checked before a batch is built on it."""
-    if value != STANDARD_ONLY:
-        try:
-            expected_seats(1, value)
-        except (KeyError, ValueError, ZeroDivisionError) as error:
-            raise argparse.ArgumentTypeError(
-                f"{value!r} is not a mix such as {TABLE_MIX}, nor '{STANDARD_ONLY}'") from error
+    """A ``--table-mix`` value ``gene_screen`` will take.
+
+    Checked at launch: a batch keeps the mix it begins with, so one the engine
+    refuses would hold the batch at its first segment for good.
+    """
+    if value == STANDARD_ONLY:
+        return value
+    found = re.fullmatch(r"cpl:([1-9]\d{0,2})(?:,standard:([1-9]\d{0,2}))?", value)
+    if found is None:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is not a mix such as {TABLE_MIX}, nor '{STANDARD_ONLY}'")
+    cpl, standard = int(found[1]), int(found[2] or 0)
+    masks = VICTORY_MASK.count(",") + 1
+    if standard and math.gcd((cpl + standard) // math.gcd(cpl, standard), masks) > 1:
+        raise argparse.ArgumentTypeError(
+            f"{value} repeats in step with the {masks} victory masks, so its standard games "
+            "would not meet all of them")
     return value
 
 
