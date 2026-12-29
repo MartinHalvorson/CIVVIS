@@ -146,8 +146,19 @@ X.CivvisSoloRelease = function(expected)
 	clear(open.seat);
 end
 
+-- Give back the Governor titles set aside while a seat was let go (`CivvisSoloSettle`).
+local function returnTitles()
+	for _, id in ipairs(PlayerManager.GetAliveMajorIDs()) do
+		local left = Players[id]:GetProperty("CivvisTitles") or 0;
+		if left > 0 then
+			Players[id]:SetProperty("CivvisTitles", 0);
+			Players[id]:GetGovernors():ChangeGovernorPoints(left);
+		end
+	end
+end
 GameEvents.PlayerTurnStarted.Add(function(pid)
 	-- A turn that has started can no longer be handed to the engine.
+	pcall(returnTitles);
 	active = pid;
 	local loading = X.CivvisSoloLoading;
 	if loading then loading.active, loading.ended = pid, nil; end
@@ -349,16 +360,8 @@ GameEvents.CivvisSoloCheckMark.Add(function(pid, order)
 	end
 end);
 
--- Do the game changes here, in the order they were asked for. When the
--- interface sees this seat as local it can issue the actual End Turn.
-GameEvents.CivvisSoloPressed.Add(function(pid)
-	local open = X.CivvisSoloOpen;
-	if type(open) ~= "table" or open.seat ~= pid or open.asked == nil then return; end
-	if not Players[pid]:IsTurnActive() then X.CivvisSoloRelease(open); return; end
-	-- A session waiting to be shown to the person only needs the core
-	-- to process a message. Keep the person local while they answer.
-	if open.waking then open.waking, open.asked = nil, nil; return; end
-	open.presses = (open.presses or 0) + 1;
+-- What a seat's units need before its turn can end.
+local function settle(open)
 	for _, unit in Players[open.seat]:GetUnits():Members() do
 		-- Recruitment has settled. Save the site on the actual Merchant
 		-- in gameplay, so a rejected claim cannot reserve a future hire.
@@ -376,6 +379,38 @@ GameEvents.CivvisSoloPressed.Add(function(pid)
 		-- A unit left with moves would hold the end of turn.
 		pcall(function() UnitManager.FinishMoves(unit); end);
 	end
+end
+-- A turn that is to end without a switch of the local player (CivvisSoloMark.lua,
+-- `quietly`) needs the same of its units first.
+GameEvents.CivvisSoloSettle.Add(function(pid)
+	local open = X.CivvisSoloOpen;
+	if type(open) ~= "table" or open.seat ~= pid or open.quiet ~= "asked" or not Players[pid]:IsTurnActive() then return; end
+	settle(open);
+	-- For the moment the seat is a computer's, Civ VI's own AI spends a Governor title that
+	-- is left and moves the others round to suit (18 of 80 turns on a Huge map). With no
+	-- title it has no such turn to play. The count is a saved property, so a save made
+	-- now still gives the titles back.
+	pcall(function()
+		local governors = Players[pid]:GetGovernors();
+		local left = governors:GetGovernorPoints() - governors:GetGovernorPointsSpent();
+		if left <= 0 then return; end
+		Players[pid]:SetProperty("CivvisTitles", (Players[pid]:GetProperty("CivvisTitles") or 0) + left);
+		governors:ChangeGovernorPoints(-left);
+	end);
+	open.quiet = "settled";
+end);
+
+-- Do the game changes here, in the order they were asked for. When the
+-- interface sees this seat as local it can issue the actual End Turn.
+GameEvents.CivvisSoloPressed.Add(function(pid)
+	local open = X.CivvisSoloOpen;
+	if type(open) ~= "table" or open.seat ~= pid or open.asked == nil then return; end
+	if not Players[pid]:IsTurnActive() then X.CivvisSoloRelease(open); return; end
+	-- A session waiting to be shown to the person only needs the core
+	-- to process a message. Keep the person local while they answer.
+	if open.waking then open.waking, open.asked = nil, nil; return; end
+	open.presses = (open.presses or 0) + 1;
+	settle(open);
 	local ok, err = pcall(function()
 		if not open.borrowed then
 			PlayerManager.SetLocalPlayerAndObserver(open.seat);
