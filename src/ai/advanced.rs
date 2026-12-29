@@ -12820,31 +12820,6 @@ impl AdvancedAi {
         }
     }
 
-    fn war_staging_route_for_unit(
-        &self,
-        g: &Game,
-        pid: usize,
-        target: usize,
-        uid: u32,
-        objective: Pos,
-    ) -> Option<usize> {
-        let mut goals: Vec<Pos> = g
-            .wdisk(
-                objective,
-                self.campaign_staging_reach(g, pid, target, objective),
-            )
-            .into_iter()
-            .filter(|position| {
-                self.campaign_staging_position(g, pid, target, uid, objective, *position)
-            })
-            .collect();
-        goals.sort();
-        goals
-            .into_iter()
-            .filter_map(|position| g.route_distance(uid, position, 0))
-            .min()
-    }
-
     /// `modernize-before-spending`: see the field. Returns the upgrades taken.
     pub(crate) fn modernize_before_the_purchase_pass(&mut self, g: &mut Game, pid: usize) -> usize {
         if !self.modernize_before_spending || g.players[pid].is_barbarian {
