@@ -265,9 +265,10 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		local diplomacy = Players[CivvisSolo.seat]:GetDiplomacy();
 		local wooed = ExposedMembers.CivvisSoloWooed or {};
 		local last = wooed[CivvisSolo.seat];
-		-- They said yes to that one: once it has run out, the asking begins anew.
+		-- Saying yes clears this leader's refusal count. Keep the date
+		-- so another leader still waits before asking.
 		if last ~= nil and (diplomacy:GetDeclaredFriendshipTurn(to) or -1) >= last.turn then
-			wooed[CivvisSolo.seat], last = nil, nil;
+			last.times = 0;
 		end
 		if last ~= nil and turn >= last.turn and turn - last.turn < 15 * last.times then
 			return false, "friendship_cooldown";

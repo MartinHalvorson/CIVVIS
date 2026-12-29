@@ -214,3 +214,55 @@ fn spaceport_guard_training_stands_down_when_idle_spy_or_guard_exists_or_builder
     ai.claim_queue_for_spaceport_guard(&mut g, 0, &plan);
     assert_eq!(g.cities[&cities[HOME]].queue.first(), Some(&builder));
 }
+
+#[test]
+fn planning_space_denial_trains_spy_for_seen_rival_pad_and_respects_flags() {
+    let (mut g, mut ai, plan, cities, _) = board(&[]);
+    g.players[0]
+        .civics
+        .insert(crate::name!("diplomatic_service"));
+    g.players[0].civics.insert(crate::name!("nationalism"));
+    // Place an explored Spaceport in the rival's city.
+    let rival_pad = (15, 8);
+    spaceport(&mut g, cities[RIVAL], rival_pad);
+    g.players[0].explored.insert(rival_pad);
+    g.cities.get_mut(&cities[HOME]).unwrap().queue = vec![Item::Building {
+        building: crate::name!("monument"),
+    }];
+    g.cities.get_mut(&cities[PAD]).unwrap().queue = vec![Item::Project {
+        project: crate::name!("launch_moon_landing"),
+    }];
+
+    // Without any Spy-routing denial flag armed, bare controller stays silent.
+    assert_eq!(ai.planning_space_denial_spy_target(&g, 0, &plan), 0);
+    ai.claim_planning_space_denial_spy(&mut g, 0, &plan);
+    assert_eq!(
+        g.cities[&cities[HOME]].queue.first(),
+        Some(&Item::Building {
+            building: crate::name!("monument"),
+        })
+    );
+
+    // With `racer-keeps-the-spies` armed (as on Default and Live) and
+    // `science-denial-trains-spies` off, planning seat trains a denial Spy in
+    // HOME while leaving PAD's launch untouched, and holds it committed.
+    ai.enable_racer_keeps_the_spies();
+    assert!(ai.planning_space_denial_spy_target(&g, 0, &plan) >= 2);
+    ai.claim_planning_space_denial_spy(&mut g, 0, &plan);
+    let spy_item = Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    assert_eq!(g.cities[&cities[HOME]].queue.first(), Some(&spy_item));
+    assert_eq!(
+        g.cities[&cities[PAD]].queue.first(),
+        Some(&Item::Project {
+            project: crate::name!("launch_moon_landing"),
+        })
+    );
+    assert!(ai.denial_spy_queue_committed(&g, 0, cities[HOME], &plan, &spy_item));
+
+    // In Recovery, planning Spaceport-denial Spy training stands down.
+    let mut rec_plan = plan;
+    rec_plan.strategy = GrandStrategy::Recovery;
+    assert_eq!(ai.planning_space_denial_spy_target(&g, 0, &rec_plan), 0);
+}

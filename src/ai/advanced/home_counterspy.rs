@@ -226,6 +226,239 @@ impl AdvancedAi {
                 .any(|district| g.district_family(*district) == "spaceport")
         })
     }
+
+    /// Target Spy count for planning-seat Spaceport denial when Spy-routing
+    /// denial genes are active but `science-denial-trains-spies` is off.
+    /// Reads strictly public information: explored rival Spaceports, public
+    /// World Rankings launch stages, world era, and public tech counts.
+    pub(super) fn planning_space_denial_spy_target(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> usize {
+        if !self.plays_planning_rules()
+            || self.base.minor
+            || self.base.barb
+            || !self.deny_leaders
+            || !g.victory_conditions.science
+            || self.science_denial_trains_spies
+            || self.spy_losses_pause_training(g)
+            || plan.strategy == GrandStrategy::Recovery
+            || !(self.racer_keeps_the_spies
+                || self.science_denial_every_pad
+                || self.science_threat_denial
+                || self.denial_spies_fill_every_slot_3)
+        {
+            return 0;
+        }
+        let capacity = g.spy_capacity(pid).max(0) as usize;
+        if capacity == 0 {
+            return 0;
+        }
+        let explored = &g.players[pid].explored;
+        let my_techs = g.players[pid].techs.len();
+        let mut seen_pads = 0usize;
+        let mut any_launched = false;
+        let mut rival_leads_techs = false;
+        for rival in &g.players {
+            if rival.id == pid
+                || !rival.alive
+                || !rival.is_major()
+                || g.shares_the_win(pid, rival.id)
+                || !g.has_met(pid, rival.id)
+            {
+                continue;
+            }
+            if Self::science_denial_stages(g, rival.id) >= 1 {
+                any_launched = true;
+            }
+            if rival.techs.len() >= my_techs.saturating_add(4) {
+                rival_leads_techs = true;
+            }
+            for cid in g.player_city_ids(rival.id) {
+                seen_pads += g.cities[&cid]
+                    .districts
+                    .iter()
+                    .filter(|(district, pos)| {
+                        g.district_family(**district) == "spaceport" && explored.contains(pos)
+                    })
+                    .count();
+            }
+        }
+        if seen_pads > 0 || any_launched {
+            capacity.min(seen_pads.max(1) + 1)
+        } else if self.denial_spies_fill_every_slot_3 || (g.world_era >= 4 && rival_leads_techs) {
+            capacity.min(2)
+        } else {
+            0
+        }
+    }
+
+    /// Keep a running planning Spaceport-denial Spy at the head of its queue
+    /// while our Spy count remains below the planning denial target.
+    pub(super) fn planning_space_denial_spy_committed(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        plan: &StrategicPlan,
+        item: &Item,
+    ) -> bool {
+        if !matches!(item, Item::Unit { unit } if unit == "spy") {
+            return false;
+        }
+        let wanted = self.planning_space_denial_spy_target(g, pid, plan);
+        if wanted == 0 || g.spy_agents(pid) >= wanted {
+            return false;
+        }
+        let Some(city) = g.cities.get(&cid).filter(|city| city.owner == pid) else {
+            return false;
+        };
+        city.queue.first() == Some(item)
+            && plan.threatened_city != Some(cid)
+            && !(city.last_attacked > 0
+                && g.turn.saturating_sub(city.last_attacked) <= GUARD_SPY_ATTACK_MEMORY)
+            && Self::production_commitment_is_legal(g, pid, cid, item)
+    }
+
+    /// Claim one safe non-Spaceport city queue to train a Spaceport-denial Spy
+    /// when Spy-routing denial genes are active on a planning seat. Trains one
+    /// Spy at a time in the fastest eligible city so Spies reach rival pads and
+    /// finish Gain Sources ahead of Exoplanet launches.
+    pub(super) fn claim_planning_space_denial_spy(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) {
+        let wanted = self.planning_space_denial_spy_target(g, pid, plan);
+        if wanted == 0 || g.spy_agents(pid) >= wanted {
+            return;
+        }
+        let spy = Item::Unit {
+            unit: crate::name!("spy"),
+        };
+        let city_ids = g.player_city_ids(pid);
+        if city_ids
+            .iter()
+            .any(|cid| g.cities[cid].queue.contains(&spy))
+        {
+            return;
+        }
+        let active_race = g.players.iter().any(|rival| {
+            rival.id != pid
+                && rival.alive
+                && rival.is_major()
+                && !g.shares_the_win(pid, rival.id)
+                && g.has_met(pid, rival.id)
+                && (Self::science_denial_stages(g, rival.id) >= 1
+                    || g.player_city_ids(rival.id).into_iter().any(|cid| {
+                        g.cities[&cid].districts.iter().any(|(district, pos)| {
+                            g.district_family(*district) == "spaceport"
+                                && g.players[pid].explored.contains(pos)
+                        })
+                    }))
+        });
+        let max_turns = if active_race {
+            f64::INFINITY
+        } else {
+            g.game_speed.scale(30.0).max(15.0)
+        };
+        let culture_aim = self.active_victory_target(g) == Some(VictoryTarget::Culture)
+            || plan.strategy == GrandStrategy::Culture;
+        let religion_aim = self.active_victory_target(g) == Some(VictoryTarget::Religion)
+            || plan.strategy == GrandStrategy::Religion;
+        let mut best: Option<(f64, f64, u32)> = None;
+        for cid in city_ids {
+            let city = &g.cities[&cid];
+            let attacked = city.last_attacked > 0
+                && g.turn.saturating_sub(city.last_attacked) <= GUARD_SPY_ATTACK_MEMORY;
+            if plan.threatened_city == Some(cid)
+                || attacked
+                || Self::city_has_spaceport_commitment(g, cid)
+                || city.queue.iter().any(|item| Self::space_race_item(g, item))
+                || self.pillaged_repair_item(g, pid, cid).is_some()
+                || self.paused_district_finish_item(g, pid, cid).is_some()
+                || !g.can_produce(pid, cid, &spy)
+            {
+                continue;
+            }
+            let head_protected = city.queue.first().is_some_and(|head| {
+                !Self::spy_displaces(g, head)
+                    || self.near_done_head_holds(g, pid, cid, plan, head)
+                    || self.capital_door_defender_holds(g, pid, cid, head)
+                    || self.post_peace_defender_holds(g, pid, head)
+                    || match head {
+                        Item::Unit { unit } => {
+                            *unit == "builder"
+                                || (religion_aim
+                                    && g.rules
+                                        .units
+                                        .get(unit)
+                                        .is_some_and(|spec| spec.class == "religious"))
+                        }
+                        Item::District { district, .. } => {
+                            let fam = g.district_family(*district);
+                            (culture_aim && fam == "theater_square")
+                                || (religion_aim && fam == "holy_site")
+                        }
+                        Item::Building { building } => {
+                            let spec = g.rules.buildings.get_interned(*building);
+                            let base = spec
+                                .and_then(|s| s.replaces.as_deref())
+                                .unwrap_or(building.as_str());
+                            matches!(
+                                base,
+                                "research_lab"
+                                    | "factory"
+                                    | "coal_power_plant"
+                                    | "oil_power_plant"
+                                    | "nuclear_power_plant"
+                                    | "royal_society"
+                            ) || (culture_aim
+                                && spec.is_some_and(|spec| {
+                                    spec.district.as_deref() == Some("theater_square")
+                                        || !spec.great_work_slots.is_empty()
+                                }))
+                                || (religion_aim
+                                    && spec.is_some_and(|spec| {
+                                        spec.district.as_deref() == Some("holy_site")
+                                    }))
+                        }
+                        _ => false,
+                    }
+            });
+            if head_protected {
+                continue;
+            }
+            let prod = g.city_yields(cid).production.max(0.5);
+            let turns = g
+                .host_production_turns(cid, &spy)
+                .unwrap_or_else(|| g.item_remaining_cost_for_city(pid, cid, &spy) / prod);
+            if turns <= max_turns
+                && best.as_ref().is_none_or(|(bt, bp, bc)| {
+                    turns
+                        .total_cmp(bt)
+                        .then_with(|| bp.total_cmp(&prod))
+                        .then_with(|| cid.cmp(bc))
+                        == std::cmp::Ordering::Less
+                })
+            {
+                best = Some((turns, prod, cid));
+            }
+        }
+        let Some((turns, _, city)) = best else {
+            return;
+        };
+        let city_name = g.cities[&city].name.clone();
+        let held = g.spy_agents(pid);
+        if g.apply(pid, &Action::Produce { city, item: spy }).is_ok() {
+            think!(self.journal(), Military, Decision,
+                "{city_name} trains a Spy for Spaceport denial ({held}/{wanted})";
+                "planning-spaceport-spy-denial: {turns:.1} turns to train");
+        }
+    }
 }
 
 #[cfg(test)]

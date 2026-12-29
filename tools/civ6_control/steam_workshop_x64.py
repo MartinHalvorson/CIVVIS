@@ -97,7 +97,8 @@ public static class CivvisUgc {
           continue;
         }
         if (SteamAPI_ISteamUGC_DownloadItem(ugc, id, true)) pending.Add(id);
-        else results.Add("\"" + id + "\": " + Failed("Steam refused to download item " + id));
+        else results.Add("\"" + id + "\": " + Failed("Steam refused to download item " + id
+          + ". Check the item ID and sign in to Steam online."));
       }
       var clock = Stopwatch.StartNew();
       if (pending.Count > 0) { SteamAPI_RunCallbacks(); Thread.Sleep(250); }
