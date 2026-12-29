@@ -663,7 +663,7 @@ pub struct Params {
 /// and every frame `tools/follow.py` publishes through `/load`). Nothing here
 /// plays it: the host's one human slot is our live decider, a separate
 /// process, and every other major is Civilization VI's own AI.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MirrorTable {
     /// The seat our decider plays, by player index.
     pub seat: usize,
@@ -2967,14 +2967,10 @@ impl Session {
                 .and_then(|table| table.get(&pid).copied())
                 .unwrap_or_else(|| crate::odds::PriorRating::from(1500.0f64))
         });
-        // Civilization VI's own board is another game, which the forecast was not
-        // fitted to: its odds are the table's, and the page times it against that
-        // game's own pace.
-        if self.mirror.is_some() {
-            o["game_elo_by_pace"] = json!(true);
-        }
-        let forecast = self.mirror.is_none().then(|| {
-            crate::game_elo::table(
+        // Civilization VI is another game, with a forecast fitted to recorded games of it.
+        let forecast = match &self.mirror {
+            Some(table) => table.standings.forecast(g),
+            None => crate::game_elo::table(
                 g,
                 |pid| self.measured_elo(pid),
                 |pid| {
@@ -2983,9 +2979,8 @@ impl Session {
                         .filter_map(|clock| Some((clock.target.as_str(), clock.finish_turn?)))
                         .collect()
                 },
-            )
-        });
-        let forecast = forecast.flatten();
+            ),
+        };
         let all_rated = odds.keys().all(|pid| self.measured_elo(*pid).is_some());
         let Some(players) = o["players"].as_array_mut() else {
             return;
@@ -3001,13 +2996,12 @@ impl Session {
                 continue;
             }
             if let Some(seat) = odds.get(&id) {
-                // A display-only mirror row can have a complete economy
-                // before contact. Price its bonuses for Game ELO est while
-                // keeping the prior and both forecasts behind contact.
-                player["odds_handicap_elo"] = json!(seat.handicap_elo.round() as i64);
+                // A display-only mirror row can have a complete economy before
+                // contact. What it is worth stays behind contact.
                 if player["met"] == false {
                     continue;
                 }
+                player["odds_handicap_elo"] = json!(seat.handicap_elo.round() as i64);
                 // Preserve the model's positive probability exactly. Rounding
                 // at the transport boundary can turn a living long shot into
                 // numeric zero, which the client correctly reserves for a seat
@@ -3033,6 +3027,12 @@ impl Session {
                         "if_won": reading.if_won.round() as i64,
                         "if_lost": reading.if_lost.round() as i64,
                     });
+                    if self.mirror.is_some() && reading.rated {
+                        // Its rating is its level's, which is not a player's own.
+                        let level = crate::strategies::seat_level(g, id).unwrap_or_default();
+                        let (_, name) = crate::game_elo::civ6::level_elo(level);
+                        player["game_elo"]["level"] = json!(name);
+                    }
                 }
             }
         }

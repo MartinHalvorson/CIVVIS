@@ -1,6 +1,8 @@
 //! Whole-empire figures and rival names for a Civ VI playtest window. These live on the
 //! server's mirror table, outside both the decision snapshot and the Game.
 
+use crate::game::Game;
+use crate::game_elo::{self, civ6, Forecast};
 use crate::mirror::{
     civvis_civ_name, host_major_seat_map, latest_state_range, read_events, StateSnapshot,
 };
@@ -11,10 +13,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Indexed by model seat after the local host player has been rotated to zero.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Standings {
     turn: u32,
     rows: BTreeMap<usize, Value>,
+    /// What Game Elo reads of us and of each rival we have met.
+    #[serde(default)]
+    figures: BTreeMap<usize, civ6::Figures>,
 }
 
 impl Standings {
@@ -29,11 +34,18 @@ impl Standings {
             turn: state.turn.max(1),
             ..Self::default()
         };
+        table.figures = figures(state, &seats);
         let Some(((start, _), stamp)) = latest_state_range(&raw, None) else {
             return table;
         };
         if stamp != (state.turn, state.frame) {
             return table;
+        }
+        // Our own production is known to a build that did not export it too.
+        if let Some(own) = table.figures.get_mut(&0) {
+            let told =
+                || restart_production(&raw, state)[state.seat.local_player.to_string()].as_f64();
+            own.production = own.production.or_else(told);
         }
         if let Some(event) = raw[..start]
             .lines()
@@ -129,6 +141,37 @@ impl Standings {
         strategies::civ6_ai_seat_json(&game.difficulty, name.as_deref().or(mod_label))
     }
 
+    /// The forecast of Game Elo for every major, keyed by model seat. `None` for a board
+    /// the model was not fitted to: a later start, a team game, or a recording that says
+    /// too little.
+    pub(super) fn forecast(&self, game: &Game) -> Option<BTreeMap<usize, Forecast>> {
+        if self.turn != game.turn || game.start_era != 0 || !self.figures.contains_key(&0) {
+            return None;
+        }
+        let majors: Vec<_> = game.players.iter().filter(|seat| seat.is_major()).collect();
+        if majors.iter().any(|seat| seat.team.is_some()) {
+            return None;
+        }
+        let winners = game.winning_players();
+        let seats: Option<Vec<civ6::Seat>> = majors
+            .iter()
+            .map(|seat| {
+                let row = self.rows.get(&seat.id);
+                let level = strategies::seat_level(game, seat.id);
+                Some(civ6::Seat {
+                    figures: self.figures.get(&seat.id).copied(),
+                    alive: row
+                        .and_then(|row| row["alive"].as_bool())
+                        .unwrap_or(seat.alive),
+                    level: if seat.id == 0 { None } else { Some(level?) },
+                    won: winners.contains(&seat.id),
+                })
+            })
+            .collect();
+        let table = civ6::table(f64::from(game.turn) / game_elo::stretch(game), &seats?)?;
+        Some(majors.iter().map(|seat| seat.id).zip(table).collect())
+    }
+
     /// Patch only the fields the standings display. In particular, contact,
     /// vision, the map, individual rosters and AI observations never change.
     pub(crate) fn apply(&self, turn: u32, player: &mut Value) {
@@ -206,6 +249,70 @@ impl Standings {
         }
         player["avg_food_surplus"] = json!(row["avg_food_surplus"].as_f64().map(round1));
     }
+}
+
+/// The figures the fit was made of (`tools/game_elo/civ6.py`, `seat_of`). What a
+/// recording does not say is not a number or below nought, and counts as nothing.
+fn figures(
+    state: &StateSnapshot,
+    seats: &BTreeMap<usize, usize>,
+) -> BTreeMap<usize, civ6::Figures> {
+    let told = |value: f64| if value > 0.0 { value } else { 0.0 };
+    let space = |launched: &Option<Vec<String>>, points: f64, needed: f64| {
+        launched.as_ref().map_or(0, Vec::len) as f64 / 4.0 + told(points) / told(needed).max(1.0)
+    };
+    let tourists =
+        |visitors: f64, needed: Option<i64>| told(visitors) / needed.unwrap_or(0).max(1) as f64;
+    let us = &state.public_stats;
+    let mut out = BTreeMap::from([(
+        0,
+        civ6::Figures {
+            score: state.score as f64,
+            military: told(state.military),
+            cities: us
+                .city_count
+                .map_or(state.cities.len() as f64, |held| held as f64),
+            techs: state.techs.len() as f64,
+            production: us.production,
+            gold: state.gold_per_turn.unwrap_or(0.0),
+            science: state.science.unwrap_or(0.0),
+            culture: state.culture.unwrap_or(0.0),
+            diplomacy: state.dvp.unwrap_or(0) as f64,
+            tourists: tourists(state.foreign_tourists, state.culture_tourists_required),
+            space: space(
+                &state.science_projects,
+                state.science_victory_points,
+                state.science_victory_points_needed,
+            ),
+        },
+    )]);
+    for rival in &state.rivals {
+        let (Some(&seat), Some(cities)) = (seats.get(&rival.player), rival.public_stats.city_count)
+        else {
+            continue;
+        };
+        out.insert(
+            seat,
+            civ6::Figures {
+                score: rival.score as f64,
+                military: told(rival.military),
+                cities: cities as f64,
+                techs: told(rival.techs),
+                production: rival.public_stats.production,
+                gold: told(rival.gold_per_turn),
+                science: told(rival.science),
+                culture: told(rival.culture),
+                diplomacy: rival.dvp.unwrap_or(0) as f64,
+                tourists: tourists(rival.foreign_tourists, rival.culture_tourists_required),
+                space: space(
+                    &rival.science_projects,
+                    rival.science_victory_points,
+                    rival.science_victory_points_needed,
+                ),
+            },
+        );
+    }
+    out
 }
 
 fn restart_production(raw: &str, state: &StateSnapshot) -> Value {
