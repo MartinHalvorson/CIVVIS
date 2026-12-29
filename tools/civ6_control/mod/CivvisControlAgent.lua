@@ -27242,10 +27242,15 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 				return plot:IsImprovementPillaged();
 			end, false) == true;
 			local allowed = canOperate(unit, hash, {});
+			local before = allowed and pillaged and tonumber(try(function() return unit:GetMovesRemaining(); end));
 			local submitted = allowed and operate(unit, hash, {});
 			local repaired = submitted and pillaged and try(function()
 				return plot:GetImprovementType() == old and plot:IsImprovementPillaged() == false;
 			end, false) == true;
+			-- Single Player T18: the next board still showed a pillaged
+			-- Farm and one move. By the second request both were gone.
+			-- Share the raid's two polls only if another board is due.
+			if submitted and not repaired then CivvisFrames.watchSpend(subject, before, false); end
 			local why = submitted and verb or (allowed and "repair_request_failed" or "cannot_REPAIR");
 			emit("repair_result", {
 				turn = turn, frame = tonumber(row.frame) or 0, unit = subject, x = ux, y = uy,
