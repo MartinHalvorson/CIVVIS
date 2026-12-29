@@ -9872,10 +9872,10 @@ mod holdout_faith_war;
 /// A Builder cleans a contaminated City Center. See
 /// `advanced/clean_the_city_center.rs`.
 mod clean_the_city_center;
-mod last_civ_standing;
 /// At the ten-player table a Religion seat's spreaders set out sooner and
 /// from nearer. See `advanced/large_table_missions.rs`.
 mod large_table_missions;
+mod last_civ_standing;
 /// Which step last ordered each military unit that died. Observes only; see
 /// `advanced/last_orders.rs`.
 mod last_orders;
@@ -14924,6 +14924,7 @@ impl AdvancedAi {
                     .buildings
                     .iter()
                     .any(|built| g.building_is_family(*built, *name))
+                    && g.can_produce(pid, cid, &Item::Building { building: **name })
             })
             .min_by(|left, right| left.0.total_cmp(&right.0).then_with(|| left.1.cmp(right.1)))
             .map(|(_, name)| *name)
