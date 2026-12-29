@@ -42,6 +42,7 @@
 
 use super::gun_resource::land_gun;
 use super::*;
+use crate::shared_sort::SharedSort;
 
 /// Turns of the projected fuel deficit the stockpile must cover for a
 /// burner to start anyway: a unit trained into a ten-turn shortfall is one
@@ -293,7 +294,7 @@ impl AdvancedAi {
             // Allocate scarce per-turn fuel slots to the fastest producers first
             // so N simultaneous idle cities cannot each start a 3-Uranium/15-Gold
             // Giant Death Robot against a single-unit fuel runway (live S5 Game 2).
-            idle_cities.sort_by(|a, b| {
+            idle_cities.sort_by_shared(|a, b| {
                 g.city_yields(*b)
                     .production
                     .total_cmp(&g.city_yields(*a).production)
