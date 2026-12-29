@@ -752,6 +752,45 @@ for _, case in ipairs({"normal", "delayed", "app", "reload", "quit", "defeat", "
 		assert(not h.X.CivvisSoloRestore)
 	else fire(h.hooks.icons); check(0,0) end
 end
+-- WorldInput.lua:4032-4038 sends the layer event before updating the
+-- preference. The HUD can be hidden while the person uses that hotkey.
+for _, case in ipairs({"change", "twice", "lens", "unavailable", "missing"}) do
+	for _, initial in ipairs({false, true}) do
+		local h = game(0, {embedded=true, lineup="site", changes=true, hideHUD=true})
+		local on, preference = initial, initial
+		local busy, reads, writes = false, 0, 0
+		if case == "lens" then preference = not initial end
+		h.shared.UserConfiguration = {ShowMapYield = function(...)
+			if select("#", ...) > 0 then writes = writes + 1 end
+			reads = reads + 1
+			if busy then error("options unavailable") end
+			if case == "missing" then return end
+			return preference
+		end}
+		h.shared.UILens = {
+			CreateLensLayerHash=function(name) return name == "Yield_Icons" and 71 or nil end,
+			IsLayerOn=function(layer) assert(layer == 71); return on end,
+			ToggleLayerOff=function() on=false end, ToggleLayerOn=function() on=true end,
+		}
+		fire(h.hooks.loaded); h.toFirst(); h.frame(.05)
+		assert(h.cover and not on and not h.input(nil, 89))
+		local presses = case == "lens" and 0 or case == "twice" and 2 or 1
+		for _ = 1, presses do
+			on = not preference
+			fire(on and h.hooks.icons or h.hooks.iconsOff)
+			preference = not preference
+			assert(not on and h.cover, "a hotkey exposed yields during the wait")
+		end
+		h.close(1); h.X.CivvisSoloRelease(); h.frame(.05)
+		assert(reads == 1, "polled the yield option while waiting")
+		busy = case == "unavailable"
+		h.open(0); h.frame(.05)
+		assert(reads == (case == "missing" and 1 or 2))
+		local expected = initial
+		if case == "change" then expected = not initial end
+		assert(not h.cover and on == expected and writes == 0, case .. " restored the wrong yield layer")
+	end
+end
 -- MinimapPanel plays a sound on each change. An independent map layer
 -- left on between turns used to give two sounds per opponent. Cover it
 -- before any separate publication or draw. Yields are always private.
