@@ -229,6 +229,13 @@ local Options = setmetatable({
         return originalOptions.SetAudioOption(group, bus, ...)
     end
 }, {__index=originalOptions})
+-- The simulated human never opens production. The stock Close()
+-- plays a sound and signals this event even on a hidden panel.
+LuaEvents.ProductionPanel_Close.Add(function()
+    if ExposedMembers.CivvisSoloHandoff or ExposedMembers.CivvisSoloOpen then
+        Automation.Log("CIVVISLAB production closed\n")
+    end
+end)
 -- In the same disposable copy check every controller update. A complete
 -- return in the event log alone cannot catch hiding the HUD in advance.
 local sawPlayback = false
@@ -305,6 +312,8 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: 
     playback = False
     with records.open(encoding="utf-8-sig", errors="replace") as stream:
         for line in stream:
+            if line.startswith("CIVVISLAB production "):
+                raise ValueError("handoff closed the production panel")
             if line.startswith("CIVVISLAB mixer "):
                 raise ValueError("handoff changed the mixer")
             if trace and line.rstrip() == "CIVVISLAB playback normal":
@@ -356,7 +365,7 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: 
         # Record long frames for comparisons on the same machine and save.
         # The privacy and continuity checks above apply at any render speed.
         frames.sort()
-        result.update(checked_frames=len(frames), mixer_writes=0, normal_playback=True,
+        result.update(checked_frames=len(frames), mixer_writes=0, production_closes=0, normal_playback=True,
                       frame_ms=dict(p95=frames[math.ceil(.95 * len(frames)) - 1],
                                     p99=frames[math.ceil(.99 * len(frames)) - 1],
                                     maximum=frames[-1], over_100=sum(ms > 100 for ms in frames)))

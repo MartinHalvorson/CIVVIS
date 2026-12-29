@@ -15913,16 +15913,18 @@ impl AdvancedAi {
         } else {
             faith_reserve
         };
-        let faith_reserve = faith_reserve
-            // See `advanced/culture_band_bank.rs` (and
-            // `band-bank-bars-people-under-fire` there).
-            + self.culture_band_bank_for_people(g, pid)
-            // See `counterweight_faith_reserve` (`counterweight-spends-the-bank`).
-            + self.counterweight_faith_reserve(g, pid)
-            // See `inquisition_faith_reserve` (`founder-funds-the-inquisition`).
-            + self.inquisition_faith_reserve(g, pid)
-            // See `counterweight_bank_held` (`counterweight-finishes-one-shrine`).
-            + self.counterweight_bank_held(g, pid);
+        let band_bank = self.culture_band_bank_for_people(g, pid);
+        let faith_reserve = if culture_faith_reserve {
+            faith_reserve.max(band_bank)
+        } else {
+            faith_reserve + band_bank
+        }
+        // See `counterweight_faith_reserve` (`counterweight-spends-the-bank`).
+        + self.counterweight_faith_reserve(g, pid)
+        // See `inquisition_faith_reserve` (`founder-funds-the-inquisition`).
+        + self.inquisition_faith_reserve(g, pid)
+        // See `counterweight_bank_held` (`counterweight-finishes-one-shrine`).
+        + self.counterweight_bank_held(g, pid);
         let mut candidates = Vec::new();
         // Inside `age-closer-2`'s window: the cheapest priced Great Person,
         // so a window that closes nothing says what it would have cost.

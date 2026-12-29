@@ -847,9 +847,27 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
         assert(h.live() and h.scheduler.rests(1))
         h.turn(nil, 39)
         assert(not h.scheduler.rests(1))
-        -- Ten good turns, and it is back at once after the next failure.
-        trouble(50)
-        h.turn(nil, 51)
+        local function play(first, last)
+            for turn = first, last do
+                h.turn(nil, turn)
+                h.open(1, turn)
+                board(turn)
+                h.frame()
+                assert(agent.CivvisOrdersReady(turn) == 1)
+                agent.send("orders", {turn=turn, frame=0, source="civvis"})
+            end
+        end
+        -- Turn 39 itself is the first good turn. Ten reset the delay.
+        play(39, 48)
+        trouble(49)
+        h.turn(nil, 50)
+        assert(h.live() and not h.scheduler.rests(1), "ten good turns")
+        -- Nine good turns still count the next failure as the second.
+        play(50, 58)
+        trouble(59)
+        h.turn(nil, 66)
+        assert(h.scheduler.rests(1), "only nine good turns")
+        h.turn(nil, 67)
         assert(h.live() and not h.scheduler.rests(1))
     end
     assert(not table.concat(h.log):match("Dido") and not table.concat(h.log):match("private"))
