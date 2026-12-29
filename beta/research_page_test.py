@@ -3045,6 +3045,32 @@ class Page(unittest.TestCase):
         self.assertIn("standard RHAI builds add +1&#9733; extra AI-only bonuses", PAGE)
         self.assertIn('href="../tournaments/#bench-mods"', PAGE)
 
+    def test_level_bonus_tooltips_match_difficulties_json(self):
+        ladder = json.loads((ROOT / "data" / "difficulties.json").read_text(encoding="utf-8"))
+        for page_name in ("research.html", "tournaments.html", "civs.html", "random.html"):
+            text = (ROOT / "beta" / page_name).read_text(encoding="utf-8")
+            for lv, key in ((5, "king"), (6, "emperor"), (7, "immortal"), (8, "deity")):
+                row = ladder[key]
+                sci = row["ai_yield_pct"]["science"]
+                prod = row["ai_yield_pct"]["production"]
+                cs = row["ai_combat_strength"]
+                xp = row["ai_xp_pct"]
+                units = row["ai_bonus_units"]
+                w = units.get("warrior", 0)
+                b = units.get("builder", 0)
+                s = units.get("settler", 0)
+                parts = [
+                    f"+{sci}% Science/Culture/Faith",
+                    f"+{prod}% Production/Gold",
+                    f"+{cs} Combat Strength",
+                    f"+{xp}% unit XP",
+                    f"+{w} {'Warrior' if w == 1 else 'Warriors'}",
+                    f"+{b} {'Builder' if b == 1 else 'Builders'}",
+                ]
+                if s:
+                    parts.append(f"+{s} {'Settler' if s == 1 else 'Settlers'}")
+                self.assertIn(", ".join(parts), text, f"{page_name} Lv {lv} ({key})")
+
 
 if __name__ == "__main__":
     unittest.main()

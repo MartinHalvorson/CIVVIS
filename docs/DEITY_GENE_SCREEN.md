@@ -1,5 +1,7 @@
 # Deity and `rhai-5-live` Graded Gene Screen
 
+> **Just want to play against CIVVIS AI in Civilization VI?** Get the free **CIVVIS AI fix** Steam Workshop mod via [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) — no app or coding required. This developer reference documents the calibrated Deity and RomanHoliday's AI Rework (RHAI) simulator benchmark profiles used to evaluate candidate AI rules.
+
 `tools/deity_gene_screen.py` prices candidate genes on calibrated Deity fields
 using graded per-game metrics, instead of relying solely on six-seat Prince
 self-play (`GENE_HEURISTIC_RANKING.md`).
