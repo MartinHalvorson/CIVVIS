@@ -63,6 +63,12 @@ eliminations in the record even when the last requested snapshot is missing.
   Look for `unknown` in founding decisions and exclude ambiguous sites
   from location comparisons. `milestones` gives the first turn the
   recorder saw each achievement.
+* `field` gives all ten seats every tenth turn from turn 30 and at a
+  requested cutoff. `ending` gives all ten at a real finish. Use
+  `raw_prod` for production before item bonuses and `yields.production`
+  for what the cities are building. When two seats fight, compare both
+  with the same eight bystanders in the other game. These are private
+  reports outside the controllers' observations.
 * `decisions` includes selected orders that took effect, with city locations
   in place of transient city IDs. `swaps` counts direct trades involving
   the focal seat with a luxury on each side. `orders` is the simultaneous

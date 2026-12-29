@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(super) struct Trace {
     pub samples: Vec<Value>,
+    pub field: Vec<Value>,
     pub decisions: Vec<Value>,
     pub towns: Vec<Value>,
     pub payback: Vec<Value>,
@@ -90,6 +91,9 @@ impl Trace {
         );
         if g.turn != 1 && !g.turn.is_multiple_of(10) && !last {
             return;
+        }
+        if g.turn >= 30 || last {
+            self.field.push(field(g, g.turn));
         }
         let yields = g.empire_reading(pid);
         let cities: Vec<_> = ids.iter().map(|id| &g.cities[id]).collect();
@@ -242,6 +246,9 @@ impl Trace {
                     self.builders.remove(other);
                     continue;
                 }
+                Action::BuyPlot { city, pos, .. } => {
+                    ("buy_plot", format!("{}@{}", json!(pos), location(g, *city)))
+                }
                 Action::BuyBuilding {
                     city,
                     building,
@@ -330,4 +337,25 @@ fn location(g: &Game, city: u32) -> String {
         .get(&city)
         .map(|c| json!(c.pos).to_string())
         .unwrap_or_else(|| "lost".to_owned())
+}
+
+// Compare both combatants with the uninvolved seats on the same start.
+// These are postgame diagnostics. Never install them on a planning board.
+pub(super) fn field(g: &Game, turn: u32) -> Value {
+    let seats=(0..N).map(|pid|{
+        let p=&g.players[pid];
+        let cities=g.player_city_ids(pid);
+        let yields:BTreeMap<_,_>=g.empire_reading(pid).fields().into_iter().collect();
+        let wars=(0..N).filter(|&other|pid!=other && g.is_at_war(pid,other)).collect::<Vec<_>>();
+        json!({
+            "seat":pid,"alive":p.alive,"score":g.score(pid),
+            "cities":cities.len(),"pop":cities.iter().map(|id|g.cities[id].pop).sum::<i32>(),
+            "raw_prod":cities.iter().map(|id|g.city_yields(*id).production).sum::<f64>(),
+            "mil":g.military_power(pid),"gold":p.gold,"faith":p.faith,"yields":yields,
+            "techs":p.techs.len(),"civics":p.civics.len(),"age":p.age,"wars":wars,
+            "foreign_tourists":g.foreign_tourists(pid),"domestic_tourists":g.domestic_tourists(pid),
+            "science_progress":g.science_victory_points(pid),"dvp":p.dvp,
+        })
+    }).collect::<Vec<_>>();
+    json!({"turn":turn,"seats":seats})
 }

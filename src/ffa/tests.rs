@@ -79,6 +79,15 @@ fn cloned_openings_replay_and_cutoff_does_not_end_a_match() {
     assert_eq!(b["result"]["finished"], false);
     assert!(b["result"]["winner"].is_null());
     assert!(b["result"]["first"].is_null());
+    assert!(b["ending"].is_null());
+    let field = &b["field"][0];
+    assert_eq!(field["turn"], 3);
+    assert_eq!(field["seats"].as_array().unwrap().len(), N);
+    let focus = &field["seats"][4];
+    assert_eq!(focus["raw_prod"], b["samples"][1]["raw_prod"]);
+    assert_eq!(focus["yields"]["culture"], b["samples"][1]["cul"]);
+    assert!(focus["yields"]["production"].is_number());
+    assert_eq!(b["settings"]["binary_sha256"].as_str().unwrap().len(), 64);
     assert!(b["decisions"]
         .as_array()
         .unwrap()

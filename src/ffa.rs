@@ -308,7 +308,11 @@ impl Practice {
         if !self.check_outcome(&g) {
             return Err(format!("invalid {arm} outcome on seed {}", g.seed));
         }
+        let ending = g
+            .is_finished()
+            .then(|| record::field(&g, g.reported_turn()));
         Ok(json!({
+            "field":trace.field,"ending":ending,
             "arm":arm,"agent":focal.id,"roster":lineup.iter().map(|r|r.id).collect::<Vec<_>>(),
             "samples":trace.samples,"towns":trace.towns,"payback":trace.payback,"milestones":trace.milestones,"decisions":trace.decisions,
             "orders":counts,"planning":planning,"trades":trace.trades,"swaps":trace.swaps,"result":{"finished":g.is_finished(),"turn":if g.is_finished(){g.reported_turn()}else{g.turn},
