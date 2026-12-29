@@ -280,7 +280,7 @@ impl AdvancedAi {
         let science_trade_support = self.plays_planning_rules()
             && self.victory_target == Some(VictoryTarget::Science)
             && city_count >= 3
-            && (g.trade_capacity(pid).max(0) as usize) < city_count / 2 + 1
+            && (g.trade_capacity(pid).max(0) as usize) < city_count
             && Self::city_holds_district_family(g, city, "campus")
             && (family == "commercial_hub"
                 || (family == "harbor"
@@ -2395,6 +2395,81 @@ mod first_campus_theater_credit_tests {
         assert!(
             dom_ai.production_value(&g, 0, pad_city, &sat, &conq_plan, &dom_counts) > 0.0,
             "answering Domination must not veto Space Race projects"
+        );
+    }
+
+    #[test]
+    fn large_nobarb_science_lifts_specialization_city_and_trade_district_caps() {
+        let mut g = Game::new_full(6, 74, 46, 914_302, 250, 0, false);
+        g.game_speed = crate::setup::GameSpeed::Online;
+        g.turn = 130; // past specialization_active
+        g.players[0].techs.insert(crate::name!("writing"));
+        g.players[0].techs.insert(crate::name!("currency"));
+        g.players[0].civics.insert(crate::name!("foreign_trade"));
+        for pos in g.map.tiles.keys().copied().collect::<Vec<_>>() {
+            let tile = g.map.tiles.get_mut(&pos).unwrap();
+            tile.terrain = crate::name!("grassland");
+            tile.hills = false;
+            tile.feature = None;
+            tile.resource = None;
+            tile.owner_city = None;
+            g.players[0].explored.insert(pos);
+        }
+        let mut cids = Vec::new();
+        for idx in 0..6 {
+            let pos = (10 + idx * 6, 14);
+            let cid = g.found_city_for(0, pos, None);
+            let nbrs = g.nbrs(pos);
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.pop = 7;
+            city.districts.insert(crate::name!("campus"), nbrs[0]);
+            if idx < 4 {
+                city.districts
+                    .insert(crate::name!("commercial_hub"), nbrs[1]);
+                city.buildings.push(crate::name!("market"));
+            }
+            cids.push(cid);
+        }
+        g.board_written();
+
+        let mut sci = AdvancedAi::targeting(VictoryTarget::Science);
+        sci.enable_wide_map_capacity();
+        sci.plan_city_target = true;
+        sci.enable_land_grab();
+        sci.enable_good_land_lifts_the_city_target();
+        let mut frozen = sci.clone();
+        frozen.set_rival_rules_frozen();
+
+        // 1. Large No-Barbarians assigned Science seat keeps desired_cities >= 10
+        //    past specialization_active, while frozen rivals clamp to the legacy cap.
+        let sci_plan = sci.assess(&g, 0);
+        let frozen_plan = frozen.assess(&g, 0);
+        assert!(
+            sci_plan.desired_cities >= 10,
+            "large No-Barbarians Science should not clamp below 10 cities: {}",
+            sci_plan.desired_cities
+        );
+        assert!(
+            frozen_plan.desired_cities <= super::SCIENCE_CITY_TARGET_CAP,
+            "frozen Science keeps legacy specialization cap: {}",
+            frozen_plan.desired_cities
+        );
+
+        // 2. With 6 cities and 5 trade capacity (>= 6/2 + 1 = 4, < 6), the 5th
+        //    Campus city still admits Commercial Hub while frozen vetoes it.
+        assert!(g.trade_capacity(0) >= 4 && (g.trade_capacity(0) as usize) < 6);
+        let fifth = cids[4];
+        let hub_pos = g.nbrs(g.cities[&fifth].pos)[1];
+        let hub = Item::District {
+            district: crate::name!("commercial_hub"),
+            pos: hub_pos,
+        };
+        let counts = sci.counts(&g, 0);
+        let live_val = sci.production_value(&g, 0, fifth, &hub, &sci_plan, &counts);
+        let frozen_val = frozen.production_value(&g, 0, fifth, &hub, &frozen_plan, &counts);
+        assert!(
+            live_val > -5_000.0 && frozen_val <= -9_999.0,
+            "planning Science should allow Commercial Hub up to city_count trade capacity (live={live_val}, frozen={frozen_val})"
         );
     }
 }
