@@ -1461,8 +1461,8 @@ impl AdvancedAi {
         best_pillage
     }
 
-    /// The most [`Self::air_pillage_value`] could give `target`: every gain
-    /// it counts, as if every one were collected, and no loss. Each term is
+    /// The most [`Self::air_pillage_value`] could give `target`: what the raid
+    /// takes when it gets through, every aircraft there lost, and no loss. Each term is
     /// the value's own term or larger, added in the value's order, and the
     /// whole is padded by a point, so floating-point rounding cannot put a
     /// value above its bound.
@@ -1481,20 +1481,19 @@ impl AdvancedAi {
                 };
             }
         } else if let Some(district) = tile.district {
-            if !tile.pillaged {
+            // One raid takes one thing: a building while any stands there,
+            // then the district. The sum over all the city's buildings ruled
+            // out next to nothing in a developed empire.
+            let falls = (tile.owner_city.and_then(|city| g.cities.get(&city)))
+                .and_then(|city| g.next_building_to_fall(city, district, target));
+            if let Some(building) = falls {
+                bound += 80.0 + g.rules.buildings[building].cost * 0.32;
+            } else if !tile.pillaged {
                 bound += match g.district_family(district).as_str() {
                     "aerodrome" | "industrial_zone" | "campus" | "spaceport" => 175.0,
                     "commercial_hub" | "harbor" | "holy_site" | "theater_square" => 145.0,
                     _ => 115.0,
                 };
-            }
-            if let Some(city) = tile.owner_city.and_then(|city| g.cities.get(&city)) {
-                bound += city
-                    .buildings
-                    .iter()
-                    .filter(|building| !city.pillaged_buildings.contains(*building))
-                    .map(|building| 80.0 + g.rules.buildings[building].cost * 0.32)
-                    .sum::<f64>();
             }
         }
         for unit in g.unit_ids_at(target) {
