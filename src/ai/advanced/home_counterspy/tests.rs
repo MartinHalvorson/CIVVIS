@@ -266,3 +266,49 @@ fn planning_space_denial_trains_spy_for_seen_rival_pad_and_respects_flags() {
     rec_plan.strategy = GrandStrategy::Recovery;
     assert_eq!(ai.planning_space_denial_spy_target(&g, 0, &rec_plan), 0);
 }
+
+#[test]
+fn planning_space_denial_skips_industrial_pre_pad_and_unlaunched_religion_rush() {
+    let (mut g, mut ai, plan, cities, _) = board(&[]);
+    g.players[0]
+        .civics
+        .insert(crate::name!("diplomatic_service"));
+    g.players[0].civics.insert(crate::name!("nationalism"));
+    ai.enable_racer_keeps_the_spies();
+    ai.enable_denial_spies_fill_every_slot_3();
+    for tech in [
+        "pottery",
+        "mining",
+        "writing",
+        "archery",
+        "irrigation",
+        "masonry",
+    ] {
+        g.players[1].techs.insert(Name::new(tech));
+    }
+
+    // Industrial era with no rival Spaceport or launch does not hijack queues
+    // even when denial-spies-fill-every-slot-3 is enabled.
+    g.world_era = 4;
+    assert_eq!(ai.planning_space_denial_spy_target(&g, 0, &plan), 0);
+
+    // Atomic era with a tech-leading rival trains at most one proactive Spy.
+    g.world_era = 6;
+    assert_eq!(ai.planning_space_denial_spy_target(&g, 0, &plan), 1);
+
+    // Religion seat skips Spaceport-denial Spy training until a rival actually
+    // completes a space launch, so it never derails a Religious Victory rush.
+    let rival_pad = (15, 8);
+    spaceport(&mut g, cities[RIVAL], rival_pad);
+    g.players[0].explored.insert(rival_pad);
+    let mut rel_ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    rel_ai.enable_racer_keeps_the_spies();
+    let mut rel_plan = plan;
+    rel_plan.strategy = GrandStrategy::Religion;
+    assert_eq!(rel_ai.planning_space_denial_spy_target(&g, 0, &rel_plan), 0);
+
+    g.players[1]
+        .science_projects
+        .insert("launch_earth_satellite".to_string());
+    assert!(rel_ai.planning_space_denial_spy_target(&g, 0, &rel_plan) >= 2);
+}
