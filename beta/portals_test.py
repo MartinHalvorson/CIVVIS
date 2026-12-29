@@ -156,14 +156,15 @@ assert.ok(crossed > 500 && thirds > 10, crossed + " through one gate, " + thirds
         script = "\n".join([
             "const S = 36, SQ3 = Math.sqrt(3), COSR = 1, SINR = 0, MAPW = 1200, MAPH = 800;",
             "const DIRS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];",
-            "const wrapX = x => x, wrapY = y => y, mapProjectionY = () => .8, clampCameraX = x => x, clampCameraY = y => y;",
+            "const wrapX = x => x, wrapY = y => y, mapProjectionY = () => .8, clampCameraY = y => y;",
             "const mapFocusBounds = () => ({left:0, right:MAPW, top:0, bottom:MAPH}), observedFrameRect = mapFocusBounds;",
             "const mapFocusPoint = () => ({x:MAPW / 2, y:MAPH / 2}), clearCameraInertia = () => {}, draw = () => {}, drawMini = () => {};",
             "const mobiusMainIsStrip = () => false, tetraNetIsOpen = () => false, planetMap = () => false;",
+            "const mapVeilPanBounds = () => null;",
             "const REDUCED_MOTION_QUERY = {matches:false}, cam = {x:0, y:0, scale:1}; let cameraFlight = null, cameraZoom = null;",
             "const screenToWorld = (x, y) => [cam.x + (x - MAPW / 2) / cam.scale, cam.y + (y - MAPH / 2) / cam.scale / .8];",
             *(function("app_camera.js", name) for name in ("fitFullWorldView", "wholeBoardShot")),
-            *(function("app.js", name) for name in ("applyCameraAnchor", "zoomAt", "flatScaleClamp", "zoomsOutToEveryZone")),
+            *(function("app.js", name) for name in ("applyCameraAnchor", "clampCameraX", "zoneSheetXBounds", "zoomAt", "flatScaleClamp", "zoomsOutToEveryZone")),
         ]) + r"""
 const assert = require("node:assert/strict");
 // Six zones on a seat's own board: it has seen one tile and knows every zone.
@@ -171,7 +172,7 @@ const zones = Array.from({length:6}, (_, i) => {
   const x = i % 3 * 36 + 18, y = Math.floor(i / 3) * 36 + 18;
   return {center:[x - (y >> 1), y], radius:15, gates:[]};
 });
-let state = {map:{zones, tiles:[{pos:zones[0].center}]}};
+let state = {map:{zones, width:108, height:72, tiles:[{pos:zones[0].center}]}};
 const opening = fitFullWorldView();
 assert.ok(opening.scale < .25, "this board fits above the floor of the other maps");
 for (const {center:[q, r], radius} of zones) for (const [dq, dr] of DIRS) {
@@ -191,6 +192,9 @@ for (const every of [1, 4]) for (const still of [false, true]) {
   for (let i = 0; i < 24; i++) { zoomAt(1 / 1.35, 1100, 60); if (i % every === 0) settle(); }
   settle(); assert.deepEqual({...cam}, opening);
 }
+// One notch short of it the zones are in the middle already.
+zoomAt(1.35, 40, 40); settle(); zoomAt(1 / 1.3, 1100, 60); settle();
+assert.ok(cam.scale > opening.scale && Math.abs(cam.x - opening.x) < S * SQ3, "the zones are off to one side");
 // Any other flat map keeps its floor.
 REDUCED_MOTION_QUERY.matches = false;
 state = {map:{tiles:[{pos:[0, 0]}, {pos:[80, 0]}]}};
