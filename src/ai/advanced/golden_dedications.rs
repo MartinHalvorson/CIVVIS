@@ -159,6 +159,9 @@ impl AdvancedAi {
 
         let bbg = g.base_ruleset.uses_bbg();
         if bbg {
+            let conquest = target == Some(VictoryTarget::Domination)
+                || strategy == Some(GrandStrategy::Conquest);
+            let large_nobarb = self.large_no_barbarians_planning_game(g);
             let early = EarlyAge {
                 specialty_districts,
                 trade_adjacency: trade_adj,
@@ -166,11 +169,17 @@ impl AdvancedAi {
                 expanding,
                 unimproved,
                 science: is_science,
-                conquest: target == Some(VictoryTarget::Domination)
-                    || strategy == Some(GrandStrategy::Conquest),
-                major_war: at_major_war,
+                conquest,
+                major_war: at_major_war && (!large_nobarb || conquest),
             };
-            if let Some(worth) = early.worth(dedication) {
+            if let Some(mut worth) = early.worth(dedication) {
+                if large_nobarb && dedication == "monumentality" && expanding {
+                    // On large No-Barbarians BBG boards, Faith-bought Settlers
+                    // and Builders compound across every remaining turn rather
+                    // than paying a one-off linear yield, while Drums of War's
+                    // wartime bump should stay with Domination/Conquest seats.
+                    worth += if faith_horizon >= 160.0 { 14.0 } else { 6.0 };
+                }
                 return 10.0 * worth;
             }
         }
