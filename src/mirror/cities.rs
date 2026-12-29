@@ -750,7 +750,6 @@ pub(super) fn apply_observed_city_economy(
         }
         if let Some(specialists) = &observed.specialists {
             let mut translated = Vec::new();
-            let mut all_valid = true;
             for civ6 in specialists {
                 match civvis_node_name(&game.rules.districts, civ6, "DISTRICT_") {
                     Some(name) => translated.push(
@@ -758,7 +757,6 @@ pub(super) fn apply_observed_city_economy(
                             .to_string(),
                     ),
                     None => {
-                        all_valid = false;
                         let issue = format!("{civ6}:specialist");
                         if !unmapped.contains(&issue) {
                             unmapped.push(issue);
@@ -766,7 +764,7 @@ pub(super) fn apply_observed_city_economy(
                     }
                 }
             }
-            if all_valid {
+            if !translated.is_empty() || specialists.is_empty() {
                 Arc::make_mut(&mut game.observed_city_specialists).insert(cid, translated);
             }
         }

@@ -88,11 +88,10 @@ pub(crate) fn apply_strategic_stockpiles(
     }
 }
 
-/// A Secret Society is a Governor without a city. Each opens a building of its own in
-/// the place of an ordinary one, and until the phase that does so the game goes on
-/// offering the ordinary one. An empty phase is the one that comes with joining.
-/// The Sanguine Pact opens none.
-const SOCIETIES: [(&str, &str, &str); 3] = [
+/// A Secret Society is a Governor without a city. Three open a building of their
+/// own in the place of an ordinary one; the Sanguine Pact opens none, and listing
+/// it avoids recording a known society as an unmapped governor.
+const SOCIETIES: [(&str, &str, &str); 4] = [
     ("GOVERNOR_VOIDSINGERS", "voidsingers", ""),
     (
         "GOVERNOR_OWLS_OF_MINERVA",
@@ -104,6 +103,7 @@ const SOCIETIES: [(&str, &str, &str); 3] = [
         "hermetic_order",
         "GOVERNOR_PROMOTION_HERMETIC_ORDER_2",
     ),
+    ("GOVERNOR_SANGUINE_PACT", "sanguine_pact", ""),
 ];
 
 pub(super) fn apply_governor_state(
