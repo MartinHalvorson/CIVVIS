@@ -1237,6 +1237,67 @@ do
 	assert(calls == 2, "do not skip other city panel animations")
 end
 
+-- MapLabelManager builds labels while the temporary rival is local.
+-- A satellite can reveal the full map here. Pass through every plot
+-- update for the person, including a return in the same publication.
+do
+	local playing, plots = {}, {}
+	local state = {CivvisSoloMark=function() end}
+	local me, viewer, calls, context = 0, 0, 0, "UnitPanel"
+	local function plot(x, y, visible, last)
+		assert(x == 7 and y == 3 and visible == 2 and last == 9)
+		calls = calls + 1
+		return 8
+	end
+	local changed = event(plots)
+	changed.Remove = function(cb)
+		assert(#plots == 1 and cb == plots[1])
+		table.remove(plots)
+	end
+	local env = setmetatable({
+		ContextPtr={GetID=function() return context end},
+		Game={GetLocalPlayer=function() return me end, GetLocalObserver=function() return viewer end},
+		LuaEvents={CivvisSoloPlaying=event(playing)}, Events={PlotVisibilityChanged=changed},
+		ExposedMembers=state,
+	}, {__index=_G})
+	local name = "ToolTipLoader_CivvisMap.lua"
+	run(name, env)
+	assert(#playing == 0)
+	context = "MapLabelManager"
+	run(name, env); run(name, env)
+	-- ToolTipHelper is included before MapLabelManager defines this.
+	env.OnPlotVisibilityChanged = plot
+	changed.Add(plot)
+	assert(#playing == 1 and plots[1] == plot)
+	fire(playing); fire(playing)
+	assert(#plots == 1)
+	local function update(skip)
+		local before = calls
+		local result = plots[1](7, 3, 2, 9)
+		if skip then assert(calls == before) else assert(calls == before + 1 and result == 8) end
+	end
+	update()
+	local open = {person=0, seat=1, paired=true}
+	state.CivvisSoloHandoff, state.CivvisSoloViewer = open, 0
+	update()
+	me, viewer = 1, 1
+	update(true); update(true)
+	me, viewer = 0, 0
+	update()
+	me = 1
+	update()
+	me, viewer = 2, 2
+	update()
+	me, viewer, state.CivvisSoloViewer = 1, 1, nil
+	update()
+	state.CivvisSoloViewer, open.paired = 0, false
+	update()
+	open.paired, state.CivvisSoloHandoff = true, nil
+	update()
+	state.CivvisSoloHandoff, state.CivvisSoloMark = open, function() end
+	update()
+end
+
 -- The tooltip extension loads several times before the production
 -- panel finishes registering its player-change listener.
 do
