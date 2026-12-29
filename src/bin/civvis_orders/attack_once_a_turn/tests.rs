@@ -241,14 +241,14 @@ fn reconcile(
     previous: &mut PendingOrders,
     now: &mirror::StateSnapshot,
     events: &str,
-) -> DiscardedStrikes {
+) -> DiscardedOrders {
     let path = std::env::temp_dir().join(format!(
         "civvis-queued-strike-{}-{:?}.jsonl",
         std::process::id(),
         std::thread::current().id()
     ));
     std::fs::write(&path, format!("{{\"kind\":\"state\",\"turn\":87,\"frame\":0}}\n{events}\n{{\"kind\":\"state\",\"turn\":87,\"frame\":1}}\n")).unwrap();
-    let mut canceled = DiscardedStrikes::default();
+    let mut canceled = DiscardedOrders::default();
     attacks.release_discarded(previous, now, &path, &mut canceled);
     std::fs::remove_file(path).unwrap();
     canceled
@@ -432,7 +432,7 @@ fn replan_shot(
     ));
     std::fs::write(&path, format!("{{\"kind\":\"state\",\"turn\":183,\"frame\":0}}\n{events}\n{{\"kind\":\"state\",\"turn\":183,\"frame\":1}}\n")).unwrap();
     let original = pending.last().unwrap().orders.clone();
-    let mut canceled = DiscardedStrikes::default();
+    let mut canceled = DiscardedOrders::default();
     moves.resume_firing_move(&mut pending, &now, &path, &mut canceled);
     let mut checks = Vec::new();
     canceled.append_untried(183, &mut checks);
