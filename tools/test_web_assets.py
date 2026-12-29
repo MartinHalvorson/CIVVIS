@@ -937,7 +937,7 @@ const fit = (cells, rule) => {
   return targets;
 };
 const scaled = size => size * .56;
-const handles = () => ["JackOfAllTrades", "TouristTrap", "SwingVote"].map(name => cell(name, 86, scaled));
+const handles = () => ["JackOfAllTrades", "CultureShock", "SwingVote"].map(name => cell(name, 86, scaled));
 
 // Fitted one by one, a column of handles comes out in as many sizes as it has lengths.
 let column = handles();
@@ -962,7 +962,7 @@ expect(responsiveFitWithColumns([other], targets).length === 1, "a lone cell too
 // ceiling stands wider at the fitted size than the ratio promised. The fit is
 // measured again where it landed, so the name still ends inside its cell.
 const loosening = size => size * (.56 + (13 - size) * .008);
-column = ["JackOfAllTrades", "TouristTrap"].map(name => cell(name, 86, loosening));
+column = ["JackOfAllTrades", "CultureShock"].map(name => cell(name, 86, loosening));
 fit(column, together);
 expect(column[0].run(size(column[0])) <= 86,
   `a ${column[0].run(size(column[0])).toFixed(1)}px name in an 86px cell at ${size(column[0])}px`);

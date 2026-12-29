@@ -1474,7 +1474,7 @@ def main() -> int:
     plan.add_argument("--workshop-agent", dest="victory", type=lambda name: "workshop:" + name,
                       default=argparse.SUPPRESS, help="use a deployment planner from the civvis.ai roster")
     plan.add_argument("--industry-first", action="store_const", dest="victory", const="production",
-                      default=argparse.SUPPRESS, help="play ProdMaxxer and choose a victory after the industrial opening")
+                      default=argparse.SUPPRESS, help="play HammerTime and choose a victory after the industrial opening")
     plan.add_argument("--victory", default=DEFAULT_VICTORY,
                     choices=VICTORY_LANES,
                     help="which victory CIVVIS plays for; `civvis` lets it choose. "

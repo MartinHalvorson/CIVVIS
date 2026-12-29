@@ -471,6 +471,15 @@ local function privacy(embedded, yields, volume, quit, changes)
 		h.frame(.5); h.frame(.5)
 		assert(h.X.CivvisSoloViewer == 0 and #h.sent == 0 and writes == 0, "slow pending publication")
 		local previous = h.X.CivvisSoloOpen
+		if changes == "delayed" then
+			-- On Windows turn 93 the first change arrived with no guard.
+			-- Publish after the callback wait and before the next request.
+			for _ = 1, 3 do h.frame(.04) end
+			assert(previous.presses == 1 and not previous.prepared)
+			assert(h.X.CivvisSoloViewer == 0 and h.X.CivvisSoloHandoff == previous,
+				"lost the guard before the late player change")
+			assert((h.alpha or .7) == .7 and on == yields and writes == 0)
+		end
 		if changes == "late" then
 			-- A queued embassy finished the turn in gameplay. Six updates
 			-- into the next seat the UI finally published the old changes.
@@ -529,6 +538,7 @@ local function privacy(embedded, yields, volume, quit, changes)
 			-- time to publish its visibility events on the NEXT update,
 			-- before the accepted End Turn reached gameplay.
 			h.frame(.007); h.frame(2.7)
+			if changes == "delayed" then h.frame(.09) end
 			assert(previous.presses == 1 and not previous.asked and h.alpha == .7 and #h.sent == 1)
 			h.close(1); h.open(2); h.frame(.05)
 		end
@@ -602,6 +612,7 @@ for _, embedded in ipairs({true, false}) do
 	for _, initial in ipairs({true, false}) do
 		privacy(embedded, initial, 73, false, true)
 		privacy(embedded, initial, 73, false, "late")
+		privacy(embedded, initial, 73, false, "delayed")
 		privacy(embedded, initial, 73, false, "early")
 		privacy(embedded, initial, 73, false, "lasting")
 		for _, quit in ipairs({true, false}) do
@@ -610,6 +621,65 @@ for _, embedded in ipairs({true, false}) do
 		end
 	end
 end
+-- MinimapPanel plays a sound on each change. An independent map layer
+-- left on between turns used to give two sounds per opponent. Cover it
+-- before any separate publication or draw. Yields are always private.
+for _, mode in ipairs({"pair", "publish", "frame", "early", "new", "refresh", "modal", "no hook", "observer", "city"}) do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	local hooks, ui = h.hooks, h.shared
+	local static = {"Hex_Coloring_Continent", "Hex_Coloring_Appeal_Level",
+		"Hex_Coloring_Owning_Civ", "Hex_Coloring_Government"}
+	local other = {"Yield_Icons", "City_Yields", "Hex_Coloring_Water_Availablity", "Hex_Coloring_Religion"}
+	local on, changes = {}, {}
+	for _, list in ipairs({static, other}) do
+		for _, name in ipairs(list) do on[name], changes[name] = true, 0 end
+	end
+	local function toggle(name, value)
+		changes[name] = changes[name] + 1
+		on[name] = value
+		if value then fire(hooks.layer, name) end
+	end
+	ui.UILens = {
+		CreateLensLayerHash = function(name) if changes[name] then return name end end,
+		IsLensActive = function(name) return name == "Default" and mode ~= "modal" end,
+		IsLayerOn = function(name) return on[name] end,
+		ToggleLayerOff = function(name) toggle(name, false) end,
+		ToggleLayerOn = function(name) toggle(name, true) end,
+	}
+	ui.UI.GetInterfaceMode = function() return "selection" end
+	if mode == "no hook" then ui.Events.GameCoreEventPublishComplete = nil end
+	if mode == "observer" then ui.Game.GetLocalObserver = function() return 3 end end
+	if mode == "city" then ui.UI.GetHeadSelectedCity = function() return {GetOwner=function() return 2 end} end end
+	if mode == "new" then on[static[1]] = false end
+	fire(hooks.loaded); h.toFirst()
+	h.agent.UI.RequestAction("end")
+	local open = h.X.CivvisSoloOpen
+	for _ = 1, 12 do h.frame(.05); if open.prepared then break end end
+	assert(open.paired and open.prepared and #h.sent == 0)
+	h.localPlayer = 1
+	if mode == "early" then fire(hooks.published) end
+	fire(hooks.changed, 1)
+	if mode == "publish" then fire(hooks.published) end
+	if mode == "frame" then h.frame(.05) end
+	if mode == "new" or mode == "refresh" then
+		toggle(static[1], true)
+		assert(not on[static[1]], "a new layer while the rival is local")
+	end
+	for _, name in ipairs(other) do assert(not on[name] and changes[name] == 1, mode .. name) end
+	local cover = mode ~= "pair" and mode ~= "new" and mode ~= "refresh"
+	if cover then for _, name in ipairs(static) do assert(not on[name], mode .. name) end end
+	h.localPlayer = 0
+	fire(hooks.changed, 0)
+	for _, name in ipairs(other) do assert(on[name] and changes[name] == 2, mode .. name) end
+	for i, name in ipairs(static) do
+		local count = cover and 2 or 0
+		if i == 1 and mode == "new" then count = 2 end
+		if i == 1 and mode == "refresh" then count = 3 end
+		assert(on[name] == (i ~= 1 or mode ~= "new") and changes[name] == count, mode .. name)
+	end
+	assert(#h.sent == 1 and h.sent[1].as == 1 and h.alpha == .7)
+end
+
 -- The last seat has no slot change to separate its last order from
 -- End Turn. On turn 214 the UI said idle before eight movement updates.
 for _, busy in ipairs({false, "brief", "stuck"}) do
@@ -670,9 +740,9 @@ for _, mode in ipairs({"move", "combat", "both", "lost", "other", "settled"}) do
 end
 -- Lost, rejected, delayed and obsolete callbacks cannot strand a seat
 -- or close the person's turn. A client with no event uses privacy above.
-for _, mode in ipairs({"lost", "refused", "split", "early", "already", "reload", "inactive", "changing"}) do
+for _, mode in ipairs({"lost", "split", "early", "already", "reload", "inactive", "changing"}) do
 	local set = { embedded = true, lineup = "site", changes = true }
-	local h = game(mode == "refused" and 1 or 0, set)
+	local h = game(0, set)
 	fire(h.hooks.loaded); h.toFirst()
 	h.agent.UI.RequestAction("end")
 	local open = h.X.CivvisSoloOpen
@@ -703,14 +773,133 @@ for _, mode in ipairs({"lost", "refused", "split", "early", "already", "reload",
 		h.localPlayer = 0
 		fire(h.hooks.changed, 0)
 	end
-	if mode == "refused" or mode == "lost" then
+	if mode == "lost" then
 		for _ = 1, 20 do h.frame(.1); if h.over then break end end
-		assert(h.over and #h.sent == (mode == "lost" and 1 or 2) and open.borrowed and h.alpha == 0, mode)
+		assert(h.over and #h.sent == 1 and open.borrowed and h.alpha == 0, mode)
 		for _, request in ipairs(h.sent) do assert(request.as == 1) end
 	elseif mode == "split" or mode == "early" then
 		assert(#h.sent == 1 and h.over and h.alpha == .7)
 	else
 		assert(#h.sent == 0, mode)
+	end
+end
+
+-- A rejected request can still have a complete, protected round trip.
+-- Give it one quiet retry. A second refusal or a missing return must
+-- still use the covered path, even if stale events arrive later.
+for _, mode in ipairs({"refused", "twice", "missing", "observer", "early"}) do
+	local h = game(mode == "twice" and 2 or mode == "early" and 0 or 1,
+		{embedded=true, lineup="site", changes=true})
+	local writes = 0
+	h.shared.Options = {
+		GetAudioOption = function() return 80 end,
+		SetAudioOption = function() writes = writes + 1 end,
+	}
+	fire(h.hooks.loaded); h.toFirst()
+	local open = h.X.CivvisSoloOpen
+	h.agent.UI.RequestAction("end")
+	local function wait(press)
+		for _ = 1, 24 do
+			h.frame(.1)
+			assert(h.alpha ~= 0 and not h.cover and writes == 0, mode)
+			if open.presses == press then break end
+		end
+		assert(open.prepared and open.paired and not open.borrowed and open.presses == press, mode)
+		assert(h.localPlayer == 0 and h.observer == 0)
+	end
+	local function publish()
+		h.localPlayer = 1
+		fire(h.hooks.changed, 1); fire(h.hooks.changed, 1)
+		assert(h.alpha == 0 and h.input(nil, 65))
+		h.localPlayer = 0
+		fire(h.hooks.changed, 0)
+		assert(h.alpha == .7 and writes == 0 and h.X.CivvisSoloHandoff == nil)
+	end
+	wait(1)
+	h.changing = mode == "early"
+	publish()
+	h.changing = nil
+	assert(not h.over and #h.sent == (mode == "early" and 0 or 1))
+	if mode == "observer" then
+		h.observer = 4
+	else
+		wait(2)
+		if mode ~= "missing" then publish() end
+	end
+	if mode == "twice" or mode == "missing" or mode == "observer" then
+		for _ = 1, 24 do h.frame(.1); if h.over then break end end
+		assert(open.borrowed and h.alpha == 0 and writes >= 3, mode)
+	else
+		assert(not open.borrowed and h.alpha == .7 and writes == 0, mode)
+	end
+	assert(h.over and #h.sent == (mode == "twice" and 3 or mode == "early" and 1 or 2), mode)
+	for _, request in ipairs(h.sent) do assert(request.as == 1) end
+end
+
+-- On Huge t213 the paired operation sent a diplomatic message. Three
+-- draws passed before the UI heard either change. End Turn was already
+-- unavailable. A 433 ms draw covered the person after the return, and
+-- the turn finished without a second press. Replay those actual deltas.
+for _, mode in ipairs({"closing", "gone", "delayed", "pending", "active", "settling", "stuck", "processing", "late return"}) do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	local writes, spoken = 0, 0
+	h.shared.Options = {
+		GetAudioOption = function() return 70 end,
+		SetAudioOption = function() writes = writes + 1 end,
+	}
+	fire(h.hooks.loaded); h.toFirst()
+	local open = h.X.CivvisSoloOpen
+	open.words = {function() spoken = spoken + 1 end}
+	h.agent.UI.RequestAction("end")
+	for _ = 1, 12 do h.frame(.05); if open.prepared then break end end
+	assert(open.paired and open.prepared and spoken == 1)
+	for _, dt in ipairs({.114, .164, .116}) do h.frame(dt) end
+	if mode == "late return" then
+		-- The Windows trace outlasted the callback wait. Publish the
+		-- diplomatic return after it, before press takes over.
+		h.frame(.05); h.frame(.05)
+		assert(not open.prepared and open.paired and h.X.CivvisSoloHandoff == open)
+	end
+	h.changing = true
+	h.localPlayer = 1
+	fire(h.hooks.changed, 1)
+	h.localPlayer = 0
+	fire(h.hooks.changed, 0)
+	assert(open.returned == h.X.CivvisSoloMark and not open.submitted and #h.sent == 0)
+	if mode == "gone" then h.close(1) end
+	h.frame(.119)
+	if mode == "delayed" or mode == "pending" then h.close(1) end
+	if mode == "active" or mode == "late return" then h.changing = false end
+	h.frame(.433)
+	assert(writes == 0 and h.alpha == .7 and not h.cover and open.presses == 1, mode)
+	if mode == "settling" or mode == "stuck" or mode == "processing" then
+		if mode == "processing" then h.processing, h.changing = true, false end
+		for _ = 1, 9 do h.frame(.12) end
+		assert(open.presses == 1 and h.alpha == .7 and writes == 0, mode)
+		h.processing = false
+	end
+	if mode == "stuck" then
+		-- The game may need a held switch to complete the change.
+		for _ = 1, 60 do h.frame(.1); if open.borrowed then break end end
+		assert(open.borrowed and h.alpha == 0 and writes >= 3)
+	elseif mode == "active" or mode == "settling" or mode == "processing" or mode == "late return" then
+		h.changing = false
+		-- An incomplete change can recover. Give it its normal quiet retry.
+		for _ = 1, 15 do h.frame(.1); if open.presses == 2 then break end end
+		assert(open.paired and open.presses == 2 and writes == 0 and spoken == 1)
+		h.localPlayer = 1; fire(h.hooks.changed, 1)
+		h.localPlayer = 0; fire(h.hooks.changed, 0)
+		assert(h.over and #h.sent == 1 and h.sent[1].as == 1)
+	else
+		if mode == "closing" then h.close(1) end
+		for _ = 1, 10 do h.frame(.15) end
+		assert(h.X.CivvisSoloOpen == open and h.slot[1] == 3, mode)
+		if mode == "pending" then
+			-- A lost activation still has a bounded cleanup path.
+			for _ = 1, 80 do h.frame(.1) end
+		else h.open(2) end
+		assert(h.X.CivvisSoloOpen ~= open and h.slot[1] ~= 3, mode)
+		assert(writes == 0 and h.alpha == .7 and open.presses == 1 and #h.sent == 0, mode)
 	end
 end
 
@@ -772,6 +961,57 @@ do
 	for _ = 1, 12 do h.frame(.5) end
 	assert(not h.X.CivvisSoloHandoff and not h.X.CivvisSoloViewer and (h.alpha or .7) == .7)
 	assert(not h.cover and #h.sent == 0 and h.active == 2)
+end
+
+-- The tooltip extension loads several times before the production
+-- panel finishes registering its player-change listener.
+do
+	local playing, changed, calls = {}, {}, {}
+	local hidden, city = true, nil
+	local state = {CivvisSoloMark=function() end}
+	local env = setmetatable({
+		ContextPtr={GetID=function() return "ProductionPanel" end, IsHidden=function() return hidden end},
+		UI={GetHeadSelectedCity=function() return city end},
+		LuaEvents={CivvisSoloPlaying=event(playing)},
+		Events={LocalPlayerChanged=event(changed)},
+		ExposedMembers=state,
+	}, {__index=_G})
+	local name = "ToolTipLoader_CivvisProduction.lua"
+	run(name, {ContextPtr={GetID=function() return "Other" end}})
+	run(name, env); run(name, env)
+	local function refresh(id) calls[#calls + 1] = id end
+	env.OnLocalPlayerChanged = refresh
+	env.Events.LocalPlayerChanged.Add(refresh)
+	env.Events.LocalPlayerChanged.Remove = function(f)
+		assert(f == changed[1]); table.remove(changed, 1)
+	end
+	local pair = {paired=true, seat=3, person=1}
+	state.CivvisSoloHandoff, state.CivvisSoloViewer = pair, 1
+	fire(changed, 3) -- untouched without an active CIVVIS controller
+	fire(playing); fire(playing)
+	assert(#changed == 1)
+	fire(changed, 1) -- no outbound event
+	fire(changed, 3); fire(changed, 1)
+	fire(changed, 3)
+	pair.returned = state.CivvisSoloMark
+	state.CivvisSoloHandoff, state.CivvisSoloViewer = nil, nil
+	state.CivvisSoloOpen = {seat=4, person=1}
+	fire(changed, 1) -- control has already passed to the next rival
+	assert(table.concat(calls, ",") == "3,1", "a hidden panel closed during End Turn")
+	state.CivvisSoloHandoff, state.CivvisSoloViewer = pair, 1
+	fire(changed, 3)
+	state.CivvisSoloMark, state.CivvisSoloHandoff = function() end, nil
+	fire(changed, 1) -- a reload between callbacks
+	state.CivvisSoloHandoff = pair
+	hidden = false
+	fire(changed, 3); fire(changed, 1)
+	hidden, city = true, {}
+	fire(changed, 3); fire(changed, 1)
+	city, state.CivvisSoloViewer = nil, nil
+	fire(changed, 3)
+	state.CivvisSoloViewer, pair.paired = 1, nil
+	fire(changed, 3); fire(changed, 1)
+	assert(table.concat(calls, ",") == "3,1,1,3,1,3,1,3,3,1")
 end
 
 for _, screen in ipairs({"TechTree", "CivicsTree"}) do

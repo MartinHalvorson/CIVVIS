@@ -846,7 +846,7 @@ by the unpacked download, not a checkout, opened as in section 1.
     LeapOfFaith 1 to 5 in the staging room and the game, 8 turns each.
   - **A mix of specialists** (`picker-mix-20261204T0028Z`): `jack`, `holy`,
     `tourist`, `moonshot`, `siege` in row order, named CIVVIS
-    JackOfAllTrades, LeapOfFaith, TouristTrap, MoonshotMaven and SiegeTheDay,
+    JackOfAllTrades, LeapOfFaith, CultureShock, MoonshotMaven and SiegeTheDay,
     8 turns each.
   - **Choose each seat** (`picker-each-20261204T0033Z`; stored as holy, holy,
     Civ VI's AI, siege, Civ VI's AI): the game was made with 4 human and 2 AI

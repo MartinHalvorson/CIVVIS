@@ -92,6 +92,7 @@ pub use native_builder_denials::BuilderWorkVerb;
 pub use products::product_resource;
 mod policy_windows;
 pub use policy_windows::StatePolicyChange;
+mod foreign_nodes;
 pub mod input_capture;
 #[cfg(any(test, all(target_arch = "wasm32", feature = "embedded-orders")))]
 mod json_tape;

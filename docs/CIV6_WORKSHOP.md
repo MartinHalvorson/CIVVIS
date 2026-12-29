@@ -129,7 +129,7 @@ deployment strategies natively. Start a new game to change your lineup.
 | **CIVVIS + Firaxis** | Computer opponents alternate in slot order, beginning with CIVVIS. Use at least two to face both. |
 | **Strongest** | With Science and Culture available, one rival in five aims for Culture and the others for Science. In Single Player with five computer opponents and all victories enabled, one Science rival can pursue Religion. |
 | **JackOfAllTrades** or **ForwardSettle** | Both names use the same adaptive plan, including expansion when another city can pay for itself. |
-| **ProdMaxxer** | Build industry before choosing a victory. |
+| **HammerTime** | Build industry before choosing a victory. |
 | **A named specialist** | Pursue the selected victory while it remains possible. |
 
 ### Choosing an AI difficulty
@@ -182,8 +182,32 @@ fix while the companion is closed, the helper steps aside when the game
 loads. The companion removes its own helper on its next launch once it has
 checked the download. It never edits your subscription.
 
-Use one major AI overhaul at a time and keep the mod enabled while
-continuing a save that uses it.
+### Playing with other mods
+
+AI fix is made to share a game with other mods. Keep it enabled while continuing a
+save that uses it. What to expect:
+
+* **One AI overhaul at a time.** The built-in planner does not read Civ VI's own AI
+  lists, so another AI mod shapes city-states and **Firaxis (original AI)** opponents
+  only. RomanHoliday's AI Rework 5 can also give orders from its own scripts, to
+  CIVVIS opponents too.
+* **New units, buildings, districts, Wonders and policies.** The planner knows Gathering
+  Storm and Better Balanced Game. It leaves other additions alone and plays on. You and
+  city-states can use them.
+* **Changed technology and civic trees**, Tech and Civic Shuffle included. The planner
+  asks your game what each opponent can research. It finds its way around technologies
+  and civics it does not know, and passes over those a mod has removed.
+* **Changed game speeds.** A speed from another mod is planned as the standard one
+  whose costs are nearest.
+* **AI difficulty.** Lv 1 to Lv 8 take the place of Civ VI's own bonuses. If another mod
+  has replaced those, or the units computer players start with, its rules stay.
+* **Giant maps.** The first eleven opponents get the built-in planner, the others the
+  mod's simpler scripts. Turns take longer on a larger map.
+* **Better Balanced Game** needs Gathering Storm.
+
+If a game with other mods goes wrong, switch the others off under **Additional
+Content → Mods**, add them back a few at a time, and tell us on the Workshop page
+which one clashes.
 
 ### Multiplayer
 
@@ -322,7 +346,7 @@ The save keeps the draw by slot. A returning civilization gets the same
 strategy even if a Workshop update changes the ratings. **Mixed AI
 Strategies** and earlier saves with their own assignments keep those choices.
 
-Version 10 added **ForwardSettle** and **ProdMaxxer** to the six
+Version 10 added **ForwardSettle** and **HammerTime** to the six
 names in the original version 9 picker. The three comparison players
 ByTheBook, OldGuard and TrainingWheels stay out of the picker.
 
@@ -346,10 +370,10 @@ in production. An empire with at least two cities and a land soldier for
 each can support one Settler plus one per two cities, up to six. Other
 empires plan for one at a time. The planner asks at most one additional
 city per turn, and only when it knows of a reachable site for the new
-Settler. ProdMaxxer can first train a Builder when the estimated return
+Settler. HammerTime can first train a Builder when the estimated return
 covers its cost in 40 Standard-speed turns.
 
-ProdMaxxer favors production, Workshops, Factories and Industrial Zones.
+HammerTime favors production, Workshops, Factories and Industrial Zones.
 Its research targets Construction, Apprenticeship, Education and
 Industrialization. After 48% of the game clock it takes the first open
 race in order of Science, Culture and Diplomacy, with a balanced Score
@@ -358,7 +382,7 @@ plan as the fallback. Shorter turn limits shorten the opening.
 | Playbook | Opening | Later priorities |
 | --- | --- | --- |
 | LeapOfFaith | Astrology, Holy Site, Great Prophet | Temples, Apostles and defending a threatened majority |
-| TouristTrap | Theaters and writers | Museums, Flight, Computers and tourism |
+| CultureShock | Theaters and writers | Museums, Flight, Computers and tourism |
 | MoonshotMaven | First Campus, libraries | Industry, a Spaceport, launch technologies and projects, then lasers in Gathering Storm |
 | SwingVote | Explore, earn envoys and build influence | Favor, competitions and a coastal Statue of Liberty bid in Gathering Storm |
 | SiegeTheDay | Assemble melee and ranged units | Siege support, original capitals and air power |
@@ -867,6 +891,9 @@ third game repeats the requested era and rounds in a separate disposable
 copy with the map rendered, Quick Movement off and Quick Combat off.
 The trace checks those settings inside the game. It also records every
 controller call to change the mixer. Any write fails the check.
+The simulated human leaves production closed. A `ProductionPanel_Close`
+event during a rival turn also fails the check. The stock panel can play
+its closing sound and restart its dismissal animation even while hidden.
 On every controller update during a rival's turn, the human must still
 be local and observing, with a fully visible HUD and their yield setting
 intact. All three reports must cover
@@ -882,7 +909,12 @@ waits for movement playback and visible combat to finish, with a
 five-second limit if an event goes missing. If the new ID arrives
 before the event, the controller protects the map immediately. A longer
 delay also triggers the temporary sound guard. Either interruption fails
-the release check. A deal can also advance the turn before the interface
+the release check. If End Turn fails after the interface has seen both
+player changes and the person has the map again, the controller can
+retry once without fading or muting. A missing return or another refusal
+keeps the protective cover. The release trial still flags extra switches.
+
+A deal can also advance the turn before the interface
 hears about the switch. Check that your tech and civics trees keep their
 scroll positions and that city banners and alerts still update.
 
@@ -1497,20 +1529,36 @@ work without the app.
 **Mixed, Strongest and CIVVIS + Firaxis.** The app keeps each mode's
 assignment rules and honors saved goals when the mod supplies them.
 For each CIVVIS opponent it runs the matching site strategy. For example,
-a Science opponent gets MoonshotMaven and a Culture opponent gets TouristTrap.
+a Science opponent gets MoonshotMaven and a Culture opponent gets CultureShock.
 An adaptive opponent gets JackOfAllTrades. This also works with version 9,
 which sends the game seed and lineup but has no saved-goal handoff.
 Firaxis keeps its own seats.
 
-**Strongest in Single Player.** With five computer opponents and all five specialist
-victories open, the full planner gives one rival Culture, one Religion and three Science.
-The game seed sets the Culture seat. The first eligible rival after it in the
-original computer order takes Religion. If none can recruit a Great Prophet, the
-four Science players keep their goals. Reloading after an elimination keeps the
-original deal. The lighter priority scripts use four Science players and one Culture
-player on this table.
+**Strongest in Single Player.** With three or five computer opponents and all
+five specialist victories open, the full planner gives one rival Culture and
+one Religion. The remaining one or three rivals aim for Science. The seed sets
+the Culture seat. The first rival after it in the original computer order who
+can recruit a Great Prophet takes Religion. The search wraps back to the start.
+If nobody else can found, the original Science and Culture rotation applies.
+That rotation also applies to the lighter priority scripts. Saved goals survive
+an update and an elimination.
 
-In 360 paired CIVVIS simulations, an equal opponent won 105 times against the
+With three rivals, the new lineup won 574 of 600 paired CIVVIS simulations,
+up from 335. On 250 maps only the new lineup beat the opponent. On 11 only the
+old one did. The increase was 39.8 percentage points (paired bootstrap 95%
+interval 35.7 to 44.0). Most of the new wins came from Religion, which accounted
+for 400 of 574 victories. The median end turn moved from 155 to 127.
+
+These were fresh Tiny starts with Online speed, all victories enabled, no
+difficulty bonuses and the Workshop's named strategies. The same map,
+civilizations and opposing AI played both lineups. Each of six opposing
+strategies played 50 pairs on Continents and 50 on Pangaea. A separate
+600-pair test using Competition switch settings went from 393 to 582 wins.
+Both tests improved in each block of 150 maps on each map type. The tests
+measure how often a rival beats a simulated opponent. They cannot estimate
+the chance of beating a person in Civilization VI.
+
+With five rivals in 360 paired CIVVIS simulations, an equal opponent won 105 times against the
 old lineup and 68 times against the new one. In 78 pairs it won only against
 the old lineup and in 41 only against the new one. The reduction was 10.3
 percentage points (paired bootstrap 95% interval 4.4 to 16.1). Games ended a
@@ -1637,23 +1685,35 @@ SwingVote founded one on Deity for its Mahabodhi Temple. It no longer does besid
 plays for Religion. The stand-in hardly attacks, so these games do not show what the settings do
 for a rival's defence.
 
-One of the settings turned the rivals on their own crusade. `faith-war-at-match-point-2` fights
-a religion that is close to winning: no friendship with its founder, and war once its
-Missionaries are about to turn our cities. The rival that plays for Religion got that from the
-other four. Since 2026-12-28 rivals that know their table leave its religion alone and still
-fight the person's. Where Civilization VI plays some of the rivals itself, they fight every
-religion as before. On 160 new maps, half of them on Pangaea, each played with all three, 40
-games to a figure:
+Three of the settings turned the rivals on their own crusade. Each answers a rival's religion,
+and the religion nearest to winning was the one that a rival played for:
+
+- `faith-war-at-match-point-2`: no friendship with its founder, and war once its Missionaries
+  are about to turn our cities.
+- `world-religion-condemns-the-faith-2`: a vote in the World Congress to condemn it, and a hunt
+  for its Missionaries at peace.
+- `faith-strike-wipes-the-spreaders`: a surprise war when several of its Missionaries can be
+  caught at once.
+
+Since 2026-12-28 rivals that know their table leave its religion out of all three and still
+answer the person's (`is_our_tables_faith` in `src/ai/advanced/one_faith_at_the_table.rs`). Where
+Civilization VI plays some of the rivals itself, they answer every religion as before. A new
+setting that acts against "a rival's religion" has to ask the same question.
+
+Sparing it in the first made the game end 4.1 turns sooner on 160 maps (standard error 1.2). The
+other two were found on those maps and confirmed on 160 new ones, half of them on Pangaea, each
+played with all three rows, 40 games to a figure:
 
 | | Deity: strong stand-in wins | Rivals win on turn | Prince: strong stand-in wins | Rivals win on turn |
 |---|---:|---:|---:|---:|
-| Strategies of civvis.ai | 0 of 40 | 83 | 1 of 40 | 103 |
-| Competition tactics, before | 4 of 40 | 98 | 4 of 40 | 111 |
-| **Competition tactics, now** | **0 of 40** | **95** | **2 of 40** | **108** |
+| Strategies of civvis.ai | 1 of 40 | 82 | 0 of 40 | 106 |
+| Competition tactics, the first setting mended | 3 of 40 | 90 | 2 of 40 | 109 |
+| **Competition tactics, all three mended** | **1 of 40** | **86** | **2 of 40** | **102** |
 
-Over all 160 maps the game ends 4.1 turns sooner than before (standard error 1.2) and still 5.5
-later than with the strategies of civvis.ai, most of that on Pangaea. Other settings must cost
-the rest.
+Over those maps the game ends 4.7 turns sooner than with the first alone (standard error 0.8), and
+1.2 later than with the strategies of civvis.ai (standard error 1.2): 3.9 later on Pangaea and 1.4
+sooner on Continents. In Civilization VI the second setting may matter less than here, because the
+game casts the rivals' votes itself.
 
 The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
 126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as

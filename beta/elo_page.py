@@ -218,11 +218,11 @@ placed as a person is, so listing them moves no other figure.
 "remove the civvis ai strats we cannot properly test for. we should only
 have testable strategies in the elo rankings"). An official game seats the
 live decider on a victory lane or on none, and that seat is rated as the
-roster agent that plays it (`TWINS`, `ADAPTIVE`): MoonshotMaven, TouristTrap,
+roster agent that plays it (`TWINS`, `ADAPTIVE`): MoonshotMaven, CultureShock,
 LeapOfFaith, SwingVote, SiegeTheDay and JackOfAllTrades. Those are the
 strategies the site ranks (`TESTABLE`, `listed`), in the one Elo table
 (`beta/scoreboard/`, on Home, Tournaments and ELO Rankings) and on the graph. The roster's
-others (ForwardSettle, ProdMaxxer, ByTheBook, OldGuard, TrainingWheels) are genomes of
+others (ForwardSettle, HammerTime, ByTheBook, OldGuard, TrainingWheels) are genomes of
 the simulator alone. No game in Civilization VI seats one, so nothing can
 rate it against the Firaxis AI, and it has no row and no line, in Firaxis
 play or in self-play; the record names them under `unlisted`. `strategy_elo` still rates all of them in the simulator
@@ -1570,9 +1570,12 @@ def mod_games(source: pathlib.Path, rows: list[dict] | None, specs: list[dict] |
     return sorted(out, key=lambda g: g["at"])
 
 
+TOURNAMENT_RENAMES = {"HolyRoller": "LeapOfFaith", "TouristTrap": "CultureShock", "ProdMaxxer": "HammerTime"}
+
+
 def tournament_handle(name: str) -> str:
     """Older T13 summaries recorded the agent's handle instead of its stable id."""
-    return "LeapOfFaith" if name == "HolyRoller" else name
+    return TOURNAMENT_RENAMES.get(name, name)
 
 
 def table_games(source: pathlib.Path, rows: list[dict] | None, specs: list[dict] | None,

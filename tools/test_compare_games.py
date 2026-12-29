@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -127,6 +128,36 @@ class CompareGamesTest(unittest.TestCase):
             status, said = self.compare(first, second, *options)
             self.assertEqual(status, 2, said)
             self.assertIn(reason, said)
+
+    def test_both_builds_skipping_the_same_game_is_incomplete(self):
+        game = compare_games.drawn_games(4, 1)[0]
+        seed = game[game.index("--start-seed") + 1]
+        skip = f'case " $* " in *" --start-seed {seed} "*) exit 3;; esac\n'
+        script = skip + PLAYS.format(commit="c0", secs=1, lost=0, card="bastions")
+        status, said = self.compare(self.build("a", script), self.build("b", script + "# b"))
+        self.assertEqual(status, 2, said)
+        self.assertIn("3 of 4 games played", said)
+        self.assertIn("not played: exit 3", said)
+
+    def test_a_single_game_suffices_but_zero_does_not(self):
+        old, new = self.plays("a"), self.plays("b")
+        # These builds differ in content even at the same size and timestamp.
+        for path in (old, new):
+            os.utime(path, (1234567890, 1234567890))
+        for games, expected in (("0", 2), ("1", 0)):
+            status, said = self.compare(old, new, "--games", games)
+            self.assertEqual(status, expected, said)
+
+    def test_matching_successful_exits_need_a_game_row_and_a_journal(self):
+        script = PLAYS.format(commit="c0", secs=1, lost=0, card="bastions")
+        for drop in ("rm rows.jsonl", "echo header > rows.jsonl", "rm rows.jsonl.journal.5.txt",
+                     "echo ' ' > rows.jsonl.journal.5.txt"):
+            with self.subTest(drop=drop):
+                old = self.build("a", script + drop)
+                new = self.build("b", script + drop + " # b")
+                status, said = self.compare(old, new)
+                self.assertEqual(status, 2, said)
+                self.assertIn("0 of 4 games played", said)
 
     def test_a_seed_names_the_same_games_and_they_are_not_all_alike(self):
         games = compare_games.drawn_games(60, 1)
