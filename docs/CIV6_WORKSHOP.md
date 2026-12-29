@@ -1078,9 +1078,10 @@ and verify the first steps, links, formatting and version against Change Notes.
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
    from the revision that built the item.
 
-   Steam published **version 16** on [December 29, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
-   The downloaded copy of build `26d88ff9b2c8` holds 98 files, totaling
-   46,280,843 bytes under Steam manifest `507079328123001769`. Use the
+   Steam published **version 17** on [December 29, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
+   The downloaded copy of build `7c3053fe5903` holds 98 files, totaling
+   46,288,317 bytes under Steam manifest `7350010900974364739`. It keeps the
+   version 16 planners and adds only the fixes for rivals' turns. Use the
    preserved release package for comparison.
 
    To check just the files after the build artifacts expire, run this from
@@ -1098,11 +1099,14 @@ and verify the first steps, links, formatting and version against Change Notes.
            raise SystemExit(f"Unexpected entry: {path.name}")
        files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
    encoded = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
-   if hashlib.sha256(encoded).hexdigest() != "215205f3538abcd8ee570cabc1c58baa6409d4e671dbb88cbbdae6e51e872f54":
-       raise SystemExit("Files differ from the published version 16")
-   print("Verified all 98 files of version 16 (26d88ff9b2c8)")
+   if hashlib.sha256(encoded).hexdigest() != "9e27d093cbac05fa95eea895c0ea63ad0116fd7313e17097a342d47a3dd91207":
+       raise SystemExit("Files differ from the published version 17")
+   print("Verified all 98 files of version 17 (7c3053fe5903)")
    PYTHON
    ```
+
+   For **version 16** (build `26d88ff9b2c8`), use digest
+   `215205f3538abcd8ee570cabc1c58baa6409d4e671dbb88cbbdae6e51e872f54`.
 
    For **version 15** (build `b3e587603b17`), use digest
    `030d84297a21563f737aedcff67f86db3755d3dce35292915a3a996b6737f50f`.
