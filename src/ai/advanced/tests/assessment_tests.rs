@@ -523,3 +523,58 @@ fn large_nobarb_keeps_wide_city_horizon_past_ten_when_rival_founds_religion() {
         "frozen rival preserves conversion_race_live clamp"
     );
 }
+
+#[test]
+fn large_no_barbarians_science_enters_recovery_on_hot_invasion_and_stays_peaceful_in_cold_war() {
+    let make_board = |barb: bool, close_enemy: bool| {
+        let mut options = crate::game::GameOptions::new(6, 76, 48, 132_901, 250, 0);
+        options.barbarians = barb;
+        let mut g = Game::new_with(options);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        let home = g.found_city_for(0, (12, 12), None);
+        let _r_city = g.found_city_for(1, (45, 25), None);
+        g.record_contact(0, 1);
+        g.at_war.insert((0, 1));
+        g.at_war.insert((1, 0));
+        // Outgunned Science seat vs strong rival; place a Scout on the border
+        // so the approaching army at distance 8 (outside threatened-city radius
+        // 6, inside home_war_contact_within radius 10) is legitimately visible.
+        g.spawn_test_unit("warrior", 0, (12, 12));
+        g.spawn_test_unit("scout", 0, (19, 12));
+        let enemy_pos = if close_enemy { (20, 12) } else { (45, 25) };
+        for _ in 0..6 {
+            g.spawn_test_unit("swordsman", 1, enemy_pos);
+        }
+        g.turn = 45;
+        g.board_written();
+        (g, home)
+    };
+
+    let sci = AdvancedAi::targeting(VictoryTarget::Science);
+    let mut frozen = sci.clone();
+    frozen.set_rival_rules_frozen();
+
+    // 1. Hot invasion (enemy military within 10 tiles, outgunned): large No-Barbarians
+    //    Science seat enters Recovery just like adaptive `civvis`.
+    let (hot, _) = make_board(false, true);
+    assert_eq!(
+        sci.assess(&hot, 0).strategy,
+        GrandStrategy::Recovery,
+        "large No-Barbarians Science must enter Recovery when outgunned with enemies at the border"
+    );
+
+    // 2. Cold war (distant enemy, no recent attack): stays out of Recovery.
+    let (cold, _) = make_board(false, false);
+    assert_ne!(
+        sci.assess(&cold, 0).strategy,
+        GrandStrategy::Recovery,
+        "cold war keeps large No-Barbarians Science out of empire-wide Recovery"
+    );
+
+    // 3. Parity: Barbarian-active boards and frozen rivals preserve pre-fix exemption.
+    let (hot_barbs, _) = make_board(true, true);
+    assert_ne!(sci.assess(&hot_barbs, 0).strategy, GrandStrategy::Recovery);
+    assert_ne!(frozen.assess(&hot, 0).strategy, GrandStrategy::Recovery);
+}
