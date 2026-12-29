@@ -120,3 +120,65 @@ fn the_caps_hold_without_a_deep_bank_or_a_religion_target() {
     seat(VictoryTarget::Culture, true).religious_spending(&mut elsewhere, 0, true);
     assert_eq!(elsewhere.player_unit_ids(0).len(), units);
 }
+
+#[test]
+fn large_map_scales_caps_lowers_deep_bank_and_buys_two_spreaders() {
+    let mut game = Game::new_full(8, 48, 30, 7_109, 250, 0, false);
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    let home1 = game.found_city_for(0, (4, 4), None);
+    let home2 = game.found_city_for(0, (10, 4), None);
+    for (idx, pid) in (1..8).enumerate() {
+        let q = 4 + (idx as i32) * 5;
+        let cid = game.found_city_for(pid, (q, 16), None);
+        game.cities
+            .get_mut(&cid)
+            .unwrap()
+            .pressure
+            .insert("Rival Faith".to_string(), 1_000.0);
+        std::sync::Arc::make_mut(&mut game.observed_public_empire_stats)
+            .entry(pid)
+            .or_default()
+            .city_count = Some(6);
+    }
+    game.current = 0;
+    game.players[0].techs.insert(crate::name!("astrology"));
+    game.players[0].civics.insert(crate::name!("theology"));
+    game.players[0].religion = Some("Our Faith".to_string());
+    for cid in [home1, home2] {
+        install_ai_test_district(&mut game, cid, "holy_site");
+        let city = game.cities.get_mut(&cid).unwrap();
+        city.buildings = vec![crate::name!("shrine"), crate::name!("temple")];
+        city.pressure.insert("Our Faith".to_string(), 1_000.0);
+    }
+    let mut ai = seat(VictoryTarget::Religion, true);
+    ai.enable_religion_seat_fields_apostles();
+    ai.enable_engine_faith_price();
+    // 8 living majors with ~42 unconverted cities lifts Apostle cap past 6 to 9.
+    assert_eq!(ai.religion_seat_apostle_cap(&game, 0, true, 2), 9);
+
+    let price = ai
+        .religion_seat_apostle_price(&game, 0, "Our Faith")
+        .expect("apostle price");
+    game.players[0].faith = LARGE_MAP_DEEP_BANK_APOSTLES * price + 1.0;
+    assert!(
+        ai.religion_seat_bank_is_deep(&game, 0, true, "Our Faith"),
+        "8-major Large map lowers deep-bank threshold to 1.35x Apostle price"
+    );
+
+    // Give enough Faith for two Apostles across the two distinct Holy Site cities.
+    game.players[0].faith = price * 3.0 + 200.0;
+    let before = count(&game, "apostle");
+    ai.religious_spending(&mut game, 0, true);
+    assert_eq!(
+        count(&game, "apostle"),
+        before + 2,
+        "Large-map deep bank buys two Apostles across two distinct Holy Site cities in one turn"
+    );
+}

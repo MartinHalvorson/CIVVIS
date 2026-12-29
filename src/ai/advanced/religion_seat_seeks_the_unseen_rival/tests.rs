@@ -510,3 +510,34 @@ fn a_kept_last_charge_and_a_wounded_unit_do_not_seek() {
         2
     );
 }
+
+#[test]
+fn a_blocked_seeker_step_clears_its_pinned_goal() {
+    let Board { mut game, far, .. } = board();
+    let mut on = seat(VictoryTarget::Religion, true, true);
+    on.enable_corps_comes_home_alive();
+    // Put a war enemy soldier beside `far` so every neighbour is in condemner
+    // reach while `far` still has full movement left: `religious_step_toward_range`
+    // refuses every step and must clear `rival_seekers` instead of pinning `goal`.
+    let start = game.units[&far].pos;
+    game.at_war.insert((0, 1));
+    game.at_war.insert((1, 0));
+    for nbr in game.nbrs(start) {
+        if game
+            .map
+            .get(nbr)
+            .is_some_and(|t| game.rules.is_passable(t) && !game.rules.is_water(t))
+        {
+            game.spawn_test_unit("knight", 1, nbr);
+        }
+    }
+    assert!(game.units[&far].moves_left > 0.0);
+    assert!(
+        !on.religion_seat_seeker_step(&mut game, 0, far, "Buddhism", true),
+        "blocked with movement left returns false"
+    );
+    assert!(
+        !on.rival_seekers.borrow().contains_key(&far),
+        "a genuinely blocked seeker step must clear `rival_seekers` instead of pinning a dead goal"
+    );
+}
