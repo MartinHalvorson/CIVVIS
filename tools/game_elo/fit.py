@@ -34,6 +34,7 @@ import gzip
 import json
 import math
 from pathlib import Path
+import re
 import sys
 from typing import NamedTuple
 
@@ -443,7 +444,9 @@ def main() -> int:
     if args.record:
         Path(args.record).write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
     if args.write:
-        OUT.write_text(json.dumps(model, indent=1) + "\n", encoding="utf-8")
+        # A row of numbers to a line: the page carries this file.
+        text = re.sub(r"\[[^][{}]*\]", lambda row: "".join(row[0].split()), json.dumps(model, indent=1))
+        OUT.write_text(text + "\n", encoding="utf-8")
         print(f"wrote {OUT.relative_to(ROOT)}")
     return 0
 
