@@ -1692,7 +1692,7 @@
     form.addEventListener("submit", async event => {
       event.preventDefault();
       const title = field("report-title").value.trim();
-      if (title.length < 3) { say("A title of at least three characters, please."); return; }
+      if (title.length < 3) { say("A title of at least three characters, please."); field("report-title").focus(); return; }
       if (identity === "github") {
         window.open(prefilled(), "_blank", "noopener");
         say("GitHub’s new-issue form is open in another tab — press Create there.");
@@ -1718,7 +1718,7 @@
         });
         const filed = await answer.json().catch(() => ({}));
         if (answer.ok) {
-          say("Filed — thank you.", filed.url ? { href: filed.url, text: `Issue #${Number(filed.number) || ""}`.trim() } : null);
+          say("Filed — thank you.", filed.url ? { href: filed.url, text: Number(filed.number) ? `Issue #${Number(filed.number)}` : "View issue" } : null);
           field("report-title").value = "";
           field("report-details").value = "";
         } else if (answer.status >= 500 || !filed.error) {
@@ -1726,7 +1726,7 @@
           // requests gone, Pages answers a POST with a bare 405.
           say("The site cannot file this itself right now —", { href: prefilled(), text: "open GitHub’s form with it instead" });
         } else {
-          say(`Not filed: ${filed.error}.`);
+          say(`Not filed: ${String(filed.error).replace(/\.+$/, "")}.`);
         }
       } catch {
         say("Not filed — the report could not reach the site.", { href: prefilled(), text: "Open GitHub’s form with it instead" });
