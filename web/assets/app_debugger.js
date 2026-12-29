@@ -11051,6 +11051,16 @@ const TOMORROW_STYLE = `
     #tmr-wake { height: 36px; padding: 0 6px; }
     #tomorrowbar #autoplaybtn { height: 36px; padding: 0 6px; font-size: 12px; }
   }
+  /* Between a phone and a wide desktop (tablets and split windows, where the
+     side panel takes 220px), putting the name beside the 436px button block
+     makes "CIVVIS: Edge of Tomorrow / Loop N" collide with Jump back. Give
+     the name its own top row over the buttons, keeping the track beneath both. */
+  @media (max-width: 980px) and (min-width: 721px) {
+    #tomorrowbar { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+    #tomorrowbar .tmr-name { grid-column: 1 / -1; justify-content: space-between; }
+    #tomorrowbar .tmr-acts { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); }
+    #tomorrowbar .tmr-track { grid-column: 1 / -1; grid-row: 3; }
+  }
   /* On a phone, one under the other: the name and loop, the line, what it
      says, and the pickers over the buttons as before. In the columns above,
      the buttons took more than the window: the name lay over Jump back, and
@@ -11076,6 +11086,7 @@ const TOMORROW_STYLE = `
      of 390 pixels until 2026-12-25. */
   @media (max-height: 500px) and (orientation: landscape) {
     html.phone #tomorrowbar { grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; padding: 5px 10px; }
+    html.phone #tomorrowbar .tmr-name, html.phone #tomorrowbar .tmr-acts { grid-column: auto; }
     html.phone #tomorrowbar .tmr-name b, html.phone #tomorrowbar .autoplay-field > span { display: none; }
     html.phone #tomorrowbar .tmr-acts {
       grid-template-columns: 64px minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 1.5fr) minmax(0, 1.1fr);
@@ -11787,7 +11798,8 @@ const MONEYBALL_STYLE = `
   .mb-table thead th small { display: block; color: #8fb38a; font-size: 11px; font-weight: 500; }
   .mb-table tbody th { text-align: left; font-weight: 600; }
   .mb-table .mb-sort { font: inherit; color: #e9f1e6; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
-  .mb-table .mb-sort:hover, .mb-table .mb-sort:focus-visible { color: #8fe07a; outline: none; text-decoration: underline; }
+  .mb-table .mb-sort:hover, .mb-table .mb-sort:focus-visible { color: #8fe07a; text-decoration: underline; }
+  .mb-table .mb-sort:focus-visible { outline: 2px solid #8fe07a; outline-offset: 2px; border-radius: 3px; }
   .mb-table .mb-sort[aria-sort="descending"] { color: #8fe07a; }
   .mb-table .mb-sort[aria-sort="descending"]::after { content: " \\25BE"; }
   .mb-table .mb-now { color: #9fb99a; background: #0c1c14; }
@@ -11805,14 +11817,16 @@ const MONEYBALL_STYLE = `
   .mb-picks { margin: 0; padding: 0 0 0 18px; color: #9fb99a; font-size: 12px; columns: 2 280px; }
   .mb-over { margin: 0; padding: 10px 12px; border: 1px solid #8fe07a; border-radius: 6px; background: #12301f; color: #f3f6ee; font-size: 14px; }
   .mb-over button { margin-left: 10px; }
+  @media (max-width: 1024px) {
+    .mb-table thead th:first-child, .mb-table tbody th { position: sticky; left: 0; z-index: 2; background: #0c1d14; }
+    .mb-table thead th:first-child { z-index: 3; background: #0e2218; }
+  }
   @media (max-width: 760px) {
     #moneyball { padding: 10px; }
     .mb-tools { margin-left: 0; gap: 5px 6px; }
     .mb-tools label { gap: 3px; font-size: 11.5px; }
     .mb-tools select, .mb-tools button, .mb-rows summary { padding: 3px 5px; font-size: 11.5px; }
     .mb-table th, .mb-table td { padding: 5px 6px; }
-    .mb-table thead th:first-child, .mb-table tbody th { position: sticky; left: 0; z-index: 2; background: #0c1d14; }
-    .mb-table thead th:first-child { z-index: 3; background: #0e2218; }
   }
 `;
 
