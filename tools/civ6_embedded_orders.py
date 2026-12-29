@@ -301,6 +301,11 @@ def lua_reply(data: bytes) -> bytes:
     return re.sub(rb"~[~n]", lambda m: b"\n" if m[0] == b"~n" else b"~", data)
 
 
+# Lua 5.1 os.clock() calls the C runtime's clock(). The native Windows
+# runtime counts elapsed time, including waits for input or another process.
+LUA_CLOCK = "wall" if sys.platform == "win32" else "cpu"
+
+
 LUA_IO = r"""
 local unquote = {["~"]="~", r="\r", z="\026"}
 local function readBytes(n)
