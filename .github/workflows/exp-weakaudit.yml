@@ -1,0 +1,97 @@
+name: exp-weakaudit
+
+# An experiment, never merged (docs/VERSION_CONTROL.md, "An experiment on a
+# runner"): what every page costs a slow Windows laptop, over all of the browser's processes
+
+on:
+  pull_request:
+    paths: ['.github/workflows/exp-weakaudit.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-weakaudit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: beta
+      - name: Measure
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+          SITE: 'https://www.civvis.ai'
+          ROUNDS: '1'
+          KIND: 'laptop'
+          WAIT_S: '6'
+          PAGES: '/test/,/home/,/download/,/charts/civ-ai-interpretability/,/charts/civ-analytics/,/charts/civvis-performance/,/charts/elo-rankings/,/charts/general/,/charts/project-chronology/,/charts/tournaments/,/charts/unreviewed-gen-ai-charts/,/charts/win-analytics/,/battle-civvis-ai-in-civ-6/,/doctor-strange'
+        run: |
+          cat > "$RUNNER_TEMP/exp.py" <<'EOF_PY'
+          """Every page of the site as a first visitor on a phone (4x slower processor, 1.6 Mbit/s, 150 ms) and on a plain laptop (2x, 10 Mbit/s, 40 ms): when something, and the most, is seen; how long the page's thread is held; what moves; what is fetched."""
+          import collections, json, os, shutil, statistics, subprocess, sys, tempfile, threading, time, urllib.request
+          sys.path.insert(0, os.environ.get("BETA", "beta")); import headless
+          EDGE = next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p)); SITE = os.environ.get("SITE", "https://www.civvis.ai/test")
+          PAGES = os.environ.get("PAGES", "/,/?mode=fronts,/home/,/download/,/charts/civ-ai-interpretability/,/charts/civ-analytics/,/charts/civvis-performance/,/charts/elo-rankings/,/charts/general/,/charts/project-chronology/,/charts/tournaments/,/charts/unreviewed-gen-ai-charts/,/charts/win-analytics/,/battle-civvis-ai-in-civ-6/,/doctor-strange,/edge-of-tomorrow,/moneyball").split(",")
+          KINDS = {"phone": dict(cpu=4, down=1.6e6, ms=150, w=412, h=823, dpr=2, mobile=True), "laptop": dict(cpu=2, down=10e6, ms=40, w=1366, h=720, dpr=1, mobile=False)}
+          WATCH = """(() => { const m = window.__m = {fcp: 0, lcp: 0, what: '', cls: 0, moved: [], long: 0, worst: 0, busy: 0}; const see = (type, f) => { try { new PerformanceObserver(l => l.getEntries().forEach(f)).observe({type, buffered: true}); } catch (_) {} };
+           see('paint', e => { if (e.name === 'first-contentful-paint') m.fcp = Math.round(e.startTime); }); const name = n => !n ? '?' : (n.nodeName || '').toLowerCase() + (n.id ? '#' + n.id : '') + (typeof n.className === 'string' && n.className ? '.' + n.className.split(' ')[0] : '');
+           see('largest-contentful-paint', e => { m.lcp = Math.round(e.startTime); m.what = name(e.element) + (e.url ? ' ' + e.url.split('/').pop().slice(0, 40) : ''); });
+           see('layout-shift', e => { if (!e.hadRecentInput) { m.cls += e.value; if (e.value > .005) m.moved.push(Math.round(e.startTime) + ' ' + e.value.toFixed(3) + ' ' + e.sources.slice(0, 2).map(s => name(s.node)).join('+')); } }); see('longtask', e => { m.long++; m.worst = Math.max(m.worst, Math.round(e.duration)); m.busy += Math.max(0, e.duration - 50); }); })()"""
+          class Dev(headless.Devtools):
+              def _listen(self):
+                  self.got, self.kinds, self.began = collections.Counter(), {}, {}
+                  while self.alive:
+                      m = json.loads(self.ws.recv())
+                      if "id" in m:
+                          with self.lock: waiting = self.answers.pop(m["id"], None)
+                          if waiting: waiting.put(m)
+                      elif m.get("method") == "Network.responseReceived": self.kinds[m["params"]["requestId"]] = m["params"]["type"], m["params"]["response"]["url"], m["params"]["timestamp"]
+                      elif m.get("method") == "Network.loadingFinished": self.began[m["params"]["requestId"]] = m["params"]["encodedDataLength"], m["params"]["timestamp"]
+          def cpu(b):
+              out = collections.Counter()
+              for p in b.call("SystemInfo.getProcessInfo")["processInfo"]: out[p["type"]] += p["cpuTime"]
+              return out
+          rows = collections.defaultdict(list); notes = {}; spent = {}
+          for round_ in range(int(os.environ.get("ROUNDS", "2"))):
+              for kind in os.environ.get("KIND", "phone").split(","):
+                  k = KINDS[kind]
+                  for page_ in PAGES:
+                      prof = tempfile.mkdtemp(prefix="exp-"); run = subprocess.Popen([EDGE, "--headless=new", "--remote-debugging-port=9471", f"--user-data-dir={prof}", "--no-first-run", "--disable-background-networking", "--disable-extensions", f"--window-size={k['w']},{k['h']}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                      try:
+                          for _ in range(60):
+                              try: page = next(t for t in json.loads(urllib.request.urlopen("http://127.0.0.1:9471/json/list", timeout=5).read()) if t["type"] == "page"); break
+                              except (OSError, StopIteration): time.sleep(.3)
+                          b = Dev(json.loads(urllib.request.urlopen("http://127.0.0.1:9471/json/version", timeout=5).read())["webSocketDebuggerUrl"])
+                          dev = Dev(page["webSocketDebuggerUrl"]); dev.call("Page.enable"); dev.call("Network.enable"); dev.call("Emulation.setDeviceMetricsOverride", {"width": k["w"], "height": k["h"], "deviceScaleFactor": k["dpr"], "mobile": k["mobile"]})
+                          if k["mobile"]: dev.call("Emulation.setTouchEmulationEnabled", {"enabled": True}); dev.call("Network.setUserAgentOverride", {"userAgent": "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Mobile Safari/537.36"})
+                          dev.call("Emulation.setCPUThrottlingRate", {"rate": k["cpu"]}); dev.call("Network.emulateNetworkConditions", {"offline": False, "latency": k["ms"], "downloadThroughput": k["down"] / 8, "uploadThroughput": k["down"] / 16}); dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": WATCH})
+                          c0 = cpu(b); dev.call("Page.navigate", {"url": SITE + page_}); wait = float(os.environ.get("WAIT_S", "12")); time.sleep(wait); c1 = cpu(b); time.sleep(2.5); c2 = cpu(b)
+                          spent[kind, page_] = ({t: round((c1[t] - c0[t]) * 1000) for t in c1}, {t: round((c2[t] - c1[t]) * 400) for t in c2})
+                          m = dev.evaluate("Object.assign({}, window.__m, {ready: Math.round(performance.getEntriesByType('navigation')[0]?.domContentLoadedEventEnd || 0), first: Math.round(performance.getEntriesByType('navigation')[0]?.responseStart || 0), high: document.documentElement.scrollHeight, wide: document.documentElement.scrollWidth, nodes: document.getElementsByTagName('*').length})")
+                          by, start = collections.Counter(), min((t for _, _, t in dev.kinds.values()), default=0)
+                          early = 0
+                          for rid, (size, at) in list(dev.began.items()):
+                              t, url, _ = dev.kinds.get(rid, ("?", "", 0)); by[t] += size
+                              if m["lcp"] and at - start < m["lcp"] / 1000 - m["first"] / 1000: early += size
+                          rows[kind, page_].append((m["fcp"], m["lcp"], m["busy"], m["worst"], m["cls"], sum(by.values()) / 1024, early / 1024, len(dev.began), m["nodes"], m["ready"])); notes[kind, page_] = (m["what"], "; ".join(m["moved"][:4]), " ".join(f"{t} {b // 1024}" for t, b in by.most_common(6)), m["wide"])
+                      except Exception as e: print("  !", kind, page_, type(e).__name__, str(e)[:160], flush=True)
+                      finally: subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], capture_output=True); time.sleep(.8); shutil.rmtree(prof, ignore_errors=True)
+          for kind in os.environ.get("KIND", "phone").split(","):
+              print(f"\n== {kind}\n{'':38}" + "".join(f"{h:>8}" for h in ("first", "most", "held", "longest", "moved", "KB", "KB most", "files", "nodes", "ready")))
+              for page_ in PAGES:
+                  r = rows[kind, page_]
+                  if r: print(f"  {page_:36}" + "".join(f"{statistics.median(x[i] for x in r):8.3f}" if i == 4 else f"{statistics.median(x[i] for x in r):8.0f}" for i in range(10)) + f"  {notes[kind, page_][0]} | {notes[kind, page_][2]} | wide {notes[kind, page_][3]} | {notes[kind, page_][1]}\n      cpu ms opening {spent.get((kind, page_), ("?", "?"))[0]}  a second after {spent.get((kind, page_), ("?", "?"))[1]}", flush=True)
+          EOF_PY
+          python "$(cygpath -m "$RUNNER_TEMP")/exp.py" 
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out
+          path: out
+          if-no-files-found: ignore
