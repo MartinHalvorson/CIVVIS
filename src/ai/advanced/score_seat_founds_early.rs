@@ -177,6 +177,18 @@ impl AdvancedAi {
             return Some(acted);
         }
         if self.settler_step_toward_safe(g, pid, uid, site) {
+            // A live Settler can hand its remaining move back to the home
+            // walk. Its cached site outranks the new target and can send it
+            // straight back, cancelling both steps in the host order. After
+            // real progress let that walk recheck the named site for safety.
+            if self.settler_founds_close_to_home
+                && g.host_observed.contains(&here)
+                && g.units
+                    .get(&uid)
+                    .is_some_and(|unit| g.wdist(unit.pos, site) < g.wdist(here, site))
+            {
+                self.settler_home_sites.remove(&uid);
+            }
             return Some(true);
         }
         None
