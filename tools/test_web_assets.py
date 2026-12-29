@@ -1707,7 +1707,38 @@ console.log(JSON.stringify(out));
         wide = self.page.index("  #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {\n")
         # Fifteen columns of a long game's figures ask for 1,087 px at their
         # widest (the steps below), and the card's own sides for 50.
-        self.assertIn("width: min(1150px, calc(100% - 2 * var(--workspace-inline-inset)));", self.page[wide:wide + 200])
+        self.assertIn("width: min(1150px, calc(var(--result-width) - 2 * var(--panel-edge)));", self.page[wide:wide + 200])
+
+    def test_a_result_stands_on_the_map_clear_of_the_standings_and_the_tracker(self):
+        # Operator, 2026-12-29: "have the end game screen cover just part of
+        # the map area, but not the victory tracker or player stats area".
+        room = self.app[self.app.index("const RESULT_ROOM_MIN = 320;"):self.app.index("// Put the canvas where the map area says")]
+        script = """
+const MAP_AREA = {auto:true}, area = {getBoundingClientRect:() => ({left:0, top:0})}, said = {};
+const card = {style:said}, document = {getElementById:id => id === "winner" ? card : null};
+const setCssProp = (style, name, value) => { style[name] = value; };
+let open = null; const uncoveredMapBox = () => open;
+""" + room + """
+const at = (insets, width, height) => { syncResultRoom(insets, width, height); return ["x", "y", "width", "height"].map(k => parseFloat(said["--result-" + k])); };
+const out = [at({left:0, top:216, right:225, bottom:0}, 1181, 900)];
+// Set by hand, the map may run under both; the card still may not.
+MAP_AREA.auto = false; open = {left:0, top:216, right:956, bottom:900};
+out.push(at({left:0, top:0, right:0, bottom:0}, 1181, 900));
+// A narrower map set by hand is all the card gets.
+out.push(at({left:100, top:300, right:400, bottom:50}, 1181, 900));
+// What a short window leaves is no room to read a result in.
+MAP_AREA.auto = true; out.push(at({left:0, top:350, right:0, bottom:0}, 800, 600), at({left:0, top:0, right:0, bottom:0}, 300, 600));
+console.log(JSON.stringify(out));
+"""
+        run = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(json.loads(run.stdout), [[478, 558, 956, 684], [478, 558, 956, 684], [441, 575, 681, 550],
+                                                  [400, 300, 800, 600], [150, 300, 300, 600]])
+        # No rule sizes or places a result by the whole area again.
+        rules = [block for block in re.findall(r"#winner[^{}]*\{[^{}]*\}", self.page) if "winner-content" not in block.split("{")[0].split("#winner", 1)[1].replace(":has(.winner-content > .final-standings)", "")]
+        self.assertGreater(len(rules), 8)
+        for block in rules:
+            self.assertNotRegex(block, r"(?:top: \d+%|(?:width|height): [^;]*100% -)", block)
 
     def test_the_tables_type_and_gaps_are_set_by_the_room_the_card_has(self):
         # Measured in Chrome, 2026-12-24, at the longest figures: 937 px at 13
@@ -1724,7 +1755,7 @@ console.log(JSON.stringify(out));
             self.assertEqual(self.page.count(rule), 1, rule)
         self.assertEqual(sorted(steps, key=self.page.index), steps)
         # Only a card with less room than the first scrolls it sideways.
-        self.assertIn("  @container final-standings (max-width: 936px) {\n    .final-standings tr > :is(:first-child, :last-child) { position: sticky;", self.page)
+        self.assertIn("  @container final-standings (max-width: 790px) {\n    .final-standings tr > :is(:first-child, :last-child) { position: sticky;", self.page)
         self.assertIn("  .final-stat.faith:has(.founded-religion-marker) { position: relative; padding-right: 17px; }\n", self.page)
 
     def test_the_winner_is_boxed_and_a_leader_tiled(self):
@@ -6358,7 +6389,7 @@ class TheResultScreenIsAScreenOfCharts(unittest.TestCase):
         page = INDEX.read_text(encoding="utf-8")
         start = page.index("#winner:has(.game-stats) {")
         card = page[start:page.index("}", start)]
-        self.assertIn("height: min(1180px, calc(100% - 24px));", card)
+        self.assertIn("height: min(1180px, calc(var(--result-height) - 2 * var(--panel-edge)));", card)
         self.assertIn("overflow: hidden;", card)
         self.assertNotIn("overflow-y", card)
         for rule in (
