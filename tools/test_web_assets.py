@@ -6547,3 +6547,20 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
         for guide_cls in ("watch", "play"):
             block = page.split(f'<details class="sim-guide {guide_cls}">', 1)[1].split("</details>", 1)[0]
             self.assertRegex(block, r'<summary title="[^"]+">')
+
+    def test_debugger_branch_and_doctor_strange_surface_strategy_playbooks_and_tooltips(self):
+        debugger = (ASSETS / "app_debugger.js").read_text(encoding="utf-8")
+        self.assertIn("for (const btn of box.querySelectorAll('[data-dbg-ask=\"seat\"]'))", debugger)
+        self.assertIn("if (tip) btn.title = tip;", debugger)
+        self.assertIn("function strangeStrategyBlurb(strategy, held)", debugger)
+        self.assertIn(
+            'title="Compares each open timeline’s current standing against its simulated finish"><span>Outcome Tracker</span>',
+            debugger,
+        )
+        self.assertIn('title="Where this timeline stands right now: score rank and war status">Current</em>', debugger)
+        self.assertIn('title="How this timeline ends when simulated ahead to completion">Predicted</em>', debugger)
+        self.assertIn('<a href="home" target="_top" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>', debugger)
+        self.assertIn('<a href="charts/general/" target="_top" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>', debugger)
+        self.assertIn('<a class="strange-civvis" href="./" target="_top" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>', debugger)
+        self.assertIn('title="${escapeAttr(`${name} · ${series}: ${held} plays it now${blurb ? ` — ${blurb}` : ""}`)}"', debugger)
+        self.assertIn("Hover any strategy to read its playbook", debugger)

@@ -721,6 +721,33 @@ fn a_conqueror_far_from_the_last_capital_plays_science() {
     assert_eq!(lane_at(100, 6, 0, 1), stays, "alone among Firaxis rivals");
 }
 
+/// At a table of three a rival of the mod leaves an idle conquest at turn 75 as
+/// the site's seats do, but never for Diplomacy. Larger tables wait.
+#[test]
+fn at_a_table_of_three_a_rival_of_the_mod_leaves_an_idle_conquest_early() {
+    let lane_at = |rung: &str, players: usize, turn: u32, seats: usize| {
+        let (mut g, mut ai) = level_among(players, turn);
+        g.difficulty = rung.to_string();
+        ai.set_keeps_its_assignment();
+        let seat = crate::ai::advanced::TableSeat {
+            victory: Some(VictoryTarget::Domination),
+            names_it_late: false,
+            no_prophet: false,
+        };
+        ai.table_seats = vec![seat; seats];
+        lane(&g, &ai)
+    };
+    let stays = VictoryTarget::Domination;
+    assert_eq!(lane_at("prince", 3, 75, 2), VictoryTarget::Culture);
+    assert_eq!(lane_at("deity", 3, 75, 2), VictoryTarget::Science);
+    assert_eq!(lane_at("deity", 3, 74, 2), stays, "too early");
+    assert_eq!(lane_at("deity", 3, 75, 1), stays, "no other of ours");
+    for players in [2, 4, 6] {
+        let waits = lane_at("deity", players, 75, players - 1);
+        assert_eq!(waits, stays, "{players} players");
+    }
+}
+
 #[test]
 fn large_handicapped_nobarb_zero_capture_conquest_pivots_to_science_at_turn_75() {
     let mut g = Game::new_full(8, 84, 54, 936_991, 250, 0, false);
