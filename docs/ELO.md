@@ -1360,13 +1360,150 @@ has no ELO column.
   changes no rating: ratings are measured over pool tables and published in
   `data/strategy_elo.json`.
 
-## Game ELO est in Player stats
+## Game Elo
 
-**Game ELO est** beside **NOW** estimates how well each empire is playing
-this game. Prince pace with the same bonuses is 1000. The estimate uses
-only that seat's visible performance and handicap. It never reads a
-player's rating, identity, win chance or eventual result. It changes no
-rating. Two players building the same empire can get different estimates
+**Game ELO est** in Player stats says how strongly each player is playing this
+game, on the scale of the ratings above: Prince is 1000. It opens at the
+player's own rating, moves with how the game goes for it, and ends above that
+rating for whoever wins and no higher than it for everybody else. It changes no
+rating.
+
+### How far one game moves it
+
+    Game Elo = own rating + 220 x (chance of winning now - chance at the start)
+                          + 160 x (share of rivals finished ahead of now - at the start)
+
+This is the update a rating gets for one game, with a large step, applied to
+the forecast in place of the result. Both terms count what was expected, so an
+upset moves a player further than a favourite's win. When the game ends the
+forecast is the result: the winner has beaten everybody, and the others stand
+in the order of how close to winning each of them was. The rule is the same for
+all of them, with one exception that keeps the promise above: a loser is never
+credited for having expected little.
+
+No game moves anybody more than 380 points, and most move them far less. 220
+and 160 were chosen, not fitted: they put a 1500 player who wins one of these
+six-player games near 1700, and spread the other five over the 160 below
+their own ratings.
+
+### The forecast
+
+[`src/game_elo.rs`](../src/game_elo.rs) reads the numbers in
+[`data/game_elo.json`](../data/game_elo.json), which
+[`tools/game_elo/fit.py`](../tools/game_elo/fit.py) fits to finished self-play
+games. Of each player it takes the Score, military strength, cities, techs,
+civics, the yields, Diplomatic Victory points, how soon it can win by its
+nearest victory, its rating, and the bonuses of its difficulty. All are read
+against the players still in the game. How much each counts goes from an
+opening's value to an ending's as the nearest victory comes closer. No weight
+is negative, so having more of something never lowers a reading.
+
+The numbers are fitted for each kind of table, because a rating is not worth
+the same at all of them:
+
+| Table | What a point of rating is worth |
+| --- | --- |
+| Two players | 0.8 |
+| Four players | 1.1 |
+| Six players | 2.6 |
+| Eight players | 2.9 |
+| Four players, a difficulty's bonuses in play | 3.0 |
+| Six players, a difficulty's bonuses in play | 2.4 |
+| Six players, no Religious victory | 0.9 |
+
+(1 is the textbook Elo curve.) The published ratings were earned at tables
+where faith can win, and say little about a game where it cannot. A kind of
+table starts from what all the games say and moves as far as its own games
+push it. Where the turn limit is close and nobody will win before it, the
+Score counts for more and more.
+
+The published clocks are not all as good as each other. Before turn 125 three
+in five religious wins said to be 10 to 20 turns off come about then, and
+after turn 150 one in nine. So a religious win is read as a fifth nearer than
+its clock says, and after turn 75 as a quarter of a turn further off for each
+turn that passes, by at most as many turns as the clock names. A Domination
+win is read as 1.6 times as far off.
+
+The same forecast is the **NOW** column and the odds in a civilization's
+dossier. The Mercy Rule keeps the odds it was measured with
+(`src/odds.rs`).
+
+### A player nobody has rated
+
+A person has no rating. The reading takes them at first to be as strong as
+their rivals, without the rivals' bonuses, and then more and more for the
+agents who hold such an empire against such rivals by that turn (`play` in the
+file), as games with one rated agent among the site's own rivals show it. The
+dossier says which rating that is. Because it is rough, the chances
+are averaged over the ratings it could as well be. The first reading comes on
+turn 10 at Online speed, 14 on Quick, 20 on Standard, 30 on Epic, 60 on
+Marathon, and 250 and 500 at the two speeds above it.
+
+How far a person may be from their rivals before any turn is played is not
+something recorded games can say. It is set to 350 points either way.
+
+"CIVVIS default", the agent in every rival seat unless another is chosen, has
+no published rating. The fit gives it one from the tables it sat at.
+
+### How it was checked
+
+Every figure here is for games the fit was not shown: a fifth of the games is
+held out at a time. There are 8,095 of them, at two to eight players, with
+and without a difficulty's bonuses, and with every victory but Score turned off
+in some. Only the four numbers for the clocks were chosen on all of them.
+1,979 are tables like a person's: one rated agent among the site's own
+rivals, at every difficulty from Warlord to Deity.
+
+How well the chances foretell the winner, as log loss (lower is better, and 0
+is certainty about the right one). "Before" is the forecast the **NOW** column
+used until this one:
+
+| Online turns | All, before | All, now | Six players like a person's, before | now |
+| --- | --- | --- | --- | --- |
+| 5 to 25 | 1.40 | 1.11 | 2.14 | 1.37 |
+| 25 to 50 | 1.35 | 0.99 | 2.01 | 0.83 |
+| 50 to 75 | 1.30 | 0.89 | 1.77 | 0.71 |
+| 75 to 100 | 1.20 | 0.84 | 1.51 | 0.69 |
+| 100 to 125 | 1.13 | 0.83 | 1.39 | 0.90 |
+| 125 to 150 | 1.09 | 0.79 | 1.25 | 1.07 |
+| 150 and later | 0.89 | 0.60 | 1.23 | 0.91 |
+
+What the reading says when a game ends, against the formula it replaced (that
+one on 481 of the six-player games):
+
+| At the end of the game | Before | Now |
+| --- | --- | --- |
+| Losers who finish above their own rating | 62% | none |
+| Players rated 1400 to 1600 who finish above 2000 | 16% | none |
+| Winners who finish above their own rating | not measured | all |
+| A winner's average gain | not measured | 190 |
+| A loser's average change | not measured | -51 |
+
+A reading during the game is a fair guess at the final one: for each point it
+stands away from the player's rating, the final one stands 0.85 to 1.10 points
+away on average.
+
+A person's rating is a rougher guess. Agents who sat in a person's place with
+their ratings hidden were placed within 278 points at turns 5 to 25,
+216 at turns 75 to 100 and 176 from turn 150 on (root mean square, six
+players).
+
+The weakest spots are duels before turn 75, where the board says little more
+than the ratings do, tables of four with the site's own rivals between turns
+75 and 125, and tables without a Diplomatic victory.
+
+### Where it does not apply
+
+A later start than the Ancient era, a Tactics arena and a board seen only in
+part get no reading. A live game of Civilization VI has the estimate below.
+
+### A live game of Civilization VI
+
+For a live game of Civilization VI on the page, **Game ELO est** is timed
+against that game's own pace and does not follow the outcome. Prince pace
+with the same bonuses is 1000. The estimate uses only that seat's visible
+performance and handicap. It never reads a player's rating, identity, win
+chance or eventual result. It changes no rating. Two players building the same empire can get different estimates
 if one had extra starting units, yield bonuses or other assistance.
 
 An Ancient start gets a first reading on turn 10 at Online speed, 14 on
@@ -1380,7 +1517,7 @@ Newly visible rivals get their first reading from that position. Opening
 a game partway through, rewinding or switching into another player's
 view starts fresh.
 
-### How the estimate was checked
+#### How that estimate was checked
 
 The [standings code](../web/assets/app_standings.js) compares a weighted
 geometric mean of score (80%), production (10%), military and faith (3%
@@ -1421,6 +1558,15 @@ estimate orders runs. Across visible
 seats, 114,170 of 114,757 consecutive updates on turns 101–180 moved by
 at most 10 points. Other speeds, maps, rules and human play remain
 uncalibrated.
+
+### Fitting it again
+
+    python3 tools/game_elo/fit.py games.jsonl.gz ... --write
+    python3 tools/game_elo/fit.py games.jsonl.gz ... --check
+
+The second compares the engine's readings with the fit's own, seat by seat.
+[VERSION_CONTROL.md](VERSION_CONTROL.md) says how to play the games on GitHub's
+runners.
 
 ## Where a person sees it
 

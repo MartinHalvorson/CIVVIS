@@ -241,7 +241,13 @@ local function hideYield(name, paint)
 end
 local function restoreYield(layer)
 	local paint = view and view.paint;
-	if hidden[layer] and (not (paint and paint[layer]) or not UILens.IsLayerOn(layer)) then UILens.ToggleLayerOn(layer); end
+	if hidden[layer] then
+		if not (paint and paint[layer]) or not UILens.IsLayerOn(layer) then UILens.ToggleLayerOn(layer); end
+	elseif (layer == yields.Yield_Icons or layer == yields.City_Yields) and UILens.IsLayerOn(layer) then
+		-- Both player changes can arrive before the next publication.
+		-- Discard a late repaint of a layer the person had off.
+		UILens.ToggleLayerOff(layer);
+	end
 	hidden[layer] = nil;
 end
 
@@ -831,15 +837,15 @@ end
 -- NotificationPanel.lua:1794 and this context can see the new local
 -- player in either order. Cover it at the first callback. A different
 -- listener can repaint before the second, ahead of the lens events.
-local function coverSwitch(open)
+local function coverSwitch(open, publishing)
 	if not thisMark or X.CivvisSoloMark ~= thisMark or X.CivvisSoloHandoff ~= open
 			or Game.GetLocalPlayer() ~= open.seat then return; end
-	if view and not view.back and UILens then
+	if view and not view.back and UILens and not (publishing and view.paint) then
 		for _, name in ipairs(ICONS) do pcall(hideYield, name); end
 	end
 	-- Between callbacks in one publication keep the person's static
-	-- paint. LensLayerOn still suppresses new activations.
-	beginView(open, true, open.paired and open.paint);
+	-- paint. At publication end, cover it too if the rival is still local.
+	beginView(open, true, not publishing and open.paired and open.paint);
 end
 -- Gameplay cannot target End Turn at another seat. During this UI
 -- callback Civ VI has applied the first change but not yet the return.
@@ -880,10 +886,9 @@ if canPair then
 	if Events.GameCoreEventPublishComplete then
 		Events.GameCoreEventPublishComplete.Add(function()
 			local open = X.CivvisSoloHandoff;
-			if open and open.paired and thisMark and X.CivvisSoloMark == thisMark
-					and (not view or view.paint) and Game.GetLocalPlayer() == open.seat then
-				beginView(open, true);
-			end
+			-- PlotInfo.lua:655-658 can run after our listener. Check both
+			-- layers even if the player change already covered the HUD.
+			if open and open.paired then coverSwitch(open, true); end
 		end);
 	end
 	Events.LocalPlayerChanged.Add(function(player)

@@ -842,6 +842,17 @@
      the first stop: "with subtitle note"). In the list it runs the row's
      whole width, under the name and the figures beside it. */
   .speed-aside { grid-column: 1 / -1; grid-row: 4; margin-top: 2px; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+  /* On very narrow phones (e.g. 320px), wide right-hand figures such as
+     "56 games/s 1,000,000x" otherwise squeeze the left column below "Theoretical". */
+  @media (max-width: 379px) {
+    .speed-label { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
+    .speed-name { grid-column: 1; grid-row: 1; }
+    .speed-read { grid-column: 1; grid-row: 2; text-align: left; white-space: normal; }
+    .speed-second { grid-column: 1; grid-row: 3; text-align: left; white-space: normal; }
+    .speed-goal { grid-column: 1; grid-row: 3; text-align: left; white-space: normal; }
+    .speed-second:not([hidden]) ~ .speed-goal { grid-row: 4; }
+    .speed-aside { grid-row: 5; }
+  }
   /* Under the line: what amortized means, and whose estimate the goals'
      cloud cost is. */
   .speed-note { max-width: 860px; margin: 8px 0 0; color: var(--faint); font-size: 12px; line-height: 1.5; }

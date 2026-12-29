@@ -129,6 +129,7 @@ pub mod doctrine;
 pub mod elo;
 pub mod evolve;
 pub mod game;
+pub mod game_elo;
 /// Rival chairs that fight like the live host: the harness switch
 /// `--rival-host-tactics` and the census that reads any opponent's tactics.
 pub mod host_tactics;
