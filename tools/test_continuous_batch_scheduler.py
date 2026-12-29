@@ -2,6 +2,7 @@
 """Regression tests for the durable 5,000-completed-game rotation state."""
 from __future__ import annotations
 
+import argparse
 import contextlib
 import datetime as dt
 import io
@@ -4084,6 +4085,97 @@ class OperatorCommands(unittest.TestCase):
                 rows.parent.mkdir(parents=True, exist_ok=True)
                 rows.write_text(json.dumps(header) + "\n", encoding="utf-8")
                 self.assertEqual(self.closed_by(self.segment_command(root, state, path)), closed)
+
+    @staticmethod
+    def dealt(command: list[str]) -> str | None:
+        return command[command.index("--table-mix") + 1] if "--table-mix" in command else None
+
+    @staticmethod
+    def with_tables(root: Path) -> None:
+        source = root / scheduler.TABLE_MIX_SOURCE
+        source.parent.mkdir(parents=True)
+        source.write_text("", encoding="utf-8")
+
+    def test_a_batch_plays_the_table_mix_once_its_source_can(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state, path = self.running_state(root, seed=2_700)
+            # A source pinned before the mix refuses the flag, so it plays on
+            # as it was, and so does the rest of its batch.
+            self.assertIsNone(self.dealt(self.segment_command(root, state, path)))
+            self.assertEqual(state["current"]["table_mix"], scheduler.STANDARD_ONLY)
+            self.with_tables(root)
+            self.assertIsNone(self.dealt(self.segment_command(root, state, path)))
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.with_tables(root)
+            state, path = self.running_state(root, seed=2_800)
+            self.assertEqual(self.dealt(self.segment_command(root, state, path)), "cpl:70,standard:30")
+            self.assertEqual(scheduler.status_report(root, state)["table_mix"], scheduler.TABLE_MIX)
+            # The daemon is restarted with another mix: one batch is one header.
+            again = self.segment_command(root, state, path, table_mix=scheduler.STANDARD_ONLY)
+            self.assertEqual(self.dealt(again), scheduler.TABLE_MIX)
+
+    def test_a_batch_under_way_keeps_the_tables_its_rows_say(self):
+        for header, mix in (({"kind": "header"}, None),
+                            ({"kind": "header", "table_mix": "cpl:1,standard:1"}, "cpl:1,standard:1")):
+            with self.subTest(header=header), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                self.with_tables(root)
+                state, path = self.running_state(root, seed=2_900)
+                rows = scheduler.rows_path(root, state["current"])
+                rows.parent.mkdir(parents=True, exist_ok=True)
+                rows.write_text(json.dumps(header) + "\n", encoding="utf-8")
+                self.assertEqual(self.dealt(self.segment_command(root, state, path)), mix)
+
+    def test_the_seats_of_a_mix_are_the_ones_the_engine_deals(self):
+        self.assertEqual(scheduler.expected_seats(10_000, scheduler.TABLE_MIX), 88_000)
+        self.assertEqual(scheduler.expected_seats(10_000, None), 60_000)
+        self.assertEqual(scheduler.expected_seats(10_000, scheduler.STANDARD_ONLY), 60_000)
+        rust = (scheduler.ROOT / scheduler.TABLE_MIX_SOURCE).read_text(encoding="utf-8")
+        self.assertIn(f"const CPL_MAJORS: usize = {scheduler.TABLE_SEATS['cpl']};", rust)
+        for wrong in ("cpl", "cpl:x", "duel:3", "cpl:0", ""):
+            with self.assertRaises(argparse.ArgumentTypeError):
+                scheduler.table_mix(wrong)
+
+    def mixed_rows(self, first: int) -> list[dict]:
+        """One segment of a CPL game of ten seats and a standard one of six."""
+        header = {"kind": "header", "all_seats": True, "design": "independent", "players": 6,
+                  "table_mix": "cpl:1,standard:1",
+                  "tables": {"cpl": {"players": 10, "games": 1}, "standard": {"players": 6, "games": 1}},
+                  "batch": {"seed_first": first, "seed_last": first + 1, "target_games": 2,
+                            "target_seats": 16}}
+        seats = [{"kind": "game", "seed": first + game, "arm": 0, "game": game, "seat": seat,
+                  "win": seat == 0, "winner": 0, **({"table": "cpl"} if game == 0 else {})}
+                 for game, players in ((0, 10), (1, 6)) for seat in range(players)]
+        return [header, *seats]
+
+    def test_the_status_of_a_mixed_batch_is_its_own_tables(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state = scheduler.new_state(3_000, 2)
+            batch = state["current"]
+            batch["table_mix"] = "cpl:1,standard:1"
+            self.assertEqual(scheduler.reserve_segment(state, scheduler.empty_status())["target_seats"], 16)
+            rows = scheduler.rows_path(root, batch)
+            rows.parent.mkdir(parents=True, exist_ok=True)
+            rows.write_text("".join(json.dumps(row) + "\n" for row in self.mixed_rows(3_000)), encoding="utf-8")
+            status = scheduler.refresh_status(root, state)
+            self.assertEqual((status["complete_games"], status["complete_seats"]), (2, 16))
+            batch["table_mix"] = scheduler.STANDARD_ONLY
+            with self.assertRaisesRegex(scheduler.SchedulerError, "not dealt this batch's tables"):
+                scheduler.refresh_status(root, state)
+
+    def test_a_deadline_keeps_the_whole_games_of_either_table(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            raw, target = Path(temporary) / "raw.jsonl", Path(temporary) / "frozen.jsonl"
+            lines = [json.dumps(row) + "\n" for row in self.mixed_rows(3_100)]
+            for kept, games in ((len(lines), 2), (len(lines) - 2, 1), (8, 0)):
+                raw.write_text("".join(lines[:kept]), encoding="utf-8")
+                status, dropped = scheduler.snapshot_complete_prefix(raw, target)
+                self.assertEqual(status["complete_games"], games)
+                self.assertEqual(status["complete_seats"], [0, 10, 16][games])
+                self.assertEqual(dropped, kept - 1 - status["complete_seats"])
 
     def test_repeated_tick_outcomes_are_logged_once_with_their_count(self):
         log = scheduler.OutcomeLog()

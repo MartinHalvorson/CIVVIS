@@ -90,6 +90,10 @@ pub(super) fn play_game_with_target(
         let mut row = row_for_seat(&world, game, seed, seat, genome, secs);
         row.cpu_secs = cpu_secs;
         row.victories_off = closed.clone();
+        if profile.cpl {
+            row.table = tables::CPL.to_string();
+            row.table_map = world.map_script.id().to_string();
+        }
         row.difficulty = table.difficulty.clone();
         row.host_only_off = std::mem::take(&mut host_only_off[index]);
         readings.write_onto(&mut row, &world, seat);
@@ -207,6 +211,12 @@ impl<'a> Table<'a> {
 
     fn world(&self) -> Game {
         let (profile, seed) = (self.profile, self.seed);
+        if profile.cpl {
+            let mut world = tables::cpl_world(seed);
+            world.native_competitions = profile.native_competitions;
+            test_setup(&mut world);
+            return world;
+        }
         let victories = profile
             .victory_mask
             .as_ref()
@@ -421,6 +431,10 @@ impl<'a> Table<'a> {
                     FIRAXIS_RATES
                 },
             });
+        if profile.cpl {
+            tables::run_cpl(world, ais, |game: &Game| readings.note(game));
+            return record;
+        }
         let seats = std::mem::take(ais);
         *ais = if profile.rival_war_pace.is_some() || profile.rival_walls.is_some() {
             let paced: Vec<rival_war_pace::PacedSeat> = seats

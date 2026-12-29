@@ -1638,7 +1638,8 @@ class TheSnapshots(unittest.TestCase):
             for directory, rows in (
                 # Before the rows wrote their cities: none counted, not "never".
                 (old, [header, seat(True, "Rome"), seat(False, "Greece", religion=False)]),
-                (new, [header, seat(True, "Rome", 12, 20), seat(False, "Rome", 12), seat(False, "Greece", 30, 41, False)]),
+                (new, [header, seat(True, "Rome", 12, 20), seat(False, "Rome", 12), seat(False, "Greece", 30, 41, False),
+                       {**seat(True, "Mali", 9, 15), "table": "cpl"}]),  # a seat of ten
                 (other, [{**header, "players": 8}, seat(True, "Rome", 9, 15)]),
             ):
                 directory.mkdir()

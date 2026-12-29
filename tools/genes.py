@@ -681,9 +681,14 @@ DEPLOYMENT_FIELD = {
 #: `rival_rung` / `rival_pace` (2026-10-31) say how a `firaxis-faithful`
 #: field was held down to the live one (`--rival-rung`, `--rival-pace`).
 #: Recorded the same way: a calibrated field is a different opponent.
+#: `table_mix` (operator, 2026-12-29) says the batch dealt some of its games the
+#: ten-seat CPL table (`gene_screen --table-mix cpl:70,standard:30`). The map
+#: legs go on describing its standard games. It pools with the standard batches
+#: before it: the screen is now this mix, and each batch's column is read
+#: against its own chance of a win (`seats_per_game`).
 RECORDED_WHEN_SET = ("victory_mask", "difficulty", "difficulty_rotate", "rivals",
                      "handicap", "rival_chairs", "player_contract", "target_mix",
-                     "rival_rung", "rival_pace")
+                     "rival_rung", "rival_pace", "table_mix")
 #: The profile keys recorded for every source, whether or not they match. The
 #: draw `design` is recorded and NOT checked: it is how each seat's genome was
 #: sampled (`independent` — every seat its own draw, the screen since
@@ -901,7 +906,19 @@ def axes_conflict(win_z: float, share_z: float) -> bool:
     return (win_z >= Z_BAR and share_z <= -Z_BAR) or (share_z >= Z_BAR and win_z <= -Z_BAR)
 
 
-def wins_per_10k(win_rate: float, players: int) -> int:
+def seats_per_game(data: dict) -> float:
+    """The seats that shared each win of one source, whose inverse is chance.
+
+    The table's players; over the two tables of a mixed batch, its seats among
+    its games (8.8 at seventy ten-seat games in a hundred)."""
+    profile = data.get("profile", {})
+    games = int(data.get("games") or 0)
+    if profile.get("table_mix") and games:
+        return int(data["seats"]) / games
+    return int(profile.get("players") or 0)
+
+
+def wins_per_10k(win_rate: float, players: float) -> int:
     """One screen's win column: wins added per 10,000 on-arm seats at this
     measured on-rate. A seat wins 1-in-`players` by chance (1-in-6 when a fixture does
     not say), so the column is how far above or below that the gene's on arm
@@ -2292,7 +2309,7 @@ def build_ledger(sources: list[Path], filter_known: bool = True,
         data = load_source(path)
         name = path.name
         profile = profile_of(data)
-        players = int(profile.get("players") or 0)
+        players = seats_per_game(data)
         family[name] = float(data.get("family_wise_z", 0.0))
         entry = source_record(path, data)
         # ⚠ Written only when the source has one. The twenty pre-2026-08-23
@@ -3000,7 +3017,7 @@ EN_DASH = "\u2013"
 #: would carry this much error per pair. Every screen beats it, by however much
 #: its foldover actually cancels; the ratio is the only honest account of why
 #: two screens of the same size resolve differently.
-def unpaired_constant(players: int) -> float:
+def unpaired_constant(players: float) -> float:
     """`column_se × sqrt(pairs)` for independent Bernoulli arms — the no-pairing
     baseline a screen's own constant is measured against."""
     chance = 1.0 / players if players else 1.0 / 6.0
@@ -3038,7 +3055,7 @@ def resolutions(ledger: dict) -> list[dict]:
             continue
         median = errors[len(errors) // 2]
         pairs = int(data.get("complete_pairs", 0))
-        players = int(data.get("profile", {}).get("players", 0) or 0)
+        players = seats_per_game(data)
         unpaired = unpaired_constant(players)
         out.append({
             "name": Path(src["path"]).name,
@@ -3155,7 +3172,7 @@ def measurements_from_source(data: dict, name: str, shape: str) -> dict[str, dic
             "shape": shape,
             "source": name,
             "source_seats": source_total_seats,
-            "players": int(data.get("profile", {}).get("players", 0) or 0),
+            "players": seats_per_game(data),
             "cost_clock": data.get("cost_clock"),
             "compute_cost_pct": gene.get("compute_cost_pct"),
             "compute_cost_se_pct": gene.get("compute_cost_se_pct"),
@@ -3231,7 +3248,7 @@ def total_seat_batch_wins_value(row: dict) -> float:
     seats even when a default-on gene occupies roughly three quarters of an
     independent screen's seats.
     """
-    players = int(row["players"])
+    players = row["players"]
     chance = 1.0 / players if players else 1.0 / 6.0
     return (row["win_on"] - chance) * row["n_on"] * PER / row["source_seats"]
 
