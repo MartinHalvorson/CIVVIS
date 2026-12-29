@@ -98,6 +98,7 @@ impl ArrivalLog {
                 | "orders_peek_wake"
                 | "orders_dispatch"
                 | "host_move"
+                | "move_capped"
                 | "spreader_escaped"
                 | "move_refused"
                 | "order_refused"

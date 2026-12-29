@@ -151,6 +151,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `science-feudalism-for-builders` | off (unmeasured) | Take Feudalism earlier on Science seats and time Serfdom for queued Builders. | 1 \| 1 |
+| `spies-take-machiavellianism` | off (unmeasured) | Opt-in `spies-take-machiavellianism`. | 1 \| 1 |
 
 ## Removed from the code
 

@@ -4897,10 +4897,11 @@
        every width. */
     --hud-closest-min: 48px;
     --hud-rank-min: 30px;
-    /* The corner close control stands over the end of the heading row. Rows and
-       heading both give up this lane, so the last column's head is never under
-       it and every column stays aligned with its own figures. */
-    --hud-close-gutter: 18px;
+    /* The corner close control (20px wide, 3px inset) stands over the end of
+       the heading row. Rows and heading both give up this lane, so the last
+       column's head clears it with breathing room and stays aligned with its
+       own figures. */
+    --hud-close-gutter: 24px;
     /* How much of the flexible width the identity block asks for relative to
        the values, over and above the sum of its own columns. A wide panel can
        afford whole names; a narrow one gives the identity up first, because a
@@ -6153,12 +6154,12 @@
   #maparea.player-hud-tiny #playerhud { --hud-ident-min: 68px; --hud-stat-min: 28px; }
   /* When the standings scroll sideways with the corner close button visible,
      keep the scroll viewport clear of it so column headings do not sit under ✕. */
-  #maparea.player-hud-tiny #playerhud > .player-standings { margin-right: calc(var(--hud-close-gutter) + 4px); }
+  #maparea.player-hud-tiny #playerhud > .player-standings { margin-right: var(--hud-close-gutter); }
   #maparea.player-hud-tiny #playerhud .diplomacy-card,
   #maparea.player-hud-tiny #playerhud .ribbon-stat-heading { padding-inline-end: 2px; }
   #maparea.player-hud-tiny #playerhud .ribbon-stat-heading,
   #maparea.player-hud-tiny #playerhud .diplomacy-ribbon {
-    min-width: calc(var(--hud-table-min, 0px) - var(--hud-close-gutter, 18px) + 2px);
+    min-width: calc(var(--hud-table-min, 0px) - var(--hud-close-gutter, 24px) + 2px);
   }
   html.phone-stage body:not(.playing-solo) #maparea.player-hud-tiny #playerhud > .player-standings { margin-right: 0; }
   html.phone-stage body:not(.playing-solo) #maparea.player-hud-tiny #playerhud .ribbon-stat-heading,
