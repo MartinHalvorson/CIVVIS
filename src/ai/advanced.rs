@@ -7704,6 +7704,10 @@ pub struct AdvancedAi {
     /// and stays off here ([`Self::plays_planning_rules`]). `false` everywhere
     /// else.
     rival_rules_frozen: bool,
+    /// `gene_screen --auto-arms-off`: the seat's draw and how many in a
+    /// thousand of the rules a large game without Barbarians arms by itself it
+    /// leaves off. See [`AdvancedAi::set_auto_arms_off`].
+    auto_arms_off: Option<(u64, u32)>,
     /// `gene_screen --rivals firaxis-faithful`: this chair enters the Great
     /// Prophet race on every lane, as the live Deity field does. `false`
     /// everywhere but a calibrated rival chair, which no gene and no measured

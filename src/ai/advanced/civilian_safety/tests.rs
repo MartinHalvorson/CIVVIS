@@ -592,3 +592,30 @@ fn naval_raiders_and_norway_naval_melee_cover_coastal_land() {
         "a non-Norway major's Galley cannot Coastal Raid coastal land"
     );
 }
+
+/// `gene_screen --auto-arms-off`: which auto-armed rules a seat leaves off
+/// follows from its key and the rule's file, and the share is what was asked.
+#[test]
+fn a_seat_can_leave_auto_armed_rules_off() {
+    let mut g = Game::new_full(6, 74, 46, 5_600_000, 250, 0, false);
+    g.barb_pid = None;
+    let mut ai = AdvancedAi::new();
+    ai.retarget(VictoryTarget::Science);
+    assert!(ai.large_no_barbarians_planning_game(&g));
+    ai.set_auto_arms_off(7, 1000);
+    assert!(
+        !ai.large_no_barbarians_planning_game(&g),
+        "every rule is off"
+    );
+    let mut off = 0;
+    for key in 0..2000 {
+        ai.set_auto_arms_off(key, 250);
+        let named = ai.auto_arm_is_off("src/ai/advanced/spaceports.rs");
+        assert_eq!(
+            named,
+            ai.auto_arm_is_off("/runner/src/ai/advanced/spaceports.rs")
+        );
+        off += u32::from(named);
+    }
+    assert!((420..580).contains(&off), "{off} of 2000 at one in four");
+}
