@@ -9707,9 +9707,9 @@ end
 --
 -- Returns nil when the slot tables are unreadable in this context, and the
 -- callers keep their old behaviour — the `revealed_api` rule.
-CivvisGreatWorks.survey = function(player, turn)
+CivvisGreatWorks.survey = function(player, turn, fresh)
 	local memo = CivvisGreatWorks.memo;
-	if memo.turn == turn then return memo.survey; end
+	if not fresh and memo.turn == turn then return memo.survey; end
 	local survey = nil;
 	local accepts = try(function()
 		local map = {};
@@ -31651,6 +31651,13 @@ local function orderGreatPerson(player, unit, id, turn, supportAllowed, controll
 			y = try(function() return unit:GetY(); end, -1) });
 		return "activated";
 	end
+	-- The order pass already sent this creator on its way. Repeating the
+	-- walk can also replace it with a different highlight. A refused walk
+	-- leaves no departure, so the fallback below can try another slot.
+	if CivvisGreatWorks.CLASS_OBJECTS[class] and CivvisQueue.departing[id] then
+		gpPending[id] = nil;
+		return "moving";
+	end
 	-- 2. Otherwise walk toward the nearest plot where the work can actually
 	-- land. ⚠ THE ENGINE'S HIGHLIGHT IS A PLACE, NOT A PROMISE:
 	-- `GetActivationHighlightPlots` names a cultural person's districts
@@ -34820,6 +34827,49 @@ CivvisBoard.boardAdmiral = function(pid, unit, row, turn)
 	return true, "gp_transfer_requested";
 end;
 
+-- The host reports zero action charges even for a Writer who can create
+-- a work (Dickinson, civvis-t12-20261229T014207Z t142). A blocked creator
+-- can transfer to the city holding the chosen slot. City and district are
+-- different plots, so watch only the transfer and leave the walk to a new
+-- board. Recheck the slot in case another Great Person just filled it.
+CivvisBoard.creatorTransfer = function(pid, unit, gp, target, row, rows, plots, turn)
+	if not row or not rows or not plots then return nil; end
+	local id = unit:GetID();
+	if CivvisLedger.expected_gp_activation[tostring(id)] == turn then return nil; end
+	local individual, class = gpName(gp);
+	if not CivvisGreatWorks.CLASS_OBJECTS[class] then return nil; end
+	local tile = Map.GetPlotByIndex(target);
+	local vision = PlayersVisibility[pid];
+	if not tile or tile:GetOwner() ~= pid or vision:IsVisible(tile:GetX(), tile:GetY()) ~= true then return nil; end
+	local x, y = tile:GetX(), tile:GetY();
+	local city = Cities.GetPlotPurchaseCity(tile);
+	if not city or city:GetOwner() ~= pid then return nil; end
+	local cx, cy = city:GetX(), city:GetY();
+	local centre = Map.GetPlot(cx, cy);
+	if not centre or centre:GetOwner() ~= pid or not centre:IsCity()
+			or vision:IsVisible(cx, cy) ~= true
+			or Map.GetPlotDistance(cx, cy, x, y) >= Map.GetPlotDistance(unit:GetX(), unit:GetY(), x, y) then
+		return nil;
+	end
+	local offered = false;
+	for _, index in ipairs(plots) do
+		if index == centre:GetIndex() then offered = true; break; end
+	end
+	if not offered then return nil; end
+	for _, order in ipairs(rows) do
+		if order ~= row and order.kind == "unit" then
+			if tonumber(order.subject) == id or (order.x == cx and order.y == cy)
+					or (order.x == x and order.y == y) then return nil; end
+			if order.verb == "ENTER_FORMATION" and tonumber(order.x) == pid and tonumber(order.y) == id then
+				return nil;
+			end
+		end
+	end
+	local _, open = CivvisGreatWorks.matches(CivvisGreatWorks.survey(Players[pid], turn, true),
+		CivvisGreatWorks.objectsFor(individual, class));
+	if open and open[target] then return { x = cx, y = cy }; end
+end;
+
 -- Himerios at (53,24) could not sail to his activation plot in Hariharalaya
 -- (single-20261225T012721Z-p2 t73). Try the player's Transfer to Another
 -- City first for the exact requested highlight. WorldInput.lua:2697-2733
@@ -34833,8 +34883,11 @@ CivvisBoard.transferForActivation = function(pid, unit, x, y, id, turn, row, row
 	if not kind:match("^UNIT_GREAT_") or kind == "UNIT_GREAT_PROPHET" then return false; end
 	local offered = try(function()
 		local gp = greatPersonOf(unit);
-		if not gp or unit:GetFormationUnitCount() ~= 1 or unit:GetMovesRemaining() <= 0
-				or gp:GetActionCharges() <= 0 then return false; end
+		if not gp or unit:GetFormationUnitCount() ~= 1 or unit:GetMovesRemaining() <= 0 then return false; end
+		local charges = gp:GetActionCharges();
+		if charges <= 0 and not (charges == 0 and (kind == "UNIT_GREAT_WRITER"
+				or kind == "UNIT_GREAT_ARTIST" or kind == "UNIT_GREAT_MUSICIAN")
+				and CivvisFrames.activeRival(pid)) then return false; end
 		local target = Map.GetPlotIndex(x, y);
 		if not target then return false; end
 		local function includes(plots, index)
@@ -34849,6 +34902,9 @@ CivvisBoard.transferForActivation = function(pid, unit, x, y, id, turn, row, row
 		local menu = UnitManager.GetOperationTargets(unit, op);
 		local plots = menu and menu[UnitOperationResults.PLOTS];
 		if type(menu) ~= "table" or (plots ~= nil and type(plots) ~= "table") then return false; end
+		if charges == 0 then
+			return CivvisBoard.creatorTransfer(pid, unit, gp, target, row, rows, plots, turn);
+		end
 		if includes(plots, target) then
 			return Map.GetPlot(x, y):GetOwner() == pid and { x = x, y = y };
 		end
