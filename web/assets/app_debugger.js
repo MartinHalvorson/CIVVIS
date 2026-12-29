@@ -12460,9 +12460,9 @@ const FRONTS_STYLE = `
   #fronts .fr-body { overflow-y: auto; padding: 8px 10px 10px; display: grid; gap: 8px; align-content: start; }
   #fronts .fr-civs { display: flex; flex-wrap: wrap; gap: 4px; }
   #fronts .fr-civs-label { color: var(--faint, #82958e); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; align-self: center; margin-right: 2px; }
-  #fronts .fr-civ { border: 1px solid rgba(255, 255, 255, .18); border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; opacity: .7; }
-  #fronts .fr-civ[aria-pressed="true"] { opacity: 1; outline: 2px solid var(--gold-bright, #f0d28c); outline-offset: 1px; }
-  #fronts .fr-civ.is-out { text-decoration: line-through; opacity: .4; }
+  #fronts .fr-civ { border: 1px solid rgba(255, 255, 255, .22); border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; }
+  #fronts .fr-civ[aria-pressed="true"] { outline: 2px solid var(--gold-bright, #f0d28c); outline-offset: 1px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .65); }
+  #fronts .fr-civ.is-out { text-decoration: line-through; opacity: .45; }
   #fronts .fr-shape { padding: 7px 9px; border-radius: 8px; background: rgba(215, 182, 106, .08); border: 1px solid rgba(215, 182, 106, .28); }
   #fronts .fr-shape b { display: block; font: 700 20px/1.1 var(--font-display, Georgia, serif); color: var(--gold-bright, #f0d28c); }
   #fronts .fr-shape span { display: block; margin-top: 2px; }
@@ -12494,6 +12494,12 @@ const FRONTS_STYLE = `
     #fronts {
       top: auto; left: var(--fr-left, 8px); right: 8px; bottom: var(--fr-sheet-bottom, 8px);
       width: auto; max-height: min(46vh, var(--fr-sheet-max, 46vh));
+    }
+  }
+  @media (min-width: 641px) and (max-width: 900px) and (max-height: 480px) {
+    #fronts {
+      top: var(--fr-top, 168px); left: auto; right: 8px; bottom: 8px;
+      width: min(350px, 46vw); max-height: none;
     }
   }
   @media (pointer: coarse) {
@@ -13196,12 +13202,13 @@ function worldsendRead() {
   Object.assign(worldsend, {seen, turn: state.turn, view});
 }
 
-// The cards that stand over the map's top left corner, where the panel goes.
-const WORLDSEND_OVER = ["playerhud", "victoryhud"];
+// The cards that stand over the map's top left corner, where the panel goes
+// (both Solo Play's yields/launch/tracker chrome and spectator standings).
+const WORLDSEND_OVER = ["civtop", "launchbar", "worldtracker", "playerhud", "victoryhud"];
 
-// Puts the panel in the map's top left corner, under the standings and the
-// Victory Tracker where they stand there: it stepped under the standings
-// alone, and lay on the tracker's headings at every width.
+// Puts the panel in the map's top left corner, under the Solo Play bars or
+// standings and Victory Tracker where they stand there, and above the minimap
+// or unit bar.
 function worldsendPlace() {
   const panel = worldsendPanel;
   if (!panel || panel.hidden) return;
@@ -13211,6 +13218,7 @@ function worldsendPlace() {
   const panelWidth = panel.offsetWidth;
   const overRects = WORLDSEND_OVER.map(id => document.getElementById(id)?.getBoundingClientRect());
   const chart = document.querySelector("#maparea .minimap-frame")?.getBoundingClientRect();
+  const ubar = document.getElementById("ubar")?.getBoundingClientRect();
   const left = (area ? Math.max(0, area.left) : 0) + 10, right = left + panelWidth;
   let top = area ? area.top : 0;
   const cards = overRects
@@ -13219,11 +13227,12 @@ function worldsendPlace() {
   for (const card of cards) if (card.top < top + 40) top = Math.max(top, card.bottom);
   // On a short window its head, with the button that opens it, stays in view.
   top = Math.max(0, Math.min(top, innerHeight - 90));
-  // It ends above the minimap, and its log scrolls: 90 px is its head and two lines.
-  const under = chart && chart.height && chart.left < right && chart.right > left && chart.top > top;
+  // It ends above the minimap or unit bar, and its log scrolls: 90 px is its head and two lines.
+  const floors = [chart, ubar].filter(box => box && box.height && box.left < right && box.right > left && box.top > top);
+  const floorTop = floors.length ? Math.min(...floors.map(box => box.top)) : null;
   const nextLeft = `${Math.round(left)}px`;
   const nextTop = `${Math.round(top + 10)}px`;
-  const nextRoom = under ? `${Math.round(Math.max(90, chart.top - top - 20))}px` : "300px";
+  const nextRoom = floorTop !== null ? `${Math.round(Math.max(90, floorTop - top - 20))}px` : "300px";
   if (panel.style.getPropertyValue("--we-left") !== nextLeft) panel.style.setProperty("--we-left", nextLeft);
   if (panel.style.getPropertyValue("--we-top") !== nextTop) panel.style.setProperty("--we-top", nextTop);
   if (panel.style.getPropertyValue("--we-room") !== nextRoom) panel.style.setProperty("--we-room", nextRoom);
@@ -13296,10 +13305,17 @@ function worldsendMount() {
   worldsendPanel = panel;
   // The standings gain a row as rivals are met, and either card can be put
   // away or pulled taller between two turns.
-  const sized = new ResizeObserver(() => worldsendPlace());
-  for (const id of [...WORLDSEND_OVER, "maparea"]) {
-    const card = document.getElementById(id);
-    if (card) sized.observe(card);
+  let worldsendRaf = 0;
+  const scheduleWorldsendPlace = () => {
+    if (worldsendRaf) return;
+    worldsendRaf = requestAnimationFrame(() => { worldsendRaf = 0; worldsendPlace(); });
+  };
+  if (typeof ResizeObserver === "function") {
+    const sized = new ResizeObserver(scheduleWorldsendPlace);
+    for (const id of [...WORLDSEND_OVER, "maparea"]) {
+      const card = document.getElementById(id);
+      if (card) sized.observe(card);
+    }
   }
 }
 
