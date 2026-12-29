@@ -111,7 +111,7 @@ fn a_district_or_project_keeps_the_rest_of_the_forecast() {
 fn hints_that_share_their_rivals_yields_name_the_same_builds() {
     let (mut game, mut seat) = planning_seat();
     seat.enable_culture_floor();
-    game.found_city_for(1, (36, 14), None);
+    game.found_city_for(1, (30, 14), None);
     let shared: std::sync::Arc<crate::game::ForecastYields> = std::sync::Arc::default();
     let mut named = 0;
     for id in game.player_city_ids(0) {

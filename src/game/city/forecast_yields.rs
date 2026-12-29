@@ -34,6 +34,9 @@ impl Game {
     /// acting seat's own affairs, and derives what it asks for itself.
     pub(crate) fn share_rival_yields(&mut self, others: &Arc<ForecastYields>) {
         self.keep_rival_yields(true);
+        // A clone has derived nothing under its tiles yet. Asking would drop what it keeps, once.
+        let epoch = self.map.tiles.epoch();
+        self.query_memo.kept_answer_for_epoch(epoch);
         self.query_memo.rival_yields.get_mut().whole = true;
         self.query_memo.forecast_yields = Some((self.map.tiles.state_id(), Arc::clone(others)));
     }
