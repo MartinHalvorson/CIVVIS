@@ -125,10 +125,18 @@ fn a_finish_counts_the_rivals_left_behind() {
     game.winner = Some(3);
     let won = finish(&game, clocks).unwrap();
     assert_eq!(won[&3], 1.0, "whoever wins has beaten everybody");
-    assert_eq!(won.values().sum::<f64>(), 2.0, "half the pairs, whoever they are");
+    assert_eq!(
+        won.values().sum::<f64>(),
+        2.0,
+        "half the pairs, whoever they are"
+    );
     assert!(won[&1] > won[&2] && won[&2] > won[&0]);
     game.players[1].alive = false;
-    assert_eq!(finish(&game, clocks).unwrap()[&1], 0.0, "out of the game is last");
+    assert_eq!(
+        finish(&game, clocks).unwrap()[&1],
+        0.0,
+        "out of the game is last"
+    );
     // The place the reading of a finished game goes by is the same one.
     let table = table(&game, rated, clocks).unwrap();
     assert!(elo(&table, 2) > elo(&table, 0) && elo(&table, 0) > elo(&table, 1));
