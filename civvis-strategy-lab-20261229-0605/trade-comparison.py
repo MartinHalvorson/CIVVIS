@@ -20,6 +20,6 @@ for name,study in [('Pilot','trade-scout'),('Repeat','trade-check')]:
    a=[s[key+turn] for key in ['trade_routes','production','population','science','culture']]
    n=min(q['n']for q in a);assert all(q['n']==n for q in a)
    other.append('| '+' | '.join([name,rule,turn+(f" ({n})"if n!=k['n']else'')]+list(map(x,a)))+' |')
-lines=l+other+['','Parentheses show the available pairs where a snapshot is missing. Both tables give changes after removal. The outcomes come from three runs of each map, with a shared control.']
+lines=l+other+['','Both tables give changes after removal. The two alternatives use a common control on each map.']
 print('\n'.join(lines[6:10]+lines[-5:]))
 if '--pilot'not in sys.argv:(LAB/'trade-comparison.md').write_text('\n'.join(lines)+'\n')
