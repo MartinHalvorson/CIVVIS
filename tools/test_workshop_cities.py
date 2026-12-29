@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
+from civ6_embedded_orders import lua_command
 import workshop_cities as cities
 
 CALL = "CivvisSolo.channel.emit(kind,event,encode(event,memo),queued);"
@@ -133,7 +134,7 @@ owner=0
 play(1,true,6)
 assert(logged:find("cities error"))
 '''
-        subprocess.run(["lua5.1", "-"], input=script, text=True, check=True)
+        subprocess.run([lua_command(), "-"], input=script, text=True, check=True)
 
 
 if __name__ == "__main__":
