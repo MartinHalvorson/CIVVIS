@@ -863,6 +863,9 @@ third game repeats the requested era and rounds in a separate disposable
 copy with the map rendered, Quick Movement off and Quick Combat off.
 The trace checks those settings inside the game. It also records every
 controller call to change the mixer. Any write fails the check.
+The simulated human leaves production closed. A `ProductionPanel_Close`
+event during a rival turn also fails the check. The stock panel can play
+its closing sound and restart its dismissal animation even while hidden.
 On every controller update during a rival's turn, the human must still
 be local and observing, with a fully visible HUD and their yield setting
 intact. All three reports must cover

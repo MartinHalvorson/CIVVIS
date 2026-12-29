@@ -183,7 +183,7 @@ class UploadTest(unittest.TestCase):
                         handoffs=dict(seats=[1], restored=1, same_frame=True, yields=enabled))
         mixer = game(True)
         mixer["tested"]["mixer_trace"] = True
-        mixer["handoffs"].update(checked_frames=17, mixer_writes=0, normal_playback=True)
+        mixer["handoffs"].update(checked_frames=17, mixer_writes=0, production_closes=0, normal_playback=True)
         data = dict(game(True), resume=game(False), mixer=mixer)
         path = self.stage / "handoffs.json"
         path.write_text(json.dumps(data))
@@ -204,6 +204,7 @@ class UploadTest(unittest.TestCase):
                         dict(data, mixer=dict(data["mixer"], handoffs=dict(seats=[1], restored=1, quiet_switches=0))),
                         dict(data, mixer=dict(data["mixer"], handoffs=dict(seats=[1], restored=0, quiet_switches=1))),
                         altered(checked_frames=0), altered(mixer_writes=1), altered(mixer_writes=False),
+                        altered(production_closes=1), altered(production_closes=False), altered(production_closes=None),
                         altered(normal_playback=False), altered(normal_playback=1), altered(normal_playback=None),
                         dict(data, turns=2, handoffs=dict(data["handoffs"], restored=2)),
                         altered(same_frame=False), altered(yields=False), altered(restored=2),
@@ -220,7 +221,8 @@ class UploadTest(unittest.TestCase):
     def test_a_missing_panel_or_failed_handoff_cannot_ship(self) -> None:
         new = self.candidate()
         self.with_browser(new)
-        for name in ("NotificationPanel_Civvis.lua", "TechFilterFunctions_Civvis.lua", "CityBannerManager_Civvis.lua"):
+        self.assertIn("ToolTipLoader_CivvisProduction.lua", up.solo.PANELS)
+        for name in up.solo.PANELS:
             manifest = new["files"][rivals.MANIFEST].replace(f"<File>{name}</File>", "", 1)
             with mock.patch.dict(new["files"], {rivals.MANIFEST: manifest}):
                 self.refused("registration", up.check_handoffs, new)
