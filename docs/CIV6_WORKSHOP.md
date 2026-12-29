@@ -621,6 +621,13 @@ With enough soldiers and no strong neighbor it puts its Production into
 cities instead of a larger army. On the defensive it raises soldiers without
 giving up everything else.
 
+A rival makes no new friendship or alliance with a player who runs away with
+the game: one who knows at least 40 technologies and civics, and clearly more
+than anybody else. If that player also leads the race to a Culture Victory and
+has run a quarter of it, the rival goes to war, which ends their trade and Open
+Borders. Where one of your rivals
+plays for a Religious Victory, they leave the answer to that rival.
+
 Every order is one a player could give in the same position, at the same
 price: a rival pays for what it buys, moves no further than its units can,
 and does not see through the fog.
@@ -1765,6 +1772,33 @@ and it did not ask. Neither did `faith-war-before-the-flip-2`, `faith-war-at-mat
 `religious-match-point-defence`. Since 2026-12-29 all four do. On those 320 maps 13 such wars are
 left, the game ends 0.9 turns sooner (standard error 0.25), and the strong stand-in won 1 game with
 and without. Of the wars that are left 11 are Siege's, which lives by taking cities.
+
+**With Religious Victory switched off** a strong player still beat this table most of the time. The
+rivals are then dealt without LeapOfFaith, whose crusade wins most games otherwise, and they had no
+other answer. Most of them were the person's declared friends or allies to the end, so no war over a
+Science or Culture race was legal. In 114 of the 147 games that the strong stand-in won below, nobody
+was at war with it at the end.
+
+Since 2026-12-29 they answer a person who runs away with the game (`a_person_runs_away` in
+`src/ai/advanced/culture_leader_war.rs`): one who knows at least 40 technologies and civics, and 4%
+more than anybody else. That person gets no new friendship or alliance, and once they lead the
+Culture race and have run a quarter of it, war. The rule that does this on civvis.ai had been left
+out of live games. It was chosen on 160 maps and confirmed on 240 new ones, half on Continents and
+half on Pangaea, six players, competition tactics, a strong stand-in in every game:
+
+| Religious Victory off | Deity: strong stand-in wins | Prince: strong stand-in wins | Rivals and stand-in, mean last turn |
+|---|---:|---:|---:|
+| before | 82 of 120 | 65 of 120 | 124 |
+| **answering the runaway** | **64 of 120** | **55 of 120** | 128 |
+
+The 40 were added after those games, so that one technology more on turn 15 costs nobody a friend.
+With them the same maps gave 119 wins and without them 114, which is within chance. Going to war over
+a Science race as well won 5 more of the 160 maps, also within chance, with three or four of the five
+rivals at war with the person at the end, so it was left out.
+
+Where one of the table plays for Religion the rule is off. On 235 maps with every victory open it won
+nothing (the stand-in won 3 games instead of 2) and the game ended 1.1 turns later (standard error
+0.6). With it off there, 80 of 80 games came out the same as before.
 
 LeapOfFaith lost its slowest games at sea. On a player's board an unseen tile beyond known water
 is open to ships only, so a Missionary under way had nowhere to look, and with its own continent
