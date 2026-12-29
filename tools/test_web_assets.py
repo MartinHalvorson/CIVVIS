@@ -6296,6 +6296,21 @@ for (const [w, h] of [[150, 120], [194, 130], [233, 210], [337, 300], [519, 300]
         expect(steps.length >= 2 || h < 200, `${where}: too few rules to read a height from`);
       }
     }
+// Five-character right-edge figures (such as "-1.5k" deficits or decimal
+// yields) widen the right margin so the last digit is never clipped.
+{
+  const st = world(4, 120, false);
+  st.game_stats.players[0].gold[st.game_stats.players[0].gold.length - 1] = -1500;
+  st.game_stats.players[1].science[st.game_stats.players[1].science.length - 1] = 221.3;
+  gameStatsMarkup(st);
+  for (const [w, h] of [[194, 130], [337, 300]]) {
+    const scale = gameStatsScales(gameStatsView, false, w, h), box = scale.box;
+    for (const row of gameStatsView.rows)
+      for (const end of gameStatsEnds(gameStatsView.turns, row, scale))
+        expect(end.x + 6 + end.text.length * box.font * 0.62 <= w + 0.5,
+          `5-char endpoint ${end.text} clipped at ${w}x${h}`);
+  }
+}
 console.log("game stats checks passed");
 """
 
