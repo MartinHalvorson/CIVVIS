@@ -302,7 +302,11 @@ local function pace(fps, perTick, scale, capped, warm, report, loads, shift)
     h.X.CivvisTimeScale = scale
     assert(h.scheduler.start({1}))
     local draw = 1 / fps
-    for i=1,4 do h.frame(scale/(warm or fps)) end
+    if type(warm) == "table" then
+        for _,dt in ipairs(warm) do h.frame(scale*dt) end
+    else
+        for i=1,4 do h.frame(scale/(warm or fps)) end
+    end
     h.open(1,118)
     local dt, elapsed, longest, total = draw, 0, 0, 0
     local previous, carried, quiet, after = draw, 0, 0, 0
@@ -334,6 +338,7 @@ local function pace(fps, perTick, scale, capped, warm, report, loads, shift)
             longest = math.max(longest,spent)
             if shift and before >= shift.at then
                 draw = 1/shift.fps
+                if shift.again and before >= shift.again then draw = 1/shift.final end
                 after = math.max(after,spent)
             end
             dt = capped and math.max(draw,spent) or draw+spent
@@ -401,6 +406,38 @@ for _, scale in ipairs({1,3}) do
     -- batch. A small budget overrun alone should not cost five more frames.
     elapsed, slice, quiet = pace(6,0.0006,scale,false,60,"late",{12000})
     assert(quiet == 5)
+end
+
+-- The board itself can take several frames to arrive. At 6 Hz a
+-- 9,000-checkpoint decision took 7.22 s, including five more quiet
+-- frames to measure a draw we had just seen.
+for _, scale in ipairs({1,3}) do
+    local d = 1/6
+    local warm = {0.5, 0.5, d, d, d, d}
+    local elapsed, slice, quiet = pace(6,0.00008,scale,false,warm,"late",{9000})
+    assert(elapsed < 5 and slice < 0.043 and quiet == 0)
+    -- Regular uneven reports count. Two pairs with the same average
+    -- but very different frames can just be a couple of stalls.
+    local long, short = d+0.029, d-0.029
+    elapsed, slice, quiet = pace(6,0.00008,scale,false,{d,d,long,short,long,short},"uneven",{9000})
+    assert(elapsed < 5 and slice < 0.043 and quiet == 0)
+    for _,frames in ipairs({{d,d,d,d,d}, {d,d,d,d,d,0.5}, {d,d,long,short,short,long}}) do
+        elapsed, slice, quiet = pace(6,0.00008,scale,false,frames,"late",{9000})
+        assert(elapsed < 8 and slice < 0.043 and quiet == 5)
+    end
+    -- A fresh pair faster than that history must discard it. An
+    -- advancing clock must still stop at its in-frame deadline.
+    elapsed, slice, quiet = pace(30,0.00008,scale,false,warm,"late",{9000})
+    assert(elapsed < 1.3 and quiet == 0)
+    elapsed, slice, quiet = pace(6,0.00008,scale,false,warm,"fine",{9000})
+    assert(elapsed < 6 and slice < 0.025 and quiet == 0)
+    -- The idle estimate costs neither of the checks inside a decision.
+    -- Otherwise a second slowdown still hits the two-minute timeout.
+    for _,report in ipairs({"late","uneven"}) do
+        elapsed, slice, quiet = pace(6,0.00008,scale,false,warm,report,{36000},
+            {at=4200,fps=25,again=13000,final=3})
+        assert(elapsed < 36 and slice < 0.05 and quiet == 10)
+    end
 end
 
 -- One delayed frame before the handoff cannot hide a slow slice.

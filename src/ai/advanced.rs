@@ -1710,6 +1710,8 @@ struct SettlementInputs {
     /// The hidden resources the seat can see: a district pays for one beside
     /// it from the turn its technology is known, with no tile written.
     deposits: u64,
+    /// Mali's league City Centers pay Faith from Foreign Trade on.
+    centers_pay_faith: bool,
     coastal: bool,
     coastal_resources: bool,
     fresh_water: bool,

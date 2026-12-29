@@ -177,3 +177,34 @@ fn a_kept_growth_part_gives_the_same_value() {
         assert_eq!(first.whole.to_bits(), second.whole.to_bits(), "{at:?}");
     }
 }
+
+/// Mali's league City Centers pay Faith from Foreign Trade on. No tile says so.
+#[test]
+fn a_kept_site_is_valued_again_when_malis_centers_begin_to_pay() {
+    for (base_ruleset, pays) in [
+        (crate::setup::BaseRuleset::Bbg, true),
+        (crate::setup::BaseRuleset::Civ6, false),
+    ] {
+        let mut game = Game::new_with(GameOptions {
+            base_ruleset,
+            ..GameOptions::new(2, 44, 28, 3_770_003, TURNS, 0)
+        });
+        game.players[0].civ = "Mali".into();
+        let settler = (game.player_unit_ids(0).into_iter())
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        let site = game.units[&settler].pos;
+        let tile = game.map.tiles.get_mut(&site).unwrap();
+        tile.terrain = crate::name!("desert");
+        tile.feature = None;
+
+        let ai = AdvancedAi::new();
+        ai.settlement_atlas.borrow_mut().production_preview = true;
+        let before = ai.settlement_atlas_value(&game, 0, site);
+        let civic = crate::name!("foreign_trade");
+        game.players[0].civics.insert(civic);
+        let after = ai.settlement_atlas_value(&game, 0, site);
+        assert_eq!(after > before, pays, "{base_ruleset:?}: {before} {after}");
+        assert_eq!(after, ai.settlement_static_value_uncached(&game, 0, site));
+    }
+}

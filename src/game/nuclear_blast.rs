@@ -232,10 +232,13 @@ impl Game {
         else {
             return;
         };
-        if let Some(city) = self.cities.get_mut(&owner) {
-            if city.wonders.get(&wonder) == Some(&position) {
-                city.ruined.insert(wonder);
-            }
+        let Some(city) = self.cities.get_mut(&owner) else {
+            return;
+        };
+        if city.wonders.get(&wonder) == Some(&position) && city.ruined.insert(wonder) {
+            // The card in the place the Wonder gave goes with it.
+            let pid = city.owner;
+            self.trim_policies_to_slots(pid);
         }
     }
 

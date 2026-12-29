@@ -1756,6 +1756,7 @@ impl AdvancedAi {
             mohenjo_daro: g.mohenjo_daro_waters_every_city(pid),
             can_annex: g.annexes_tiles_with_own_yields(pid),
             deposits: g.deposits_in_sight(pid),
+            centers_pay_faith: g.league_centers_pay_faith(pid),
             coastal: self.coastal_city_sites_on(),
             coastal_resources: self.coastal_city_sites_2,
             fresh_water: false,

@@ -207,6 +207,25 @@ fn a_blast_ruins_the_wonders_and_the_palace_inside_it() {
     assert!(!game.producible_items(0, city).contains(&palace));
 }
 
+/// A strike left Ghana with seven cards in six slots for the rest of the turn.
+#[test]
+fn a_ruined_wonder_takes_the_card_in_its_slot_along() {
+    let (mut game, city, campus) = town(774_613);
+    let near = game.nbrs(game.cities[&city].pos);
+    let near = near.into_iter().find(|pos| *pos != campus).unwrap();
+    stand(&mut game, city, "alhambra", near);
+    let deck = ["discipline", "survey", "urban_planning"].map(Name::new);
+    game.players[0].government = Some("chiefdom".to_string());
+    game.players[0].policies = deck.into_iter().collect();
+    let room = |game: &Game| (game.gov_slots(0).military, game.players[0].policies.len());
+    assert_eq!(room(&game), (2, 3));
+
+    game.detonate(&[near], 110, None);
+    assert_eq!(room(&game), (1, 2));
+    let economic = crate::name!("urban_planning");
+    assert!(game.players[0].policies.contains(&economic));
+}
+
 #[test]
 fn a_ruined_wonder_is_paid_for_again_and_waits_for_the_district_beside_it() {
     let (mut game, city, campus) = town(774_612);
