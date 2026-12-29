@@ -311,7 +311,7 @@ impl AdvancedAi {
             GrandStrategy::Expansion | GrandStrategy::Recovery => {}
         }
 
-        Self::add_cross_lane_strategic_wonder_effects(
+        self.add_cross_lane_strategic_wonder_effects(
             g,
             pid,
             cid,
