@@ -113,7 +113,9 @@ fn race(g: &mut Game, first: usize, second: usize, knows: usize) {
         row.techs = Some(if *pid == 1 { knows - 20 } else { 30 });
         row.civics = Some(20);
     }
-    stats.get_mut(&2).unwrap().foreign_tourists = Some(second);
+    if let Some(row) = stats.get_mut(&2) {
+        row.foreign_tourists = Some(second);
+    }
     g.board_written();
 }
 
@@ -145,6 +147,88 @@ fn a_rival_that_runs_away_is_answered_without_any_bonuses() {
 
     // More bonuses are answered in any race.
     assert_eq!(reads(&mut board(4), 10, 11, 50), (true, Some(25)));
+}
+
+/// A rival of the Workshop's: it plays by a live seat's rules.
+fn live_rival() -> AdvancedAi {
+    let mut ai = seat();
+    ai.victory_planning = true;
+    ai.set_keeps_its_assignment();
+    ai
+}
+
+#[test]
+fn a_live_rival_answers_a_person_who_runs_away() {
+    let reads = |g: &mut Game, first: usize, second: usize, knows: usize| {
+        race(g, first, second, knows);
+        let ai = live_rival();
+        (
+            ai.culture_leader_bars_pact(g, 0, 1),
+            ai.culture_leader_race(g, 0, 1),
+        )
+    };
+    let mut g = board(4);
+    g.handicap_exempt.clear();
+    assert_eq!(reads(&mut g, 10, 0, 60), (false, None), "no person");
+
+    g.human_seats.insert(1);
+    assert_eq!(reads(&mut g, 0, 0, 60), (true, None), "whatever their race");
+    assert_eq!(reads(&mut g, 9, 0, 60), (true, None));
+    assert_eq!(reads(&mut g, 10, 0, 60), (true, Some(25)));
+    assert_eq!(reads(&mut g, 10, 11, 60), (true, None), "they do not lead");
+    assert_eq!(reads(&mut g, 10, 0, 50), (false, None), "they know no more");
+
+    race(&mut g, 10, 0, 60);
+    let mut crusade = live_rival();
+    let named = |victory| TableSeat {
+        victory: Some(victory),
+        names_it_late: false,
+        no_prophet: false,
+    };
+    crusade.sit_at(
+        vec![
+            named(VictoryTarget::Science),
+            named(VictoryTarget::Religion),
+        ],
+        0,
+    );
+    assert!(
+        !crusade.culture_leader_bars_pact(&g, 0, 1),
+        "a crusade decides it"
+    );
+    g.victory_conditions.religious = false;
+    assert!(crusade.culture_leader_bars_pact(&g, 0, 1), "no crusade");
+
+    let ai = live_rival();
+    assert!(!ai.culture_leader_bars_pact(&g, 0, 2), "another rival");
+    let mut frozen = live_rival();
+    frozen.victory_planning = false;
+    assert!(!frozen.culture_leader_bars_pact(&g, 0, 1));
+    g.human_seats.insert(0);
+    assert!(
+        !ai.culture_leader_bars_pact(&g, 0, 1),
+        "a person's own seat"
+    );
+
+    // Everybody else knows 30 and the person 39, then 40.
+    g.human_seats.remove(&0);
+    let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+    for (pid, row) in stats.iter_mut() {
+        row.techs = Some(if *pid == 1 { 19 } else { 10 });
+    }
+    g.board_written();
+    assert!(!ai.culture_leader_bars_pact(&g, 0, 1), "too early to tell");
+    Arc::make_mut(&mut g.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .techs = Some(20);
+    g.board_written();
+    assert!(ai.culture_leader_bars_pact(&g, 0, 1));
+
+    let mut duel = board(2);
+    duel.handicap_exempt.clear();
+    duel.human_seats.insert(1);
+    assert_eq!(reads(&mut duel, 20, 0, 60), (false, None), "a duel");
 }
 
 #[test]

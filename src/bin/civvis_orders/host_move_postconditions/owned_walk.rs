@@ -39,7 +39,31 @@ impl Leg {
     }
 }
 
-type Trace = Vec<(usize, Option<Leg>)>;
+enum Report {
+    Leg(Leg),
+    Escape { from: Plot, want: Plot, sent: Plot },
+}
+
+impl Report {
+    fn read(event: &Value, kind: &str) -> Option<Self> {
+        if kind != "spreader_escaped" {
+            return Leg::read(event, kind).map(Self::Leg);
+        }
+        let plot = |name: &str| -> Option<Plot> {
+            let [x, y] = event[name].as_array()?.as_slice() else {
+                return None;
+            };
+            Some((x.as_u64()?.try_into().ok()?, y.as_u64()?.try_into().ok()?))
+        };
+        Some(Self::Escape {
+            from: plot("from")?,
+            want: plot("want")?,
+            sent: plot("sent")?,
+        })
+    }
+}
+
+type Trace = Vec<(usize, Option<Report>)>;
 
 #[derive(Default)]
 pub(super) struct Steps {
@@ -56,7 +80,7 @@ impl Steps {
             self.by_unit
                 .entry((turn, id))
                 .or_default()
-                .push((line, Leg::read(event, kind)));
+                .push((line, Report::read(event, kind)));
         }
     }
 }
@@ -123,17 +147,58 @@ impl ArrivalLog {
         if !eligible_unit(&unit.kind) || unit.kind != now.kind {
             return None;
         }
-        let mut moves = steps
+        let mut reports = steps
             .iter()
-            .filter(|(line, _)| first.line < *line && *line < last.line);
+            .filter(|(line, _)| first.line < *line && *line < last.line)
+            .map(|(_, report)| report.as_ref())
+            .peekable();
         let mut at = (unit.x, unit.y);
         let mut visited = vec![at];
-        let mut attack = None;
-        for order in &frame.orders {
-            if order.kind != "unit" || order.subject != Some(id) {
-                continue;
+        let mut orders = frame
+            .orders
+            .iter()
+            .filter(|order| order.kind == "unit" && order.subject == Some(id));
+        // The controller can replace a lone move on a replan to flee a
+        // ship. The notice names a destination, but cannot prove arrival.
+        // Trace the actual escape from this board to the very next one.
+        if let Some(Some(Report::Escape { from, want, sent })) = reports.peek().copied() {
+            let order = orders.next()?;
+            if frame.frame == 0
+                || !matches!(unit.kind.as_str(), "UNIT_MISSIONARY" | "UNIT_APOSTLE")
+                || orders.next().is_some()
+                || order.verb.as_deref() != Some("MOVE_TO")
+                || order.pos != Some(*want)
+                || *from != at
+                || from == want
+                || from == sent
+                || want == sent
+                || *sent != (now.x, now.y)
+            {
+                return None;
             }
-            let leg = moves.next()?.1.as_ref()?;
+            for report in reports.skip(1) {
+                let Report::Leg(leg) = report? else {
+                    return None;
+                };
+                if leg.strike
+                    || leg.kind != unit.kind
+                    || leg.from != at
+                    || visited.contains(&leg.to)
+                {
+                    return None;
+                }
+                at = leg.to;
+                visited.push(at);
+            }
+            return (at == *sent).then_some(());
+        }
+        let mut moves = reports.map(|report| match report? {
+            Report::Leg(leg) => Some(leg),
+            Report::Escape { .. } => None,
+        });
+        let mut attack = None;
+        for order in orders {
+            let leg = moves.next()??;
             if attack.is_some()
                 || order.pos != Some(leg.to)
                 || leg.from != at
@@ -155,9 +220,9 @@ impl ArrivalLog {
         }
         // The next board can arrive on either side of the advance.
         // If the unit went on, require its exact callback into that hex.
-        if let Some((_, step)) = moves.next() {
+        if let Some(step) = moves.next() {
             let dest = attack?;
-            let step = step.as_ref()?;
+            let step = step?;
             if step.strike || step.kind != unit.kind || step.from != at || step.to != dest {
                 return None;
             }

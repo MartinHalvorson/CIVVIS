@@ -207,6 +207,8 @@ class SetupPage(unittest.TestCase):
         for label in sql_bonuses:
             self.assertIn(label, bonus_table)
         self.assertIn("Compare independent CIVVIS bonus levels", said(card))
+        self.assertIn("Strongest", said(card))
+        self.assertIn("CIVVIS last sightings", said(card))
         self.assertIn("Quick troubleshooting & FAQ", said(card))
         self.assertIn("Which rulesets, expansions & game modes work?", said(card))
         self.assertIn("CIVVIS partial", said(card))
@@ -277,6 +279,8 @@ class SetupPage(unittest.TestCase):
                 self.assertIn(f'href="{STEAM_STORM}"', buy)
                 self.assertIn("Gathering Storm", buy)
                 # Column 3: Play, and the mod is added for the player.
+                self.assertIn("CIVVIS app", said(play))
+                self.assertIn("Reports → Global", said(play))
                 self.assertIn("Nothing else to press.", said(play))
                 self.assertIn("The desktop app installs its own mod.", said(play))
 
