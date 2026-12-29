@@ -6,11 +6,29 @@ use super::*;
 mod tests;
 
 impl Game {
+    /// The foreign units `pid` does not see, out of those standing where `near` says. What
+    /// the seat sees is asked once for all of them, and only when a unit stands there.
+    fn unseen_units<'a>(
+        &'a self,
+        pid: usize,
+        near: impl Fn(Pos) -> bool + 'a,
+    ) -> impl Iterator<Item = &'a Unit> + 'a {
+        let sight = std::cell::OnceCell::new();
+        self.units.values().filter(move |unit| {
+            if unit.owner == pid || !near(unit.pos) {
+                return false;
+            }
+            let (frame, viewers) =
+                sight.get_or_init(|| (self.player_vision_frame(pid), self.visibility_viewers(pid)));
+            let pos = unit.air_patrol_pos.unwrap_or(unit.pos);
+            !self.sees(frame, pos)
+                || !(viewers.iter()).any(|viewer| self.unit_detected_by(unit, *viewer))
+        })
+    }
+
     /// Whether foreign units that `pid` does not see stand where `near` says.
     fn unseen_units_stand(&self, pid: usize, near: impl Fn(Pos) -> bool) -> bool {
-        self.units.values().any(|unit| {
-            unit.owner != pid && near(unit.pos) && !self.unit_currently_visible_to(unit.id, pid)
-        })
+        self.unseen_units(pid, near).next().is_some()
     }
 
     /// Whether a unit its owner does not see changes where `uid` could walk this turn. The
@@ -29,11 +47,11 @@ impl Game {
     /// This board without the foreign units `pid` does not see.
     pub(crate) fn without_unseen_units(&self, pid: usize) -> Game {
         let mut board = self.clone();
-        for unit in self.units.values() {
-            if unit.owner != pid && !self.unit_currently_visible_to(unit.id, pid) {
-                board.remove_unit(unit.id);
-            }
-        }
+        board.leave_out_units(
+            self.unseen_units(pid, |_| true)
+                .map(|unit| unit.id)
+                .collect(),
+        );
         board
     }
 

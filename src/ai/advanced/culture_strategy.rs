@@ -124,16 +124,54 @@ impl AdvancedAi {
                 // Under BBG 7.5.1 Rock Bands move to Space Race, so Conservation,
                 // Cultural Heritage (+100% Art/Artifact Tourism), and
                 // Environmentalism (+25% empire Tourism) come before Cold War.
-                &[
-                    "humanism",
-                    "conservation",
-                    "cultural_heritage",
-                    "environmentalism",
-                    "space_race",
-                    "cold_war",
-                    "professional_sports",
-                    "social_media",
-                ]
+                // Once a planning BBG Culture empire already holds a Neighborhood
+                // (40 Prod in BBG), prioritize Capitalism for the +10 Tourism
+                // Shopping Mall right after Conservation, and route Social Media
+                // (+50% Trade Route Tourism via Online Communities) ahead of
+                // Professional Sports.
+                let has_neighborhood = self.plays_planning_rules()
+                    && g.player_city_ids(pid).into_iter().any(|cid| {
+                        g.cities[&cid]
+                            .districts
+                            .keys()
+                            .any(|d| g.district_family(*d) == "neighborhood")
+                    });
+                if has_neighborhood {
+                    &[
+                        "humanism",
+                        "conservation",
+                        "capitalism",
+                        "cultural_heritage",
+                        "environmentalism",
+                        "space_race",
+                        "social_media",
+                        "cold_war",
+                        "professional_sports",
+                    ]
+                } else if self.plays_planning_rules() {
+                    &[
+                        "humanism",
+                        "conservation",
+                        "cultural_heritage",
+                        "environmentalism",
+                        "space_race",
+                        "social_media",
+                        "capitalism",
+                        "cold_war",
+                        "professional_sports",
+                    ]
+                } else {
+                    &[
+                        "humanism",
+                        "conservation",
+                        "cultural_heritage",
+                        "environmentalism",
+                        "space_race",
+                        "cold_war",
+                        "professional_sports",
+                        "social_media",
+                    ]
+                }
             } else if self.culture_cold_war_window && g.victory_conditions.culture {
                 if self.victory_planning {
                     &[
@@ -207,9 +245,15 @@ impl AdvancedAi {
             return None;
         }
         if self.plays_planning_rules() && !Self::rock_bands_unlock_at_cold_war(g) {
-            ["cultural_heritage", "environmentalism", "space_race"]
-                .into_iter()
-                .find(|civic| !player.civics.contains(&Name::new(civic)))
+            [
+                "cultural_heritage",
+                "environmentalism",
+                "space_race",
+                "social_media",
+                "capitalism",
+            ]
+            .into_iter()
+            .find(|civic| !player.civics.contains(&Name::new(civic)))
         } else {
             ["cultural_heritage", "environmentalism"]
                 .into_iter()

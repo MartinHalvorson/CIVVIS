@@ -609,6 +609,87 @@ impl AdvancedAi {
             if cs_routes >= 2 && offered("raj") {
                 core_power.push("raj");
             }
+            // BBG `resource_management` (Military slot, Conservation) grants
+            // +2 Aluminum & +2 Oil per turn once revealed (+1 per improved
+            // source) AND +2 Production on every improved strategic resource.
+            if offered("resource_management") {
+                let improved_strategics = now
+                    .cities
+                    .iter()
+                    .flat_map(|cid| g.cities[cid].owned_tiles.iter())
+                    .filter(|&&pos| {
+                        g.map.get(pos).is_some_and(|tile| {
+                            !tile.pillaged
+                                && tile.improvement.is_some()
+                                && tile.resource.is_some_and(|res| {
+                                    g.rules
+                                        .resources
+                                        .get_interned(res)
+                                        .is_some_and(|spec| spec.class == "strategic")
+                                })
+                        })
+                    })
+                    .count();
+                let modern_strategic_revealed = player.techs.contains(&crate::name!("refining"))
+                    || player.techs.contains(&crate::name!("radio"));
+                if improved_strategics >= 2
+                    || (modern_strategic_revealed
+                        && (is_science
+                            || now.at_major_war
+                            || now.objective == GrandStrategy::Conquest))
+                {
+                    core_power.push("resource_management");
+                }
+            }
+            // BBG `gov_autocracy` grants +1 to every yield on Gov Plaza /
+            // Diplomatic Quarter & their buildings plus +1 Food & +1 Production
+            // on every Monument in a city with a specialty district.
+            if offered("gov_autocracy") {
+                let monument = crate::name!("monument");
+                let powered_monuments = now
+                    .cities
+                    .iter()
+                    .filter(|cid| {
+                        let city = &g.cities[cid];
+                        city.buildings
+                            .iter()
+                            .any(|b| g.building_is_family(*b, monument))
+                            && city
+                                .districts
+                                .keys()
+                                .any(|d| g.rules.districts[d].specialty)
+                    })
+                    .count();
+                if powered_monuments >= 3 {
+                    core_power.push("gov_autocracy");
+                }
+            }
+            // BBG `military_command_center` (Military slot, Mobilization)
+            // grants +30% Production toward Encampments, Harbors, Aerodromes,
+            // and their buildings.
+            if offered("military_command_center") {
+                let building_military_port =
+                    now.cities
+                        .iter()
+                        .any(|cid| match g.cities[cid].queue.first() {
+                            Some(Item::District { district, .. }) => matches!(
+                                g.district_family(*district).as_str(),
+                                "encampment" | "harbor" | "aerodrome"
+                            ),
+                            Some(Item::Building { building }) => {
+                                g.rules.buildings[building].district.is_some_and(|d| {
+                                    matches!(
+                                        g.district_family(d).as_str(),
+                                        "encampment" | "harbor" | "aerodrome"
+                                    )
+                                })
+                            }
+                            _ => false,
+                        });
+                if building_military_port {
+                    core_power.push("military_command_center");
+                }
+            }
         }
 
         core_power.retain(|card| !deck.wants(card) && !deck.without_yield.contains(*card));
@@ -889,6 +970,14 @@ impl AdvancedAi {
                     .retain(|card| !RESEARCH_MULTIPLIERS.contains(card));
                 let at = deck.cards.len().min(RESEARCH_DECK_INSERT);
                 deck.cards.splice(at..at, RESEARCH_MULTIPLIERS);
+                let wants_five_year = self.plays_planning_rules()
+                    && (now.objective == GrandStrategy::Religion
+                        || (now.objective == GrandStrategy::Culture
+                            && !self.culture_releases_science_claims(g, now.pid)));
+                if wants_five_year && !deck.wants("five_year_plan") {
+                    let after = (at + RESEARCH_MULTIPLIERS.len()).min(deck.cards.len());
+                    deck.cards.insert(after, "five_year_plan");
+                }
             }
         }
     }
@@ -944,8 +1033,14 @@ impl AdvancedAi {
         // the demotion above cannot unslot it on a Culture target. See
         // `advanced/culture_aesthetics.rs`.
         if self.culture_aesthetics_leads(g, &now.cities) {
-            deck.leave_out("empirical_method");
-            deck.leave_out("natural_philosophy");
+            let slots = g.gov_slots(now.pid);
+            let spare_science_slot = self.plays_planning_rules()
+                && slots.economic + slots.wildcard >= 3
+                && !self.culture_releases_science_claims(g, now.pid);
+            if !spare_science_slot {
+                deck.leave_out("empirical_method");
+                deck.leave_out("natural_philosophy");
+            }
             deck.lead_with("aesthetics");
         }
     }
@@ -1605,6 +1700,123 @@ mod yield_protection_tests {
         assert!(
             g.policy_available(0, Name::new("empirical_method")),
             "empirical_method must be available in BBG"
+        );
+    }
+
+    #[test]
+    fn bbg_slots_resource_management_gov_autocracy_and_military_command_center() {
+        let mut options = crate::game::GameOptions::new(2, 24, 16, 40_129, 250, 0);
+        options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+        options.barbarians = false;
+        let mut g = Game::new_with(options);
+        for u in g.player_unit_ids(0) {
+            g.remove_unit(u);
+        }
+        let c1 = g.found_city_for(0, (6, 6), None);
+        let c2 = g.found_city_for(0, (12, 6), None);
+        let c3 = g.found_city_for(0, (18, 6), None);
+        for cid in [c1, c2, c3] {
+            let pos = g.cities[&cid].pos;
+            let nbrs = g.nbrs(pos);
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.districts.insert(crate::name!("campus"), nbrs[0]);
+            city.buildings.push(crate::name!("monument"));
+        }
+        // Improve two strategic deposits so Resource Management pays directly.
+        let s1 = g.nbrs(g.cities[&c1].pos)[1];
+        let s2 = g.nbrs(g.cities[&c2].pos)[1];
+        for pos in [s1, s2] {
+            let tile = g.map.tiles.get_mut(&pos).unwrap();
+            tile.resource = Some(crate::name!("iron"));
+            tile.improvement = Some(crate::name!("mine"));
+        }
+        let aero_pos = g.nbrs(g.cities[&c1].pos)[2];
+        g.cities.get_mut(&c1).unwrap().queue.push(Item::District {
+            district: crate::name!("aerodrome"),
+            pos: aero_pos,
+        });
+        for civic in ["conservation", "mobilization", "class_struggle"] {
+            g.players[0].civics.insert(Name::new(civic));
+        }
+        g.players[0].government = Some("communism".into());
+        g.players[0].tier_one_government = Some(Name::new("autocracy"));
+        g.players[0].tier_one_legacy_unlocked = true;
+        g.board_written();
+
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let now = ai.policy_outlook(&g, 0, GrandStrategy::Science);
+        let deck = ai.wanted_cards(&g, &now);
+        assert!(
+            deck.wants("resource_management"),
+            "BBG Science deck should include resource_management with 2+ improved strategics: {:?}",
+            deck.cards
+        );
+        assert!(
+            deck.wants("gov_autocracy"),
+            "BBG deck should include earned gov_autocracy with 3+ Monuments in specialty cities: {:?}",
+            deck.cards
+        );
+        assert!(
+            deck.wants("military_command_center"),
+            "BBG deck should include military_command_center while queueing an Aerodrome: {:?}",
+            deck.cards
+        );
+
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        let frozen_deck = frozen.wanted_cards(&g, &now);
+        assert!(
+            !frozen_deck.wants("resource_management"),
+            "frozen rival preserves legacy policy deck"
+        );
+    }
+
+    #[test]
+    fn culture_aesthetics_keeps_science_multipliers_when_government_has_spare_slots() {
+        let mut options = crate::game::GameOptions::new(2, 24, 16, 903_101, 250, 0);
+        options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+        options.barbarians = false;
+        let mut g = Game::new_with(options);
+        for i in 0..3 {
+            let cid = g.found_city_for(0, (4 + i * 5, 6), None);
+            let pos = g.cities[&cid].pos;
+            let nbrs = g.nbrs(pos);
+            g.cities
+                .get_mut(&cid)
+                .unwrap()
+                .districts
+                .insert(crate::name!("theater_square"), nbrs[0]);
+            g.cities
+                .get_mut(&cid)
+                .unwrap()
+                .districts
+                .insert(crate::name!("campus"), nbrs[1]);
+        }
+        for civic in [
+            "recorded_history",
+            "medieval_faires",
+            "civil_engineering",
+            "ideology",
+        ] {
+            g.players[0].civics.insert(Name::new(civic));
+        }
+        g.players[0].government = Some("democracy".into());
+        g.board_written();
+
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        ai.enable_culture_keeps_its_aesthetics();
+        let now = ai.policy_outlook(&g, 0, GrandStrategy::Culture);
+        let deck = ai.wanted_cards(&g, &now);
+        assert_eq!(deck.cards.first(), Some(&"aesthetics"));
+        assert!(
+            deck.wants("empirical_method") || deck.wants("natural_philosophy"),
+            "Tier-3 Culture government with spare slots must retain Campus adjacency card beside Aesthetics: {:?}",
+            deck.cards
+        );
+        assert!(
+            deck.wants("five_year_plan"),
+            "planning Culture deck before Computers should include five_year_plan when offered: {:?}",
+            deck.cards
         );
     }
 }
