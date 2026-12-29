@@ -90,6 +90,35 @@ valid. Matching seeds cannot guarantee identical play. Check for early
 order failures in the journal beside the report, `events.jsonl.gz`.
 These experiments stay in the lab and never enter the ladder.
 
+### Play a hundred starts
+
+The roadmap's target is 40% of 100 Deity games won with the Diplomatic victory
+off. A series plays that shape on seeds and builds that stay the same for days:
+
+```sh
+python3 tools/civ6_lab_series.py play nodiplo --games 100 --parallel 6 \
+  --victories-off VICTORY_DIPLOMATIC --victory religious \
+  --arm base=../base/target/release/civvis_orders --arm change=./target/release/civvis_orders
+python3 tools/civ6_lab_series.py read nodiplo
+```
+
+The first call writes `out/series/nodiplo/plan.json` and copies the builds next
+to it. After a stop, `play nodiplo --parallel 6` goes on with the games that are
+missing. It refuses to go on from another checkout, since the genes and the live
+policy come from there. Leave out the second `--arm` for a baseline alone.
+`--leaders LEADER_TRAJAN,LEADER_PERICLES` deals leaders to the starts in turn.
+
+`civ6_lab_seat.py` takes `--victories-off` too. The game reports all six
+victory switches from `Game.IsVictoryEnabled`, and one that differs invalidates
+the game. A broken game is played again, up to three times in all, and is then
+named in the table and left out of the count. A game that was stopped for a
+person or the operator's halt keeps its tries.
+
+`read` prints each build's wins with their 95% interval, how its games ended,
+and the starts won by one build and lost by the other. Decide the number of
+games before the first one. With 100 games the interval is about 10 points to
+either side, so a change of a few points needs the comparison by starts.
+
 ### Compare the played orders with a packaged planner
 
 The ordinary lab seat uses the live ladder settings. To check the lane
