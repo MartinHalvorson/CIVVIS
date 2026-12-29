@@ -50,7 +50,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<(usize, GrandStrategy)> {
-        if !self.science_suppression_hits_the_pads
+        if !(self.science_suppression_hits_the_pads || self.large_no_barbarians_planning_game(g))
             || !self.deny_leaders
             || !g.victory_conditions.science
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
@@ -85,7 +85,9 @@ impl AdvancedAi {
     pub(super) fn suppression_pad_city(&self, g: &Game, pid: usize, rival: usize) -> Option<u32> {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
-        if !self.science_suppression_hits_the_pads || !g.victory_conditions.science {
+        if !(self.science_suppression_hits_the_pads || self.large_no_barbarians_planning_game(g))
+            || !g.victory_conditions.science
+        {
             return None;
         }
         let decisive = Self::science_denial_stages(g, rival) >= EVERY_PAD_MIN_STAGES || {
