@@ -623,3 +623,32 @@ fn adaptive_monument_spares_producer_zone_claim_and_keeps_frozen_parity() {
         "frozen rival chair preserves pre-fix Monument override"
     );
 }
+
+#[test]
+fn culture_monument_spares_invested_builder_with_frozen_parity() {
+    let (mut g, cities, monument) = two_cities();
+    let city = cities[0];
+    let builder = unit("builder");
+    {
+        let c = g.cities.get_mut(&city).unwrap();
+        c.queue = vec![builder.clone()];
+        c.production = 5.0;
+    }
+    let ai = seat(VictoryTarget::Culture, true);
+    let mut live_g = g.clone();
+    claim(&ai, &mut live_g);
+    assert_eq!(
+        live_g.cities[&city].queue.first(),
+        Some(&builder),
+        "planning Monument claim spares an already-invested Builder instead of ping-ponging"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    claim(&frozen, &mut g);
+    assert_eq!(
+        g.cities[&city].queue.first(),
+        Some(&monument),
+        "frozen rival preserves legacy Monument displacement over Builder"
+    );
+}

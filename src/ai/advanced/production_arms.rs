@@ -731,6 +731,18 @@ impl AdvancedAi {
             }
             (GrandStrategy::Culture, "theater_square") => 850.0,
             (GrandStrategy::Culture, "preserve") => 210.0,
+            (GrandStrategy::Culture, "commercial_hub" | "harbor")
+                if self.plays_planning_rules()
+                    && !Self::city_holds_district_family(g, city, "commercial_hub")
+                    && !Self::city_holds_district_family(g, city, "harbor")
+                    && (g.trade_capacity(pid).max(0) as usize)
+                        < g.players
+                            .iter()
+                            .filter(|p| p.id != pid && p.alive && p.is_major())
+                            .count() =>
+            {
+                190.0
+            }
             (GrandStrategy::Diplomacy, "diplomatic_quarter") => 360.0,
             (GrandStrategy::Diplomacy, "commercial_hub") => 150.0,
             (GrandStrategy::Diplomacy, "harbor") => 130.0,
@@ -1001,15 +1013,22 @@ impl AdvancedAi {
             && !g.victory_conditions.diplomatic
             && self.victory_target != Some(VictoryTarget::Score)
             && *wonder == "statue_of_liberty";
-        // Once a Science seat enters the Space Race window (it holds Rocketry
-        // or a met rival holds Rocketry / has landed a space project), do not
-        // start brand-new non-Science/non-Production Wonders (e.g., Panama
-        // Canal, Great Zimbabwe, Venetian Arsenal) in core cities that should
-        // build Spaceports, Research Labs, Power, Spies, or Space Projects.
+        // Once a Science seat enters the Industrial+ Science stretch
+        // (Industrialization, Scientific Theory, Rocketry, or a met rival
+        // entering space), do not start brand-new non-Science/non-Production
+        // Wonders (e.g., Broadway, Cristo Redentor, Orszaghaz, Panama Canal,
+        // Torre de Belem) in core cities that should build Research Labs,
+        // Power, Spaceports, Spies, or Space Projects.
         let rival_in_space = self.plays_planning_rules()
             && !continuing_wonder
             && (science_target || plan.strategy == GrandStrategy::Science)
             && (g.players[pid].techs.contains(&crate::name!("rocketry"))
+                || g.players[pid]
+                    .techs
+                    .contains(&crate::name!("industrialization"))
+                || g.players[pid]
+                    .techs
+                    .contains(&crate::name!("scientific_theory"))
                 || g.players.iter().any(|other| {
                     other.id != pid
                         && other.alive
@@ -2043,6 +2062,75 @@ mod first_campus_theater_credit_tests {
         assert!(
             frozen.production_value(&g, 0, cid, &theater, &plan, &counts) < -5_000.0,
             "frozen rival preserves legacy Science hard-veto on Theater Square"
+        );
+    }
+
+    #[test]
+    fn industrial_science_skips_off_lane_wonders_and_culture_prices_trade_hub_with_frozen_parity() {
+        let mut g = Game::new_full(4, 28, 18, 77_901, 250, 0, false);
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.resource = None;
+        }
+        g.turn = 115;
+        let cid = g.found_city_for(0, (6, 6), None);
+        let pos = g.cities[&cid].pos;
+        let nbrs: Vec<Pos> = g.nbrs(pos).to_vec();
+        let hub_pos = nbrs[0];
+        let wonder_pos = nbrs[1];
+        for p in [hub_pos, wonder_pos] {
+            g.map.tiles.get_mut(&p).unwrap().owner_city = Some(cid);
+            if !g.cities[&cid].owned_tiles.contains(&p) {
+                g.cities.get_mut(&cid).unwrap().owned_tiles.push(p);
+            }
+        }
+        g.players[0].techs.insert(crate::name!("industrialization"));
+        g.players[0].techs.insert(crate::name!("currency"));
+        g.players[0].civics.insert(crate::name!("mass_media"));
+        g.board_written();
+
+        let sci_ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let sci_plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let broadway = Item::Wonder {
+            wonder: crate::name!("broadway"),
+            pos: wonder_pos,
+        };
+        let counts = sci_ai.counts(&g, 0);
+        assert!(
+            sci_ai.production_value(&g, 0, cid, &broadway, &sci_plan, &counts) < -5_000.0,
+            "planning Industrial+ Science seat declines off-lane Broadway wonder"
+        );
+
+        let cul_ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        let cul_plan = StrategicPlan {
+            strategy: GrandStrategy::Culture,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let hub = Item::District {
+            district: crate::name!("commercial_hub"),
+            pos: hub_pos,
+        };
+        let cul_counts = cul_ai.counts(&g, 0);
+        let live_hub = cul_ai.production_value(&g, 0, cid, &hub, &cul_plan, &cul_counts);
+        let mut frozen_cul = cul_ai;
+        frozen_cul.set_rival_rules_frozen();
+        let frozen_hub = frozen_cul.production_value(&g, 0, cid, &hub, &cul_plan, &cul_counts);
+        assert!(
+            live_hub > frozen_hub + 5.0,
+            "planning Culture seat with trade capacity below rival count boosts Commercial Hub ({live_hub} vs {frozen_hub})"
         );
     }
 }
