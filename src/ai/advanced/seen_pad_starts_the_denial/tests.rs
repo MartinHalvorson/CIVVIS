@@ -555,3 +555,80 @@ fn uncovered_native_mars_leader_gets_the_ready_spy_before_a_covered_moon_racer()
         "too late to stop the launch"
     );
 }
+
+#[test]
+fn public_spaceport_and_tech_count_activate_denial_spies_under_observed_view() {
+    // On a large No-Barbarians board under fair-play observed-player-v1
+    // (rival.techs redacted/empty), a visible explored Spaceport and public
+    // World Rankings tech count activate science_threats, denial_spy_racers,
+    // and seen_pad_racers even without opt-in flags or higher rival Science/t.
+    let mut g = Game::new_full(8, 96, 60, 420_007, 250, 0, false);
+    g.barb_pid = None;
+    g.turn = 140;
+    for seat_id in 0..8 {
+        if g.player_city_ids(seat_id).is_empty() {
+            let x = 6 + (seat_id as i32) * 10;
+            g.found_city_for(seat_id, (x, 12), None);
+        }
+    }
+    for seat_id in 1..8 {
+        g.players[0].met.insert(seat_id);
+        g.players[seat_id].met.insert(0);
+    }
+    let rival_city = g.player_city_ids(1)[0];
+    give_pad(&mut g, rival_city);
+    // Simulate fair-play observed view: rival.techs is empty, public stats hold
+    // their World Rankings tech count (45 vs our 30).
+    g.players[1].techs.clear();
+    g.players[0]
+        .techs
+        .extend(g.rules.techs.keys().take(30).copied());
+    Arc::make_mut(&mut g.observed_public_empire_stats).insert(
+        1,
+        crate::game::ObservedPublicEmpireStats {
+            techs: Some(45),
+            ..Default::default()
+        },
+    );
+    // Give player 0 higher Science/t than player 1, but NO Spaceport yet.
+    set_science(&mut g, 0, 500.0);
+    set_science(&mut g, 1, 300.0);
+    g.board_written();
+
+    let mut ai = AdvancedAi::default();
+    ai.victory_planning = true;
+    ai.enable_science_threat_denial();
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+
+    // 1. science_threats reads public World Rankings tech count (15 tech lead).
+    let threats = ai.science_threats(&g, 0);
+    assert!(
+        threats.iter().any(|t| t.rival == 1 && t.tech_lead == 15),
+        "expected public tech_lead=15 in science_threats, got {threats:?}"
+    );
+
+    // 2. denial_spy_racers admits rival 1 from its visible explored Spaceport
+    //    even though rival.techs is empty under observed-player-v1.
+    assert!(
+        ai.denial_spy_racers(&g, 0).contains(&1),
+        "visible Spaceport must activate denial_spy_racers on large No-Barbarians board"
+    );
+    assert!(
+        !frozen.denial_spy_racers(&g, 0).contains(&1),
+        "frozen rival keeps legacy opt-in gating"
+    );
+
+    // 3. seen_pad_racers answers rival 1 even though player 0 has higher
+    //    Science/t, because rival 1 already stands a Spaceport while player 0
+    //    has none and leads in public techs.
+    assert_eq!(
+        racers(&ai, &g),
+        [1],
+        "planning seat without a Spaceport must still disrupt a rival's visible Spaceport"
+    );
+    assert!(
+        racers(&frozen, &g).is_empty(),
+        "frozen rival stays inert when seen_pad_starts_the_denial is off"
+    );
+}
