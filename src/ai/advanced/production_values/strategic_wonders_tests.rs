@@ -195,7 +195,7 @@ fn bbg_hagia_sophia_prices_empire_shrines_and_meenakshi_prices_woods_rainforest_
     let meenakshi_bare = ai.strategic_wonder_value(&g, 0, c1, &meenakshi, GrandStrategy::Religion);
     let tiles: Vec<Pos> = g.cities[&c1].owned_tiles.iter().copied().take(5).collect();
     for pos in tiles {
-        g.map.tiles.get_mut(&pos).unwrap().feature = Some(crate::name!("woods"));
+        g.map.tiles.get_mut(&pos).unwrap().feature = Some(crate::name!("forest"));
     }
     let meenakshi_woods = ai.strategic_wonder_value(&g, 0, c1, &meenakshi, GrandStrategy::Religion);
     assert!(

@@ -166,8 +166,8 @@ impl AdvancedAi {
         }
         let wr_faith = effect(spec, "empire_woods_rainforest_faith");
         if wr_faith != 0.0 && matches!(lane, GrandStrategy::Religion | GrandStrategy::Culture) {
-            let woods = crate::name!("woods");
-            let rainforest = crate::name!("rainforest");
+            let forest = crate::name!("forest");
+            let jungle = crate::name!("jungle");
             let mut tiles = 0usize;
             for other_cid in g.player_city_ids(pid) {
                 let other = &g.cities[&other_cid];
@@ -177,7 +177,7 @@ impl AdvancedAi {
                     .filter(|&&pos| {
                         g.wdist(other.pos, pos) <= 3
                             && g.map.get(pos).is_some_and(|tile| {
-                                matches!(tile.feature, Some(f) if f == woods || f == rainforest)
+                                matches!(tile.feature, Some(f) if f == forest || f == jungle)
                             })
                     })
                     .count();
