@@ -31965,6 +31965,21 @@ CivvisQueue.holdersAt = function(player, x, y)
 	end
 	return holders[x .. "," .. y];
 end;
+
+-- At (56,34) on turn 4 the host accepted FORM_CORPS, then returned no
+-- path for another AT Crew until it removed the joining unit. Only the
+-- partner of a sent command leaves. The actor keeps its plot.
+CivvisQueue.joiningFormation = function(pid, id)
+	local pending = CivvisFrames.pendingFormations;
+	if pending == nil then return false; end
+	for _, formation in pairs(pending) do
+		if formation.partner == id and formation.pid == pid and formation.turn == CivvisQueue.turn then
+			return true;
+		end
+	end
+	return false;
+end;
+
 CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 	if cfg.CapMovesToReach == false then return nil; end
 	local rebase = row.verb == "REBASE";
@@ -32019,7 +32034,7 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 							break;
 						end
 					end
-					if not departs then return nil; end
+					if not departs and (rebase or not CivvisQueue.joiningFormation(pid, holder.id)) then return nil; end
 					peers[#peers + 1] = holder.id;
 				end
 			end
@@ -32091,7 +32106,8 @@ CivvisQueue.moveDepartureState = function(pid, dependency)
 			if other ~= nil and other:GetX() == dependency.x and other:GetY() == dependency.y then
 				local ahead = CivvisQueue.pending[id];
 				local waiting = ahead ~= nil and ahead.rows[ahead.next] or nil;
-				if CivvisQueue.departing ~= nil and CivvisQueue.departing[id] then
+				if (CivvisQueue.departing ~= nil and CivvisQueue.departing[id])
+						or (dependency.verb == nil and CivvisQueue.joiningFormation(pid, id)) then
 					if state ~= "queued" then state = "leaving"; end
 				elseif waiting ~= nil and waiting.verb == (dependency.verb or "MOVE_TO") then
 					-- Its own move is still queued: behind the plot ahead of
@@ -33836,11 +33852,15 @@ CivvisQueue.drain = function(player, pid, turn)
 								or CivvisQueue.isStrike(row)) then
 							-- Nothing that needs movement can run; say why, don't ask.
 							CivvisQueue.refuseRest(subject, entry, "queue_no_moves");
-						elseif row == entry.formation_walk and entry.wait <= 2 and entry.wait < grace
+						elseif (row == entry.formation_walk or (row == entry.after_exit
+								and verb == "MOVE_TO" and cfg.CapMovesToReach ~= false
+								and (tonumber(row.x) ~= ux or tonumber(row.y) ~= uy)
+								and CivvisFrames.nativeQueue() and unitTypeName(unit) == "UNIT_SETTLER"))
+								and entry.wait <= 2 and entry.wait < grace
 								and select(2, CivvisBoard.capToTurn(unit, row.x, row.y)) == "no_path" then
-							-- On the first callback the escort can still have no route
-							-- through its replacement. Give the formation two callbacks
-							-- to settle. No move has been sent or refused yet.
+							-- A Settler leaving its escort can also have no route
+							-- through it yet, even without a waiting follower. Allow
+							-- the same two callbacks before requesting the walk.
 						elseif CivvisQueue.holdReserveStrike(player, pid, turn, subject, entry, row, grace) then
 							-- A native result will decide before the next board is read.
 						elseif entry.sentry_wake ~= nil
@@ -33935,6 +33955,7 @@ CivvisQueue.drain = function(player, pid, turn)
 								end
 							else
 								entry.expect = ok and CivvisQueue.expectFor(row) or nil;
+								if ok and verb == "EXIT_FORMATION" then entry.after_exit = entry.rows[entry.next]; end
 								entry.ready = false;
 								entry.wait = 0;
 								entry.war_wait = nil;
@@ -38087,6 +38108,10 @@ local function applyOrders(player, pid, turn, rows)
 					countRefusal("unit", "queue_prior_refused");
 				else
 					CivvisQueue.push(subject, row, firstRun[subject].expect);
+					if firstRun[subject].exited then
+						CivvisQueue.pending[subject].after_exit = row;
+						firstRun[subject].exited = nil;
+					end
 					if row.verb == "RELIGIOUS_HEAL" then
 						movingGurus = movingGurus or {};
 						movingGurus[#movingGurus + 1] = subject;
@@ -38203,6 +38228,7 @@ local function applyOrders(player, pid, turn, rows)
 				if isUnit then
 					if not ok then CivvisQueue.noteRefused(pid, row, turn, why); end
 					firstRun[subject] = { expect = ok and CivvisQueue.expectFor(row) or nil,
+						exited = ok and row.verb == "EXIT_FORMATION",
 						transfer = ok and (why == "gp_transfer_requested" or row._civvis_admiral_ship ~= nil),
 						activates = ok and row.verb == "ACTIVATE_GREAT_PERSON" };
 					if not ok then firstRefused[subject] = true; end

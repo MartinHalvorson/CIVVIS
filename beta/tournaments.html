@@ -1002,6 +1002,7 @@
   @media (pointer: coarse) {
     .fine > summary, .sp-early summary, .tour-hyper-box > summary { padding: 7px 0; }
     .tour-reel-step { min-width: 36px; min-height: 36px; }
+    .sp-search, .sp-move { min-height: 36px; box-sizing: border-box; }
   }
 </style>
 </head>
@@ -2452,7 +2453,7 @@
             const cell = el("div", "sp-lane"), track = el("div", "sp-lane-track");
             cell.append(track);
             td.append(cell);
-            let tipText = num(wins) + " wins by " + num(seats) + " players";
+            let tipText = num(wins) + (wins === 1 ? " win" : " wins") + " by " + num(seats) + (seats === 1 ? " player" : " players");
             // Marked when an even share is outside the family-wise Wilson
             // interval across all active cells, while the tooltip reports the
             // cell's 95% interval.

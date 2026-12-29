@@ -18,6 +18,8 @@ use super::*;
 
 #[path = "decision/incoming_peace.rs"]
 mod incoming_peace;
+#[path = "decision/plot_upkeep.rs"]
+mod plot_upkeep;
 #[path = "decision/production_focus.rs"]
 mod production_focus;
 
@@ -29,13 +31,14 @@ pub(super) struct DecisionArm<'a> {
     /// the live ledger here can erase a row's own switches on every turn.
     pub(super) roster_plan: bool,
     pub(super) war_from_plan: bool,
-    pub(super) forced_on: &'a [&'a str],
+    pub(super) forced_on: &'a [&'static str],
     pub(super) withheld: &'a [String],
 }
 
 /// What the decider carries from one turn of a game to the next.
 #[derive(Default)]
 pub(super) struct DecisionMemory {
+    pub(super) ledger: civvis::ai::gene_ledger::LiveLedger,
     /// What each city was last asked to build, by the host's id. It tells our own plan
     /// from a queue the host's ladder filled. See `release_foreign_production`.
     pub(super) ours: BTreeMap<i64, String>,
@@ -90,7 +93,9 @@ fn play_turn<'a>(
     // checked before the first board was read; a registry that has drifted since must
     // not turn a treatment arm into the deployment arm in the middle of a game.
     if !arm.roster_plan {
-        if let Err(why) = configure_live_bridge(ai, arm.forced_on, arm.withheld) {
+        ai.enable_live_bridge_universe();
+        memory.ledger.apply(ai, arm.forced_on);
+        if let Err(why) = withhold_live_treatments(ai, arm.withheld) {
             eprintln!("civvis-orders: {why}");
             std::process::exit(2);
         }
@@ -113,7 +118,15 @@ fn play_turn<'a>(
     ai.expect_standing_production(arm.roster_plan && memory.last_look == look);
     memory.last_look = look;
 
-    let mut turn = Turn::plan(mirror_state, ai, snapshot, state, memory, told);
+    let mut turn = Turn::plan(
+        mirror_state,
+        ai,
+        snapshot,
+        state,
+        memory,
+        told,
+        arm.roster_plan,
+    );
     let work = turn.cross_the_plan(arm.withheld);
     turn.cross_the_queues();
     let plan = turn.ai.plan_report();
@@ -246,6 +259,7 @@ impl<'a> Turn<'a> {
         state: &'a StateSnapshot,
         memory: &'a mut DecisionMemory,
         told: bool,
+        roster_plan: bool,
     ) -> Self {
         let game = &mirror.game;
         let ours = &mut memory.ours;
@@ -270,6 +284,9 @@ impl<'a> Turn<'a> {
             });
 
         let mut planned = game.clone_for_live_orders();
+        if roster_plan {
+            plot_upkeep::reserve(&mut planned, state);
+        }
         // Of the `EndTurn` a plan closes with only whose turn comes next is read.
         planned.close_without_a_next_turn();
         // A hostile seen as the frame opened stays known while our own units walk out
@@ -799,9 +816,11 @@ impl Turn<'_> {
         }
         // The host refuses Activate to every Great Person on a shared plot.
         if ai.stacked_great_people_step_apart_on() {
-            let stepped = stacked_great_people_step_apart::step_apart(state, &mut people);
+            let stepped =
+                stacked_great_people_step_apart::step_apart(state, self.snapshot, &mut people);
             notes.push_count("stacked_people_stepped_apart", stepped);
-            let freed = stacked_great_people_step_apart::free_the_slot(state, &mut people);
+            let freed =
+                stacked_great_people_step_apart::free_the_slot(state, self.snapshot, &mut people);
             notes.push_count("idle_people_freed_a_slot", freed);
         }
         notes.push_count("generals_leading", stall.generals_leading);
@@ -1613,7 +1632,15 @@ mod tests {
         let mut ai = AdvancedAi::new();
         ai.enable_live_bridge();
         let mut memory = DecisionMemory::default();
-        let turn = Turn::plan(&mirror, &mut ai, &snapshot, &state, &mut memory, false);
+        let turn = Turn::plan(
+            &mirror,
+            &mut ai,
+            &snapshot,
+            &state,
+            &mut memory,
+            false,
+            false,
+        );
 
         let rival = |game: &Game| {
             let city = game.cities.values().find(|city| city.owner == 1).unwrap();
@@ -1666,7 +1693,15 @@ mod tests {
         state.frame = 1;
         let mut ai = AdvancedAi::new();
         ai.enable_live_bridge();
-        let mut turn = Turn::plan(&mirror, &mut ai, &snapshot, &state, &mut memory, false);
+        let mut turn = Turn::plan(
+            &mirror,
+            &mut ai,
+            &snapshot,
+            &state,
+            &mut memory,
+            false,
+            false,
+        );
         turn.orders = vec![
             order(10, "MOVE_TO", (5, 4)),
             order(10, "RANGE_ATTACK", (5, 5)),

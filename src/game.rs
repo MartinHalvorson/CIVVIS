@@ -2649,8 +2649,8 @@ struct ThreatReachStamp {
     open_border_deals: Vec<OpenBorderDeal>,
     active_emergencies: Vec<Emergency>,
     /// What a live host or planning view says about the board that the flood
-    /// reads (`closed_borders`, `great_person_plots`, `rock_band_barred_hosts`,
-    /// `host_unit_facts`). `player_decision_view`
+    /// reads (`closed_borders`, `encampment_sites`, `great_person_plots`,
+    /// `rock_band_barred_hosts`, `host_unit_facts`). `player_decision_view`
     /// populates `closed_borders` with hundreds of foreign border plots on every
     /// self-play turn, so sharing `Arc<HostMirror>` lets `holds_for` answer via
     /// `Arc::ptr_eq` instead of cloning and comparing the `BTreeSet<Pos>`.
@@ -2693,6 +2693,7 @@ impl ThreatReachStamp {
             && self.active_emergencies == g.active_emergencies
             && (Arc::ptr_eq(&self.host, &g.host)
                 || (self.host.closed_borders == g.host.closed_borders
+                    && self.host.encampment_sites == g.host.encampment_sites
                     && self.host.great_person_plots == g.host.great_person_plots
                     && self.host.rock_band_barred_hosts == g.host.rock_band_barred_hosts
                     && (Arc::ptr_eq(&self.host.host_unit_facts, &g.host.host_unit_facts)
@@ -12039,6 +12040,10 @@ pub struct HostMirror {
     /// It is closed to this seat: on its observation (`observed_by`) it binds
     /// only this seat's units. See `Game::closed_borders_bind`.
     pub closed_borders: BTreeSet<Pos>,
+    /// Visible foreign Encampments still under construction, by mirrored
+    /// owner. The host closes these to ground movement in peacetime even
+    /// with Open Borders. They grant no defenses or adjacency yet.
+    pub encampment_sites: BTreeMap<Pos, usize>,
     /// Ground a MET major civilization owns whose city attribution is unresolved
     /// to this seat. That means either no city of theirs is visible, or the plot
     /// sits on the fifth ownership ring of the nearest visible city, where the

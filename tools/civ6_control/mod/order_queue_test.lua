@@ -2687,6 +2687,62 @@ do
 	local lead = function() return row(AHEAD, "MOVE_TO", 6, 5) end
 	local waited = function() return lastEvent("queue_move_departure_wait") ~= nil end
 
+	-- On turn 4 at (56,34), the AT Crew joining a Corps still blocked a
+	-- third AT Crew's path until the host removed the partner.
+	do
+		local config
+		for i = 1, 60 do
+			local name, value = debug.getupvalue(applyOrders, i)
+			if name == "cfg" then config = value; break end
+		end
+		local oldCan, oldTypes = UnitManager.CanStartCommand, UnitCommandTypes
+		local oldDecides, oldTurn = rawget(config, "CivvisDecides"), Game.GetCurrentGameTurn
+		local actor, allow = 1048581, true
+		UnitCommandTypes = { PARAM_UNIT_PLAYER = "player", PARAM_UNIT_ID = "unit" }
+		UnitManager.CanStartCommand = function(_, _, args) return allow and args.player == PID end
+		Game.GetCurrentGameTurn = function() return 7 end
+		rawset(config, "CivvisDecides", true)
+		withRivalTurn(config, function(mode)
+			local function combine(verb, denied, reverse)
+				column("UNIT_WARRIOR")
+				frames.reset()
+				host.units[actor] = {id = actor, kind = "UNIT_WARRIOR", x = 5, y = 6, moves = 2}
+				allow = not denied
+				local join = reverse and row(AHEAD, verb, PID, actor) or row(actor, verb, PID, AHEAD)
+				applyOrders(player, PID, 7, {join, follow()})
+			end
+			for _, verb in ipairs({"FORM_CORPS", "FORM_ARMY"}) do
+				combine(verb)
+				check(mode .. " requested " .. verb, #host.commands, 1)
+				check(mode .. " waits on " .. verb, waited(), true)
+				queue.drain(player, PID, 7)
+				check("no move while occupied", ops(BEHIND), "")
+				host.units[AHEAD].gone = true
+				queue.drain(player, PID, 7)
+				check("walk after removal", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+				check("combine sent just once", #host.commands, 1)
+			end
+			combine("FORM_CORPS", true)
+			check("a refused combine cannot release the tile", waited(), false)
+			combine("FORM_CORPS", false, true)
+			check("the surviving actor keeps its tile", waited(), false)
+			column()
+			frames.reset()
+			frames.noteFormation(PID, 6, actor, AHEAD, 1)
+			frames.noteFormation(PID + 1, 7, actor, AHEAD, 2)
+			applyOrders(player, PID, 7, {follow()})
+			check("a different turn or seat cannot free this tile", waited(), false)
+			combine("FORM_CORPS")
+			for i = 1, 6 do queue.drain(player, PID, 7) end
+			check("a missing removal is bounded", queue.pending[BEHIND], nil)
+			check("the blocked walk was never sent", ops(BEHIND), "")
+		end)
+		frames.reset()
+		rawset(config, "CivvisDecides", oldDecides)
+		UnitManager.CanStartCommand, UnitCommandTypes = oldCan, oldTypes
+		Game.GetCurrentGameTurn = oldTurn
+	end
+
 	-- On turns 181 and 182 a Trader stayed at (43,29) throughout both
 	-- departures. The Guru gets a path as soon as the religious unit leaves.
 	for _, kind in ipairs({"UNIT_APOSTLE", "UNIT_GURU"}) do
@@ -2783,6 +2839,49 @@ do
 		check("relief: do not send an impossible route", ops(AHEAD), "")
 		check("relief: no follower through the blocked formation", ops(BEHIND), "")
 		check("relief: name the blocked leader once", queue.stats.refusals.move_no_path, 1)
+		-- On a new Information Era start, our Settler left a guard and
+		-- sought (18,24) while the guard was passing through that tile.
+		-- Nobody was following the Settler out of its old tile.
+		local function part(kind, paced)
+			column()
+			host.units[AHEAD].kind = kind
+			local leave = row(AHEAD, "EXIT_FORMATION")
+			if paced then
+				queue.reset(7)
+				queue.push(AHEAD, leave)
+				queue.push(AHEAD, lead())
+				queue.pending[AHEAD].paced_first = true
+				queue.drain(player, PID, 7)
+			else
+				applyOrders(player, PID, 7, {leave, lead()})
+			end
+		end
+		for _, paced in ipairs({false, true}) do
+			blocked = true
+			part("UNIT_SETTLER", paced)
+			queue.drain(player, PID, 7)
+			if paced then queue.drain(player, PID, 7) end
+			check("unlinked Settler keeps its walk", queue.pendingCount(), 1)
+			check("a path probe issues no operation", ops(AHEAD), "")
+			check("no premature refusal", queue.stats.refused, 0)
+			blocked = false
+			queue.drain(player, PID, 7)
+			check("unlinked Settler walks once as soon as possible", ops(AHEAD), "UNITOPERATION_MOVE_TO")
+			host.arrive(AHEAD)
+			queue.drain(player, PID, 7)
+			check("unlinked walk settles", queue.pendingCount(), 0)
+		end
+		part("UNIT_SETTLER")
+		queue.drain(player, PID, 7)
+		check("an open route needs no delay", ops(AHEAD), "UNITOPERATION_MOVE_TO")
+		blocked = true
+		part("UNIT_SETTLER")
+		for _ = 1, 3 do queue.drain(player, PID, 7) end
+		check("unlinked Settler does not stall a blocked turn", queue.pendingCount(), 0)
+		check("unlinked Settler reports the block once", queue.stats.refusals.move_no_path, 1)
+		part("UNIT_WARRIOR")
+		queue.drain(player, PID, 7)
+		check("other unlinks still finish on the first callback", queue.stats.refusals.move_no_path, 1)
 		UnitManager.GetMoveToPathEx = path
 		-- The same handoff is common after a settler unlinks from its guard.
 		GameInfo.Units.UNIT_BUILDER = {UnitType = "UNIT_BUILDER", Domain = "DOMAIN_LAND",

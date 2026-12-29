@@ -222,7 +222,7 @@ class UploadTest(unittest.TestCase):
         new = self.candidate()
         self.with_browser(new)
         self.assertIn("ToolTipLoader_CivvisProduction.lua", up.solo.PANELS)
-        for name in up.solo.PANELS:
+        for name in (*up.solo.PANELS, "CivvisSoloAdapter.lua", "CivvisSoloBody.lua"):
             manifest = new["files"][rivals.MANIFEST].replace(f"<File>{name}</File>", "", 1)
             with mock.patch.dict(new["files"], {rivals.MANIFEST: manifest}):
                 self.refused("registration", up.check_handoffs, new)
@@ -233,6 +233,32 @@ class UploadTest(unittest.TestCase):
                 self.assertEqual(run.call_args.args[0][2:], ["--handoff", self.stage / "content"])
         self.assertEqual(self.steam.sent, [])
         self.assertFalse(up.receipt(new).exists())
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    def test_staged_opponent_regressions_are_detected(self) -> None:
+        # Keep the checkout intact. Only the exact scripts a subscriber
+        # would get have lost their friendship, trade, policy or camp protection.
+        new = self.candidate()
+        for name, broken, reason in (
+            ("CivvisSoloAdapter.lua", lambda s: s + "\nCivvisSolo.befriend = function() return true end\n",
+             "friendship after only four turns"),
+            ("CivvisSoloAdapter.lua", lambda s: s + "\nCivvisSolo.dropAsk = function(to) CivvisSolo.asking[to] = nil end\n",
+             "unsent gift left after close"),
+            ("CivvisSoloBody.lua", lambda s: s + "\nCivvisPolicy.carried = function() return false end\n",
+             "matching hand after an obsolete card"),
+            ("CivvisSolo.lua", lambda s: s.replace("UNIT_SPEARMAN", "UNIT_SCOUT"), "unexpected clan unit stopped"),
+        ):
+            with self.subTest(reason=reason):
+                original = new["files"][name]
+                body = broken(original)
+                self.assertNotEqual(original, body)
+                path = self.stage / "content" / name
+                path.write_bytes(body.encode())
+                try:
+                    with mock.patch.dict(new["files"], {name: body}):
+                        self.refused(reason, up.check_handoffs, new)
+                finally:
+                    path.write_bytes(original.encode())
 
     @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
     def test_packaged_layer_regression_is_detected(self) -> None:
