@@ -1,0 +1,320 @@
+{
+ "games": 128,
+ "opportunities": 14,
+ "sample": [
+  {
+   "seed": 1864500001,
+   "why": "observed",
+   "point": [
+    21,
+    8
+   ],
+   "resource": "dyes",
+   "t": 99,
+   "elapsed": [
+    3,
+    3
+   ],
+   "builders": [
+    [],
+    []
+   ]
+  },
+  {
+   "seed": 1864500009,
+   "why": "observed",
+   "point": [
+    9,
+    17
+   ],
+   "resource": "turtles",
+   "t": 109,
+   "elapsed": [
+    2,
+    2
+   ],
+   "builders": [
+    [],
+    []
+   ]
+  },
+  {
+   "seed": 1864500027,
+   "why": "observed",
+   "point": [
+    3,
+    18
+   ],
+   "resource": "amber",
+   "t": 165,
+   "elapsed": [
+    "ended",
+    3
+   ],
+   "builders": [
+    [
+     [
+      1687,
+      [
+       4,
+       18
+      ],
+      4,
+      0.0
+     ],
+     [
+      1727,
+      [
+       4,
+       15
+      ],
+      3,
+      0.0
+     ]
+    ],
+    [
+     [
+      1687,
+      [
+       4,
+       17
+      ],
+      4,
+      1.0
+     ],
+     [
+      1727,
+      [
+       4,
+       14
+      ],
+      3,
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "seed": 1864500044,
+   "why": "observed",
+   "point": [
+    44,
+    23
+   ],
+   "resource": "sugar",
+   "t": 148,
+   "elapsed": [
+    3,
+    2
+   ],
+   "builders": [
+    [
+     [
+      1405,
+      [
+       45,
+       21
+      ],
+      2,
+      2.0
+     ]
+    ],
+    [
+     [
+      1405,
+      [
+       44,
+       22
+      ],
+      2,
+      0.0
+     ]
+    ]
+   ]
+  },
+  {
+   "seed": 1864500045,
+   "why": "observed",
+   "point": [
+    22,
+    10
+   ],
+   "resource": "iron",
+   "t": 152,
+   "elapsed": [
+    4,
+    4
+   ],
+   "builders": [
+    [
+     [
+      1901,
+      [
+       17,
+       10
+      ],
+      4,
+      0.0
+     ]
+    ],
+    [
+     [
+      1901,
+      [
+       17,
+       11
+      ],
+      5,
+      0.0
+     ]
+    ]
+   ]
+  },
+  {
+   "seed": 1864500053,
+   "why": "observed",
+   "point": [
+    37,
+    37
+   ],
+   "resource": "dyes",
+   "t": 140,
+   "elapsed": [
+    2,
+    2
+   ],
+   "builders": [
+    [],
+    []
+   ]
+  },
+  {
+   "seed": 1864500055,
+   "why": "observed",
+   "point": [
+    35,
+    31
+   ],
+   "resource": "citrus",
+   "t": 102,
+   "elapsed": [
+    11,
+    11
+   ],
+   "builders": [
+    [],
+    []
+   ]
+  },
+  {
+   "seed": 1864500057,
+   "why": "observed",
+   "point": [
+    15,
+    15
+   ],
+   "resource": "pearls",
+   "t": 120,
+   "elapsed": [
+    4,
+    3
+   ],
+   "builders": [
+    [
+     [
+      1343,
+      [
+       15,
+       12
+      ],
+      3,
+      0.0
+     ]
+    ],
+    [
+     [
+      1343,
+      [
+       15,
+       13
+      ],
+      3,
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "seed": 1864500061,
+   "why": "observed",
+   "point": [
+    37,
+    31
+   ],
+   "resource": "diamonds",
+   "t": 81,
+   "elapsed": [
+    10,
+    10
+   ],
+   "builders": [
+    [],
+    []
+   ]
+  },
+  {
+   "seed": 1864500065,
+   "why": "observed",
+   "point": [
+    54,
+    33
+   ],
+   "resource": "iron",
+   "t": 120,
+   "elapsed": [
+    4,
+    4
+   ],
+   "builders": [
+    [],
+    []
+   ]
+  },
+  {
+   "seed": 1864500084,
+   "why": "observed",
+   "point": [
+    12,
+    27
+   ],
+   "resource": "cotton",
+   "t": 146,
+   "elapsed": [
+    11,
+    11
+   ],
+   "builders": [
+    [],
+    []
+   ]
+  },
+  {
+   "seed": 1864500098,
+   "why": "observed",
+   "point": [
+    11,
+    19
+   ],
+   "resource": "horses",
+   "t": 107,
+   "elapsed": [
+    2,
+    2
+   ],
+   "builders": [
+    [],
+    []
+   ]
+  }
+ ]
+}
