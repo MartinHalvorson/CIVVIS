@@ -15868,6 +15868,11 @@ impl AdvancedAi {
             && g.players[pid].religion.is_some()
             && g.players[pid].faith >= 1_500.0;
         let extinct_founder = self.plays_planning_rules() && self.founder_religion_extinct(g, pid);
+        let religion_campaign_seat = self.active_victory_target(g) == Some(VictoryTarget::Religion)
+            || (self.plays_planning_rules()
+                && self.victory_target.is_none()
+                && !adaptive_science_driver
+                && self.victory_focus(g, pid).strategy == GrandStrategy::Religion);
         let science_faith_patronage = self.plays_planning_rules()
             && science_seat
             && g.players[pid].faith >= 600.0
@@ -15875,9 +15880,22 @@ impl AdvancedAi {
                 || extinct_founder
                 || !g.victory_conditions.religious
                 || science_founded_overflow)
-            && (g.world_era >= 4
+            && (g.world_era >= 2
                 || Self::science_spaceport_commitments(g, pid) > 0
                 || g.players[pid].techs.contains(&crate::name!("rocketry")));
+        // Non-Religious, non-Culture planning seats (`civvis`, `science`,
+        // `domination`) sitting on massive unspent Faith (>= 2,200; >= 3,000
+        // if they founded a religion under Religious Victory) convert that
+        // surplus into Scientists, Engineers, and Merchants instead of
+        // ending the game with thousands of idle Faith.
+        let deep_surplus_faith_patronage = self.plays_planning_rules()
+            && !religion_campaign_seat
+            && !culture_seat
+            && g.players[pid].faith >= 2_200.0
+            && (g.players[pid].religion.is_none()
+                || extinct_founder
+                || !g.victory_conditions.religious
+                || g.players[pid].faith >= 3_000.0);
         let idle_faith = self.idle_faith_patronage
             && g.players[pid].faith >= 600.0
             && (g.players[pid].religion.is_none()
@@ -16092,9 +16110,35 @@ impl AdvancedAi {
                 {
                     continue;
                 }
+                let science_overflow_spend = self.plays_planning_rules()
+                    && science_seat
+                    && currency == "faith"
+                    && (g.players[pid].religion.is_none()
+                        || extinct_founder
+                        || !g.victory_conditions.religious
+                        || g.players[pid].faith >= 3_000.0)
+                    && g.players[pid].faith >= 2_500.0
+                    && (kind == "merchant"
+                        || work.is_some_and(|work| {
+                            g.players[pid]
+                                .live_open_great_work_slots
+                                .as_ref()
+                                .map_or_else(
+                                    || g.can_house_additional_great_work(pid, work),
+                                    |slots| {
+                                        slots.contains(work)
+                                            || slots.contains("any")
+                                            || (work == "art" && slots.contains("religious_art"))
+                                    },
+                                )
+                        }));
                 let ordinary_limit = if (currency == "faith"
                     && (idle_faith
-                        || (science_faith_patronage && matches!(kind, "scientist" | "engineer"))))
+                        || (science_faith_patronage && matches!(kind, "scientist" | "engineer"))
+                        || (!science_seat
+                            && deep_surplus_faith_patronage
+                            && matches!(kind, "scientist" | "engineer" | "merchant"))
+                        || science_overflow_spend))
                     || (self.plays_planning_rules() && science_seat && is_space_gp)
                 {
                     1.0
@@ -16120,18 +16164,27 @@ impl AdvancedAi {
                     kind: kind.to_string(),
                     currency: currency.to_string(),
                 };
-                if bank + f64::EPSILON < price + reserve {
+                let effective_reserve = if science_overflow_spend {
+                    reserve.max(1_000.0)
+                } else {
+                    reserve
+                };
+                if bank + f64::EPSILON < price + effective_reserve {
                     continue;
                 }
                 let closes_age =
                     age_deadline.is_some() && Self::purchase_reaches_normal_age(g, pid, &action);
                 // On a Science seat, keep Faith for Great Scientists, Engineers,
                 // and Merchants instead of spending idle Faith on off-lane
-                // Writers, Artists, Musicians, Generals, or Admirals.
+                // Writers, Artists, Musicians, Generals, or Admirals — unless
+                // massive surplus Faith (>= 2,500, preserving >= 1,000 reserve)
+                // can fund a houseable Cultural creator to accelerate late
+                // civics (Communism, Globalization, Royal Society).
                 if self.plays_planning_rules()
                     && science_seat
                     && currency == "faith"
                     && !closes_age
+                    && !science_overflow_spend
                     && matches!(
                         kind,
                         "writer" | "artist" | "musician" | "general" | "admiral"
@@ -16165,12 +16218,6 @@ impl AdvancedAi {
                 // must keep its Faith for Apostles and Missionaries instead of
                 // dumping its Faith bank on an off-lane Great Artist or Merchant
                 // when a distant war temporarily puts the empire on a Recovery plan.
-                let religion_campaign_seat = self.active_victory_target(g)
-                    == Some(VictoryTarget::Religion)
-                    || (self.plays_planning_rules()
-                        && self.victory_target.is_none()
-                        && !adaptive_science_driver
-                        && self.victory_focus(g, pid).strategy == GrandStrategy::Religion);
                 if currency == "faith"
                     && !closes_age
                     && kind != "prophet"

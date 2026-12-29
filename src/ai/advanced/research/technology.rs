@@ -373,7 +373,44 @@ impl AdvancedAi {
             && culture_has_tourism_civic
             && !culture_war_needs_steel
             && !g.players[pid].techs.contains(&crate::name!("computers"));
-        let modernization = (!culture_tourism_preempts_modernization)
+        // Once a planning Science seat already holds its industrial/research
+        // base (`industrialization` + `chemistry` or `scientific_theory`) and
+        // is pushing toward `rocketry` with no threatened/falling cities and
+        // no recent attack on home cities, keep `rocketry` ahead of multi-step
+        // wartime modernization detours (`advanced_ballistics`, `refining`,
+        // `combustion`, `combined_arms`). Still keep `steel` (Urban Defenses)
+        // ahead when at war without Steel and either Steel is immediately
+        // available or a wartime rival fields >= 2x our military power.
+        let science_war_needs_steel_or_defense = g.at_war_with_a_major(pid)
+            && (g.player_city_ids(pid).into_iter().any(|cid| {
+                let city = &g.cities[&cid];
+                city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 6
+            }) || (!g.players[pid].techs.contains(&crate::name!("steel"))
+                && (g.available_techs(pid).contains(&crate::name!("steel"))
+                    || g.players.iter().any(|rival| {
+                        rival.id != pid
+                            && rival.alive
+                            && rival.is_major()
+                            && g.is_at_war(pid, rival.id)
+                            && g.military_power(rival.id) >= g.military_power(pid) * 2.0
+                    }))));
+        let science_near_rocketry_preempts_modernization = self.plays_planning_rules()
+            && (objective == GrandStrategy::Science
+                || self.active_victory_target(g) == Some(VictoryTarget::Science))
+            && self.phase_specialization_active(g)
+            && plan.threatened_city.is_none()
+            && !Self::our_cities_falling(g, pid)
+            && !g.players[pid].techs.contains(&crate::name!("rocketry"))
+            && g.players[pid]
+                .techs
+                .contains(&crate::name!("industrialization"))
+            && (g.players[pid].techs.contains(&crate::name!("chemistry"))
+                || g.players[pid]
+                    .techs
+                    .contains(&crate::name!("scientific_theory")))
+            && !science_war_needs_steel_or_defense;
+        let modernization = (!culture_tourism_preempts_modernization
+            && !science_near_rocketry_preempts_modernization)
             .then(|| {
                 self.wartime_modernization_tech(g, pid)
                     .filter(|tech| !self.modernization_yields_to_the_breaker(g, pid, *tech))
@@ -1929,6 +1966,87 @@ mod culture_tourism_tests {
             ai.wartime_defense_lifeline_goal(&g, 0, &plan),
             Some("steel"),
             "Modern-era outgunned war triggers proactive Steel lifeline even before enemy enters home reach and without ballistics"
+        );
+    }
+
+    #[test]
+    fn science_near_rocketry_keeps_rocketry_ahead_of_multi_step_war_modernization() {
+        let mut g = Game::new_full(2, 48, 28, 936_502, 250, 0, false);
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+        }
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        let home = g.found_city_for(0, (6, 8), None);
+        let far = g.found_city_for(1, (22, 12), None);
+        g.record_contact(0, 1);
+        g.at_war.insert((0, 1));
+        g.at_war.insert((1, 0));
+        g.world_era = 5;
+        g.turn = 135;
+        // Grant all techs up through Industrialization, Chemistry, Steel, and
+        // Flight/Radio prereqs so Rocketry is on the next few steps while a
+        // standing Field Cannon also asks for wartime modernization.
+        for (&tech, spec) in &g.rules.techs {
+            if spec.era <= 4 {
+                g.players[0].techs.insert(tech);
+            }
+        }
+        for tech in [
+            "steel",
+            "flight",
+            "radio",
+            "chemistry",
+            "replaceable_parts",
+            "steam_power",
+        ] {
+            if g.rules.techs.contains_key(tech) {
+                let mut stack = vec![Name::new(tech)];
+                while let Some(t) = stack.pop() {
+                    if g.players[0].techs.insert(t) {
+                        stack.extend(g.rules.techs[t.as_str()].requires.iter().copied());
+                    }
+                }
+            }
+        }
+        g.players[0].techs.remove(&crate::name!("rocketry"));
+        g.players[0]
+            .techs
+            .remove(&crate::name!("advanced_ballistics"));
+        g.spawn_test_unit("field_cannon", 0, g.cities[&home].pos);
+        g.spawn_test_unit("field_cannon", 0, (7, 8));
+        g.spawn_test_unit("line_infantry", 1, g.cities[&far].pos);
+        g.board_written();
+
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: Some(1),
+            target_city: Some(far),
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        assert!(
+            ai.wartime_modernization_tech(&g, 0).is_some(),
+            "fixture: standing unit at war asks for wartime modernization"
+        );
+        assert_eq!(
+            ai.technology_to_research(&g, 0, &plan),
+            Some(crate::name!("rocketry")),
+            "unthreatened planning Science seat with Steel + Industrialization + Chemistry finishes Rocketry ahead of optional wartime modernization"
+        );
+
+        // Once a home city was attacked recently, wartime modernization takes back priority.
+        g.cities.get_mut(&home).unwrap().last_attacked = g.turn - 2;
+        g.board_written();
+        assert_ne!(
+            ai.technology_to_research(&g, 0, &plan),
+            Some(crate::name!("rocketry")),
+            "recently attacked home city restores wartime modernization priority"
         );
     }
 }
