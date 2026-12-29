@@ -366,69 +366,6 @@ fn build(g: &mut Game, cid: u32, building: &str) {
     g.cities.get_mut(&cid).unwrap().buildings.push(building);
 }
 
-/// The city with the Woods has its Shrine and Temple before the city founded
-/// earlier; a seat that plays Religion for itself keeps the order of founding.
-#[test]
-fn the_city_that_can_host_the_wonder_has_its_temple_first() {
-    let (mut g, ai, first, second) = two_holy_sites();
-    let founded = [
-        ("shrine", first),
-        ("shrine", second),
-        ("temple", first),
-        ("temple", second),
-    ];
-    let order = |ai: &AdvancedAi, g: &Game| ai.faith_buildings_in_order(g, 0, &[first, second]);
-    assert_eq!(
-        order(&ai, &g),
-        [
-            ("shrine", second),
-            ("temple", second),
-            ("shrine", first),
-            ("temple", first),
-        ]
-    );
-    let religion = AdvancedAi::targeting(VictoryTarget::Religion);
-    assert_eq!(order(&religion, &g), founded);
-
-    // A city of another faith builds nothing for ours.
-    let mut lost = g.clone();
-    let city = lost.cities.get_mut(&second).unwrap();
-    city.pressure.insert("Hinduism".into(), 9000.0);
-    assert_eq!(order(&ai, &lost), founded);
-
-    // Served: back to the usual order.
-    build(&mut g, second, "shrine");
-    build(&mut g, second, "temple");
-    assert_eq!(order(&ai, &g), founded);
-}
-
-/// The Woods must be bare: the host offers no wonder on a resource.
-#[test]
-fn ground_for_the_wonder_is_bare_woods_beside_a_working_holy_site() {
-    let (mut g, ai, first, second) = two_holy_sites();
-    let site = holy_site(&g, second);
-    assert_eq!(ai.mahabodhi_host(&g, 0), Some(second));
-    assert!(!ai.wants_mahabodhi_ground(&g, 0));
-    assert!(!AdvancedAi::mahabodhi_ground_beside(
-        &g,
-        first,
-        holy_site(&g, first)
-    ));
-
-    let mut pillaged = g.clone();
-    pillaged.map.tiles.get_mut(&site).unwrap().pillaged = true;
-    assert_eq!(ai.mahabodhi_host(&pillaged, 0), None);
-
-    for pos in g.nbrs(site) {
-        let tile = g.map.tiles.get_mut(&pos).unwrap();
-        if tile.feature.is_some() {
-            tile.resource = Some(crate::name!("deer"));
-        }
-    }
-    assert_eq!(ai.mahabodhi_host(&g, 0), None);
-    assert!(ai.wants_mahabodhi_ground(&g, 0), "a new Holy Site wants it");
-}
-
 /// A live seat learns that a rival finished the wonder from the menu of a city
 /// that could host it.
 #[test]
@@ -460,6 +397,18 @@ fn a_menu_without_the_wonder_ends_the_loan() {
     );
     build(&mut g, second, "temple");
     assert!(AdvancedAi::mahabodhi_settled(&g, 0));
+
+    // A pillaged Holy Site or Woods with a resource explain the gap.
+    let site = holy_site(&g, second);
+    let mut pillaged = g.clone();
+    pillaged.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    assert!(!AdvancedAi::mahabodhi_settled(&pillaged, 0));
+    let mut deer = g.clone();
+    for pos in g.nbrs(site) {
+        deer.map.tiles.get_mut(&pos).unwrap().resource = Some(crate::name!("deer"));
+    }
+    assert!(!AdvancedAi::mahabodhi_settled(&deer, 0));
+
     menus(&mut g, &bare, &offered);
     assert!(!AdvancedAi::mahabodhi_settled(&g, 0), "still on offer");
 

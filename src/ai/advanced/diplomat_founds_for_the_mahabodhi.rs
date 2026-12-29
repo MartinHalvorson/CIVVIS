@@ -95,16 +95,6 @@
 //! Temple pays little there: Civilization VI casts its computers' votes in the
 //! World Congress.
 //!
-//! **The Temple goes where the wonder can stand** (2026-12-29). The wonder
-//! takes a Temple in the city and Woods of its own beside the Holy Site. The
-//! Religion opening gave Faith buildings out in the order the cities were
-//! founded and Holy Sites to the most Faith. In 16 of 22 live founding games
-//! the first Temple stood where the wonder could not, and in 12 of those a
-//! finished Holy Site with the Woods stood in another city. While the seat
-//! founds, that city has its Shrine and Temple first
-//! ([`AdvancedAi::mahabodhi_host`]), and until there is one a new Holy Site
-//! goes beside Woods.
-//!
 //! Off, below Deity, on the Religion target, or in a lobby without both
 //! victories, nothing changes.
 
@@ -143,35 +133,45 @@ impl AdvancedAi {
     /// A live seat is not told. The bridge fills that list only when the host
     /// refuses an order for the wonder in every city, and the host's menu
     /// (`Game::host_buildable`) keeps a wonder a rival has finished from being
-    /// ordered at all. The menu says it instead: a city that could host the
-    /// wonder and is not offered it. In five of seven live games that missed
-    /// the wonder the loan ran on for 24 to 40 turns after that.
+    /// ordered at all. The menu says it instead
+    /// ([`Self::menu_leaves_the_mahabodhi_out`]).
     fn mahabodhi_settled(g: &Game, pid: usize) -> bool {
-        let wonder = crate::name!("mahabodhi_temple");
         g.wonder_built(MAHABODHI_TEMPLE)
-            || g.host_unavailable_wonders.contains(&wonder)
-            || (g.players[pid].religion.is_some()
-                && g.players[pid].civics.contains(&crate::name!("theology"))
-                && !g
-                    .map
-                    .tiles
-                    .values()
-                    .any(|tile| tile.wonder_foundation == Some(wonder))
-                && g.player_city_ids(pid).iter().any(|cid| {
-                    g.host_buildable
-                        .get(cid)
-                        .is_some_and(|menu| !menu.contains_key("wonder:mahabodhi_temple"))
-                        && Self::has_a_whole_temple(g, *cid)
-                        && Self::has_mahabodhi_ground(g, *cid)
-                }))
+            || g.host_unavailable_wonders
+                .contains(&crate::name!("mahabodhi_temple"))
+            || Self::menu_leaves_the_mahabodhi_out(g, pid)
     }
 
-    /// Whether the Mahabodhi Temple could stand beside a Holy Site of `cid`
-    /// on `site`: bare Woods of the city, within its reach. The host has not
-    /// offered it on Woods that hold a resource.
-    pub(super) fn mahabodhi_ground_beside(g: &Game, cid: u32, site: Pos) -> bool {
+    /// Whether a city of ours that meets every condition of the wonder is not
+    /// offered it by the host, with none of ours begun: a rival has it. In
+    /// five of seven live games that missed the wonder the loan ran on for 24
+    /// to 40 turns after that; in the 15 that built it no menu said so before.
+    fn menu_leaves_the_mahabodhi_out(g: &Game, pid: usize) -> bool {
+        let wonder = crate::name!("mahabodhi_temple");
+        g.players[pid].religion.is_some()
+            && g.players[pid].civics.contains(&crate::name!("theology"))
+            && g.player_city_ids(pid).iter().any(|cid| {
+                g.host_buildable
+                    .get(cid)
+                    .is_some_and(|menu| !menu.contains_key("wonder:mahabodhi_temple"))
+                    && Self::could_host_the_mahabodhi(g, *cid)
+            })
+            && !g
+                .map
+                .tiles
+                .values()
+                .any(|tile| tile.wonder_foundation == Some(wonder))
+    }
+
+    /// A whole Temple in `cid`, and bare Woods of the city beside a working
+    /// Holy Site. The host has not offered the wonder on Woods with a resource.
+    fn could_host_the_mahabodhi(g: &Game, cid: u32) -> bool {
         let city = &g.cities[&cid];
-        g.nbrs(site).into_iter().any(|pos| {
+        let temple = city.buildings.iter().any(|building| {
+            g.building_is_family(*building, crate::name!("temple"))
+                && !city.pillaged_buildings.contains(building)
+        });
+        let bare_woods = |pos: Pos| {
             city.owned_tiles.contains(&pos)
                 && g.wdist(pos, city.pos) <= 3
                 && g.map.get(pos).is_some_and(|tile| {
@@ -181,80 +181,13 @@ impl AdvancedAi {
                         && tile.wonder.is_none()
                         && !tile.is_a_building_site()
                 })
-        })
-    }
-
-    /// Whether `cid` has a working Holy Site with that ground beside it.
-    fn has_mahabodhi_ground(g: &Game, cid: u32) -> bool {
-        g.cities[&cid].districts.iter().any(|(district, site)| {
-            g.district_family(*district) == "holy_site"
-                && g.map.get(*site).is_some_and(|tile| !tile.pillaged)
-                && Self::mahabodhi_ground_beside(g, cid, *site)
-        })
-    }
-
-    fn has_a_whole_temple(g: &Game, cid: u32) -> bool {
-        let city = &g.cities[&cid];
-        city.buildings.iter().any(|building| {
-            g.building_is_family(*building, crate::name!("temple"))
-                && !city.pillaged_buildings.contains(building)
-        })
-    }
-
-    /// While the seat founds for the wonder, whether it still wants a Holy
-    /// Site with ground for it.
-    pub(super) fn wants_mahabodhi_ground(&self, g: &Game, pid: usize) -> bool {
-        self.diplomat_founding
-            && !g
-                .player_city_ids(pid)
-                .iter()
-                .any(|cid| Self::has_mahabodhi_ground(g, *cid))
-    }
-
-    /// The city that has its Shrine and Temple first while the seat founds for
-    /// the wonder: of those of our faith that can host it, one with a Shrine,
-    /// then the most Production. `None` once any of them has its Temple.
-    pub(super) fn mahabodhi_host(&self, g: &Game, pid: usize) -> Option<u32> {
-        if !self.diplomat_founding {
-            return None;
-        }
-        let religion = g.players[pid].religion.as_deref()?;
-        let hosts: Vec<u32> = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter(|cid| {
-                g.city_religion(&g.cities[cid]) == Some(religion)
-                    && Self::has_mahabodhi_ground(g, *cid)
+        };
+        temple
+            && city.districts.iter().any(|(district, site)| {
+                g.district_family(*district) == "holy_site"
+                    && g.map.get(*site).is_some_and(|tile| !tile.pillaged)
+                    && g.nbrs(*site).into_iter().any(bare_woods)
             })
-            .collect();
-        if hosts.iter().any(|cid| Self::has_a_whole_temple(g, *cid)) {
-            return None;
-        }
-        hosts.into_iter().max_by(|a, b| {
-            let shrine = |cid: &u32| Self::city_holds_family(g, &g.cities[cid], "shrine");
-            let production = |cid: &u32| g.city_yields(*cid).production;
-            shrine(a)
-                .cmp(&shrine(b))
-                .then_with(|| production(a).total_cmp(&production(b)))
-                .then_with(|| b.cmp(a))
-        })
-    }
-
-    /// The Shrines and then the Temples of `cities`, in the order the seat
-    /// gives them out: [`Self::mahabodhi_host`] has both of its own first.
-    pub(super) fn faith_buildings_in_order(
-        &self,
-        g: &Game,
-        pid: usize,
-        cities: &[u32],
-    ) -> Vec<(&'static str, u32)> {
-        let host = self.mahabodhi_host(g, pid);
-        let mut order: Vec<(&'static str, u32)> = ["shrine", "temple"]
-            .into_iter()
-            .flat_map(|family| cities.iter().map(move |cid| (family, *cid)))
-            .collect();
-        order.sort_by_key(|(_, cid)| Some(*cid) != host);
-        order
     }
 
     /// See the module. Runs once a turn, before the turn reads its target and
