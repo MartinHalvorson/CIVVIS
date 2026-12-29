@@ -266,6 +266,14 @@ pub(super) fn target_mix(args: &[String]) -> String {
     text(args, "--target-mix").unwrap_or_else(|| civvis::ai::player::TRAINING_TARGETS.to_string())
 }
 
+/// How a batch's games are shared between the standard table and the CPL one.
+pub(super) fn table_mix(args: &[String]) -> Option<TableMix> {
+    if present(args, "--table-mix") && text(args, "--table-mix").is_none() {
+        refuse("--table-mix takes shares, such as cpl:70,standard:30");
+    }
+    parsed(args, "--table-mix", TableMix::parse)
+}
+
 impl Profile {
     /// The standard screen, which a batch plays when no flag changes it.
     ///
@@ -278,6 +286,8 @@ impl Profile {
     pub(super) fn screen() -> Profile {
         let speed = GameSpeed::Online;
         Profile {
+            cpl: false,
+            draw_stride: SCREEN_PLAYERS,
             target_mix: civvis::ai::player::parse_targets(civvis::ai::player::TRAINING_TARGETS)
                 .expect("the training targets parse"),
             players: SCREEN_PLAYERS,
@@ -380,6 +390,7 @@ impl Profile {
     /// The board, the clock and the victories, and what is recorded of a game.
     fn read_table(&mut self, args: &[String]) {
         self.players = number(args, "--players", SCREEN_PLAYERS as i64).max(2) as usize;
+        self.draw_stride = self.players;
         self.target_mix =
             civvis::ai::player::parse_targets(&target_mix(args)).unwrap_or_else(|why| refuse(why));
         self.width = number(args, "--width", SCREEN_WIDTH as i64) as i32;
