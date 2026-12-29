@@ -6564,3 +6564,41 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
         self.assertIn('<a class="strange-civvis" href="./" target="_top" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>', debugger)
         self.assertIn('title="${escapeAttr(`${name} · ${series}: ${held} plays it now${blurb ? ` — ${blurb}` : ""}`)}"', debugger)
         self.assertIn("Hover any strategy to read its playbook", debugger)
+
+    def test_game_setup_and_ai_strategy_controls_have_newcomer_tooltips(self):
+        page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
+        for control_id in (
+            "np",
+            "mapshape",
+            "maptype",
+            "startera",
+            "gamespeed",
+            "baseruleset",
+            "leaderpool",
+            "leaderselection",
+            "mappoles",
+            "worldage",
+            "startposition",
+            "disasters",
+            "barbarians",
+            "leader",
+            "difficulty",
+            "setup-start",
+            "strategyplayer",
+            "reasonlevel",
+            "reasontopic",
+        ):
+            with self.subTest(control=control_id):
+                self.assertRegex(page, rf'id="{re.escape(control_id)}"[^>]+title="[^"]+"')
+        for victory in ("science", "culture", "religious", "diplomatic", "domination", "score"):
+            with self.subTest(victory=victory):
+                self.assertRegex(
+                    page,
+                    rf'<label class="victory-option" title="[^"]+"><input type="checkbox" id="victory-{victory}"',
+                )
+        for details_id in ("game-advanced-settings", "game-mod-settings"):
+            block = page.split(f'id="{details_id}"', 1)[1].split("</details>", 1)[0]
+            self.assertRegex(block, r'<summary title="[^"]+">')
+        self.assertRegex(page, r'onclick=\'openPedia\(\)\' title="[^"]+"')
+        self.assertRegex(page, r'onclick=\'openTree\("techs"\)\' title="[^"]+"')
+        self.assertRegex(page, r'onclick=\'openTree\("civics"\)\' title="[^"]+"')
