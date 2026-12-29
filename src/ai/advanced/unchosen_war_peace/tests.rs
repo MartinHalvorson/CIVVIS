@@ -568,3 +568,35 @@ fn science_seat_still_reads_the_planned_city_count() {
         "the exemption covers the Culture and Religion lanes only"
     );
 }
+
+#[test]
+fn outgunned_planning_science_seat_at_city_cap_still_offers_early_peace_with_frozen_parity() {
+    let (mut g, mut plan) = two_majors();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_unchosen_war_takes_the_first_peace();
+    ai.observe_unchosen_wars(&g, 0);
+    g.turn += 1;
+    g.at_war.insert((0, 1));
+    let declared = g.turn;
+    watch(&mut ai, &mut g, UNCHOSEN_WAR_PEACE_AGE);
+
+    let rival_home = g.cities[&g.player_city_ids(1)[0]].pos;
+    for _ in 0..8 {
+        g.spawn_test_unit("knight", 1, rival_home);
+    }
+    plan.desired_cities = g.player_city_ids(0).len();
+    plan.strategy = GrandStrategy::Science;
+    assert_eq!(
+        ai.unchosen_war_peace_since(&g, 0, 1, &plan),
+        Some(declared),
+        "outgunned planning Science seat at planned city count offers early peace"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.unchosen_war_peace_since(&g, 0, 1, &plan),
+        None,
+        "frozen rival preserves legacy city-count block"
+    );
+}

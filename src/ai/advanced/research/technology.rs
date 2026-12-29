@@ -353,13 +353,18 @@ impl AdvancedAi {
                 .contains(&crate::name!("cultural_heritage"));
         let culture_war_needs_steel = g.at_war_with_a_major(pid)
             && !g.players[pid].techs.contains(&crate::name!("steel"))
-            && (g.available_techs(pid).contains(&crate::name!("steel"))
+            && (plan.strategy == GrandStrategy::Recovery
+                || g.available_techs(pid).contains(&crate::name!("steel"))
+                || g.player_city_ids(pid).into_iter().any(|cid| {
+                    let city = &g.cities[&cid];
+                    city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 10
+                })
                 || g.players.iter().any(|rival| {
                     rival.id != pid
                         && rival.alive
                         && rival.is_major()
                         && g.is_at_war(pid, rival.id)
-                        && g.military_power(rival.id) > g.military_power(pid) * 1.25
+                        && g.military_power(rival.id) >= g.military_power(pid) * 0.80
                 }));
         let culture_tourism_preempts_modernization = self.plays_planning_rules()
             && objective == GrandStrategy::Culture
@@ -1830,7 +1835,19 @@ mod culture_tourism_tests {
         assert_eq!(
             ai.technology_to_research(&g, 0, &plan),
             Some(crate::name!("flight")),
-            "planning unthreatened Culture seat with Conservation and military parity rushes Flight even without Steel"
+            "planning unthreatened Culture seat with Conservation and military superiority rushes Flight even without Steel"
+        );
+
+        // Once the enemy matches or exceeds 0.80x our military power at war
+        // without Steel, wartime modernization / Steel stays ahead of Flight
+        // so the Culture empire does not lose cities without Urban Defenses.
+        g.spawn_unit("field_cannon", 1, (14, 12));
+        g.spawn_unit("field_cannon", 1, (15, 12));
+        g.board_written();
+        assert_ne!(
+            ai.technology_to_research(&g, 0, &plan),
+            Some(crate::name!("flight")),
+            "warring Culture seat facing >= 0.80x enemy power without Steel keeps wartime modernization ahead of Flight"
         );
     }
 }
