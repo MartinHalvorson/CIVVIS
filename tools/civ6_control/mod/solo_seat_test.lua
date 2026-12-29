@@ -3197,16 +3197,9 @@ g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 offers(g, 0); g.agent.DiplomacyManager.RequestSession(1, 0, "DENOUNCE")
 assert(#g.talks == 0); theirs(g)
 assert(g.talks[1] == "1>0 DENOUNCE" and table.concat(g.acts, ",") == "1>0 denounces", "said, and done")
--- A busy diplomacy screen stopped a legal declaration on the Cree at
--- t90 (single-20261225T040308Z). Exercise the complete order path, including
--- the Solo adapter and the game core's handler, while the session stays open.
+-- Exercise the complete order path, including the installed agent and Solo adapter.
 do
-	local function busyWar(target, verb, setup)
-		local h = game(0, person)
-		fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
-		h.shared.WarTypes.FORMAL_WAR = "formal"
-		local key = target .. ">1"
-		h.sessions[key] = 42
+	local function controller(h)
 		local function stub()
 			return setmetatable({}, {
 				__index = function() return stub() end, __call = function() return stub() end,
@@ -3218,11 +3211,56 @@ do
 				HotseatSeat = 1, HotseatSeats = {1, 2}, HotseatSeatsNeverWar = false },
 			CivvisSolo = h.agent.CivvisSolo, Players = h.shared.Players,
 			DiplomacyManager = h.agent.DiplomacyManager,
+			DealManager = h.agent.DealManager, DealDirection = h.shared.DealDirection,
+			DealItemTypes = h.shared.DealItemTypes, DealProposalAction = h.shared.DealProposalAction,
 			PlayerOperations = { PARAM_PLAYER_ONE = "one", PARAM_PLAYER_TWO = "two" },
 			Game = { GetCurrentGameTurn = function() return 90 end },
 			Automation = { Log = function() end }, print = function() end,
 		}, { __index = function(_, k) if _G[k] ~= nil then return _G[k] end; return stub() end })
 		run("CivvisControlAgent.lua", agent)
+		return agent
+	end
+	-- No session is opened if the working deal fails validation. The
+	-- person must find neither a proposal nor its unsent Gold on return.
+	for _, mode in ipairs({"invalid", "interrupted", "valid"}) do
+		local h = game(0, person)
+		fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
+		local agent = controller(h)
+		local get = h.shared.DealManager.GetWorkingDeal
+		h.shared.DealManager.GetWorkingDeal = function(direction, from, to)
+			local d = get(direction, from, to)
+			local add = d.AddItemOfType
+			function d:AddItemOfType(...)
+				local item = add(self, ...)
+				function item:GetMaxAmount() return 500 end
+				function item:IsValid() return true end
+				return item
+			end
+			function d:IsValid() return mode == "valid" end
+			return d
+		end
+		local checked
+		h.validate = function(items)
+			checked = items[1]:GetAmount()
+			if mode == "interrupted" then error("validation interrupted") end
+		end
+		agent.Players[1].GetTreasury = function() return { GetGoldBalance = function() return 500 end } end
+		local ok, why = agent.CivvisApplyOrder(agent.Players[1], 1, {
+			kind = "aid_gift", subject = 0, verb = "TRIBUTE", x = 40,
+		}, 90)
+		assert(checked == 40 and ok == (mode == "valid"), tostring(why))
+		theirs(h)
+		assert(#h.table(1, 0) == 0 and #h.deals == 0, mode .. " tribute left on the table")
+	end
+	-- A busy diplomacy screen stopped a legal declaration on the Cree at
+	-- t90 (single-20261225T040308Z). Keep the session open through the order.
+	local function busyWar(target, verb, setup)
+		local h = game(0, person)
+		fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
+		h.shared.WarTypes.FORMAL_WAR = "formal"
+		local key = target .. ">1"
+		h.sessions[key] = 42
+		local agent = controller(h)
 		if setup then setup(h, agent) end
 		local ok, why = agent.CivvisApplyOrder(agent.Players[1], 1, {
 			kind = "war", subject = target, verb = verb,
