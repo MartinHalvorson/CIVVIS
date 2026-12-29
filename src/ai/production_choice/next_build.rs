@@ -437,7 +437,7 @@ impl<'a> NextBuild<'a> {
         if turns > hard_cap {
             return true;
         }
-        let probe = unit(kind.to_string());
+        let probe = unit(kind);
         g.player_city_ids(pid).into_iter().any(|other| {
             other != cid
                 && g.can_produce(pid, other, &probe)
