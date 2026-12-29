@@ -2493,10 +2493,10 @@ function playerHudEloValue(player) {
 function ratedTableInPlay() {
   return Boolean(state?.players?.some(player => playerHudEloValue(player) !== null));
 }
-// A named table says who is really playing each seat: those rated agents, or
-// the mirror of a Civilization VI game ("Firaxis", "CIVVIS MoonshotMaven").
+// Include the unrated controllers in a game you play and the mirror of a
+// Civilization VI game ("Firaxis", "CIVVIS MoonshotMaven").
 function namedTableInPlay() {
-  return Boolean(state?.players?.some(player => player.ai_username));
+  return Boolean(state?.players?.some(player => player.ai_username || player.ai_controller));
 }
 
 // Both classes of device, as one arsenal.
@@ -2567,9 +2567,8 @@ const PLAYER_HUD_SHED_ORDER = [
 // holds each civilization, what it is rated, and the odds that rating gave
 // it. Those four columns are the last to step aside there, the name last of
 // all, and everything else gives way in the order above (so the leader's
-// name goes first). The mirror of a Civilization VI game holds them too: its
-// names say which seats are that game's own AI. At any other table a player's
-// name is a handle generated for the one game and is the first to go.
+// name goes first). The mirror of a Civilization VI game and a person's
+// game hold the names of the AIs they play against too.
 const PLAYER_HUD_RATED_TABLE_HOLDS = ["win_delta", "win_start", "elo", "player"];
 function playerHudShedOrder() {
   if (!namedTableInPlay()) return PLAYER_HUD_SHED_ORDER;
@@ -2971,13 +2970,17 @@ function playerHudColumnFlex(column, bias) {
     (column.block === "identity" ? bias : 1);
 }
 
-// MoonshotMaven needs 82px in Verdana at the 9px minimum, plus the cell's
-// insets and a little room for rounding. The temporary width applies only
-// after Player gives way for space and never changes the saved widths.
+// MoonshotMaven needs 82px in Verdana at the 9px minimum, or 89px
+// with the star for a customized agent. Allow for the cell's insets and
+// rounding without changing saved widths or widening other games.
 function playerHudContentFloor(key) {
-  const pinned = playerHudColumnMinPx.get(key) || 0;
-  return key === "civ" && playerHudShedColumns.has("player") && state?.players?.some(compactStrategyName)
-    ? Math.max(92, pinned) : pinned;
+  let floor = playerHudColumnMinPx.get(key) || 0;
+  if (key !== "civ" || !playerHudShedColumns.has("player")) return floor;
+  for (const player of state?.players || []) {
+    const name = compactStrategyName(player);
+    if (name) floor = Math.max(floor, name.endsWith("*") ? 98 : 92);
+  }
+  return floor;
 }
 
 function playerHudColumnMinExpr(column) {
@@ -28080,8 +28083,11 @@ function drawPlayerHud() {
         ? ` · ${p.agenda.name}${shownStance ? ` (${shownStance} of ${whom})` : ""}: ${p.agenda.description}`
         : "";
       const playerName = seatPlayerName(p);
-      const compactName = playerHudShedColumns.has("player") ? compactStrategyName(p) : "";
-      const civTitle = empireTitle + (compactName ? ` · ${playerName}` : "") +
+      const compactName = compactStrategyName(p);
+      const playerTitle = p.ai_controller
+        ? [playerName, p.ai_strat_label, p.ai_name && `Nickname ${p.ai_name}`].filter(Boolean).join(" · ")
+        : playerName;
+      const civTitle = empireTitle + (compactName ? ` · ${playerTitle}` : "") +
         (teamWord && ` · ${teamWord}`) + (shownStance ? ` · ${leader} ${shownStance} of ${whom}` : "");
       const age = ["heroic", "golden", "normal", "dark"].includes(p.age) ? p.age : "";
       const ageLabel = age ? titleCase(age) : "—";
@@ -28100,6 +28106,7 @@ function drawPlayerHud() {
       const playerEloDelta = signedEloDelta(playerHudEloDeltaValue(p));
       const leagueTitle = isPerson
         ? `You · ${playerName} · no rating changes in this game`
+        : p.ai_controller ? playerTitle
         : p.ai_username
         ? `${playerName} · ${p.ai_strat_label || p.ai_username}` +
           `${playerHudEloValue(p) === null ? "" : ` · Elo ${playerEloLabel(p)}`}` +
@@ -28157,7 +28164,7 @@ function drawPlayerHud() {
               `title="${escapeAttr(watchTitle)}" aria-label="Watch as ${escapeAttr(p.civ)}">Watch as</button>`;
           case "player":
             return `<button class="diplomacy-identity" data-hud-col="player" ${dossierAttrs}>` +
-              `<span class="diplomacy-identity-field" title="${leagueTitle}">${seatPlayerLines(playerName)}</span></button>`;
+              `<span class="diplomacy-identity-field" title="${escapeAttr(leagueTitle)}">${seatPlayerLines(playerName)}</span></button>`;
           case "elo":
             return `<button class="diplomacy-identity${leads("elo")}" data-hud-col="elo" ${dossierAttrs}>` +
               `<span class="diplomacy-identity-field diplomacy-elo" title="${escapeAttr(playerEloTitle(p))}">` +
@@ -28925,6 +28932,9 @@ function civDossier(p, rank, relation) {
       (playerHudEloValue(p) === null ? ""
         : row("Elo", playerEloLabel(p), escapeAttr(playerEloTitle(p)))) +
       oddsRows
+    : p.ai_controller
+    ? row("Agent", escapeAttr(p.ai_strat_label || p.ai_controller), "Which AI plays this seat") +
+      row("Nickname", escapeAttr(p.ai_name), "Generated for this AI seat") + oddsRows
     : p.ai_name
     ? row("AI player", seatPlayerName(p),
         strategy ? `Generated from this AI's ${titleCase(strategy)} strategy` : "Generated for this AI seat") +
@@ -32361,6 +32371,7 @@ const SITE_AGENT_STORY = "CIVVIS's own rule-based agent, written in Rust and run
 function siteAgentName(p) {
   return p?.ai_username
     ? `${reasonEscape(seatPlayerName(p))}${p.ai_strat_label ? ` · ${reasonEscape(p.ai_strat_label)}` : ""}`
+    : p?.ai_controller ? reasonEscape(p.ai_strat_label || p.ai_controller)
     : "CIVVIS Advanced AI";
 }
 const LIVE_SEAT_STORY = "CIVVIS’s rule-based agent gives every order for this seat inside a real game of Civilization VI";
