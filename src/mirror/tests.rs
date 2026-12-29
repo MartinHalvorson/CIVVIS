@@ -4537,6 +4537,23 @@ fn a_levelled_live_spy_promotes_from_the_host_menu() {
 }
 
 #[test]
+fn the_shuffle_switch_comes_from_the_lobby_and_goes_with_it() {
+    let mut game = crate::game::Game::new(2, 8, 8, 42, 250, 0);
+    let shuffled = |game: &crate::game::Game| game.game_mode("GAMEMODE_TREE_RANDOMIZER");
+    for (modes, on) in [
+        (
+            r#"{"modes":["GAMEMODE_HEROES","GAMEMODE_TREE_RANDOMIZER"]}"#,
+            true,
+        ),
+        (r#"{"modes":["GAMEMODE_MONOPOLIES"]}"#, false),
+        ("{}", false),
+    ] {
+        apply_seat_rules(&mut game, &serde_json::from_str(modes).unwrap());
+        assert_eq!(shuffled(&game), on, "{modes}");
+    }
+}
+
+#[test]
 fn the_monopolies_switch_crosses_even_when_victories_are_absent() {
     let mut game = crate::game::Game::new(2, 8, 8, 42, 250, 0);
     let seat: Seat = serde_json::from_str(r#"{"modes":["GAMEMODE_MONOPOLIES"]}"#).unwrap();

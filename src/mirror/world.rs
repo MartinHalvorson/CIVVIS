@@ -102,7 +102,7 @@ pub(super) fn apply_host_congress(
     }
 }
 
-/// Copy the host's Monopolies switch and victory checkboxes. Firaxis's
+/// Copy the host's Monopolies and Tech and Civic Shuffle switches and its victory checkboxes. Firaxis's
 /// `technology`/`conquest` names map to CIVVIS's `science`/`domination`.
 pub(super) fn apply_seat_rules(game: &mut crate::game::Game, seat: &Seat) {
     if seat.no_barbarians == Some(true) {
@@ -112,10 +112,15 @@ pub(super) fn apply_seat_rules(game: &mut crate::game::Game, seat: &Seat) {
             }
         }
     }
-    if seat.modes.iter().any(|id| id == "GAMEMODE_MONOPOLIES") {
-        game.game_modes.insert("monopolies".to_owned());
-    } else {
-        game.game_modes.remove("monopolies");
+    for (id, mode) in [
+        ("GAMEMODE_MONOPOLIES", "monopolies"),
+        ("GAMEMODE_TREE_RANDOMIZER", "GAMEMODE_TREE_RANDOMIZER"),
+    ] {
+        if seat.modes.iter().any(|on| on == id) {
+            game.game_modes.insert(mode.to_owned());
+        } else {
+            game.game_modes.remove(mode);
+        }
     }
     // The older rule sets have no Diplomatic victory. What the host answers for
     // a victory it does not know is not to be relied on.

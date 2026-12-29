@@ -138,3 +138,34 @@ fn a_fixed_technology_the_host_does_not_have_is_not_ordered() {
         std::sync::Arc::new(BTreeMap::from([(0, BTreeMap::from([(pottery, false)]))]));
     assert!(offers(&g, writing), "listed, with no answer");
 }
+
+/// Tech and Civic Shuffle hides the way there, for the roots of our tree too.
+#[test]
+fn a_technology_the_shuffle_hides_is_not_ordered() {
+    let mut g = Game::new(2, 24, 16, 21, 250, 0);
+    let [mining, masonry, sailing] = ["mining", "masonry", "sailing"].map(|name| Name::new(name));
+    g.players[0].techs.insert(mining);
+    let shown = BTreeMap::from([(mining, vec![])]);
+    g.set_host_research_prerequisites(shown).unwrap();
+    let answers = BTreeMap::from([(mining, false)]);
+    g.host_research_eligibility = std::sync::Arc::new(BTreeMap::from([(0, answers)]));
+    let offers = |g: &Game, tech| AdvancedAi::host_offers_research(g, 0, tech);
+    assert!(offers(&g, sailing), "a root the export left out");
+    g.game_modes.insert("GAMEMODE_TREE_RANDOMIZER".into());
+    assert!(!offers(&g, masonry));
+    assert!(!offers(&g, sailing));
+}
+
+/// The end of the tree is asked for as before: not every ruleset lists it.
+#[test]
+fn a_repeatable_technology_the_host_did_not_list_stays_on_offer() {
+    let mut g = Game::new(2, 24, 16, 21, 250, 0);
+    let [last, before] = [crate::name!("writing"), crate::name!("pottery")];
+    g.edit_rules().techs.get_mut(&last).unwrap().repeatable = true;
+    g.set_host_research_prerequisites(BTreeMap::from([(before, vec![])]))
+        .unwrap();
+    let answers = BTreeMap::from([(before, false)]);
+    g.host_research_eligibility = std::sync::Arc::new(BTreeMap::from([(0, answers)]));
+    g.players[0].techs.insert(before);
+    assert!(AdvancedAi::host_offers_research(&g, 0, last));
+}

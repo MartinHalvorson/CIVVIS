@@ -1874,21 +1874,29 @@ end
 -- Another mod can move a governor's promotions about: `GovernorPromotionSets`, which the
 -- stock screen reads (GovernorDetailsPanel.lua:159). The planner knows the shipped ones, and
 -- would ask for one this governor no longer has all game, with the title unspent. Then name
--- the lowest promotion there that is open (`CanEarnPromotion`, :186). Nil for one they have.
+-- the lowest promotion there that is open (`CanEarnPromotion`, :186), and with none left the
+-- lowest of the seat's other governors. Nil for a promotion this governor has.
 function CivvisK.governorPromotion(governors, governor, wanted)
 	return try(function()
-		local open = nil;
+		local appointed, who, open, first = {}, nil, nil, nil;
+		local _, list = governors:GetGovernorList();
+		for _, held in ipairs(list or {}) do
+			local row = GameInfo.Governors[held:GetType()];
+			if row ~= nil then appointed[row.GovernorType] = row; end
+		end
 		for set in GameInfo.GovernorPromotionSets() do
-			if set.GovernorType == governor.GovernorType then
-				if set.GovernorPromotion == wanted then return nil; end
-				local row = GameInfo.GovernorPromotions[set.GovernorPromotion];
-				if row ~= nil and row.Level ~= 0 and (open == nil or row.Level < open.Level)
-						and governors:CanEarnPromotion(governor.Hash, row.Hash) then
-					open = row;
+			local own = set.GovernorType == governor.GovernorType;
+			if own and set.GovernorPromotion == wanted then return nil; end
+			local holder = own and governor or appointed[set.GovernorType];
+			local row = holder and GameInfo.GovernorPromotions[set.GovernorPromotion];
+			if row and row.Level ~= 0 then
+				local order = row.Level + (own and 0 or 100);
+				if (first == nil or order < first) and governors:CanEarnPromotion(holder.Hash, row.Hash) then
+					who, open, first = holder, row, order;
 				end
 			end
 		end
-		return open;
+		return open and { governor = who, promotion = open };
 	end, nil);
 end
 
@@ -2075,14 +2083,17 @@ local function survey()
 		-- (`BetterBalancedGame.modinfo`), or for a build with another id its signature
 		-- promotion row, so the live mirror loads the BBG rules overlay instead of stock
 		-- Gathering Storm. A governor mod can carry that row alone (AfireBao's has BBG's
-		-- governors and no other rule of it), so BBG's own victory has to be there too.
+		-- governors and no other rule of it), so a policy of BBG's own has to be there too.
 		bbg = try(function()
 			local active = Modding ~= nil and Modding.IsModActive ~= nil
 				and Modding.IsModActive("cb84075d-5007-4207-b662-c35a5f7be260") == true;
 			local row = GameInfo ~= nil and GameInfo.GovernorPromotions ~= nil
-				and GameInfo.GovernorPromotions["BBG_AGRICULTURE_PROMOTION"] ~= nil
-				and GameInfo.Victories["VICTORY_TRADITIONAL_DOMINATION"] ~= nil;
-			return (active or row) or nil;
+				and GameInfo.GovernorPromotions["BBG_AGRICULTURE_PROMOTION"] ~= nil;
+			if active or not row then return active or nil; end
+			for policy in GameInfo.Policies() do
+				if string.find(policy.PolicyType, "^BBG_") then return true; end
+			end
+			return nil;
 		end, nil),
 		-- Public lobby settings (`SetupParameters.xml`, MPH league presets): nil
 		-- when standard so non-league logs stay unchanged.
@@ -22884,7 +22895,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		local governors = try(function() return player.GetGovernors and player:GetGovernors(); end);
 		if governors == nil then return false, "no_governors"; end
 		local instead = CivvisK.governorPromotion(governors, governor, promotionName);
-		if instead ~= nil then promotion, promotionName = instead, instead.GovernorPromotionType; end
+		if instead ~= nil then
+			governor, promotion = instead.governor, instead.promotion;
+			governorName, promotionName = governor.GovernorType, promotion.GovernorPromotionType;
+		end
 		if promotion == nil then return false, "unknown_" .. promotionType; end
 		if not try(function()
 			return governors:CanEarnPromotion(governor.Hash, promotion.Hash);

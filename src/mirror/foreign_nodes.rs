@@ -37,24 +37,33 @@ pub(super) fn bridged(
         return None;
     }
     let bridge = |node: &HostNode| {
-        let [mut requires, mut passed] = [BTreeSet::new(), BTreeSet::new()];
+        let mut requires = BTreeSet::new();
+        let mut seen = BTreeSet::new();
         // Is an unknown node still to come, and is there nothing else to wait for?
         let [mut to_come, mut clear] = [false, true];
-        let mut ahead: Vec<&str> = node.requires.iter().map(String::as_str).collect();
-        while let Some(name) = ahead.pop() {
+        // A node, and whether it is in front of an unknown one the seat has.
+        // That one can have come without it, by a free technology or a boost.
+        let mut ahead: Vec<(&str, bool)> = Vec::new();
+        ahead.extend(node.requires.iter().map(|name| (name.as_str(), false)));
+        while let Some((name, past)) = ahead.pop() {
             let has = done.contains(name);
+            if (past && !has) || !seen.insert((name, past)) {
+                continue;
+            }
             if known(name) {
                 requires.insert(name);
                 clear &= has;
-            } else if passed.insert(name) {
-                let row = foreign.get(name)?;
-                let ready = row
-                    .requires
-                    .iter()
-                    .all(|parent| done.contains(parent.as_str()));
+            } else {
+                let Some(row) = foreign.get(name) else {
+                    if past {
+                        continue;
+                    }
+                    return None;
+                };
+                let ready = (row.requires.iter()).all(|parent| done.contains(parent.as_str()));
                 to_come |= !has;
                 clear &= has || !ready || row.can != Some(false);
-                ahead.extend(row.requires.iter().map(String::as_str));
+                ahead.extend(row.requires.iter().map(|parent| (parent.as_str(), has)));
             }
         }
         let opens = to_come && clear && !done.contains(node.name.as_str());
@@ -140,6 +149,26 @@ mod tests {
         let mut silent = given.clone();
         silent[1].can = None;
         assert_eq!(ours(&silent, &[]).unwrap()[0].can, None);
+    }
+
+    #[test]
+    fn what_a_foreign_node_needed_is_not_needed_once_the_seat_has_it() {
+        // Babylon gets X by its boost, without A.
+        let tree = [
+            node("A", &[], true),
+            node("B", &[], false),
+            node("X", &["A", "B"], false),
+            node("C", &["X"], true),
+        ];
+        let all = ours(&tree, &["X", "B"]).unwrap();
+        assert_eq!(all[2], node("C", &["B"], true));
+        // A itself still counts where C asks for it, whichever comes first.
+        for requires in [["A", "X"], ["X", "A"]] {
+            let mut tree = tree.to_vec();
+            tree[3] = node("C", &requires, false);
+            let all = ours(&tree, &["X", "B"]).unwrap();
+            assert_eq!(all[2], node("C", &["A", "B"], false));
+        }
     }
 
     #[test]

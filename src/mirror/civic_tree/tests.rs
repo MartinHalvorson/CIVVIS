@@ -328,3 +328,29 @@ fn civics_of_another_mod_do_not_cost_the_rest_of_the_tree() {
     assert!(offers(trade));
     assert!(!offers(crate::name!("early_empire")), "Foreign Trade first");
 }
+
+/// Real Era Stop deletes the civics after the last era of the game too.
+#[test]
+fn a_civic_the_host_does_not_have_is_not_ordered() {
+    let mut g = game();
+    let [laws, craft] = [crate::name!("code_of_laws"), crate::name!("craftsmanship")];
+    let mut rows = serde_json::json!([
+        {"t": "CIVIC_CODE_OF_LAWS", "requires": [], "can_progress": false},
+        {"t": "CIVIC_FOREIGN_TRADE", "requires": ["CIVIC_CODE_OF_LAWS"], "can_progress": true}
+    ]);
+    apply(&mut g, &state(rows.clone()), &mut Vec::new());
+    assert!(
+        AdvancedAi::host_offers_civic(&g, 0, craft),
+        "Code of Laws is missing"
+    );
+    g.players[0].civics.insert(laws);
+    assert!(
+        !AdvancedAi::host_offers_civic(&g, 0, craft),
+        "the host would list it by now"
+    );
+    rows.as_array_mut().unwrap().push(serde_json::json!(
+        {"t": "CIVIC_CRAFTSMANSHIP", "requires": ["CIVIC_CODE_OF_LAWS"], "can_progress": true}
+    ));
+    apply(&mut g, &state(rows), &mut Vec::new());
+    assert!(AdvancedAi::host_offers_civic(&g, 0, craft));
+}
