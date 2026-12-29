@@ -2121,6 +2121,10 @@ class Drawn(unittest.TestCase):
                              "Nine cities by turn 100 — CIVVIS’s win rate was 24 percentage points higher in games that reached this milestone. CIVVIS reached it in 33% of recent games, down from 50%.")
             self.assertEqual(self.dev.evaluate("document.querySelector('#civ-levers .rank-sub > span').textContent"),
                              "Lv 8 Deity games. Bars show the 95% range for the difference in win rate between similar games. Other factors may explain the gap. See how we test this in self-play.")
+            levers_note = self.dev.evaluate("document.querySelector('#civ-levers details.fine').innerHTML")
+            self.assertIn("zero-bonus CIVVIS", levers_note)
+            self.assertIn("../../battle-civvis-ai-in-civ-6/#bonus-levels", levers_note)
+            self.assertIn("../elo-rankings/", levers_note)
             # First on the page, and each row stands inside it.
             self.assertTrue(self.dev.evaluate(
                 "(() => { const box = document.getElementById('civ-levers'), r = box.getBoundingClientRect();"
