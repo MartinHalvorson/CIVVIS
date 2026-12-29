@@ -873,7 +873,7 @@ fn large_no_barbarians_board_banks_space_people_before_pad_with_parity() {
 
     // Adaptive (`victory_target = None`) planning seat with
     // `space-people-call-the-projects` OFF still banks earned Sagan before pad.
-    let mut adaptive = AdvancedAi {
+    let adaptive = AdvancedAi {
         victory_planning: true,
         plan: Some(plan()),
         ..Default::default()
