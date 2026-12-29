@@ -1604,12 +1604,16 @@ class SelfPlay(unittest.TestCase):
             self.batch(root, "20261120T000256Z-6ad9", self.HEADER, [(1, "science", 204), (2, "diplomatic", 205), (3, "science", 204)])
             self.batch(root, "20261121T083532Z-db65", self.HEADER, [(4, "score", 250)])
             self.batch(root, "20261119T000000Z-aaaa", {**self.HEADER, "turns": 125}, [(5, "science", 120)])
+            # A mixed batch keeps its six-seat games alone.
+            with (root / "20261121T083532Z-db65" / "rows-continuous.jsonl").open("a", encoding="utf-8") as rows:
+                rows.write("\n" + json.dumps({"kind": "game", "seed": 6, "seat": 0, "victory": "science", "turn": 150, "table": "cpl"}) + "\n")
             (root / "not-a-batch").mkdir()
             snap = research_page.snapshot(root)
             self.assertEqual([b["batch"] for b in snap["batches"]], ["20261120T000256Z-6ad9", "20261121T083532Z-db65"])
             first = snap["batches"][0]
             self.assertEqual((first["began"], first["games"]), ("2026-11-20", 3))
             self.assertEqual(first["turns"], {"science": {"204": 2}, "diplomatic": {"205": 1}})
+            self.assertEqual((snap["batches"][1]["games"], snap["batches"][1]["turns"]), (1, {"score": {"250": 1}}))
             self.assertGreaterEqual(first["ended"], first["began"])
             # The file is a line per batch and reads back as it was written.
             text = research_page.written(snap)
