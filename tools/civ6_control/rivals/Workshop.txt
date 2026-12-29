@@ -19,7 +19,7 @@ The open-source AI runs offline inside Civ VI without a language model. [b]No ex
 [/list]
 For a space race, pick [b]MoonshotMaven[/b].
 
-Enable [b]Show CIVVIS strategies[/b], then hover over a leader’s portrait to see their strategy and bonuses.
+In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’ve met to see their strategy and bonuses. [b]Show CIVVIS strategies[/b] is on by default. Uncheck it to keep strategies secret.
 
 [h2]Advanced Setup[/h2]
 [list]

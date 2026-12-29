@@ -345,7 +345,7 @@ def card_three_step_setup() -> str:
         <div class="step-body">
           <div class="mock-row is-dim"><span>Game Modes</span><span class="select">Optional</span></div>
           <div class="mock-row is-focus"><span>Choose AI</span><span class="select">CIVVIS - civvis.ai lineup ▾</span></div>
-          <div class="check"><span class="box is-off"></span><span>Show CIVVIS strategies (portrait hover)</span></div>
+          <div class="check"><span class="box">✓</span><span>Show CIVVIS strategies (portrait hover)</span></div>
           <div class="mock-row"><span>Opponents</span><span class="select">Computer</span></div>
           <div class="info-box"><b>Pre-selected by default.</b> Pick your leader &amp; difficulty as usual, then start.</div>
         </div>
