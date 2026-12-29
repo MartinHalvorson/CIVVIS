@@ -1987,6 +1987,27 @@ On Prince the stand-in won 27 instead of 39 of 100 and on Deity 45 instead of 47
 open LeapOfFaith decides most games as before (144 of 160, now 147), and the stand-in won 5 instead
 of 3, within chance. The price is variety: such a table has no Culture race.
 
+**With three or four players SwingVote plays for Culture.** The same rule turned round: with few others
+there are few to keep their visitors at home, and a Culture Victory comes before the World Congress is
+won. SwingVote won 21 of 240 games as a Diplomat there. Since 2026-12-29 it plans for Culture from its
+first turn with two or three opponents, no teams, Culture Victory and another CIVVIS rival
+(`the_congress_is_late_at_a_small_table` in `src/ai/advanced/congress_leaves_for_culture.rs`). It keeps
+its place in the World Congress, where the mod still votes for it as for a Diplomat. With Religious
+Victory off it sits in every game of that size, as the highest-rated plan left.
+
+It was found on 240 maps with three to five players and confirmed on 400 new ones with three and four.
+The final code then played these 400 further maps, SwingVote in every game, a strong stand-in for the
+person, half on Deity and half on Prince:
+
+| | SwingVote wins | The person's stand-in wins |
+|---|---:|---:|
+| Religious Victory off, 3 players, 120 maps | 7 -> **40** | 89 -> **64** |
+| Religious Victory off, 4 players, 120 maps | 9 -> **27** | 71 -> **61** |
+| every victory open, 160 maps | 17 -> **23** | 78 -> **75** |
+
+With five players it won no more, and the stand-in did (44 instead of 38 of 80), so larger tables keep
+their Diplomat. All of this is simulated.
+
 **A city left open is taken, by you or by anyone else.** A rival on Science, Culture or
 Diplomacy builds no army for a war, but it has soldiers, and it uses them on a neighbour's
 city of three or more citizens that they can take as they stand
