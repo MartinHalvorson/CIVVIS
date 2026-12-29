@@ -155,7 +155,7 @@ end
 function Price.position(seen)
     local p = {}
     for key, value in pairs(seen) do p[key] = value end
-    p.rate = 1.5 / seen.speed
+    p.rate = 1.5 / math.max(seen.speed or 100, 1)
     p.weights = weights(seen.lane)
     p.cities, p.needs = {}, {}
     for i, city in ipairs(seen.cities) do

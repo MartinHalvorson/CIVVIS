@@ -201,7 +201,8 @@ function openPlaces(player, most)
     local sight, techs, held = PlayersVisibility[id], player:GetTechs(), goals[id] or {}
     for _, goal in pairs(held) do taken[#taken+1] = goal end
     for _, unit in player:GetUnits():Members() do
-        if GameInfo.Units[unit:GetType()].FoundCity and not held[unit:GetID()] then waiting = waiting + 1 end
+        local kind = GameInfo.Units[unit:GetType()]
+        if kind and kind.FoundCity and not held[unit:GetID()] then waiting = waiting + 1 end
     end
     local sea = atSea and techs:HasTech(atSea.Index)
     local ocean = sea and GameInfo.Technologies.TECH_CARTOGRAPHY and techs:HasTech(GameInfo.Technologies.TECH_CARTOGRAPHY.Index)
@@ -220,8 +221,9 @@ function openPlaces(player, most)
         for dir = 0, far[index] < 12 and 5 or -1 do
             local step = Map.GetAdjacentPlot(x, y, dir)
             local at = step and step:GetIndex()
+            local terrain = step and GameInfo.Terrains[step:GetTerrainType()]
             if at and not far[at] and sight:IsRevealed(at) and not step:IsImpassable() and (step:GetOwner() == -1 or step:GetOwner() == id)
-                and (not step:IsWater() or sea and (ocean or GameInfo.Terrains[step:GetTerrainType()].TerrainType ~= "TERRAIN_OCEAN")) then
+                and (not step:IsWater() or sea and (ocean or not terrain or terrain.TerrainType ~= "TERRAIN_OCEAN")) then
                 far[at], queue[#queue+1] = far[index] + 1, at
             end
         end
@@ -328,7 +330,8 @@ function settleOrders(id, denied)
     local before, side = guards[id] or {}, {}
     guards[id], led[id] = side, behind(player)
     for _, unit in player:GetUnits():Members() do
-        if GameInfo.Units[unit:GetType()].FoundCity and Map.GetPlot(unit:GetX(), unit:GetY()) then free[#free+1] = unit end
+        local kind = GameInfo.Units[unit:GetType()]
+        if kind and kind.FoundCity and Map.GetPlot(unit:GetX(), unit:GetY()) then free[#free+1] = unit end
     end
     if #free == 0 then return orders end
     for _, unit in ipairs(free) do led[id] = led[id] or select(2, peril(player, Map.GetPlot(unit:GetX(), unit:GetY()))) end

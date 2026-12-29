@@ -35,7 +35,8 @@ local function search(has, needs, sure, visible, ship)
     for _, index in ipairs(visible) do
         local column = first
         for _, prereq in ipairs(needs[index] or {}) do
-            if GameInfo.Technologies[prereq].EraType == "ERA_FUTURE" then column = second end
+            local row = GameInfo.Technologies[prereq]
+            if row and row.EraType == "ERA_FUTURE" then column = second end
         end
         column[#column+1] = index
     end
@@ -44,9 +45,13 @@ local function search(has, needs, sure, visible, ship)
         local function need(index)
             if seen[index] or has(index) then return end
             seen[index], found[#found+1] = true, index
-            for _, prereq in ipairs(needs[index] or {}) do need(GameInfo.Technologies[prereq].Index) end
+            for _, prereq in ipairs(needs[index] or {}) do
+                local row = GameInfo.Technologies[prereq]
+                if row then need(row.Index) end
+            end
         end
-        need(GameInfo.Technologies[name].Index)
+        local root = GameInfo.Technologies[name]
+        if root then need(root.Index) end
         return found
     end
     local fusion, robotics = branch("TECH_NUCLEAR_FUSION"), branch("TECH_ROBOTICS")
@@ -59,13 +64,15 @@ local function beyond(id, known)
     local techs, needs, list, seen, hidden = Players[id]:GetTechs(), {}, {}, {}, false
     -- The live tree names a technology by its hash, the player's calls by its index.
     for _, node in ipairs(Game.GetTechs():GetActiveTechNodes()) do
-        needs[GameInfo.Technologies[node.TechType].Index] = node.PrereqTechTypes
+        local row = GameInfo.Technologies[node.TechType]
+        if row then needs[row.Index] = node.PrereqTechTypes end
     end
     local function has(index) return known and known[index] or techs:HasTech(index) end
     local function shown(index)
         if techs:IsTechRevealed(index) then return true end
         for _, prereq in ipairs(needs[index] or {}) do
-            if known and known[GameInfo.Technologies[prereq].Index] then return true end
+            local row = GameInfo.Technologies[prereq]
+            if row and known and known[row.Index] then return true end
         end
         return false
     end
@@ -74,7 +81,10 @@ local function beyond(id, known)
         seen[index] = true
         if not shown(index) then hidden = true return end
         list[#list+1] = index
-        for _, prereq in ipairs(needs[index] or {}) do need(GameInfo.Technologies[prereq].Index) end
+        for _, prereq in ipairs(needs[index] or {}) do
+            local row = GameInfo.Technologies[prereq]
+            if row then need(row.Index) end
+        end
     end
     for _, name in ipairs({"TECH_SMART_MATERIALS", "TECH_OFFWORLD_MISSION"}) do
         local info = GameInfo.Technologies[name]
@@ -91,7 +101,8 @@ local function beyond(id, known)
                 visible[#visible+1] = row.Index
             end
         end
-        return list, visible, search(has, needs, sure, visible, not has(GameInfo.Technologies.TECH_SMART_MATERIALS.Index))
+        local smart = GameInfo.Technologies.TECH_SMART_MATERIALS
+        return list, visible, search(has, needs, sure, visible, smart ~= nil and not has(smart.Index))
     end
     return list
 end
@@ -99,10 +110,11 @@ end
 local function civicOpen(id, index)
     return Players[id]:GetCulture():CanProgress(index)
 end
--- Whether its present government is one of the last two tiers.
+-- Whether its present government is Tier 3 or higher (including modded tiers above Tier 4).
 local function modern(id)
     local row = GameInfo.Governments[Players[id]:GetCulture():GetCurrentGovernment()]
-    return row ~= nil and (row.Tier == "Tier3" or row.Tier == "Tier4")
+    local tier = row and row.Tier and tonumber(tostring(row.Tier):match("(%d+)$"))
+    return tier ~= nil and tier >= 3
 end
 -- The war one rival may declare on another player now, by the check behind the
 -- buttons of the diplomacy screen (DiplomacyStatementSupport.lua:167). The ones
@@ -123,6 +135,7 @@ if localGame and ExposedMembers then
     end
     ExposedMembers.CivvisRivalsObserve = function(id, religion)
         local s = observe(id, religion)
+        if not s then return nil end
         s.places = openPlaces(Players[id], 3)
         return s
     end
@@ -403,8 +416,9 @@ local function drawClock()
     local duel = duelTable()
     local sample, only = reference(duel, enabled)
     local bands = windows[sample]
-    local speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
-    local factor = (speed and speed.CostMultiplier or 100) / 50
+    local speed = GameInfo.GameSpeeds and GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
+    local mult = speed and tonumber(speed.CostMultiplier)
+    local factor = (mult and mult > 0 and mult or 100) / 50
     local turn = Game.GetCurrentGameTurn() - GameConfiguration.GetStartTurn() + 1
     local function x(t) return math.floor(240 * math.min(1, math.max(0, t / 250))) end
     for i, key in ipairs(lanes) do

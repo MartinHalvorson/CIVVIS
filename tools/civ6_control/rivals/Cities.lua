@@ -11,10 +11,11 @@ do
 local cityChoices, districtBase
 local function cityTypes()
     if cityChoices then return end
-    cityChoices, districtBase = {}, {}
-    local function add(base, row, kind)
-        cityChoices[base] = cityChoices[base] or {}
-        table.insert(cityChoices[base], {row = row, kind = kind})
+    local choices, base = {}, {}
+    local function add(kindBase, row, kind)
+        if not row then return end
+        choices[kindBase] = choices[kindBase] or {}
+        table.insert(choices[kindBase], {row = row, kind = kind})
     end
     for row in GameInfo.Buildings() do add(row.BuildingType, row, "BUILDING") end
     for row in GameInfo.BuildingReplaces() do
@@ -22,13 +23,16 @@ local function cityTypes()
     end
     for row in GameInfo.Districts() do
         add(row.DistrictType, row, "DISTRICT")
-        districtBase[row.Index] = row.DistrictType
+        base[row.Index] = row.DistrictType
     end
     for row in GameInfo.DistrictReplaces() do
         local own = GameInfo.Districts[row.CivUniqueDistrictType]
-        add(row.ReplacesDistrictType, own, "DISTRICT")
-        districtBase[own.Index] = row.ReplacesDistrictType
+        if own then
+            add(row.ReplacesDistrictType, own, "DISTRICT")
+            base[own.Index] = row.ReplacesDistrictType
+        end
     end
+    cityChoices, districtBase = choices, base
 end
 
 -- What to look for in a city that has nothing under way, by the rival's lane.
@@ -500,8 +504,9 @@ end
 -- Leave room for Settlers until the fourth city or the equivalent of turn
 -- 45 on Online speed. Count turns since this game's start, as the report does.
 local function speedCost()
-    local speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
-    return speed and speed.CostMultiplier or 100
+    local speed = GameInfo.GameSpeeds and GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
+    local cost = speed and tonumber(speed.CostMultiplier)
+    return cost and cost > 0 and cost or 100
 end
 
 local function pastOpening(player)
@@ -515,7 +520,7 @@ local function guardsOf(player)
     local count = 0
     for _, unit in player:GetUnits():Members() do
         local row = GameInfo.Units[unit:GetType()]
-        if (row.Combat or 0) > 0 and row.PromotionClass ~= "PROMOTION_CLASS_RECON" then count = count + 1 end
+        if row and (row.Combat or 0) > 0 and row.PromotionClass ~= "PROMOTION_CLASS_RECON" then count = count + 1 end
     end
     return count
 end
@@ -580,8 +585,10 @@ local function peopleForSpace(scientist)
             and entry.Individual and GameInfo.GreatPersonIndividuals[entry.Individual]
         if person then
             -- From the Atomic Era on the Scientists who help a launch are next in line.
-            if not scientist and person.GreatPersonClassType == "GREAT_PERSON_CLASS_SCIENTIST" and GameInfo.Eras[person.EraType].ChronologyIndex
-                >= GameInfo.Eras.ERA_ATOMIC.ChronologyIndex then scientist = true end
+            local atomic = GameInfo.Eras and GameInfo.Eras.ERA_ATOMIC
+            local era = person.EraType and GameInfo.Eras and GameInfo.Eras[person.EraType]
+            if not scientist and person.GreatPersonClassType == "GREAT_PERSON_CLASS_SCIENTIST"
+                and atomic and era and era.ChronologyIndex >= atomic.ChronologyIndex then scientist = true end
             if spaceEngineers[person.GreatPersonIndividualType] then engineer = true end
             if scientist and engineer then break end
         end
@@ -592,7 +599,8 @@ end
 local function soldiers(player)
     local count = 0
     for _, unit in player:GetUnits():Members() do
-        if (GameInfo.Units[unit:GetType()].Combat or 0) > 0 then count = count + 1 end
+        local row = GameInfo.Units[unit:GetType()]
+        if row and (row.Combat or 0) > 0 then count = count + 1 end
     end
     return count
 end
@@ -1231,10 +1239,12 @@ do
 local boostKinds
 local function boostList()
     if boostKinds then return boostKinds end
-    boostKinds = {}
-    local units = {}
+    local list, units = {}, {}
     for row in GameInfo.Units() do units[row.UnitType] = {{row = row}} end
-    for row in GameInfo.UnitReplaces() do table.insert(units[row.ReplacesUnitType], {row = GameInfo.Units[row.CivUniqueUnitType]}) end
+    for row in GameInfo.UnitReplaces() do
+        local bucket, own = units[row.ReplacesUnitType], GameInfo.Units[row.CivUniqueUnitType]
+        if bucket and own then table.insert(bucket, {row = own}) end
+    end
     for row in GameInfo.Boosts() do
         local tech, class, kind = GameInfo.Technologies[row.TechnologyType or ""], row.BoostClass, nil
         local district = GameInfo.Districts[row.DistrictType or ""]
@@ -1249,9 +1259,10 @@ local function boostList()
         end
         if kind and kind.choices and tech then
             kind.index, kind.count = tech.Index, math.max(1, row.NumItems or 1)
-            boostKinds[#boostKinds+1] = kind
+            list[#list+1] = kind
         end
     end
+    boostKinds = list
     return boostKinds
 end
 

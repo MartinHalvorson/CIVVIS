@@ -86,17 +86,20 @@ function warnings(id, told)
         if who ~= id and diplo:HasMet(who) and side(other) ~= team then
             if Game.IsVictoryEnabled("VICTORY_TECHNOLOGY") then
                 local plan = GameInfo.Projects.PROJECT_LAUNCH_EXOPLANET_EXPEDITION and launches[1] or launches[2]
-                local left = 0
+                local total, left = 0, 0
                 for _, name in ipairs(plan) do
                     local row = GameInfo.Projects[name]
-                    if row and read(stats, "GetNumProjectsAdvanced", 0, row.Index) == 0 then left = left + 1 end
+                    if row then
+                        total = total + 1
+                        if read(stats, "GetNumProjectsAdvanced", 0, row.Index) == 0 then left = left + 1 end
+                    end
                 end
-                if left == 0 then
+                if total >= 3 and left == 0 then
                     local far = read(stats, "GetScienceVictoryPointsTotalNeeded", 0) - read(stats, "GetScienceVictoryPoints", 0)
                     local turns = math.ceil(far / math.max(1, read(stats, "GetScienceVictoryPointsPerTurn", 1)))
                     add("SPACE", 0, "space" .. who .. "gone", nation(who) .. " Has Sent Its Expedition", nation(who) .. " has sent its expedition to another star, and wins the game when it arrives. At today's speed that takes "
                         .. turns .. (turns == 1 and " turn." or " turns, and fewer with every laser station."), capital(who))
-                elseif left <= 2 then
+                elseif total >= 3 and left <= 2 then
                     add("SPACE", left, "space" .. who .. "left" .. left, nation(who) .. (left == 1 and " Needs One More Launch" or " Nears a Science Victory"), nation(who) .. (left == 1 and " needs only one more launch" or " needs two more launches")
                         .. " for a Science Victory. Spies can disrupt its Spaceport, and an army can pillage it.", capital(who))
                 end
