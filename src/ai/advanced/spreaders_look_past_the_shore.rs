@@ -17,6 +17,12 @@
 //! beside a known one that it can sail to. It stops next to it
 //! ([`AdvancedAi::charting_stop_range`]) and by then has seen past it. The corps
 //! fans out, [`FAN_OUT`] tiles or more between two goals while there is room.
+//!
+//! The standstill was the smaller part. In 63 of 80 games on Continents the seat
+//! had converted everybody it knew by turn 53 and had Cartography by turn 60,
+//! and first saw the last rival at turn 84: the corps combed the fog of its own
+//! shore. So once the ocean is open and no city of a rival it still needs is
+//! known, the spreaders look over the water first and drop the goals ashore.
 
 use super::*;
 
@@ -76,6 +82,25 @@ impl AdvancedAi {
             .map(|(_, _, goal)| goal)
             .take(ROUTE_TRIES)
             .find(|goal| g.route_step(uid, *goal, 1).is_some())
+    }
+
+    /// Whether the seat's spreaders may cross the ocean, and so look there first.
+    pub(super) fn looks_past_the_shore(&self, g: &Game, pid: usize) -> bool {
+        self.plays_planning_rules() && BasicAi::naval_recon_can_cross_ocean(g, pid)
+    }
+
+    /// [`Self::water_edge_goal`] for a unit that may cross the ocean, which looks
+    /// there before it combs the last fog of its own shore.
+    pub(super) fn far_shore_goal(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        threats: &[BarbarianCaptureThreat],
+    ) -> Option<Pos> {
+        self.looks_past_the_shore(g, pid)
+            .then(|| self.water_edge_goal(g, pid, uid, threats))
+            .flatten()
     }
 
     /// How close a charting spreader comes to `goal`: beside a tile that it

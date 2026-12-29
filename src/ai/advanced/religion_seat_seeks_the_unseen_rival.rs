@@ -271,6 +271,10 @@ impl AdvancedAi {
         Self::seeker_border_lead(g, pid, uid, &threats)
             .map(|goal| (goal, true))
             .or_else(|| {
+                self.far_shore_goal(g, pid, uid, &threats)
+                    .map(|goal| (goal, false))
+            })
+            .or_else(|| {
                 self.base
                     .exploration_goal(g, pid, uid, false)
                     .filter(|goal| open(*goal))

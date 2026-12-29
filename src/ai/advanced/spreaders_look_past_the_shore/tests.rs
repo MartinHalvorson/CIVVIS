@@ -114,3 +114,33 @@ fn before_it_can_embark_it_stays_ashore() {
         None
     );
 }
+
+#[test]
+fn with_the_ocean_open_it_leaves_the_last_fog_of_its_own_shore() {
+    let (mut g, corps, start) = at_sea(1, true);
+    let ai = crusader();
+    let uid = corps[0];
+    // A strip of known land at the rim, and so unseen ground that is open to it.
+    let rim = |pos: &Pos| g.wdist(*pos, start) == SEEN && pos.1 > start.1 + 3;
+    let land: Vec<Pos> = g.wdisk(start, SEEN).into_iter().filter(rim).collect();
+    for pos in &land {
+        g.map.tiles.get_mut(pos).unwrap().terrain = "plains".into();
+    }
+    g.grow_player_frontier(3);
+    let ashore = AdvancedAi::missionary_expedition_goal(&g, 0, uid, &[]);
+    let ashore = ashore.expect("unseen ground beyond the strip");
+    ai.charting_goals.borrow_mut().insert(uid, ashore);
+    let goal = ai
+        .religion_seat_charting_goal(&g, 0, uid, "Buddhism", true)
+        .expect("the edge of the known water");
+    assert!(g.map.tiles[&goal].assumed_navigable, "{goal:?}");
+
+    // A chair of the frozen field goes on as before.
+    let mut frozen = crusader();
+    frozen.set_rival_rules_frozen();
+    frozen.charting_goals.borrow_mut().insert(uid, ashore);
+    assert_eq!(
+        frozen.religion_seat_charting_goal(&g, 0, uid, "Buddhism", true),
+        Some(ashore)
+    );
+}

@@ -653,8 +653,10 @@ impl AdvancedAi {
         // still serves an unconverted under-charted rival (so flipping a rival
         // releases spreaders immediately instead of walking into its backfield).
         let kept = self.charting_goals.borrow().get(&uid).copied();
+        let sails = all_anchors.is_empty() && self.looks_past_the_shore(g, pid);
         if let Some(goal) = kept.filter(|goal| {
             open(*goal)
+                && (!sails || g.map.get(*goal).is_some_and(|tile| tile.assumed_navigable))
                 && g.route_step(uid, *goal, self.charting_stop_range(g, uid, *goal))
                     .is_some()
                 && (all_anchors.is_empty()
@@ -676,9 +678,12 @@ impl AdvancedAi {
             .take(CHARTING_ROUTE_TRIES)
             .collect();
         let goal = if near.is_empty() {
-            unlocated
-                .then(|| Self::missionary_expedition_goal(g, pid, uid, &threats))
-                .flatten()
+            self.far_shore_goal(g, pid, uid, &threats)
+                .or_else(|| {
+                    unlocated
+                        .then(|| Self::missionary_expedition_goal(g, pid, uid, &threats))
+                        .flatten()
+                })
                 // No dry ground it knows of is left: it crosses the water.
                 .or_else(|| self.religion_seat_sea_charting_goal(g, pid, uid, &threats))
         } else {
