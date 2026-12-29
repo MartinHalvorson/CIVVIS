@@ -1,6 +1,5 @@
--- Little-endian wasm32 memory, one Lua number per four-byte word. Every seat
--- has all of its words in one dense array from the start, so a read needs no
--- fallback, and one outside of the memory finds nil and stops the planner.
+-- Little-endian wasm32 memory, one Lua number per four-byte word. Each seat
+-- has its own dense initial image. Reads beyond its memory still find nil.
 -- Generated code reads and writes aligned words by itself.
 do
     local byte, char, concat, floor = string.byte, string.char, table.concat, math.floor
@@ -53,10 +52,22 @@ do
         return m
     end
 
+    -- Lua can double a 64 MiB array when a seat passes 256 Wasm pages.
+    -- Leave room for actual writes by omitting untouched words from the
+    -- last quarter of that block onward. Only a missing key takes this path.
+    local unused = {__index=function(m,i)
+        if type(i)=="number" and i>=0 and i%1==0 and i*4<m.limit then return 0 end
+    end}
+
     function M.grow(m,n)
         local old = m.size
         if n > maximum-old then return 4294967295 end
-        for i=old*16384,(old+n)*16384-1 do m[i]=0 end
+        if n==0 then return old end
+        if old+n<=192 then
+            for i=old*16384,(old+n)*16384-1 do m[i]=0 end
+        else
+            setmetatable(m,unused)
+        end
         m.size, m.limit = old+n, (old+n)*65536
         return old
     end
