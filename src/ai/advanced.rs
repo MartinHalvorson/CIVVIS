@@ -9014,6 +9014,9 @@ pub struct AdvancedAi {
     /// Time Feudalism and Serfdom to a Science seat's early Builders.
     /// See `advanced/science_feudalism.rs`. Off by default.
     science_feudalism_for_builders: bool,
+    /// Consider Machiavellianism during an observed space race.
+    /// See `advanced/policies/deck/spy_time.rs`. Off by default.
+    spies_take_machiavellianism: bool,
     // ---- append: t-z ------------------------------------------------
     /// `temple-claim-outranks-builders`: the Mahabodhi Temple's claim takes a
     /// queue held only by a backlog Builder or a bound city's Granary. See
