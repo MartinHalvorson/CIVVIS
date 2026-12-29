@@ -62,6 +62,8 @@ ROOT = Path(__file__).resolve().parent.parent
 A_SWITCH = re.compile(r'"CIVVIS_([A-Z0-9_]+)_AUDIT"')
 #: The line `civvis simulate` ends with. Nobody has won by the last turn of a game without score.
 A_RESULT = re.compile(r"^(Winner|Draw): ", re.MULTILINE)
+#: How a simulated game says that it stopped without a result.
+NO_RESULT = re.compile(r"^(?:No winner: .*|simultaneous: .*, ABORTED)$", re.MULTILINE)
 A_STOP = re.compile(r"panicked at ([^\n]*?):?\n(.*?)(?:\nnote: |\Z)", re.DOTALL)
 #: Seconds per game for the six-seat field, also the minimum for smaller games.
 BASE_TIMEOUT = 1200
@@ -207,7 +209,8 @@ def play(binary: Path, seed: int, games: int, game: int, names: Sequence[str], k
         return Ended(game, "\n".join(["a broken rule", *broken]), seconds, timeout)
     stop = A_STOP.search(done.stderr)
     said = f"{stop[1]}\n{stop[2].strip()}" if stop else done.stderr.strip()[-600:]
-    return Ended(game, said or f"exit {done.returncode}, and no game was written", seconds, timeout)
+    nothing = [f"exit {done.returncode}, and no game was written", *NO_RESULT.findall(done.stdout)]
+    return Ended(game, said or "\n".join(nothing), seconds, timeout)
 
 
 def again(seed: int, games: int, game: int, names: Sequence[str], kind: str = "games") -> str:

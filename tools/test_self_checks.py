@@ -33,7 +33,7 @@ if "--start-seed" in sys.argv and "--replay-game" not in sys.argv:
 if sys.argv[1] == "simulate":
     if sys.argv[at("--seed") + 1] == "71" and os.environ.get("CIVVIS_LENS_AUDIT"):
         sys.exit("thread 'main' (7) panicked at src/game/lens.rs:12:5:\\nCIVVIS_LENS_AUDIT: turn 9")
-    print({"72": "[5.1s]\\nDraw: turn limit reached on turn 250", "73": ""}.get(
+    print({"72": "[5.1s]\\nDraw: turn limit reached on turn 250", "73": "No winner: turn 251 of 250, and no one"}.get(
         sys.argv[at("--seed") + 1], "[5.1s]\\nWinner: China (player 3) by score on turn 250"))
     sys.exit(0)
 if sys.argv[at("--replay-game") + 1] == "1" and os.environ.get("CIVVIS_LENS_AUDIT"):
@@ -95,7 +95,8 @@ class SelfChecks(unittest.TestCase):
         self.assertIn("game 1 stopped at src/game/lens.rs:12:5\nCIVVIS_LENS_AUDIT: turn 9", said)
         self.assertIn("  played: civvis simulate --seed 71 --players ", said)
         self.assertIn("  again: python3 tools/self_checks.py --shapes 1 --seed 71\n", said)
-        self.assertIn("game 3 stopped at exit 0, and no game was written", said)
+        self.assertIn("game 3 stopped at exit 0, and no game was written\n"
+                      "No winner: turn 251 of 250, and no one\n", said)
         self.assertIn("2 of 4 games ended", said)
         self.assertEqual(self_checks.shape(71), self_checks.shape(71))
 
