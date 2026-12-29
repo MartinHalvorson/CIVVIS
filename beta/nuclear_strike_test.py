@@ -110,7 +110,7 @@ for (const off of [() => { SHOW_ROCKET_ANIMATIONS = false; }, () => { SHOW_ROCKE
 """)
 
     def test_a_flight_through_portals_is_drawn_leg_by_leg(self):
-        flight = "".join(between(start, "\n}\n") + "\n}\n" for start in ("function drawMissileStrikes(", "function drawMissileLegs("))
+        flight = "".join(between(start, "\n}\n") + "\n}\n" for start in ("function missileWeight(", "function drawMissileStrikes(", "function drawMissileLegs("))
         self.check_js("""
 const YS = 1, cam = {scale: 1}, easeIO = t => t, drawn = [];
 const unitMapPoint = ([x, y]) => ({x, y}), mapPointToView = ({x, y}) => [x, y];

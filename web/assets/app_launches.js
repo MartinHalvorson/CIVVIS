@@ -893,6 +893,12 @@ function drawMissileArc(start, end, progress, thermo, squashY, px,
   cx.restore();
   cx.globalAlpha = 1;
 }
+// Hold a screen weight as the camera pulls back: a delivery is exactly the
+// event a survey zoom is watching for. Portals pulls back past .25, and there
+// a missile stays as heavy on the screen as it is at .25.
+function missileWeight() {
+  return Math.max(1, Math.min(2.5, 1 / cam.scale), .625 / cam.scale);
+}
 // The flat board's delivery pass: every stocked blast whose arrival is still
 // ahead is a missile in the air. The origin is drawn beside the target's
 // nearest copy so an arc never spans the long way around a seam.
@@ -905,17 +911,14 @@ function drawMissileStrikes(now) {
     const origin = unitMapPoint(b.from, impact.x, impact.y);
     const [sx, sy] = mapPointToView(origin);
     const [ex, ey] = mapPointToView(impact);
-    // Hold a screen weight as the camera pulls back: a delivery is exactly
-    // the event a survey zoom is watching for.
-    const px = Math.max(1, Math.min(2.5, 1 / cam.scale));
-    drawMissileArc({x: sx, y: sy}, {x: ex, y: ey}, progress, b.thermo, YS, px);
+    drawMissileArc({x: sx, y: sy}, {x: ex, y: ey}, progress, b.thermo, YS, missileWeight());
   }
 }
 // A flight through portals: one speed over all its legs, each drawn on its own
 // board, with nothing across the gap between them. The exhaust on a board the
 // missile has left dies away, and it comes out of a gate in the gate's colour.
 function drawMissileLegs(b, progress) {
-  const px = Math.max(1, Math.min(2.5, 1 / cam.scale));
+  const px = missileWeight();
   const legs = b.legs.map(ends => {
     const [start, end] = ends.map(pos => {
       const [x, y] = mapPointToView(unitMapPoint(pos));
