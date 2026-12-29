@@ -177,6 +177,41 @@ const FILMED_SOLDIERS: [(u32, f64); 11] = [
     (240, 39.9),
 ];
 
+/// The mean army and number of soldiers of a filmed RHAI v5.224 rival in a game
+/// of [`super::rival_cities::of_ten`]'s kind, by raw turn: the games and rivals
+/// of its city curve, the soldiers from the 4 games whose viewer counted them.
+const TEN_ARMY: [(u32, f64); 16] = [
+    (1, 80.0),
+    (10, 132.0),
+    (20, 262.0),
+    (30, 369.0),
+    (40, 449.0),
+    (50, 669.0),
+    (60, 983.0),
+    (70, 1265.0),
+    (80, 1531.0),
+    (90, 1849.0),
+    (100, 2084.0),
+    (110, 2336.0),
+    (120, 2896.0),
+    (130, 3341.0),
+    (140, 4400.0),
+    (150, 4558.0),
+];
+const TEN_SOLDIERS: [(u32, f64); 11] = [
+    (1, 4.0),
+    (10, 6.0),
+    (20, 11.2),
+    (30, 15.5),
+    (40, 17.8),
+    (50, 23.7),
+    (60, 30.2),
+    (70, 35.1),
+    (100, 38.1),
+    (130, 43.4),
+    (150, 51.0),
+];
+
 /// The turns [`DUEL_ARMY`] and [`DUEL_SOLDIERS`] are read at.
 const DUEL_TURNS: [u32; 14] = [1, 20, 30, 40, 50, 60, 80, 100, 125, 150, 175, 200, 225, 249];
 
@@ -412,6 +447,14 @@ pub fn keep(g: &mut Game, pid: usize, seed: u64, losses: &mut Losses, targets: &
     } else if super::rival_cities::filmed(g) {
         losses.settle(g, pid, targets, LIVE_REFILL);
         filmed_wanted(g, pid, losses)
+    } else if super::rival_cities::of_ten(g) {
+        losses.settle(g, pid, targets, LIVE_REFILL);
+        let share = super::rival_cities::ten_army_share(g, pid);
+        wanted(
+            on_the_line(&TEN_ARMY, g.turn) * share,
+            (on_the_line(&TEN_SOLDIERS, g.turn) * share).round() as usize,
+            losses.short,
+        )
     } else {
         let (want, most) = (live_army(order, g.turn), live_soldiers(order, g.turn));
         if mix {

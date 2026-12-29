@@ -1795,7 +1795,7 @@ nothing ever read it.
 
 `gene_screen` builds its world through `GameOptions`, which carries a
 `map_topology` field it never sets — so every batch plays
-`MapTopology::default()`, which `src/setup.rs` marks `Flat`. `civvis simulate`
+`MapTopology::default()`, which `crates/civvis-rules/src/setup.rs` marks `Flat`. `civvis simulate`
 defaults the other way: `map_topology()` in `src/main.rs` falls back to
 `MapTopology::Planet`, a closed geodesic globe. Neither `tools/speed_ab.py` nor
 `tools/profile_civvis.py` passed `--shape`. So **both** performance instruments

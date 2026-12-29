@@ -650,6 +650,14 @@
     #perf-control-table td, #perf-path-table td, #perf-turn-table td { padding: 0; border: 0; text-align: left; white-space: normal; }
     #perf-control-table td::before, #perf-path-table td::before, #perf-turn-table td::before { content: attr(data-label); display: block; color: var(--faint); font-size: 10.5px; font-weight: 400; line-height: 1.35; }
   }
+  @media (max-width: 639px) {
+    #perf-headless-table, #perf-headless-table tbody { display: block; }
+    #perf-headless-table thead { display: none; }
+    #perf-headless-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 0; border-top: 1px solid var(--border); }
+    #perf-headless-table td { padding: 0; border: 0; text-align: left; max-width: none; }
+    #perf-headless-table td small { max-width: none; margin-left: 0; }
+    #perf-headless-table td[data-label]::before { content: attr(data-label); display: block; color: var(--faint); font-size: 10.5px; font-weight: 600; line-height: 1.35; }
+  }
   /* The benchmarks processor by processor. A figure worked out from the
      scores has its sum under it, which wraps to a second line and no
      further, so on a phone the table scrolls sideways as the two above it
@@ -1150,8 +1158,9 @@
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
-    .fine > summary, .res-details summary { padding: 7px 0; }
+    .fine > summary, .res-details summary { padding: 9px 0; }
     .speed-aim a { display: inline-flex; align-items: center; min-height: 36px; }
+    .foot-link { min-height: 36px; }
   }
 </style>
 </head>
@@ -1954,7 +1963,7 @@
           <div class="rank-note">
             <p>
               A time is one game&#8217;s wall-clock seconds, start to victory, in the simulator with nothing drawn.
-              Games are played side by side on one MacBook Pro (M5 Max), seven at once in a batch and one to a worker in the hour, so a time moves with the machine&#8217;s load as well as with the code.
+              Games run concurrently on one MacBook Pro (M5 Max) &#8212; seven at a time in a tournament batch and one per core worker during a benchmark hour &#8212; so wall-clock times reflect both code speed and machine load.
             </p>
             <p id="perf-note"></p>
           </div>
@@ -3429,8 +3438,9 @@
         document.getElementById("perf-headless-throughput").hidden = false;
       }
       const table = document.querySelector("#perf-headless-table tbody");
-      const figure = (value, under) => {
+      const figure = (value, under, label) => {
         const td = el("td");
+        if (label) td.dataset.label = label;
         if (value == null) { td.textContent = "—"; return td; }
         td.append(el("b", "", value), el("small", "", under));
         return td;
@@ -3441,16 +3451,16 @@
         const game = el("td");
         game.append(el("b", "", text(r.name)), el("small", "", text(r.about)));
         tr.append(game);
-        for (const [mode] of WAYS) {
+        for (const [mode, , label] of WAYS) {
           const cell = r.latency[mode];
           tr.append(cell && Number(cell.seconds) > 0
-            ? figure(lap(cell.seconds), "median " + lap(cell.median) + " · " + fmt(Math.round(cell.turns)) + " turns · " + (cell.ms_per_turn != null ? fmt(Math.round(cell.ms_per_turn)) + " ms a turn · " : "") + stamp(cell))
-            : figure(null));
+            ? figure(lap(cell.seconds), "median " + lap(cell.median) + " · " + fmt(Math.round(cell.turns)) + " turns · " + (cell.ms_per_turn != null ? fmt(Math.round(cell.ms_per_turn)) + " ms a turn · " : "") + stamp(cell), "One game, " + label)
+            : figure(null, "", "One game, " + label));
         }
         const rate = r.throughput;
         tr.append(rate && Number(rate.games_per_second) > 0
-          ? figure(perSecond(rate.games_per_second), fmt(rate.games_per_minute) + " a minute · " + fmt(rate.workers) + " workers" + (rate.cores != null ? " on " + rate.cores + " cores" : "") + " · " + stamp(rate))
-          : figure(null));
+          ? figure(perSecond(rate.games_per_second), fmt(rate.games_per_minute) + " a minute · " + fmt(rate.workers) + " workers" + (rate.cores != null ? " on " + rate.cores + " cores" : "") + " · " + stamp(rate), "Every core")
+          : figure(null, "", "Every core"));
         table.append(tr);
       }
       // The latencies and the every-core runs need not be of one machine.

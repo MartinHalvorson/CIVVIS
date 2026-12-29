@@ -332,7 +332,7 @@ def card_three_step_setup() -> str:
       <div>
         <div class="eyebrow">CIVVIS AI fix · Single Player Quick Start</div>
         <h1>Start Your First Game in 3 Steps</h1>
-        <p class="sub">Close Civ VI, click <b>Subscribe</b>, launch the game — no external app, account, or API key needed.</p>
+        <p class="sub">Close Civ VI, click <b>Subscribe</b>, let Steam finish downloading, then launch — no external app or API key needed.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
@@ -808,7 +808,7 @@ def card_independent_bonuses() -> str:
       <div>
         <div class="eyebrow">CIVVIS AI fix · Independent AI Handicaps</div>
         <h1>Control AI Bonuses Separately — Zero Cheats to Deity+2</h1>
-        <p class="sub"><b>Advanced Setup → CIVVIS bonuses</b> lets you decouple CIVVIS opponent bonuses from your game difficulty.</p>
+        <p class="sub"><b>Advanced Setup → CIVVIS bonuses</b> lets you pick CIVVIS opponent bonuses separately from your game difficulty.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
@@ -835,7 +835,7 @@ def card_independent_bonuses() -> str:
           <td class="num"><b>0%</b></td>
           <td class="num"><b>0%</b></td>
           <td class="num"><b>+0</b></td>
-          <td><b>None</b> — removes hidden Prince AI yields</td>
+          <td><b>None</b> — removes built-in Prince AI yields</td>
         </tr>
         <tr class="is-stock">
           <td>Prince with Firaxis bonuses<span class="tag">STOCK PRINCE</span></td>
@@ -843,7 +843,7 @@ def card_independent_bonuses() -> str:
           <td class="num">+20%</td>
           <td class="num">+10%</td>
           <td class="num">+0</td>
-          <td>None (Civ VI’s built-in Prince AI package)</td>
+          <td>None (stock Civ VI Prince AI package)</td>
         </tr>
         <tr>
           <td>Lv 5 (King)</td>
