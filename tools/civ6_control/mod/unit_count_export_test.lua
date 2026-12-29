@@ -105,4 +105,40 @@ env.pid = nil
 stats = publicEmpireStats(subjectWith({1}, {cityOf(3, 6, 8, true)}, true), {[3] = 1})
 assert(stats.food == nil and stats.production == nil and stats.unit_count == nil and stats.military_unit_count == nil)
 
+-- The spectator counts Wonders for its standings. The embedded planner uses
+-- the city's actual building list and never needs that second empire tally.
+local totals = assert(source:match("%-%- BEGIN public totals(.-)%-%- END public totals"))
+local catalogs, scans = 0, 0
+env.GameInfo.Buildings = function()
+    catalogs = catalogs + 1
+    local rows = {{Index=1, IsWonder=true}, {Index=2}, {Index=3, IsWonder=true}}
+    local n = 0
+    return function() n = n + 1; return rows[n] end
+end
+local function reading(embedded, own, broken)
+    env.cfg = {SoloEmbedded=embedded}
+    env.pid = own and 3 or 0
+    local read = assert(loadstring(totals .. "\nreturn publicEmpireStats"))
+    setfenv(read, env)
+    local city = cityOf(5, 8, 13, not own)
+    city.GetBuildings = function()
+        return {HasBuilding=function(_, i)
+            scans = scans + 1
+            if broken then return nil end
+            return i == 1
+        end}
+    end
+    return read()(subjectWith({1}, {city}, not own), {[3] = 2})
+end
+for _, own in ipairs({true, false}) do
+    local solo = reading(true, own, false)
+    assert(solo.wonder_count == nil and catalogs == 0 and scans == 0)
+    assert(solo.population == 5 and solo.city_count == 1 and solo.suzerain_count == 2)
+    assert(solo.food == (own and 8 or nil) and solo.production == (own and 13 or nil))
+end
+assert(reading(false, false, false).wonder_count == 1)
+assert(reading(nil, true, false).wonder_count == 1)
+assert(catalogs == 2 and scans == 4)
+assert(reading(false, false, true).wonder_count == -1)
+
 print("unit count export checks passed")

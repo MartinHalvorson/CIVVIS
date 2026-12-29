@@ -1482,9 +1482,11 @@ end;
 CivvisK.readOwnedBuildingRoster = function(blds)
 	local built = {};
 	if blds == nil then return built, nil, nil; end
-	local pillaged, rows = {}, {};
+	local pillaged, rows, complete = {}, {}, true;
 	for row in GameInfo.Buildings() do
-		if try(function() return blds:HasBuilding(row.Index); end, false) then
+		local owned = try(function() return blds:HasBuilding(row.Index); end);
+		if owned == nil then complete = false; end
+		if owned then
 			built[#built + 1] = row.BuildingType;
 			rows[#rows + 1] = row;
 			if try(function() return blds:IsPillaged(row.Index); end, false) then
@@ -1492,7 +1494,7 @@ CivvisK.readOwnedBuildingRoster = function(blds)
 			end
 		end
 	end
-	return built, pillaged, rows;
+	return built, pillaged, rows, complete;
 end;
 
 -- END own city building and Great Work reads
@@ -9653,8 +9655,8 @@ function CivvisMuseumSwaps.attempt(player, pid, row, turn)
 end
 
 CivvisGreatWorks = {
-	-- Survey memo; the export and the driver run in the same turn and the
-	-- board cannot change between them.
+	-- Rebuild with every board. A Great Work can fill a slot between
+	-- two exports on the same turn (Sparda, turn 141).
 	memo = { turn = -1, survey = nil },
 	-- `GameInfo.GreatWorks` individual -> the object type that person creates,
 	-- built once. The class fallback below covers an individual the table does
@@ -9715,10 +9717,7 @@ end
 --
 -- Returns nil when the slot tables are unreadable in this context, and the
 -- callers keep their old behaviour — the `revealed_api` rule.
-CivvisGreatWorks.survey = function(player, turn, fresh)
-	local memo = CivvisGreatWorks.memo;
-	if not fresh and memo.turn == turn then return memo.survey; end
-	local survey = nil;
+CivvisGreatWorks.beginSurvey = function()
 	local accepts = try(function()
 		local map = {};
 		for row in GameInfo.GreatWork_ValidSubTypes() do
@@ -9739,16 +9738,72 @@ CivvisGreatWorks.survey = function(player, turn, fresh)
 			end
 			return map;
 		end, nil) or {};
-		survey = { slots = {}, district_plots = {} };
+		return { slots = {}, district_plots = {}, accepts = accepts, replaces = replaces };
+	end
+end
+
+-- Per city, district type names and Wonder building indices are disjoint.
+CivvisGreatWorks.locate = function(survey, plots, index, district, wonder)
+	if district == "DISTRICT_WONDER" then
+		if type(wonder) ~= "number" or wonder < 0 then return; end
+		plots[wonder] = index;
+	elseif district ~= nil then
+		plots[district] = index;
+		local base = survey.replaces[district];
+		if base ~= nil then plots[base] = index; end
+	else
+		return;
+	end
+	survey.district_plots[index] = true;
+end
+
+CivvisGreatWorks.slotCount = function(survey, blds, building)
+	local count = try(function() return blds:GetNumGreatWorkSlots(building.Index); end, nil);
+	if type(count) == "number" and count >= 0 and count < math.huge then return count; end
+	if survey then survey.unreadable = true; end
+	return 0;
+end
+
+-- GreatWorksOverview.lua:200-207 treats only -1 as an empty slot. A
+-- failed read cannot establish a vacancy or prove that the museum is full.
+CivvisGreatWorks.recordVacancy = function(survey, plots, blds, building, slot, work)
+	if work ~= -1 then survey.unreadable = true; return; end
+	local slotType = try(function()
+		local index = blds:GetGreatWorkSlotType(building.Index, slot);
+		local row = GameInfo.GreatWorkSlotTypes[index];
+		return row and row.GreatWorkSlotType or nil;
+	end, nil);
+	if not slotType then survey.unreadable = true; return; end
+	local accepts = survey.accepts[slotType];
+	if accepts then
+		survey.slots[#survey.slots + 1] = {
+			accepts = accepts,
+			plot = plots[building.Index] or plots[building.PrereqDistrict],
+		};
+	end
+end
+
+CivvisGreatWorks.remember = function(player, turn, survey)
+	local memo = CivvisGreatWorks.memo;
+	if survey and survey.unreadable then survey = nil; end
+	memo.player, memo.turn, memo.survey = player, turn, survey;
+	return survey;
+end
+
+-- A transfer can request a new reading outside the city export.
+CivvisGreatWorks.survey = function(player, turn, fresh)
+	local memo = CivvisGreatWorks.memo;
+	if not fresh and memo.turn == turn and memo.player == player then return memo.survey; end
+	local survey = CivvisGreatWorks.beginSurvey();
+	if survey then
 		eachCity(player, function(city)
 			local blds = try(function() return city:GetBuildings(); end, nil);
-			if blds == nil then return; end
+			if blds == nil then survey.unreadable = true; return; end
 			-- District tile by BASE district type. Walk the city's PLOTS, not
 			-- `GetDistricts()` — the plot carries type and position together
 			-- and the collection's per-member accessors vary across builds
 			-- (the same rule the district export follows).
-			local plotByDistrict = {};
-			local plotByWonder = {};
+			local plots = {};
 			local owned = try(function()
 				return Map.GetCityPlots():GetPurchasedPlots(city);
 			end, nil);
@@ -9762,63 +9817,32 @@ CivvisGreatWorks.survey = function(player, turn, fresh)
 					end, -1) or -1;
 					local dRow = (dIndex ~= nil and dIndex >= 0)
 						and GameInfo.Districts[dIndex] or nil;
-					if dRow ~= nil and dRow.DistrictType == "DISTRICT_WONDER" then
-						-- The Wonder's index in `GameInfo.Buildings`.
-						local wonder = try(function()
+					if dRow ~= nil then
+						local wonder = dRow.DistrictType == "DISTRICT_WONDER" and try(function()
 							return plot:IsWonderComplete() and plot:GetWonderType();
 						end, nil);
-						if type(wonder) == "number" and wonder >= 0 then
-							plotByWonder[wonder] = plotIndex;
-							survey.district_plots[plotIndex] = true;
-						end
-					elseif dRow ~= nil and dRow.DistrictType ~= nil then
-						plotByDistrict[dRow.DistrictType] = plotIndex;
-						if replaces[dRow.DistrictType] ~= nil then
-							plotByDistrict[replaces[dRow.DistrictType]] = plotIndex;
-						end
-						survey.district_plots[plotIndex] = true;
+						CivvisGreatWorks.locate(survey, plots, plotIndex, dRow.DistrictType, wonder);
 					end
 				end
 			end
 			for buildingInfo in GameInfo.Buildings() do
-				if try(function()
+				local has = try(function()
 					return blds:HasBuilding(buildingInfo.Index);
-				end, false) then
-					local slots = try(function()
-						return blds:GetNumGreatWorkSlots(buildingInfo.Index);
-					end, 0) or 0;
+				end);
+				if has == nil then survey.unreadable = true; end
+				if has then
+					local slots = CivvisGreatWorks.slotCount(survey, blds, buildingInfo);
 					for slot = 0, slots - 1 do
-						local occupied = try(function()
-							return blds:GetGreatWorkInSlot(buildingInfo.Index, slot);
-						end, -1);
-						if occupied == nil or occupied < 0 then
-							local slotType = try(function()
-								local index = blds:GetGreatWorkSlotType(
-									buildingInfo.Index, slot);
-								local row = GameInfo.GreatWorkSlotTypes[index];
-								return row and row.GreatWorkSlotType or nil;
-							end, nil);
-							local acceptSet = slotType ~= nil
-								and accepts[slotType] or nil;
-							if acceptSet ~= nil then
-								survey.slots[#survey.slots + 1] = {
-									accepts = acceptSet,
-									plot = plotByWonder[buildingInfo.Index]
-										or buildingInfo.PrereqDistrict ~= nil
-										and plotByDistrict[
-											buildingInfo.PrereqDistrict]
-										or nil,
-								};
-							end
+						local work = try(function() return blds:GetGreatWorkInSlot(buildingInfo.Index, slot); end);
+						if type(work) ~= "number" or not (work >= 0) then
+							CivvisGreatWorks.recordVacancy(survey, plots, blds, buildingInfo, slot, work);
 						end
 					end
 				end
 			end
 		end);
 	end
-	memo.turn = turn;
-	memo.survey = survey;
-	return survey;
+	return CivvisGreatWorks.remember(player, turn, survey);
 end
 
 -- How many of the survey's empty slots take any of this person's objects, and
@@ -11773,10 +11797,16 @@ local function exportState(player, pid, turn, frame, eventKind)
 	-- are. Keep the two channels separate so a full HUD never turns into a
 	-- fog-of-war leak.
 	-- BEGIN public totals
-	local wonderBuildingIndices = {};
-	for building in GameInfo.Buildings() do
-		if building.IsWonder then
-			wonderBuildingIndices[#wonderBuildingIndices + 1] = building.Index;
+	-- Only the spectator consumes this empire total (obs/player_rows.rs).
+	-- Embedded games omit mirror_standings and still export actual buildings
+	-- and available Wonders through the city and production records.
+	local wonderBuildingIndices;
+	if cfg.SoloEmbedded ~= true then
+		wonderBuildingIndices = {};
+		for building in GameInfo.Buildings() do
+			if building.IsWonder then
+				wonderBuildingIndices[#wonderBuildingIndices + 1] = building.Index;
+			end
 		end
 	end
 	local function publicSuzerainCounts()
@@ -11809,7 +11839,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		local stats = {
 			city_count = -1, population = -1,
 			food = isOwn and -1 or nil, production = isOwn and -1 or nil,
-			wonder_count = -1,
+			wonder_count = wonderBuildingIndices and -1 or nil,
 			suzerain_count = suzerainCounts ~= nil and (suzerainCounts[subjectId] or 0) or -1,
 			nuclear_devices = isOwn and -1 or nil, thermonuclear_devices = isOwn and -1 or nil,
 			unit_count = isOwn and -1 or nil, military_unit_count = isOwn and -1 or nil,
@@ -11818,14 +11848,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 			local subjectsCities = subject:GetCities();
 			if subjectsCities == nil then return nil; end
 			local tally = {
-				city_count = 0, population = 0, food = 0, production = 0, wonder_count = 0,
+				city_count = 0, population = 0, food = 0, production = 0,
+				wonder_count = wonderBuildingIndices and 0 or nil,
 			};
 			for _, city in subjectsCities:Members() do
 				local population = city:GetPopulation();
-				local buildings = city:GetBuildings();
-				if type(population) ~= "number" or buildings == nil then
-					return nil;
-				end
+				if type(population) ~= "number" then return nil; end
 				if isOwn then
 					local food = city:GetYield(YieldTypes.FOOD);
 					local production = city:GetYield(YieldTypes.PRODUCTION);
@@ -11837,10 +11865,14 @@ local function exportState(player, pid, turn, frame, eventKind)
 				end
 				tally.city_count = tally.city_count + 1;
 				tally.population = tally.population + population;
-				for _, buildingIndex in ipairs(wonderBuildingIndices) do
-					local built = buildings:HasBuilding(buildingIndex);
-					if built == nil then return nil; end
-					if built then tally.wonder_count = tally.wonder_count + 1; end
+				if wonderBuildingIndices then
+					local buildings = city:GetBuildings();
+					if buildings == nil then return nil; end
+					for _, buildingIndex in ipairs(wonderBuildingIndices) do
+						local built = buildings:HasBuilding(buildingIndex);
+						if built == nil then return nil; end
+						if built then tally.wonder_count = tally.wonder_count + 1; end
+					end
 				end
 			end
 			return tally;
@@ -11955,6 +11987,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 		local pending = player:GetCities():GetNextCapturedCity();
 		return pending and pending:GetID() or nil;
 	end, nil);
+	-- Read occupied and available Great Work slots from the same board.
+	local gwSurvey = CivvisGreatWorks.beginSurvey();
 	eachCity(player, function(city)
 		CivvisExportClock.lap(nil);
 		local outgoing = try(function()
@@ -12084,7 +12118,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- cannot be read — "could not ask" must stay distinguishable from
 		-- "nothing pillaged".
 		local blds = try(function() return city:GetBuildings(); end);
-		local built, pillagedBuildings, ownedBuildingRows = CivvisK.readOwnedBuildingRoster(blds);
+		local built, pillagedBuildings, ownedBuildingRows, rosterComplete = CivvisK.readOwnedBuildingRoster(blds);
+		if gwSurvey and not rosterComplete then gwSurvey.unreadable = true; end
+		local workPlots = gwSurvey and ownedBuildingRows and {};
 		CivvisExportClock.lap("buildings");
 		-- ★★★★★ AND WHAT IT HAS DISTRICTED, WITH THE PLOT.
 		--
@@ -12187,10 +12223,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 							yields = plotYields(plot),
 						};
 					end
+					local workDistrict;
 					local dtype = try(function() return plot:GetDistrictType(); end, -1);
 					if dtype ~= nil and dtype >= 0 then
 						local info = GameInfo.Districts[dtype];
 						if info ~= nil then
+							workDistrict = info.DistrictType;
 							local workers = try(function() return plot:GetWorkerCount(); end, 0) or 0;
 							if info.DistrictType ~= "DISTRICT_CITY_CENTER"
 								and info.DistrictType ~= "DISTRICT_WONDER" then
@@ -12266,9 +12304,11 @@ local function exportState(player, pid, turn, frame, eventKind)
 					-- World wonders are Building rows attached to their own map plot.
 					-- `built` above proves ownership but cannot preserve placement, and
 					-- putting every wonder on the City Center changes adjacency rules.
+					local workWonder;
 					local wonderType = try(function() return plot:GetWonderType(); end, -1);
 					if wonderType ~= nil and wonderType >= 0 and
 						try(function() return plot:IsWonderComplete(); end, false) then
+						workWonder = wonderType;
 						local wonder = GameInfo.Buildings[wonderType];
 						if wonder ~= nil then
 							wonders[#wonders + 1] = {
@@ -12277,6 +12317,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 								y = try(function() return plot:GetY(); end, -1),
 							};
 						end
+					end
+					if workPlots and workDistrict then
+						CivvisGreatWorks.locate(gwSurvey, workPlots, plotIndex, workDistrict, workWonder);
 					end
 				end
 			end
@@ -12292,14 +12335,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 		if ownedBuildingRows ~= nil then
 			greatWorks = {};
 			for _, buildingInfo in ipairs(ownedBuildingRows) do
-				local slots = try(function()
-					return blds:GetNumGreatWorkSlots(buildingInfo.Index);
-				end, 0) or 0;
+				local slots = CivvisGreatWorks.slotCount(gwSurvey, blds, buildingInfo);
 				for slot = 0, slots - 1 do
 					local workIndex = try(function()
 						return blds:GetGreatWorkInSlot(buildingInfo.Index, slot);
-					end, -1);
-					if workIndex ~= nil and workIndex >= 0 then
+					end);
+					if type(workIndex) == "number" and workIndex >= 0 then
 						local workType = try(function()
 							return blds:GetGreatWorkTypeFromIndex(workIndex);
 						end, -1);
@@ -12329,6 +12370,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 								greatWorkTurns[info.GreatWorkType] = made;
 							end
 						end
+					elseif gwSurvey then
+						CivvisGreatWorks.recordVacancy(gwSurvey, workPlots, blds, buildingInfo, slot, workIndex);
 					end
 				end
 			end
@@ -12705,7 +12748,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	-- idle cultural people, sixteen matching empty slots, `empty_slots: 0`
 	-- on every one of them.
 	CivvisExportClock.mark("cities");
-	local gwSurvey = CivvisGreatWorks.survey(player, turn);
+	gwSurvey = CivvisGreatWorks.remember(player, turn, gwSurvey);
 
 	local garrisonCityPlots = {};
 	if cfg.CivvisDecides == true then
@@ -22075,10 +22118,10 @@ end;
 -- Called from `applyOrder` before a strike is requested: emit the preview and
 -- remember it, so the combat this strike produces can carry it.
 CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, preview, previewRead, cappedApproach)
-	local meleePath;
+	local meleePath, origin;
 	if verb == "ATTACK" and cappedApproach == true and cfg.CivvisDecides == true and CivvisFrames.nativeQueue() then
 		meleePath = {};
-		CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, meleePath);
+		origin = CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, meleePath);
 		local first = meleePath.native_move_path_first_step;
 		local stop = meleePath.native_move_path_this_turn_end;
 		-- A cap can still leave a valid alternative approach. Refuse only a
@@ -22114,20 +22157,26 @@ CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, p
 	if meleePath ~= nil then
 		for key, value in pairs(meleePath) do payload[key] = value; end
 	elseif verb == "ATTACK" then
-		CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, payload);
+		origin = CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, payload);
 	end
 	-- CombatVis events can be missing for a Single Player rival. Tell the
 	-- verifier which seat sent the strike, independently of any movement.
 	if cfg.SoloSeat == true then payload.solo_rival = true; end
 	emit("strike", payload);
-	-- Single Player can export a moved Horseman before the interface
-	-- spends its adjacent attack. Reuse the actual forecast and counter
-	-- from this request, without another simulation or unit lookup.
-	if verb == "ATTACK" and preview and preview.damage_to_defender and CivvisFrames.watchesSoloOrders()
+	if verb ~= "ATTACK" or not (preview and preview.damage_to_defender) then return; end
+	-- A live Cuirassier was sent to move on its pre-combat board. Extend
+	-- the Solo spend check to a direct, current-turn path from this unit
+	-- to the target. Reuse the forecast, path and final attack counter.
+	local first, stop = payload.native_move_path_first_step, payload.native_move_path_this_turn_end;
+	local direct = cfg.CivvisDecides == true and cfg.Play ~= false and cfg.Hotseat ~= true
+		and cfg.SoloSeat ~= true and payload.attacks == 1 and payload.native_move_path_length == 2
+		and origin and origin.x == payload.unit_x and origin.y == payload.unit_y
+		and payload.native_move_path_destination_matches_order == true
+		and first and first.turn == 1 and first.x == x and first.y == y;
+	if (direct or CivvisFrames.watchesSoloOrders())
 			and try(function() return Map.GetPlotDistance(payload.unit_x, payload.unit_y, x, y); end) == 1 then
 		-- Next turn the same Horseman had a one-step route quoted for
 		-- turn two. Keep the request, but there is no spend to wait for.
-		local first, stop = payload.native_move_path_first_step, payload.native_move_path_this_turn_end;
 		if payload.native_move_path_destination_matches_order == true and first and first.turn > 1
 				and stop and stop.x == payload.unit_x and stop.y == payload.unit_y then return nil; end
 		return nil, payload.attacks;
