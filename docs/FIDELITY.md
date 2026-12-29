@@ -15101,8 +15101,7 @@ the first turn in the game and from the first revolt here, where it is given all
 (`Game::others_are_helped_to`, `Game::free_cities_catch_up`). Which study comes first is the
 computer player's own choice: the nearest to done (`BasicAi::minor_research`).
 
-This engine used to hand over the cheapest one each turn, finished, and the gap under "Still
-off" was measured with that.
+This engine used to hand over the cheapest one each turn, finished.
 
 **No strategic resources.** `CivilizationLevels` gives a city-state
 `IgnoresUnitStrategicResourceRequirements` (`Civilizations.xml:189`; the Free
@@ -15133,11 +15132,11 @@ population as defenders (`3c0210`): three for a city of nine, four for one of si
 trains that many in peace, and never fewer than three, which fits what the led city-states
 above have. The game may want more still, as it weighs soldiers against other work.
 
-**Still off.** They know about 2.5 technologies too many against what half of
-the majors know (0.9 more here, 1.6 fewer live), and simulated majors learn
-faster than live ones to turn 60. Without research of their own the count fits
-better, but Strength at turn 60 is 37 and every city-state of a game knows the
-same; live, two of one game differ by 2 to 4 technologies. So they keep it.
+**Knowledge, measured again (2026-12-28).** With the rule as compiled, in twelve games of six
+Deity players at Online speed on the default map, city-states know 0.6 technologies fewer than
+half of the majors do at turns 60, 100 and 150, and the same civics or one fewer. Live ones
+know 1.6 fewer. The rule that handed over a finished technology each turn left them 0.9 ahead.
+Simulated majors still learn faster than live ones to turn 60, and their city-states with them.
 Simulated rivals conquered 8 in 60 games; live RHAI v5 rivals at Deity had taken
 a third of those we had met by turn 150.
 
