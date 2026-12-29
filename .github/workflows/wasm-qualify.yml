@@ -61,6 +61,8 @@ on:
       - src/bin/civvis_orders/host_log.rs
       - src/bin/civvis_orders/native_aluminum_barter.rs
       - src/bin/civvis_orders/session.rs
+      - src/game/city/production/menu.rs
+      - src/game/city/production/menu/host_offers.rs
       - src/game/new_game.rs
       - src/game/pathfinding.rs
       - src/game/vision_key.rs

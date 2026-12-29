@@ -15,6 +15,9 @@ use super::*;
 use crate::small_list::SmallList;
 use std::cell::OnceCell;
 
+#[cfg(any(test, feature = "embedded-orders"))]
+mod host_offers;
+
 /// A short list of names with a bit for each, so that a name that is not there is
 /// mostly found missing without a search.
 pub(super) struct NameList<const N: usize> {
@@ -60,6 +63,8 @@ struct HostGate<'a> {
     blocked: Option<&'a BTreeSet<String>>,
     /// What it offers: `BuildQueue:CanProduce(hash, false, true)` for every family.
     offered: Option<&'a BTreeMap<String, HostMenuEntry>>,
+    #[cfg(any(test, feature = "embedded-orders"))]
+    lookup: host_offers::Lookup<'a>,
     /// Where it lets each district stand.
     plots: Option<&'a BTreeMap<Name, BTreeSet<Pos>>>,
 }
@@ -73,8 +78,8 @@ impl HostGate<'_> {
     /// production, listed or not.
     fn allows(&self, city: &City, item: &Item) -> bool {
         let key = Game::production_key(item);
-        let text = OnceCell::new();
-        let text = || text.get_or_init(|| key.to_block_string()).as_str();
+        let text_key = OnceCell::new();
+        let text = || text_key.get_or_init(|| key.to_block_string()).as_str();
         if self.blocked.is_some_and(|blocked| blocked.contains(text())) {
             return false;
         }
@@ -87,7 +92,14 @@ impl HostGate<'_> {
         let Some(offered) = self.offered.filter(|_| Game::host_menu_gates(item)) else {
             return true;
         };
-        offered.contains_key(text())
+        #[cfg(any(test, feature = "embedded-orders"))]
+        let listed = match text_key.get() {
+            Some(built) => offered.contains_key(built),
+            None => self.lookup.contains(offered, key),
+        };
+        #[cfg(not(any(test, feature = "embedded-orders")))]
+        let listed = offered.contains_key(text());
+        listed
             || city
                 .queue
                 .iter()
@@ -199,6 +211,8 @@ impl<'a> Menu<'a> {
             host: HostGate {
                 blocked: game.blocked_production.get(&cid).filter(|s| !s.is_empty()),
                 offered: game.host_buildable.get(&cid),
+                #[cfg(any(test, feature = "embedded-orders"))]
+                lookup: host_offers::Lookup::new(&game.host_buildable, cid),
                 plots: game.host_district_plots.get(&cid),
             },
             civ: game.civ6_name(pid),
