@@ -27,6 +27,7 @@ use super::value::{Position, DEAL_TURNS};
 use super::Item;
 use crate::ai::VictoryTarget;
 use crate::mirror::StateRival;
+use crate::shared_sort::SharedSort;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Turns between two proposals to one seat: the mod's own retry window
@@ -245,7 +246,7 @@ pub fn candidates(position: &Position, partner: &StateRival, history: &History) 
     // and three Ivory, but only Ivory could go to the buyer offering Tea.
     // Keep the other spares too: a pending offer can hide a usable copy.
     if let Some(menu) = &partner.our_tradeable_resources {
-        spares.sort_by_key(|name| menu.get(*name).copied().unwrap_or(0) < 1);
+        spares.sort_by_key_shared(|name| menu.get(*name).copied().unwrap_or(0) < 1);
     }
     // Their luxuries we lack: swapped for a spare of ours, else bought.
     for name in partner.tradeable_luxuries.iter().flatten() {
