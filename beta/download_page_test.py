@@ -108,6 +108,7 @@ class Page(unittest.TestCase):
                     commands: document.querySelectorAll(".runs dt").length,
                     lines: [...document.querySelectorAll("a.get")].map((one) => Math.round(box(one).height)),
                     copy: Boolean(document.getElementById("build-copy")?.offsetHeight),
+                    backRows: new Set([...document.querySelectorAll("nav.back a")].map((one) => Math.round(box(one).top))).size,
                 };
             })()""")
             with self.subTest(width=width):
@@ -116,6 +117,8 @@ class Page(unittest.TestCase):
                 # Each download is one line, its arrow at the end of it.
                 self.assertLess(max(drawn["lines"]), 65, drawn["lines"])
                 self.assertTrue(drawn["copy"])
+                if width >= 1280:
+                    self.assertEqual(drawn["backRows"], 1)
         self.assertEqual(dev.console, [])
 
 

@@ -890,7 +890,7 @@
           <li><a class="utility-list" href="https://www.youtube.com/playlist?list=PLecirlzIUSSo" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 6h12v2H4zm0 4h12v2H4zm0 4h8v2H4zm10 0v6l5-3z"/></svg>Lv 1 - 7 Archive</a></li>
         </ul>
       </div>
-      <button class="utility-link" type="button" id="report-open">
+      <button class="utility-link" type="button" id="report-open" title="File a feature idea or bug report directly — no GitHub account required">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
       </button>
@@ -1612,8 +1612,8 @@
         <button class="report-close" type="button" id="report-close" aria-label="Close">✕ Close</button>
       </div>
       <div class="report-choices" role="group" aria-label="What kind of report">
-        <button class="report-choice" type="button" data-kind="feature" aria-pressed="true">Suggest a feature</button>
-        <button class="report-choice" type="button" data-kind="issue" aria-pressed="false">Report an issue</button>
+        <button class="report-choice" type="button" title="Propose a new feature or improvement for CIVVIS AI or the website" data-kind="feature" aria-pressed="true">Suggest a feature</button>
+        <button class="report-choice" type="button" title="Report a bug in the Steam Workshop mod, desktop app, simulator, or website" data-kind="issue" aria-pressed="false">Report an issue</button>
       </div>
       <label class="report-field">
         <span>Title</span>
@@ -1633,9 +1633,9 @@
         <span>Include my browser details (its user-agent line) on the issue — often the difference between a reproducible bug and a mystery</span>
       </label>
       <div class="report-choices" role="group" aria-label="Sign it as">
-        <button class="report-choice" type="button" data-identity="anonymous" aria-pressed="true">Anonymous</button>
-        <button class="report-choice" type="button" data-identity="random" aria-pressed="false">Pick a name</button>
-        <button class="report-choice" type="button" data-identity="github" aria-pressed="false">My GitHub account</button>
+        <button class="report-choice" type="button" title="Submit directly from this page signed “anonymous” — no account needed" data-identity="anonymous" aria-pressed="true">Anonymous</button>
+        <button class="report-choice" type="button" title="Submit directly from this page with your chosen name or handle — no account needed" data-identity="random" aria-pressed="false">Pick a name</button>
+        <button class="report-choice" type="button" title="Open GitHub’s prefilled new-issue form in a new tab under your own GitHub account" data-identity="github" aria-pressed="false">My GitHub account</button>
       </div>
       <!-- Choosing a name opens this with one already rolled, so a visitor
            who only wanted "not anonymous" is done, and one who wanted to be
