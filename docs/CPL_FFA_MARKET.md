@@ -48,6 +48,11 @@ holdings only for the local player. For a rival they display
 `DLC/Expansion2/UI/Replacements/DiplomacyDealView.lua` lines 1711–1730.
 Multiplayer Helper delegates the luxury list to the base screen.
 
+The proposing seat sees its own total, including a city-state's
+contribution. A local copy can be spare when its suzerain also enjoys
+that luxury from the city-state. Only a copy the seat can export may
+be pledged. Building a Plantation adds one local copy on the plan.
+
 On a trade turn, `view.quick_deals(seat)` lists one-for-one offers of
 type `luxury` and direction `swap`. The seat proposes an exportable
 spare for a luxury it lacks. A living, met major at peace must list at
