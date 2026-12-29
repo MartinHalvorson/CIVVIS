@@ -624,6 +624,9 @@ if canPair then
 			-- A deal may already have advanced gameplay. Later listeners
 			-- can recognize the return, but only in this UI context.
 			open.returned = thisMark;
+			-- This pair can arrive after the callback wait. If diplomacy
+			-- disabled End Turn, start the wait for acceptance here too.
+			if open.paired and not open.prepared and not open.submitted then open.ending = -0.35; end
 			if open.inspected then pcall(reselect, open); end
 		elseif id == open.seat then
 			beginView(open, true);
@@ -633,6 +636,8 @@ if canPair then
 			if X.CivvisSoloOpen == open and open.paired and open.presses == open.pairPress and not open.submitted
 					and Players[id]:IsTurnActive() and Players[id]:IsTurnActiveComplete() then
 				open.submitted = true;
+				-- Even a late submission gets the normal wait for acceptance.
+				open.prepared = open.prepared or 0;
 				endTurn();
 			end
 		end
@@ -684,7 +689,11 @@ local function pressing(open, dt)
 			-- deliver the request, so don't queue a second switch.
 			if Game.GetLocalPlayer() == open.seat and open.prepared < LATE then return true; end
 		end
-		open.paired, open.prepared = nil, nil;
+		-- The UI can still publish both changes while finish checks for
+		-- sessions before a retry. Keep the notification and view guards
+		-- until the return or until press takes over with a covered switch.
+		if open.submitted or X.CivvisSoloHandoff ~= open then open.paired = nil; end
+		open.prepared = nil;
 		-- A diplomatic message can finish the turn without a UI
 		-- request. Give the observed return the same settling time.
 		open.ending = (open.submitted or returned(open)) and -0.35 or 0;

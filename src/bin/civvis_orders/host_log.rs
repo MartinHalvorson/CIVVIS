@@ -698,6 +698,48 @@ pub(super) fn host_refused_fortify(
 /// The rival was asked nothing, so it is no refusal and starts no retry clock.
 pub(super) const PEACE_NOT_ASKED: &str = "peace_not_asked";
 
+/// In Single Player another CIVVIS seat can still be considering the
+/// offer on the next board. The turn 180 treaty was still in the outbox
+/// on 181 and accepted on 182. Nothing has established peace or a refusal
+/// until the other seat acts.
+fn pending_solo_peace(
+    target: i64,
+    turn: u64,
+    after: &civvis::mirror::StateSnapshot,
+    evidence: &[serde_json::Value],
+) -> bool {
+    let Some(board) = &after.deals else {
+        return false;
+    };
+    let treaty = |side: &serde_json::Value| {
+        side.as_array().is_some_and(|items| {
+            items.iter().any(|item| {
+                item["type"] == "AGREEMENT" && item["name"] == "MAKE_PEACE" && item["duration"] == 0
+            })
+        })
+    };
+    board["v"] == 1
+        && evidence.iter().any(|e| {
+            e["kind"] == "deal_answer"
+                && e["session"] == "CIVVIS_SOLO_ASK"
+                && e["verb"] == "PEACE"
+                && e["turn"] == turn
+                && e["to"] == target
+                && e["to_kind"] == "civvis"
+                && e["sent"] == true
+                && e["pending_from_us"] == true
+        })
+        && board["outgoing"].as_array().is_some_and(|offers| {
+            offers.iter().any(|offer| {
+                offer["to"] == target
+                    && offer["to_kind"] == "civvis"
+                    && offer["proposed_turn"] == turn
+                    && treaty(&offer["give"])
+                    && treaty(&offer["get"])
+            })
+        })
+}
+
 /// A diplomatic reply proves that an offer was answered, not that war ended.
 pub(super) fn verify_peace(
     subject: Option<i64>,
@@ -745,6 +787,9 @@ pub(super) fn verify_peace(
         }) =>
         {
             failed(PEACE_NOT_ASKED)
+        }
+        None if war_now == Some(true) && pending_solo_peace(target, turn, after, evidence) => {
+            Verdict::Unverifiable
         }
         None => failed("no_peace_response"),
     }

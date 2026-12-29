@@ -471,6 +471,15 @@ local function privacy(embedded, yields, volume, quit, changes)
 		h.frame(.5); h.frame(.5)
 		assert(h.X.CivvisSoloViewer == 0 and #h.sent == 0 and writes == 0, "slow pending publication")
 		local previous = h.X.CivvisSoloOpen
+		if changes == "delayed" then
+			-- On Windows turn 93 the first change arrived with no guard.
+			-- Publish after the callback wait and before the next request.
+			for _ = 1, 3 do h.frame(.04) end
+			assert(previous.presses == 1 and not previous.prepared)
+			assert(h.X.CivvisSoloViewer == 0 and h.X.CivvisSoloHandoff == previous,
+				"lost the guard before the late player change")
+			assert((h.alpha or .7) == .7 and on == yields and writes == 0)
+		end
 		if changes == "late" then
 			-- A queued embassy finished the turn in gameplay. Six updates
 			-- into the next seat the UI finally published the old changes.
@@ -529,6 +538,7 @@ local function privacy(embedded, yields, volume, quit, changes)
 			-- time to publish its visibility events on the NEXT update,
 			-- before the accepted End Turn reached gameplay.
 			h.frame(.007); h.frame(2.7)
+			if changes == "delayed" then h.frame(.09) end
 			assert(previous.presses == 1 and not previous.asked and h.alpha == .7 and #h.sent == 1)
 			h.close(1); h.open(2); h.frame(.05)
 		end
@@ -602,6 +612,7 @@ for _, embedded in ipairs({true, false}) do
 	for _, initial in ipairs({true, false}) do
 		privacy(embedded, initial, 73, false, true)
 		privacy(embedded, initial, 73, false, "late")
+		privacy(embedded, initial, 73, false, "delayed")
 		privacy(embedded, initial, 73, false, "early")
 		privacy(embedded, initial, 73, false, "lasting")
 		for _, quit in ipairs({true, false}) do
@@ -770,7 +781,7 @@ end
 -- draws passed before the UI heard either change. End Turn was already
 -- unavailable. A 433 ms draw covered the person after the return, and
 -- the turn finished without a second press. Replay those actual deltas.
-for _, mode in ipairs({"closing", "gone", "delayed", "pending", "active", "settling", "stuck", "processing"}) do
+for _, mode in ipairs({"closing", "gone", "delayed", "pending", "active", "settling", "stuck", "processing", "late return"}) do
 	local h = game(0, {embedded=true, lineup="site", changes=true})
 	local writes, spoken = 0, 0
 	h.shared.Options = {
@@ -784,6 +795,12 @@ for _, mode in ipairs({"closing", "gone", "delayed", "pending", "active", "settl
 	for _ = 1, 12 do h.frame(.05); if open.prepared then break end end
 	assert(open.paired and open.prepared and spoken == 1)
 	for _, dt in ipairs({.114, .164, .116}) do h.frame(dt) end
+	if mode == "late return" then
+		-- The Windows trace outlasted the callback wait. Publish the
+		-- diplomatic return after it, before press takes over.
+		h.frame(.05); h.frame(.05)
+		assert(not open.prepared and open.paired and h.X.CivvisSoloHandoff == open)
+	end
 	h.changing = true
 	h.localPlayer = 1
 	fire(h.hooks.changed, 1)
@@ -793,7 +810,7 @@ for _, mode in ipairs({"closing", "gone", "delayed", "pending", "active", "settl
 	if mode == "gone" then h.close(1) end
 	h.frame(.119)
 	if mode == "delayed" or mode == "pending" then h.close(1) end
-	if mode == "active" then h.changing = false end
+	if mode == "active" or mode == "late return" then h.changing = false end
 	h.frame(.433)
 	assert(writes == 0 and h.alpha == .7 and not h.cover and open.presses == 1, mode)
 	if mode == "settling" or mode == "stuck" or mode == "processing" then
@@ -806,7 +823,7 @@ for _, mode in ipairs({"closing", "gone", "delayed", "pending", "active", "settl
 		-- The game may need a held switch to complete the change.
 		for _ = 1, 60 do h.frame(.1); if open.borrowed then break end end
 		assert(open.borrowed and h.alpha == 0 and writes >= 3)
-	elseif mode == "active" or mode == "settling" or mode == "processing" then
+	elseif mode == "active" or mode == "settling" or mode == "processing" or mode == "late return" then
 		h.changing = false
 		-- An incomplete change can recover. Give it its normal quiet retry.
 		for _ = 1, 15 do h.frame(.1); if open.presses == 2 then break end end
@@ -885,6 +902,57 @@ do
 	for _ = 1, 12 do h.frame(.5) end
 	assert(not h.X.CivvisSoloHandoff and not h.X.CivvisSoloViewer and (h.alpha or .7) == .7)
 	assert(not h.cover and #h.sent == 0 and h.active == 2)
+end
+
+-- The tooltip extension loads several times before the production
+-- panel finishes registering its player-change listener.
+do
+	local playing, changed, calls = {}, {}, {}
+	local hidden, city = true, nil
+	local state = {CivvisSoloMark=function() end}
+	local env = setmetatable({
+		ContextPtr={GetID=function() return "ProductionPanel" end, IsHidden=function() return hidden end},
+		UI={GetHeadSelectedCity=function() return city end},
+		LuaEvents={CivvisSoloPlaying=event(playing)},
+		Events={LocalPlayerChanged=event(changed)},
+		ExposedMembers=state,
+	}, {__index=_G})
+	local name = "ToolTipLoader_CivvisProduction.lua"
+	run(name, {ContextPtr={GetID=function() return "Other" end}})
+	run(name, env); run(name, env)
+	local function refresh(id) calls[#calls + 1] = id end
+	env.OnLocalPlayerChanged = refresh
+	env.Events.LocalPlayerChanged.Add(refresh)
+	env.Events.LocalPlayerChanged.Remove = function(f)
+		assert(f == changed[1]); table.remove(changed, 1)
+	end
+	local pair = {paired=true, seat=3, person=1}
+	state.CivvisSoloHandoff, state.CivvisSoloViewer = pair, 1
+	fire(changed, 3) -- untouched without an active CIVVIS controller
+	fire(playing); fire(playing)
+	assert(#changed == 1)
+	fire(changed, 1) -- no outbound event
+	fire(changed, 3); fire(changed, 1)
+	fire(changed, 3)
+	pair.returned = state.CivvisSoloMark
+	state.CivvisSoloHandoff, state.CivvisSoloViewer = nil, nil
+	state.CivvisSoloOpen = {seat=4, person=1}
+	fire(changed, 1) -- control has already passed to the next rival
+	assert(table.concat(calls, ",") == "3,1", "a hidden panel closed during End Turn")
+	state.CivvisSoloHandoff, state.CivvisSoloViewer = pair, 1
+	fire(changed, 3)
+	state.CivvisSoloMark, state.CivvisSoloHandoff = function() end, nil
+	fire(changed, 1) -- a reload between callbacks
+	state.CivvisSoloHandoff = pair
+	hidden = false
+	fire(changed, 3); fire(changed, 1)
+	hidden, city = true, {}
+	fire(changed, 3); fire(changed, 1)
+	city, state.CivvisSoloViewer = nil, nil
+	fire(changed, 3)
+	state.CivvisSoloViewer, pair.paired = 1, nil
+	fire(changed, 3); fire(changed, 1)
+	assert(table.concat(calls, ",") == "3,1,1,3,1,3,1,3,3,1")
 end
 
 for _, screen in ipairs({"TechTree", "CivicsTree"}) do
