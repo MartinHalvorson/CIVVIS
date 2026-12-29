@@ -209,10 +209,10 @@ fn told(g: &mut Game, table: &str, person: Option<usize>) -> AdvancedAi {
 
 #[test]
 fn with_the_gene_a_table_leaves_its_own_crusade_alone() {
-    let ours = "jack:me,holy,tourist,swing,siege";
-    let mut g = level_board(6);
+    let ours = "jack:me,holy,tourist,swing";
+    let mut g = level_board(5);
     // The founder is LeapOfFaith's; the person sits elsewhere and may be unmet.
-    for person in [Some(5), None] {
+    for person in [Some(4), None] {
         let ai = told(&mut g, ours, person);
         assert!(ai.is_our_tables_faith(&g, 1));
         assert!(!ai.answers_the_faith_of(&g, 0, 1));
@@ -226,16 +226,16 @@ fn with_the_gene_a_table_leaves_its_own_crusade_alone() {
 
 #[test]
 fn with_the_gene_a_strangers_faith_is_still_answered() {
-    let mut g = level_board(6);
+    let mut g = level_board(5);
     for (table, why) in [
         ("jack:me,holy", "Civilization VI plays the other rivals"),
         ("jack:me", "alone at the table"),
         (
-            "tourist:me,swing,siege,moonshot,swing",
+            "tourist:me,swing,siege,moonshot",
             "nobody plays for Religion",
         ),
     ] {
-        let ai = told(&mut g, table, Some(5));
+        let ai = told(&mut g, table, Some(4));
         assert!(!ai.is_our_tables_faith(&g, 1), "{why}");
         assert!(ai.answers_the_faith_of(&g, 0, 1), "{why}");
     }
