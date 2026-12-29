@@ -2062,6 +2062,9 @@ impl Game {
         payer: usize,
         price: f64,
     ) -> Option<DealItems> {
+        if self.duel_bars_gold() {
+            return None;
+        }
         if (self.league_trade_limits(viewer) || self.lump_quote_viewer == Some(viewer))
             && price.is_finite()
             && price > 0.0
@@ -2168,6 +2171,13 @@ impl Game {
             return Vec::new();
         }
         let _memo = self.query_memo();
+        if self.duel_bars_gold() {
+            let deals = match self.duel_trades {
+                Some(DuelTrades::CplFfa) => self.ffa_luxury_swaps(viewer, &partners),
+                _ => Vec::new(),
+            };
+            return self.rank_quick_deals(viewer, deals);
+        }
         let resources: Vec<(Name, &crate::rules::ResourceSpec)> = self
             .rules
             .resources
@@ -2373,6 +2383,10 @@ impl Game {
                 }
             }
         }
+        self.rank_quick_deals(viewer, deals)
+    }
+
+    fn rank_quick_deals(&self, viewer: usize, mut deals: Vec<QuickDeal>) -> Vec<QuickDeal> {
         // `GameOptions::ai_luxury_sale_pct`: every quote stands unless set.
         if self.ai_luxury_sale_pct.is_some() {
             deals.retain(|deal| self.luxury_sale_stands(viewer, deal));

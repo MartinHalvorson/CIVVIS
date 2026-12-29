@@ -1,0 +1,35 @@
+# Trade in private CPL free-for-all practice
+
+Before seating players in the simulator, set
+`game.duel_trades = Some(civvis::game::DuelTrades::CplFfa)`. Saves retain
+`"cpl-ffa"`. Ordinary `CplPractice` games, team games and
+[the two-player duel controls](CPL_DUELS.md) keep their existing choices.
+
+The reference is Multiplayer Helper 1.8.0's
+[CPL FFA preset](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/configuration/Config.xml#L270-L289).
+Its [trade window](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/ui/Replacements/diplomacydealview_MPH.lua#L102-L176)
+excludes Gold, Gold per turn, strategic resources, Diplomatic Favor, cities
+and captured spies. The preset also
+[removes Military Alliances](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/sql/mph_alliance_no_military.sql#L7-L15).
+The simulator checks both sides of a deal at proposal and acceptance,
+including gifts, peace terms and earlier offers. Mission fees, Open Borders,
+friendship and the other four alliance types keep their usual prerequisites.
+This switch covers deals only. Check the event's own lobby settings separately.
+
+## Quick Deals
+
+The Gathering Storm deal screen lists available luxuries for each party.
+Use `python3 tools/civ6_scripts.py grep PopulateAvailableLuxuryResources`
+to find the function in the installed
+`DLC/Expansion2/UI/Replacements/DiplomacyDealView.lua`.
+The simulator quotes one spare luxury for
+one missing luxury between met, living major civilizations at peace. Each
+side must retain a copy. Only a seat's own uncommitted copies can go out.
+
+On the usual trade turn, `view.quick_deals(seat)` returns `luxury` offers
+with direction `swap`. The `item` is the luxury coming in. Pass the complete
+`offer` and `request` through `Action::Trade`. Both quoted gains use the
+viewer's own valuation of gaining a first copy for a spare, so the quote
+reveals no rival city count. The simulator checks actual holdings and terms
+again at commitment. A person can accept or decline before anything changes
+hands. The live bridge receives no simulated offers.

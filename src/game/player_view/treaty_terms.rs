@@ -142,9 +142,12 @@ impl Game {
                     .is_some_and(|terms| terms.alliance))
     }
 
-    /// Whether `other` already has a live Alliance of `kind`, as far as `pid`
-    /// can tell.
+    /// Whether `kind` is unavailable under the lobby rules or already in use
+    /// by `other`, as far as `pid` can tell.
     pub(crate) fn alliance_kind_taken(&self, pid: usize, other: usize, kind: &str) -> bool {
+        if self.duel_trades == Some(DuelTrades::CplFfa) && kind == "military" {
+            return true;
+        }
         if self
             .host_alliances(pid, other)
             .is_some_and(|offers| !offers.contains(&kind))
