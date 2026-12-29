@@ -152,6 +152,15 @@ means that agreement is inactive. Count a renewal once even if several
 approaches preceded it. A proposal in the final cycle may have no later
 observation. A recorded change alone cannot tell us which offer caused it.
 
+In this setup the [BBG peace treaty](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedGame/blob/7.5.1/sql/XP1/Governors_XP1_or_XP2.sql#L420-L421)
+lasts one turn. It can expire before the next opening. Keep the army in
+position until a new observation shows it is safe to move. The separate
+minimum war duration controls when a peace offer becomes available.
+Check the `ended` entries in `wars` and the survival of both players.
+Joining the same [emergency coalition](../src/game/congress.rs) can
+also end a war. Only credit a negotiated exit when the host records
+the agreement.
+
 `ages` records the first observation of each of the next two world eras
 and changes to the number of unspent dedication choices. Read the last
 entry per era for the set actually held. A window closing before the
