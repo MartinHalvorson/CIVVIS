@@ -3543,7 +3543,7 @@ impl AdvancedAi {
         // a unit already beside a breached city must not walk away from it.
         // `tower-assault`: and through a Siege Tower beside a walled one.
         let taker_storms = self.tower_bypasses(g, pid, uid, &city);
-        if self.breach_assault
+        if self.breach_assault_on(g)
             && (siege.taker != Some(uid) || taker_storms)
             && arm_of(g, uid) == Arm::Melee
         {
@@ -3683,7 +3683,8 @@ impl AdvancedAi {
         // the Llanero walked three tiles out and fortified (diagnosed by -9c).
         // Under `breach-assault`, `siege_blow`'s own kill-or-paying-exchange
         // test may take a city whose walls no longer shield it.
-        let allow_city = self.breach_assault && melee_wall_attack_allowed(g, pid, uid, city.id);
+        let allow_city =
+            self.breach_assault_on(g) && melee_wall_attack_allowed(g, pid, uid, city.id);
         if let Some(acted) = self.siege_blow(g, pid, uid, city, plan, allow_city) {
             return acted;
         }
@@ -4387,6 +4388,12 @@ impl AdvancedAi {
     /// cities were the whole founder. Each melee unit here must start at
     /// [`ASSAULT_MIN_HP`] and survive the reply at [`ASSAULT_SURVIVOR_HP`];
     /// the reserved taker still finishes.
+    /// Whether `breach-assault` is active on `g`: explicitly armed, or
+    /// auto-armed on large No-Barbarians planning games.
+    pub(super) fn breach_assault_on(&self, g: &Game) -> bool {
+        self.breach_assault || self.large_no_barbarians_planning_game(g)
+    }
+
     fn breach_assault_blow(
         &mut self,
         g: &mut Game,
