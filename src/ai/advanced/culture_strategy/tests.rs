@@ -1041,3 +1041,48 @@ fn bbg_culture_hygiene_blocks_open_borders_and_pacts_from_renaissance() {
     };
     assert!(cult.incoming_deal_value(&g, 0, &deal, &plan) <= -1_000.0);
 }
+
+#[test]
+fn bbg_culture_recovery_keeps_environmentalism_and_space_race_ahead_of_tier4() {
+    let mut options = crate::game::GameOptions::new(2, 24, 16, 44_991, 250, 0);
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    options.barbarians = false;
+    let mut g = Game::new_with(options);
+    g.players[0].government = Some("democracy".to_string());
+    g.players[0].civics.insert(crate::name!("conservation"));
+    g.players[0]
+        .civics
+        .insert(crate::name!("cultural_heritage"));
+    g.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_culture_cold_war_window();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+
+    assert_eq!(
+        ai.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &plan),
+        Some("environmentalism"),
+        "BBG Culture seat in unthreatened Recovery prioritizes Environmentalism before Tier-4 filler"
+    );
+    g.players[0].civics.insert(crate::name!("environmentalism"));
+    assert_eq!(
+        ai.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &plan),
+        Some("space_race"),
+        "BBG Culture seat then prioritizes Space Race (Rock Bands) before Tier-4 filler"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &plan),
+        None,
+        "frozen rival preserves legacy Recovery veto"
+    );
+}

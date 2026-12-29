@@ -336,21 +336,37 @@ impl AdvancedAi {
         let standing_army_fuel = self.standing_army_fuel_goal(g, pid);
         let arms_continuity = self.wartime_arms_continuity_goal(g, pid, plan);
         let frontier_archers = self.frontier_archers_goal(g, pid);
-        // Once a Culture seat has empire-wide Urban Defenses (`steel`) and is
-        // in its late-game tourism window (`cold_war` or `conservation`) with
-        // no city currently threatened, let optional wartime army upgrades
-        // yield so `flight` -> `radio` -> `computers` (+25% Tourism, Broadcast
-        // Centers, Seaside Resorts, and Flight improvement Tourism) are not
-        // delayed for dozens of turns by unrelated military chains.
+        // Once a Culture seat reaches its late-game tourism civics
+        // (`conservation`, `cultural_heritage`, or its Rock Band civic) with
+        // no city currently threatened, let optional wartime army upgrades and
+        // multi-tech `industrialization` detours yield so `flight` -> `radio`
+        // -> `computers` (+25% Tourism, Broadcast Centers, Seaside Resorts,
+        // and Flight improvement Tourism) are not delayed 30+ turns. Still
+        // keep Steel / modernization ahead when actively outnumbered at war
+        // against a major or when Steel itself is immediately available at war.
+        let culture_has_tourism_civic = g.players[pid].civics.contains(&Self::rock_band_civic(g))
+            || g.players[pid]
+                .civics
+                .contains(&crate::name!("conservation"))
+            || g.players[pid]
+                .civics
+                .contains(&crate::name!("cultural_heritage"));
+        let culture_war_needs_steel = g.at_war_with_a_major(pid)
+            && !g.players[pid].techs.contains(&crate::name!("steel"))
+            && (g.available_techs(pid).contains(&crate::name!("steel"))
+                || g.players.iter().any(|rival| {
+                    rival.id != pid
+                        && rival.alive
+                        && rival.is_major()
+                        && g.is_at_war(pid, rival.id)
+                        && g.military_power(rival.id) > g.military_power(pid) * 1.25
+                }));
         let culture_tourism_preempts_modernization = self.plays_planning_rules()
             && objective == GrandStrategy::Culture
             && self.phase_specialization_active(g)
             && plan.threatened_city.is_none()
-            && g.players[pid].techs.contains(&crate::name!("steel"))
-            && (g.players[pid].civics.contains(&Self::rock_band_civic(g))
-                || g.players[pid]
-                    .civics
-                    .contains(&crate::name!("conservation")))
+            && culture_has_tourism_civic
+            && !culture_war_needs_steel
             && !g.players[pid].techs.contains(&crate::name!("computers"));
         let modernization = (!culture_tourism_preempts_modernization)
             .then(|| {
@@ -367,9 +383,11 @@ impl AdvancedAi {
             .production_first_tech_goal(g, pid)
             .or_else(|| self.named_production_technology_goal(g, pid, plan))
             .filter(|tech| {
-                !wartime_recovery
+                (!wartime_recovery
                     || *tech != crate::name!("industrialization")
-                    || g.available_techs(pid).contains(tech)
+                    || g.available_techs(pid).contains(tech))
+                    && (!culture_tourism_preempts_modernization
+                        || g.available_techs(pid).contains(tech))
             });
         let domination_campus = self.domination_campus_unlock_goal(g, pid);
         let domination_education = self.domination_education_goal(g, pid);
@@ -1781,5 +1799,38 @@ mod culture_tourism_tests {
         let near = value(&g);
         // The value is divided by the root of the technology's cost.
         assert!(near > 1.5 * far, "{near:.1} vs {far:.1}");
+    }
+
+    #[test]
+    fn peaceful_culture_seat_finishes_flight_without_steel_before_optional_modernization() {
+        let (mut g, ai, plan, _) = culture_flight_board();
+        // Remove Steel so the Culture seat does not yet have Urban Defenses,
+        // keep peace (or equal power) with majors, and hold Conservation.
+        g.players[0].techs.remove(&crate::name!("steel"));
+        g.players[0].techs.insert(crate::name!("ballistics"));
+        g.players[0].civics.insert(crate::name!("conservation"));
+        g.record_contact(0, 1);
+        g.at_war.insert((0, 1));
+        for uid in g
+            .units
+            .keys()
+            .copied()
+            .filter(|uid| g.units[uid].owner == 1)
+            .collect::<Vec<_>>()
+        {
+            g.remove_unit(uid);
+        }
+        g.spawn_unit("field_cannon", 0, (6, 12));
+        g.spawn_unit("field_cannon", 0, (7, 12));
+        g.board_written();
+        assert!(
+            ai.wartime_modernization_tech(&g, 0).is_some(),
+            "fixture: standing Field Cannon at war asks for wartime modernization"
+        );
+        assert_eq!(
+            ai.technology_to_research(&g, 0, &plan),
+            Some(crate::name!("flight")),
+            "planning unthreatened Culture seat with Conservation and military parity rushes Flight even without Steel"
+        );
     }
 }
