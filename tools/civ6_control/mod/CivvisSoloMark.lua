@@ -936,7 +936,7 @@ local function press(open, waking)
 			and Players[open.seat]:IsTurnActive() and Players[open.seat]:IsTurnActiveComplete();
 		if canPair and (not open.presses or retry) and not open.borrowed and Game.GetLocalPlayer() == open.person then
 			if view then endView(); end
-			open.personSent = not open.presses and open.markConfirmed and open.close == "agent" and not open.words
+			open.personSent = not open.presses and open.markConfirmed and open.close == "agent" and not open.words and not open.missions
 				and UI.HasSentTurnComplete() == true and Game.GetLocalObserver and Game.GetLocalObserver() == open.person
 				and X.CivvisSoloAfter(open.person) == open.seat;
 			open.pairPress = (open.presses or 0) + 1;

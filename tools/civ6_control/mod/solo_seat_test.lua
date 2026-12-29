@@ -912,7 +912,7 @@ end
 -- change stops the game while it sends the whole known map again. The seat is let go
 -- and its talk closed in one update, and End Turn stays the way out of all the rest.
 for _, embedded in ipairs({true, false}) do
-	for _, mode in ipairs({"quiet", "two", "deaf", "refused", "words", "talking", "early", "title", "idle"}) do
+	for _, mode in ipairs({"quiet", "two", "mission", "deaf", "refused", "words", "talking", "early", "title", "idle"}) do
 		local settings = embedded and {embedded=true, lineup="site"} or {app=true, age=1, lineup="mixed"}
 		settings.changes, settings.quiet = true, true
 		local h = game(0, settings)
@@ -932,6 +932,8 @@ for _, embedded in ipairs({true, false}) do
 			else close(id) end
 		end
 		if mode == "deaf" then h.shared.DiplomacyManager.RequestSession = function(a, b) h.talks[#h.talks + 1] = a .. ">" .. b end end
+		-- An Embassy for another rival does not arrive either way, so it asks for no switch.
+		if mode == "mission" then h.agent.CivvisSolo.act(3, "SET_EMBASSY", "DIPLOACTION_RESIDENT_EMBASSY"); assert(#open.missions == 1 and not open.words) end
 		if mode == "words" then open.words = { function() h.spoke = h.localPlayer end } end
 		-- Two rivals left: the only other one is marked for the turn after.
 		if mode == "two" then for id = 3, 5 do h.slot[id], h.human[id] = 3, true end end
@@ -945,7 +947,7 @@ for _, embedded in ipairs({true, false}) do
 			h.frame(.05)
 			if h.over or open.prepared then break end
 		end
-		if mode == "quiet" or mode == "two" then
+		if mode == "quiet" or mode == "two" or mode == "mission" then
 			assert(h.over and switches == 0 and #h.sent == 0 and not open.presses, "no switch")
 			assert(settled == 1 and #h.closed == 1 and h.talks[1] == (mode == "two" and "1>2" or "1>3") .. " MAKE_DEAL" and #h.talks == 1)
 			assert(h.slot[2] == 3 and h.localPlayer == 0 and h.observer ~= 1, "the seat after it is ready")

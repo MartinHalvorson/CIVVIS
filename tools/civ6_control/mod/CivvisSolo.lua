@@ -402,9 +402,10 @@ GameEvents.CivvisSoloPressed.Add(function(pid)
 			if not open.paired then PlayerManager.SetLocalObserverTo(open.person); end
 		end
 		-- What it has to say to another rival (CivvisSoloSeat.lua, `act`).
-		local words = open.words or {};
-		open.words = nil;
+		local words, missions = open.words or {}, open.missions or {};
+		open.words, open.missions = nil, nil;
 		for _, send in ipairs(words) do pcall(send); end
+		for _, send in ipairs(missions) do pcall(send); end
 	end);
 	-- Publish both changes together. The interface can end the turn
 	-- inside LocalPlayerChanged, while it still sees the right player.
