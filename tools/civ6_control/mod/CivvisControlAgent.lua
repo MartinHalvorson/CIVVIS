@@ -680,6 +680,17 @@ CivvisPolicy.carried = function(pid, culture, government, current, slots)
 		if card and not current[card.Index] then
 			local ok, obsolete = pcall(function() return culture:IsPolicyObsolete(card.Hash); end);
 			if ok and obsolete == true then return true; end
+		elseif card and last.checkDiscount and (name == "POLICY_CONSCRIPTION" or name == "POLICY_LEVEE_EN_MASSE") then
+			-- A save can contain the cards without their effects. There
+			-- is no earlier government to compare on the first read.
+			-- ReportScreen.lua:306 exposes the per-unit discount even
+			-- for a free army. Read it again when editing becomes free.
+			local ok, discount = pcall(function()
+				if GameConfiguration.IsAnyMultiplayer() == false then
+					return Players[pid]:GetTreasury():GetMaintDiscountPerUnit();
+				end
+			end);
+			if ok and discount == 0 then return true; end
 		end
 	end
 	return false;
@@ -702,7 +713,8 @@ CivvisPolicy.observe = function(pid, culture, names, turn)
 		end
 		if CivvisPolicy.carried(pid, culture, government, current, #names) then return; end
 	end
-	CivvisPolicy.full_deck = { pid = pid, government = government, names = names, slots = #names, turn = turn };
+	CivvisPolicy.full_deck = { pid = pid, government = government, names = names, slots = #names, turn = turn,
+		checkDiscount = last == nil };
 end;
 -- Match GovernmentScreen_Expansion2.lua:IsPolicyAvailable. Unlocked is not
 -- sufficient: government exclusives and Congress bans can still reject a card.
