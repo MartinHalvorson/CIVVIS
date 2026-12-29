@@ -561,15 +561,25 @@ function fitFullWorldView(preservePresentation = false) {
     return;
   }
 
+  cameraFlight = null; cameraZoom = null; clearCameraInertia();
+  return Object.assign(cam, wholeBoardShot());
+}
+// The camera that has all of a flat board in the frame.
+function wholeBoardShot() {
   // Fit in the frame the map is actually seen in (single pass, zero temp arrays).
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  for (const tile of state.map.tiles) {
-    const cx = wrapX(S * SQ3 * (tile.pos[0] + tile.pos[1] / 2));
-    const cy = wrapY(S * 1.5 * tile.pos[1]);
+  const take = (q, r) => {
+    const cx = wrapX(S * SQ3 * (q + r / 2)), cy = wrapY(S * 1.5 * r);
     const rx = COSR * cx - SINR * cy, ry = SINR * cx + COSR * cy;
     if (rx < minX) minX = rx; if (rx > maxX) maxX = rx;
     if (ry < minY) minY = ry; if (ry > maxY) maxY = ry;
-  }
+  };
+  // The zones of Portals are public, like its gates: all of them, whatever
+  // part of them a seat has seen.
+  if (state.map.zones) {
+    for (const {center:[q, r], radius} of state.map.zones)
+      for (const [dq, dr] of DIRS) take(q + dq * radius, r + dr * radius);
+  } else for (const tile of state.map.tiles) take(tile.pos[0], tile.pos[1]);
   const halfWidth = S * SQ3 / 2, halfHeight = S;
   minX -= halfWidth; maxX += halfWidth;
   minY -= halfHeight; maxY += halfHeight;
@@ -578,20 +588,17 @@ function fitFullWorldView(preservePresentation = false) {
                            (frame.bottom - frame.top) * .08);
   const usableWidth = Math.max(1, frame.right - frame.left - padding * 2);
   const usableHeight = Math.max(1, frame.bottom - frame.top - padding * 2);
-  const scale = Math.min(3.2, usableWidth / (maxX - minX),
-                         usableHeight / ((maxY - minY) * mapProjectionY()));
+  const scale = Math.max(.01, Math.min(3.2, usableWidth / (maxX - minX),
+                                       usableHeight / ((maxY - minY) * mapProjectionY())));
   const {x:desiredX, y:desiredY} = mapFocusPoint();
 
-  cameraFlight = null; cameraZoom = null; clearCameraInertia();
-  cam.scale = Math.max(.01, scale);
   // The composition offset is a screen measurement, so it is taken off along
   // the camera's own axes before the centre is carried back into world space.
-  const focusX = (minX + maxX) / 2 - (desiredX - MAPW / 2) / cam.scale;
+  const focusX = (minX + maxX) / 2 - (desiredX - MAPW / 2) / scale;
   const focusY = (minY + maxY) / 2 -
-    (desiredY - MAPH / 2) / (cam.scale * mapProjectionY());
-  cam.x = COSR * focusX + SINR * focusY;
-  cam.y = clampCameraY(-SINR * focusX + COSR * focusY, cam.scale);
-  return {x:cam.x, y:cam.y, scale:cam.scale};
+    (desiredY - MAPH / 2) / (scale * mapProjectionY());
+  return {x:COSR * focusX + SINR * focusY,
+          y:clampCameraY(-SINR * focusX + COSR * focusY, scale), scale};
 }
 
 // Reserve enough room to fit the initial subjects around the visible widgets.
