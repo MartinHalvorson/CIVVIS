@@ -493,3 +493,65 @@ fn claim_science_road_builds_skips_paused_district_and_near_done_heads_on_planni
         "Eureka Bank routes cleanly to the second eligible city"
     );
 }
+
+#[test]
+fn pangaea_planning_science_road_skips_naval_eureka_claims_with_frozen_parity() {
+    let mut g = Game::new_full(2, 30, 18, 88_123, 250, 0, false);
+    g.map_script = crate::setup::MapScript::Pangaea;
+    let cap_pos = (10, 8);
+    g.map.tiles.get_mut(&cap_pos).unwrap().terrain = crate::name!("grassland");
+    g.map.tiles.get_mut(&cap_pos).unwrap().feature = None;
+    g.map.tiles.get_mut(&cap_pos).unwrap().hills = true;
+    let cap = g.found_city_for(0, cap_pos, None);
+    // Ensure a coastal tile beside the capital so Galley is legal, and enough
+    // production for the Shipbuilding Eureka quote to sit inside the horizon.
+    let nbrs = g.nbrs(cap_pos);
+    let sea_pos = nbrs[0];
+    g.map.tiles.get_mut(&sea_pos).unwrap().terrain = crate::name!("coast");
+    g.map.tiles.get_mut(&sea_pos).unwrap().feature = None;
+    g.map.tiles.get_mut(&sea_pos).unwrap().hills = false;
+    for &p in &nbrs[1..] {
+        let t = g.map.tiles.get_mut(&p).unwrap();
+        t.terrain = crate::name!("plains");
+        t.hills = true;
+        t.feature = None;
+        t.improvement = Some(crate::name!("mine"));
+    }
+    g.cities.get_mut(&cap).unwrap().pop = 5;
+    g.players[0].techs.insert(crate::name!("sailing"));
+    g.players[0].research = Some("shipbuilding".to_string());
+    // Spawn 1 Galley so Shipbuilding's 2-Galley Eureka is 1 short.
+    g.spawn_test_unit("galley", 0, sea_pos);
+    g.cities.get_mut(&cap).unwrap().queue.clear();
+    g.board_written();
+
+    let galley = Item::Unit {
+        unit: crate::name!("galley"),
+    };
+    assert!(
+        g.can_produce(0, cap, &galley),
+        "fixture: coastal capital can build a Galley"
+    );
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_road_builds_its_eurekas();
+    let plan = ai.assess(&g, 0);
+
+    let mut live = g.clone();
+    ai.claim_science_road_builds(&mut live, 0, &plan);
+    assert_ne!(
+        live.cities[&cap].queue.first(),
+        Some(&galley),
+        "planning Pangaea Science seat does not build a Shipbuilding Eureka Galley"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = g;
+    frozen.claim_science_road_builds(&mut frozen_g, 0, &plan);
+    assert_eq!(
+        frozen_g.cities[&cap].queue.first(),
+        Some(&galley),
+        "frozen rival preserves legacy Galley Eureka claim"
+    );
+}

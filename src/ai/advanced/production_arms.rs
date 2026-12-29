@@ -268,6 +268,44 @@ impl AdvancedAi {
             && (family == "commercial_hub"
                 || (family == "harbor"
                     && !Self::city_holds_district_family(g, city, "commercial_hub")));
+        // Planning Science seats also keep trade-capacity Hubs/Harbors and a
+        // bounded Theater Square core available beside standing Campuses after
+        // specialization opens (turn 84 on Online via `science-specializes-earlier`),
+        // so assigned Science does not starve Trade Routes or lag 4+ civics
+        // behind adaptive Science (`Enlightenment`, `Space Race`,
+        // `Globalization`, `Synthetic Technocracy`). Spaceport cities and
+        // cities without a standing Campus keep the narrow Campus/IZ contract.
+        let science_trade_support = self.plays_planning_rules()
+            && self.victory_target == Some(VictoryTarget::Science)
+            && city_count >= 3
+            && (g.trade_capacity(pid).max(0) as usize) < city_count / 2 + 1
+            && Self::city_holds_district_family(g, city, "campus")
+            && (family == "commercial_hub"
+                || (family == "harbor"
+                    && !Self::city_holds_district_family(g, city, "commercial_hub")));
+        let science_civic_support = self.plays_planning_rules()
+            && self.victory_target == Some(VictoryTarget::Science)
+            && family == "theater_square"
+            && Self::city_holds_district_family(g, city, "campus")
+            && !Self::city_has_spaceport_commitment(g, cid)
+            && (!g.players[pid]
+                .civics
+                .contains(&crate::name!("globalization"))
+                || !g.players[pid]
+                    .civics
+                    .contains(&crate::name!("synthetic_technocracy")))
+            && g.player_city_ids(pid)
+                .into_iter()
+                .filter(|other| {
+                    let other_city = &g.cities[other];
+                    Self::city_holds_district_family(g, other_city, "theater_square")
+                        || other_city.queue.iter().any(|queued| {
+                            matches!(queued, Item::District { district, .. }
+                                if g.district_family(*district) == "theater_square")
+                        })
+                })
+                .count()
+                < (city_count / 2).clamp(2, 4);
         // A named Science seat has a narrower district contract than
         // the adaptive stock lane. Once Campus buildings are caught
         // up, generic Culture/Gold/Faith districts otherwise remain
@@ -293,6 +331,8 @@ impl AdvancedAi {
                 "theater_square" | "commercial_hub" | "preserve"
             )
             && !trade_network_district
+            && !science_trade_support
+            && !science_civic_support
         {
             return -10_000.0;
         }
@@ -301,6 +341,7 @@ impl AdvancedAi {
             && family == "harbor"
             && science_harbor_reserved
             && !trade_network_district
+            && !science_trade_support
         {
             return -10_000.0;
         }
@@ -645,11 +686,18 @@ impl AdvancedAi {
             (GrandStrategy::Science, "commercial_hub" | "harbor") if trade_network_district => {
                 TRADE_NETWORK_DISTRICT
             }
+            (GrandStrategy::Science, "commercial_hub" | "harbor")
+                if science_trade_support
+                    && (g.trade_capacity(pid).max(0) as usize) < city_count.max(1) =>
+            {
+                125.0
+            }
             (GrandStrategy::Conquest, "commercial_hub") if self.trade_route_network => {
                 TRADE_NETWORK_CONQUEST_DISTRICT
             }
             // See `tally_culture`: the civic tree pays three a rung.
             (GrandStrategy::Science, "theater_square") if self.tally_culture => 170.0,
+            (GrandStrategy::Science, "theater_square") if science_civic_support => 120.0,
             (GrandStrategy::Science, "industrial_zone") => 150.0,
             (GrandStrategy::Religion, "holy_site") => 210.0,
             // Once a Religion seat has established a core Holy Site base,
@@ -1919,6 +1967,82 @@ mod first_campus_theater_credit_tests {
         assert!(
             cul_ai.production_value(&g, 0, cid, &astronauts, &cul_plan, &counts) < -1_000.0,
             "Space Station is skipped by Culture seats when Diplomatic Victory is off"
+        );
+    }
+
+    #[test]
+    fn planning_science_seat_allows_trade_and_civic_support_beside_standing_campus() {
+        let mut g = Game::new_full(2, 24, 16, 77_321, 250, 0, false);
+        g.turn = 100;
+        let cid = g.found_city_for(0, (8, 8), None);
+        g.found_city_for(0, (14, 8), None);
+        g.found_city_for(0, (8, 13), None);
+        let cap_pos = g.cities[&cid].pos;
+        g.players[0].techs.insert(crate::name!("writing"));
+        g.players[0].techs.insert(crate::name!("currency"));
+        g.players[0].civics.insert(crate::name!("drama_poetry"));
+        let nbrs: Vec<Pos> = g.nbrs(cap_pos).to_vec();
+        let campus_pos = nbrs[0];
+        let hub_pos = nbrs[1];
+        let theater_pos = nbrs[2];
+        for p in [campus_pos, hub_pos, theater_pos] {
+            let t = g.map.tiles.get_mut(&p).unwrap();
+            t.terrain = crate::name!("grassland");
+            t.feature = None;
+            t.hills = false;
+            t.resource = None;
+            t.owner_city = Some(cid);
+            let owned = &mut g.cities.get_mut(&cid).unwrap().owned_tiles;
+            if !owned.contains(&p) {
+                owned.push(p);
+            }
+        }
+        g.map.tiles.get_mut(&campus_pos).unwrap().district = Some(crate::name!("campus"));
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .districts
+            .insert(crate::name!("campus"), campus_pos);
+        g.board_written();
+
+        let hub = Item::District {
+            district: crate::name!("commercial_hub"),
+            pos: hub_pos,
+        };
+        let theater = Item::District {
+            district: crate::name!("theater_square"),
+            pos: theater_pos,
+        };
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+        ai.enable_science_specializes_earlier();
+        assert!(ai.phase_specialization_active(&g));
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let counts = ai.counts(&g, 0);
+        assert!(
+            ai.production_value(&g, 0, cid, &hub, &plan, &counts) > 0.0,
+            "planning Science seat does not hard-veto Commercial Hub beside standing Campus"
+        );
+        assert!(
+            ai.production_value(&g, 0, cid, &theater, &plan, &counts) > 0.0,
+            "planning Science seat does not hard-veto Theater Square beside standing Campus before Globalization/Synthetic Technocracy"
+        );
+
+        let mut frozen = ai;
+        frozen.set_rival_rules_frozen();
+        assert!(
+            frozen.production_value(&g, 0, cid, &hub, &plan, &counts) < -5_000.0,
+            "frozen rival preserves legacy Science hard-veto on Commercial Hub without trade-route-network"
+        );
+        assert!(
+            frozen.production_value(&g, 0, cid, &theater, &plan, &counts) < -5_000.0,
+            "frozen rival preserves legacy Science hard-veto on Theater Square"
         );
     }
 }
