@@ -970,6 +970,14 @@ impl AdvancedAi {
                     .retain(|card| !RESEARCH_MULTIPLIERS.contains(card));
                 let at = deck.cards.len().min(RESEARCH_DECK_INSERT);
                 deck.cards.splice(at..at, RESEARCH_MULTIPLIERS);
+                let wants_five_year = self.plays_planning_rules()
+                    && (now.objective == GrandStrategy::Religion
+                        || (now.objective == GrandStrategy::Culture
+                            && !self.culture_releases_science_claims(g, now.pid)));
+                if wants_five_year && !deck.wants("five_year_plan") {
+                    let after = (at + RESEARCH_MULTIPLIERS.len()).min(deck.cards.len());
+                    deck.cards.insert(after, "five_year_plan");
+                }
             }
         }
     }
@@ -1025,8 +1033,14 @@ impl AdvancedAi {
         // the demotion above cannot unslot it on a Culture target. See
         // `advanced/culture_aesthetics.rs`.
         if self.culture_aesthetics_leads(g, &now.cities) {
-            deck.leave_out("empirical_method");
-            deck.leave_out("natural_philosophy");
+            let slots = g.gov_slots(now.pid);
+            let spare_science_slot = self.plays_planning_rules()
+                && slots.economic + slots.wildcard >= 3
+                && !self.culture_releases_science_claims(g, now.pid);
+            if !spare_science_slot {
+                deck.leave_out("empirical_method");
+                deck.leave_out("natural_philosophy");
+            }
             deck.lead_with("aesthetics");
         }
     }
@@ -1754,6 +1768,55 @@ mod yield_protection_tests {
         assert!(
             !frozen_deck.wants("resource_management"),
             "frozen rival preserves legacy policy deck"
+        );
+    }
+
+    #[test]
+    fn culture_aesthetics_keeps_science_multipliers_when_government_has_spare_slots() {
+        let mut options = crate::game::GameOptions::new(2, 24, 16, 903_101, 250, 0);
+        options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+        options.barbarians = false;
+        let mut g = Game::new_with(options);
+        for i in 0..3 {
+            let cid = g.found_city_for(0, (4 + i * 5, 6), None);
+            let pos = g.cities[&cid].pos;
+            let nbrs = g.nbrs(pos);
+            g.cities
+                .get_mut(&cid)
+                .unwrap()
+                .districts
+                .insert(crate::name!("theater_square"), nbrs[0]);
+            g.cities
+                .get_mut(&cid)
+                .unwrap()
+                .districts
+                .insert(crate::name!("campus"), nbrs[1]);
+        }
+        for civic in [
+            "recorded_history",
+            "medieval_faires",
+            "civil_engineering",
+            "ideology",
+        ] {
+            g.players[0].civics.insert(Name::new(civic));
+        }
+        g.players[0].government = Some("democracy".into());
+        g.board_written();
+
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        ai.enable_culture_keeps_its_aesthetics();
+        let now = ai.policy_outlook(&g, 0, GrandStrategy::Culture);
+        let deck = ai.wanted_cards(&g, &now);
+        assert_eq!(deck.cards.first(), Some(&"aesthetics"));
+        assert!(
+            deck.wants("empirical_method") || deck.wants("natural_philosophy"),
+            "Tier-3 Culture government with spare slots must retain Campus adjacency card beside Aesthetics: {:?}",
+            deck.cards
+        );
+        assert!(
+            deck.wants("five_year_plan"),
+            "planning Culture deck before Computers should include five_year_plan when offered: {:?}",
+            deck.cards
         );
     }
 }

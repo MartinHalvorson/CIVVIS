@@ -766,11 +766,24 @@ impl AdvancedAi {
             // Culture seats need Flight (Improvement Tourism), Radio (Broadcast
             // Centers + Seaside Resorts), and Computers (+25% empire Tourism)
             // before rival domestic bars explode. Keep a bounded Campus core
-            // beside standing Theater Squares until those three techs land.
+            // until those three techs land; on large No-Barbarians empires allow
+            // up to 6 Campuses and permit Campus placement directly once three
+            // Theater Squares already stand.
             (GrandStrategy::Culture, "campus")
                 if self.plays_planning_rules()
                     && !self.culture_releases_science_claims(g, pid)
-                    && Self::city_holds_district_family(g, city, "theater_square")
+                    && (Self::city_holds_district_family(g, city, "theater_square")
+                        || (self.large_no_barbarians_planning_game(g)
+                            && g.player_city_ids(pid)
+                                .into_iter()
+                                .filter(|c| {
+                                    g.city_has_district_family(
+                                        &g.cities[c],
+                                        crate::name!("theater_square"),
+                                    )
+                                })
+                                .count()
+                                >= 3))
                     && g.player_city_ids(pid)
                         .into_iter()
                         .filter(|c| {
@@ -781,7 +794,11 @@ impl AdvancedAi {
                                 })
                         })
                         .count()
-                        < (city_count / 2).clamp(2, 4) =>
+                        < if self.large_no_barbarians_planning_game(g) {
+                            ((city_count * 2) / 3).clamp(3, 6)
+                        } else {
+                            (city_count / 2).clamp(2, 4)
+                        } =>
             {
                 170.0
             }
@@ -796,6 +813,9 @@ impl AdvancedAi {
             // the Encampment, so war infrastructure keeps first
             // claim.
             (GrandStrategy::Conquest, "campus") if self.air_surge_2 => 140.0,
+            (GrandStrategy::Conquest, "campus") if self.large_no_barbarians_planning_game(g) => {
+                120.0
+            }
             (GrandStrategy::Conquest, "encampment") => 170.0,
             (GrandStrategy::Conquest, "aerodrome") => 280.0,
             (GrandStrategy::Conquest, "harbor") => 150.0,
@@ -1369,9 +1389,13 @@ impl AdvancedAi {
                         // it: on `--victory diplomatic` every launch project this
                         // arm can offer is refused here, whatever the seat's
                         // science lead. A lost lane does not get to forbid the
-                        // victory that is still open.
-                        && (self.victory_target == Some(VictoryTarget::Domination)
-                            || !self.lane_lost))))
+                        // victory that is still open, and a Domination seat
+                        // answering the space race (`!space_race_unavailable`)
+                        // must not have its launches vetoed here either.
+                        && ((self.victory_target == Some(VictoryTarget::Domination)
+                            && self.space_race_unavailable(g))
+                            || (self.victory_target != Some(VictoryTarget::Domination)
+                                && !self.lane_lost)))))
             || turns > remaining_turns * 0.8;
         if forbidden_project {
             -10_000.0
@@ -2266,5 +2290,111 @@ mod first_campus_theater_credit_tests {
         assert!(ai.production_value(&g, 0, cid, &to_uranium, &recovery_plan, &counts) < -5_000.0);
         assert!(ai.production_value(&g, 0, cid, &carbon, &recovery_plan, &counts) < -5_000.0);
         assert!(frozen.production_value(&g, 0, cid, &carbon, &recovery_plan, &counts) > 0.0);
+    }
+
+    #[test]
+    fn large_nobarb_culture_campus_cap_conquest_campus_and_answering_domination_launch() {
+        let mut g = Game::new_full(6, 74, 46, 903_109, 250, 0, false);
+        g.barb_pid = None;
+        g.victory_conditions.science = true;
+        g.victory_conditions.culture = true;
+        g.players[0].techs = g.rules.techs.keys().copied().collect();
+        g.players[0].techs.remove(&crate::name!("computers"));
+
+        let mut cids = Vec::new();
+        for i in 0..8 {
+            let cid = g.found_city_for(0, (4 + i * 7, 8), None);
+            cids.push(cid);
+        }
+        for &cid in &cids[0..4] {
+            let pos = g.cities[&cid].pos;
+            let nbrs = g.nbrs(pos);
+            g.cities
+                .get_mut(&cid)
+                .unwrap()
+                .districts
+                .insert(crate::name!("theater_square"), nbrs[0]);
+            g.cities
+                .get_mut(&cid)
+                .unwrap()
+                .districts
+                .insert(crate::name!("campus"), nbrs[1]);
+        }
+        // Fifth city has no Theater Square yet; large No-Barbarians Culture
+        // seat with 4 standing Campuses and 4 Theater Squares still values a 5th Campus.
+        let fifth = cids[4];
+        let site = g.nbrs(g.cities[&fifth].pos)[0];
+        g.map.tiles.get_mut(&site).unwrap().terrain = crate::name!("plains");
+        g.map.tiles.get_mut(&site).unwrap().feature = None;
+        g.board_written();
+
+        let campus = Item::District {
+            district: crate::name!("campus"),
+            pos: site,
+        };
+        let cul_ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        let cul_plan = StrategicPlan {
+            strategy: GrandStrategy::Culture,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 8,
+            assessed_turn: g.turn,
+        };
+        let cul_counts = cul_ai.counts(&g, 0);
+        let cul_val = cul_ai.production_value(&g, 0, fifth, &campus, &cul_plan, &cul_counts);
+        let mut frozen_cul = cul_ai.clone();
+        frozen_cul.set_rival_rules_frozen();
+        let frozen_cul_val =
+            frozen_cul.production_value(&g, 0, fifth, &campus, &cul_plan, &cul_counts);
+        assert!(
+            cul_val > frozen_cul_val + 1.0,
+            "large No-Barbarians Culture seat should still prize a 5th Campus before Computers ({cul_val} vs {frozen_cul_val})"
+        );
+
+        // Answering Domination seat must not have Space Race projects vetoed at -10,000.
+        let pad_city = cids[0];
+        let pad_pos = g.nbrs(g.cities[&pad_city].pos)[2];
+        let iz_pos = g.nbrs(g.cities[&pad_city].pos)[3];
+        {
+            let city = g.cities.get_mut(&pad_city).unwrap();
+            city.pop = 8;
+            city.districts.insert(crate::name!("spaceport"), pad_pos);
+            city.districts
+                .insert(crate::name!("industrial_zone"), iz_pos);
+            city.buildings.push(crate::name!("workshop"));
+            city.buildings.push(crate::name!("factory"));
+        }
+        g.board_written();
+        let mut dom_ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        dom_ai.enable_domination_joins_the_race();
+        let sat = Item::Project {
+            project: crate::name!("launch_earth_satellite"),
+        };
+        let conq_plan = StrategicPlan {
+            strategy: GrandStrategy::Conquest,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 8,
+            assessed_turn: g.turn,
+        };
+        let dom_counts = dom_ai.counts(&g, 0);
+        assert!(
+            dom_ai.production_value(&g, 0, pad_city, &sat, &conq_plan, &dom_counts) < -5_000.0,
+            "non-answering Domination keeps Space Race project veto"
+        );
+        dom_ai.science_drive = Some(super::science_victory_drive::ScienceDrive {
+            since: 120,
+            reviewed: 120,
+            standing: super::science_victory_drive::ScienceStanding::default(),
+            launch_city: Some(pad_city),
+            assigned: false,
+            answering: true,
+        });
+        assert!(
+            dom_ai.production_value(&g, 0, pad_city, &sat, &conq_plan, &dom_counts) > 0.0,
+            "answering Domination must not veto Space Race projects"
+        );
     }
 }
