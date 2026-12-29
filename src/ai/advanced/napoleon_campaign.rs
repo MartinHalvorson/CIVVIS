@@ -90,8 +90,8 @@ pub(crate) const RAID_RADIUS: i32 = 4;
 pub(crate) const EVERY_CHANCE_RATIO: f64 = 1.5;
 /// XXXI: reduced power ratio for an assigned Domination seat on planning
 /// rules so committed conquerors do not hold declarations all game at
-/// 1.15x-1.49x odds.
-pub(crate) const DOMINATION_CHANCE_RATIO: f64 = 1.15;
+/// 1.35x-1.49x odds while avoiding outmatched wars against Immortal cheats.
+pub(crate) const DOMINATION_CHANCE_RATIO: f64 = 1.35;
 /// XVIII: our soldiers near the city over the hostile ones.
 pub(crate) const MEET_IT_RATIO: f64 = 1.3;
 /// XVIII: how near the city counts.
