@@ -49,6 +49,24 @@ def readers():
 
 
 class PlannerEventsTest(unittest.TestCase):
+    def test_only_barter_reads_successes_back_from_the_controller(self):
+        # The worker still sends every verdict. Only successful buys need
+        # the return trip. Check writers and retention separately so a new
+        # reader in one of those same files cannot slip through.
+        for file, source in readers():
+            if "order_verified" not in source:
+                continue
+            if file == "embedded_history.rs":
+                source = re.sub(r"const SETTLED: .*?= \[.*?\];", "", source, flags=re.S)
+            elif file == "verification.rs":
+                source = re.sub(r"const VERDICT_ROW_KINDS: .*?= &\[.*?\];", "", source, flags=re.S)
+                source = source.replace('("order_verified", order.label())', "")
+            elif file == "host_ledgers.rs":
+                source = re.sub(r'Some\("order_failed" \| "order_verified"\)\s+'
+                                r'if text\("order_kind"\) == Some\("buy"\) =>', "", source)
+            self.assertNotIn("order_verified", source,
+                             f"Check port.discards in CivvisSoloEmbedded.lua for a new reader in {file}")
+
     def test_no_reader_asks_for_an_event_the_controller_drops(self):
         controller = (MOD / "CivvisSoloEmbedded.lua").read_text(encoding="utf-8")
         unread = re.search(r"for kind in \(\[\[(.*?)\]\]\):gmatch", controller, re.S).group(1).split()

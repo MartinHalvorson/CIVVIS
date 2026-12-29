@@ -86,8 +86,10 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
-        if !self.religion_seat_builds_the_worship_house
-            || !self.religion_seat_builds_holy_sites
+        let bbg_auto = g.base_ruleset.uses_bbg() && self.plays_planning_rules();
+        let explicit =
+            self.religion_seat_builds_the_worship_house && self.religion_seat_builds_holy_sites;
+        if !(explicit || bbg_auto)
             || self.base.book_pos < 4
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
         {
@@ -105,11 +107,17 @@ impl AdvancedAi {
                 && g.city_has_district_family(city, crate::name!("holy_site"))
         };
         let order = self.founder_purchase_order(g, pid);
+        // Under BBG 7.5.1, Mosque grants +2 extra spread charges on every
+        // Missionary and Apostle plus a free Missionary. Buy it in the corps'
+        // lead purchase city as soon as that city holds a Temple instead of
+        // waiting for every outlying Holy Site city to finish a Temple first.
+        let bbg_mosque = bbg_auto && house == crate::name!("mosque");
         // An owed Temple comes first: `religion-seat-builds-holy-sites` buys
         // or queues it later this turn.
-        if order
-            .iter()
-            .any(|cid| ours(g, *cid) && !Self::city_holds_family(g, &g.cities[cid], "temple"))
+        if !bbg_mosque
+            && order
+                .iter()
+                .any(|cid| ours(g, *cid) && !Self::city_holds_family(g, &g.cities[cid], "temple"))
         {
             return false;
         }
@@ -122,7 +130,8 @@ impl AdvancedAi {
             }
             let first = std::mem::replace(&mut lead, false);
             let city = &g.cities[&cid];
-            if city.buildings.contains(&house)
+            if !Self::city_holds_family(g, city, "temple")
+                || city.buildings.contains(&house)
                 || plan.threatened_city == Some(cid)
                 || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
             {

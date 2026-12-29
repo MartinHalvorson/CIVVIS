@@ -56,7 +56,7 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
-        if !self.granary_claims_the_bound_queue
+        if !(self.granary_claims_the_bound_queue || self.large_no_barbarians_planning_game(g))
             || self.recovery_siege_holds_peacetime_claims(g, pid, plan)
         {
             return None;
@@ -274,7 +274,7 @@ impl AdvancedAi {
     /// build in time puts it at the head of its queue, idle or over a
     /// deferrable item. Exact no-op with the gene off.
     pub(super) fn claim_bound_granaries(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.granary_claims_the_bound_queue {
+        if !(self.granary_claims_the_bound_queue || self.large_no_barbarians_planning_game(g)) {
             return;
         }
         let at_major_war = g.at_war_with_a_major(pid);

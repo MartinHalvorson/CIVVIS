@@ -1,10 +1,11 @@
-//! Whole-empire figures for a Civ VI playtest window. These live on the
+//! Whole-empire figures and rival names for a Civ VI playtest window. These live on the
 //! server's mirror table, outside both the decision snapshot and the Game.
 
 use crate::mirror::{
     civvis_civ_name, host_major_seat_map, latest_state_range, read_events, StateSnapshot,
 };
 use crate::obs::round1;
+use crate::strategies::{self, Chassis, LiveLane};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -93,6 +94,39 @@ impl Standings {
 
     pub(crate) fn is_empty(&self) -> bool {
         self.rows.is_empty()
+    }
+
+    /// Resolve only assignments the observer recorded for this board. A
+    /// Workshop opening is a roster key. A Dev Hot Seat worker was launched
+    /// with a victory lane. Neither borrows a site rating or build date.
+    pub(super) fn rival_seat(
+        &self,
+        game: &crate::game::Game,
+        seat: usize,
+        mod_label: Option<&str>,
+    ) -> Value {
+        let row = self.rows.get(&seat).filter(|_| self.turn == game.turn);
+        if let Some(lane) = row
+            .filter(|_| mod_label.is_none())
+            .and_then(|r| r["hotseat_lane"].as_str())
+            .and_then(LiveLane::from_id)
+        {
+            return strategies::live_seat_json(
+                Some(lane),
+                strategies::seat_level(game, seat),
+                None,
+            );
+        }
+        let name = row
+            .filter(|_| mod_label == Some("CIVVIS AI fix"))
+            .and_then(|r| r["civvis_opening"].as_str())
+            .and_then(|id| {
+                strategies::ROSTER
+                    .iter()
+                    .find(|agent| agent.id == id && agent.chassis == Chassis::Deployment)
+            })
+            .map(|agent| strategies::civvis_name(agent.handle, None));
+        strategies::civ6_ai_seat_json(&game.difficulty, name.as_deref().or(mod_label))
     }
 
     /// Patch only the fields the standings display. In particular, contact,

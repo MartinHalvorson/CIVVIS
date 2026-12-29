@@ -405,6 +405,25 @@ impl AdvancedAi {
             || self.builders_dodge_the_war_reach
     }
 
+    /// Large multiplayer No-Barbarians game (6+ major players on a standard+
+    /// map with `GAME_NO_BARBARIANS`, strictly public lobby settings). Keeps
+    /// small 1-3 player test fixtures that omit barbarians for test setup
+    /// isolated under their existing opt-in contracts.
+    pub(super) fn large_no_barbarians_planning_game(&self, g: &Game) -> bool {
+        self.plays_planning_rules()
+            && g.barb_pid.is_none()
+            && g.map.width >= 74
+            && g.players.iter().filter(|p| p.is_major()).count() >= 6
+    }
+
+    /// Board-aware Builder reach safety: adds wartime major-army capture dodge
+    /// for planning seats on large No-Barbarians boards, where no barbarian
+    /// raiders exist and wartime enemy armies are the sole capture threat.
+    /// Preserves the zero-arg opt-in contract unchanged.
+    pub(super) fn builder_reach_safety_on_for(&self, g: &Game) -> bool {
+        self.builder_reach_safety_on() || self.large_no_barbarians_planning_game(g)
+    }
+
     /// `builders-dodge-the-war-reach`: the Builder's reach leaves the
     /// barbarians out. True only where the gene alone switched the Builder's
     /// reach safety on; under `civilian-out-of-reach` or the live lessons
@@ -413,6 +432,12 @@ impl AdvancedAi {
     pub(super) fn builder_reach_is_war_only(&self) -> bool {
         self.builders_dodge_the_war_reach
             && !(self.live_settler_capture_lessons && !self.builders_work_through_raiders)
+    }
+
+    pub(super) fn builder_reach_is_war_only_for(&self, g: &Game) -> bool {
+        self.builder_reach_is_war_only()
+            || (self.large_no_barbarians_planning_game(g)
+                && !(self.live_settler_capture_lessons && !self.builders_work_through_raiders))
     }
 
     /// The reach a Builder answers: [`Self::barbarian_reach`], or under
@@ -431,7 +456,7 @@ impl AdvancedAi {
             around,
             radius,
             true,
-            self.builder_reach_is_war_only(),
+            self.builder_reach_is_war_only_for(g),
         )
     }
 

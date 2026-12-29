@@ -16,6 +16,8 @@ use super::*;
 /// What one rival could sign with the seat a view belongs to.
 #[derive(Clone, Default)]
 pub(in crate::game) struct TreatyTerms {
+    /// The current turn's answer only. A decision view has no war ledger.
+    peace_blocked: bool,
     borders: bool,
     alliance: bool,
     /// The kinds of Alliance the rival already has with somebody.
@@ -32,21 +34,37 @@ struct HostOffers {
 }
 
 impl Game {
-    /// The terms `pid`'s next view carries. Each is shown only once the seat
-    /// has its own half of the condition.
+    /// The terms `pid`'s next view carries. Peace can be offered before
+    /// either side discovers Early Empire.
     pub(super) fn shown_treaty_terms(
         &self,
         pid: usize,
     ) -> Option<(usize, BTreeMap<usize, TreatyTerms>)> {
-        let player = &self.players[pid];
-        if !player.is_major()
-            || !self.host_observed.is_empty()
-            || self.tree_effect(pid, "open_borders") <= 0.0
-        {
+        if !self.players[pid].is_major() || !self.host_observed.is_empty() {
             return None;
         }
-        let terms: BTreeMap<usize, TreatyTerms> = self
-            .players
+        let mut terms = if self.tree_effect(pid, "open_borders") > 0.0 {
+            self.shown_pacts(pid)
+        } else {
+            BTreeMap::new()
+        };
+        if self.duel_trades == Some(DuelTrades::CplFfa) && !self.at_war.is_empty() {
+            for other in &self.players {
+                if other.alive
+                    && !other.is_barbarian
+                    && self.at_war.contains(&pair(pid, other.id))
+                    && self.has_met(pid, other.id)
+                    && self.peace_is_open(pid, other.id).is_err()
+                {
+                    terms.entry(other.id).or_default().peace_blocked = true;
+                }
+            }
+        }
+        (!terms.is_empty()).then_some((pid, terms))
+    }
+
+    fn shown_pacts(&self, pid: usize) -> BTreeMap<usize, TreatyTerms> {
+        self.players
             .iter()
             .filter(|other| {
                 other.id != pid && other.alive && other.is_major() && self.has_met(pid, other.id)
@@ -54,6 +72,7 @@ impl Game {
             .map(|other| {
                 let alliance = self.can_ally(pid, other.id);
                 let shown = TreatyTerms {
+                    peace_blocked: false,
                     borders: self.can_open_borders(pid, other.id),
                     alliance,
                     host: None,
@@ -70,13 +89,21 @@ impl Game {
                 };
                 (other.id, shown)
             })
-            .collect();
-        (!terms.is_empty()).then_some((pid, terms))
+            .collect()
     }
 
     fn terms_with(&self, pid: usize, other: usize) -> Option<&TreatyTerms> {
         let (seat, terms) = self.treaty_terms.as_ref()?;
         (*seat == pid).then(|| terms.get(&other)).flatten()
+    }
+
+    /// An incoming deal is checked in sender order on its recipient's view.
+    pub(in crate::game) fn view_blocks_peace(&self, from: usize, to: usize) -> bool {
+        self.duel_trades == Some(DuelTrades::CplFfa)
+            && self
+                .terms_with(from, to)
+                .or_else(|| self.terms_with(to, from))
+                .is_some_and(|terms| terms.peace_blocked)
     }
 
     pub(crate) fn set_host_treaties(
@@ -164,5 +191,7 @@ impl Game {
     }
 }
 
+#[cfg(test)]
+mod peace_tests;
 #[cfg(test)]
 mod tests;

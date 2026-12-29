@@ -204,6 +204,15 @@ do
             local l = p % 4294967296
             return l, (al * bh + (p - l) / 4294967296) % 4294967296
         end
+        -- Both words of the other factor can be small even for a
+        -- full-width multiplicand. If bl+bh <= 2^21, the low product
+        -- fits, and the high sum including the carry is bounded by
+        -- (2^32-1)*(bl+bh) + bl <= 2^53. All integers are exact.
+        if bl + bh <= 2097152 then
+            local p = al * bl
+            local l = p % 4294967296
+            return l, (al * bh + ah * bl + (p - l) / 4294967296) % 4294967296
+        end
         -- Split the low words into 16-bit halves. The lower three
         -- terms of their product fit exactly in p (less than 2^49).
         local x, y = al % 65536, bl % 65536
@@ -214,9 +223,7 @@ do
         -- exact even at full width. For each cross product we only need
         -- the low word, so reuse the same split and reduce h once.
         local h = (u * v + (p - l)) / 4294967296
-        if ah ~= 0 then h = h + ah * y + (ah % 65536) * v end
-        if bh ~= 0 then h = h + bh * x + (bh % 65536) * u end
-        return l, h % 4294967296
+        return l, (h + ah * y + (ah % 65536) * v + bh * x + (bh % 65536) * u) % 4294967296
     end
     N.mul64 = mul64
     function N.shl64(l, h, n)
@@ -362,7 +369,11 @@ do
     -- Adding and taking off a power of two rounds at the wanted bit.
     local LIMIT = 2 ^ 128
     local function f32(x)
-        if x == 0 or x ~= x then return x end
+        -- Combat forecasts mostly use small multiples of 1/256. Here
+        -- x*256 is an integer of magnitude at most 2^24, so x is already
+        -- exact at single precision. Returning x also preserves -0.
+        if x >= -65536 and x <= 65536 and x % 0.00390625 == 0 then return x end
+        if x ~= x then return x end
         local a = abs(x)
         if a >= LIMIT then return x < 0 and -huge or huge end
         local _, e = frexp(a)

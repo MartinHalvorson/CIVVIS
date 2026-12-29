@@ -322,3 +322,207 @@ fn a_governor_of_rise_and_fall_takes_the_titles_of_that_tree() {
         }
     }
 }
+
+#[test]
+fn bbg_moksha_prioritizes_connoisseur_curator_and_third_anchor_timing() {
+    let mut g = Game::new_with(crate::game::GameOptions {
+        base_ruleset: crate::setup::BaseRuleset::Bbg,
+        ..crate::game::GameOptions::new(2, 24, 16, 51_901, 200, 0)
+    });
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    let c1 = g.found_city_for(0, (5, 5), None);
+    let c2 = g.found_city_for(0, (11, 5), None);
+    let c3 = g.found_city_for(0, (17, 5), None);
+    for cid in [c1, c2, c3] {
+        g.cities.get_mut(&cid).unwrap().pop = 8;
+    }
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+
+    let mut order = |strategy: GrandStrategy| {
+        g.players[0].governor_roster.clear();
+        g.players[0].governor_roster.insert(
+            "moksha".into(),
+            crate::game::GovernorState {
+                city: Some(c1),
+                assigned_turn: 0,
+                disabled_until: 0,
+                promotions: BTreeSet::new(),
+            },
+        );
+        g.players[0]
+            .counters
+            .insert("district_governor_titles".into(), 6);
+        let mut taken = Vec::new();
+        while let Some(title) = ai.preferred_governor_promotion(&g, 0, strategy, "moksha") {
+            let state = g.players[0].governor_roster.get_mut("moksha").unwrap();
+            assert!(state.promotions.insert(title.clone()));
+            taken.push(title);
+        }
+        taken
+    };
+
+    let sci = order(GrandStrategy::Science);
+    assert_eq!(sci[..2], ["connoisseur", "divine_architect"]);
+    let exp = order(GrandStrategy::Expansion);
+    assert_eq!(exp[..2], ["connoisseur", "divine_architect"]);
+    let cul = order(GrandStrategy::Culture);
+    assert_eq!(cul[..3], ["connoisseur", "divine_architect", "curator"]);
+    let rel = order(GrandStrategy::Religion);
+    assert_eq!(rel[..2], ["citadel_of_god", "patron_saint"]);
+
+    // Under BBG, once the first 2 governors (Pingala + Magnus) each hold 2
+    // promotions and Rocketry is unknown, the 7th title appoints Moksha as
+    // the 3rd anchor instead of taking Pingala's 3rd promotion first.
+    g.players[0].governor_roster.clear();
+    g.players[0].governor_roster.insert(
+        "pingala".into(),
+        crate::game::GovernorState {
+            city: Some(c1),
+            assigned_turn: 10,
+            disabled_until: 0,
+            promotions: ["researcher".into(), "grants".into()].into_iter().collect(),
+        },
+    );
+    g.players[0].governor_roster.insert(
+        "magnus".into(),
+        crate::game::GovernorState {
+            city: Some(c2),
+            assigned_turn: 25,
+            disabled_until: 0,
+            promotions: ["industrialist".into(), "provision".into()]
+                .into_iter()
+                .collect(),
+        },
+    );
+    g.players[0]
+        .counters
+        .insert("district_governor_titles".into(), 7);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    ai.strategic_governors(&mut g, 0, &plan);
+    assert!(
+        g.players[0].governor_roster.contains_key("moksha"),
+        "BBG Science appoints Moksha as 3rd anchor after Pingala + Magnus foundations"
+    );
+}
+
+#[test]
+fn bbg_planning_slots_collectivization_for_domestic_routes_and_raj_for_cs_routes() {
+    let mut options = crate::game::GameOptions::new(2, 24, 16, 132_081, 250, 1);
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    let mut g = Game::new_with(options);
+    let c1 = g.found_city_for(0, (5, 5), None);
+    let c2 = g.found_city_for(0, (11, 5), None);
+    let c3 = g.found_city_for(0, (17, 5), None);
+    let cs_pid = g
+        .players
+        .iter()
+        .find(|p| p.is_city_state())
+        .map(|p| p.id)
+        .expect("one city-state");
+    let cs_city = g.player_city_ids(cs_pid)[0];
+
+    g.turn = 110;
+    g.players[0].gold = 500.0;
+    g.players[0].gold_per_turn = 40.0;
+    g.players[0].government = Some("democracy".into());
+    g.players[0].civics.extend(
+        [
+            "ideology",
+            "suffrage",
+            "capitalism",
+            "globalization",
+            "colonialism",
+            "professional_sports",
+        ]
+        .into_iter()
+        .map(Name::new),
+    );
+    // Two domestic routes (Democracy is NOT Communism, valid under BBG 7.5.1)
+    // and two City-State routes.
+    g.routes.push(crate::game::TradeRoute {
+        origin: c2,
+        dest: c1,
+        owner: 0,
+        ends: 150,
+    });
+    g.routes.push(crate::game::TradeRoute {
+        origin: c3,
+        dest: c1,
+        owner: 0,
+        ends: 150,
+    });
+    g.routes.push(crate::game::TradeRoute {
+        origin: c1,
+        dest: cs_city,
+        owner: 0,
+        ends: 150,
+    });
+    g.routes.push(crate::game::TradeRoute {
+        origin: c2,
+        dest: cs_city,
+        owner: 0,
+        ends: 150,
+    });
+    // Democracy has 1 Military, 3 Economic, 2 Diplomatic, 2 Wildcard = 8 slots.
+    g.players[0].policies = [
+        "levee_en_masse",
+        "five_year_plan",
+        "rationalism",
+        "ecommerce",
+        "gunboat_diplomacy",
+        "cryptography",
+        "new_deal",
+        "market_economy",
+    ]
+    .into_iter()
+    .map(Name::new)
+    .collect();
+
+    // Even with two Theater Squares built, Science keeps its Economic slots
+    // instead of pushing Sports Media into core_power.
+    crate::game::install_test_district(&mut g, c1, "theater_square");
+    crate::game::install_test_district(&mut g, c2, "theater_square");
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("collectivization")),
+        "BBG Democracy Science seat with 2 domestic routes slots Collectivization: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        g.players[0].policies.contains(&crate::name!("raj")),
+        "BBG seat with 2 City-State routes slots Raj over diplomatic filler: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("five_year_plan"))
+            && g.players[0].policies.contains(&crate::name!("rationalism")),
+        "Core Science multipliers remain protected: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        !g.players[0]
+            .policies
+            .contains(&crate::name!("sports_media")),
+        "Sports Media stays out of Science core_power even with 2 Theater Squares: {:?}",
+        g.players[0].policies
+    );
+}

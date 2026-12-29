@@ -285,6 +285,57 @@ check("a queue that raises exports an empty menu, not a claim", type(raising), "
 check("…empty", raising and #raising, 0)
 check("no build queue exports nil", menus.buildable(fakeCity(nil)), nil)
 check("no build queue exports nil for the queue either", menus.queue(fakeCity(nil)), nil)
+do
+	local reads = {}
+	local function observe(methods)
+		return setmetatable({}, { __index = function(_, name)
+			reads[name] = (reads[name] or 0) + 1
+			return methods[name]
+		end })
+	end
+	local queue = fakeQueue()
+	local normal = queue.CanProduce
+	function queue:CanProduce(arg, exclusion, results)
+		if arg == 201 and not exclusion then error("one unavailable building") end
+		return normal(self, arg, exclusion, results)
+	end
+	local city = fakeCity(observe(queue))
+	local batch = menus.buildable(city)
+	check("one lookup of CanProduce per menu", reads.CanProduce, 1)
+	check("raising building omitted", findType(batch, "BUILDING_MONUMENT"), nil)
+	check("later building still offered", findType(batch, "BUILDING_GRANARY").c, 120)
+	check("formation result survives the protected call", find(batch, "UNIT_WARRIOR", 1).p, 9)
+	function queue:CanProduce() return false end
+	check("new menu reads the queue again", #menus.buildable(city), 0)
+	check("a new menu resolves CanProduce", reads.CanProduce, 2)
+
+	local saved = CityManager
+	CityManager = observe(saved)
+	local prices = {
+		IsUnitFaithPurchaseEnabled = wallet.IsUnitFaithPurchaseEnabled,
+		IsBuildingFaithPurchaseEnabled = wallet.IsBuildingFaithPurchaseEnabled,
+		GetPurchaseCost = function(_, currency, hash)
+			if hash == 201 then return 0/0 end
+			if hash == 301 and currency == 1 then return math.huge end
+			if hash == 303 then error("price missing") end
+			return 0
+		end,
+	}
+	local gold = observe(prices)
+	function city:GetGold() return gold end
+	local offers = menus.purchasable(city)
+	check("one lookup of CanStartCommand per menu", reads.CanStartCommand, 1)
+	check("one lookup of the unit faith rule", reads.IsUnitFaithPurchaseEnabled, 1)
+	check("one lookup of the building faith rule", reads.IsBuildingFaithPurchaseEnabled, 1)
+	check("unknown price omitted", findType(offers, "BUILDING_MONUMENT"), nil)
+	check("infinite gold price omitted", findType(offers, "UNIT_WARRIOR").g, nil)
+	check("finite faith price kept", findType(offers, "UNIT_WARRIOR").f, 0)
+	check("zero price kept", findType(offers, "BUILDING_GRANARY").g, 0)
+	check("throwing price omitted", findType(offers, "UNIT_MISSIONARY"), nil)
+	prices.GetPurchaseCost = wallet.GetPurchaseCost
+	check("next menu gets current prices", findType(menus.purchasable(city), "UNIT_WARRIOR").g, 602)
+	CityManager = saved
+end
 local savedDirectives = CityProductionDirectives
 hidden.CityProductionDirectives = true
 CityProductionDirectives = nil

@@ -622,7 +622,18 @@ for row in io.lines() do
 end
 """
 
-TOOLS = unittest.skipUnless(shutil.which("node") and shutil.which("lua5.1"), "needs Node and Lua 5.1")
+# CreateProcess treats the .1 as an extension. Run the exact executable
+# the prerequisite check found, including .exe on native Windows.
+LUA = shutil.which("lua5.1")
+TOOLS = unittest.skipUnless(shutil.which("node") and LUA, "needs Node and Lua 5.1")
+
+
+def lua_bytes(script: str) -> bytes:
+    """Capture io.write exactly. The Windows Lua console expands LF to CRLF."""
+    with tempfile.TemporaryDirectory() as root:
+        code = 'io.output(assert(io.open("result", "wb")))\n' + script
+        subprocess.run([LUA, "-"], cwd=root, input=code.encode(), check=True)
+        return (Path(root) / "result").read_bytes()
 
 
 def reference() -> subprocess.Popen[str]:
@@ -657,7 +668,7 @@ def compare_pages(binary: bytes, requests: list[tuple[int, bytes]], *, page: int
         (path / "replay.lua").write_text(REPLAY)
         for name, source in payload.items():
             (path / name).write_text(source)
-        run = subprocess.run(["lua5.1", "replay.lua"], cwd=path, input=text, text=True, timeout=120,
+        run = subprocess.run([LUA, "replay.lua"], cwd=path, input=text, text=True, timeout=120,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         got = run.stdout.split()
     if run.returncode or len(want) != len(requests) or got != want:
@@ -837,7 +848,7 @@ class Differential(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             for name, text in payload.items():
                 (Path(root) / name).write_text(text)
-            subprocess.run(["lua5.1", "-e", """
+            subprocess.run([LUA, "-e", """
                 CivvisPlanner={version=1}
                 function include(name)
                     if name~='CivvisPlanner0000' then dofile(name..'.lua') end
@@ -849,6 +860,8 @@ class Differential(unittest.TestCase):
 
 
 if __name__ == "__main__" and len(sys.argv) > 2:
+    if not LUA:
+        sys.exit("needs Lua 5.1")
     first, last = int(sys.argv[1]), int(sys.argv[2])
     # Bound the number of compiled modules one Node process can retain.
     for start in range(first, last + 1, 50):

@@ -249,7 +249,7 @@ class RivalsBuild(unittest.TestCase):
                   AND GroupId='BasicGameOptions' AND SupportsSinglePlayer AND SupportsHotSeat
                   AND Visible AND NOT ReadOnly
             """)
-            self.assertEqual(checkbox, ("Show CIVVIS strategies", "bool", 0, choice[4] + 1))
+            self.assertEqual(checkbox, ("Show CIVVIS strategies", "bool", 1, choice[4] + 1))
             self.assertEqual(list(db.execute("""
                 SELECT ParameterId, Name, Domain, DefaultValue FROM Parameters
                 WHERE ConfigurationId='CIVVIS_QUICK_TURNS' AND ConfigurationGroup='Game'
@@ -269,6 +269,19 @@ class RivalsBuild(unittest.TestCase):
                   AND SupportsSinglePlayer AND NOT SupportsHotSeat
                   AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
             """)), [("CivvisLastSeen", "CIVVIS last sightings", "bool", 0)])
+            self.assertEqual(list(db.execute("""
+                SELECT ParameterId, Name, Domain, DefaultValue FROM Parameters
+                WHERE ConfigurationId='CIVVIS_HIDE_HUD' AND ConfigurationGroup='Game'
+                  AND GroupId='GameOptions' AND Visible AND NOT ReadOnly
+                  AND SupportsSinglePlayer AND NOT SupportsHotSeat
+                  AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
+            """)), [("CivvisHideHUD", "Hide HUD between turns", "bool", 0)])
+            for setting, value in (("WORLD_BUILDER", "1"), ("CIVVIS_LINEUP", "firaxis")):
+                self.assertTrue(db.execute("""
+                    SELECT 1 FROM ParameterDependencies WHERE ParameterId='CivvisHideHUD'
+                      AND ConfigurationGroup='Game' AND ConfigurationId=? AND Operator='NotEquals'
+                      AND CAST(ConfigurationValue AS TEXT)=?
+                """, (setting, value)).fetchone())
             for flag in ("SupportsLANMultiplayer", "SupportsInternetMultiplayer", "SupportsPlayByCloud"):
                 self.assertEqual(list(db.execute(f"""
                     SELECT ConfigurationId, GroupId, DefaultValue FROM Parameters
@@ -705,11 +718,11 @@ class RivalsBuild(unittest.TestCase):
                     verify.verify(self.content, cache=self.stage, logs=self.stage)
             config.write_text(resolved)
             with closing(sqlite3.connect(cache)) as db:
-                db.executescript("UPDATE Parameters SET DefaultValue=1 WHERE ParameterId='CivvisShowStrategies'")
-            with self.assertRaisesRegex(ValueError, "unchecked box"):
+                db.executescript("UPDATE Parameters SET DefaultValue=0 WHERE ParameterId='CivvisShowStrategies'")
+            with self.assertRaisesRegex(ValueError, "checked by default"):
                 verify.verify(self.content, cache=self.stage, logs=self.stage)
             with closing(sqlite3.connect(cache)) as db:
-                db.executescript("UPDATE Parameters SET DefaultValue=0 WHERE ParameterId='CivvisShowStrategies'")
+                db.executescript("UPDATE Parameters SET DefaultValue=1 WHERE ParameterId='CivvisShowStrategies'")
                 db.executescript("UPDATE Parameters SET DefaultValue=1 WHERE ParameterId='CivvisQuickTurns'")
             with self.assertRaisesRegex(ValueError, "Faster CIVVIS turns"):
                 verify.verify(self.content, cache=self.stage, logs=self.stage)
@@ -720,6 +733,11 @@ class RivalsBuild(unittest.TestCase):
                 verify.verify(self.content, cache=self.stage, logs=self.stage)
             with closing(sqlite3.connect(cache)) as db:
                 db.executescript("UPDATE Parameters SET DefaultValue=1 WHERE ParameterId='CivvisLiveRules'")
+                db.executescript("UPDATE Parameters SET DefaultValue=1 WHERE ParameterId='CivvisHideHUD'")
+            with self.assertRaisesRegex(ValueError, "Hide HUD between turns"):
+                verify.verify(self.content, cache=self.stage, logs=self.stage)
+            with closing(sqlite3.connect(cache)) as db:
+                db.executescript("UPDATE Parameters SET DefaultValue=0 WHERE ParameterId='CivvisHideHUD'")
                 db.executescript("UPDATE Parameters SET DefaultValue='ai1' WHERE ConfigurationId='CIVVIS_BONUSES'")
             with self.assertRaisesRegex(ValueError, "bonuses default"):
                 verify.verify(self.content, cache=self.stage, logs=self.stage)

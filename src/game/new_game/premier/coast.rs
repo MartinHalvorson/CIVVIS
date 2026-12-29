@@ -15,13 +15,13 @@ pub(in crate::game::new_game) fn balance(
     options: &GameOptions,
     sites: &mut [Pos],
 ) {
-    if options.base_ruleset != BaseRuleset::CplPractice
-        || options.players != 8
-        || options.teams != PREMIER_TEAMS.map(Some)
-        || options.map_topology != MapTopology::Flat
-        || options.start_position != StartPosition::Balanced
-        || !PREMIER_MAPS.contains(&options.map_script.id())
-    {
+    let teams = options.base_ruleset == BaseRuleset::CplPractice
+        && options.players == 8
+        && options.teams == PREMIER_TEAMS.map(Some)
+        && options.map_topology == MapTopology::Flat
+        && options.start_position == StartPosition::Balanced
+        && PREMIER_MAPS.contains(&options.map_script.id());
+    if !teams && game.duel_trades != Some(DuelTrades::CplFfa) {
         return;
     }
     for seat in 0..sites.len() {
@@ -81,7 +81,9 @@ fn alternative(game: &Game, sites: &[Pos], seat: usize) -> Option<Pos> {
             {
                 return None;
             }
-            if game.map_script == MapScript::EastWest {
+            if game.map_script == MapScript::EastWest
+                && game.duel_trades != Some(DuelTrades::CplFfa)
+            {
                 let west = PREMIER_TEAMS[seat] == game.seed as usize % 2;
                 let x = crate::hex::axial_to_offset(pos.0, pos.1).0;
                 if !mapgen::in_east_west_band(game.map.width, x, west, seat < 4) {

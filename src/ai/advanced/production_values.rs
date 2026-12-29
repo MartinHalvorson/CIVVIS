@@ -672,6 +672,24 @@ impl AdvancedAi {
                 return -10_000.0;
             }
         }
+        // A solvent planning Science seat temporarily in Recovery must not
+        // spend its Campus/Industrial-Zone cities running Commercial Hub
+        // Investment for turns on end instead of units, labs, factories, or
+        // Campus Research Grants. Keep the score strictly above the hard veto
+        // floor so truly idle fallback cities and Recovery contracts stay intact.
+        if self.plays_planning_rules()
+            && Self::victory_specialization_active(g)
+            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && plan.strategy == GrandStrategy::Recovery
+            && project == "commercial_hub_investment"
+            && competition_bonus <= 0.0
+            && g.players[pid].gold >= 150.0
+            && g.players[pid].gold_per_turn >= 0.0
+            && (g.city_has_district_family(city, crate::name!("campus"))
+                || g.city_has_district_family(city, crate::name!("industrial_zone")))
+        {
+            value = value.min(PROJECT_BEHIND_BUILDINGS_CAP) * 0.25;
+        }
         value + competition_bonus
     }
 
