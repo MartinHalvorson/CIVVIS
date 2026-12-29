@@ -40,6 +40,23 @@ who was attacked, resulting cities held and the strongest bystander.
 Repeat with only one condition changed at a time before attributing a
 difference to that condition.
 
+### Check how much time a plan would leave
+
+With `--measure-time`, each focal `planning` entry includes
+`clock_seconds`. It estimates a regular turn on the
+[FFA preset](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/configuration/Config.xml#L270-L289)
+using the [Competitive clock](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/ui/Additions/TurnProcessing.lua#L93-L172).
+The estimate counts every living major as human, uses the simulator's
+turn number and opening counts, and assumes no adjustment by the host.
+It omits special Congress phases. Only the recorder sees the estimate.
+It never changes a plan or the cap.
+
+Subtract `elapsed_us / 1000000` from this estimate, then divide by
+`submitted` on turns with orders. The result is the average number of
+seconds available per submission before accounting for latency, other
+host time, diplomacy and the number of clicks each order requires.
+Use the actual event clock and an agreed input rate for an exhibition.
+
 ## Decisions to review
 
 | Situation | What to look for |

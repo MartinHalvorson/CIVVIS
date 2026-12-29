@@ -6,6 +6,43 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 
+/// Postgame comparison with a regular Competitive turn in Multiplayer
+/// Helper 1.8.0. Model each surviving major as a human. The controller
+/// and the input limit must never use these table-wide counts.
+pub(super) fn clock_seconds(g: &Game) -> u64 {
+    let mut count = 0;
+    let mut cities = 0;
+    let mut units = 0;
+    let mut war = false;
+    for p in g.players.iter().filter(|p| p.is_major() && p.alive) {
+        count += 1;
+        cities += g.player_city_ids(p.id).len();
+        units += g.player_unit_ids(p.id).len();
+        war |= g.at_war_with_a_major(p.id);
+    }
+    regular_turn(g.turn, count, cities, units, war)
+}
+
+fn regular_turn(turn: u32, count: usize, cities: usize, units: usize, war: bool) -> u64 {
+    let time = match turn {
+        ..=5 => 30,
+        6..=10 => 35,
+        11..=20 => 45,
+        21..=30 => 65,
+        31..=50 => 70,
+        51..=75 => 75,
+        76..=100 => 80,
+        _ => 85,
+    };
+    // Each average is rounded down independently before the war factor.
+    let seconds = time + 4 * (cities / count.max(1)) + units / count.max(1);
+    if war {
+        (seconds as f64 * 1.15).floor() as u64
+    } else {
+        seconds as u64
+    }
+}
+
 /// Record what took effect at the next opening. Offers or even an
 /// accepted order cannot tell us how long a flank stayed friendly.
 #[derive(Default)]
@@ -219,6 +256,32 @@ impl Review {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_clock_estimate_uses_surviving_majors_and_regular_turn_boundaries() {
+        for (first, last, base) in [
+            (1, 5, 30),
+            (6, 10, 35),
+            (11, 20, 45),
+            (21, 30, 65),
+            (31, 50, 70),
+            (51, 75, 75),
+            (76, 100, 80),
+            (101, 250, 85),
+        ] {
+            for turn in [first, last] {
+                assert_eq!(regular_turn(turn, 9, 80, 107, false), base + 43);
+            }
+        }
+        let mut g = Game::new_full(3, 42, 28, 713035, 250, 1, false);
+        g.turn = 31;
+        g.players[2].alive = false;
+        let total = g.player_unit_ids(0).len() + g.player_unit_ids(1).len();
+        let ordinary = 70 + (total / 2) as u64;
+        assert_eq!(clock_seconds(&g), ordinary);
+        g.at_war.insert((0, 1));
+        assert_eq!(clock_seconds(&g), (ordinary as f64 * 1.15).floor() as u64);
+    }
+
     #[test]
     fn record_real_extensions_expiry_and_the_last_heroic_choice() {
         let mut g = Game::new_full(3, 42, 28, 713035, 250, 0, false);

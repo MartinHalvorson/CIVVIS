@@ -343,6 +343,7 @@ impl Practice {
                 break;
             }
             let turn = g.turn;
+            let clock = self.measure.then(|| review::clock_seconds(&g));
             let start = g.log.len();
             let next_id = g.next_id;
             receipts.clear();
@@ -368,7 +369,9 @@ impl Practice {
                 }
                 if call.seat == self.seat {
                     if let Some(row) = &mut planning {
-                        row.push(call.finish(&receipts, self.order_limit)?);
+                        let mut reading = call.finish(&receipts, self.order_limit)?;
+                        reading["clock_seconds"] = json!(clock);
+                        row.push(reading);
                     }
                 }
             }
