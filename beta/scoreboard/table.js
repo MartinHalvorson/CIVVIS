@@ -21,7 +21,7 @@
   // into the elo table"), off when the page opens: a game a person began
   // and a strategy closed out, played by a player of its own named for the
   // person, the Online turn they handed over at and the strategy
-  // (`dev-54-holyroller`). They were placed as a person is, so listing
+  // (`dev-54-leapoffaith`). They were placed as a person is, so listing
   // them moves no other figure. The heading says who is listed (operator
   // 2026-12-10: "change elo rankings to ELO Leaderboard: Civ 6 no-cheat AI
   // (and swaps to ...Civ 6 AI)"), and the Scale of Cheating is a column of
@@ -126,15 +126,14 @@
     // For a level or mod the ledger counts CIVVIS wins against that AI.
     const result = (r, x) => (r.kind === "level" || r.kind === "mod" ? !x.wins : x.wins) ? "1 win" : "1 loss";
     // A player in full: its level, its maker, its AI and, for CIVVIS, the
-    // version of it the play shown last rated (operator 2026-12-24: "Lv 8
-    // (Deity) CIVVIS HolyRoller 20261224").
+    // version last rated, e.g. "Lv 8 (Deity) CIVVIS LeapOfFaith 20261224".
     const versionOf = (r) => (r.version || {})[state.play === "self" ? "self" : "elo"] || "";
     const fullName = (r) => [r.player || r.name, versionOf(r)].filter(Boolean).join(" ");
     const best = (r) => Math.max(-Infinity, ...columns.map((key) => (rated(r, key) ? rated(r, key).elo : -Infinity)));
     // Whether a row is listed: a centaur by its own check, every other
     // player by its place on the Scale of Cheating.
     const listing = (r) => (r.kind === "centaur" ? state.centaur : r.cheat > 0 ? state.cheat : state.fair);
-    // A centaur's handover, in words: "Dev to turn 54 (counted at Online speed), then HolyRoller".
+    // A centaur's handover, in words: "Dev to turn 54 (counted at Online speed), then LeapOfFaith".
     const handed = (r) => r.kind === "centaur"
       ? "\n" + (r.person || "") + " to turn " + (r.turn == null ? "?" : r.turn) + " (counted at Online speed), then " + (r.closer || "") : "";
     const interval = (x) => (x.margin ? " ±" + Math.round(x.margin) + " (95% interval " + Math.round(x.elo - x.margin) + "–" + Math.round(x.elo + x.margin) + ")" : "");
@@ -421,12 +420,40 @@
         state.centaur ? "centaur games included" : ""].filter(Boolean).join(" · ");
       const answer = leads();
       block.querySelector("[data-fair-sub]").replaceChildren(...(answer ? [make("b", "", answer), " "] : []), sub());
+      const cheatHint = block.querySelector("[data-fair-cheat-hint]");
+      const showCheatBtn = block.querySelector("[data-fair-show-cheat]");
+      if (cheatHint && showCheatBtn) {
+        const hasBonusRows = board.rows.some((r) => r.cheat > 0 && columns.some((key) => rated(r, key)));
+        cheatHint.hidden = !state.fair || state.cheat || !hasBonusRows;
+        if (!cheatHint.hidden) {
+          const bonusMods = state.play === "firaxis"
+            ? board.rows.filter((r) => r.kind === "mod" && r.cheat > 0 && columns.some((key) => rated(r, key)))
+            : [];
+          showCheatBtn.textContent = state.play === "self"
+            ? "Compare with King–Deity Firaxis stand-ins (★+) →"
+            : bonusMods.some((r) => /rhai/i.test(r.player || r.name || ""))
+              ? "Compare with King–Deity Firaxis AI & RHAI (★+) →"
+              : bonusMods.length
+                ? "Compare with King–Deity Firaxis AI & AI mods (★+) →"
+                : "Compare with King–Deity Firaxis AI (★+) →";
+        }
+      }
       block.querySelector("[data-fair-key]").replaceChildren(...marks(listed).map(([mark, words]) => {
         const item = make("li", "");
         item.append(make("b", "", mark), " " + words);
         return item;
       }));
     };
+    const showCheatBtn = block.querySelector("[data-fair-show-cheat]");
+    if (showCheatBtn) {
+      showCheatBtn.addEventListener("click", () => {
+        state.cheat = true;
+        const cheatBox = block.querySelector('[data-fair-check="cheat"]');
+        if (cheatBox) cheatBox.checked = true;
+        draw();
+        if (cheatBox) cheatBox.focus();
+      });
+    }
     for (const head of block.querySelectorAll("[data-fair-col]")) {
       head.querySelector("button").addEventListener("click", () => { state.sort = head.dataset.fairCol; draw(); });
     }

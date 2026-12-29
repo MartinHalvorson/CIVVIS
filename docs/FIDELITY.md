@@ -4416,9 +4416,9 @@ read here. The code is `src/game/barbarians/scout_reports.rs` and `raids.rs`.
 |---|---|
 | It reports land of a full civilization's city that holds an improvement or a district, and the city is what gets raided | the nearest city, Settler or lone unit it saw, and the raid went there |
 | A Settler, a Builder or a soldier is no news, wherever it stands | each was |
-| A civilization it has seen is not reported again, by any camp, for `BARBARIAN_MAX_THROTTLE_PER_RAID` 18 turns less `BARBARIAN_LOWER_THROTTLE_PER_DIFFICULTY` 3 for each level: 9 at Prince, 3 at Emperor, none from Immortal | no pause |
+| A civilization it has seen is not reported again, by any camp, for `BARBARIAN_MAX_THROTTLE_PER_RAID` 18 turns less `BARBARIAN_LOWER_THROTTLE_PER_DIFFICULTY` 3 for each level of that civilization: 9 at Prince, 3 at Emperor, none from Immortal | no pause |
 | Its report waits on the camp's list until the camp can act on it, the last one first | the Scout waited beside its camp |
-| A camp without a Scout raises one on the fifth turn it waits, at any speed, up to two tiles away | a roll of one in five each turn, beside the camp |
+| A camp without a Scout raises one on the fifth turn it waits, at any speed, up to two tiles away; a new camp's first starts up to three away | a roll of one in five each turn, beside the camp |
 
 **The camp.** Its boldness is as the section on raids says. A camp with nobody out
 looks at two lists each turn:
@@ -4447,6 +4447,12 @@ The siege place is a Catapult or its successors for a Melee tribe, heavy cavalry
 a Cavalry one and a ranged ship for a Naval one. Only the Melee tribe has a support
 unit, the Battering Ram. A class the Barbarians have no unit of yet is left out.
 
+The level is that of whoever owns the city: a person's own, a computer player's the
+game's (`Game::barbarian_level_against`). A raid that sets out on the Scout's word at
+once is sized at Prince if a computer player owns the city; one off either list is
+not. A game nobody sits at plays the Barbarians' own level (`barbarian_difficulty`)
+against everybody, because its seats all play Prince, and so does a tournament.
+
 Different Barbarian units one seat has seen, live / simulated: 196 logged games on six-player
 maps, one seat each, against 24 simulated ones on the same setting (144 seats,
 Continents, Online, Deity):
@@ -4461,10 +4467,59 @@ Continents, Online, Deity):
 🟡 A seat still meets more Scouts here than in the game, and fewer city assaults reach
 it. Neither has been explained.
 
-Two things are ours. A party still on the road, or still on its way home, after 15
-turns is given up, because the trees set no limit. And the pause between two reports
-follows the Barbarians' own level (`barbarian_difficulty`, as their party sizes do),
-where the library takes that of the player reported.
+One thing is ours. A party still on the road, or still on its way home, after 15
+turns is given up, because the trees set no limit.
+
+## What a Barbarian camp raises, and when (2026-12-28)
+
+Read in the game's own library (`Barbarian::Instance::OnTurnActivate`,
+`CreateUnits`, `SetWarriorSpawnRate`, `OnUnitDied`; `Barbarian::Manager::DoTurnActivate`,
+`AcquireTechsAndCivics`, `OnCombatOccurred`) and held against 117 logged games. The
+code is `src/game/barbarians/camp_recruits.rs` and `src/game/barbarians.rs`. Reported
+in #12155.
+
+| Rule | The engine before |
+|---|---|
+| A camp has one clock. Its count goes up by one a turn; when it reaches the camp's rate it starts again and the camp raises one unit at most | one clock for spare soldiers and one for a raid, so two soldiers could come on one turn |
+| The unit is somebody the party lacks, melee before ranged before siege before support, the next role if one cannot be raised; failing all, a spare, if the camp has fewer than five | the first role short, or nobody; the spare came besides |
+| A raid sets the rate to two turns and the end of the gathering sets it back. The count stays, so a camp that raised nobody for two turns is ready at once | the raid's first soldier came on the next turn |
+| Of the class it wants it raises the unit of the highest Combat Strength. Ranged Strength is not asked | the best of three draws, by the higher of the two strengths |
+| The guard is the strongest anti-cavalry unit the Barbarians know | the strongest of the world's era |
+| What half the living civilizations know the Barbarians learn at the start of their turn, civics too, and keep | counted again each time, so a death could take it back; no unit that needs a civic (the Privateer) |
+| Boldness moves when a unit dies: -10 for any of the camp's but a Scout, -5 for a Scout, +15 for one it kills. The guard counts as any other | a blow on the guard that killed nobody cost 30; the guard's own kills and death counted for nothing |
+| A world three camps short of its number has none yet: a third of three is rounded down | one |
+
+In the logs, 9,835 units of 117 games: none is weaker than one of its class the same
+game raised before, and 549 are stronger than the last. `BARBARIAN_NUM_RANDOM_UNIT_CHOICES`
+3 and `BARBARIAN_BOLDNESS_PER_CAMP_ATTACK` -30 are shipped, and nothing in the library
+reads either.
+
+🟡 Two of the game's named tribes differ from the rest and here all are alike:
+`BARBARIAN_NAVAL_2` raises only ranged ships, and `BARBARIAN_NAVAL_3` raids from a
+boldness of 100.
+
+## What the guard of a Barbarian camp does (2026-12-28)
+
+`Defend Camps` stands third on the Barbarians' list of tactics, above every ordinary
+attack, and it is the guard's alone (`AI::Tactical::PlotCampDefenseMoves`,
+`ExecuteCampDefense`). CIVVIS had the guard fortify and never strike. The code is
+`src/ai/camp_guard.rs`.
+
+- It minds soldiers the Barbarians see within `BARBARIAN_DEFENSE_ALL_UNITS` 4 tiles of
+  a camp, and those that shoot also up to `BARBARIAN_DEFENSE_RANGED_UNITS` 1 tile
+  beyond their own range (`AI::Targets::PrioritizeUnitsNearCamps`).
+- It weighs up to six places to strike each of them from, no farther than its next
+  turn. A blow is out of the question if what it costs the guard, with what the enemy
+  would do to it there in turn, is all the health the guard has.
+- From the camp itself it takes any blow left.
+- It comes out for a kill it can make this turn, if that is the only enemy in reach.
+- When somebody in reach shoots, it goes for the shooter, or strikes wherever that
+  costs it no more than being struck there would.
+- Of several it takes the one that does the most damage, or the first from the camp.
+  With none it walks back to the camp.
+
+🟡 In the game the guard also joins an ordinary attack that another soldier of the
+Barbarians has opened. Here it does not.
 
 ## How a Barbarian Scout looks for cities (2026-12-25)
 
@@ -4621,7 +4676,7 @@ in "What a Barbarian camp does with a report", with when a raid leaves early.
 | Rule | Shipped source | Where |
 |---|---|---|
 | gather, march, ten turns at the target, go home | `BehaviorTrees.xml`, "Raid City" | `barbarians/raids.rs` |
-| boldness: +2 a turn, -10 a lost raider, -5 a lost Scout, +15 a kill, -30 a blow on the camp; a raid needs 10 | `BARBARIAN_BOLDNESS_*`, `RaidingBoldness` | `barbarians/raids.rs` |
+| boldness: +2 a turn, -10 a lost soldier, -5 a lost Scout, +15 a kill; a raid needs 10 | `BARBARIAN_BOLDNESS_*`, `RaidingBoldness` | `barbarians/raids.rs` |
 | a spare soldier every 10, 15 or 25 turns at Standard speed, up to five | `TurnsToWarriorSpawn` | `barbarians/camp_recruits.rs` |
 | a party asks for no advantage before it attacks, and a city only from Immortal | `Operations.xml`, `Barbarian Raid`, `StrengthAdvantage` -1; "Raid City", `In Difficulty Range` | `ai/unit_turn.rs` |
 
@@ -4679,16 +4734,21 @@ The step between three and four majors is the rule; five sightings in 392 fall
 under it, and a unit first *seen* on a turn can have been raised earlier, which
 only ever moves a sighting up this table. (Sailing, Bronze Working and
 Shipbuilding are theirs from the start: `BarbarianFree`.)
-`Game::barbarian_known_techs` now counts the living majors who know each technology and hands it to the camps at
-`BARBARIAN_TECH_PERCENT`; `barbarian_tribe_pool` reads that set. City-states,
-the Free Cities, the Barbarians and dead majors are not counted.
+`Game::barbarians_learn` counts the living majors who know each technology and
+teaches it to the Barbarians at `BARBARIAN_TECH_PERCENT`, for good;
+`barbarian_tribe_pool` reads what they know. City-states, the Free Cities, the
+Barbarians and dead majors are not counted.
 
 What the old rule cost: a live camp raises Men-at-Arms, Crossbowmen and
 Skirmishers by Online turn 50-74 and Musketmen and Line Infantry by 75-99,
 units of the leaders' own era. Half of a leader's count, in research order,
 is always an era behind that.
 
-### The Deity rung keeps a live Deity field's clock
+### A tournament's Barbarians keep a live Deity field's clock
+
+The game has no such clock, and since 2026-12-28 (#12155) an ordinary game has none
+either: only a measured table does (`Game::fixed_barbarian_level`, which every
+tournament and every `--barbarian-difficulty` sets).
 
 On a live Deity table the three majors who decide that are AIs with Deity's
 bonuses, whatever our seat knows: half the rival majors read on those 90 games
@@ -5364,6 +5424,14 @@ Issue #11321 named these. Each was read in `GameCore_XP2.dll` before it was chan
   building's tier with that of the government in force, so none can be begun in Anarchy, nor
   one of the second tier after a return to a first-tier government. One that stands stays.
   CIVVIS took the highest tier the player had ever had.
+- **A levy ends in the change that ends it (2026-12-28).** When a city-state's Suzerain is
+  worked out anew and the army's holder is not it, the units go home at once, with no moves
+  left that turn (`2d6bb0`, `2d5e70`). Here they stayed until the holder's next turn, and
+  could be attacked as the holder's (`Game::end_broken_levies`). A levy asks for more Gold
+  than its price, not for as much (`2d21b0`). The game also leaves out soldiers that began
+  with somebody else (`3840c0`). No city-state here can have one.
+- **A quest ends with its city-state (2026-12-28).** `5829c0` cancels what a fallen player
+  asked for and was asked. Here the request stayed, and could be read again after a liberation.
 - **A levy takes the support units too.** `ba6380` asks for any combat, ranged or bombard
   strength, or the class SUPPORT. A city-state's Battering Ram is priced and comes along; its
   Builders do not. CIVVIS left it at home.
@@ -10986,8 +11054,8 @@ train and build under the owner it lost, whether or not the resource for it was 
 |---|---|
 | it breaks away | 2 of the best melee unit it could train |
 | every fifth turn after (`560794`) | 1 more: the best melee, ranged or light cavalry unit, each as likely |
-| the same, with a pillaged improvement within 3 tiles, no enemy within 5 and no Builder of its own | a Builder instead |
-| six of them stand, Builders aside | none, until one falls |
+| the same, with a pillaged improvement within 3 tiles, no dangerous enemy within 5 and no Builder of its own | a Builder instead |
+| six of them stand, Builders and those on a raid aside | none, until one falls |
 | it joins anybody or is taken (`5605e4`) | all of them are gone, wherever they are |
 
 "Best" is the most Combat Strength, so the Field Cannon goes before the Ranger, and a
@@ -11013,9 +11081,29 @@ which show a unit of theirs:
 CIVVIS handed the Free Cities every technology and civic of whoever lost a city, placed
 two melee units (the first in the city, if nobody was there), and raised no more: they
 trained modern armies with the city's Production. When a city joined somebody, only the
-units inside it went, and with the last city every unit they had. 🟡 Which
-enemies count as near is the computer player's list of targets in the game, and any
-soldier at war with them here.
+units inside it went, and with the last city every unit they had.
+
+**A Free City strikes back, and its soldiers know their city.** (2026-12-28) A visitor listed
+these (#12155). The addresses are the Windows library's.
+
+| Rule | In the game |
+|---|---|
+| Whoever first attacks a Free City or its Encampment, or pillages an improvement, a building or a district on its land, is raided in turn | `Free Cities Raid`, started by `19aa00`, `19a420`, `19a640` and `19a190` |
+| Once for each city that breaks away, whatever comes of it | the player struck is noted and never cleared |
+| The raid goes to the first city of whoever did it, and a player without a city is spared | `TARGET_ENEMY_COMBAT_DISTRICT` with that target |
+| A raid from the sea calls for none | the game asks whose unit stands on the pillaged tile |
+| 2 to 6 soldiers, the nearest to the hurt city first, until they are at most 40 weaker than what awaits them | `Free Cities Assault Force`, `InitialStrengthAdvantage` -40; `4be7e0`, `4bf0d0` |
+| Those on a raid are not among the six | `560794` skips units that belong to an operation |
+| An enemy is dangerous with some city of theirs in its range, or less than two turns' walk from it | `4f6190`, "Prioritize Units Near My Cities" |
+
+A soldier that rose in a city stays by that city, up to 6 tiles from it. All of them gathered
+at the oldest Free City here, so a second one stood empty. One that a city trained goes to
+the nearest (`Game::home_of_a_rebel`). 🟡 What awaits a raid is the city and the soldiers
+within 3 tiles of it here, and the game's own map of influence there.
+
+The Walls a revolt keeps are right as they were: `5602ec` in the newest library asks for each
+wall without the one before it, so Medieval Walls are kept by a city that has no Ancient Walls,
+and only building them later goes in order.
 
 **A city taken from the Free Cities is not occupied.** (2026-12-26) "Keep" marks a city as
 occupied only if whoever lost it is still in the game and is not the Free Cities (`c5d644`;
@@ -15000,8 +15088,20 @@ three of the six majors is the city-state's own, 1.8 to 2.6 technologies apart o
 average from turn 60 to 180; with two majors the gap is twice that, and with four
 it grows from 1.3 to 9.5. It is the Barbarians' rule (`BARBARIAN_TECH_PERCENT`
 50). At most one technology and one civic come on a turn: two on one turn are 1%
-of 69,000 steps, and what it is owed arrives on consecutive turns. The shipped rule is compiled, so the share
-and the pace are read from the games (`Game::city_state_learns`).
+of 69,000 steps, and what it is owed arrives on consecutive turns.
+
+**How it comes about (2026-12-28).** A visitor read the compiled rule (#12155), and the
+Windows library agrees (`31bc80` for a technology, `26d2d0` for a civic). It is no gift of a
+technology. When a major discovers something that half of the living majors then know, every
+city-state gets all but 1 point of its cost, in the same moment, whether or not it knows what
+that needs, and studies the last point itself. Two in one turn leave it one point short of
+both. Nobody is helped when a major falls and the rest become a larger share, and no
+discovery of a city-state counts. The Free Cities are helped alike. Their seat stands from
+the first turn in the game and from the first revolt here, where it is given all that was due
+(`Game::others_are_helped_to`, `Game::free_cities_catch_up`). Which study comes first is the
+computer player's own choice: the nearest to done (`BasicAi::minor_research`).
+
+This engine used to hand over the cheapest one each turn, finished.
 
 **No strategic resources.** `CivilizationLevels` gives a city-state
 `IgnoresUnitStrategicResourceRequirements` (`Civilizations.xml:189`; the Free
@@ -15024,11 +15124,19 @@ has 5.8 soldiers at turn 60, 3.0 at turn 100 and 2.3 at turn 120, mostly
 Men-at-Arms; here 4.8, 3.7 and 3.0, where it was 5.5 Warriors, Archers and
 Spearmen at turn 120.
 
-**Still off.** They know about 2.5 technologies too many against what half of
-the majors know (0.9 more here, 1.6 fewer live), and simulated majors learn
-faster than live ones to turn 60. Without research of their own the count fits
-better, but Strength at turn 60 is 37 and every city-state of a game knows the
-same; live, two of one game differ by 2 to 4 technologies. So they keep it.
+**Six units are enough (2026-12-28).** At war with no major, a city-state that has six units
+gives every other the value of something it cannot build (`5130f0` in the Windows library).
+All its units count, Builders too, and Free Cities are always at war. So does this one
+(`BasicAi::minor_has_units_enough`). Below six, a city asks for the whole root of its
+population as defenders (`3c0210`): three for a city of nine, four for one of sixteen. Here it
+trains that many in peace, and never fewer than three, which fits what the led city-states
+above have. The game may want more still, as it weighs soldiers against other work.
+
+**Knowledge, measured again (2026-12-28).** With the rule as compiled, in twelve games of six
+Deity players at Online speed on the default map, city-states know 0.6 technologies fewer than
+half of the majors do at turns 60, 100 and 150, and the same civics or one fewer. Live ones
+know 1.6 fewer. The rule that handed over a finished technology each turn left them 0.9 ahead.
+Simulated majors still learn faster than live ones to turn 60, and their city-states with them.
 Simulated rivals conquered 8 in 60 games; live RHAI v5 rivals at Deity had taken
 a third of those we had met by turn 150.
 

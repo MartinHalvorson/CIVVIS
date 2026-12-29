@@ -499,7 +499,7 @@
   .perf-tile-label { display: block; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; }
   .perf-tile-value { display: block; color: #fff; font-size: clamp(16px, 2.6vw, 26px); font-weight: 700; line-height: 1.25; white-space: nowrap; }
   .perf-tile-clock { display: block; min-height: 1.45em; color: var(--text); font-size: 12px; }
-  .perf-tile-say { display: block; color: var(--faint); font-size: 11.5px; line-height: 1.35; }
+  .perf-tile-say { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
   .perf-facts { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .perf-facts[hidden] { display: none; }
   /* Computer control, the page's first part: four tiles across, two and
@@ -600,10 +600,13 @@
     .perf-sum-table tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px 10px; }
     .rank-table.perf-sum-table td.perf-sum { grid-column: 1 / -1; order: 1; }
   }
-  /* The headless game: its two record tiles are the measured ones, and under
-     them every game is a bar for each figure. A latency bar is a time, so
-     the short one is the fast one; a throughput bar is a rate. */
-  .perf-headless-tiles .perf-tile-value { font-size: clamp(22px, 3.3vw, 34px); }
+  /* The headless game: four tiles across (matching its four figures), two by
+     two on narrower screens; its two record tiles are the measured ones, and
+     under them every game is a bar for each figure. A latency bar is a time,
+     so the short one is the fast one; a throughput bar is a rate. */
+  .perf-headless-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (max-width: 720px) { .perf-headless-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .perf-headless-tiles .perf-tile-value { font-size: clamp(20px, 2.8vw, 34px); }
   .perf-headless-tiles .perf-tile.is-measured { border-color: var(--series); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(57, 135, 229, 0.25); }
   .perf-headless-tiles .perf-tile.is-measured .perf-tile-value { color: var(--gold); }
   .perf-headless-tiles .perf-tile-unit { margin-left: 4px; font-size: 0.5em; }
@@ -1138,6 +1141,9 @@
     border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  @media (pointer: coarse) {
+    .fine > summary, .res-details summary { padding: 7px 0; }
+  }
 </style>
 </head>
 <body>
@@ -1730,10 +1736,10 @@
           <details class="fine">
             <summary>How it is worked out</summary>
             <p class="rank-note">
-              One game on one core is the measured time, times the measured processor&#8217;s single thread score, over the row&#8217;s own.
-              Games a minute on every core are the measured run&#8217;s, times the row&#8217;s multithread score, over the measured processor&#8217;s.
-              A score is not this simulator, so a theoretical row is what the scores predict until the benchmark is run on that processor.
-              The age is how old the readings are that a row&#8217;s figures rest on.
+              Estimated single-core game time scales the measured benchmark by the ratio of single-thread CPU scores (measured CPU ÷ target CPU).
+              Estimated all-core games a minute scales the measured throughput by the ratio of multithread CPU scores (target CPU ÷ measured CPU).
+              Synthetic CPU scores do not capture simulator bottlenecks perfectly, so a theoretical row is only a rough estimate until the benchmark is run on that processor.
+              Age shows how old the underlying measurements are.
             </p>
           </details>
         </details>
@@ -1824,9 +1830,9 @@
           <summary>How it is counted</summary>
           <div class="rank-note">
             <p>
-              A latency is timed from the program&#8217;s launch to its exit, over twelve games one after another, each a program of its own. The fastest is also the luckiest: a game won early is a short one.
-              A seat at a time is the game as the tournament plays it, on one thread. Every seat at once is the fast self-play mode: the seats plan a turn together, a thread each, which is another game under the same rules.
-              Throughput is the games-per-minute test: a worker on every core playing one game after another, counted over the minutes after a cold first one. For the standard game it is that or the self-play tournament&#8217;s best full hour, whichever is more.
+              Latency is timed from process launch to exit across twelve consecutive games, each run in its own fresh process. The fastest is also the luckiest: a game won early is a short one.
+              &#8220;A seat at a time&#8221; runs the standard single-threaded tournament engine. &#8220;Every seat at once&#8221; uses parallel self-play, where all seats plan each turn simultaneously on separate threads (yielding different game trajectories under the same rules).
+              Throughput is the games-per-minute benchmark: one worker per core running games back to back, measured after a cold warm-up minute. For the standard game it shows either that run or the self-play tournament&#8217;s best full hour, whichever is higher.
             </p>
             <p id="perf-headless-note"></p>
           </div>
@@ -2033,11 +2039,13 @@
       const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
       const px = event.pageX != null ? event.pageX : (event.clientX || 0) + window.scrollX;
       const py = event.pageY != null ? event.pageY : (event.clientY || 0) + window.scrollY;
+      const minX = window.scrollX + 8, maxX = Math.max(minX, window.scrollX + document.documentElement.clientWidth - w - 8);
+      const minY = window.scrollY + 8, maxY = Math.max(minY, window.scrollY + window.innerHeight - h - 8);
       let x = px + pad, y = py + pad;
-      if (x + w > window.scrollX + document.documentElement.clientWidth - 8) x = px - w - pad;
-      if (y + h > window.scrollY + window.innerHeight - 8) y = py - h - pad;
-      tip.style.left = Math.max(4, x) + "px";
-      tip.style.top = Math.max(4, y) + "px";
+      if (x > maxX) x = px - w - pad;
+      if (y > maxY) y = py - h - pad;
+      tip.style.left = Math.max(minX, Math.min(maxX, x)) + "px";
+      tip.style.top = Math.max(minY, Math.min(maxY, y)) + "px";
     };
     const hideTip = () => { tip.hidden = true; };
 
@@ -3965,7 +3973,7 @@
         document.getElementById("perf-turn").hidden = false;
         const plot = document.getElementById("perf-turn-plot");
         watched(plot, (width) => {
-          const rows = goes.stretches, n = rows.length, height = 230, m = { l: 34, r: 8, t: 22, b: 40 };
+          const rows = goes.stretches, n = rows.length, height = 230, m = { l: 34, r: width < 340 ? 16 : 8, t: 22, b: 40 };
           const top = Math.max(...rows.map(whole)), step = top > 4 ? 2 : 1, ceiling = Math.ceil(top / step) * step;
           const slot = (width - m.l - m.r) / n, bar = Math.min(44, slot * 0.62);
           const x = (i) => m.l + (i + 0.5) * slot, y = (v) => m.t + (1 - v / ceiling) * (height - m.t - m.b);

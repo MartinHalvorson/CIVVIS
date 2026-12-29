@@ -33,7 +33,7 @@ STRATEGIES: tuple[tuple[str, str, str, str], ...] = (
      "Prioritizes Campuses, industry, and Spaceports to race straight through space projects."),
     ("TouristTrap", "Culture", "#f28b50",
      "Builds a cultural core, Theater Squares, and Great Works to push Tourism."),
-    ("HolyRoller", "Religion", "#e8c97a",
+    ("LeapOfFaith", "Religion", "#e8c97a",
      "Races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves."),
     ("SwingVote", "Diplomacy", "#4fd1b5",
      "Courts city-states, banks Diplomatic Favor, and contests World Congress & Statue of Liberty."),
@@ -179,7 +179,7 @@ def card_how_it_works() -> str:
     <div class="flow">
       <div class="node">
         <b>1. Fog of war enforced</b>
-        <p>Civ VI exports only tiles and units this rival can legally see — never hidden armies or unexplored maps.</p>
+        <p>Civ VI exports only tiles and units each AI opponent can legally see — never hidden armies or unexplored maps.</p>
       </div>
       <div class="arrow">→</div>
       <div class="node is-mid">
@@ -203,7 +203,7 @@ def card_how_it_works() -> str:
       </thead>
       <tbody>
         <tr>
-          <td>Who plays rival turns</td>
+          <td>Who plays AI turns</td>
           <td>Civ VI’s built-in AI</td>
           <td>Built-in AI + tweaked XML weights</td>
           <td class="is-ours"><b>CIVVIS’s own AI engine</b> plans cities, tech, fair deals &amp; unit moves</td>
@@ -373,7 +373,7 @@ def card_three_step_setup() -> str:
             <span class="tab">Resources</span>
             <span class="tab is-active">CIVVIS active</span>
           </div>
-          <div class="info-box">After the first computer turn, the green <b>CIVVIS active</b> button confirms the built-in CIVVIS engine is playing your rivals.</div>
+          <div class="info-box">After the first computer turn, the green <b>CIVVIS active</b> button confirms the built-in CIVVIS engine is playing your AI opponents.</div>
           <div class="pills">
             <span class="pill">Offline Your Elo</span>
             <span class="pill">Victory pace</span>
@@ -442,8 +442,8 @@ def card_eight_strategies() -> str:
     <div class="top">
       <div>
         <div class="eyebrow">CIVVIS AI fix · 8 Built-In AI Strategies</div>
-        <h1>Every Rival Follows a Real Victory Plan</h1>
-        <p class="sub">Ranked and verified across simulated &amp; real Civilization VI matches — rivals keep their strategy on reload.</p>
+        <h1>Every Opponent Follows a Real Victory Plan</h1>
+        <p class="sub">Ranked and verified across simulated &amp; real Civilization VI matches — each opponent keeps its strategy on reload.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
@@ -452,7 +452,7 @@ def card_eight_strategies() -> str:
     </div>
     <div class="modes">
       <div class="mode"><b>CIVVIS - civvis.ai lineup (default)</b>Mixes top-rated strategies from civvis.ai’s live Elo leaderboard.</div>
-      <div class="mode"><b>CIVVIS - Mixed AI Strategies</b>Gives rivals different victory goals (Science, Culture, Religion, War).</div>
+      <div class="mode"><b>CIVVIS - Mixed AI Strategies</b>Gives opponents different victory goals (Science, Culture, Religion, War).</div>
       <div class="mode"><b>CIVVIS + Firaxis</b>Alternates CIVVIS and stock Firaxis AI on one map to compare head-to-head.</div>
     </div>
   </div>

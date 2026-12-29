@@ -2148,6 +2148,7 @@ check("next-turn governor request is submitted", #host.governor_requests, 2)
 -- the Builder's initial plot or the current frame when a later tick wakes it.
 do
 	reset()
+	frames.reset()
 	LOG = {}
 	local oldPlot, oldRequest, oldImprovements = Map.GetPlot, UnitManager.RequestOperation, GameInfo.Improvements
 	local pillaged = true
@@ -2178,6 +2179,7 @@ do
 	check("repair retains the issued frame", field(result, "frame"), 3)
 	check("repair witnesses the original improvement", field(result, "improvement"), "IMPROVEMENT_MINE")
 	check("successful repair witnesses damage clearing", result:find('"repaired":true', 1, true) ~= nil, true)
+	check("a synchronous repair needs no wait", frames.pendingSpend, nil)
 	pillaged = true
 	host.refuse[44] = { UNITOPERATION_REPAIR = true }
 	local refused = applyOrder(player, PID, repair, 7)
@@ -2185,6 +2187,33 @@ do
 	check("repair refusal does not submit", refused, false)
 	check("repair receipt records a named host refusal", field(failedResult, "why"), "cannot_REPAIR")
 	check("repair refusal cannot witness a repair", failedResult:find('"repaired":false', 1, true) ~= nil, true)
+	check("a refused repair needs no wait", frames.pendingSpend, nil)
+
+	-- A walk can drain in the same callback that asks for the repair.
+	-- Keep the last move off the next board until the host spends it.
+	UnitManager.RequestOperation = oldRequest
+	withSoloControllers(CivvisControlConfig, function(mode)
+		reset()
+		frames.reset()
+		host.units[44] = { id = 44, kind = "UNIT_BUILDER", x = 11, y = 8, moves = 2 }
+		applyOrders(player, PID, 7, { row(44, "MOVE_TO", 12, 8), row(44, "REPAIR", 12, 8) })
+		check(mode .. " the walk alone starts no repair wait", frames.pendingSpend, nil)
+		host.arrive(44)
+		queue.drain(player, PID, 7)
+		check(mode .. " replan waits on the reached plot",
+			frames.pendingSpend and frames.spendingSettled(PID), false)
+		host.units[44].moves = 0
+		check(mode .. " spent movement frees the board",
+			frames.pendingSpend and frames.spendingSettled(PID), true)
+	end)
+	frames.reset()
+	host.units[44].moves = 1
+	assert(applyOrder(player, PID, repair, 7))
+	for poll = 1, 3 do
+		check("a stalled repair holds at most two polls, poll " .. poll,
+			frames.pendingSpend and frames.spendingSettled(PID), poll == 3)
+	end
+	check("an expired repair leaves no wait", frames.pendingSpend, nil)
 	Map.GetPlot, UnitManager.RequestOperation, GameInfo.Improvements = oldPlot, oldRequest, oldImprovements
 end
 

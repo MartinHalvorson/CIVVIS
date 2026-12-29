@@ -53,6 +53,22 @@ do
         if x % 256 >= 128 or y % 256 >= 128 then r = r + 128 end
         return r
     end
+    -- ~x AND (x - 0x0101010101010101) AND 0x8080808080808080.
+    -- A byte's bit is set exactly when subtracting the low bytes up to
+    -- and including that byte needs a borrow. This includes a 1 which
+    -- becomes 255 because a lower byte already borrowed from it.
+    function N.zero_byte_mask(l, h)
+        local lo, hi, borrow = 0, 0, 0
+        if l < 16843009 then lo = 2147483648; borrow = 1 end
+        if l % 16777216 < 65793 then lo = lo + 8388608 end
+        if l % 65536 < 257 then lo = lo + 32768 end
+        if l % 256 == 0 then lo = lo + 128 end
+        if h < 16843009 + borrow then hi = 2147483648 end
+        if h % 16777216 < 65793 + borrow then hi = hi + 8388608 end
+        if h % 65536 < 257 + borrow then hi = hi + 32768 end
+        if h % 256 <= borrow then hi = hi + 128 end
+        return lo, hi
+    end
     function N.bor(x, y)
         if y == 0 then return x end
         if x == 0 then return y end
@@ -86,6 +102,17 @@ do
         return x + y - (O[a] + O[(b - a) / 256] * 256
             + O[(c - b) / 65536] * 65536
             + O[(z + y - c) / 16777216] * 16777216) * 2
+    end
+
+    -- Lookup indices often take just a few bits of a pair of XORed
+    -- words. For a byte mask only the low bytes can affect the result.
+    -- O gives byte AND, so a + b - 2 * (a AND b) is their byte XOR.
+    function N.masked_xor(mask, x, y)
+        if mask < 256 then
+            local a, b = x % 256, y % 256
+            return O[mask * 256 + a + b - 2 * O[a * 256 + b]]
+        end
+        return N.band(mask, N.bxor(x, y))
     end
 
     -- 32-bit integers

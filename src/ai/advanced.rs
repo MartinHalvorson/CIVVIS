@@ -15850,15 +15850,30 @@ impl AdvancedAi {
     fn advanced_great_people(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
         let city_count = g.player_city_ids(pid).len() as f64;
         let gold_reserve = 150.0 + 50.0 * city_count;
+        let adaptive_science_driver = self.plays_planning_rules()
+            && self.victory_target.is_none()
+            && self.science_drive_active();
         let science_seat = strategy == GrandStrategy::Science
-            || self.active_victory_target(g) == Some(VictoryTarget::Science);
+            || self.active_victory_target(g) == Some(VictoryTarget::Science)
+            || adaptive_science_driver;
         let culture_seat = strategy == GrandStrategy::Culture
             || self.active_victory_target(g) == Some(VictoryTarget::Culture);
         let science_founded_overflow = self.plays_planning_rules()
-            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && (self.active_victory_target(g) == Some(VictoryTarget::Science)
+                || adaptive_science_driver)
             && g.players[pid].religion.is_some()
             && g.players[pid].faith >= 1_500.0;
         let extinct_founder = self.plays_planning_rules() && self.founder_religion_extinct(g, pid);
+        let science_faith_patronage = self.plays_planning_rules()
+            && science_seat
+            && g.players[pid].faith >= 600.0
+            && (g.players[pid].religion.is_none()
+                || extinct_founder
+                || !g.victory_conditions.religious
+                || science_founded_overflow)
+            && (g.world_era >= 4
+                || Self::science_spaceport_commitments(g, pid) > 0
+                || g.players[pid].techs.contains(&crate::name!("rocketry")));
         let idle_faith = self.idle_faith_patronage
             && g.players[pid].faith >= 600.0
             && (g.players[pid].religion.is_none()
@@ -16029,12 +16044,27 @@ impl AdvancedAi {
                 (_, "prophet") if g.players[pid].religion.is_some() => -1_000.0,
                 _ => 100.0,
             };
+            let is_space_gp = matches!(kind, "scientist" | "engineer")
+                && (person
+                    .effects
+                    .get("space_race_production")
+                    .is_some_and(|v| *v > 0.0)
+                    || person
+                        .effects
+                        .get("space_race_production_pct")
+                        .is_some_and(|v| *v > 0.0)
+                    || live_science_affinity.is_some_and(|v| v >= 3.0));
             let affinity = if science_seat {
                 live_science_affinity
                     .map(|value| value * 200.0)
                     .unwrap_or(class_affinity)
             } else {
                 class_affinity
+            };
+            let affinity = if self.plays_planning_rules() && science_seat && is_space_gp {
+                affinity.max(850.0)
+            } else {
+                affinity
             };
             let close_fraction = missing / cost.max(1.0);
             // See `tally_great_people`: on the tally seat any Great Person the
@@ -16056,7 +16086,11 @@ impl AdvancedAi {
                 {
                     continue;
                 }
-                let ordinary_limit = if currency == "faith" && idle_faith {
+                let ordinary_limit = if (currency == "faith"
+                    && (idle_faith
+                        || (science_faith_patronage && matches!(kind, "scientist" | "engineer"))))
+                    || (self.plays_planning_rules() && science_seat && is_space_gp)
+                {
                     1.0
                 } else {
                     limit
@@ -16129,6 +16163,7 @@ impl AdvancedAi {
                     == Some(VictoryTarget::Religion)
                     || (self.plays_planning_rules()
                         && self.victory_target.is_none()
+                        && !adaptive_science_driver
                         && self.victory_focus(g, pid).strategy == GrandStrategy::Religion);
                 if currency == "faith"
                     && !closes_age
@@ -16153,7 +16188,9 @@ impl AdvancedAi {
                 // Faith bank exists for; capping the opportunity discount at
                 // 0.35 prevents a cheap off-lane Admiral/General from beating
                 // a decisive lane Great Person that uses most of the bank.
-                let penalty = if currency == "faith" && affinity >= 500.0 {
+                let penalty = if (currency == "faith" && affinity >= 500.0)
+                    || (self.plays_planning_rules() && science_seat && is_space_gp)
+                {
                     (opportunity * 0.35).min(0.35)
                 } else {
                     opportunity.min(0.95)
@@ -17329,17 +17366,22 @@ impl AdvancedAi {
                 return;
             }
         }
+        let park_sites = g.national_park_sites(pid).len();
+        let max_naturalists = if self.plays_planning_rules() && culture_target && park_sites >= 2 {
+            2
+        } else {
+            1
+        };
         let active_naturalists = g
             .units
             .values()
             .filter(|unit| unit.owner == pid && unit.kind == "naturalist")
             .count();
-        if active_naturalists == 0
-            && !g.national_park_sites(pid).is_empty()
+        if active_naturalists < max_naturalists
+            && park_sites > 0
             // See `advanced/culture_band_bank.rs`.
             && !self.culture_band_bank_holds_naturalists(g, pid)
         {
-            let faith_budget = g.players[pid].faith;
             let naturalist_reserve = reserve
                 + if self.plays_planning_rules() {
                     self.culture_band_bank(g, pid)
@@ -17347,34 +17389,43 @@ impl AdvancedAi {
                     0.0
                 };
             let use_engine_price = self.engine_faith_price && self.plays_planning_rules();
-            if use_engine_price
-                || faith_budget + f64::EPSILON
-                    >= g.naturalist_purchase_cost(pid) + naturalist_reserve
-            {
-                for city in g.player_city_ids(pid) {
-                    if use_engine_price {
-                        let Some(price) = g.unit_purchase_cost(pid, city, "naturalist", "faith")
-                        else {
-                            continue;
-                        };
-                        if faith_budget + f64::EPSILON < price + naturalist_reserve {
-                            continue;
-                        }
-                    }
-                    if g.apply(
-                        pid,
-                        &Action::Buy {
-                            city,
-                            unit: crate::name!("naturalist"),
-                            formation: 0,
-                            currency: "faith".to_string(),
-                        },
-                    )
-                    .is_ok()
-                    {
-                        return;
+            let mut bought_naturalists = 0usize;
+            let max_buys = max_naturalists - active_naturalists;
+            for city in g.player_city_ids(pid) {
+                if bought_naturalists >= max_buys {
+                    break;
+                }
+                let faith_budget = g.players[pid].faith;
+                if !use_engine_price
+                    && faith_budget + f64::EPSILON
+                        < g.naturalist_purchase_cost(pid) + naturalist_reserve
+                {
+                    break;
+                }
+                if use_engine_price {
+                    let Some(price) = g.unit_purchase_cost(pid, city, "naturalist", "faith") else {
+                        continue;
+                    };
+                    if faith_budget + f64::EPSILON < price + naturalist_reserve {
+                        continue;
                     }
                 }
+                if g.apply(
+                    pid,
+                    &Action::Buy {
+                        city,
+                        unit: crate::name!("naturalist"),
+                        formation: 0,
+                        currency: "faith".to_string(),
+                    },
+                )
+                .is_ok()
+                {
+                    bought_naturalists += 1;
+                }
+            }
+            if bought_naturalists > 0 {
+                return;
             }
         }
         if !(culture_target && has_rock_bands) {
@@ -20214,11 +20265,66 @@ impl AdvancedAi {
     /// target arbitrarily high and the empire builds nothing but units, which
     /// is the failure `civvis-civ6-all-army-no-economy` records. #962's
     /// affordability gate bounds the *purchase* side; this bounds the *want*.
+    /// Whether any owned city was recently attacked (within `attack_turns`) or
+    /// any visible at-war major's military unit stands within `radius` tiles of
+    /// an owned city. Strictly public vision and city combat history.
+    pub(super) fn home_war_contact_within(
+        &self,
+        g: &Game,
+        pid: usize,
+        radius: i32,
+        attack_turns: u32,
+    ) -> bool {
+        let cities = g.player_city_ids(pid);
+        if cities.is_empty() {
+            return false;
+        }
+        if cities.iter().any(|cid| {
+            let city = &g.cities[cid];
+            city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= attack_turns
+        }) {
+            return true;
+        }
+        let visible = g.player_vision_frame(pid);
+        g.units.values().any(|unit| {
+            unit.owner != pid
+                && g.players[unit.owner].alive
+                && g.players[unit.owner].is_major()
+                && g.is_at_war(pid, unit.owner)
+                && g.rules.units[unit.kind].class == "military"
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && cities
+                    .iter()
+                    .any(|cid| g.wdist(unit.pos, g.cities[cid].pos) <= radius)
+        })
+    }
+
+    /// Whether any visible military unit of `rival` stands within `radius`
+    /// tiles of any owned city of `pid`.
+    fn rival_visible_near_home(&self, g: &Game, pid: usize, rival: usize, radius: i32) -> bool {
+        let cities = g.player_city_ids(pid);
+        if cities.is_empty() {
+            return false;
+        }
+        let visible = g.player_vision_frame(pid);
+        g.units.values().any(|unit| {
+            unit.owner == rival
+                && g.rules.units[unit.kind].class == "military"
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && cities
+                    .iter()
+                    .any(|cid| g.wdist(unit.pos, g.cities[cid].pos) <= radius)
+        })
+    }
+
     fn enemy_weighted_army_target(&self, g: &Game, pid: usize, shipped: usize) -> usize {
         // The target below sizes LAND bodies. In a Domination campaign a
         // Caravel on another coast cannot make a nearby field army safe, even
         // though the host includes it in total military power.
-        let ours = if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
+        let domination = self.active_victory_target(g) == Some(VictoryTarget::Domination);
+        let ours = if domination {
             g.land_military_power(pid)
         } else {
             g.military_power(pid)
@@ -20227,20 +20333,39 @@ impl AdvancedAi {
         if !self.army_target_weighs_the_enemy {
             return shipped;
         }
+        let no_front = self.no_front_rivals(g, pid);
+        let planning = self.plays_planning_rules();
         let strongest = g
             .players
             .iter()
             .filter(|player| {
-                player.id != pid && player.alive && player.is_major() && g.is_at_war(pid, player.id)
+                player.id != pid
+                    && player.alive
+                    && player.is_major()
+                    && g.is_at_war(pid, player.id)
+                    && !no_front.contains(&player.id)
+                    && (!planning
+                        || g.cities.with_ids_for_owner(player.id, <[u32]>::is_empty)
+                        || self.rival_reachable_by_land(g, pid, player.id)
+                        || self.rival_visible_near_home(g, pid, player.id, 12))
             })
             // Rival units can be hidden by fog. Keep their reported total
             // as a conservative bound; only our roster can be split by domain.
             .map(|player| g.military_power(player.id))
             .fold(0.0_f64, f64::max);
+        let ceiling = if planning
+            && !domination
+            && self.planned_threatened_city(g, pid).is_none()
+            && !self.home_war_contact_within(g, pid, 10, 6)
+        {
+            1.35
+        } else {
+            WARTIME_ARMY_CEILING
+        };
         let ratio = if strongest <= 0.0 {
             1.0
         } else {
-            (strongest / ours).clamp(1.0, WARTIME_ARMY_CEILING)
+            (strongest / ours).clamp(1.0, ceiling)
         };
         ((shipped as f64) * ratio).ceil() as usize
     }

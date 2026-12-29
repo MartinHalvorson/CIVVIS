@@ -3717,6 +3717,29 @@ fn coastal_cities_add_ranged_firepower_after_the_melee_screen() {
     assert!(matches!(item, Item::Unit { unit } if unit == "quadrireme"));
 }
 
+/// Two Warriors and four Builders are six units, and a city-state at peace with the majors
+/// trains nothing more. War with one of them lifts it.
+#[test]
+fn a_city_state_at_peace_counts_every_unit_it_has() {
+    let mut g = Game::new_full(2, 28, 18, 551_061, 80, 1, false);
+    let minor = (g.players.iter())
+        .find(|player| player.is_city_state())
+        .unwrap()
+        .id;
+    for unit in g.player_unit_ids(minor) {
+        g.remove_unit(unit);
+    }
+    let home = g.cities[&g.player_city_ids(minor)[0]].pos;
+    for kind in ["warrior", "warrior", "builder", "builder", "builder"] {
+        g.spawn_test_unit(kind, minor, home);
+    }
+    assert!(!BasicAi::minor_has_units_enough(&g, minor));
+    g.spawn_test_unit("builder", minor, home);
+    assert!(BasicAi::minor_has_units_enough(&g, minor));
+    g.at_war.insert((0, minor));
+    assert!(!BasicAi::minor_has_units_enough(&g, minor));
+}
+
 #[test]
 fn city_states_keep_a_bounded_force_that_scales_with_local_threat() {
     let mut g = Game::new_full(2, 24, 16, 97, 120, 1, false);
@@ -3729,6 +3752,10 @@ fn city_states_keep_a_bounded_force_that_scales_with_local_threat() {
     assert_eq!(BasicAi::minor_military_budget(&g, minor), 3);
     g.world_era = 6;
     assert_eq!(BasicAi::minor_military_budget(&g, minor), 3);
+    let home = g.player_city_ids(minor)[0];
+    let pop = std::mem::replace(&mut g.cities.get_mut(&home).unwrap().pop, 16);
+    assert_eq!(BasicAi::minor_military_budget(&g, minor), 4);
+    g.cities.get_mut(&home).unwrap().pop = pop;
 
     let major_units = g.player_unit_ids(0);
     for unit in major_units {

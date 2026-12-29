@@ -2095,13 +2095,23 @@ function debugPlaceWindow(win, bar, anchor) {
   const frame = bar.getBoundingClientRect(), put = debugWindowPlace[debugWindowKey(win)];
   if (put) {
     // Never out of the browser window, and never with its title out of reach.
+    const top = Math.max(4, Math.min(window.innerHeight - 44, put.y));
     win.style.left = `${Math.max(4, Math.min(window.innerWidth - win.offsetWidth - 4, put.x)) - frame.left}px`;
-    win.style.top = `${Math.max(4, Math.min(window.innerHeight - 44, put.y)) - frame.top}px`;
+    win.style.top = `${top - frame.top}px`;
+    win.style.maxHeight = `${Math.max(80, window.innerHeight - top - 8)}px`;
     return;
   }
   const from = anchor.getBoundingClientRect();
-  win.style.left = `${Math.max(8, Math.min(from.left - frame.left, frame.width - win.offsetWidth - 8))}px`;
-  win.style.top = `${from.bottom - frame.top + 6}px`;
+  const maxLeft = Math.min(frame.width - win.offsetWidth - 8, window.innerWidth - frame.left - win.offsetWidth - 8);
+  win.style.left = `${Math.max(8, Math.min(from.left - frame.left, maxLeft))}px`;
+  const below = from.bottom + 6;
+  const room = window.innerHeight - below - 8;
+  // On normal viewports open directly below the anchor button and cap height to
+  // the remaining screen so the bottom never clips off-screen; on very short
+  // landscape viewports where under-button space is < 140px, lift it to fit.
+  const top = room < 140 ? Math.max(8, window.innerHeight - Math.min(win.scrollHeight + 8, window.innerHeight - 16) - 8) : below;
+  win.style.top = `${top - frame.top}px`;
+  win.style.maxHeight = `${Math.max(80, window.innerHeight - top - 8)}px`;
 }
 function debugMoveWindows(bar) {
   const titled = target => {
@@ -2522,7 +2532,7 @@ function debugTravelLearnt() {
 // They are tried again only when the box's width changes, so a box on the
 // edge does not flicker. One half of a split, and a stacked box, have no room
 // for words at all.
-let debugFitted = 0;
+let debugFitted = "";
 function debugFit(bar) {
   const width = bar.clientWidth;
   if (width <= 0) return;
@@ -2530,9 +2540,15 @@ function debugFit(bar) {
   const low = DEBUG_PANE === null && window.CIVVIS_PHONE_BOX === true && innerHeight <= 500 && innerWidth > innerHeight;
   bar.classList.toggle("dbg-low", low);
   const stacked = low || width <= (DEBUG_PANE !== null ? DEBUG_PANE_STACKED_UNDER : DEBUG_STACKED_UNDER);
-  bar.classList.toggle("dbg-stacked", stacked);
-  const fresh = width !== debugFitted;
-  if (fresh) { debugFitted = width; bar.classList.remove("dbg-snug", "dbg-tight"); }
+  const fitKey = `${width}:${low ? 1 : 0}`;
+  const fresh = fitKey !== debugFitted;
+  if (fresh) {
+    debugFitted = fitKey;
+    bar.classList.remove("dbg-snug", "dbg-tight");
+    bar.classList.toggle("dbg-stacked", stacked);
+  } else if (stacked) {
+    bar.classList.add("dbg-stacked");
+  }
   const has = name => bar.classList.contains(name);
   if (!fresh && has("dbg-tight")) return;
   const deck = bar.querySelector(".dbg-deck");
@@ -2548,9 +2564,15 @@ function debugFit(bar) {
     });
   });
   const tall = () => deck.offsetHeight > DEBUG_DECK_ROWS || crowded(".dbg-nav");
+  const overflow = () => {
+    if (deck.scrollWidth > deck.clientWidth + 1) return true;
+    const barRight = bar.getBoundingClientRect().right + 1;
+    return [...deck.querySelectorAll(".dbg-side")].some(side => side.getBoundingClientRect().right > barRight);
+  };
   if (stacked || DEBUG_PANE !== null) bar.classList.add("dbg-tight");
   if (!has("dbg-tight") && !has("dbg-snug") && (tall() || crowded(".dbg-note"))) bar.classList.add("dbg-snug");
-  if (!has("dbg-tight") && tall()) bar.classList.add("dbg-tight");
+  if (!has("dbg-tight") && (tall() || overflow())) bar.classList.add("dbg-tight");
+  if (!has("dbg-stacked") && (tall() || overflow())) bar.classList.add("dbg-stacked", "dbg-tight");
 }
 // The box begins where the map area does, at the right side of the left
 // panel, and the map area stands under it. Where that is and how tall the box
@@ -3731,10 +3753,12 @@ function drawDebugSplit() {
   host.querySelector("[data-dbg-until]").placeholder = String(reached + 25);
   const run = host.querySelector('[data-dbg-split="versus-run"]');
   run.textContent = debugSplit.running > 0 ? "⏹\uFE0E" : "▶▶";
+  run.setAttribute("aria-label", debugSplit.running > 0 ? "Stop playing both halves" : "Play both halves to turn");
   run.classList.toggle("on", debugSplit.running > 0);
   // The same start again, for another pair of Civ AIs.
   const back = host.querySelector('[data-dbg-split="versus-back"]');
   back.title = `Put both halves back on turn ${debugSplit.from}, where they split, to play it again with other Civ AIs`;
+  back.setAttribute("aria-label", "Return both halves to the split turn");
   back.disabled = debugSplit.busy || debugSplit.running > 0 || debugSplit.from === null ||
     ["a", "b"].every(letter => debugSplit.panes[letter].turn === debugSplit.from);
 }
@@ -3879,9 +3903,9 @@ function debugSplitOpen(dir, versus = null, seat = null, fresh = false, again = 
         <div class="dbg-vs-parted" data-dbg-parted></div>
         <canvas class="dbg-vs-chart" data-dbg-chart width="252" height="96"></canvas>
         <div class="dbg-vs-line" title="Play both halves, each with its own Civ AI, until this turn opens or a breakpoint stops one">
-          <button data-dbg-split="versus-back">↺</button>
+          <button type="button" data-dbg-split="versus-back" aria-label="Return both halves to the split turn">↺</button>
           <input type="text" data-dbg-until inputmode="numeric" maxlength="4" aria-label="Play both to turn">
-          <button data-dbg-split="versus-run"></button>
+          <button type="button" data-dbg-split="versus-run" aria-label="Play both halves to turn"></button>
         </div>
       </div>
       <span class="dbg-gap"></span>
@@ -5559,7 +5583,7 @@ function debugDrawSearch(bar) {
   else if (debugWindowPlace[debugWindowKey(panel)] || open.getBoundingClientRect().width > 0) debugPlaceWindow(panel, bar, open);
   else { panel.style.left = "8px"; panel.style.top = ""; }
   // As tall as the window has room for under it, and what does not fit scrolls.
-  panel.style.maxHeight = `${Math.max(160, window.innerHeight - panel.getBoundingClientRect().top - 8)}px`;
+  panel.style.maxHeight = `${Math.max(80, window.innerHeight - panel.getBoundingClientRect().top - 8)}px`;
   const root = debugSearchRoot();
   const text = (id, words) => {
     const part = document.getElementById(id);
@@ -11034,6 +11058,7 @@ const TOMORROW_STYLE = `
   #tmr-jump { grid-area: jump; }
   #tmr-wake { grid-area: wake; }
   #tomorrowbar button { font: inherit; cursor: pointer; white-space: nowrap; }
+  #tomorrowbar :is(button, select):focus-visible { outline: 2px solid #f5a742; outline-offset: 2px; }
   #tomorrowbar button:disabled { cursor: default; opacity: .38; }
   #tmr-jump {
     display: grid; justify-items: center; gap: 1px; width: 100%; min-width: 0; height: 40px; padding: 0 12px; border-radius: 10px;
@@ -11098,8 +11123,12 @@ const TOMORROW_STYLE = `
     #tomorrowbar .tmr-acts #tmr-jump, #tomorrowbar .tmr-acts #tmr-wake, #tomorrowbar .tmr-acts #autoplaybtn {
       height: 42px; margin: 0; padding: 0 5px; white-space: normal; line-height: 1.2;
     }
+    #tomorrowbar .tmr-acts #tmr-jump { padding: 3px 4px; }
     #tmr-jump span { letter-spacing: 0; }
     #tomorrowbar .tmr-said { min-height: 28px; }
+  }
+  @media (max-width: 380px) {
+    #tmr-jump span { font-size: 10.5px; white-space: nowrap; }
   }
   /* A phone held sideways has the width and not the height: the loop, the
      pickers and the buttons are one row, over a lower line. The bar took 161
@@ -11796,6 +11825,9 @@ const MONEYBALL_STYLE = `
   .mb-tools select, .mb-tools button, .mb-pick, .mb-rows summary {
     font: inherit; font-size: 12px; color: #f3f6ee; background: #16301f; border: 1px solid #2f6a43; border-radius: 4px; padding: 3px 8px; cursor: pointer;
   }
+  .mb-tools select:focus-visible, .mb-tools button:focus-visible, .mb-pick:focus-visible, .mb-rows summary:focus-visible {
+    outline: 2px solid #8fe07a; outline-offset: 2px;
+  }
   .mb-tools button[aria-pressed="true"] { background: #2f8a4a; border-color: #8fe07a; }
   .mb-rows { position: relative; }
   .mb-rows summary { list-style: none; }
@@ -11846,7 +11878,11 @@ const MONEYBALL_STYLE = `
     .mb-tools { margin-left: 0; gap: 5px 6px; }
     .mb-tools label { gap: 3px; font-size: 11.5px; }
     .mb-tools select, .mb-tools button, .mb-rows summary { padding: 3px 5px; font-size: 11.5px; }
+    .mb-row-list { max-width: calc(100vw - 24px); }
     .mb-table th, .mb-table td { padding: 5px 6px; }
+  }
+  @media (max-width: 420px) {
+    .mb-row-list { grid-template-columns: max-content; }
   }
 `;
 
@@ -12097,6 +12133,16 @@ function moneyballMount() {
   turns.addEventListener("change", () => { moneyball.set.turns = Number(turns.value); again(); });
   columns.addEventListener("change", () => { moneyball.set.columns = Number(columns.value); again(); });
   const list = board.querySelector("#mb-row-list");
+  const rowsDetails = board.querySelector(".mb-rows");
+  rowsDetails.addEventListener("toggle", () => {
+    if (!rowsDetails.open) return;
+    list.style.right = "";
+    const box = list.getBoundingClientRect();
+    if (box.left < 8) {
+      const nudge = Math.min(Math.ceil(8 - box.left), Math.max(0, Math.floor(innerWidth - 8 - box.right)));
+      if (nudge > 0) list.style.right = `${-nudge}px`;
+    }
+  });
   for (const [key, name, , , what] of MONEYBALL_ROWS) {
     const label = document.createElement("label");
     label.title = what;
@@ -12366,6 +12412,7 @@ const FRONTS_STYLE = `
   #fronts .fr-turn { color: var(--muted, #a9bbb4); font-size: 11px; white-space: nowrap; }
   #fronts .fr-fold { margin-left: auto; }
   #fronts button { font: inherit; color: inherit; cursor: pointer; }
+  #fronts button:focus-visible { outline: 2px solid var(--gold-bright, #f0d28c); outline-offset: 2px; }
   #fronts .fr-fold { background: none; border: 1px solid var(--line, #29413b); border-radius: 6px; padding: 1px 7px; color: var(--muted, #a9bbb4); }
   #fronts .fr-body { overflow-y: auto; padding: 8px 10px 10px; display: grid; gap: 8px; align-content: start; }
   #fronts .fr-civs { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -12401,7 +12448,10 @@ const FRONTS_STYLE = `
   #fronts .fr-pair span:last-child { margin-left: auto; color: var(--muted, #a9bbb4); white-space: nowrap; }
   #fronts .fr-pair.is-war span:last-child { color: #ff8f84; font-weight: 700; }
   @media (max-width: 900px) {
-    #fronts { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 46vh; }
+    #fronts {
+      top: auto; left: var(--fr-left, 8px); right: 8px; bottom: var(--fr-sheet-bottom, 8px);
+      width: auto; max-height: min(46vh, var(--fr-sheet-max, 46vh));
+    }
   }
 `;
 
@@ -12816,16 +12866,33 @@ function frontsOnCard(line, seat) {
 // Position the panel around the HUD and minimap without rebuilding its cards.
 function frontsPositionPanel(panel) {
   if (!panel || panel.hidden) return;
+  const area = document.getElementById("maparea")?.getBoundingClientRect();
   const hud = document.getElementById("playerhud")?.getBoundingClientRect();
+  const dock = document.getElementById("map-controls-dock")?.getBoundingClientRect();
   const frame = document.querySelector("#maparea .minimap-frame")?.getBoundingClientRect();
   const mini = frame && frame.width > 0 && frame.height > 0 ? frame : document.getElementById("mini")?.getBoundingClientRect();
   const top = hud && hud.height ? Math.round(hud.bottom + 10) : 64;
   const topPx = `${top}px`;
-  const rightPx = `${mini && mini.width > 0 ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`;
-  const bottomPx = `${mini && mini.height > 0 && mini.top > top + 240 ? Math.round(innerHeight - mini.top + 10) : 12}px`;
-  if (panel.style.getPropertyValue("--fr-top") !== topPx) panel.style.setProperty("--fr-top", topPx);
-  if (panel.style.getPropertyValue("--fr-right") !== rightPx) panel.style.setProperty("--fr-right", rightPx);
-  if (panel.style.getPropertyValue("--fr-bottom") !== bottomPx) panel.style.setProperty("--fr-bottom", bottomPx);
+  // Keep the narrow bottom-sheet clear of #side on tablets/landscape phones
+  // and above the bottom map controls dock on phones.
+  const leftPx = `${Math.round(Math.max(8, (area ? area.left : 0) + 8))}px`;
+  const sheetBottom = dock && dock.height > 0 && dock.top > innerHeight - 120
+    ? Math.max(8, Math.round(innerHeight - dock.top + 8)) : 8;
+  const sheetBottomPx = `${sheetBottom}px`;
+  const sheetMaxPx = `${Math.max(96, Math.round(innerHeight - top - sheetBottom))}px`;
+  // Only align to the minimap when it sits on the right side; in compact or
+  // Single Player layouts the minimap sits bottom-left and would push #fronts
+  // across the viewport onto #side.
+  const onRight = mini && mini.width > 0 && mini.left > innerWidth / 2;
+  const rightPx = `${onRight ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`;
+  const bottomPx = `${onRight && mini.top > top + 240 ? Math.round(innerHeight - mini.top + 10) : 12}px`;
+  const setVar = (name, val) => { if (panel.style.getPropertyValue(name) !== val) panel.style.setProperty(name, val); };
+  setVar("--fr-top", topPx);
+  setVar("--fr-right", rightPx);
+  setVar("--fr-bottom", bottomPx);
+  setVar("--fr-left", leftPx);
+  setVar("--fr-sheet-bottom", sheetBottomPx);
+  setVar("--fr-sheet-max", sheetMaxPx);
 }
 
 // The cards, the shape and the wire, as they stand.
@@ -12858,7 +12925,7 @@ function frontsDraw() {
     (shape.since !== null || shape.was ? ` <small>${shape.since !== null ? `Since turn ${shape.since}` : ""}${shape.was ? `${shape.since !== null ? " · " : ""}before that, ${esc(shape.was === "No wars" ? "no wars" : shape.was)}` : ""}</small>` : "") : "");
   const lineList = (lines, most) => lines.length ? `<ol class="fr-lines">${lines.slice(-most).reverse().map(line =>
     `<li><span class="fr-t">T${line.turn}</span> <span class="${line.big ? "is-big" : ""}">${esc(line.text)}</span> ` +
-    (Array.isArray(line.at) ? `<button type="button" class="fr-at" data-fr-at="${line.at[0]},${line.at[1]}" title="Show this place on the map">⌖</button>` : "<span></span>") +
+    (Array.isArray(line.at) ? `<button type="button" class="fr-at" data-fr-at="${line.at[0]},${line.at[1]}" aria-label="Show this place on the map" title="Show this place on the map">⌖</button>` : "<span></span>") +
     `</li>`).join("")}</ol>` : "";
   const me = majors.find(player => player.id === seat);
   const cards = majors.filter(player => player.id !== seat).map(rival => {
@@ -12958,10 +13025,18 @@ if (FRONTS) {
     try { frontsRead(); frontsDraw(); } catch (error) { console.error("fronts", error); }
   };
   let frontsResizeRaf = 0;
-  window.addEventListener("resize", () => {
+  const scheduleFrontsPlace = () => {
     if (frontsResizeRaf) return;
     frontsResizeRaf = requestAnimationFrame(() => { frontsResizeRaf = 0; frontsPositionPanel(frontsPanel); });
-  });
+  };
+  window.addEventListener("resize", scheduleFrontsPlace);
+  if (typeof ResizeObserver === "function") {
+    const sized = new ResizeObserver(scheduleFrontsPlace);
+    for (const id of ["maparea", "playerhud", "map-controls-dock"]) {
+      const el = document.getElementById(id);
+      if (el) sized.observe(el);
+    }
+  }
   if (state) { frontsRead(); frontsDraw(); }
 }
 
@@ -13013,8 +13088,9 @@ const WORLDSEND_STYLE = `
   #worldsend.is-folded .we-head { border-bottom: 0; }
   #worldsend .we-title { margin: 0; font: 700 14px/1 var(--font-display, Georgia, serif); color: #d8c27a; letter-spacing: .02em; white-space: nowrap; }
   #worldsend .we-turn { color: var(--muted, #a9bbb4); font-size: 11px; white-space: nowrap; margin-right: auto; }
-  #worldsend button { font: inherit; color: var(--muted, #a9bbb4); cursor: pointer; background: none; border: 1px solid #2a5560; border-radius: 6px; padding: 1px 7px; }
+  #worldsend button { font: inherit; color: var(--muted, #a9bbb4); cursor: pointer; background: none; border: 1px solid #2a5560; border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
   #worldsend button:hover, #worldsend button:focus-visible { color: #fff; border-color: #d8c27a; }
+  #worldsend button:focus-visible { outline: 2px solid #d8c27a; outline-offset: 2px; }
   #worldsend .we-body { overflow-y: auto; padding: 7px 9px 9px; display: grid; gap: 7px; align-content: start; }
   #worldsend .we-how { margin: 0; color: var(--muted, #a9bbb4); font-size: 11px; }
   #worldsend .we-tally { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -13134,7 +13210,7 @@ function worldsendDraw() {
   round.textContent = worldsend.round ? `Turn ${worldsend.round.turn}: ${worldsend.round.text}` : "";
   panel.querySelector(".we-log").innerHTML = lines.length
     ? `<ol class="we-lines">${lines.map(line => `<li><span class="we-t">T${line.turn}</span> <span>${esc(line.text)}</span> ` +
-        `<button type="button" class="we-at" data-we-at="${line.at[0]},${line.at[1]}" title="Show this place on the map">⌖</button></li>`).join("")}</ol>`
+        `<button type="button" class="we-at" data-we-at="${line.at[0]},${line.at[1]}" aria-label="Show this place on the map" title="Show this place on the map">⌖</button></li>`).join("")}</ol>`
     : `<div class="we-none">Nobody has been seen going round to the other side yet.</div>`;
 }
 
@@ -13171,7 +13247,7 @@ function worldsendMount() {
   // The standings gain a row as rivals are met, and either card can be put
   // away or pulled taller between two turns.
   const sized = new ResizeObserver(() => worldsendPlace());
-  for (const id of WORLDSEND_OVER) {
+  for (const id of [...WORLDSEND_OVER, "maparea"]) {
     const card = document.getElementById(id);
     if (card) sized.observe(card);
   }

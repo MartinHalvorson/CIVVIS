@@ -761,7 +761,8 @@ impl AdvancedAi {
         if techs.contains(&crate::name!("rocketry")) || g.world_era < SCIENCE_DRIVE_PRODUCTION_ERA {
             return 0.0;
         }
-        if self.victory_target == Some(VictoryTarget::Science)
+        if (self.victory_target == Some(VictoryTarget::Science)
+            || (self.plays_planning_rules() && self.victory_target.is_none()))
             && techs.contains(&crate::name!("industrialization"))
             && !techs.contains(&crate::name!("chemistry"))
             && Self::science_drive_universities(g, pid) >= SCIENCE_DRIVE_CHEMISTRY_MIN_UNIVERSITIES
@@ -819,7 +820,14 @@ impl AdvancedAi {
         } else {
             drive.launch_city
         };
-        let assigned_bonus = if drive.assigned {
+        let economy_driver = drive.assigned
+            || (self.plays_planning_rules()
+                && self.victory_target.is_none()
+                && !drive.answering
+                && (g.world_era >= SCIENCE_DRIVE_PRODUCTION_ERA
+                    || g.players[pid].techs.contains(&crate::name!("chemistry")))
+                && g.cities.values().filter(|city| city.owner == pid).count() >= 5);
+        let assigned_bonus = if economy_driver {
             self.science_drive_assigned_economy_bonus(g, pid, cid, launch_city, item)
         } else {
             0.0
@@ -839,7 +847,7 @@ impl AdvancedAi {
         let city = &g.cities[&cid];
         let econ_bonus = if is_hybrid {
             let research_bonus = Self::science_drive_research_bonus(g, pid, city, item);
-            if !drive.assigned {
+            if !economy_driver {
                 research_bonus
             } else if assigned_bonus >= 0.0 {
                 assigned_bonus.max(research_bonus)

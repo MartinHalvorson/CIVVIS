@@ -411,6 +411,7 @@ class UploadTest(unittest.TestCase):
             "03-eight-strategies.jpg",
             "04-real-civ6-and-simulator.jpg",
         ])
+        self.assertEqual(up.check(self.steam, self.candidate())["live"]["gallery_count"], 0)
         with mock.patch.object(self.steam, "until", lambda done, seconds, message: up.require(done(), message)):
             result = up.gallery(self.steam)
         self.assertTrue(result["uploaded"])
@@ -418,6 +419,7 @@ class UploadTest(unittest.TestCase):
         self.assertEqual(result["files"], [p.name for p in expected])
         self.assertEqual(self.steam.sent, [tuple(p.resolve() for p in expected)])
         self.assertEqual((self.steam.live, self.steam.text), (self.old, "the old page"))
+        self.assertEqual(up.check(self.steam, self.candidate())["live"]["gallery_count"], 4)
 
     def test_existing_gallery_cards_are_not_duplicated(self) -> None:
         self.steam.gallery_count = 4

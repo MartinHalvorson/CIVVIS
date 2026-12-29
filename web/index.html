@@ -1115,8 +1115,11 @@
   /* Open, it has the arrow back beside it as well: it takes a second line. */
   #side[data-type-size="compact"] .sidebar-section[open] .section-title > :last-child { line-height: 1.2; white-space: normal; }
   #side[data-type-size="compact"] .section-label .rule { display: none; }
-  #side[data-type-size="compact"] .section-label { gap: 4px; padding-inline: 7px; }
-  #side[data-type-size="compact"] .section-title { gap: 5px; }
+  #side[data-type-size="compact"] .section-label { gap: 3px; padding-inline: 5px; }
+  #side[data-type-size="compact"] .section-title { gap: 4px; }
+  #side[data-type-size="compact"] .section-title > .section-icon,
+  #side[data-type-size="compact"] .section-chevron { width: 20px; height: 20px; flex-basis: 20px; }
+  #side[data-type-size="compact"] .section-meta { min-width: 20px; }
   .section-title > .section-icon { flex: 0 0 22px; }
   .section-icon {
     width: 22px; height: 22px; display: grid; place-items: center; border-radius: 7px;
@@ -1359,7 +1362,7 @@
   #map-search-suggestions {
     position: absolute; left: 0; right: 0; bottom: calc(100% + 5px); z-index: 30;
     max-height: clamp(70px, 27dvh, 264px); overflow-y: auto; padding: 4px; border: 1px solid #41484c;
-    border-radius: 11px; background: #090b0df5; box-shadow: 0 12px 26px #0008;
+    border-radius: 11px; background: #090b0d; box-shadow: 0 12px 26px #0008;
   }
   #map-search-suggestions[hidden] { display: none; }
   .map-search-suggestion {
@@ -2346,6 +2349,9 @@
     left: var(--map-area-left); width: var(--map-area-width);
     top: calc(var(--map-area-top) + var(--panel-edge)); pointer-events: none;
   }
+  body.civ6-frame #map-area-tools {
+    top: max(calc(var(--map-area-top) + var(--panel-edge)), calc(var(--civtop-height) + var(--panel-edge)));
+  }
   #map-area-tools .map-area-panel {
     display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
     max-width: calc(100% - 24px); padding: 9px 12px;
@@ -2834,7 +2840,7 @@
   }
   .leader.at-war { border-color: #6b3f3c; background: #1c1312bb; }
   .leader.allied { border-color: #4a805d; background: #14261fbb; }
-  .leader-head { display: flex; align-items: center; gap: 9px; }
+  .leader-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; }
   .leader-name { color: var(--gold-bright); font: 600 17px Georgia, serif; }
   .leader-civ { color: var(--muted); font-size: var(--type-secondary); }
   .leader-stance {
@@ -2847,6 +2853,7 @@
   .leader-agenda { color: #c1cfc9; font-size: var(--type-secondary); line-height: 1.5; }
   .leader-agenda b { color: var(--gold); }
   .leader-meters { display: grid; gap: 4px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .leader-meters > .leader-meter:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .leader-meter {
     display: flex; justify-content: space-between; gap: 8px; padding: 4px 7px;
     border-radius: 8px; background: #0b1512; font-size: var(--type-secondary); color: var(--muted);
@@ -2889,6 +2896,7 @@
     width: var(--solo-action-width, 320px);
   }
   .city-panel {
+    container-type: inline-size;
     right: calc(var(--panel-edge) + var(--solo-action-width, 320px) + var(--panel-gap));
     bottom: var(--panel-edge);
     width: min(520px, calc(100% - var(--solo-action-width, 320px)
@@ -2942,6 +2950,11 @@
   .build-tabs button[aria-selected="true"] { color: var(--gold-bright); border-color: #536c63; background: #1b2a23; }
   .build-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 10px 12px; }
   .city-yields { display: grid; gap: 5px; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 9px; }
+  /* When the city card narrows (e.g. 1024px desktop beside the minimap and
+     build drawer), six columns squeeze "PRODUCTION" past its button edge. */
+  @container (max-width: 390px) {
+    .city-yields { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  }
   .city-yield-icon {
     width: 26px; height: 26px; border-radius: 50%;
     background: url("/assets/civ6-yield-icons.png") calc(var(--cell) * 20%) 0 / 600% 100% no-repeat,
@@ -3431,6 +3444,12 @@
   .reign-stat { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
   .reign-stat b { color: #f3e5bd; font: 700 19px/1.1 Georgia, serif; font-variant-numeric: tabular-nums; }
   .reign-stat small { color: var(--muted); font: 700 10px/1.25 var(--font-ui); letter-spacing: .04em; text-align: center; }
+  /* Below 440px five columns squeeze Population/Technologies/Wonders together:
+     wrap cleanly into centered 3+2 rows with full-width labels. */
+  @media (max-width: 440px) {
+    .reign { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 14px; }
+    .reign-stat { flex: 0 1 28%; min-width: max-content; }
+  }
   /* The game in figures (gameStatsMarkup, app_moments.js). A result card
      holding the graphs is the end screen: it takes the map area, its verdict
      folds into one band across the top, and the charts share everything
@@ -3990,6 +4009,12 @@
     background: var(--civ); font-weight: 650;
   }
   .politics-matrix tbody th > .politics-name { margin: 0 6px 0 2px; }
+  /* In a compact 220px tablet deck, slightly narrower matrix cells and civ
+     plates let all six standard civilizations fit without clipping the 6th. */
+  #side[data-type-size="compact"] .politics-list { --politics-cell: 18px; }
+  #side[data-type-size="compact"] .politics-name { max-width: 66px; padding: 0 3px; font-size: var(--type-micro); }
+  #side[data-type-size="compact"] .politics-matrix tbody th > .politics-name { margin: 0 3px 0 1px; }
+  #side[data-type-size="compact"] .politics-matrix thead th > .politics-name { width: 14px; padding: 3px 0 4px; }
   .politics-key { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 6px 0 0; color: var(--muted); font-size: var(--type-label); }
   .politics-key > span { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
   .politics-key > .politics-key-note { flex-basis: 100%; color: var(--faint); white-space: normal; }
@@ -4692,6 +4717,9 @@
   .capture-copy { margin: 9px 0 17px; color: var(--muted); font-size: var(--type-control); line-height: 1.55; }
   .capture-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 8px; }
   .capture-actions button { margin: 0; min-height: 43px; }
+  @media (max-width: 480px) {
+    .capture-actions > button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  }
 
   /* A wide desktop can show more civilizations without changing the HUD's
      hierarchy or pushing it farther down the map. */
@@ -4766,7 +4794,7 @@
       background: radial-gradient(circle at 12% 0, #1d322df5, #091310fc 58%);
       box-shadow: 0 28px 100px #000e; backdrop-filter: blur(20px);
     }
-    .city-panel, .city-build {
+    #cityscreen.open .city-panel, #cityscreen.open .city-build {
       position: static; width: auto; max-height: none; border: 0; border-radius: 0;
       background: none; box-shadow: none; backdrop-filter: none; animation: none;
     }
@@ -4795,6 +4823,16 @@
   @container map-stage (max-width: 480px) {
     #pediabody { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(110px, 34%) minmax(0, 1fr); gap: 10px; }
     #pedialist { padding-bottom: 8px; border-bottom: 1px solid #ffffff14; }
+  }
+  @container map-stage (max-width: 360px) {
+    .city-panel { max-height: 60%; }
+    .city-head { padding: 8px 10px 7px; }
+    .city-head-name { font-size: 17px; }
+    .city-head-sub { margin-top: 3px; }
+    .city-dossier { padding: 8px 10px 10px; }
+    .city-yields { gap: 4px; margin-bottom: 6px; }
+    .city-yield { padding: 4px 2px; gap: 1px; }
+    .city-yield-icon { width: 22px; height: 22px; }
   }
 
   /* The standings are the map's masthead, with the turn plate as the left cell
@@ -4848,6 +4886,7 @@
        floor only. */
     --hud-ident-min: 30px; --hud-ident-num-min: 60px;
     --hud-odds-min: 36px; --hud-odds-trend-min: 22px;
+    --hud-game-elo-min: 72px;
     /* A player's name stands on the label floor, and its rating on one of
        its own. At a table of rated agents syncRatedPlayerFloors() raises
        both to what the widest handle and rating need to be shown whole. */
@@ -4887,6 +4926,7 @@
       minmax(var(--hud-odds-min), .55fr)
       minmax(var(--hud-odds-trend-min), .2fr)
       minmax(var(--hud-odds-min), .55fr)
+      minmax(var(--hud-game-elo-min), 1.4fr)
       minmax(var(--hud-ident-min), 2.035fr)
       minmax(var(--hud-closest-min), 2.035fr)
       minmax(var(--hud-ident-min), 1.3fr)
@@ -5002,6 +5042,7 @@
     display: grid; place-items: center; border-left: 0;
     font-size: var(--type-caption); letter-spacing: .015em;
   }
+  .hud-head-stat.game_elo { text-transform: none; letter-spacing: 0; }
   .hud-head-watch { display: grid; align-items: center; border-left: 0; padding-inline: 0; }
   /* Every data heading is also its sort target. The invisible button keeps the
      compact label's exact footprint; the active direction is a line under the
@@ -5738,9 +5779,16 @@
   .turn-gauge-scale > b.long { font-size: 7.5px; letter-spacing: -.03em; }
   .turn-gauge-scale > b.cap { top: 0; padding-top: 5px; border-top: 0; transform: none; }
   /* A short bar, in the shallow band a narrow window gives the tracker, has
-     room for every other figure; the lines of the rest stay. */
+     room for every other figure; the lines of the rest stay. Shorter still,
+     keep only the cap (then the hairlines alone) so numbers never collide. */
   @container turn-gauge (max-height: 150px) {
     .turn-gauge-scale > b.minor { font-size: 0; }
+  }
+  @container turn-gauge (max-height: 74px) {
+    .turn-gauge-scale > b:not(.cap) { font-size: 0; }
+  }
+  @container turn-gauge (max-height: 28px) {
+    .turn-gauge-scale > b.cap { font-size: 0; }
   }
   /* A tracker too narrow to give the paths six millimetres keeps the bar
      and gives up the scale. */
@@ -5825,6 +5873,7 @@
     color: inherit; cursor: grab; touch-action: none; user-select: none;
   }
   .hud-section-heading.widget-drag-handle, .minimap-label.widget-drag-handle { width: 100%; }
+  .minimap-frame.minimap-world-planet > .minimap-label.widget-drag-handle { width: auto; }
   .widget-drag-handle:active { cursor: grabbing; }
   .widget-drag-handle::before {
     content: "\22ee"; flex: 0 0 auto; color: #d7b66aa6; font-size: var(--type-control);
@@ -6093,7 +6142,17 @@
   /* When the standings scroll sideways with the corner close button visible,
      keep the scroll viewport clear of it so column headings do not sit under ✕. */
   #maparea.player-hud-tiny #playerhud > .player-standings { margin-right: calc(var(--hud-close-gutter) + 4px); }
+  #maparea.player-hud-tiny #playerhud .diplomacy-card,
+  #maparea.player-hud-tiny #playerhud .ribbon-stat-heading { padding-inline-end: 2px; }
+  #maparea.player-hud-tiny #playerhud .ribbon-stat-heading,
+  #maparea.player-hud-tiny #playerhud .diplomacy-ribbon {
+    min-width: calc(var(--hud-table-min, 0px) - var(--hud-close-gutter, 18px) + 2px);
+  }
   html.phone-stage body:not(.playing-solo) #maparea.player-hud-tiny #playerhud > .player-standings { margin-right: 0; }
+  html.phone-stage body:not(.playing-solo) #maparea.player-hud-tiny #playerhud .ribbon-stat-heading,
+  html.phone-stage body:not(.playing-solo) #maparea.player-hud-tiny #playerhud .diplomacy-ribbon {
+    min-width: var(--hud-table-min, 0px);
+  }
   #maparea.player-hud-tiny #playerhud .ribbon-stat b { font-size: var(--type-label); }
   @media (max-width: 720px) {
     #playerhud { --hud-ident-min: 21px; }
@@ -6969,17 +7028,32 @@
   body.civ6-frame.rankings-open #notify {
     right: calc(var(--victory-hud-width) + var(--panel-gap) + var(--panel-edge));
   }
+  /* The diplomacy ribbon sits inboard of the notification rail too, so when
+     the victory rail takes the right edge it steps clear of it as well. */
+  body.civ6-frame.rankings-open:not(.overlay-victory-hidden) #leaderribbon {
+    right: calc(var(--victory-hud-width) + 42px + 2 * var(--panel-gap) + var(--panel-edge));
+    max-width: calc(100% - var(--solo-track-width) - var(--victory-hud-width) - 42px - 6 * var(--panel-edge));
+  }
   /* Stacked into a band, the arena rail holds no edge, so the rail keeps it. */
   body.civ6-frame.rankings-open #maparea.player-hud-compact #notify {
     right: var(--panel-edge);
+  }
+  body.civ6-frame.rankings-open #maparea.player-hud-compact #leaderribbon {
+    right: calc(var(--panel-edge) + 42px + var(--panel-gap));
+    max-width: calc(100% - var(--solo-track-width) - 42px - 5 * var(--panel-edge));
   }
 
   /* ---- what a laboratory shows and a game does not ------------------ */
   /* The map controls dock keeps its zoom cluster; the deck's own restore
      handle stays with it, because `☰` on the top strip is the way back. */
   body.civ6-frame #modeline {
+    left: var(--panel-edge);
     bottom: calc(var(--panel-edge) + var(--panel-control-height) + var(--minimap-height)
       + 2 * var(--panel-gap));
+    max-width: min(360px, calc(100% - var(--solo-action-width) - 3 * var(--panel-edge)));
+  }
+  @container map-stage (max-width: 620px) {
+    body.civ6-frame #modeline { max-width: calc(100% - clamp(200px, 38cqi, 240px) - 3 * var(--panel-edge)); }
   }
 
   /* Narrow windows: the strip's resource chips are the first thing that can
@@ -7022,8 +7096,11 @@
   }
   @media (max-height: 480px) {
     #winner:not(:has(.game-stats, .final-standings)) {
-      top: 50%; width: min(680px, calc(100% - 16px)); max-height: calc(100% - 12px); overflow-y: auto; padding: 12px 20px;
+      top: 50%; width: min(680px, calc(100% - 16px)); max-height: calc(100% - 12px); overflow-y: auto; padding: 10px 18px 14px;
     }
+    #winner:not(:has(.game-stats, .final-standings)) .reign { margin-top: 8px; padding: 6px 4px; }
+    #winner:not(:has(.game-stats, .final-standings)) .reign-stat b { font-size: 16px; }
+    #winner:not(:has(.game-stats, .final-standings)) .winner-countdown-choice { margin-top: 8px; }
     #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) {
       top: 50%; max-height: calc(100% - 12px); overflow-y: auto; padding: 10px 16px;
     }
@@ -7044,11 +7121,30 @@
     .empire-tabs button { flex: none; }
     body.civ6-frame.city-open #actionpanel { visibility: hidden; }
     .city-build { bottom: var(--panel-edge); }
-    /* Too narrow to dock both: the city and its list share one sheet, side
-       by side here, for stacked they would each have an inch. */
-    @container map-stage (max-width: 760px) {
-      #cityscreen.open { flex-direction: row; }
-      .city-panel { flex: 1 1 50%; max-height: none; border-bottom: 0; border-right: 1px solid var(--line-soft); }
+    /* On short landscape phones, stacking the lens banner above the minimap
+       pushes it behind the top strip; seat it at the bottom between the
+       minimap and the action corner, clear of the leader ribbon above. */
+    body.civ6-frame #modeline {
+      top: auto; bottom: var(--panel-edge);
+      left: calc(var(--panel-edge) + var(--world-minimap-width, 336px) + var(--panel-gap));
+      max-width: min(360px, calc(100% - var(--world-minimap-width, 336px) - var(--solo-action-width) - 4 * var(--panel-edge)));
+    }
+    body.civ6-frame.overlay-minimap-hidden #modeline { left: var(--panel-edge); }
+    /* Too short to dock both beside the minimap (including modern 844-932px
+       landscape phones): the city and its list share one side-by-side sheet. */
+    @container map-stage (max-width: 960px) {
+      #cityscreen.open {
+        inset: 4px 6px;
+        display: flex; flex-direction: row; overflow: hidden; pointer-events: auto;
+        border: 1px solid #536c63; border-radius: 14px;
+        background: radial-gradient(circle at 12% 0, #1d322df5, #091310fc 58%);
+        box-shadow: 0 28px 100px #000e; backdrop-filter: blur(20px);
+      }
+      .city-panel, .city-build {
+        position: static; width: auto; max-height: none; border: 0; border-radius: 0;
+        background: none; box-shadow: none; backdrop-filter: none; animation: none;
+      }
+      .city-panel { flex: 1 1 50%; border-bottom: 0; border-right: 1px solid var(--line-soft); }
       .city-build { flex: 1 1 50%; }
     }
   }
@@ -7057,6 +7153,14 @@
     body.civ6-frame #ubar {
       max-width: calc(100% - var(--solo-action-width) - 3 * var(--panel-edge));
       bottom: calc(var(--panel-edge) + var(--panel-control-height) + var(--panel-gap));
+    }
+  }
+  /* On 641-900px tablets, lift the lens banner above the selected unit bar so
+     selecting a Settler does not cover the Settler Lens instructions. */
+  @media (min-width: 641px) and (max-width: 900px) and (min-height: 481px) {
+    body.civ6-frame #modeline {
+      bottom: calc(var(--panel-edge) + var(--panel-control-height)
+        + max(var(--minimap-height), var(--solo-unit-height)) + 2 * var(--panel-gap));
     }
   }
   /* A short window gives the corner less of its height, so the notification
@@ -7288,7 +7392,7 @@
 
   /* The combat forecast: what a blow would do, above the unit panel. */
   #combat-forecast {
-    position: fixed; left: 50%; bottom: 118px; z-index: 28; transform: translateX(-50%);
+    position: absolute; left: 50%; bottom: 118px; z-index: 28; transform: translateX(-50%);
     width: min(420px, calc(100% - 24px)); padding: 10px 14px 11px; color: #edf3f0; pointer-events: none;
     background: #0a1512f5; border: 1px solid #d7b66a66; border-radius: 12px; box-shadow: 0 14px 38px #000a;
   }
@@ -7304,7 +7408,7 @@
   .cf-left { background: #65bd66; }
   .cf-lost { background: #f05a50; }
   .cf-hp { margin-top: 3px; font: 700 12px/1.2 var(--font-ui); font-variant-numeric: tabular-nums; }
-  .cf-hp small { color: var(--muted); font-weight: 600; }
+  .cf-hp small { color: var(--muted); font-weight: 600; white-space: nowrap; }
   .cf-verdict { margin-top: 7px; text-align: center; font: 700 13px/1.25 var(--font-ui); }
   #combat-forecast.by-finger { pointer-events: auto; }
   .cf-strike { display: block; width: 100%; min-height: 44px; margin-top: 9px; font: 700 15px/1.2 var(--font-ui); color: #fff6dc; background: #7c2f27; border: 1px solid #f05a50; border-radius: 9px; }
@@ -7315,15 +7419,25 @@
   /* Choosing a tile on the map. */
   #site-pick {
     position: fixed; top: 52px; left: 50%; z-index: 32; transform: translateX(-50%);
-    display: flex; align-items: center; gap: 14px; padding: 8px 10px 8px 16px; white-space: nowrap;
+    max-width: min(740px, calc(100vw - 24px));
+    display: flex; align-items: center; gap: 14px; padding: 8px 10px 8px 16px; white-space: normal;
     color: var(--gold-bright); background: #0a1512f5; border: 1px solid #d7b66a88; border-radius: 12px;
-    box-shadow: 0 12px 34px #000a; font: 600 16px/1.2 Georgia, serif;
+    box-shadow: 0 12px 34px #000a; font: 600 16px/1.25 Georgia, serif;
+  }
+  @media (min-width: 641px) {
+    #site-pick { width: max-content; }
+  }
+  @media (min-width: 721px) {
+    body:not(.sidebar-hidden) #site-pick {
+      left: calc(50% + 115px);
+      max-width: min(740px, calc(100vw - 254px));
+    }
   }
   #site-pick[hidden] { display: none; }
   /* The tiles being chosen between are the whole of what matters now. */
   body.site-picking #moments { display: none; }
   #site-pick button {
-    padding: 6px 10px; color: #dbe5e0; background: none; border: 1px solid #536c63; border-radius: 8px;
+    flex: none; padding: 6px 10px; color: #dbe5e0; background: none; border: 1px solid #536c63; border-radius: 8px;
     font: 600 12px/1.2 var(--font-ui); cursor: pointer;
   }
   #site-pick button:hover { color: var(--gold-bright); border-color: var(--gold); transform: none; }
@@ -7352,6 +7466,7 @@
     body.civ6-frame #actionpanel.asks :is(.action-option, .ballot button, .ballot select) { min-height: 44px; }
     body.civ6-frame:has(#actionpanel.asks) #ubar { bottom: calc(var(--solo-action-height) + 12px); }
     body.civ6-frame:has(#actionpanel.asks) :is(#map-controls-dock, #notify) { display: none; }
+    body.civ6-frame:has(#actionpanel.asks) #modeline { visibility: hidden; }
     body.civ6-frame:has(#actionpanel.asks) #moments { top: 8px; z-index: 10; }
     body.civ6-frame #actionpanel .action-title { font-size: 13.5px; line-height: 1.2; white-space: normal; }
     body.civ6-frame #actionpanel #endturn { width: auto; min-height: 0; padding: 8px 11px; font-size: 12px; letter-spacing: .04em; }
@@ -7645,7 +7760,7 @@
       <button type="button" class="fd-entry" id="fd-continue" hidden><b>Continue</b><small id="fd-continue-sub"></small></button>
       <button type="button" class="fd-entry fd-primary" id="fd-play"><b>AI Debugger</b><small>Pick a civilization, test AI strategies, and branch timelines</small></button>
       <button type="button" class="fd-entry" id="fd-watch"><b>Watch the AIs</b><small id="fd-watch-sub">This game is live: AIs playing right now</small></button>
-      <a class="fd-entry" href="/battle-civvis-ai-in-civ-6" target="_top"><b>Battle CIVVIS AI in Civ 6</b><small>Free Steam Workshop mod for Single Player (no app needed)</small></a>
+      <a class="fd-entry" href="/battle-civvis-ai-in-civ-6" target="_top"><b>Battle CIVVIS AI in Civ&nbsp;6</b><small>Free Steam Workshop mod for Single Player (no app needed)</small></a>
       <a class="fd-entry" href="/home" target="_top"><b>About CIVVIS</b><small>Elo leaderboard, benchmarks, and how the AI works</small></a>
     </nav>
   </section>
@@ -7900,7 +8015,7 @@
   <div id="pedia" role="dialog" aria-modal="true" aria-labelledby="pediatitle">
     <div id="pediahead">
       <b id="pediatitle">Civilopedia</b>
-      <input id="pediaq" type="search" placeholder="Search…" autocomplete="off">
+      <input id="pediaq" type="search" placeholder="Search…" aria-label="Search Civilopedia" autocomplete="off">
       <button class="ghost" onclick='closePedia()'>✕ Close</button>
     </div>
     <div id="pediabody">
@@ -8718,7 +8833,7 @@
             </select>
           </div>
           <div class="speed-row"><span>Max Speed</span>
-            <select id="specspeed" title="The fastest the simulation may play: Max is unpaced, every other choice is a cap, in turns a second down to one and in seconds a turn below it">
+            <select id="specspeed" aria-label="Simulation speed" title="The fastest the simulation may play: Max is unpaced, every other choice is a cap, in turns a second down to one and in seconds a turn below it">
               <option value="0" selected>Max</option>
               <option value="100">10 turns/s</option>
               <option value="200">5 turns/s</option>

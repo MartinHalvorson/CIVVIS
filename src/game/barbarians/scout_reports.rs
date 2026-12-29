@@ -17,9 +17,9 @@ const FEWER_TURNS_PER_LEVEL: u32 = 3;
 const TURNS_WITHOUT_A_SCOUT: u32 = 5;
 
 impl Game {
-    /// The turns for which nobody reports a civilization again.
-    fn turns_between_reports(&self) -> u32 {
-        let level = self.barbarian_spec().order as u32;
+    /// The turns for which nobody reports `owner` again, by its own level.
+    fn turns_between_reports(&self, owner: usize) -> u32 {
+        let level = self.barbarian_level_against(owner) as u32;
         MOST_TURNS_BETWEEN_REPORTS.saturating_sub(FEWER_TURNS_PER_LEVEL * level)
     }
 
@@ -59,38 +59,35 @@ impl Game {
             })
             .collect();
         news.sort_by_key_shared(|(near, _, _)| *near);
-        let pause = self.turns_between_reports();
-        if pause > 0 {
-            for (_, _, owner) in &news {
+        for (_, _, owner) in &news {
+            let pause = self.turns_between_reports(*owner);
+            if pause > 0 {
                 self.barb_report_pause.insert(*owner, self.turn + pause);
             }
         }
         news.first().map(|(_, city, _)| *city)
     }
 
-    /// Every camp that has waited long enough for a Scout raises one. A turn on
-    /// which the camp raises a soldier (`busy`) does not count.
-    pub(super) fn raise_missing_scouts(&mut self, barbarian: usize, busy: &BTreeSet<Pos>) {
-        for camp in self.barb_camps.keys().copied().collect::<Vec<_>>() {
-            if self.barb_scout_homes.values().any(|home| *home == camp) {
-                if let Some(plans) = self.barb_plans.get_mut(&camp) {
-                    plans.scoutless = 0;
-                }
-                continue;
+    /// A turn on which `camp` raises no soldier. If it has no Scout it waits
+    /// for one, and raises it when it has waited long enough.
+    pub(super) fn camp_waits_for_a_scout(&mut self, barbarian: usize, camp: Pos) {
+        if self.barb_scout_homes.values().any(|home| *home == camp) {
+            if let Some(plans) = self.barb_plans.get_mut(&camp) {
+                plans.scoutless = 0;
             }
-            if busy.contains(&camp) {
-                continue;
-            }
-            let plans = self.barbarian_plans(camp);
-            plans.scoutless += 1;
-            if plans.scoutless < TURNS_WITHOUT_A_SCOUT {
-                continue;
-            }
-            plans.scoutless = 0;
-            let kind = self.barbarian_recon_unit(self.barbarian_camp_tribe(camp));
-            if let Some(unit) = self.spawn_barbarian_camp_recon(kind.as_str(), barbarian, camp) {
-                self.barb_scout_homes.insert(unit, camp);
-            }
+            return;
+        }
+        let plans = self.barbarian_plans(camp);
+        plans.scoutless += 1;
+        if plans.scoutless < TURNS_WITHOUT_A_SCOUT {
+            return;
+        }
+        plans.scoutless = 0;
+        let kind = self.barbarian_recon_unit(self.barbarian_camp_tribe(camp));
+        if let Some(unit) =
+            self.spawn_barbarian_camp_recon(kind.as_str(), barbarian, camp, NEXT_SCOUT_RANGE)
+        {
+            self.barb_scout_homes.insert(unit, camp);
         }
     }
 }

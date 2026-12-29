@@ -33,7 +33,7 @@ our seat's strength.
 
 Our seat in Civilization VI is the live decider playing one victory lane,
 and the agent that plays that lane in the simulator is its twin
-(`TWINS`: Science is MoonshotMaven, Religion HolyRoller, and so on; a seat
+(`TWINS`: Science is MoonshotMaven, Religion LeapOfFaith, and so on; a seat
 with no lane is JackOfAllTrades, the deployment genome). The twin's rating as
 published when the game began (the history's point then in force) stands for
 our seat. That one assumption, the twin plays in Civilization VI as it plays
@@ -82,7 +82,7 @@ data on the player strategies playing firaxis civ 6. please fill that out
 too"). The benchmark is those agents playing Civilization VI, so each one that
 played has a rating measured there as well, beside the simulator's. An agent's
 games are the ones its lane played (`TWINS` again: the Religion lane's games
-are HolyRoller's), in the same window as the levels' rating now. Each is a
+are LeapOfFaith's), in the same window as the levels' rating now. Each is a
 table of the agent and five Firaxis AIs at the game's level, the level at the
 rating the benchmark gives it now, on the model above: the agent wins with
 probability `s / (s + 5 * 10^(r / 400))`. Its rating is where its expected
@@ -205,7 +205,7 @@ handed over then to holyroller. on our home/ elo chart, we should have an
 option to check "include centaur games" and add the centaur games into the
 elo table"). A game a person began and an agent closed out is a centaur
 game, and whoever played it is a centaur: the person, the turn they handed
-over at and the agent that took over, `dev-54-holyroller`, a player of its
+over at and the agent that took over, `dev-54-leapoffaith`, a player of its
 own (`side`, `centaur_name`). The turn is the line's `taken_over` `turn` in
 the game's own speed, counted at Online speed (`online_turn`, by Civilization
 VI's cost ratio, the engine's `GameSpeed::cost_percent`): Standard's turn
@@ -219,7 +219,7 @@ placed as a person is, so listing them moves no other figure.
 have testable strategies in the elo rankings"). An official game seats the
 live decider on a victory lane or on none, and that seat is rated as the
 roster agent that plays it (`TWINS`, `ADAPTIVE`): MoonshotMaven, TouristTrap,
-HolyRoller, SwingVote, SiegeTheDay and JackOfAllTrades. Those are the
+LeapOfFaith, SwingVote, SiegeTheDay and JackOfAllTrades. Those are the
 strategies the site ranks (`TESTABLE`, `listed`), in the one Elo table
 (`beta/scoreboard/`, on Home, Tournaments and ELO Rankings) and on the graph. The roster's
 others (ForwardSettle, ProdMaxxer, ByTheBook, OldGuard, TrainingWheels) are genomes of
@@ -1024,7 +1024,7 @@ def solved(matrix: list[list[float]], vector: list[float]) -> list[float]:
 def side(game: dict) -> tuple:
     """Who played our seat in a game: a person (`person`), a centaur (a
     person who began it and handed it over on Online turn `handover` to an
-    agent that closed it out, `closer`: `dev-54-holyroller`), or the agent of
+    agent that closed it out, `closer`: `dev-54-leapoffaith`), or the agent of
     its lane (`twin`) with the AI bonuses it was given (`cheat`, the steps
     over Prince; none unless the game says)."""
     if game.get("person"):
@@ -1570,6 +1570,11 @@ def mod_games(source: pathlib.Path, rows: list[dict] | None, specs: list[dict] |
     return sorted(out, key=lambda g: g["at"])
 
 
+def tournament_handle(name: str) -> str:
+    """Older T13 summaries recorded the agent's handle instead of its stable id."""
+    return "LeapOfFaith" if name == "HolyRoller" else name
+
+
 def table_games(source: pathlib.Path, rows: list[dict] | None, specs: list[dict] | None,
                 names: dict[str, dict[str, str]] | None = None, said=None) -> list[dict]:
     """The tables several of our agents sat at together (a tournament whose
@@ -1616,7 +1621,7 @@ def table_games(source: pathlib.Path, rows: list[dict] | None, specs: list[dict]
             if player.get("kind") == "ai":
                 seats.append((ai, count))
                 continue
-            agent = ids.get(str(player.get("name")))
+            agent = ids.get(tournament_handle(str(player.get("name"))))
             if agent is None:
                 whole = False
                 break
@@ -2067,7 +2072,7 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
       every level, the bonus-free RHAI builds (`MODS_AT_PRINCE`) at Prince,
       and any other where it is rated;
     - `DEV`, and anyone else rated; and each centaur, a person and the agent
-      they handed their game over to at an Online turn (`dev-54-holyroller`,
+      they handed their game over to at an Online turn (`dev-54-leapoffaith`,
       `centaur_name`), where rated: the page lists them under its own check.
 
     Each row carries its CIVVIS self-play figures too, under `self`, for the

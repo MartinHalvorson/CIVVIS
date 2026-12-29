@@ -2542,6 +2542,152 @@ fn carry_out(reply: &serde_json::Value, state: &mut StateSnapshot) {
     }
 }
 
+#[test]
+fn only_defer_a_computer_forecast_while_the_host_can_recheck() {
+    let (snapshot, mut board) = production_board();
+    board.cities[0].production = 8.0;
+    board.cities[0].production_cost = 40.0;
+    board.cities[0].production_progress = 36.0;
+    board.cities[0].production_turns = 1.0;
+    for roster_plan in [true, false] {
+        for (computer, recheck) in [(false, true), (true, false), (true, true)] {
+            let mut state = board.clone();
+            state.seat.computer = computer;
+            state.production_recheck = recheck;
+            let arm = DecisionArm {
+                roster_plan,
+                ..default_decision_arm()
+            };
+            let mut ai = civvis::ai::AdvancedAi::new();
+            ai.enable_live_bridge();
+            let mut memory = DecisionMemory::default();
+            memory.ours.insert(7, "UNIT_WARRIOR".to_string());
+            let mut look = |state: &StateSnapshot| {
+                let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, state, 2, 1, 500, 0);
+                let reply = decide(&mut mirror, &mut ai, &snapshot, state, arm, &mut memory);
+                serde_json::from_str::<serde_json::Value>(&reply).unwrap()
+            };
+            let issued = |reply: &serde_json::Value, kind: &str| {
+                reply["orders"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|row| row["kind"] == kind && row["subject"] == 7)
+            };
+            let reply = look(&state);
+            assert!(!issued(&reply, "produce"), "{reply}");
+            assert_eq!(
+                issued(&reply, "produce_next"),
+                !(computer && recheck),
+                "{reply}"
+            );
+            carry_out(&reply, &mut state);
+            // A repair sees the actual vacancy on this same turn.
+            state.frame += 1;
+            state.production_recheck = false;
+            state.cities[0].producing = None;
+            state.cities[0].production_progress = 0.0;
+            let reply = look(&state);
+            assert!(issued(&reply, "produce"), "{reply}");
+            assert!(!issued(&reply, "produce_next"), "{reply}");
+        }
+    }
+}
+
+#[test]
+fn a_finishing_crossbow_advanced_by_the_host_keeps_its_queue() {
+    // Eindhoven, turns 88 and 89. The Crossbow was due in one turn, but
+    // research advanced the head to a Field Cannon with 100 of 165 paid.
+    let (snapshot, mut state) = production_board();
+    state.seat.computer = true;
+    state.production_recheck = true;
+    state.turn = 88;
+    state.cities[0].producing = Some("UNIT_CROSSBOWMAN".into());
+    state.cities[0].production = 50.0;
+    state.cities[0].production_progress = 50.0;
+    state.cities[0].production_cost = 90.0;
+    state.cities[0].production_turns = 1.0;
+    let mut memory = DecisionMemory::default();
+    memory.ours.insert(7, "UNIT_CROSSBOWMAN".into());
+    let mut ai = civvis::ai::AdvancedAi::new();
+    ai.enable_live_bridge();
+    let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 500, 0);
+    decide(
+        &mut mirror,
+        &mut ai,
+        &snapshot,
+        &state,
+        default_decision_arm(),
+        &mut memory,
+    );
+    assert_eq!(memory.ours[&7], "UNIT_CROSSBOWMAN");
+
+    state.turn += 1;
+    state.cities[0].producing = Some("UNIT_FIELD_CANNON".into());
+    state.cities[0].production_progress = 100.0;
+    state.cities[0].production_cost = 165.0;
+    state.cities[0].production_turns = 2.0;
+    let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 500, 0);
+    assert_eq!(
+        settle_deferred_production_hints(&mut memory.ours, &state),
+        (0, 0)
+    );
+    assert_eq!(
+        release_foreign_production(&mut mirror.game, &mirror.cid_of, &state, &memory.ours),
+        0
+    );
+    assert!(!mirror.game.cities[&mirror.cid_of[&7]].queue.is_empty());
+}
+
+#[test]
+fn same_turn_production_rushes_keep_their_fallback() {
+    let (_, mut state) = production_board();
+    state.seat.computer = true;
+    state.production_recheck = true;
+    let order = |kind, verb: &str| Order {
+        kind,
+        subject: Some(7),
+        verb: Some(verb.to_string()),
+        pos: None,
+    };
+    assert!(decision::can_wait_for_production(
+        &state,
+        &[order("unit", "MOVE_TO")]
+    ));
+    for verb in [
+        "REMOVE_FEATURE",
+        "HARVEST_RESOURCE",
+        "ACTIVATE_GREAT_PERSON",
+        "CONTRIBUTE_WONDER",
+        "CONTRIBUTE_PROJECT",
+        "CONTRIBUTE_DISTRICT",
+        "CONTRIBUTE_BUILDING",
+    ] {
+        assert!(!decision::can_wait_for_production(
+            &state,
+            &[order("unit", verb)]
+        ));
+    }
+    for currency in ["purchase", "purchase_faith"] {
+        assert!(!decision::can_wait_for_production(
+            &state,
+            &[order(currency, "UNIT_WARRIOR")]
+        ));
+        assert!(decision::can_wait_for_production(
+            &state,
+            &[order(currency, "UNIT_SCOUT")]
+        ));
+    }
+    state.units.push(StateUnit {
+        great_person: Some(civvis::mirror::StateGreatPerson {
+            can_activate: true,
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    assert!(!decision::can_wait_for_production(&state, &[]));
+}
+
 /// A Workshop rival looks at a turn up to three times. A later look keeps the queues and
 /// the hint of the look before, as a simulated seat does. A new turn, another city, an
 /// idle queue or one the rival did not choose has production planned again, and the

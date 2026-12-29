@@ -3660,6 +3660,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         // Keep them out of the gap stream so a real state-schema addition is
         // not buried under `schema:state.t` and `schema:state.utc` noise.
         "kind", "event", "run", "ctx", "turn", "frame", "t", "utc", "techs", "civics", "research",
+        "production_recheck",
         "science_projects", "science_victory_points", "science_victory_points_per_turn",
         "science_victory_points_needed", "boosted_techs", "boosted_civics", "inspiration_progress",
         "research_progress", "research_quotes", "research_tree", "civic", "civic_progress", "civic_tree", "government", "used_governments",

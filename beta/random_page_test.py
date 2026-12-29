@@ -145,9 +145,9 @@ class TheCharts(unittest.TestCase):
                 self.assertIn(f'data-slot="{slot}"', markup)
                 if at is None:
                     # Its page is gone, so the line names it and links nowhere.
-                    self.assertIn(f'<p class="rnd-from" id="rnd-{key}-from">From {name}</p>', markup)
+                    self.assertIn(f'<h2 class="rnd-from" id="rnd-{key}-from">From {name}</h2>', markup)
                 else:
-                    self.assertIn(f'<p class="rnd-from" id="rnd-{key}-from">From <a href="../{at}/">{name}</a></p>', markup)
+                    self.assertIn(f'<h2 class="rnd-from" id="rnd-{key}-from">From <a href="../{at}/">{name}</a></h2>', markup)
                 # Folded away until its record arrives.
                 self.assertIn(" hidden>", markup[:markup.index(">") + 1])
 
@@ -2713,7 +2713,7 @@ class VictoryTiming(InChrome):
     LOOK = """(() => { const panels = [...document.querySelectorAll("#res-timing .res-panel")];
       return document.readyState !== "complete" || document.querySelector("html.drawing") || !location.href.endsWith("timing.html?%d") || panels.length < 6 ? null : {
         says: document.getElementById("res-each-says").textContent,
-        panels: Object.fromEntries(panels.map((panel) => [panel.querySelector("h3").textContent, {
+        panels: Object.fromEntries(panels.map((panel) => [panel.querySelector("h4").textContent, {
           facts: [...panel.querySelectorAll("dd")].map((line) => line.textContent),
           lines: [...panel.querySelectorAll('path[fill="none"]')].map((line) => Boolean(line.getAttribute("stroke-dasharray"))),
           marks: panel.querySelectorAll(".res-game").length, turns: [...panel.querySelectorAll("text")].map((label) => label.textContent).filter((said) => !said.endsWith("%%")) }])),
@@ -2789,13 +2789,13 @@ class LevelsApart(InChrome):
         """One table: a level's strategies, each its real and its simulated
         games as `[played, won, by Diplomacy]`."""
         names = {8: "Lv 8 Deity", 7: "Lv 7 Immortal", 6: "Lv 6 Emperor", 5: "Lv 5 King", 4: "Lv 4 Prince"}
-        aims = {"MoonshotMaven": "Science", "HolyRoller": "Religious"}
+        aims = {"MoonshotMaven": "Science", "LeapOfFaith": "Religious"}
         return [{"level": level, "name": names[level], "seats": [{"name": name, "aim": aims[name], "real": real, "sim": sim}
                                                                  for name, (real, sim) in seats.items()]} for level, seats in rows.items()]
 
     LOOK = """(() => document.readyState !== "complete" || document.querySelector("html.drawing") || !location.href.endsWith("levels.html?%s") || !document.querySelector(".lev-row") ? null : {
         says: document.getElementById("elo-levels-says").textContent,
-        panels: [...document.querySelectorAll("#elo-levels-charts > div")].map((panel) => [panel.querySelector("h3").textContent, panel.querySelector("p").textContent,
+        panels: [...document.querySelectorAll("#elo-levels-charts > div")].map((panel) => [panel.querySelector("h4").textContent, panel.querySelector("p").textContent,
           [...panel.querySelectorAll(".lev-row:not(.is-axis)")].map((row) => [row.firstChild.textContent, ...[...row.querySelectorAll("b")].map((b) => b.textContent), row.querySelectorAll(".is-gap").length])]),
         dots: [...document.querySelectorAll(".lev-row:not(.is-axis)")].map((row) => [...row.querySelectorAll(".is-dot")].map((dot) => { const box = dot.getBoundingClientRect(); return box.left + box.width / 2; })),
         ticks: [...document.querySelectorAll("#elo-levels-charts > div:first-child .is-tick")].filter((tick) => tick.offsetWidth).map((tick) => { const box = tick.getBoundingClientRect(); return [parseInt(tick.textContent), box.left + box.width / 2, box.left, box.right]; }),
@@ -2819,11 +2819,11 @@ class LevelsApart(InChrome):
             time.sleep(0.05)
         self.fail(f"the page never drew its levels ({self.dev.console[-5:]})")
 
-    ON = {8: {"MoonshotMaven": ([120, 48, 40], [100, 4, 0]), "HolyRoller": ([40, 12, 6], [100, 0, 0])},
+    ON = {8: {"MoonshotMaven": ([120, 48, 40], [100, 4, 0]), "LeapOfFaith": ([40, 12, 6], [100, 0, 0])},
           7: {"MoonshotMaven": ([40, 24, 5], [50, 10, 0])},
-          6: {"MoonshotMaven": ([40, 20, 10], [50, 45, 0]), "HolyRoller": ([20, 12, 2], [50, 10, 0])},
-          5: {"MoonshotMaven": ([40, 28, 8], [50, 50, 0])}, 4: {"HolyRoller": ([10, 10, 1], [50, 49, 0])}}
-    OFF = {8: {"MoonshotMaven": ([150, 6, 0], [100, 5, 0]), "HolyRoller": ([150, 30, 0], [100, 1, 0])}}
+          6: {"MoonshotMaven": ([40, 20, 10], [50, 45, 0]), "LeapOfFaith": ([20, 12, 2], [50, 10, 0])},
+          5: {"MoonshotMaven": ([40, 28, 8], [50, 50, 0])}, 4: {"LeapOfFaith": ([10, 10, 1], [50, 49, 0])}}
+    OFF = {8: {"MoonshotMaven": ([150, 6, 0], [100, 5, 0]), "LeapOfFaith": ([150, 30, 0], [100, 1, 0])}}
 
     def test_it_says_which_is_harder_and_for_whom(self):
         for width in (1440, 390, 320):
@@ -2837,14 +2837,14 @@ class LevelsApart(InChrome):
                 ["MoonshotMaven (Science)", "Every victory allowed. By Diplomacy: 63 of 120 real wins, 0 of 109 simulated",
                  [["Lv 8 Deity", "40%", "4%", 1], ["Lv 7 Immortal", "60%", "20%", 1], ["Lv 6 Emperor", "50%", "90%", 1], ["Lv 5 King", "70%", "100%", 1]]],
                 ["MoonshotMaven (Science)", "Diplomatic victory off", [["Lv 8 Deity", "4%", "5%", 0]]],
-                ["HolyRoller (Religious)", "Every victory allowed. By Diplomacy: 9 of 34 real wins, 0 of 59 simulated",
+                ["LeapOfFaith (Religious)", "Every victory allowed. By Diplomacy: 9 of 34 real wins, 0 of 59 simulated",
                  [["Lv 8 Deity", "30%", "0%", 1], ["Lv 6 Emperor", "60%", "20%", 1], ["Lv 4 Prince", "100%", "98%", 0]]],
-                ["HolyRoller (Religious)", "Diplomatic victory off", [["Lv 8 Deity", "20%", "1%", 1]]]], width)
+                ["LeapOfFaith (Religious)", "Diplomatic victory off", [["Lv 8 Deity", "20%", "1%", 1]]]], width)
             self.assertLessEqual(seen["wide"][0], seen["wide"][1], width)
             for (_, _, _, right), (_, _, left, _) in zip(seen["ticks"], seen["ticks"][1:]):
                 self.assertLess(right, left, width)
         self.assertEqual(seen["table"][0], ["Lv 8 Deity", "MoonshotMaven", "40%48/120", "4%4/100", "4%6/150", "5%5/100"])
-        self.assertEqual(seen["table"][4], ["Lv 6 Emperor", "HolyRoller", "60%12/20", "20%10/50", "–", "–"])
+        self.assertEqual(seen["table"][4], ["Lv 6 Emperor", "LeapOfFaith", "60%12/20", "20%10/50", "–", "–"])
 
     def test_a_dot_stands_at_its_share_on_the_axis(self):
         seen = self.look({"on": self.table(self.ON)})

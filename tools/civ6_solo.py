@@ -59,7 +59,7 @@ import civ6_hotseat as hotseat  # noqa: E402
 import hotseat_options  # noqa: E402
 import civ6_play as play  # noqa: E402
 import civ6_env as env  # noqa: E402
-from civ6_control import gamelock, install, player_mods, rivals, solo, watch  # noqa: E402
+from civ6_control import gamelock, install, player_mods, rivals, solo, steam_workshop, watch  # noqa: E402
 
 READ_S = 0.02
 #: `Status`, in the run's folder.
@@ -272,18 +272,21 @@ def _contents(folder: Path) -> dict[str, bytes]:
 def _needs_helper(item: Path) -> bool:
     """Check the download and its load instructions before retiring the helper.
     Accept extra files, renamed actions and a different manifest order."""
-    # The packaged app has the seat scripts but no Workshop build sources.
+    # The app and the Workshop update independently. Keep the core seat
+    # imports required even if a broken manifest omits them entirely.
     required = {"CivvisSetup.sql": "FrontEndActions/UpdateDatabase",
                 "CivvisPriorities.sql": "InGameActions/UpdateDatabase",
                 "CivvisVotes.sql": "InGameActions/UpdateDatabase",
                 "CivvisRivals.lua": "InGameActions/AddGameplayScripts",
-                "CivvisReport.xml": "InGameActions/AddUserInterfaces"}
+                "CivvisReport.xml": "InGameActions/AddUserInterfaces",
+                f"{solo.BODY}.lua": "InGameActions/ImportFiles",
+                f"{install.SOLO_NOTIFICATIONS}.lua": "InGameActions/ImportFiles"}
     actions = ET.fromstring(f"<Actions>{solo.actions()}{rivals.BONUS_ACTIONS}</Actions>")
     for action in actions:
+        if action.tag == "ImportFiles":
+            continue
         for file in action.findall("File"):
             required[file.text] = f"InGameActions/{action.tag}"
-    # Each UI context brings its own same-named Lua script.
-    files = set(required) | {name[:-4] + ".lua" for name in required if name.endswith(".xml")}
     try:
         info = ET.parse(item / rivals.MANIFEST)
         if info.getroot().get("id", "").lower() != rivals.MOD_ID:
@@ -312,6 +315,16 @@ def _needs_helper(item: Path) -> bool:
                     m.findtext("Value") for m in rule.findall("ConfigurationValueMatches")
                     if m.findtext("Group") == "Game" and m.findtext("ConfigurationId") == "CIVVIS_BONUSES"
                 }
+        # Released builds have different panels, inline or shared seat
+        # adapters, and different planner page counts. A reference in
+        # either the file list or the actions requires the complete import.
+        for node in info.iter("File"):
+            name = node.text or ""
+            if (name in solo.PANELS or name == f"{solo.ADAPTER}.lua"
+                    or re.fullmatch(r"CivvisPlanner[0-9]*\.lua", name)):
+                required[name] = "InGameActions/ImportFiles"
+        # Each UI context brings its own same-named Lua script.
+        files = set(required) | {name[:-4] + ".lua" for name in required if name.endswith(".xml")}
         listed = [node.text for node in info.findall("Files/File")]
         for name in sorted(files):
             path = item / name
@@ -350,14 +363,22 @@ def mod_in_place(log) -> tuple[Path, bool]:
     folder Civ VI reads a player's mods from, else a mod of their own in that folder. Never
     both: two copies would each open every rival's turn."""
     own = solo.own_folder()
+    # Steam can keep a DownloadItem cache after an unsubscribe. Civ VI
+    # ignores it. As in rival_mods.own_subscribed, only a definite answer
+    # permits us to put a helper beside the downloaded files.
+    libraries = subscriptions()
+    cached = {root / rivals.PUBLIC_ITEM for root in libraries if (root / rivals.PUBLIC_ITEM).is_dir()}
+    ignore = {own}
+    if cached and steam_workshop.subscribed(int(rivals.PUBLIC_ITEM)) is False:
+        ignore.update(cached)
     # Steam may name the same library by a drive and by its link. Keep
     # the first spelling for the log, and count each real installation once.
     copies: dict[Path, Path] = {}
-    for root in (*subscriptions(), own.parent):
+    for root in (*libraries, own.parent):
         if root.is_dir():
             for name in (rivals.MANIFEST, "CivvisRivals.lua", "CivvisSetup.sql", f"{solo.BODY}.lua"):
                 for path in root.glob(f"*/{name}"):
-                    if path.parent != own:
+                    if path.parent not in ignore:
                         copies.setdefault(path.parent.resolve(), path.parent)
     if len(copies) > 1:
         raise SystemExit("Multiple CIVVIS AI fix copies found. Keep just one in Steam or Mods. "

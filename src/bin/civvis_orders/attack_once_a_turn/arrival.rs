@@ -111,7 +111,7 @@ impl Attacks {
         previous: &mut PendingOrders,
         now: &StateSnapshot,
         events: &Path,
-        canceled: &mut DiscardedStrikes,
+        canceled: &mut DiscardedOrders,
     ) {
         if self.turn != Some(now.turn)
             || previous.turn != now.turn
@@ -200,7 +200,7 @@ impl HostMoveRefusals {
         pending: &mut [PendingOrders],
         now: &StateSnapshot,
         events: &Path,
-        canceled: &mut DiscardedStrikes,
+        canceled: &mut DiscardedOrders,
     ) {
         let Some((previous, earlier)) = pending.split_last_mut() else {
             return;

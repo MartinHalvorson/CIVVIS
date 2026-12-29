@@ -1313,7 +1313,7 @@ impl BasicAi {
         let within_minor_front = |position: Pos| {
             !self.minor
                 || (self.barb && self.barbarian_tactics)
-                || Self::minor_home(g, pid)
+                || Self::minor_home_of(g, uid)
                     .is_some_and(|home| g.wdist(home, position) <= MINOR_DEFENSE_RADIUS)
         };
         let mut best: Option<(f64, Pos)> = None;
@@ -2260,7 +2260,9 @@ impl BasicAi {
             }
         }
         let check_minor_home = self.minor && !(self.barb && self.barbarian_tactics);
-        let minor_home = check_minor_home.then(|| Self::minor_home(g, pid)).flatten();
+        let minor_home = check_minor_home
+            .then(|| Self::minor_home_of(g, uid))
+            .flatten();
         if check_minor_home && minor_home.is_none() {
             return None;
         }
@@ -2356,7 +2358,9 @@ impl BasicAi {
             None => enemy_ids.contains(&owner),
         };
         let check_minor_home = self.minor && !(self.barb && self.barbarian_tactics);
-        let minor_home = check_minor_home.then(|| Self::minor_home(g, pid)).flatten();
+        let minor_home = check_minor_home
+            .then(|| Self::minor_home_of(g, uid))
+            .flatten();
         if check_minor_home && minor_home.is_none() {
             return None;
         }
@@ -3299,18 +3303,19 @@ impl BasicAi {
     }
 
     pub(super) fn military_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> bool {
-        // The barbarian seat has no city to serve as `minor_home`. Its camp
-        // guard and engine-managed Scout are already moved by the world phase;
-        // every other military unit is a real raider.
-        if self.barb
-            && self.barbarian_tactics
-            && (g.barb_camp_guards.values().any(|guard| *guard == uid)
-                || g.barb_scout_homes.contains_key(&uid))
-        {
-            return self.fortify_or_stop(g, pid, uid);
+        // The barbarian seat has no city to serve as `minor_home`. Its Scouts
+        // are already moved by the world phase, and a camp's guard minds the
+        // camp; every other military unit is a real raider.
+        if self.barb && self.barbarian_tactics {
+            if g.barb_camp_guards.values().any(|guard| *guard == uid) {
+                return self.camp_guard_step(g, pid, uid);
+            }
+            if g.barb_scout_homes.contains_key(&uid) {
+                return self.fortify_or_stop(g, pid, uid);
+            }
         }
         if self.minor && (!self.barb || !self.barbarian_tactics) {
-            let Some(home) = Self::minor_home(g, pid) else {
+            let Some(home) = Self::minor_home_of(g, uid) else {
                 return self.fortify_or_stop(g, pid, uid);
             };
             if g.wdist(g.units[&uid].pos, home) > MINOR_DEFENSE_RADIUS {
@@ -3456,7 +3461,7 @@ impl BasicAi {
                     || !self.is_enemy_tile(g, pos, &enemy_ids)
                     || (self.minor
                         && (!self.barb || !self.barbarian_tactics)
-                        && Self::minor_home(g, pid)
+                        && Self::minor_home_of(g, uid)
                             .is_none_or(|home| g.wdist(home, pos) > MINOR_DEFENSE_RADIUS))
                 {
                     continue;
@@ -3644,7 +3649,7 @@ impl BasicAi {
             .filter_map(|position| {
                 if self.minor
                     && (!self.barb || !self.barbarian_tactics)
-                    && Self::minor_home(g, pid)
+                    && Self::minor_home_of(g, uid)
                         .is_none_or(|home| g.wdist(home, position) > MINOR_DEFENSE_RADIUS)
                 {
                     return None;
@@ -3874,7 +3879,7 @@ impl BasicAi {
         let side_sight = barbarian_hunter.then(|| g.player_vision_frame(pid));
         let barb_rescue: Option<usize> = g.barb_pid;
         let minor_gate = (self.minor && (!self.barb || !self.barbarian_tactics))
-            .then(|| Self::minor_home(g, pid));
+            .then(|| Self::minor_home_of(g, uid));
         let goal = g
             .units
             .values()

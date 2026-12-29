@@ -76,8 +76,26 @@ fn a_civilization_once_reported_is_left_alone_for_a_while() {
     }
 }
 
-/// The fifth turn without a Scout brings one, at any speed. A turn on which
-/// the camp raises a soldier does not count.
+/// With a person at the table each civilization's own level sets its wait.
+#[test]
+fn the_wait_is_that_of_the_lands_owner() {
+    let (mut game, scout, city, field) = watched_land();
+    game.map.tiles.get_mut(&field).unwrap().improvement = Some(crate::name!("farm"));
+    game.difficulty = "immortal".to_string();
+    game.human_seats.insert(1);
+    assert_eq!(game.what_the_scout_reports(scout), Some(city));
+    assert_eq!(game.what_the_scout_reports(scout), Some(city), "Immortal");
+    // Dealt fair play, seat 0 is a Prince in the same game.
+    game.seat_cheat_levels.insert(0, 0);
+    assert_eq!(game.what_the_scout_reports(scout), Some(city));
+    for _ in 0..9 {
+        assert_eq!(game.what_the_scout_reports(scout), None);
+        game.turn += 1;
+    }
+    assert_eq!(game.what_the_scout_reports(scout), Some(city));
+}
+
+/// The fifth turn without a Scout brings one, at any speed.
 #[test]
 fn a_camp_raises_a_scout_on_the_fifth_turn_without_one() {
     let (mut game, scout, ..) = watched_land();
@@ -86,12 +104,10 @@ fn a_camp_raises_a_scout_on_the_fifth_turn_without_one() {
     let camp = *game.barb_camps.keys().next().unwrap();
     let barbarian = game.barb_pid.unwrap();
     let has_one = |game: &Game| game.barb_scout_homes.values().any(|home| *home == camp);
-    let (idle, busy) = (BTreeSet::new(), BTreeSet::from([camp]));
     for _ in 0..TURNS_WITHOUT_A_SCOUT - 1 {
-        game.raise_missing_scouts(barbarian, &idle);
-        game.raise_missing_scouts(barbarian, &busy);
+        game.camp_waits_for_a_scout(barbarian, camp);
         assert!(!has_one(&game));
     }
-    game.raise_missing_scouts(barbarian, &idle);
+    game.camp_waits_for_a_scout(barbarian, camp);
     assert!(has_one(&game));
 }

@@ -1,7 +1,7 @@
 //! A unit entering a zone can keep movement for an attack. Firaxis
 //! exports the point, but no flag saying it cannot pay for a second walk.
-//! Restore the same constraint a simulated step sets, only with a witnessed
-//! step and the same visible source of control on both sides of that step.
+//! Restore the same constraint a simulated step sets, only with a fully witnessed
+//! walk and the same visible source of control before and after arrival.
 
 use super::*;
 use civvis::game::{Game, Unit};
@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 mod faith;
 
 /// One MOVE_TO with no tail, not an advance after combat or part of a
-/// longer walk. The callback must cover the whole change of position.
+/// longer order sequence. Callbacks must cover the entire change of position.
 fn candidates<'a>(
     previous: &PendingOrders,
     now: &'a StateSnapshot,
@@ -48,10 +48,10 @@ fn candidates<'a>(
             Some(Some(order))
                 if order.verb.as_deref() == Some("MOVE_TO")
                     && order.pos == Some(to)
-                    && offset_distance(from, to) == 1
+                    && (offset_distance(from, to) == 1 || (from != to && faith::fighter(here)))
                     && was.moves > here.moves
                     // An Apostle can open the turn with yesterday's stalled
-                    // destination. Only the exact, single witnessed step to
+                    // destination. Only the complete witnessed path to
                     // this turn's order and an empty queue can supersede it.
                     && (was.queued_dest.is_none_or(|dest| dest == to)
                         || (previous.frame == 0
@@ -218,12 +218,50 @@ enum Proof {
     Held(Source),
 }
 
+/// Civ VI can report several edges for a single MOVE_TO. On turn 185
+/// an Apostle walked (26,22) through (25,22) to (24,22) beside an enemy
+/// city. A further walk stalled, along with two Apostles waiting behind it.
+/// Accept intermediate steps only for religious fighters, on known land,
+/// each one strictly closer to the ordered destination.
+fn confirmed_step(
+    expected: &ObservedHostMove,
+    here: &StateUnit,
+    ev: &Value,
+    snapshot: &Snapshot,
+) -> Option<Proof> {
+    let edge = observed_host_move(ev)?;
+    if edge.from != expected.from
+        || edge.unit != expected.unit
+        || edge.turn != expected.turn
+        || ev["state_change"] != false
+        || !ev["locally_visible"].is_boolean()
+        || ev["unit_kind"] != here.kind
+    {
+        return None;
+    }
+    if edge.to == expected.to {
+        return (offset_distance(edge.from, edge.to) == 1).then_some(Proof::Arrived);
+    }
+    if !faith::fighter(here)
+        || snapshot.plot(edge.to).is_none_or(|plot| plot.w)
+        || offset_distance(edge.from, edge.to) != 1
+        || offset_distance(edge.to, expected.to) >= offset_distance(edge.from, expected.to)
+    {
+        return None;
+    }
+    Some(Proof::Expected(ObservedHostMove {
+        from: edge.to,
+        ..*expected
+    }))
+}
+
 /// Check callbacks between the two latest boards once for the whole army.
 /// CivvisLedger.onUnitMoved filters on the acting seat even when
 /// locally_visible is false (an offscreen Solo computer).
 fn check_receipts(
     raw: &str,
     now: &StateSnapshot,
+    snapshot: &Snapshot,
     proofs: &mut BTreeMap<i64, (Proof, &StateUnit)>,
 ) -> Option<()> {
     let states = mirror::line_ranges_containing(raw, "\"state\"");
@@ -263,21 +301,17 @@ fn check_receipts(
         if ev["ctx"] != "agent" || ev["run"] != run || ev["turn"] != now.turn {
             return None;
         }
-        match proof {
-            Proof::Expected(step)
-                if observed_host_move(&ev).as_ref() == Some(step)
-                    && ev["state_change"] == false
-                    && ev["locally_visible"].is_boolean()
-                    && ev["unit_kind"] == here.kind =>
-            {
-                *proof = Proof::Arrived
-            }
+        let next = match proof {
+            Proof::Expected(step) => confirmed_step(step, here, &ev, snapshot),
             // A path the host queued but never walked is not a new step.
             // It can neither prove a stop nor undo one we already witnessed.
-            Proof::Held(_) if ev["kind"] == "move_noop" => (),
-            _ => {
-                proofs.remove(&id);
-            }
+            Proof::Held(_) if ev["kind"] == "move_noop" => continue,
+            _ => None,
+        };
+        if let Some(next) = next {
+            *proof = next;
+        } else {
+            proofs.remove(&id);
         }
     }
     Some(())
@@ -330,7 +364,7 @@ impl Stops {
             return;
         }
         let mut proofs = candidates(previous, now, &held);
-        if proofs.is_empty() || check_receipts(raw, now, &mut proofs).is_none() {
+        if proofs.is_empty() || check_receipts(raw, now, snapshot, &mut proofs).is_none() {
             return;
         }
         for (id, (proof, here)) in proofs {

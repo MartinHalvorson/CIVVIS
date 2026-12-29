@@ -73,11 +73,11 @@ class FloorsAreMeasuredForATableNotAnOrder(unittest.TestCase):
     def test_the_same_names_in_another_order_are_not_measured_again(self):
         out = self.run_floors("""
             const moved = [];
-            moved.push(syncRatedPlayerFloors(table(["HolyRoller", "TouristTrap", "JackOfAllTrades", "ForwardSettle"], ["1564", "1286", "1152", "1144"])));
+            moved.push(syncRatedPlayerFloors(table(["LeapOfFaith", "TouristTrap", "JackOfAllTrades", "ForwardSettle"], ["1564", "1286", "1152", "1144"])));
             const first = measured.length, floors = {...written};
             // The table of 2026-12-06, a turn later: the same four, re-sorted.
-            moved.push(syncRatedPlayerFloors(table(["ForwardSettle", "TouristTrap", "JackOfAllTrades", "HolyRoller"], ["1144", "1286", "1152", "1564"])));
-            moved.push(syncRatedPlayerFloors(table(["TouristTrap", "HolyRoller", "JackOfAllTrades", "ForwardSettle"], ["1286", "1564", "1152", "1144"])));
+            moved.push(syncRatedPlayerFloors(table(["ForwardSettle", "TouristTrap", "JackOfAllTrades", "LeapOfFaith"], ["1144", "1286", "1152", "1564"])));
+            moved.push(syncRatedPlayerFloors(table(["TouristTrap", "LeapOfFaith", "JackOfAllTrades", "ForwardSettle"], ["1286", "1564", "1152", "1144"])));
             console.log(JSON.stringify({first, after: measured.length, moved, same: JSON.stringify(floors) === JSON.stringify(written), written}));
         """)
         # Both columns once, for the table; nothing for either re-sorting.
@@ -89,14 +89,14 @@ class FloorsAreMeasuredForATableNotAnOrder(unittest.TestCase):
     def test_a_new_name_a_new_rating_or_a_font_arriving_measures_again(self):
         out = self.run_floors("""
             const counts = [];
-            const names = ["HolyRoller", "TouristTrap"], ratings = ["1564", "1286"];
+            const names = ["LeapOfFaith", "TouristTrap"], ratings = ["1564", "1286"];
             syncRatedPlayerFloors(table(names, ratings)); counts.push(measured.length);
-            syncRatedPlayerFloors(table(["HolyRoller", "JackOfAllTrades"], ratings)); counts.push(measured.length);
-            syncRatedPlayerFloors(table(["HolyRoller", "JackOfAllTrades"], ["1564", "1301"])); counts.push(measured.length);
+            syncRatedPlayerFloors(table(["LeapOfFaith", "JackOfAllTrades"], ratings)); counts.push(measured.length);
+            syncRatedPlayerFloors(table(["LeapOfFaith", "JackOfAllTrades"], ["1564", "1301"])); counts.push(measured.length);
             document.fonts.status = "loading";
-            syncRatedPlayerFloors(table(["HolyRoller", "JackOfAllTrades"], ["1564", "1301"])); counts.push(measured.length);
+            syncRatedPlayerFloors(table(["LeapOfFaith", "JackOfAllTrades"], ["1564", "1301"])); counts.push(measured.length);
             // Two seats under one name are not one seat: the count is part of the table.
-            syncRatedPlayerFloors(table(["HolyRoller", "HolyRoller", "JackOfAllTrades"], ["1564", "1564", "1301"])); counts.push(measured.length);
+            syncRatedPlayerFloors(table(["LeapOfFaith", "LeapOfFaith", "JackOfAllTrades"], ["1564", "1564", "1301"])); counts.push(measured.length);
             console.log(JSON.stringify({counts}));
         """)
         self.assertEqual(out["counts"], [2, 4, 6, 8, 10])
@@ -105,16 +105,16 @@ class FloorsAreMeasuredForATableNotAnOrder(unittest.TestCase):
         # The two columns are keyed apart, so a text leaving one for the other
         # is a changed table even though the texts on the page are the same.
         out = self.run_floors("""
-            syncRatedPlayerFloors(table(["1564", "TouristTrap"], ["HolyRoller", "1286"]));
+            syncRatedPlayerFloors(table(["1564", "TouristTrap"], ["LeapOfFaith", "1286"]));
             const first = measured.length;
-            syncRatedPlayerFloors(table(["HolyRoller", "TouristTrap"], ["1564", "1286"]));
+            syncRatedPlayerFloors(table(["LeapOfFaith", "TouristTrap"], ["1564", "1286"]));
             console.log(JSON.stringify({first, after: measured.length}));
         """)
         self.assertEqual((out["first"], out["after"]), (2, 4))
 
     def test_a_table_of_no_named_players_gives_the_floors_back_once(self):
         out = self.run_floors("""
-            syncRatedPlayerFloors(table(["HolyRoller"], ["1564"]));
+            syncRatedPlayerFloors(table(["LeapOfFaith"], ["1564"]));
             named = false;
             const moved = [syncRatedPlayerFloors(table([], [])), syncRatedPlayerFloors(table([], []))];
             console.log(JSON.stringify({moved, written, measured: measured.length}));

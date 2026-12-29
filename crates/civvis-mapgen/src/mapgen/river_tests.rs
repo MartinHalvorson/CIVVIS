@@ -3859,28 +3859,40 @@ fn generated_cliffs_are_mirrored_shore_edges_on_flat_and_planet_maps() {
 }
 
 #[test]
-fn generated_floodplains_always_border_a_river() {
+fn generated_floodplains_are_flat_and_border_a_river() {
     let rules = Rules::embedded();
-    for (index, script) in ROLLED_TYPES
-        .into_iter()
-        .chain(FIXED_GEOGRAPHY_TYPES)
-        .enumerate()
-    {
-        let mut rng = Rng::new(73_200 + index as u64);
-        let (world, _) =
-            generate_with_script(&rules, 42, 28, 4, 5, 2, 3, script, FLAT, POLED, &mut rng);
-        for (position, tile) in &world.tiles {
-            if matches!(
-                tile.feature.as_deref(),
-                Some("floodplains" | "grassland_floodplains" | "plains_floodplains")
-            ) {
+    // Check the finished maps. The river pass runs before wonders,
+    // resources and starting positions can change the surrounding terrain.
+    for topology in [FLAT, GLOBE] {
+        let mut checked = 0;
+        for (index, script) in ROLLED_TYPES
+            .into_iter()
+            .chain(FIXED_GEOGRAPHY_TYPES)
+            .enumerate()
+        {
+            let mut rng = Rng::new(73_200 + index as u64);
+            let (world, _) = generate_with_script(
+                &rules, 42, 28, 4, 5, 2, 3, script, topology, POLED, &mut rng,
+            );
+            for (position, tile) in &world.tiles {
+                let Some(feature) = tile.feature.as_deref() else {
+                    continue;
+                };
+                if !feature.ends_with("floodplains") {
+                    continue;
+                }
+                checked += 1;
+                assert!(
+                    !tile.hills,
+                    "{topology:?} {script:?} placed {feature} on hills at {position:?}",
+                );
                 assert!(
                     tile.has_river(),
-                    "{script:?} placed {} at {position:?} without a bordering river",
-                    tile.feature.as_deref().unwrap(),
+                    "{topology:?} {script:?} placed {feature} at {position:?} without a bordering river",
                 );
             }
         }
+        assert!(checked > 0, "{topology:?} did not exercise any floodplains");
     }
 }
 

@@ -277,11 +277,18 @@ impl AdvancedAi {
         let n_cities = city_ids.len();
         let at_major_war = g.at_war_with_a_major(pid);
         let wide = self.no_city_limit_width(g, pid);
+        let min_parallel_soldiers =
+            if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
+                n_cities + 1
+            } else {
+                n_cities
+            };
         let nb_parallel = wide.is_none()
             && self.no_barbarians_large_expansion(g)
             && n_cities >= 3
             && !at_major_war
-            && plan.threatened_city.is_none();
+            && plan.threatened_city.is_none()
+            && self.counts(g, pid).military >= min_parallel_soldiers;
         let max_passes = if nb_parallel { 2 } else { 1 };
         for _ in 0..max_passes {
             let (walkers, queued) = Self::early_settler_census(g, pid);
@@ -583,11 +590,26 @@ mod ancestral_hall_settler_tests {
             LARGE_NO_BARB_EARLY_FLOOR_CITIES,
             "Large No-Barbarians map lifts opening floor to 7"
         );
+        // Without a soldier per city, stay at 1 Settler in parallel so early
+        // defense is not hollowed out.
+        let mut undefended = g.clone();
+        ai.claim_early_settler_floor(&mut undefended, 0, &plan);
+        assert_eq!(
+            AdvancedAi::early_settler_census(&undefended, 0).1,
+            1,
+            "undefended 3-city empire stays at 1 Settler until military >= cities"
+        );
+
+        // Once the empire fields at least one soldier per city, 2 parallel
+        // Settlers start in a single turn.
+        for cid in [c1, c2, c3] {
+            g.spawn_test_unit("warrior", 0, g.cities[&cid].pos);
+        }
         ai.claim_early_settler_floor(&mut g, 0, &plan);
         let (_, queued) = AdvancedAi::early_settler_census(&g, 0);
         assert_eq!(
             queued, 2,
-            "peaceful 3-city empire on a Large No-Barbarians map starts 2 Settlers in parallel"
+            "defended peaceful 3-city empire on a Large No-Barbarians map starts 2 Settlers in parallel"
         );
         for cid in [c1, c2, c3] {
             if matches!(

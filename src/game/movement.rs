@@ -3566,6 +3566,26 @@ impl Game {
         false
     }
 
+    /// On the live board an unfinished Encampment admits a wartime
+    /// crossing, but even a Missionary cannot pass it at peace. Keep the
+    /// route search and the individual step in agreement. Traders use
+    /// their own routes. Only the observing seat has reported these sites.
+    #[inline]
+    pub(super) fn encampment_blocks(&self, unit: &Unit) -> impl Fn(Pos) -> bool + '_ {
+        let owner = unit.owner;
+        let sites = (!self.encampment_sites.is_empty()
+            && owner == MIRRORED_SEAT
+            && self.observed_by.is_none_or(|seat| seat == owner)
+            && unit.kind != movement_names().trader
+            && movement_tables(&self.rules).unit_flags(unit.kind) & (MOV_U_AIR | MOV_U_SEA) == 0)
+            .then_some(&self.encampment_sites);
+        move |pos| {
+            sites
+                .and_then(|sites| sites.get(&pos))
+                .is_some_and(|&other| !self.is_at_war(owner, other))
+        }
+    }
+
     pub(super) fn neighbor_passer_indexed_with<'a>(
         &'a self,
         u: &'a Unit,
@@ -3665,6 +3685,7 @@ impl Game {
             tables.unit_flags(u.kind)
         };
         let unit_is_religious = (uflags & MOV_U_RELIGIOUS) != 0;
+        let encampment_blocks = self.encampment_blocks(u);
         let uid = u.id;
         move |_from_index, to_index, from_tile, to_tile| {
             let Some(class) = traversal else {
@@ -3676,6 +3697,9 @@ impl Game {
                 return false;
             }
             let pos = to_tile.pos;
+            if encampment_blocks(pos) {
+                return false;
+            }
             if let Some(patrols) = enemy_patrols.as_deref() {
                 if self.enemy_patrol_blocks_tile(patrols, u.owner, war_mask, pos) {
                     return false;
@@ -3849,7 +3873,7 @@ impl Game {
     /// why a flood can decide it once per tile. Everything a step must satisfy
     /// on the way — terrain, cliffs, borders, zone of control, foreign units —
     /// belongs to [`Game::entry_at`].
-    pub(crate) fn can_stop(&self, uid: u32, pos: Pos) -> bool {
+    pub fn can_stop(&self, uid: u32, pos: Pos) -> bool {
         let Some(u) = self.units.get(&uid) else {
             return false;
         };
@@ -4117,7 +4141,7 @@ impl Game {
         // Music Censorship is part of the territory gate below, so the route
         // planner and this step can no longer disagree about it.
         let to_territory_owner = to_tile.owner_city.and_then(|cid| self.cities.owner_of(cid));
-        if !self.borders_admit(u, pos, to_territory_owner) {
+        if !self.borders_admit(u, pos, to_territory_owner) || self.encampment_blocks(u)(pos) {
             return Entry::Blocked;
         }
         let city_slot = self.city_by_pos.slots().get(to_index);

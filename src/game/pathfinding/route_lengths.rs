@@ -118,7 +118,7 @@ impl Game {
             };
             let any_denied = territory_access.iter().any(|&open| !open);
             let (fit, denied, foreign, blocked) =
-                self.build_route_city_masks(unit.owner, &territory_access, any_denied);
+                self.unit_route_masks(unit, &territory_access, any_denied);
             let blocked = blocked.filter(|bits| bits.len() * 64 >= map_tiles.len());
             let city_slots = self.city_by_pos.slots().as_slice();
             let passes = |index: usize| {

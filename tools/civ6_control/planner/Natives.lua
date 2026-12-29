@@ -152,41 +152,36 @@ do
         end
     end
 
-    -- The wasm32 memcmp returns the difference of the first unequal
-    -- bytes, including its magnitude. A low byte comes first. Never use
-    -- a later difference, even in the same word, to decide a short tail.
-    local function difference(x,y,n)
-        for i=1,n do
-            local a,b = x%256,y%256
-            if a~=b then return (a-b)%4294967296 end
-            x,y = (x-a)/256,(y-b)/256
-        end
-        return 0
-    end
+    -- memcmp returns the signed difference of the first unequal bytes,
+    -- low byte first. The lower bytes cancel in each wider subtraction.
+    local shift = {256,65536,16777216}
     function X.memcmp(m,a,b,n)
-        if a%4==0 and b%4==0 then
-            a,b = a/4,b/4
-            while n>0 do
-                local x,y = m[a],m[b]
-                if x~=y then return difference(x,y,n) end
-                a,b,n = a+1,b+1,n-4
+        local ra,rb = a%4,b%4
+        a,b = (a-ra)/4,(b-rb)/4
+        local sa,sb = shift[ra],shift[rb]
+        while n>0 do
+            local x,y = m[a],m[b]
+            if sa then
+                x = (x-x%sa)/sa
+                if n+ra>4 then x=x+m[a+1]%sa*(4294967296/sa) end
             end
-            return 0
-        end
-        local load32 = M.load32
-        while n>=4 do
-            local x,y = load32(m,a),load32(m,b)
-            if x~=y then return difference(x,y,4) end
-            a,b,n = a+4,b+4,n-4
-        end
-        local load8 = M.load8
-        for i=0,n-1 do
-            local x, y = load8(m,a+i), load8(m,b+i)
-            if x~=y then return (x-y)%4294967296 end
+            if sb then
+                y = (y-y%sb)/sb
+                if n+rb>4 then y=y+m[b+1]%sb*(4294967296/sb) end
+            end
+            if x~=y then
+                local d = x%256-y%256
+                if d~=0 or n==1 then return d%4294967296 end
+                d = x%65536-y%65536
+                if d~=0 or n==2 then return (d/256)%4294967296 end
+                d = x%16777216-y%16777216
+                if d~=0 or n==3 then return (d/65536)%4294967296 end
+                return ((x-y)/16777216)%4294967296
+            end
+            a,b,n = a+1,b+1,n-4
         end
         return 0
     end
-
 
     -- serde_json's SliceRead::skip_to_escape(&mut self, forbid_control).
     -- self is the slice's address, its length and the index to move on.

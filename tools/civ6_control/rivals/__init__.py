@@ -35,17 +35,17 @@ TABLES = ("continents6", "continents6_no_diplo", "continents6_no_diplo_religion"
           "continents6_religion", "continents6_domination", "continents6_diplomacy")
 DESCRIPTION = """CIVVIS AI fix replaces Civ VI's built-in computer opponents in Single Player with a full custom AI engine built and tested at civvis.ai.
 
-Unlike ordinary AI mods that only nudge Firaxis priority weights, CIVVIS actually plays each Single Player rival's turn — choosing research, civics, cities, districts, fair trade deals (with Quick Deals support), diplomacy, and individual unit moves. Every rival plays under full fog of war and obeys every Civ VI rule checked by the game itself. It is a fast, deterministic game AI (not an LLM — no API key or internet needed) running offline inside Civ VI with no external app required, and never modifies base game files.
+Unlike ordinary AI mods that only nudge Firaxis priority weights, CIVVIS actually plays each Single Player AI opponent's turn — choosing research, civics, cities, districts, fair trade deals (with Quick Deals support), diplomacy, and individual unit moves. Every AI opponent plays under full fog of war and obeys every Civ VI rule checked by the game itself. It is a fast, deterministic game AI (without a language model — no API key or internet needed) running offline inside Civ VI on Windows, macOS, and Linux / Steam Deck with no external app required, and never modifies base game files.
 
 Quick start: Subscribe to CIVVIS AI fix, launch Civ VI, and open Single Player → Create Game. Leave Choose AI on CIVVIS - civvis.ai lineup, choose your difficulty, and start with Computer opponents. After the first computer turn, open Reports → Global and look for the CIVVIS active button.
 
 Control AI bonuses separately in Advanced Setup → CIVVIS bonuses: keep Match game difficulty (default), pick Lv 4 (Prince) - No bonuses for pure fair strategy with zero AI cheats, or scale up independently through Lv 8 (Deity) and Lv 9–10.
 
-Choose AI options: CIVVIS - civvis.ai lineup (default top-rated mix), CIVVIS - Mixed AI Strategies (different victory goals), CIVVIS + Firaxis (compare CIVVIS and stock AI head-to-head), Firaxis (original AI) to turn CIVVIS off for a game, or lock every rival to one specialist: MoonshotMaven (Science), TouristTrap (Culture), HolyRoller (Religion), SiegeTheDay (Domination), SwingVote (Diplomacy), ProdMaxxer (Industry first), JackOfAllTrades or ForwardSettle (Adaptive).
+Choose AI options: CIVVIS - civvis.ai lineup (default top-rated mix), CIVVIS - Mixed AI Strategies (different victory goals), CIVVIS + Firaxis (compare CIVVIS and stock AI head-to-head), Firaxis (original AI) to turn CIVVIS off for a game, or lock every opponent to one strategy: MoonshotMaven (Science), TouristTrap (Culture), LeapOfFaith (Religion), SiegeTheDay (Domination), SwingVote (Diplomacy), ProdMaxxer (Industry first), JackOfAllTrades or ForwardSettle (Adaptive).
 
-What to expect: You can pan around your empire while rivals plan, and your HUD and audio normally stay steady. If Civ VI needs a second try to end a rival's turn, the interface briefly hides to keep rival yields and map private. On large maps, try Faster CIVVIS turns in Advanced Setup. CIVVIS competition tactics is on by default for competitive Civ VI economic and military rules (uncheck for baseline civvis.ai simulator settings).
+What to expect: You can pan around your empire while the AI plans, and your HUD and audio normally stay steady. If Civ VI needs a second try to end an AI turn, the interface briefly hides to keep other players' yields and map private. On large maps, try Faster CIVVIS turns in Advanced Setup. CIVVIS competition tactics is on by default for competitive Civ VI economic and military rules (uncheck for baseline civvis.ai simulator settings).
 
-Compatibility: Standard Rules, Rise and Fall, and Gathering Storm. Use one major AI overhaul at a time and keep the mod enabled when loading saves. In Hot Seat and experimental network play, CIVVIS sets strategic priorities and bonuses while Civ VI moves units (the host opts in under Choose AI and everyone needs the same version)."""
+Compatibility: Standard Rules, Rise and Fall, and Gathering Storm on Windows, macOS, and Linux / Steam Deck. Disable other AI overhauls (RHAI, Real Strategy, AI+) and keep CIVVIS AI fix enabled when loading saves. In Hot Seat and experimental network play, CIVVIS sets strategic priorities and bonuses while Civ VI moves units (the host opts in under Choose AI and everyone needs the same version)."""
 
 
 def measured() -> dict:
@@ -54,7 +54,7 @@ def measured() -> dict:
 
     A file of its own since 2026-12-25. Both were read from the published
     `data/strategy_elo_*` tables, where an agent stood for the one victory it
-    plays for. By then SiegeTheDay, HolyRoller and MoonshotMaven left theirs
+    plays for. By then SiegeTheDay, LeapOfFaith and MoonshotMaven left theirs
     for Culture partway through many games, so the next rating of those agents
     was no longer the rating of an opening."""
     return json.loads((SOURCE / "measured.json").read_text(encoding="utf-8"))

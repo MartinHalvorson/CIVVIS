@@ -1610,7 +1610,7 @@ the setup copy asks for keys alone. Nothing a player reads may promise a click.
 `--front-seats 1,2,4` (the window's "Choose each seat" passes it when a row is
 given to Civ VI's own AI) limits the rows it turns Human to those seats; the
 rest stay the game's AI. With `--agents`, each row it seats is named for its
-agent (`CIVVIS HolyRoller`, numbered when two rows share one, at most 32
+agent (`CIVVIS LeapOfFaith`, numbered when two rows share one, at most 32
 characters; `install.front_names`); without, `CIVVIS n` by its place among the
 rows (`CIVVIS` for a single one). That name is told to the hook for every row
 and is also the name the seat claims in the game on its first turn

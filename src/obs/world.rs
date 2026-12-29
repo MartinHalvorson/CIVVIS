@@ -17,6 +17,9 @@ pub(super) fn world(viewer: &Viewer) -> Value {
         "turn_limit": g.turn_limit(),
         "seed": g.seed,
         "game_speed": g.game_speed.id(),
+        // The pace benchmarks assume an Ancient start, even when the
+        // civilization has long since reached another era.
+        "start_era": crate::setup::start_era_id(g.start_era),
         // What a Delegation and an Embassy cost at this speed.
         "mission_gold": {
             "delegation": g.diplomatic_mission_gold(crate::game::DELEGATION_GOLD),

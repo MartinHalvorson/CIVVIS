@@ -513,15 +513,86 @@ impl AdvancedAi {
             && g.military_power(pid) >= CULTURE_COUNTER_RATIO * g.military_power(rival).max(1.0)
     }
 
+    /// Whether `rival` has no located cities or no land road from ours (e.g.
+    /// behind closed borders or across water).
+    fn culture_embargo_unlocated_or_blocked(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        let rival_cities = g.player_city_ids(rival);
+        rival_cities.is_empty() || !self.rival_reachable_by_land(g, pid, rival)
+    }
+
+    /// Whether every known city of `rival` sits far enough across the map
+    /// (`>= 24` tiles from every city of ours) that a late-stage embargo war
+    /// will not invite an immediate land invasion.
+    fn culture_embargo_far_across_map(g: &Game, pid: usize, rival: usize) -> bool {
+        let rival_cities = g.player_city_ids(rival);
+        let our_cities = g.player_city_ids(pid);
+        !rival_cities.is_empty()
+            && !our_cities.is_empty()
+            && rival_cities.iter().all(|rcid| {
+                our_cities
+                    .iter()
+                    .all(|ocid| g.wdist(g.cities[ocid].pos, g.cities[rcid].pos) >= 24)
+            })
+    }
+
+    /// A distant or land-blocked Culture runaway on a multi-rival (3+ major)
+    /// board: declaring a no-siege embargo war immediately severs Open Borders
+    /// (-25%) and Trade Routes (-25% to -75%) and lets us condemn their Rock
+    /// Bands even when closed third-party borders block a siege road or our
+    /// military power trails theirs.
+    fn culture_embargo_runaway(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        if !self.plays_planning_rules()
+            || !self.deny_leaders
+            || !Self::victory_strategy_enabled(g, GrandStrategy::Culture)
+            || !g.has_met(pid, rival)
+            || g.same_team(pid, rival)
+            || !self.campaign_target_legal(g, pid, rival)
+            || self.planned_threatened_city(g, pid).is_some()
+        {
+            return false;
+        }
+        let blocked = self.culture_embargo_unlocated_or_blocked(g, pid, rival);
+        let far = !blocked && Self::culture_embargo_far_across_map(g, pid, rival);
+        if !blocked && !far {
+            return false;
+        }
+        let living_majors = g.players.iter().filter(|p| p.alive && p.is_major()).count();
+        if living_majors < 3 {
+            return false;
+        }
+        let my_power = g.military_power(pid);
+        let outgunned_in_active_war = g.players.iter().any(|other| {
+            other.id != pid
+                && other.alive
+                && other.is_major()
+                && g.is_at_war(pid, other.id)
+                && g.military_power(other.id) > my_power * 1.5
+        });
+        if outgunned_in_active_war {
+            return false;
+        }
+        let progress = self.rival_culture_progress(g, rival);
+        if self.active_victory_target(g) == Some(VictoryTarget::Culture)
+            && progress <= self.rival_culture_progress(g, pid)
+        {
+            return false;
+        }
+        let min_progress = if blocked { 65 } else { 75 };
+        (self.urgent_victory_threat(g, rival)
+            && progress >= super::culture_strategy::CULTURE_THREAT_PRESSURE)
+            || (progress >= min_progress && g.foreign_tourists(rival) >= 15)
+    }
+
     /// `culture-counter-declares`: a culture rival at match point, at peace
-    /// with us, whose cities we have not found. The ordinary declaration
-    /// needs a target city in reach. This war needs none: it ends the open
-    /// borders and trade route that carry their tourism to us. Live King
-    /// civvis-20261004T153748Z (game 64) never located a Maya city on a
-    /// four-player Pangaea in 175 turns. Maya's visitors went from 16 to 82
-    /// between turns 140 and 174 against our 45 to 89 domestic, and it won
-    /// on Culture at 175 at peace with us. In game 61 Norway's Tourism rose
-    /// from 266 to 404 within six turns of a peace.
+    /// with us, whose cities we have not found — or, on multi-rival planning
+    /// boards, a runaway Culture leader with no land road or far across the
+    /// map. The ordinary declaration needs a target city in reach. This war
+    /// needs none: it ends the open borders and trade route that carry their
+    /// tourism to us. Live King civvis-20261004T153748Z (game 64) never
+    /// located a Maya city on a four-player Pangaea in 175 turns. Maya's
+    /// visitors went from 16 to 82 between turns 140 and 174 against our 45 to
+    /// 89 domestic, and it won on Culture at 175 at peace with us. In game 61
+    /// Norway's Tourism rose from 266 to 404 within six turns of a peace.
     pub(crate) fn culture_embargo_target(&self, g: &Game, pid: usize) -> Option<usize> {
         if !self.culture_counter_declares && !self.plays_planning_rules() {
             return None;
@@ -530,8 +601,11 @@ impl AdvancedAi {
             .iter()
             .filter(|rival| rival.id != pid && rival.alive && rival.is_major())
             .map(|rival| rival.id)
-            .filter(|rival| !g.is_at_war(pid, *rival) && g.player_city_ids(*rival).is_empty())
-            .filter(|rival| self.culture_counter_due(g, pid, *rival))
+            .filter(|rival| !g.is_at_war(pid, *rival))
+            .filter(|rival| {
+                (g.player_city_ids(*rival).is_empty() && self.culture_counter_due(g, pid, *rival))
+                    || self.culture_embargo_runaway(g, pid, *rival)
+            })
             .max_by_key(|rival| {
                 (
                     self.rival_culture_progress(g, *rival),
@@ -549,16 +623,39 @@ impl AdvancedAi {
         if g.turn < self.peace_until {
             return false;
         }
-        let Some(action) = self.preferred_war_opening(g, pid, rival) else {
+        // A Culture Embargo war exists to cancel Open Borders and Trade Routes
+        // (and permit condemning Rock Bands) against a rival we cannot besiege
+        // — never let capture/objective siege gates veto it.
+        let Some(action) = self.preferred_war_opening_ungated(g, pid, rival) else {
             return false;
         };
         let progress = self.rival_culture_progress(g, rival);
-        think!(self.journal(), Military, Strategy,
-            "Declaring war on {}", g.players[rival].civ;
-            "their culture race reads {progress}% and no city of theirs is located; \
-             the war ends the open borders and trade route that carry their tourism to us");
-        self.base.war_eve_liquidation(g, pid, &action);
-        g.apply(pid, &action).is_ok()
+        let declares = !matches!(action, crate::game::Action::Denounce { .. });
+        let detail = if g.player_city_ids(rival).is_empty() {
+            "no city of theirs is located"
+        } else if !self.rival_reachable_by_land(g, pid, rival) {
+            "no land road reaches their cities"
+        } else {
+            "their cities sit far across the map"
+        };
+        if declares {
+            think!(self.journal(), Military, Strategy,
+                "Declaring war on {}", g.players[rival].civ;
+                "their culture race reads {progress}% and {detail}; \
+                 the war ends the open borders and trade route that carry their tourism to us; no siege is sent");
+            self.base.war_eve_liquidation(g, pid, &action);
+        } else {
+            think!(self.journal(), Military, Strategy,
+                "Denouncing {} before a culture embargo war", g.players[rival].civ;
+                "their culture race reads {progress}% and {detail}; a Formal War follows");
+        }
+        if g.apply(pid, &action).is_ok() {
+            if declares {
+                self.culture_leader_war = Some(rival);
+            }
+            return true;
+        }
+        false
     }
 
     /// `rival`'s culture lane alone, as a percent of the bar: its foreign

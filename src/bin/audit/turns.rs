@@ -24,6 +24,8 @@ struct UnitBefore {
     kind: Name,
     pos: Pos,
     hp: i32,
+    /// The city-state it was on loan from.
+    levied_from: Option<usize>,
 }
 
 /// The parts of the board a turn is held to, as they stood before it.
@@ -101,6 +103,7 @@ impl Before {
                         kind: unit.kind,
                         pos: unit.pos,
                         hp: unit.hp,
+                        levied_from: unit.levied_from,
                     };
                     (*id, was)
                 })
@@ -170,6 +173,16 @@ impl Before {
             })
             .collect()
     }
+
+    /// Every tile its unit `id` came over this turn, also those that one order for a whole
+    /// walk does not name.
+    pub(super) fn ground_walked(&self, g: &Game, id: u32) -> Vec<Pos> {
+        let trails = g.chronicle.unit_move_trails.iter();
+        let walks = trails.filter(|trail| trail.unit == id && trail.turn == self.turn);
+        let mut ground = self.steps_of(g, id);
+        ground.extend(walks.flat_map(|trail| trail.path.iter().copied()));
+        ground
+    }
 }
 
 /// Reports each standing fault once, not once for every turn it stands.
@@ -200,9 +213,13 @@ fn is_religious(g: &Game, kind: Name) -> bool {
     g.rules.units[kind].class == "religious"
 }
 
-/// A Levy hands a city-state's soldiers over and back without a war.
-fn is_levy(g: &Game, kind: Name, from: usize, to: usize) -> bool {
-    g.rules.units[kind].class == "military" && (g.players[from].is_minor || g.players[to].is_minor)
+/// A Levy hands a city-state's soldiers over and back without a war. They go home in the
+/// moment another player wins the city-state, who may levy them again in the same turn.
+fn is_levy(g: &Game, was: &UnitBefore, unit: &Unit) -> bool {
+    let minor = |owner: usize| g.players[owner].is_minor;
+    let hired_anew = was.levied_from.is_some() && was.levied_from == unit.levied_from;
+    g.rules.units[was.kind].class == "military"
+        && (minor(was.owner) || minor(unit.owner) || hired_anew)
 }
 
 /// Holds the turn `before.pid` has just played to the rules.
@@ -228,6 +245,10 @@ pub(super) fn audit_player_turn(
     // The next player's upkeep closed this call. It touches that player's own
     // units, and Gran Colombia's Ribas, retired there, those of its enemies.
     let upkeep_could = |owner: usize| owner == next || g.is_at_war(next, owner);
+    // A levied soldier may have gone home before that, so its city-state's upkeep may
+    // have hurt it, or dismissed it for want of Gold.
+    let upkeep_could_reach =
+        |was: &UnitBefore| upkeep_could(was.owner) || was.levied_from.is_some_and(upkeep_could);
 
     for (id, was) in &before.units {
         // Theological combat is legal at peace.
@@ -239,9 +260,7 @@ pub(super) fn audit_player_turn(
             Some(unit) if unit.owner != was.owner => {
                 // The taker need not be the player who acted: Free Cities, at war
                 // with everyone, may take one in the upkeep that follows.
-                if !g.is_at_war(was.owner, unit.owner)
-                    && !is_levy(g, was.kind, was.owner, unit.owner)
-                {
+                if !g.is_at_war(was.owner, unit.owner) && !is_levy(g, was, unit) {
                     found.violation(
                         "a unit changed hands at peace",
                         format!(
@@ -251,7 +270,7 @@ pub(super) fn audit_player_turn(
                     );
                 }
             }
-            Some(unit) if unit.hp < was.hp && !world_ran && !upkeep_could(was.owner) => found
+            Some(unit) if unit.hp < was.hp && !world_ran && !upkeep_could_reach(was) => found
                 .violation(
                     "a unit was hurt at peace",
                     format!(
@@ -259,7 +278,7 @@ pub(super) fn audit_player_turn(
                         was.kind, was.hp, unit.hp
                     ),
                 ),
-            None if !world_ran && !upkeep_could(was.owner) => found.violation(
+            None if !world_ran && !upkeep_could_reach(was) => found.violation(
                 "a unit was lost at peace",
                 format!(
                     "t{turn} {civ}: {} {id} of {victim} at {:?}",
@@ -618,9 +637,7 @@ fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
                     // where it stands.
                     let stood = |id: &u32, unit: &Unit| {
                         before.units.get(id).is_some_and(|was| {
-                            was.pos == pos
-                                && (was.owner == unit.owner
-                                    || is_levy(g, unit.kind, was.owner, unit.owner))
+                            was.pos == pos && (was.owner == unit.owner || is_levy(g, was, unit))
                         })
                     };
                     let formed = !stood(a, one) || !stood(b, two);
@@ -881,6 +898,21 @@ mod tests {
     }
 
     #[test]
+    fn an_army_may_be_levied_from_one_suzerain_to_the_next_in_a_turn() {
+        for (before_it, after_it, legal) in [(1, 1, true), (1, 2, false)] {
+            let mut g = Game::new_with(GameOptions::new(3, 24, 16, 6_106, 250, 0));
+            let warrior = (g.player_unit_ids(2).into_iter())
+                .find(|id| g.units[id].kind == "warrior")
+                .expect("a Warrior to begin with");
+            g.units.get_mut(&warrior).unwrap().levied_from = Some(before_it);
+            let before = Before::read(&g, 0);
+            let unit = g.units.get_mut(&warrior).unwrap();
+            (unit.owner, unit.levied_from) = (0, Some(after_it));
+            assert_eq!(violations(&g, &before).is_empty(), legal);
+        }
+    }
+
+    #[test]
     fn a_builder_stays_in_a_city_that_changes_hands() {
         let shared = "two players' units share a tile".to_string();
         let (mut g, theirs) = board();
@@ -1037,6 +1069,28 @@ mod tests {
     }
 
     #[test]
+    fn a_walk_in_one_order_names_the_tiles_between() {
+        let (mut g, _) = board();
+        let (unit, from) = (g.player_unit_ids(0).into_iter())
+            .map(|id| (id, g.units[&id].pos))
+            .find(|(_, pos)| g.nbrs(*pos).len() == 6)
+            .unwrap();
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = civvis::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+        }
+        let to = (from.0 + 2, from.1);
+        g.units.get_mut(&unit).unwrap().moves_left = 2.0;
+        let before = Before::read(&g, 0);
+        g.apply(0, &Action::MoveTo { unit, to }).unwrap();
+        assert!(before.steps_of(&g, unit).is_empty());
+        let walked = before.ground_walked(&g, unit);
+        assert_eq!((walked.first(), walked.last()), (Some(&from), Some(&to)));
+        assert_eq!(walked.len(), 3);
+    }
+
+    #[test]
     fn harm_at_peace_is_a_reactors_or_reported() {
         let hurt = "a unit was hurt at peace".to_string();
         for accident in [false, true] {
@@ -1083,6 +1137,20 @@ mod tests {
         assert_eq!(violations(&g, &before), ["a unit was hurt at peace"]);
         // Player 1 up next: its own upkeep has run and may explain the loss.
         g.current = 1;
+        assert!(violations(&g, &before).is_empty());
+    }
+
+    #[test]
+    fn a_levied_soldier_may_be_dismissed_at_home() {
+        let mut g = Game::new_with(GameOptions::new(3, 24, 16, 6_106, 250, 0));
+        let theirs = g.player_unit_ids(1)[0];
+        g.current = 0;
+        g.units.get_mut(&theirs).unwrap().levied_from = Some(2);
+        let before = Before::read(&g, 0);
+        g.units.remove(&theirs);
+        assert_eq!(violations(&g, &before), ["a unit was lost at peace"]);
+        // Its city-state up next: the levy ended, and the upkeep there has run.
+        g.current = 2;
         assert!(violations(&g, &before).is_empty());
     }
 

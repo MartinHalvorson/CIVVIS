@@ -658,13 +658,52 @@ CivvisPolicy = {
 	sent_turn = -1,
 	attempt_turn = -1,
 	pending = nil,
-	-- The government the last whole deck was sent under. A change of government
+	-- The last whole deck and the government it was sent under. A change of government
 	-- leaves cards in their slots and takes their effects away until they are
 	-- slotted again. The stock screen clears and fills every slot, so a person
 	-- never meets this. 11 of our one-card repairs in 900 games came right after
 	-- a change, and Conscription or Levee en Masse paid nothing after each.
-	full_government = nil,
+	full_deck = nil,
 };
+-- The slot count can change without a new government. The upkeep
+-- discount fell from 2 to 0 with the ninth slot in t12-20261215T034837Z
+-- t199, and went back to 2 after a full confirmation. A civic can also
+-- replace an obsolete policy in place. An ordinary swap needs no refresh.
+CivvisPolicy.carried = function(pid, culture, government, current, slots)
+	local last = CivvisPolicy.full_deck;
+	if last == nil or last.pid ~= pid or government == nil then return false; end
+	if last.government ~= nil and last.government ~= government then return true; end
+	if not slots then return false; end
+	if last.slots ~= slots then return true; end
+	for _, name in ipairs(last.names) do
+		local card = GameInfo.Policies[name];
+		if card and not current[card.Index] then
+			local ok, obsolete = pcall(function() return culture:IsPolicyObsolete(card.Hash); end);
+			if ok and obsolete == true then return true; end
+		end
+	end
+	return false;
+end;
+-- Seed the comparison on load. Follow ordinary changes (for instance
+-- filling a newly opened slot) so the later retirement of a card no
+-- longer held does not trigger a request. Keep an unresolved transition
+-- across locked turns and never replace a submission with a same-tick read.
+CivvisPolicy.observe = function(pid, culture, names, turn)
+	local last = CivvisPolicy.full_deck;
+	if last and last.turn == turn then return; end
+	local ok, government = pcall(function() return culture:GetCurrentGovernment(); end);
+	if not ok or type(government) ~= "number" or government < 0 then return; end
+	if last then
+		local current = {};
+		for _, name in ipairs(names) do
+			local card = GameInfo.Policies[name];
+			if not card or card.Index == nil then return; end
+			current[card.Index] = true;
+		end
+		if CivvisPolicy.carried(pid, culture, government, current, #names) then return; end
+	end
+	CivvisPolicy.full_deck = { pid = pid, government = government, names = names, slots = #names, turn = turn };
+end;
 -- Match GovernmentScreen_Expansion2.lua:IsPolicyAvailable. Unlocked is not
 -- sufficient: government exclusives and Congress bans can still reject a card.
 CivvisPolicy.isAvailable = function(culture, hash)
@@ -7994,6 +8033,7 @@ local function fillPolicies(player)
 		end
 	end
 	if added == 0 then return nil; end
+	CivvisPolicy.attempt_turn = try(function() return Game.GetCurrentGameTurn(); end);
 	local ok = CivvisK.attempt(function() culture:RequestPolicyChanges(clearList, addList); end);
 	return ok and ("policies+" .. added) or nil;
 end
@@ -14140,6 +14180,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 				slot = i, slot_type = slot_type, policy = policy_type,
 			};
 		end
+		if policy_slots > 0 and #policies == policy_slots then
+			CivvisPolicy.observe(pid, pcult, policies, turn);
+		end
 	end
 	-- A same-tick read is not a verdict: Firaxis applies policy changes after
 	-- this Lua context returns.  The next opening export is the first reliable
@@ -14275,6 +14318,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- 0 for the turn's opening board; N for the Nth mid-turn combat frame
 		-- (see CivvisFrames). The brain re-plans the same turn on a frame.
 		frame = frame or 0,
+		production_recheck = eventKind == nil and not terminalSnapshot
+			and CivvisFrames.productionRecheck(frame) or nil,
 		-- The level of the AI's bonuses this seat was given, read back from the game
 		-- (CivvisHotseatHandicap.lua). nil for a seat given none: every ranked game.
 		cheat_level = try(function() return player:GetProperty("CivvisHandicapLevel"); end, nil),
@@ -15505,6 +15550,20 @@ function CivvisTiles.readDeltaScalars(shared, plot, pid, x, y)
 	shared.visible = PlayersVisibility[pid]:IsVisible(x, y) and true or nil;
 end
 
+-- These optional APIs get their own protected batch. A terrain
+-- exception must not disable the other scalar reads for an entire map.
+function CivvisTiles.readSurface(shared, plot)
+	shared.lake = plot:IsLake();
+	local flooded, submerged;
+	if TerrainManager then
+		if TerrainManager.IsFlooded then flooded = TerrainManager.IsFlooded(plot); end
+		if TerrainManager.IsSubmerged then submerged = TerrainManager.IsSubmerged(plot); end
+	end
+	if type(flooded) ~= "boolean" then flooded = nil; end
+	if type(submerged) ~= "boolean" then submerged = nil; end
+	shared.flooded, shared.submerged = flooded, submerged;
+end
+
 -- An unchanged mark need not mean unchanged yields. Between full sweeps,
 -- the citizen governor needs a current alternative before it can avert a
 -- loss (Olympia, 064031Z t102 and t107). Refresh just that city's visible
@@ -15650,7 +15709,9 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	CivvisTiles.archaeologicalSites[pid] = sites;
 	-- One scratch record per sweep, refilled for every revealed plot.
 	-- The delta signature and its payload must use the same host reading.
-	local shared, batchScalars = {}, true;
+	local shared, batchScalars, batchSurface = {}, true, true;
+	-- Nil means the host did not report the flag. Keep a confirmed false.
+	local flag = { [true] = "1", [false] = "0" };
 	local falloutManager = try(function() return Game.GetFalloutManager(); end, nil);
 	for y = 0, height - 1 do
 		for x = 0, width - 1 do
@@ -15688,7 +15749,14 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 							return PlayersVisibility[pid]:IsVisible(x, y) and true or nil;
 						end, nil);
 					end
-					shared.lake = CivvisTiles.lakeState(plot);
+					if batchSurface then
+						batchSurface = pcall(CivvisTiles.readSurface, shared, plot);
+					end
+					if not batchSurface then
+						shared.lake = CivvisTiles.lakeState(plot);
+						shared.flooded = CivvisTiles.floodState(plot, "IsFlooded");
+						shared.submerged = CivvisTiles.floodState(plot, "IsSubmerged");
+					end
 					-- A successful -1 means there is no district. An accessor
 					-- failure also defaults to -1, so keep the separate reads
 					-- when the batch failed. Losing a district forgets its
@@ -15710,8 +15778,6 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					else
 						shared.city = CivvisTiles.owningCity(plot, pid, observed);
 					end
-					shared.flooded = CivvisTiles.floodState(plot, "IsFlooded");
-					shared.submerged = CivvisTiles.floodState(plot, "IsSubmerged");
 					shared.fallout = CivvisTiles.falloutEnds(falloutManager, plot, pid, x, y, turn, shared.visible);
 					if noDistrict and shared.improvement == -1 then
 						shared.improvementOwner, shared.pillaged = nil, nil;
@@ -15719,7 +15785,6 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						shared.improvementOwner = CivvisTiles.improvementOwner(plot, pid, x, y, observed);
 						shared.pillaged = CivvisTiles.pillageState(plot, pid, x, y, observed);
 					end
-					local healthMark = CivvisTiles.healthMark(shared.health);
 					-- GetDistrictType can name a foundation before GetDistrictAt
 					-- returns its object. An unknown completion and a confirmed
 					-- false have different meanings to the mirror.
@@ -15734,25 +15799,27 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					end
 					-- Even if ownership is unchanged, a road, district, park,
 					-- weather event, or sight change may require a new payload.
-					-- Defaults in the signature never fill unknown payload facts.
-					mark = ((shared.owner or -1) * 1024 + (shared.feature or -1)) .. ":"
-						.. tostring(shared.lake) .. ":"
-						.. tostring(shared.city) .. ":"
-						.. tostring(shared.flooded) .. ":"
-						.. tostring(shared.submerged) .. ":"
-						.. (shared.fallout or "0") .. ":"
-						.. (shared.improvement or -1) .. ":"
-						.. tostring(shared.improvementOwner) .. ":"
-						.. (shared.pillaged and "1:" or "0:")
-						.. healthMark .. ":"
-						.. (shared.route or -1) .. ":"
-						.. (shared.routePillaged and "1:" or "0:")
-						.. (shared.district or -1) .. ":"
-						.. (shared.complete == nil and "?:" or shared.complete and "1:" or "0:")
-						.. (shared.wonder or -1) .. ":"
+					-- A modded feature index can exceed 1022. Give it its own
+					-- field so a border change cannot cancel a feature change.
+					mark = (shared.owner or "?") .. ":" .. (shared.feature or "?") .. ":"
 						.. (shared.appeal or "?") .. ":"
-						.. (shared.park and "1:" or "0:")
-						.. (shared.visible and "1" or "0");
+						.. (flag[shared.lake] or "?") .. (flag[shared.flooded] or "?")
+						.. (flag[shared.submerged] or "?") .. (shared.visible and "1" or "0");
+					-- Most plots carry none of the following. Leave the entire
+					-- suffix off only when all of its fields have their defaults.
+					if shared.improvement ~= -1 or shared.district ~= -1 or shared.city ~= nil
+						or shared.wonder ~= -1 or shared.park or shared.fallout
+						or shared.route ~= -1 or shared.routePillaged or shared.improvementOwner
+						or shared.pillaged or shared.complete ~= nil or shared.health then
+						mark = mark
+							.. ":" .. (shared.city or "?") .. ":" .. (shared.fallout or "0")
+							.. ":" .. (shared.improvement or "?") .. ":" .. (shared.improvementOwner or "?")
+							.. ":" .. CivvisTiles.healthMark(shared.health) .. ":" .. (shared.route or "?")
+							.. ":" .. (shared.district or "?") .. ":" .. (shared.wonder or "?")
+							.. ":" .. (flag[shared.complete] or "?")
+							.. (shared.pillaged and "1" or "0") .. (shared.routePillaged and "1" or "0")
+							.. (shared.park and "1" or "0");
+					end
 				end
 				local key = y * width + x;
 				-- A dig consumes a resource without changing owner, terrain or
@@ -24643,13 +24710,16 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		for requested in string.gmatch(verb, "[^,]+") do
 			local card, resolved = resolveType(GameInfo.Policies, requested);
 			if card == nil then return false, "unknown_" .. requested; end
-			if try(function() return culture:IsPolicyObsolete(card.Hash); end, false) then
+			local obsolete = try(function() return culture:IsPolicyObsolete(card.Hash); end);
+			if obsolete or (row.confirmHeld and obsolete ~= false) then
 				return false, "obsolete_" .. resolved;
 			end
 			if not try(function() return culture:IsPolicyUnlocked(card.Hash); end, false) then
 				return false, "locked_" .. resolved;
 			end
-			if CivvisPolicy.isAvailable(culture, card.Hash) == false then
+			local available = CivvisPolicy.isAvailable(culture, card.Hash);
+			if available == false or (row.confirmHeld and available == nil
+					and (culture.IsPolicyBanned or culture.CanPolicyBeSlotted)) then
 				return false, "unavailable_" .. resolved;
 			end
 			if not seen[card.Index] then
@@ -24752,8 +24822,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			return true;
 		end
 		local government = try(function() return culture:GetCurrentGovernment(); end);
-		local carriedOver = CivvisPolicy.full_government ~= nil and government ~= nil
-			and CivvisPolicy.full_government ~= government;
+		local carriedOver = CivvisPolicy.carried(pid, culture, government, currentSet, #desired == slots and slots);
 		local function request(clearList, addList, mode, repaired)
 			local layout = {};
 			for i = 0, slots - 1 do
@@ -24769,20 +24838,23 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			local ok, result = pcall(function()
 				return culture:RequestPolicyChanges(clearList, addList);
 			end);
+			if not ok then result = nil; end
 			emit("policy_deck_request", {
 				turn = turn, mode = mode, repaired = repaired,
 				desired = desiredNames, clear = clearList, slots = layout,
-				pcall_ok = ok, pcall_result = ok and result or nil,
+				pcall_ok = ok, pcall_result = result,
 			});
-			if ok then
-				CivvisPolicy.sent_signature = signature;
-				CivvisPolicy.sent_turn = turn;
-				if mode == "full" then CivvisPolicy.full_government = government; end
-				CivvisPolicy.pending = {
-					turn = turn, mode = mode, desired = desiredNames,
+			if not ok then return false, "throw"; end
+			if result == false then return false, "policy_deck_rejected"; end
+			CivvisPolicy.sent_signature = signature;
+			CivvisPolicy.sent_turn = turn;
+			if mode == "full" then
+				CivvisPolicy.full_deck = {
+					pid = pid, government = government, names = desiredNames, slots = slots, turn = turn,
 				};
 			end
-			return ok;
+			CivvisPolicy.pending = { turn = turn, mode = mode, desired = desiredNames };
+			return true, mode == "full" and "policy_deck" or "policy_deck_repair";
 		end
 		if exactDeck() and not carriedOver then return true, "policy_deck_already_applied"; end
 		if CivvisPolicy.attempt_turn == turn then
@@ -24804,6 +24876,20 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		-- Seat constrained cards first. A typed card may fall back to a Wildcard
 		-- slot, while a Wildcard-only card cannot fall back to a typed slot.
 		local addList, used, pending = {}, {}, {};
+		if row.confirmHeld then
+			-- A confirmation of an unchanged plan must preserve every slot.
+			-- Never invoke the filler or choose a different arrangement.
+			local clear = {};
+			if #desired ~= slots then return false, "incomplete_deck"; end
+			for i = 0, slots - 1 do
+				local card = desired[i + 1];
+				if currentBySlot[i] ~= card.Index or not slotNames[i] or not fits(card, slotNames[i]) then
+					return false, "policy_slot_changed";
+				end
+				clear[#clear + 1], addList[i] = i, card.Hash;
+			end
+			return request(clear, addList, "full");
+		end
 		local function seat(card, slotType)
 			for i = 0, slots - 1 do
 				if not used[i] and slotNames[i] == slotType then
@@ -24869,16 +24955,14 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 					local repairAdd = {};
 					repairAdd[target] = card.Hash;
 					local repairClear = { target };
-					local ok = request(repairClear, repairAdd, "repair", card.PolicyType);
-					return ok, ok and "policy_deck_repair" or "throw";
+					return request(repairClear, repairAdd, "repair", card.PolicyType);
 				end
 			end
 		end
 
 		local clearList = {};
 		for i = 0, slots - 1 do clearList[#clearList + 1] = i; end
-		local ok = request(clearList, addList, "full", nil);
-		return ok, ok and "policy_deck" or "throw";
+		return request(clearList, addList, "full");
 	end
 	if kind == "policy" then
 		local culture = try(function() return player:GetCulture(); end);
@@ -24933,6 +25017,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		-- result: from the Oligarchy switch (~t57) to t250 exactly ONE card
 		-- stayed slotted while slots grew to 6 and 551 policy orders counted
 		-- `applied` — accepted by pcall, discarded by the engine.
+		CivvisPolicy.attempt_turn = turn;
 		local ok = CivvisK.attempt(function()
 			culture:RequestPolicyChanges({ target }, addList);
 		end);
@@ -27323,10 +27408,15 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 				return plot:IsImprovementPillaged();
 			end, false) == true;
 			local allowed = canOperate(unit, hash, {});
+			local before = allowed and pillaged and tonumber(try(function() return unit:GetMovesRemaining(); end));
 			local submitted = allowed and operate(unit, hash, {});
 			local repaired = submitted and pillaged and try(function()
 				return plot:GetImprovementType() == old and plot:IsImprovementPillaged() == false;
 			end, false) == true;
+			-- Single Player T18: the next board still showed a pillaged
+			-- Farm and one move. By the second request both were gone.
+			-- Share the raid's two polls only if another board is due.
+			if submitted and not repaired then CivvisFrames.watchSpend(subject, before, false); end
 			local why = submitted and verb or (allowed and "repair_request_failed" or "cannot_REPAIR");
 			emit("repair_result", {
 				turn = turn, frame = tonumber(row.frame) or 0, unit = subject, x = ux, y = uy,
@@ -36969,6 +37059,15 @@ CivvisFrames.reset = function()
 	if CivvisConcert ~= nil then CivvisConcert.pending = {}; end
 end;
 
+-- Offer to ask again on the actual empty queue only while both dedicated
+-- repairs remain. The opening board goes out before reset. A repair board
+-- goes out after begin sets its reason, before repairProduction counts it.
+CivvisFrames.productionRecheck = function(frame)
+	if cfg.SoloSeat ~= true or cfg.Hotseat ~= true or cfg.CivvisDecides ~= true then return nil; end
+	if (frame or 0) == 0 then return true; end
+	if CivvisFrames.productionRepairs == 0 and CivvisFrames.reason ~= "production" then return true; end
+end;
+
 -- Called from CivvisLedger.strike for every strike issued, opening or queued.
 CivvisFrames.noteStrike = function()
 	CivvisFrames.strikes = CivvisFrames.strikes + 1;
@@ -40663,6 +40762,42 @@ CivvisQueue.settleReturned = function(turn)
 	return true;
 end;
 
+-- A plan that keeps every observed card contains no policy order. At End
+-- Turn check for a confirmed replacement in a free window on our own seat.
+-- Reuse the deck transaction so the host gets the same checks and readback.
+CivvisPolicy.refreshHeld = function(turn)
+	local last = CivvisPolicy.full_deck;
+	if last == nil or CivvisPolicy.attempt_turn == turn then return false; end
+	local pid = last.pid;
+	if Game.GetLocalPlayer() ~= pid or Game.GetCurrentGameTurn() ~= turn
+			or not CivvisSeat.mine() or GameConfiguration.IsAnyMultiplayer() ~= false
+			or Game.IsAllowStrategicCommands(pid) ~= true then return false; end
+	local player = Players[pid];
+	if player:IsTurnActive() ~= true then return false; end
+	local culture = player:GetCulture();
+	-- GovernmentScreen.lua:848. With every slot occupied a civic must
+	-- have opened editing, even if the quote happens to be zero.
+	if culture:CivicCompletedThisTurn() ~= true or not CivvisPolicy.changeWindow(culture) then return false; end
+	local government = culture:GetCurrentGovernment();
+	if type(government) ~= "number" or government < 0 then return false; end
+	local pending = CivvisPolicy.government_pending;
+	if pending and pending.turn == turn and pending.index ~= government then return false; end
+	local slots = culture:GetNumPolicySlots();
+	if slots <= 0 then return false; end
+	local names, current = {}, {};
+	for i = 0, slots - 1 do
+		local index = culture:GetSlotPolicy(i);
+		if index < 0 or current[index] then return false; end
+		local card = GameInfo.Policies[index];
+		if not card or not card.PolicyType then return false; end
+		names[i + 1], current[index] = card.PolicyType, true;
+	end
+	if not CivvisPolicy.carried(pid, culture, government, current, slots) then return false; end
+	local ok, reason = applyOrder(player, pid,
+		{ kind = "policy_deck", verb = table.concat(names, ","), confirmHeld = true }, turn);
+	return ok and reason == "policy_deck";
+end;
+
 -- The deck ordered together with a government goes in as soon as that government
 -- reads back, before the turn ends, as GovernmentScreen.lua:1570 lets a person
 -- do. Left to the next turn, every change of government cost a turn with empty slots
@@ -40670,7 +40805,13 @@ end;
 -- for the government, and a moment for the cards.
 CivvisPolicy.settleDeck = function(turn, now)
 	local deck = CivvisPolicy.waiting;
-	if deck == nil then return false; end
+	if deck == nil then
+		if type(now) ~= "number" or not try(function() return CivvisPolicy.refreshHeld(turn); end, false) then
+			return false;
+		end
+		CivvisPolicy.waiting = { turn = turn, sent = now };
+		return true;
+	end
 	if deck.turn == turn and type(now) == "number" then
 		deck.since = deck.since or now;
 		local waited = now - deck.since;

@@ -1163,6 +1163,9 @@ impl AdvancedAi {
         // Train one home Counterspy when a standing Spaceport has no Spy
         // covering it and Spy capacity is open. See `advanced/home_counterspy.rs`.
         self.claim_queue_for_spaceport_guard(g, pid, plan);
+        // Train Spaceport-denial Spies on planning seats when Spy-routing
+        // denial genes are active and `science-denial-trains-spies` is off.
+        self.claim_planning_space_denial_spy(g, pid, plan);
         // `plaza-serves-the-scientist-2`: the Science Plaza's next tier
         // building (the Intelligence Agency's Spy slot and level) under
         // the same displacement rule. Exact no-op while the gene is off.

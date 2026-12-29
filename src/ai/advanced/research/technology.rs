@@ -1444,9 +1444,10 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<&'static str> {
-        if !self.plays_planning_rules() || !self.wartime_major_in_home_reach(g, pid, plan) {
+        if !self.plays_planning_rules() {
             return None;
         }
+        let in_home_reach = self.wartime_major_in_home_reach(g, pid, plan);
         let player = g.players.get(pid)?;
         let wartime_enemies: Vec<usize> = g
             .players
@@ -1456,7 +1457,47 @@ impl AdvancedAi {
             })
             .map(|other| other.id)
             .collect();
+        if wartime_enemies.is_empty() {
+            return None;
+        }
         let city_ids = g.player_city_ids(pid);
+        let known = &player.techs;
+        let needs_urban_defenses = || {
+            !known.contains(&crate::name!("steel"))
+                && city_ids.iter().any(|cid| {
+                    !g.cities[cid]
+                        .buildings
+                        .contains(&crate::name!("renaissance_walls"))
+                })
+        };
+        let science = Self::war_science_per_turn(g, pid);
+        let turns_left = f64::from(g.max_turns.saturating_sub(g.turn));
+        let within = |tech: Name, standard_cap: f64| -> bool {
+            let remaining = Self::war_remaining_research_cost(g, pid, tech);
+            let turns = (remaining / science).ceil();
+            turns > 0.0 && turns <= g.game_speed.scale(standard_cap) && turns < turns_left
+        };
+        let steel = crate::name!("steel");
+        if !in_home_reach {
+            // In the Modern+ era (`world_era >= 5`), start `Steel` (instant
+            // 400-HP Urban Defenses empire-wide for zero Production) as soon
+            // as an outgunned major war opens — waiting until enemy Tanks or
+            // Artillery arrive inside home reach loses cities before Steel lands.
+            let our_power = g.military_power(pid).max(1.0);
+            let strongest_enemy_power = wartime_enemies
+                .iter()
+                .map(|&other| g.military_power(other))
+                .fold(0.0_f64, f64::max);
+            if g.world_era >= 5
+                && (plan.strategy == GrandStrategy::Recovery
+                    || strongest_enemy_power >= our_power * 0.90)
+                && needs_urban_defenses()
+                && within(steel, 24.0)
+            {
+                return Some("steel");
+            }
+            return None;
+        }
         let visible = g.player_visibility(pid);
         let visible_enemy_cs = g
             .units
@@ -1469,26 +1510,8 @@ impl AdvancedAi {
             .map(|spec| spec.strength.max(spec.ranged_attack_strength()))
             .fold(0.0_f64, f64::max);
 
-        let science = Self::war_science_per_turn(g, pid);
-        let turns_left = f64::from(g.max_turns.saturating_sub(g.turn));
-        let within = |tech: Name, standard_cap: f64| -> bool {
-            let remaining = Self::war_remaining_research_cost(g, pid, tech);
-            let turns = (remaining / science).ceil();
-            turns > 0.0 && turns <= g.game_speed.scale(standard_cap) && turns < turns_left
-        };
-        let known = &player.techs;
-        let needs_urban_defenses = || {
-            !known.contains(&crate::name!("steel"))
-                && city_ids.iter().any(|cid| {
-                    !g.cities[cid]
-                        .buildings
-                        .contains(&crate::name!("renaissance_walls"))
-                })
-        };
-
         // 1. One-step Urban Defenses (`Rifling` already known -> `Steel`):
         // instant 400-HP walls in every city for zero Production.
-        let steel = crate::name!("steel");
         if known.contains(&crate::name!("rifling"))
             && needs_urban_defenses()
             && (g.world_era >= 4 || visible_enemy_cs >= 55.0)
@@ -1522,9 +1545,11 @@ impl AdvancedAi {
         {
             return Some("ballistics");
         }
-        // 4. `Steel` (Urban Defenses 400 HP empire-wide + Artillery).
-        if known.contains(&ballistics)
-            && needs_urban_defenses()
+        // 4. `Steel` (Urban Defenses 400 HP empire-wide + Artillery). Do not
+        // require `ballistics` already known: empires with Cavalry/Bombards
+        // (`city_lift >= 60`) bypass clause 3 yet still need Steel's 400-HP
+        // Urban Defenses against Modern/Atomic assaults.
+        if needs_urban_defenses()
             && (g.world_era >= 5 || visible_enemy_cs >= 55.0)
             && within(steel, 34.0)
         {
@@ -1848,6 +1873,62 @@ mod culture_tourism_tests {
             ai.technology_to_research(&g, 0, &plan),
             Some(crate::name!("flight")),
             "warring Culture seat facing >= 0.80x enemy power without Steel keeps wartime modernization ahead of Flight"
+        );
+    }
+
+    #[test]
+    fn modern_outgunned_war_triggers_steel_lifeline_without_ballistics_or_home_contact() {
+        let mut g = Game::new_full(2, 48, 28, 936_501, 250, 0, false);
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+        }
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        let home = g.found_city_for(0, (6, 8), None);
+        let far = g.found_city_for(1, (36, 20), None);
+        g.record_contact(0, 1);
+        g.at_war.insert((0, 1));
+        g.at_war.insert((1, 0));
+        g.world_era = 5;
+        g.turn = 115;
+        // Know all pre-Industrial techs (including metal_casting), NOT ballistics/rifling/steel,
+        // and hold a Cavalry (62 CS >= 60) that previously bypassed clause 3 & locked out clause 4.
+        g.players[0].techs.extend(
+            g.rules
+                .techs
+                .iter()
+                .filter(|(_, spec)| spec.era < 4)
+                .map(|(tech, _)| *tech),
+        );
+        g.spawn_test_unit("cavalry", 0, g.cities[&home].pos);
+        for _ in 0..4 {
+            g.spawn_test_unit("tank", 1, g.cities[&far].pos);
+        }
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            home,
+            crate::rules::Yields {
+                science: 220.0,
+                ..Default::default()
+            },
+        );
+        g.board_written();
+
+        let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Conquest,
+            target_player: Some(1),
+            target_city: Some(far),
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+        assert_eq!(
+            ai.wartime_defense_lifeline_goal(&g, 0, &plan),
+            Some("steel"),
+            "Modern-era outgunned war triggers proactive Steel lifeline even before enemy enters home reach and without ballistics"
         );
     }
 }

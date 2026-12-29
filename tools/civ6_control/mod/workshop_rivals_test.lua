@@ -2053,7 +2053,7 @@ local function strategyNames()
     assert(first.tip == "Leader 2 / Known empire 2[NEWLINE]CIVVIS ProdMaxxer"..suffix, first.tip)
     row.players[0].met[1] = 7
     events.DiplomacyMeet(1,0)
-    local expected = plain.."[NEWLINE]Lv 8 (Deity) CIVVIS HolyRoller"..suffix
+    local expected = plain.."[NEWLINE]Lv 8 (Deity) CIVVIS LeapOfFaith"..suffix
     assert(second.tip == expected, second.tip)
     events.LocalPlayerTurnBegin()
     assert(second.tip == expected, "duplicate name on repeated refresh")
@@ -2066,7 +2066,7 @@ local function strategyNames()
     -- UI mods (CQUI, Better Leader Icon) append intel lines after the localized title.
     second.tip = plain .. "[NEWLINE]Extra mod intel"
     events.UserOptionChanged()
-    local modExpected = plain .. "[NEWLINE]Extra mod intel[NEWLINE]Lv 8 (Deity) CIVVIS HolyRoller" .. suffix
+    local modExpected = plain .. "[NEWLINE]Extra mod intel[NEWLINE]Lv 8 (Deity) CIVVIS LeapOfFaith" .. suffix
     assert(second.tip == modExpected, second.tip)
     events.LocalPlayerTurnBegin()
     assert(second.tip == modExpected, "no duplicate label on modded multi-line tooltip")
@@ -2088,7 +2088,7 @@ local function strategyNames()
         end
         local _, icon = ribbon(fixed, 0, 1)
         load(fixed)
-        local handle = blocked and "JackOfAllTrades" or "HolyRoller"
+        local handle = blocked and "JackOfAllTrades" or "LeapOfFaith"
         assert(icon.tip == plain.."[NEWLINE]CIVVIS "..handle..suffix, icon.tip)
     end
 
@@ -2354,7 +2354,7 @@ local function screen()
     assert(controls.Title.text=="ProdMaxxer" and controls.Status.text=="Industry")
     -- The Mac report font draws a box for a right arrow. Use its existing divider.
     assert(controls.Caption.text == "Playbook guide   /   Create Game   /   Choose AI")
-    local expectedBooks = {"ForwardSettle", "JackOfAllTrades", "SiegeTheDay", "SwingVote", "MoonshotMaven", "TouristTrap", "HolyRoller"}
+    local expectedBooks = {"ForwardSettle", "JackOfAllTrades", "SiegeTheDay", "SwingVote", "MoonshotMaven", "TouristTrap", "LeapOfFaith"}
     for _, name in ipairs(expectedBooks) do
         buttons.Previous()
         assert(controls.Title.text == name and controls.HistoryLabel.text == "COUNTERPLAY" and #controls.History.text > 0, name)

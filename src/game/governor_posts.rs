@@ -141,6 +141,8 @@ impl Game {
             let key = Self::post_key(governor, city);
             player.counters.insert(key, forgotten);
         }
+        // The Envoys Amani counted for go with her.
+        self.end_broken_levies();
     }
 
     /// A Governor leaves the city-state that war has reached, and waits without a post for

@@ -22878,3 +22878,67 @@ fn culture_spending_blitzes_multiple_rock_bands_across_cities_and_keeps_recovery
         "Recovery reserve remains untouched"
     );
 }
+
+#[test]
+fn planning_culture_values_bounded_campus_beside_theater_until_computers() {
+    let mut g = Game::new_full(2, 30, 18, 88_221, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+    }
+    let c1 = g.found_city_for(0, (6, 6), None);
+    let _c2 = g.found_city_for(0, (12, 6), None);
+    let _c3 = g.found_city_for(0, (18, 6), None);
+    let _c4 = g.found_city_for(0, (6, 12), None);
+    let _r1 = g.found_city_for(1, (22, 12), None);
+    g.cities.get_mut(&c1).unwrap().pop = 7;
+    g.players[0].techs.insert(crate::name!("writing"));
+    g.players[0].civics.insert(crate::name!("drama_poetry"));
+    // Place a Theater Square in c1 and find an adjacent flat tile for Campus.
+    let owned: Vec<Pos> = g.cities[&c1]
+        .owned_tiles
+        .iter()
+        .copied()
+        .filter(|pos| *pos != g.cities[&c1].pos)
+        .collect();
+    let ts_pos = owned[0];
+    let camp_pos = owned[1];
+    g.map.tiles.get_mut(&ts_pos).unwrap().district = Some(crate::name!("theater_square"));
+    g.cities
+        .get_mut(&c1)
+        .unwrap()
+        .districts
+        .insert(crate::name!("theater_square"), ts_pos);
+    g.board_written();
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    };
+    let campus = Item::District {
+        district: crate::name!("campus"),
+        pos: camp_pos,
+    };
+    let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    let counts = ai.counts(&g, 0);
+    let before_computers = ai.production_value(&g, 0, c1, &campus, &plan, &counts);
+
+    g.players[0].techs.insert(crate::name!("flight"));
+    g.players[0].techs.insert(crate::name!("radio"));
+    g.players[0].techs.insert(crate::name!("computers"));
+    g.board_written();
+    let after_computers = ai.production_value(&g, 0, c1, &campus, &plan, &counts);
+    assert!(
+        before_computers > after_computers * 1.5 && before_computers > after_computers + 5.0,
+        "planning Culture seat should value bounded Campus before Flight/Radio/Computers ({before_computers:.1} vs {after_computers:.1})"
+    );
+}

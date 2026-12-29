@@ -330,6 +330,7 @@ fn play(tables: &Tables, seed: u64, index: usize) -> Vec<Value> {
     setup.speed = "online".to_string();
     setup.difficulty = "prince".to_string();
     setup.barbarian_difficulty = "deity".to_string();
+    setup.fixed_barbarian_level = true;
     // The rating's own maps: Pangaea for a duel, Continents for a full table.
     setup.map_script = if players == 2 {
         MapScript::Pangaea

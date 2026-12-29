@@ -456,9 +456,9 @@
      the notes. A list too narrow for two columns (a phone, a list in the
      right-hand column, or one tournament in the row of them) stands the two
      parts one under the other. */
-  .tour-split { display: grid; gap: 8px 0; }
+  .tour-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 0; }
   .tour-ident, .tour-body { min-width: 0; }
-  .tour-body { display: grid; gap: 8px; align-content: start; }
+  .tour-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; }
   /* The third is the list's own, gutter and all, so the two parts line up
      from one list to the next. */
   @container tour (min-width: 640px) {
@@ -499,6 +499,7 @@
     .tour-head { display: block; }
     .tour-figure { margin-top: 6px; text-align: left; }
   }
+  @media (max-width: 600px) { .tour-rate { white-space: normal; } }
 
   /* A square per game, in the order played: a win in gold, a loss in slate,
      a game still to be played as an outline. Hovering a square names the
@@ -878,6 +879,9 @@
   @container tour (max-width: 400px) {
     .tour-bench tr > :nth-last-child(n + 3):not(:nth-child(-n + 2)) { display: none; }
   }
+  @container tour (max-width: 240px) {
+    .tour-bench tr > :nth-last-child(n + 2):not(:nth-child(-n + 2)) { display: none; }
+  }
   .tour-bench { border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .tour-bench th, .tour-bench td { padding: 3px 6px 3px 0; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; }
   @container bench (max-width: 519px) {
@@ -995,6 +999,10 @@
     border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  @media (pointer: coarse) {
+    .fine > summary, .sp-early summary, .tour-hyper-box > summary { padding: 7px 0; }
+    .tour-reel-step { min-width: 36px; min-height: 36px; }
+  }
 </style>
 </head>
 <body>
@@ -1287,8 +1295,8 @@
           Most tournaments test every rule at once; those marked &#8220;few rules&#8221; test only a few.
           Until August 23, 2026 each game was played twice on the same map, the second time with every tested rule switched the other way (&#8220;played twice&#8221;).
           Since December 12, 2026 a third of a batch allows every victory, a third has Diplomatic off, and a third has Religious off too; &#8220;Won by&#8221; counts the first third.
-          A rule counts as on by default in a batch when more than half its players were meant to have it on.
-          &#8220;Rules changed&#8221; is against the tournament of every rule before it: turned on, turned off, or moved to another version.
+          A rule counts as on by default in a batch when more than half its players were assigned it.
+          &#8220;Rules changed&#8221; compares against the previous full-rule tournament: turned on, turned off, or moved to another version.
           Each version of a rule counts as a rule.
           Dates are UTC.
         </p>
@@ -2172,9 +2180,11 @@
         line("In the pool", num(p.pool));
         if (p.games != null) line("Games", num(p.games));
         tip.hidden = false;
-        const scale = (plot.clientWidth || W) / W;
+        const plotW = plot.clientWidth || W, scale = plotW / W;
         const wide = tip.offsetWidth || 200;
-        tip.style.left = Math.max(0, x * scale > (plot.clientWidth || W) / 2 ? x * scale - wide - 10 : x * scale + 10) + "px";
+        const px = x * scale;
+        const raw = px > plotW / 2 ? px - wide - 10 : px + 10;
+        tip.style.left = Math.max(0, Math.min(Math.max(0, plotW - wide), raw)) + "px";
       };
       const nearest = (event) => {
         const frame = svg.getBoundingClientRect();

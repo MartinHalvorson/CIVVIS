@@ -18,6 +18,8 @@ use super::*;
 
 #[path = "decision/incoming_peace.rs"]
 mod incoming_peace;
+#[path = "decision/plot_upkeep.rs"]
+mod plot_upkeep;
 #[path = "decision/production_focus.rs"]
 mod production_focus;
 
@@ -113,7 +115,15 @@ fn play_turn<'a>(
     ai.expect_standing_production(arm.roster_plan && memory.last_look == look);
     memory.last_look = look;
 
-    let mut turn = Turn::plan(mirror_state, ai, snapshot, state, memory, told);
+    let mut turn = Turn::plan(
+        mirror_state,
+        ai,
+        snapshot,
+        state,
+        memory,
+        told,
+        arm.roster_plan,
+    );
     let work = turn.cross_the_plan(arm.withheld);
     turn.cross_the_queues();
     let plan = turn.ai.plan_report();
@@ -246,6 +256,7 @@ impl<'a> Turn<'a> {
         state: &'a StateSnapshot,
         memory: &'a mut DecisionMemory,
         told: bool,
+        roster_plan: bool,
     ) -> Self {
         let game = &mirror.game;
         let ours = &mut memory.ours;
@@ -270,6 +281,9 @@ impl<'a> Turn<'a> {
             });
 
         let mut planned = game.clone_for_live_orders();
+        if roster_plan {
+            plot_upkeep::reserve(&mut planned, state);
+        }
         // Of the `EndTurn` a plan closes with only whose turn comes next is read.
         planned.close_without_a_next_turn();
         // A hostile seen as the frame opened stays known while our own units walk out
@@ -584,8 +598,11 @@ impl Turn<'_> {
         let (mirror, state) = (self.mirror, self.state);
         let ours = &mut self.memory.ours;
         let orders = &mut self.orders;
-        let hints =
-            append_next_production_hints(self.ai, &self.planned, mirror, state, orders, ours);
+        let hints = if can_wait_for_production(state, orders) {
+            0
+        } else {
+            append_next_production_hints(self.ai, &self.planned, mirror, state, orders, ours)
+        };
         let repairs = native_industrial_repair::prioritize(mirror, state, orders, ours);
         let lijia = native_yongle_lijia::prioritize(mirror, state, orders, ours);
         self.note(
@@ -610,6 +627,37 @@ impl Turn<'_> {
             self.opening.walls_adopted,
         );
     }
+}
+
+/// Normal turn yields arrive after Single Player has handed the seat back,
+/// when the controller has discarded its hints. A same-turn rush can finish
+/// earlier. Keep its fallback, and the fallback on every repair board.
+pub(super) fn can_wait_for_production(state: &StateSnapshot, orders: &[Order]) -> bool {
+    if !state.seat.computer || !state.production_recheck {
+        return false;
+    }
+    // Physical Great Person activations are appended after cross_the_queues.
+    if state.units.iter().any(|unit| {
+        unit.great_person
+            .as_ref()
+            .is_some_and(|person| person.can_activate)
+    }) {
+        return false;
+    }
+    !orders
+        .iter()
+        .any(|order| match (order.kind, order.verb.as_deref()) {
+            ("unit", Some(verb)) => {
+                matches!(
+                    verb,
+                    "REMOVE_FEATURE" | "HARVEST_RESOURCE" | "ACTIVATE_GREAT_PERSON"
+                ) || verb.starts_with("CONTRIBUTE_")
+            }
+            ("purchase" | "purchase_faith", Some(item)) => state.cities.iter().any(|city| {
+                Some(city.id) == order.subject && city.producing.as_deref() == Some(item)
+            }),
+            _ => false,
+        })
 }
 
 // ---- deals, people and peace --------------------------------------------------
@@ -941,7 +989,7 @@ impl Turn<'_> {
     }
 
     /// Make each unit's steps one order to its last hex, where the host can walk the
-    /// whole way, and mend the ends that a unit of ours stands on.
+    /// whole way, and avoid stopping on occupied tiles.
     fn fold_walks(&mut self) -> Walks {
         let (mirror, state) = (self.mirror, self.state);
         // Shorten the raw walk first so the probe and every path consumer
@@ -963,8 +1011,8 @@ impl Turn<'_> {
         self.note("wounded_local_routes", local_routes.len());
         let steps = open_walk_steps(&self.orders);
 
-        let held = friendly_held_on_board(&self.orders, mirror);
-        let crossed = cross_friendly_held_steps(&mut self.orders, held);
+        let held = held_on_board(&self.orders, mirror);
+        let crossed = cross_held_steps(&mut self.orders, held);
         self.note("own_line_crossed", crossed);
         let (orders, waiting, folded) = coalesce_unit_paths_except(
             std::mem::take(&mut self.orders),
@@ -977,7 +1025,7 @@ impl Turn<'_> {
         self.note("noop_opening_moves_dropped", dropped);
         self.note("coalesced_path_steps", folded);
         if self.ai.own_column_is_not_a_refusal_enabled() && !steps.is_empty() {
-            let held = friendly_held_on_board(&self.orders, mirror);
+            let held = held_on_board(&self.orders, mirror);
             let moved = retarget_friendly_held_walks(&mut self.orders, &steps, held);
             self.note("own_column_retargeted", moved);
         }
@@ -1579,7 +1627,15 @@ mod tests {
         let mut ai = AdvancedAi::new();
         ai.enable_live_bridge();
         let mut memory = DecisionMemory::default();
-        let turn = Turn::plan(&mirror, &mut ai, &snapshot, &state, &mut memory, false);
+        let turn = Turn::plan(
+            &mirror,
+            &mut ai,
+            &snapshot,
+            &state,
+            &mut memory,
+            false,
+            false,
+        );
 
         let rival = |game: &Game| {
             let city = game.cities.values().find(|city| city.owner == 1).unwrap();
@@ -1632,7 +1688,15 @@ mod tests {
         state.frame = 1;
         let mut ai = AdvancedAi::new();
         ai.enable_live_bridge();
-        let mut turn = Turn::plan(&mirror, &mut ai, &snapshot, &state, &mut memory, false);
+        let mut turn = Turn::plan(
+            &mirror,
+            &mut ai,
+            &snapshot,
+            &state,
+            &mut memory,
+            false,
+            false,
+        );
         turn.orders = vec![
             order(10, "MOVE_TO", (5, 4)),
             order(10, "RANGE_ATTACK", (5, 5)),

@@ -630,6 +630,7 @@ impl Game {
         wall_mult: f64,
         bypass_walls: bool,
     ) {
+        self.a_free_city_was_hurt(cid, attacker);
         let (wall, max) = {
             let c = &self.cities[&cid];
             (c.wall_hp, self.city_max_wall_hp(c))

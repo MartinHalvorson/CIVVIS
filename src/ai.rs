@@ -415,6 +415,7 @@ mod barbarians;
 /// Builders: what a Builder improves next and which city trains the next one.
 /// See `ai/builders.rs`.
 mod builders;
+mod camp_guard;
 mod campus_buildings;
 mod campus_sites;
 /// Inside `settle-sooner`: a land explorer's fog goal must border ground a
@@ -3504,9 +3505,17 @@ impl BasicAi {
             .map(|player| player.id)
             .collect();
         if enemies.is_empty() {
-            // Once its three-unit garrison is filled, a peaceful city-state
-            // may develop infrastructure or simply leave Production idle.
-            return 3;
+            // Once its garrison is filled, a peaceful city-state may develop
+            // infrastructure or simply leave Production idle. A city wants the
+            // whole root of its population as defenders (`3c0210` in the Windows
+            // library), and live city-states keep three before one asks for them.
+            let wanted = |cid: &u32| f64::from(g.cities[cid].pop).sqrt() as usize;
+            return g
+                .player_city_ids(pid)
+                .iter()
+                .map(wanted)
+                .sum::<usize>()
+                .max(3);
         }
         let cities = g.player_city_ids(pid);
         let nearby_hostiles = g
@@ -3528,6 +3537,25 @@ impl BasicAi {
             .filter(|city| city.owner == pid)
             .min_by_key(|city| (city.original_owner != pid, city.id))
             .map(|city| city.pos)
+    }
+
+    /// Where `uid`, a unit of a city-state or of the Free Cities, belongs.
+    fn minor_home_of(g: &Game, uid: u32) -> Option<Pos> {
+        let owner = g.units[&uid].owner;
+        if g.players[owner].is_free_city {
+            return g.home_of_a_rebel(uid);
+        }
+        Self::minor_home(g, owner)
+    }
+
+    /// A city-state that is at war with no major trains nothing more once it has six units,
+    /// Builders and all: any other gets the value of what cannot be built (`5130f0` in the
+    /// Windows library).
+    fn minor_has_units_enough(g: &Game, pid: usize) -> bool {
+        const MOST_IN_PEACE: usize = 6;
+        g.players[pid].is_city_state()
+            && !g.at_war_with_a_major(pid)
+            && g.player_unit_ids(pid).len() >= MOST_IN_PEACE
     }
 
     fn minor_enemy_near_home(g: &Game, pid: usize, enemy: usize) -> bool {
@@ -5496,7 +5524,17 @@ impl BasicAi {
     /// inheriting the major civilization's ancillary government/religion pass.
     /// Lower difficulties reach Masonry first; Immortal and Deity already have
     /// setup-granted Walls and can move directly toward their specialty.
+    ///
+    /// What was put aside and is nearer than the study under way comes first. Half the
+    /// civilizations' discoveries leave it one point short of each, and live city-states
+    /// finish what they are owed on consecutive turns.
     fn minor_research(&self, g: &mut Game, pid: usize) {
+        if let Some(tech) = g.nearest_study(pid, true) {
+            let _ = g.apply(pid, &Action::Research { tech });
+        }
+        if let Some(civic) = g.nearest_study(pid, false) {
+            let _ = g.apply(pid, &Action::Civic { civic });
+        }
         if g.players[pid].research.is_none() {
             let avail = Self::era_window_techs(g, pid);
             if !avail.is_empty() {
@@ -7272,7 +7310,7 @@ impl BasicAi {
         allow_livelock_retread: bool,
     ) -> bool {
         if self.minor && (!self.barb || !self.barbarian_tactics) {
-            let Some(home) = Self::minor_home(g, g.units[&uid].owner) else {
+            let Some(home) = Self::minor_home_of(g, uid) else {
                 return false;
             };
             let from_home = g.wdist(home, from);
