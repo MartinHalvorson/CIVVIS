@@ -13,6 +13,13 @@ end
 setmetatable(_G, { __index = function() return stub() end })
 assert(loadfile(here .. "/CivvisControlAgent.lua"))()
 local menus = assert(rawget(_G, "CivvisMenus"))
+local modeReads, shuffled = 0, false
+GameConfiguration = { GetValue = function(key)
+ if key == "GAMEMODE_TREE_RANDOMIZER" then modeReads = modeReads + 1 end
+ return shuffled
+end }
+GameCapabilities = { HasCapability = function() return false end }
+GameInfo = { Capabilities = {} }
 assert(type(menus.research_quote) == "function", "production quote helper missing")
 local cost, progress = 150, 70
 local techs = {
@@ -74,13 +81,30 @@ local env = setmetatable({
 }, { __index = _G })
 local export = assert(loadstring(block .. "\nreturn techs, boosted_techs, research_quotes"))
 setfenv(export, env)
+modeReads = 0
 local completed, boosted, quotes = export()
+assert(modeReads == 1, "read the mode once for the entire price list")
 assert(#completed == 1 and completed[1] == "TECH_MINING")
 assert(#boosted == 1 and boosted[1] == "TECH_RADIO")
 assert(#quotes == 2 and quotes[1].t == "TECH_RADIO" and quotes[2].t == "TECH_ADVANCED_FLIGHT")
 assert(quotes[1].c == 200 and quotes[1].p == 60)
 assert(quotes[2].c == 300 and quotes[2].p == 90)
 assert(source:find("research_quotes = research_quotes,", 1, true), "quote list is not wired to the state event")
+-- Shuffle must not reveal a hidden target through an earned Eureka. A
+-- missing live visibility answer is insufficient to read prices or boosts.
+shuffled = true
+local seen, boostReads = {}, {}
+techs.IsTechRevealed = function(_, i)
+ seen[i] = (seen[i] or 0) + 1
+ if i == 4 then error("visibility unavailable") end
+ return i == 3
+end
+techs.HasBoostBeenTriggered = function(_, i) boostReads[#boostReads+1] = i; return true end
+completed, boosted, quotes = export()
+assert(#completed == 1 and #boosted == 1 and boosted[1] == "TECH_ADVANCED_FLIGHT")
+assert(#quotes == 1 and quotes[1].t == "TECH_ADVANCED_FLIGHT")
+assert(seen[2] == 1 and seen[3] == 1 and seen[4] == 1 and table.concat(boostReads) == "3")
+shuffled = false
 techs = nil
 completed, boosted, quotes = export()
 assert(#completed == 0 and #boosted == 0 and #quotes == 0)
@@ -89,7 +113,7 @@ assert(#completed == 0 and #boosted == 0 and #quotes == 0)
 -- Inspirations. A failed progress read must not lose the boost itself.
 local culture_block = assert(source:match("(local inspiration_progress;.-)\n\tlocal civic, civic_progress;"))
 local civic_export = assert(loadstring(
- "local civics, boosted_civics = {}, {};\n" .. culture_block ..
+ "local civics, boosted_civics = {}, {}; local shuffle = CivvisMenus.treeShuffled();\n" .. culture_block ..
  "\nreturn civics, boosted_civics, inspiration_progress"))
 local culture_rows = {
  { Index = 1, CivicType = "CIVIC_CODE_OF_LAWS" },
@@ -119,6 +143,15 @@ assert(#inspired == 3 and inspired[2] == "CIVIC_FEUDALISM")
 assert(table.concat(reads, ",") == "3,4,5")
 assert(bank.CIVIC_DIGITAL_DEMOCRACY == 717 and bank.CIVIC_RECORDED_HISTORY == 0)
 assert(bank.CIVIC_FEUDALISM == nil)
+shuffled, reads = true, {}
+culture.IsCivicRevealed = function(_, i) return i == 3 end
+civics, inspired, bank = civic_export()
+assert(#civics == 1 and #inspired == 1 and inspired[1] == "CIVIC_DIGITAL_DEMOCRACY")
+assert(table.concat(reads) == "3" and bank.CIVIC_DIGITAL_DEMOCRACY == 717)
+reads, culture.IsCivicRevealed = {}, nil
+civics, inspired, bank = civic_export()
+assert(#civics == 1 and #inspired == 0 and #reads == 0 and bank == nil)
+shuffled = false
 assert(source:find("inspiration_progress = inspiration_progress,", 1, true))
 for _, bad in ipairs({ -1, 0/0, math.huge, "unknown" }) do
  culture.GetCulturalProgress = function() return bad end

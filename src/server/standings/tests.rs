@@ -23,7 +23,7 @@ fn full_standings_follow_host_ids_and_leave_the_decision_board_alone() {
             json!({"kind":"mirror_standings", "turn":30, "frame":1, "local_player":2, "rows":[
                 {"player":2,"alive":true,"production":0,"food":0,"cities":0},
                 {"player":1,"alive":true,"production":161.688,"food":262,"cities":10,
-                 "population":85,"military":190,"unit_count":35,"military_unit_count":16,
+                 "population":85,"military":190,"unit_count":35,"military_unit_count":16,"civvis_opening":"holy",
                  "avg_food_surplus":9.2,"gold_yield":97,"gold_per_turn":-13,"p10_amenity_surplus":-1.1},
                 {"player":0,"alive":true,"civ":"CIVILIZATION_EGYPT","science":75,"production":84}
             ]}),
@@ -39,11 +39,14 @@ fn full_standings_follow_host_ids_and_leave_the_decision_board_alone() {
     assert_eq!(state.rivals[0].cities.len(), 1);
     assert!(state.rivals[0].public_stats.production.is_none());
     assert!(state.rivals[0].public_stats.unit_count.is_none());
+    assert_eq!(table.rows[&2]["civvis_opening"], "holy");
+    assert!(table.rows[&1]["civvis_opening"].is_null());
     let mut us = json!({"id":0});
     table.apply(30, &mut us);
     assert_eq!(us["yields"]["production"], 0.0);
     let mut rival = json!({"id":2,"yields":{"production":25}});
     table.apply(30, &mut rival);
+    assert!(rival["civvis_opening"].is_null());
     assert_eq!(rival["yields"]["production"], 161.7);
     assert_eq!(rival["cities"], 10);
     assert_eq!(rival["unit_count"], 35);

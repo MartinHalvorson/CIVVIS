@@ -9,7 +9,7 @@ local function read(fn, fallback)
     return fallback
 end
 local env = setmetatable({
-    CivvisK = {readEra = read}, try = read,
+    CivvisK = {readEra = read}, try = read, cfg = {},
     GameInfo = {Units = {[1] = {FormationClass = "FORMATION_CLASS_AIR"}}},
     Players = {}, PlayerConfigurations = {}, PlayerManager = {},
     YieldTypes = {PRODUCTION = 0, FOOD = 1},
@@ -65,6 +65,54 @@ assert(met.unit_count == 1 and met.military_unit_count == 1)
 assert(met.gold_yield == 8 and met.gold_per_turn == -3)
 assert(unmet.player == 0 and unmet.production == 164.5 and unmet.suzerain_count == 3)
 assert(public.production == nil and public.unit_count == nil, "the rival state must stay fogged")
+-- Each rival's assignment lives in the observer record only. Later plans
+-- can differ. Reading it must never ask the gameplay script to pick one.
+local lineup, properties, memory = "site", {}, {}
+env.GameConfiguration = {GetValue = function(key)
+    assert(key == "CIVVIS_LINEUP")
+    return lineup
+end}
+env.Game = {GetProperty = function(_, key) return properties[key] end}
+for id = 0, 2 do
+    env.Players[id].IsHuman = function() return false end
+    env.Players[id].GetProperty = function(_, key) return memory[key] end
+end
+memory.CivvisRivalsMemory1 = "moonshot|tourist|18|27"
+properties.CivvisRivalsSite1 = "10=siege,0=foundry,11=swing,1=holy"
+env.cfg.AiFixSeats = "0,1,2"
+us, met, unmet = report()
+assert(us.civvis_opening == nil and met.civvis_opening == "holy" and unmet.civvis_opening == "foundry")
+assert(public.civvis_opening == nil and public.hotseat_lane == nil)
+env.cfg.AiFixSeats = "0,11"
+us, met, unmet = report()
+assert(not met.civvis_opening and unmet.civvis_opening == "foundry")
+env.cfg.AiFixSeats, env.cfg.AiFixTrial, env.cfg.AiFixRest = "1", true, "0"
+memory.CivvisTrialRivalsMemory1 = "jack|swing|70|81"
+us, met, unmet = report()
+assert(met.civvis_opening == "jack" and unmet.civvis_opening == "foundry")
+lineup = "mixed"
+us, met, unmet = report()
+assert(met.civvis_opening == "jack" and unmet.civvis_opening == "moonshot")
+lineup = "forward"
+assert(select(2, report()).civvis_opening == "forward")
+memory.CivvisTrialRivalsMemory1 = nil
+assert(not select(2, report()).civvis_opening, "no assignment yet")
+env.cfg = {AiFixSeats = ""}
+assert(not select(2, report()).civvis_opening)
+env.cfg.AiFixSeats = "1"
+env.Players[1].IsHuman = function() return true end
+assert(not select(2, report()).civvis_opening)
+-- Dev Playtesting has the configured Hot Seat lanes, even for players
+-- marked human by the engine. No lane applies to a Firaxis player.
+env.cfg = {Hotseat = true, HotseatPersonBoard = true, HotseatSeats = {1},
+    VictoryLane = "civvis", HotseatSeatLanes = {["1"] = "science"}}
+us, met, unmet = report()
+assert(not us.hotseat_lane and met.hotseat_lane == "science" and not unmet.hotseat_lane)
+env.cfg.HotseatSeatLanes = {}
+assert(select(2, report()).hotseat_lane == "civvis")
+env.cfg.HotseatSeat = 2
+assert(not select(2, report()).hotseat_lane, "a decision worker only knows its own lane")
+env.cfg = {}
 for _, row in ipairs({us, met, unmet}) do
     for _, value in pairs(row) do assert(type(value) ~= "table", "no unit or city details") end
 end
