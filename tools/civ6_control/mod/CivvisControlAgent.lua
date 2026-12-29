@@ -25145,14 +25145,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		-- while an enemy stands before a city without walls.
 		if not immediateThreat and CivvisK.heldProject(current) ~= nil then
 			CivvisK.heroes.next[cityId] = row2.Hash;
-			if x ~= nil or y ~= nil then
-				civvisBuild[cityId] = resolved;
-				civvisBuild[tostring(cityId) .. ":next"] = resolved;
-				civvisBuild[tostring(cityId) .. ":next-plot"] = { x = x, y = y };
-			else
-				civvisBuild[cityId], civvisBuild[tostring(cityId) .. ":next"],
-					civvisBuild[tostring(cityId) .. ":next-plot"] = resolved, nil, nil;
-			end
+			local hasPlot = x ~= nil or y ~= nil;
+			civvisBuild[cityId], civvisBuild[tostring(cityId) .. ":next"],
+				civvisBuild[tostring(cityId) .. ":next-plot"] =
+				resolved, hasPlot and resolved or nil, hasPlot and { x = x, y = y } or nil;
 			return true, "after_the_hero";
 		end
 		-- An opening Settler is a commitment, not a provisional queue suggestion.
