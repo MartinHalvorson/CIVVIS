@@ -17,7 +17,6 @@ mod camp_recruits;
 mod raids;
 mod scout_reports;
 mod scouting;
-use raids::RAID_SPAWN_RATE;
 pub use raids::{BarbCampPlans, BarbRaidStage};
 
 /// `TRIBE_CAVALRY`'s `ResourceRange` in `Barbarians.xml`.
@@ -32,6 +31,11 @@ const BARBARIAN_NAVAL_ISLE: usize = 15;
 /// `<Replace Name="BARBARIAN_TECH_PERCENT" Value="50" />`): the share of the
 /// major civilizations that must know a technology before the Barbarians do.
 const BARBARIAN_TECH_PERCENT: usize = 50;
+
+/// How far from a new camp its first Scout may start, and how far from a
+/// standing one a later Scout. The library holds both numbers.
+const FIRST_SCOUT_RANGE: i32 = 3;
+const NEXT_SCOUT_RANGE: i32 = 2;
 
 /// The three `BarbarianTribes` rows in `Base/Assets/Gameplay/Data/Barbarians.xml`.
 /// A camp's tribe fixes which unit classes it raises.
@@ -265,7 +269,7 @@ impl Game {
             }
             _ => {}
         }
-        self.barb_camps.insert(pos, self.turn + 2);
+        self.barb_camps.insert(pos, self.turn);
         self.barb_camp_sites.insert(pos, self.turn);
         self.wind_the_first_recruit_clock(pos);
         self.spawn_barbarian_camp_units(pos);
@@ -567,42 +571,84 @@ impl Game {
     /// at turn 100.
     ///
     /// Dead majors, city-states, the Free Cities and the Barbarians themselves
-    /// are not counted. With no major left alive nothing is known by this
-    /// half of the rule.
-    ///
-    /// The other half is the barbarian rung's field clock
-    /// (`DifficultySpec::barb_field_techs`): the Barbarians of a Deity table
-    /// know what half of five Deity AIs know by that turn, whoever sits at
-    /// this board. The clock is in Online turns; a slower speed reaches each
-    /// entry proportionally later (`GameSpeed::cost_percent`).
-    ///
-    /// Sailing, Bronze Working and Shipbuilding are theirs from the start
-    /// (`TechSpec::barbarian_free`): live camps sail Quadriremes from turn 15.
-    pub(crate) fn barbarian_known_techs(&self) -> BTreeSet<&'static str> {
+    /// are not counted. What they have learned they keep: the game skips a
+    /// technology they already know, so the death of a civilization that knew
+    /// it takes nothing back. Civics go the same way; only the Privateer needs
+    /// one.
+    pub(super) fn barbarians_learn(&mut self) {
         let majors: Vec<&Player> = self
             .players
             .iter()
             .filter(|p| p.alive && p.is_major())
             .collect();
-        let field = &self.barbarian_spec().barb_field_techs;
-        let online_turn = self.turn * 50 / self.game_speed.cost_percent().max(1);
-        self.rules
+        let enough =
+            |knowers: usize| knowers > 0 && knowers * 100 >= majors.len() * BARBARIAN_TECH_PERCENT;
+        let techs: Vec<Name> = self
+            .rules
             .techs
             .iter()
-            .filter(|(name, spec)| {
-                let knowers = majors.iter().filter(|p| p.techs.contains(*name)).count();
-                spec.barbarian_free
-                    || (knowers > 0 && knowers * 100 >= majors.len() * BARBARIAN_TECH_PERCENT)
-                    || field
-                        .get(name.as_str())
-                        .is_some_and(|turn| *turn <= online_turn)
+            .map(|(name, _)| *name)
+            .filter(|name| {
+                !self.barb_techs.contains(name)
+                    && enough(majors.iter().filter(|p| p.techs.contains(name)).count())
             })
-            .map(|(name, _)| name.as_str())
-            .collect()
+            .collect();
+        let civics: Vec<Name> = self
+            .rules
+            .civics
+            .iter()
+            .map(|(name, _)| *name)
+            .filter(|name| {
+                !self.barb_civics.contains(name)
+                    && enough(majors.iter().filter(|p| p.civics.contains(name)).count())
+            })
+            .collect();
+        for name in techs {
+            self.barb_techs.insert(name);
+        }
+        for name in civics {
+            self.barb_civics.insert(name);
+        }
     }
 
-    /// What a tribe can field in one role: the units of its classes whose
-    /// technology the Barbarians know (`barbarian_known_techs`). The two
+    /// Whether the Barbarians know `tech`: they have learned it
+    /// (`barbarians_learn`), or it is theirs from the start
+    /// (`TechSpec::barbarian_free`: Sailing, Bronze Working and Shipbuilding;
+    /// live camps sail Quadriremes from turn 15).
+    ///
+    /// A measured table (`Game::fixed_barbarian_level`) adds its rung's field
+    /// clock (`DifficultySpec::barb_field_techs`): there the Barbarians know
+    /// what half of five Deity AIs know by that turn, whoever sits at this
+    /// board. The game has no such dates. The clock is in Online turns; a
+    /// slower speed reaches each entry proportionally later
+    /// (`GameSpeed::cost_percent`).
+    pub(crate) fn barbarians_know(&self, tech: Name) -> bool {
+        self.barb_techs.contains(&tech)
+            || self
+                .rules
+                .techs
+                .get(tech.as_str())
+                .is_some_and(|spec| spec.barbarian_free)
+            || (self.fixed_barbarian_level
+                && self
+                    .barbarian_spec()
+                    .barb_field_techs
+                    .get(tech.as_str())
+                    .is_some_and(|turn| {
+                        *turn <= self.turn * 50 / self.game_speed.cost_percent().max(1)
+                    }))
+    }
+
+    /// Whether the Barbarians know all that `spec` asks for.
+    fn barbarians_may_raise(&self, spec: &crate::rules::UnitSpec) -> bool {
+        spec.tech.is_none_or(|tech| self.barbarians_know(tech))
+            && spec
+                .civic
+                .is_none_or(|civic| self.barb_civics.contains(&civic))
+    }
+
+    /// What a tribe can field in one role: the units of its classes the
+    /// Barbarians know how to make (`barbarians_know`). The two
     /// `UNIT_BARBARIAN_*` riders are nobody else's to build, and a Galley
     /// is always eligible, even before any major has researched Sailing.
     pub(crate) fn barbarian_tribe_pool(
@@ -610,7 +656,6 @@ impl Game {
         tribe: BarbarianTribe,
         role: BarbarianRole,
     ) -> Vec<Name> {
-        let known = self.barbarian_known_techs();
         self.rules
             .units
             .iter()
@@ -618,51 +663,47 @@ impl Game {
                 (spec.class == "military" || role == BarbarianRole::Support)
                     && (spec.buildable || name.as_str().starts_with("barbarian_"))
                     && spec.unique_to.is_none()
-                    && spec.civic.is_none()
                     && Self::barbarian_role_admits(
                         tribe,
                         role,
                         name.as_str(),
                         &spec.promotion_class,
                     )
-                    && (name.as_str() == "galley"
-                        || spec.tech.as_deref().is_none_or(|tech| known.contains(tech)))
+                    && (name.as_str() == "galley" || self.barbarians_may_raise(spec))
             })
             .map(|(name, _)| *name)
             .collect()
     }
 
-    /// The camp's standing defender is the strongest non-unique anti-cavalry
-    /// unit available in the current world era. Unlike the ordinary raider
-    /// pool, this deliberately uses era rather than the leaders' researched
-    /// techs: a fresh outpost still opens with its era's Spearman/Pikeman.
+    /// The strongest of `pool`. The game goes through every unit of the class
+    /// it wants and keeps the one of the highest Combat Strength; a Ranged
+    /// Strength counts for nothing. In 117 logged games no camp raised a unit
+    /// weaker than one of its class raised before (docs/FIDELITY.md, "What a
+    /// Barbarian camp raises, and when").
+    fn strongest_unit(&self, pool: impl IntoIterator<Item = Name>) -> Option<Name> {
+        pool.into_iter().reduce(|best, unit| {
+            let strength = |name: Name| self.rules.units[name].strength;
+            if strength(unit) > strength(best) {
+                unit
+            } else {
+                best
+            }
+        })
+    }
+
+    /// The camp's standing defender: the strongest unit of `DefenderTag`, which
+    /// is CLASS_ANTI_CAVALRY for every tribe, that the Barbarians know how to
+    /// make when the camp is founded.
     fn barbarian_guard_unit(&self) -> Name {
-        self.rules
-            .units
-            .iter()
-            .filter(|(_, spec)| {
-                spec.class == "military"
-                    && spec.buildable
-                    && spec.unique_to.is_none()
-                    && !matches!(spec.domain.as_deref(), Some("sea") | Some("air"))
-                    && spec.promotion_class == "anti_cavalry"
-                    && spec.civic.is_none()
-                    && spec.tech.as_deref().is_none_or(|tech| {
-                        self.rules
-                            .techs
-                            .get(tech)
-                            .is_some_and(|tech| tech.era <= self.world_era)
-                    })
-            })
-            .max_by_key(|(name, spec)| {
-                let era = spec
-                    .tech
-                    .as_deref()
-                    .and_then(|tech| self.rules.techs.get(tech))
-                    .map_or(0, |tech| tech.era);
-                (era, spec.strength.round() as i64, *name)
-            })
-            .map(|(name, _)| *name)
+        let pool = self.rules.units.iter().filter(|(_, spec)| {
+            spec.class == "military"
+                && spec.buildable
+                && spec.unique_to.is_none()
+                && !matches!(spec.domain.as_deref(), Some("sea") | Some("air"))
+                && spec.promotion_class == "anti_cavalry"
+                && self.barbarians_may_raise(spec)
+        });
+        self.strongest_unit(pool.map(|(name, _)| *name))
             .unwrap_or_else(|| crate::name!("spearman"))
     }
 
@@ -670,55 +711,38 @@ impl Game {
     /// field. Live camps open with Scouts and move to Skirmishers and Rangers
     /// as the leaders' technology climbs.
     fn barbarian_recon_unit(&self, tribe: BarbarianTribe) -> Name {
-        self.barbarian_tribe_pool(tribe, BarbarianRole::Recon)
-            .into_iter()
-            .max_by_key(|kind| {
-                let spec = &self.rules.units[kind.as_str()];
-                (spec.strength.max(spec.ranged_strength) as i64, *kind)
-            })
+        self.strongest_unit(self.barbarian_tribe_pool(tribe, BarbarianRole::Recon))
             .unwrap_or_else(|| crate::name!("scout"))
     }
 
-    fn choose_barbarian_unit(&mut self, pool: &[Name]) -> Option<Name> {
-        if pool.is_empty() {
-            return None;
-        }
-        (0..3)
-            .map(|_| pool[self.rng.below(pool.len())])
-            .max_by(|a, b| {
-                let strength = |kind: &str| {
-                    let spec = &self.rules.units[kind];
-                    spec.strength.max(spec.ranged_strength) as i64
-                };
-                strength(a).cmp(&strength(b)).then_with(|| b.cmp(a))
-            })
-    }
-
-    /// Build the documented melee/ranged mix of a reported raid from the
-    /// camp's own tribe. A coastal camp may not have a ranged ship at this
-    /// technology, so it falls back to its tribe's other role instead of
-    /// stalling the entire party.
-    fn choose_barbarian_raid_unit(
+    /// `camp` raises the strongest soldier of `role` it can and finds room for.
+    pub(super) fn raise_a_soldier(
         &mut self,
-        tribe: BarbarianTribe,
-        want_ranged: bool,
-    ) -> Option<Name> {
-        let (wanted, other) = if want_ranged {
-            (BarbarianRole::Ranged, BarbarianRole::Melee)
-        } else {
-            (BarbarianRole::Melee, BarbarianRole::Ranged)
-        };
-        let mut pool = self.barbarian_tribe_pool(tribe, wanted);
-        if pool.is_empty() {
-            pool = self.barbarian_tribe_pool(tribe, other);
+        barbarian: usize,
+        camp: Pos,
+        role: BarbarianRole,
+    ) -> bool {
+        let pool = self.barbarian_tribe_pool(self.barbarian_camp_tribe(camp), role);
+        let raised = self
+            .strongest_unit(pool)
+            .and_then(|kind| self.place_new_unit(kind.as_str(), barbarian, camp));
+        if let Some(soldier) = raised {
+            self.barb_raider_homes.insert(soldier, camp);
         }
-        self.choose_barbarian_unit(&pool)
+        raised.is_some()
     }
 
-    fn spawn_barbarian_camp_recon(&mut self, kind: &str, owner: usize, camp: Pos) -> Option<u32> {
+    /// `camp` raises a Scout on the nearest free tile at most `range` from it.
+    fn spawn_barbarian_camp_recon(
+        &mut self,
+        kind: &str,
+        owner: usize,
+        camp: Pos,
+        range: i32,
+    ) -> Option<u32> {
         let want_sea = self.rules.units[kind].domain.as_deref() == Some("sea");
-        // A soldier starts beside the camp, a Scout up to two tiles from it.
-        let near = self.nbrs(camp).into_iter().chain(self.wring(camp, 2));
+        let farther = (2..=range).flat_map(|steps| self.wring(camp, steps));
+        let near: Vec<Pos> = self.nbrs(camp).into_iter().chain(farther).collect();
         near.into_iter().find_map(|position| {
             let tile = self.map.get(position)?;
             if !self.rules.is_passable(tile) || self.rules.is_water(tile) != want_sea {
@@ -758,31 +782,30 @@ impl Game {
         self.barb_camp_guards.insert(camp, guard_id);
 
         let recon_kind = self.barbarian_recon_unit(self.barbarian_camp_tribe(camp));
-        let recon = self
-            .spawn_barbarian_camp_recon(recon_kind.as_str(), bpid, camp)
-            .or_else(|| self.place_new_unit(recon_kind.as_str(), bpid, camp));
-        if let Some(unit) = recon {
+        if let Some(unit) =
+            self.spawn_barbarian_camp_recon(recon_kind.as_str(), bpid, camp, FIRST_SCOUT_RANGE)
+        {
             self.barb_scout_homes.insert(unit, camp);
         }
     }
 
-    pub(super) fn barbarian_phase(&mut self) {
+    /// The Barbarians' turn: they learn what they can, every camp's clock runs,
+    /// then its boldness and its operation, its Scout moves, and a new camp may
+    /// be founded.
+    pub(crate) fn barbarian_phase(&mut self) {
         let bpid = match self.barb_pid {
             Some(p) => p,
             None => return,
         };
-        self.advance_barbarian_raids();
-        let mut busy = self.barbarian_camps_recruit(bpid);
+        self.barbarians_learn();
         self.barb_naval_camps
             .retain(|camp| self.barb_camps.contains_key(camp));
         self.barb_foot_camps
             .retain(|camp| self.barb_camps.contains_key(camp));
+        // A guard that has come out to fight is still the camp's guard.
         self.barb_camp_guards.retain(|camp, guard| {
             self.barb_camps.contains_key(camp)
-                && self
-                    .units
-                    .get(guard)
-                    .is_some_and(|unit| unit.owner == bpid && unit.pos == *camp)
+                && self.units.get(guard).is_some_and(|unit| unit.owner == bpid)
         });
         self.barb_raider_homes.retain(|unit, camp| {
             self.barb_camps.contains_key(camp)
@@ -791,34 +814,18 @@ impl Game {
                     .get(unit)
                     .is_some_and(|raider| raider.owner == bpid)
         });
-        self.barbarian_scout_phase(bpid);
-        self.found_barbarian_camps();
-        // The "Raid City" tree sets a spawn rate of 2 turns at every level, and
-        // the game's speed shortens it: a unit a turn on Online.
-        let rate = (RAID_SPAWN_RATE * self.game_speed.cost_percent() / 100).max(1);
-        let camps: Vec<(Pos, u32)> = self.barb_camps.iter().map(|(p, n)| (*p, *n)).collect();
-        for (pos, nxt) in camps {
-            if self.turn < nxt || !self.barbarian_raid_gathers(pos) {
-                continue;
-            }
-            busy.insert(pos);
-            // A camp raises exactly what its party lacks: a spare soldier in
-            // hand takes the place his class fills.
-            let (_, Some(role)) = self.muster_the_party(pos) else {
-                continue;
-            };
-            let pool = self.barbarian_tribe_pool(self.barbarian_camp_tribe(pos), role);
-            let Some(kind) = self.choose_barbarian_unit(&pool) else {
-                continue;
-            };
-            if let Some(unit) = self.place_new_unit(kind.as_str(), bpid, pos) {
-                self.barb_raider_homes.insert(unit, pos);
-                self.barb_camps.insert(pos, self.turn + rate);
-                // The camp's own clock starts again after each of them.
-                self.wind_the_recruit_clock(pos);
+        self.barb_next_recruit
+            .retain(|camp, _| self.barb_camps.contains_key(camp));
+        for camp in self.barb_camps.keys().copied().collect::<Vec<_>>() {
+            if self.the_camps_clock_is_due(camp) {
+                self.camp_raises_a_soldier(bpid, camp);
+            } else {
+                self.camp_waits_for_a_scout(bpid, camp);
             }
         }
-        self.raise_missing_scouts(bpid, &busy);
+        self.advance_barbarian_raids();
+        self.barbarian_scout_phase(bpid);
+        self.found_barbarian_camps();
     }
 
     pub(super) fn maybe_clear_camp(&mut self, uid: u32) {

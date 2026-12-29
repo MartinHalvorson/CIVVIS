@@ -43,6 +43,13 @@ use super::*;
 /// band turn leaves the last city to the ordinary governors.
 pub(crate) const EARLY_SETTLER_FLOOR_CITIES: usize = 6;
 
+/// Higher opening floor on Large+ No-Barbarians maps (`width >= 60`), where
+/// zero barbarian raid pressure supports faster peaceful expansion.
+const LARGE_NO_BARB_EARLY_FLOOR_CITIES: usize = 7;
+
+/// Minimum map width for Large+ No-Barbarians parallel Settler expansion.
+pub(super) const LARGE_NO_BARB_MAP_WIDTH: i32 = 60;
+
 /// The longest Settler build, in standard turns, the floor will queue: a
 /// city that needs longer is not where the next city comes from.
 pub(crate) const EARLY_SETTLER_MAX_BUILD: u32 = 24;
@@ -82,6 +89,15 @@ impl AdvancedAi {
         (walkers, queued)
     }
 
+    /// Whether Large+ No-Barbarians parallel Settler rules apply on this board
+    /// when `no-city-limit` is off.
+    pub(super) fn no_barbarians_large_expansion(&self, g: &Game) -> bool {
+        !self.no_city_limit
+            && self.plays_planning_rules()
+            && g.barb_pid.is_none()
+            && g.map.width >= LARGE_NO_BARB_MAP_WIDTH
+    }
+
     /// The cities-plus-walkers floor in force now: the band floor, never
     /// above the plan's own target. Zero with the gene off and past the band
     /// turn.
@@ -96,7 +112,12 @@ impl AdvancedAi {
         if self.no_city_limit {
             return self.settlement_target(plan).max(1);
         }
-        EARLY_SETTLER_FLOOR_CITIES.min(plan.desired_cities.max(1))
+        let base_floor = if self.no_barbarians_large_expansion(g) {
+            LARGE_NO_BARB_EARLY_FLOOR_CITIES
+        } else {
+            EARLY_SETTLER_FLOOR_CITIES
+        };
+        base_floor.min(plan.desired_cities.max(1))
     }
 
     /// Whether the floor still wants the Settler queued in `cid`: the gene is
@@ -130,8 +151,9 @@ impl AdvancedAi {
             return false;
         }
         let (walkers, queued) = Self::early_settler_census(g, pid);
-        // `no-city-limit`: the other Settlers in production count too.
-        let others = if self.no_city_limit {
+        // `no-city-limit` and Large+ No-Barbarians parallel Settlers count the
+        // other queued Settlers so parallel starts do not overshoot the floor.
+        let others = if self.no_city_limit || self.no_barbarians_large_expansion(g) {
             queued.saturating_sub(1)
         } else {
             0
@@ -253,165 +275,184 @@ impl AdvancedAi {
         }
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
-        let (walkers, queued) = Self::early_settler_census(g, pid);
-        // `no-city-limit`: several Settlers at once. `None` with the gene
-        // off. See `advanced/no_city_limit.rs`.
         let at_major_war = g.at_war_with_a_major(pid);
         let wide = self.no_city_limit_width(g, pid);
-        let full = match wide {
-            Some(width) => walkers + queued >= width || n_cities + walkers + queued >= floor,
-            None => queued > 0 || walkers > 1 || n_cities + walkers >= floor,
-        };
-        if n_cities == 0 || full {
-            return;
-        }
-        let past_band = g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN);
-        if past_band {
-            return;
-        }
-        // ... and past the band turn it leaves the frontier's queues alone.
-        let frontier = if past_band {
-            Self::holdable_land_threats(g, pid).rival_cities
-        } else {
-            Vec::new()
-        };
-        if walkers > 0 && n_cities < 2 {
-            return;
-        }
-        // A home city under threat answers first; so does an army short of a
-        // body per city in a war with a major. `no-city-limit` passes over
-        // only the cities at the threatened one.
-        if plan.threatened_city.is_some() && wide.is_none() {
-            return;
-        }
-        if at_major_war && self.counts(g, pid).military < n_cities {
-            return;
-        }
-        // `no-city-limit`: at war the cities near a visible enemy soldier
-        // train no Settler; it would only shelter there.
-        let war_soldiers = if wide.is_some() && at_major_war {
-            Self::no_city_limit_war_soldiers(g, pid)
-        } else {
-            Vec::new()
-        };
-        if !self.base.has_practical_settle_site(g, pid) {
-            return;
-        }
-        let item = Self::early_settler_item();
-        let max_turns = g.standard_duration(EARLY_SETTLER_MAX_BUILD) as f64;
-        // The Settlers alive or queued, for the site gate; not counted with
-        // the gene off.
-        let gate_settlers = if self.settler_claims_ask_the_site_gate {
-            self.counts(g, pid).settlers
-        } else {
-            0
-        };
-        let mut best: Option<(f64, u32)> = None;
-        for &cid in &city_ids {
-            let city = &g.cities[&cid];
-            if (wide.is_some() && !Self::no_city_limit_city_is_clear(g, plan, cid))
-                || Self::no_city_limit_war_at_the_gates(g, &war_soldiers, city.pos)
-                || (city.pop as f64) < crate::ai::HOST_SETTLER_MIN_POP
-                || (city.last_attacked > 0
-                    && g.turn.saturating_sub(city.last_attacked) <= EARLY_SETTLER_ATTACK_MEMORY)
-                || match wide {
-                    // `no-city-limit`: a garrisoned city trains through
-                    // raiders.
-                    Some(_) => Self::no_city_limit_raider_holds(g, pid, city.pos),
-                    None => Self::early_settler_raider_near(g, pid, city.pos),
-                }
-                || self.science_campus_holds_repeat_settler(g, pid, cid, plan)
-                || self.culture_queue_holds_settler(g, pid, cid, plan, n_cities)
-                || (n_cities >= 5
-                    && walkers > 0
-                    && !at_major_war
-                    && self.first_religion_temple_holds_queue(g, pid, cid, plan))
-                || city.queue.first().is_some_and(|head| {
-                    self.opening_monument_holds(g, pid, cid, plan, head)
-                })
-                || self.score_bath_holds(g, pid, cid)
-                // `nearly-built-keeps-its-queue`: a build a few turns from
-                // done finishes first. See
-                // `advanced/nearly_built_keeps_its_queue.rs`.
-                || self.nearly_built_holds(g, pid, cid)
-                || Self::score_expands_on_the_frontier(g, &frontier, city.pos)
-                || !Self::queue_head_may_give_way(g, pid, cid)
-                || !g.can_produce(pid, cid, &item)
-            {
-                continue;
-            }
-            let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
-                let prod_mult = if wide.is_some() || self.plays_planning_rules() {
-                    // Respect local Settler production multipliers (Ancestral
-                    // Hall +50%, Colonization) so the Government Plaza city
-                    // with Ancestral Hall is ranked by its real Settler speed.
-                    g.item_prod_mult(pid, cid, Some(&item)).max(0.1)
-                } else {
-                    1.0
-                };
-                g.item_cost_for_city(pid, cid, &item)
-                    / g.city_yields(cid).production.max(0.5)
-                    / prod_mult
-            });
-            if turns > max_turns {
-                continue;
-            }
-            // `settler-claims-ask-the-site-gate`: a free seat in this city's
-            // reach, as the production arm asks. False with the gene off. See
-            // `advanced/settler_claims_ask_the_site_gate.rs`.
-            if self.settler_claim_gate_holds(g, pid, cid, gate_settlers, "floor") {
-                continue;
-            }
-            // Leave the other cities in contention for the next Settler.
-            if n_cities >= 2 && walkers + queued > 0 && !at_major_war {
-                if let Some(eta) = self.first_trader_before_repeat_settler(g, pid, cid, plan, turns)
-                {
-                    think!(self.journal(), Economy, Detail,
-                        "{} keeps its first Trader ahead of a repeat Settler", city.name;
-                        "Another Settler is already on the way. The paid Trader takes {eta:.1} \
-                         turns and a fresh Settler takes {turns:.1}.");
-                    continue;
-                }
-            }
-            if best.is_none_or(|(old, old_city)| {
-                turns + 1e-9 < old || ((turns - old).abs() <= 1e-9 && cid < old_city)
-            }) {
-                best = Some((turns, cid));
-            }
-        }
-        let Some((turns, cid)) = best else {
-            return;
-        };
-        if n_cities >= 4
-            && walkers > 0
+        let nb_parallel = wide.is_none()
+            && self.no_barbarians_large_expansion(g)
+            && n_cities >= 3
             && !at_major_war
-            && self.claim_banked_first_amphitheater(g, pid, cid, plan, turns)
-        {
-            return;
-        }
-        // The existing expansion still goes ahead. Use only the otherwise
-        // idle second city's *repeat* Settler slot, and never switch a build
-        // in progress or change the capital's separate Walls order.
-        if n_cities == 2 && walkers == 1 && !at_major_war {
-            if let Some((shooter, quoted)) =
-                self.repeat_settler_yields_to_capital_shooter(g, pid, cid, plan, turns)
-            {
-                think!(self.journal(), Military, Detail,
-                    "{} leaves room to train a supporting {}", g.cities[&cid].name, Self::plain_item(&shooter);
-                    "the watched capital finishes its Walls; a {quoted:.1}-turn shooter goes \
-                     before a {turns:.1}-turn Settler while one already walks");
+            && plan.threatened_city.is_none();
+        let max_passes = if nb_parallel { 2 } else { 1 };
+        for _ in 0..max_passes {
+            let (walkers, queued) = Self::early_settler_census(g, pid);
+            // `no-city-limit`: several Settlers at once. `None` with the gene
+            // off. See `advanced/no_city_limit.rs`.
+            let full = match wide {
+                Some(width) => walkers + queued >= width || n_cities + walkers + queued >= floor,
+                None if nb_parallel => {
+                    queued >= 2 || walkers + queued >= 3 || n_cities + walkers + queued >= floor
+                }
+                None => queued > 0 || walkers > 1 || n_cities + walkers >= floor,
+            };
+            if n_cities == 0 || full {
                 return;
             }
-        }
-        let displaced = g.cities[&cid].queue.first().cloned();
-        if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
-            think!(self.journal(), Expansion, Decision,
-                "{} starts a Settler for the early city floor", g.cities[&cid].name;
-                "early-settler-floor: {n_cities} cities and {walkers} walking against a floor of \
-                 {floor} before turn {}, {turns:.1} turns{}",
-                g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN),
-                displaced.map_or(String::new(), |item| format!(
-                    "; {} keeps its progress", Self::plain_item(&item))));
+            let past_band = g.turn >= g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN);
+            if past_band {
+                return;
+            }
+            // ... and past the band turn it leaves the frontier's queues alone.
+            let frontier = if past_band {
+                Self::holdable_land_threats(g, pid).rival_cities
+            } else {
+                Vec::new()
+            };
+            if walkers > 0 && n_cities < 2 {
+                return;
+            }
+            // A home city under threat answers first; so does an army short of a
+            // body per city in a war with a major. `no-city-limit` passes over
+            // only the cities at the threatened one.
+            if plan.threatened_city.is_some() && wide.is_none() {
+                return;
+            }
+            if at_major_war && self.counts(g, pid).military < n_cities {
+                return;
+            }
+            // `no-city-limit`: at war the cities near a visible enemy soldier
+            // train no Settler; it would only shelter there.
+            let war_soldiers = if wide.is_some() && at_major_war {
+                Self::no_city_limit_war_soldiers(g, pid)
+            } else {
+                Vec::new()
+            };
+            if !self.base.has_practical_settle_site(g, pid) {
+                return;
+            }
+            let item = Self::early_settler_item();
+            let max_turns = g.standard_duration(EARLY_SETTLER_MAX_BUILD) as f64;
+            // The Settlers alive or queued, for the site gate; not counted with
+            // the gene off.
+            let gate_settlers = if self.settler_claims_ask_the_site_gate {
+                self.counts(g, pid).settlers
+            } else {
+                0
+            };
+            let mut best: Option<(f64, u32)> = None;
+            for &cid in &city_ids {
+                let city = &g.cities[&cid];
+                if (wide.is_some() && !Self::no_city_limit_city_is_clear(g, plan, cid))
+                    || Self::no_city_limit_war_at_the_gates(g, &war_soldiers, city.pos)
+                    || (nb_parallel
+                        && matches!(
+                            city.queue.first(),
+                            Some(Item::Unit { unit }) if *unit == "settler"
+                        ))
+                    || (city.pop as f64) < crate::ai::HOST_SETTLER_MIN_POP
+                    || (city.last_attacked > 0
+                        && g.turn.saturating_sub(city.last_attacked) <= EARLY_SETTLER_ATTACK_MEMORY)
+                    || match wide {
+                        // `no-city-limit`: a garrisoned city trains through
+                        // raiders.
+                        Some(_) => Self::no_city_limit_raider_holds(g, pid, city.pos),
+                        None => Self::early_settler_raider_near(g, pid, city.pos),
+                    }
+                    || self.science_campus_holds_repeat_settler(g, pid, cid, plan)
+                    || self.culture_queue_holds_settler(g, pid, cid, plan, n_cities)
+                    || (n_cities >= 5
+                        && walkers > 0
+                        && !at_major_war
+                        && self.first_religion_temple_holds_queue(g, pid, cid, plan))
+                    || city.queue.first().is_some_and(|head| {
+                        self.opening_monument_holds(g, pid, cid, plan, head)
+                    })
+                    || self.score_bath_holds(g, pid, cid)
+                    // `nearly-built-keeps-its-queue`: a build a few turns from
+                    // done finishes first. See
+                    // `advanced/nearly_built_keeps_its_queue.rs`.
+                    || self.nearly_built_holds(g, pid, cid)
+                    || Self::score_expands_on_the_frontier(g, &frontier, city.pos)
+                    || !Self::queue_head_may_give_way(g, pid, cid)
+                    || !g.can_produce(pid, cid, &item)
+                {
+                    continue;
+                }
+                let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
+                    let prod_mult = if wide.is_some() || self.plays_planning_rules() {
+                        // Respect local Settler production multipliers (Ancestral
+                        // Hall +50%, Colonization) so the Government Plaza city
+                        // with Ancestral Hall is ranked by its real Settler speed.
+                        g.item_prod_mult(pid, cid, Some(&item)).max(0.1)
+                    } else {
+                        1.0
+                    };
+                    g.item_cost_for_city(pid, cid, &item)
+                        / g.city_yields(cid).production.max(0.5)
+                        / prod_mult
+                });
+                if turns > max_turns {
+                    continue;
+                }
+                // `settler-claims-ask-the-site-gate`: a free seat in this city's
+                // reach, as the production arm asks. False with the gene off. See
+                // `advanced/settler_claims_ask_the_site_gate.rs`.
+                if self.settler_claim_gate_holds(g, pid, cid, gate_settlers, "floor") {
+                    continue;
+                }
+                // Leave the other cities in contention for the next Settler.
+                if n_cities >= 2 && walkers + queued > 0 && !at_major_war {
+                    if let Some(eta) =
+                        self.first_trader_before_repeat_settler(g, pid, cid, plan, turns)
+                    {
+                        think!(self.journal(), Economy, Detail,
+                            "{} keeps its first Trader ahead of a repeat Settler", city.name;
+                            "Another Settler is already on the way. The paid Trader takes {eta:.1} \
+                             turns and a fresh Settler takes {turns:.1}.");
+                        continue;
+                    }
+                }
+                if best.is_none_or(|(old, old_city)| {
+                    turns + 1e-9 < old || ((turns - old).abs() <= 1e-9 && cid < old_city)
+                }) {
+                    best = Some((turns, cid));
+                }
+            }
+            let Some((turns, cid)) = best else {
+                return;
+            };
+            if n_cities >= 4
+                && walkers > 0
+                && !at_major_war
+                && self.claim_banked_first_amphitheater(g, pid, cid, plan, turns)
+            {
+                return;
+            }
+            // The existing expansion still goes ahead. Use only the otherwise
+            // idle second city's *repeat* Settler slot, and never switch a build
+            // in progress or change the capital's separate Walls order.
+            if n_cities == 2 && walkers == 1 && !at_major_war {
+                if let Some((shooter, quoted)) =
+                    self.repeat_settler_yields_to_capital_shooter(g, pid, cid, plan, turns)
+                {
+                    think!(self.journal(), Military, Detail,
+                        "{} leaves room to train a supporting {}", g.cities[&cid].name, Self::plain_item(&shooter);
+                        "the watched capital finishes its Walls; a {quoted:.1}-turn shooter goes \
+                         before a {turns:.1}-turn Settler while one already walks");
+                    return;
+                }
+            }
+            let displaced = g.cities[&cid].queue.first().cloned();
+            if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
+                think!(self.journal(), Expansion, Decision,
+                    "{} starts a Settler for the early city floor", g.cities[&cid].name;
+                    "early-settler-floor: {n_cities} cities and {walkers} walking against a floor of \
+                     {floor} before turn {}, {turns:.1} turns{}",
+                    g.standard_duration(EARLY_SETTLER_FLOOR_STANDARD_TURN),
+                    displaced.map_or(String::new(), |item| format!(
+                        "; {} keeps its progress", Self::plain_item(&item))));
+            } else {
+                return;
+            }
         }
     }
 }
@@ -499,5 +540,65 @@ mod ancestral_hall_settler_tests {
             Some(&AdvancedAi::early_settler_item()),
             "Ancestral Hall city's +50% Settler multiplier wins over slightly higher raw production"
         );
+    }
+
+    #[test]
+    fn large_no_barbarians_map_queues_two_parallel_settlers_and_raises_floor_to_seven() {
+        let mut g = Game::new_full(4, 64, 40, 936_229, 250, 0, false);
+        assert!(g.barb_pid.is_none());
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+        }
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        let c1 = g.found_city_for(0, (8, 8), None);
+        let c2 = g.found_city_for(0, (14, 8), None);
+        let c3 = g.found_city_for(0, (20, 8), None);
+        g.players[0].explored.extend(g.map.tiles.keys().copied());
+        for cid in [c1, c2, c3] {
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.pop = 4;
+            city.queue.clear();
+            let base = g.city_yields(cid).production;
+            std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+                cid,
+                crate::rules::Yields {
+                    production: 15.0 - base,
+                    ..Default::default()
+                },
+            );
+        }
+        g.board_written();
+        g.turn = 20;
+
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+        ai.enable_early_settler_floor();
+        let mut plan = ai.assess(&g, 0);
+        plan.desired_cities = 10;
+        assert_eq!(
+            ai.early_settler_floor(&g, &plan),
+            LARGE_NO_BARB_EARLY_FLOOR_CITIES,
+            "Large No-Barbarians map lifts opening floor to 7"
+        );
+        ai.claim_early_settler_floor(&mut g, 0, &plan);
+        let (_, queued) = AdvancedAi::early_settler_census(&g, 0);
+        assert_eq!(
+            queued, 2,
+            "peaceful 3-city empire on a Large No-Barbarians map starts 2 Settlers in parallel"
+        );
+        for cid in [c1, c2, c3] {
+            if matches!(
+                g.cities[&cid].queue.first(),
+                Some(Item::Unit { unit }) if *unit == "settler"
+            ) {
+                assert!(
+                    ai.early_settler_floor_holds(&g, 0, cid, &plan),
+                    "both parallel Settlers remain protected by early_settler_floor_holds"
+                );
+            }
+        }
     }
 }

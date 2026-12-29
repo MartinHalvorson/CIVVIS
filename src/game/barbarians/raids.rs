@@ -12,9 +12,11 @@
 //! city on the first, and a raid that gets home puts it on the second. A camp
 //! draws on the second at a boldness of 25 and on the first at 10, the last
 //! city listed first. Boldness (`GlobalParameters.xml`) is two a turn, less ten
-//! for each soldier lost, five for a Scout and thirty for an attack on the
-//! camp, plus fifteen for a kill. `docs/FIDELITY.md`, "What a Barbarian camp
-//! does with a report", has the addresses and the live games.
+//! for each soldier lost, the guard included, and five for a Scout, plus
+//! fifteen for a kill. `BARBARIAN_BOLDNESS_PER_CAMP_ATTACK`, -30, is shipped and
+//! read by nothing: a blow that kills nobody leaves a camp as bold as it was.
+//! `docs/FIDELITY.md`, "What a Barbarian camp does with a report", has the
+//! addresses and the live games.
 
 use super::*;
 
@@ -26,8 +28,6 @@ const BOLDNESS_PER_RAIDER_LOST: i32 = -10;
 const BOLDNESS_PER_SCOUT_LOST: i32 = -5;
 /// `BARBARIAN_BOLDNESS_PER_KILL`.
 const BOLDNESS_PER_KILL: i32 = 15;
-/// `BARBARIAN_BOLDNESS_PER_CAMP_ATTACK`.
-const BOLDNESS_PER_CAMP_ATTACK: i32 = -30;
 /// `BarbarianTribes.RaidingBoldness`, the same for every tribe.
 pub(crate) const RAIDING_BOLDNESS: i32 = 10;
 /// `BarbarianTribes.CityAttackBoldness`, the same for every tribe.
@@ -38,8 +38,12 @@ pub(crate) const CITY_ATTACK_BOLDNESS: i32 = 25;
 pub(crate) const RAID_GATHER_TURNS: u32 = 10;
 /// The same of the "Barbarian City Attack" tree.
 pub(crate) const ASSAULT_GATHER_TURNS: u32 = 15;
-/// Turns between two recruits of a raid, at Standard speed.
-pub(crate) const RAID_SPAWN_RATE: u32 = 2;
+/// Turns between two recruits of a raid, at Standard speed: the "Barbarian
+/// Spawn Change" of both trees, at every level.
+pub(super) const RAID_SPAWN_RATE: u32 = 2;
+/// The level (`DifficultySpec::order`) from which a raid attacks the city
+/// itself: `In Difficulty Range` of the "Raid City" tree says Immortal.
+const RAIDS_TAKE_CITIES_FROM: usize = 6;
 /// How long a party may be on the road. The tree has no limit; without one a
 /// party that cannot reach its target would never be called home.
 pub(crate) const RAID_MARCH_TURNS: u32 = 15;
@@ -78,6 +82,9 @@ pub struct BarbCampPlans {
     pub to_assault: Vec<(Pos, usize)>,
     /// Whether the operation on hand is an assault.
     pub assaulting: bool,
+    /// The level (`DifficultySpec::order`) the operation on hand is sized for.
+    /// `None` in a save from before each city had its owner's.
+    pub level: Option<usize>,
     /// The soldiers on the operation on hand. The camp's others stay with it.
     pub party: Vec<u32>,
     /// What the raid on hand has pillaged for.
@@ -111,11 +118,70 @@ impl Game {
         self.barb_alerted_until.contains_key(&camp) && !self.barb_raid_stages.contains_key(&camp)
     }
 
+    /// The level the Barbarians treat `owner` at, as a `DifficultySpec::order`.
+    ///
+    /// The game asks the handicap of the player whose land or city it is, and
+    /// no other: a person's is the one they chose, a computer player's the
+    /// game's, a seat dealt its own cheat level has that. Two tables have one
+    /// level for everybody instead, [`Game::barbarian_spec`]: a measured one
+    /// (`Game::fixed_barbarian_level`), and a game nobody sits at and nobody
+    /// was dealt a level in, whose seats play Prince whatever it is called.
+    pub(crate) fn barbarian_level_against(&self, owner: usize) -> usize {
+        if self.one_barbarian_level() {
+            return self.barbarian_spec().order;
+        }
+        self.seat_cheat_level(owner)
+            .and_then(|level| self.rules.cheat_rung(level))
+            .unwrap_or_else(|| self.difficulty_spec())
+            .order
+    }
+
+    fn one_barbarian_level(&self) -> bool {
+        self.fixed_barbarian_level
+            || (self.human_seats.is_empty() && self.seat_cheat_levels.is_empty())
+    }
+
+    /// The level a raid is sized for when it starts on the Scout's word alone:
+    /// the owner's, but Prince if a computer player owns the city. A raid or an
+    /// assault off a camp's lists takes the owner's either way.
+    fn level_of_a_raid_at_once(&self, owner: usize) -> usize {
+        if self.one_barbarian_level() || self.is_human_seat(owner) {
+            self.barbarian_level_against(owner)
+        } else {
+            self.rules
+                .difficulties
+                .get("prince")
+                .map_or(3, |spec| spec.order)
+        }
+    }
+
+    /// The level of whoever owns the city `camp` is after.
+    fn level_of_the_target(&self, camp: Pos) -> usize {
+        self.barb_camp_targets
+            .get(&camp)
+            .and_then(|city| self.city_at(*city))
+            .map_or_else(
+                || self.barbarian_spec().order,
+                |cid| self.barbarian_level_against(self.cities[&cid].owner),
+            )
+    }
+
+    /// `BarbarianAttackForces` is banded by level; `barb_force_scale` carries
+    /// the bands. A level past Deity is Deity's.
+    fn force_scale_at(&self, level: usize) -> f64 {
+        self.rules
+            .difficulties
+            .values()
+            .filter(|spec| spec.order <= level)
+            .max_by_key(|spec| spec.order)
+            .map_or(1.0, |spec| spec.barb_force_scale)
+    }
+
     /// Whether the party of `home` attacks the city itself: an assault does,
-    /// and so does a raid from Immortal up, where the tree's `In Difficulty
-    /// Range` admits `Operation Attack City`, the rungs of the larger party.
+    /// and so does a raid on a city whose owner plays Immortal or higher.
     pub(crate) fn barbarians_assault_cities(&self, home: Pos) -> bool {
-        self.barbarian_spec().barb_force_scale > 1.0 || self.barbarian_camp_assaults(home)
+        self.barbarian_camp_assaults(home)
+            || self.level_of_the_target(home) >= RAIDS_TAKE_CITIES_FROM
     }
 
     fn barbarian_camp_assaults(&self, camp: Pos) -> bool {
@@ -146,15 +212,19 @@ impl Game {
     pub(in crate::game) fn barbarian_party_wanted(&self, camp: Pos) -> [(BarbarianRole, usize); 4] {
         let assault = self.barbarian_camp_assaults(camp);
         let ram = self.barbarian_camp_tribe(camp) == BarbarianTribe::Melee;
-        let [melee, ranged, siege, support] =
-            match (assault, self.barbarian_spec().barb_force_scale) {
-                (false, scale) if scale <= 0.5 => [1, 0, 0, 0],
-                (false, scale) if scale <= 1.0 => [2, 1, 0, 0],
-                (false, _) => [3, 2, 0, 0],
-                (true, scale) if scale <= 0.5 => [2, 1, 1, 0],
-                (true, scale) if scale <= 1.0 => [3, 2, 1, usize::from(ram)],
-                (true, _) => [4, 3, 2, usize::from(ram)],
-            };
+        let level = self
+            .barb_plans
+            .get(&camp)
+            .and_then(|plans| plans.level)
+            .unwrap_or_else(|| self.level_of_the_target(camp));
+        let [melee, ranged, siege, support] = match (assault, self.force_scale_at(level)) {
+            (false, scale) if scale <= 0.5 => [1, 0, 0, 0],
+            (false, scale) if scale <= 1.0 => [2, 1, 0, 0],
+            (false, _) => [3, 2, 0, 0],
+            (true, scale) if scale <= 0.5 => [2, 1, 1, 0],
+            (true, scale) if scale <= 1.0 => [3, 2, 1, usize::from(ram)],
+            (true, _) => [4, 3, 2, usize::from(ram)],
+        };
         [
             (BarbarianRole::Melee, melee),
             (BarbarianRole::Ranged, ranged),
@@ -163,14 +233,14 @@ impl Game {
         ]
     }
 
-    /// Who of `camp`'s soldiers fills which place of the party, and the first
-    /// role still short of somebody it could raise. A class the Barbarians have
-    /// no unit of is left out of the party.
-    pub(super) fn muster_the_party(&self, camp: Pos) -> (Vec<u32>, Option<BarbarianRole>) {
+    /// Who of `camp`'s soldiers fills which place of the party, and the roles
+    /// still short of somebody it could raise. A class the Barbarians have no
+    /// unit of is left out of the party.
+    pub(super) fn muster_the_party(&self, camp: Pos) -> (Vec<u32>, Vec<BarbarianRole>) {
         let tribe = self.barbarian_camp_tribe(camp);
         let mut soldiers = self.barbarian_soldiers(camp);
         let mut party = Vec::new();
-        let mut short = None;
+        let mut short = Vec::new();
         for (role, wanted) in self.barbarian_party_wanted(camp) {
             let mut have = 0;
             soldiers.retain(|unit| {
@@ -181,11 +251,8 @@ impl Game {
                 }
                 !fits
             });
-            if short.is_none()
-                && have < wanted
-                && !self.barbarian_tribe_pool(tribe, role).is_empty()
-            {
-                short = Some(role);
+            if have < wanted && !self.barbarian_tribe_pool(tribe, role).is_empty() {
+                short.push(role);
             }
         }
         (party, short)
@@ -198,18 +265,22 @@ impl Game {
         }
     }
 
-    /// A Barbarian unit is about to leave the board: its camp takes the loss.
+    /// A Barbarian unit is about to leave the board: its camp takes the loss,
+    /// of its guard as of any other soldier.
     pub(in crate::game) fn note_barbarian_loss(&mut self, unit: u32) {
-        if let Some(home) = self.barb_raider_homes.get(&unit).copied() {
-            self.move_barbarian_boldness(home, BOLDNESS_PER_RAIDER_LOST);
-        } else if let Some(home) = self.barb_scout_homes.get(&unit).copied() {
-            self.move_barbarian_boldness(home, BOLDNESS_PER_SCOUT_LOST);
+        let loss = if self.barb_scout_homes.contains_key(&unit) {
+            BOLDNESS_PER_SCOUT_LOST
+        } else {
+            BOLDNESS_PER_RAIDER_LOST
+        };
+        if let Some(home) = self.barbarian_unit_home(unit) {
+            self.move_barbarian_boldness(home, loss);
         }
     }
 
-    /// A raider's kill makes its camp bolder.
+    /// A kill by any unit of a camp makes it bolder.
     pub(in crate::game) fn note_barbarian_kill(&mut self, unit: u32) {
-        if let Some(home) = self.barb_raider_homes.get(&unit).copied() {
+        if let Some(home) = self.barbarian_unit_home(unit) {
             self.move_barbarian_boldness(home, BOLDNESS_PER_KILL);
         }
     }
@@ -218,18 +289,6 @@ impl Game {
     pub(in crate::game) fn note_barbarian_pillage(&mut self, unit: u32) {
         if let Some(home) = self.barb_raider_homes.get(&unit).copied() {
             self.barbarian_plans(home).score += RAID_SCORE_PER_PILLAGE;
-        }
-    }
-
-    /// A blow on the guard of a camp is an attack on the camp.
-    pub(in crate::game) fn note_blow_on_a_camp(&mut self, defender: u32) {
-        let struck = self
-            .units
-            .get(&defender)
-            .map(|unit| unit.pos)
-            .filter(|pos| self.barb_camp_guards.get(pos) == Some(&defender));
-        if let Some(camp) = struck {
-            self.move_barbarian_boldness(camp, BOLDNESS_PER_CAMP_ATTACK);
         }
     }
 
@@ -248,16 +307,16 @@ impl Game {
 
     /// `camp` starts to gather a party, one unit a `RAID_SPAWN_RATE`.
     pub(in crate::game) fn open_barbarian_raid(&mut self, camp: Pos) {
-        self.barb_alerted_until.insert(
-            camp,
-            self.turn + self.raid_gather_turns(camp) + RAID_MARCH_TURNS + RAID_TARGET_TURNS,
-        );
-        self.barb_camps.insert(camp, self.turn + 1);
+        let until = self.turn + self.raid_gather_turns(camp) + RAID_MARCH_TURNS + RAID_TARGET_TURNS;
+        self.at_the_camps_new_rate(camp, |game| {
+            game.barb_alerted_until.insert(camp, until);
+        });
     }
 
-    fn send_a_party_against(&mut self, camp: Pos, city: Pos, assault: bool) {
+    fn send_a_party_against(&mut self, camp: Pos, city: Pos, assault: bool, level: usize) {
         let plans = self.barbarian_plans(camp);
         plans.assaulting = assault;
+        plans.level = Some(level);
         plans.score = 0;
         plans.party.clear();
         self.barb_camp_targets.insert(camp, city);
@@ -272,7 +331,8 @@ impl Game {
         };
         let bold = self.barb_boldness.get(&camp).copied().unwrap_or(0) >= RAIDING_BOLDNESS;
         if bold && !self.barb_alerted_until.contains_key(&camp) {
-            self.send_a_party_against(camp, city, false);
+            let level = self.level_of_a_raid_at_once(owner);
+            self.send_a_party_against(camp, city, false, level);
         } else {
             self.barbarian_plans(camp).to_raid.push((city, owner));
         }
@@ -304,7 +364,8 @@ impl Game {
             return;
         };
         if self.city_is_still(city, owner) {
-            self.send_a_party_against(camp, city, assault);
+            let level = self.barbarian_level_against(owner);
+            self.send_a_party_against(camp, city, assault, level);
         }
     }
 
@@ -314,12 +375,15 @@ impl Game {
     }
 
     fn end_barbarian_raid(&mut self, camp: Pos) {
-        self.barb_alerted_until.remove(&camp);
-        self.barb_raid_stages.remove(&camp);
+        self.at_the_camps_new_rate(camp, |game| {
+            game.barb_alerted_until.remove(&camp);
+            game.barb_raid_stages.remove(&camp);
+        });
         self.barb_camp_targets.remove(&camp);
         if let Some(plans) = self.barb_plans.get_mut(&camp) {
             plans.party.clear();
             plans.assaulting = false;
+            plans.level = None;
             plans.score = 0;
         }
     }
@@ -341,8 +405,6 @@ impl Game {
         let camps = &self.barb_camps;
         self.barb_boldness
             .retain(|camp, _| camps.contains_key(camp));
-        self.barb_next_recruit
-            .retain(|camp, _| camps.contains_key(camp));
         self.barb_raid_stages
             .retain(|camp, _| camps.contains_key(camp));
         self.barb_camp_targets
@@ -362,7 +424,7 @@ impl Game {
     fn advance_an_operation(&mut self, camp: Pos, until: u32) {
         let Some(stage) = self.barb_raid_stages.get(&camp).copied() else {
             let (party, short) = self.muster_the_party(camp);
-            if short.is_some() && self.turn + RAID_MARCH_TURNS + RAID_TARGET_TURNS < until {
+            if !short.is_empty() && self.turn + RAID_MARCH_TURNS + RAID_TARGET_TURNS < until {
                 return;
             }
             if party.is_empty() {
@@ -370,7 +432,9 @@ impl Game {
                 return;
             }
             self.barbarian_plans(camp).party = party;
-            self.barb_raid_stages.insert(camp, BarbRaidStage::Marching);
+            self.at_the_camps_new_rate(camp, |game| {
+                game.barb_raid_stages.insert(camp, BarbRaidStage::Marching);
+            });
             self.barb_alerted_until
                 .insert(camp, self.turn + RAID_MARCH_TURNS + RAID_TARGET_TURNS);
             return;

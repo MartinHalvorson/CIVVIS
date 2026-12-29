@@ -1329,6 +1329,7 @@ impl Game {
             seed,
             difficulty: self.difficulty.clone(),
             barbarian_difficulty: self.barbarian_difficulty.clone(),
+            fixed_barbarian_level: self.fixed_barbarian_level,
             speed: self.speed.clone(),
             mods: self.mods.clone(),
             human_seats: self.human_seats.clone(),
@@ -1410,6 +1411,8 @@ impl Game {
                 .filter(|pos| visible.sees_tile(*pos))
                 .map(|pos| (pos, 0))
                 .collect(),
+            barb_techs: CowSet::new(),
+            barb_civics: CowSet::new(),
             barb_naval_camps: self
                 .barb_naval_camps
                 .iter()

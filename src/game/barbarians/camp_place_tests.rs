@@ -40,6 +40,35 @@ fn the_first_camps_come_with_the_barbarians_first_turn() {
     assert!((1..=share).contains(&game.barb_camps.len()), "{share}");
 }
 
+/// A third of the three camps a well watched world is short of rounds down to
+/// none, and the share holds until there has been a camp. Four bring the first.
+#[test]
+fn a_world_three_camps_short_has_none_yet() {
+    let mut game = plain(&[(12, 12), (60, 34)]);
+    let short = |game: &Game| game.barbarian_camps_wanted(&game.watched_by_civilizations());
+    let mut watchers = Vec::new();
+    let places: Vec<Pos> = game.map.tiles.keys().copied().step_by(7).collect();
+    let mut places = places.into_iter();
+    while short(&game) > 3 {
+        let place = places.next().expect("the map is full of watchers");
+        if game.unit_ids_at(place).is_empty() && game.city_at(place).is_none() {
+            watchers.push(game.spawn_unit("scout", 0, place));
+            game.refresh_all_visibility();
+        }
+    }
+    for _ in 0..3 {
+        assert_eq!(short(&game), 3);
+        game.found_barbarian_camps();
+        assert!(game.barb_camps.is_empty());
+    }
+    while short(&game) < 4 {
+        game.remove_unit(watchers.pop().expect("a watcher"));
+        game.refresh_all_visibility();
+    }
+    game.found_barbarian_camps();
+    assert_eq!(game.barb_camps.len(), 1);
+}
+
 /// 40 of 80 camps that logged games showed by turn 12 within 12 tiles of our
 /// capital stood 7 from it, and one farther.
 #[test]

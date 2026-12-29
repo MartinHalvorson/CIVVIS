@@ -37,13 +37,13 @@ DESCRIPTION = """CIVVIS AI fix replaces Civ VI's built-in computer opponents in 
 
 Unlike ordinary AI mods that only nudge Firaxis priority weights, CIVVIS actually plays each Single Player rival's turn — choosing research, civics, cities, districts, fair trade deals (with Quick Deals support), diplomacy, and individual unit moves. Every rival plays under full fog of war and obeys every Civ VI rule checked by the game itself. It is a fast, deterministic game AI (not an LLM — no API key or internet needed) running offline inside Civ VI with no external app required, and never modifies base game files.
 
-Quick start: Subscribe to CIVVIS AI fix, launch Civ VI, and open Single Player → Create Game. Leave Choose AI on CIVVIS - civvis.ai lineup, choose your difficulty, and start with Computer opponents. After a rival takes a turn, open Reports → Global → CIVVIS AI fix and look for CIVVIS active.
+Quick start: Subscribe to CIVVIS AI fix, launch Civ VI, and open Single Player → Create Game. Leave Choose AI on CIVVIS - civvis.ai lineup, choose your difficulty, and start with Computer opponents. After the first computer turn, open Reports → Global and look for the CIVVIS active button.
 
 Control AI bonuses separately in Advanced Setup → CIVVIS bonuses: keep Match game difficulty (default), pick Lv 4 (Prince) - No bonuses for pure fair strategy with zero AI cheats, or scale up independently through Lv 8 (Deity) and Lv 9–10.
 
 Choose AI options: CIVVIS - civvis.ai lineup (default top-rated mix), CIVVIS - Mixed AI Strategies (different victory goals), CIVVIS + Firaxis (compare CIVVIS and stock AI head-to-head), Firaxis (original AI) to turn CIVVIS off for a game, or lock every rival to one specialist: MoonshotMaven (Science), TouristTrap (Culture), HolyRoller (Religion), SiegeTheDay (Domination), SwingVote (Diplomacy), ProdMaxxer (Industry first), JackOfAllTrades or ForwardSettle (Adaptive).
 
-What to expect: Your HUD briefly hides as each rival ends its turn so Civ VI never flashes rival yields or alerts; you can still pan around your empire while rivals think. On large maps, try Faster CIVVIS turns in Advanced Setup. CIVVIS competition tactics is on by default for competitive Civ VI economic and military rules (uncheck for baseline civvis.ai simulator settings).
+What to expect: You can pan around your empire while rivals plan, and your HUD and audio normally stay steady. If Civ VI needs a second try to end a rival's turn, the interface briefly hides to keep rival yields and map private. On large maps, try Faster CIVVIS turns in Advanced Setup. CIVVIS competition tactics is on by default for competitive Civ VI economic and military rules (uncheck for baseline civvis.ai simulator settings).
 
 Compatibility: Standard Rules, Rise and Fall, and Gathering Storm. Use one major AI overhaul at a time and keep the mod enabled when loading saves. In Hot Seat and experimental network play, CIVVIS sets strategic priorities and bonuses while Civ VI moves units (the host opts in under Choose AI and everyone needs the same version)."""
 

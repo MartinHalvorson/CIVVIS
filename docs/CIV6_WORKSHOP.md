@@ -825,7 +825,7 @@ Run this on the Mac used for the [isolated game check](CIV6_PLANNER.md#isolated-
 Keep the report beside the staged content. A new build needs a new report.
 
 ```sh
-python3 tools/workshop_trial.py ~/AI-fix-stage/content --turns 5 --live-rules --reload --check-handoffs > ~/AI-fix-stage/handoffs.json
+python3 tools/workshop_trial.py ~/AI-fix-stage/content --map-size MAPSIZE_HUGE --turns 5 --clock 1 --live-rules --reload --check-handoffs > ~/AI-fix-stage/handoffs.json
 ```
 
 The simulated human samples the HUD, both yield layers, three saved sound
@@ -837,13 +837,33 @@ reload. The lab enables the mixer with master output muted in the disposable
 profile. With audio disabled the game reports 100 for all three levels.
 
 Civ VI reads back saved levels even during temporary volume changes. A
-third game traces the controller's mixer calls in a separate disposable
-copy. Any write fails the check. On every controller update during a
-rival's turn, the human must still be local and observing, with a fully
-visible HUD and their yield setting intact. All three reports must cover
+third game repeats the requested era and rounds in a separate disposable
+copy with the map rendered, Quick Movement off and Quick Combat off.
+The trace checks those settings inside the game. It also records every
+controller call to change the mixer. Any write fails the check.
+On every controller update during a rival's turn, the human must still
+be local and observing, with a fully visible HUD and their yield setting
+intact. All three reports must cover
 the same rivals and identify the same input package. For comparisons on
 the same machine and save, `mixer.handoffs.frame_ms` gives the 95th and
 99th percentiles, the longest frame and the count above 100 ms.
+
+To stress movement and diplomacy, repeat with `--start-era ERA_INFORMATION`
+and `--turns 12`. Keep that report separately as `late-handoffs.json`.
+The last rival can finish a move just as the local player changes. Civ VI can report
+the move complete while the unit is still walking. The controller
+waits for movement playback and visible combat to finish, with a
+five-second limit if an event goes missing. If the new ID arrives
+before the event, the controller protects the map immediately. A longer
+delay also triggers the temporary sound guard. Either interruption fails
+the release check. A deal can also advance the turn before the interface
+hears about the switch. Check that your tech and civics trees keep their
+scroll positions and that city banners and alerts still update.
+
+Compare frame times on the same save over several rounds. After the first
+round the built-in planner spreads memory cleanup over idle updates while
+it thinks. If that work falls behind, the game still checks for 64 MiB of
+growth at the end of each rival's turn and can pause for a full collection.
 
 Also listen during normal play with the current subscription's save.
 On a Huge map with 11 opponents, check effects, music and speech across
@@ -1399,8 +1419,10 @@ Saves are ordinary Single Player saves.
    what it sees to its planner. The built-in planner receives this in memory.
    Only the app path needs to exchange events and orders with another process.
 4. After marking the next rival, the game core finishes the current rival's
-   moves. It makes the rival local and returns control to the person in
-   one operation. The UI processes those two changes in order. It sends
+   moves. It makes the rival local and returns both the local player and
+   the observer to the person in one operation. An extra observer change
+   here would make Civ VI process the map twice, especially costly after
+   **Launch Earth Satellite**. The UI handles the two changes in order. It sends
    **End Turn** during the first change, when the right rival is local
    and still active. The mod filters rival notifications before the request,
    covers the rival's HUD and yield layers during the switch, and restores
@@ -1412,7 +1434,8 @@ Saves are ordinary Single Player saves.
    only if the player's alerts changed during the switch.
 5. If a change spans a draw, the mod keeps the view protected. If the
    callback never comes or the turn stays open, it checks for outstanding
-   diplomacy and can retry with the rival held local. During a longer
+   diplomacy and can retry with the rival held local. In that case the
+   game core separately keeps the person as the observer. During a longer
    switch the mod protects the camera, input and map, temporarily lowers
    effects, ambience and speech, then restores the player's settings.
    A waiting strip appears only for switches lasting at least 0.3 seconds.

@@ -3303,15 +3303,16 @@ impl BasicAi {
     }
 
     pub(super) fn military_step(&mut self, g: &mut Game, pid: usize, uid: u32) -> bool {
-        // The barbarian seat has no city to serve as `minor_home`. Its camp
-        // guard and engine-managed Scout are already moved by the world phase;
-        // every other military unit is a real raider.
-        if self.barb
-            && self.barbarian_tactics
-            && (g.barb_camp_guards.values().any(|guard| *guard == uid)
-                || g.barb_scout_homes.contains_key(&uid))
-        {
-            return self.fortify_or_stop(g, pid, uid);
+        // The barbarian seat has no city to serve as `minor_home`. Its Scouts
+        // are already moved by the world phase, and a camp's guard minds the
+        // camp; every other military unit is a real raider.
+        if self.barb && self.barbarian_tactics {
+            if g.barb_camp_guards.values().any(|guard| *guard == uid) {
+                return self.camp_guard_step(g, pid, uid);
+            }
+            if g.barb_scout_homes.contains_key(&uid) {
+                return self.fortify_or_stop(g, pid, uid);
+            }
         }
         if self.minor && (!self.barb || !self.barbarian_tactics) {
             let Some(home) = Self::minor_home_of(g, uid) else {

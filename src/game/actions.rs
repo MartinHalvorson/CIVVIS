@@ -1040,7 +1040,6 @@ impl Game {
         let rolled = rolled.max(0);
         let actual = self.units[&defender].hp.max(0).min(rolled) as u64;
         self.units.get_mut(&defender).unwrap().hp -= rolled;
-        self.note_blow_on_a_camp(defender);
         if let Some(unit) = self.units.get_mut(&attacker) {
             unit.damage_dealt = unit.damage_dealt.saturating_add(actual);
         }

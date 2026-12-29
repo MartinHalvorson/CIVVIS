@@ -1902,7 +1902,7 @@ ENGINE_PARAMETERS = {
     # game added a camp on every one of the 466 logged turns that was short of
     # one, so the engine does not roll for it.
     "BARBARIAN_CAMP_FIRST_TURN_PERCENT_OF_TARGET_TO_ADD": 33,  # game/new_game.rs
-    "BARBARIAN_TECH_PERCENT": 50,  # game/barbarians.rs barbarian_known_techs
+    "BARBARIAN_TECH_PERCENT": 50,  # game/barbarians.rs barbarians_learn
     "BARBARIAN_NUM_RANDOM_UNIT_CHOICES": 3,
     # Verified against the engine during the 2026-07-26 tournament-rules sweep.
     # Each one is a value the engine reads today; pinning them here turns a

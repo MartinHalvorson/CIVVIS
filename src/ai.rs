@@ -415,6 +415,7 @@ mod barbarians;
 /// Builders: what a Builder improves next and which city trains the next one.
 /// See `ai/builders.rs`.
 mod builders;
+mod camp_guard;
 mod campus_buildings;
 mod campus_sites;
 /// Inside `settle-sooner`: a land explorer's fog goal must border ground a
