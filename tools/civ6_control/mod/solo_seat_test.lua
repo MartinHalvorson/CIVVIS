@@ -56,7 +56,7 @@ local function game(refuse, set, X0)
 		end
 	end
 	g.hooks, hooks.camera, hooks.layer = hooks, {}, {}
-	hooks.defeat, hooks.restored, hooks.changed = {}, {}, {}
+	hooks.defeat, hooks.restored, hooks.changed, hooks.published = {}, {}, {}, {}
 	g.defeated = {}
 	local X = X0 or {}
 	g.X = X
@@ -239,9 +239,15 @@ local function game(refuse, set, X0)
 			REJECTED = "rejected", REJECTED_PERMANENT = "never", INSPECT = "inspect" },
 		-- `memory`: what the scripts hold, in MB. `stays` of it, 130, stay in use. Civ VI
 		-- gives the lower 32 bits of the bytes, with a sign.
-		collectgarbage = function(what)
+		collectgarbage = function(what, size)
 			local bytes = (g.memory or 663) * 2^20 % 2^32
 			if what == "count" then return (bytes < 2^31 and bytes or bytes - 2^32) / 1024 end
+			if what == "step" then
+				g.steps, g.stepSize = (g.steps or 0) + 1, size
+				if g.noStep then error("step unavailable") end
+				if g.swept then g.memory = g.swept; return true end
+				return false
+			end
 			assert(what == "collect"); g.cleared, g.memory = (g.cleared or 0) + 1, g.stays or 130
 		end,
 		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function() return nil end },
@@ -296,6 +302,7 @@ local function game(refuse, set, X0)
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
 		Events = { PlayerTurnActivated = event(hooks.activated),
 			LocalPlayerChanged = set and set.changes and event(hooks.changed),
+			GameCoreEventPublishComplete = set and set.changes and event(hooks.published),
 			UnitMoveComplete = event(hooks.move), CombatVisBegin = event(hooks.attack), CombatVisEnd = event(hooks.done), PlayerTurnDeactivated = event(hooks.deactivated),
 			PlayerDefeat = event(hooks.defeat), PlayerRestored = event(hooks.restored),
 			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), Camera_Updated = event(hooks.camera), LensLayerOn = event(hooks.layer), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
@@ -448,10 +455,10 @@ local function privacy(embedded, yields, volume, quit, changes)
 		fire(h.hooks.changed, 0) -- an echo before the first change
 		h.frame(.5); h.frame(.5)
 		assert(h.X.CivvisSoloViewer == 0 and #h.sent == 0 and writes == 0, "slow pending publication")
+		local previous = h.X.CivvisSoloOpen
 		if changes == "late" then
 			-- A queued embassy finished the turn in gameplay. Six updates
 			-- into the next seat the UI finally published the old changes.
-			local previous = h.X.CivvisSoloOpen
 			h.close(1); h.open(2)
 			for _ = 1, 6 do h.frame(.01) end
 			assert(h.X.CivvisSoloOpen ~= previous and h.X.CivvisSoloHandoff == previous)
@@ -460,10 +467,27 @@ local function privacy(embedded, yields, volume, quit, changes)
 		h.processing = true
 		for _, id in ipairs(queued) do
 			h.localPlayer = id
-			-- The panel can run before the controller.
+			if id == 1 and (changes == "early" or changes == "lasting") then
+				-- Turn 215, last rival. The local ID was visible at
+				-- publication one update before either player change.
+				fire(h.hooks.published)
+				assert(h.alpha == 0 and not on and not city and h.input(nil, 65))
+				h.frame(.01)
+				assert(writes == 0 and #h.sent == 0)
+				if changes == "lasting" then
+					h.frame(.01)
+					assert(writes == 3 and #h.sent == 0)
+					exact(0)
+				end
+			end
+			-- The panel can run on either side of the controller.
+			local after = id == 0 and changes == "late"
+			if after then fire(h.hooks.changed, id) end
 			panel.OnLocalPlayerChanged(id)
 			panel.OnNotificationAdded(id, 18)
-			if embedded then fire(h.hooks.changed, id) else fire(h.hooks.changed) end
+			if not after then
+				if embedded then fire(h.hooks.changed, id) else fire(h.hooks.changed) end
+			end
 			if id == 1 then
 				assert(h.alpha == 0 and not on and not city and h.input(nil, 65))
 				assert(added == 1 and restored == 0)
@@ -474,20 +498,22 @@ local function privacy(embedded, yields, volume, quit, changes)
 					if embedded then panel.OnNotificationAdded(0, 19) else panel.OnNotificationDismissed(0, 17) end
 				end
 			end
-			exact()
+			exact(id == 1 and changes == "lasting" and 0 or nil)
 		end
 		h.processing = nil
 		assert(not h.X.CivvisSoloHandoff and h.X.CivvisSoloViewer == nil)
+		assert(previous.returned == h.X.CivvisSoloMark and previous.returned)
 		assert(on == yields and city ~= yields and added == 2)
 		assert(restored == (yields and 0 or 1), "refresh only a changed panel")
-		assert(h.alpha == .7 and not h.cover and not h.input(nil, 65) and writes == 0)
+		assert(h.alpha == .7 and not h.cover and not h.input(nil, 65))
 		if changes == "late" then
 			assert(#h.sent == 0 and not h.over, "late playback must not end the new turn")
 		else
 			assert(h.over and #h.sent == 1 and h.sent[1].as == 1 and h.slot[1] == 3)
 			h.close(1); h.open(2); h.frame(.05)
 		end
-		assert(h.slot[1] == 1 and h.localPlayer == 0 and h.observer == 0 and h.alpha == .7 and writes == 0)
+		assert(h.slot[1] == 1 and h.localPlayer == 0 and h.observer == 0 and h.alpha == .7)
+		assert(writes == (changes == "lasting" and 6 or 0))
 		return
 	end
 	local borrowed = 0
@@ -555,11 +581,32 @@ for _, embedded in ipairs({true, false}) do
 	for _, initial in ipairs({true, false}) do
 		privacy(embedded, initial, 73, false, true)
 		privacy(embedded, initial, 73, false, "late")
+		privacy(embedded, initial, 73, false, "early")
+		privacy(embedded, initial, 73, false, "lasting")
 		for _, quit in ipairs({true, false}) do
 			privacy(embedded, initial, 73, quit)
 			privacy(embedded, initial, 0, quit)
 		end
 	end
+end
+-- The last seat has no slot change to separate the last order from
+-- End Turn. Wait one update, then briefly for active movement to finish.
+for _, busy in ipairs({false, "brief", "stuck"}) do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	fire(h.hooks.loaded); h.toFirst()
+	h.X.CivvisSoloAfter = function() end
+	local open = h.X.CivvisSoloOpen
+	h.agent.UI.RequestAction("end")
+	h.frame(.05)
+	assert(open.marked == false and not open.asked and not open.prepared)
+	h.processing = busy ~= false
+	h.frame(.05)
+	if busy then
+		assert(not open.prepared)
+		h.processing = busy == "stuck"
+		for _ = 1, 4 do h.frame(.05) end
+	end
+	assert(open.prepared and open.presses == 1 and #h.sent == 0)
 end
 -- Lost, rejected, delayed and obsolete callbacks cannot strand a seat
 -- or close the person's turn. A client with no event uses privacy above.
@@ -579,6 +626,10 @@ for _, mode in ipairs({"lost", "refused", "split", "already", "reload", "inactiv
 	assert(#h.sent == 0)
 	if mode ~= "lost" then
 		h.localPlayer = 1
+		if mode == "reload" then
+			fire(h.hooks.published)
+			assert(not h.alpha and not h.input(nil, 65))
+		end
 		fire(h.hooks.changed, 1)
 		if mode == "split" then
 			h.frame(.05)
@@ -694,6 +745,18 @@ for _, screen in ipairs({"TechTree", "CivicsTree"}) do
 	env.ExposedMembers.CivvisSoloOpen = nil
 	fire(changed, 1)
 	assert(table.concat(builds, ",") == "4,1,5,1,3,1")
+	local state = env.ExposedMembers
+	state.CivvisSoloMark = function() end
+	for _, reload in ipairs({false, true}) do
+		local pair = {paired=true, seat=3, person=1}
+		state.CivvisSoloHandoff = pair
+		fire(changed, 3)
+		pair.returned = state.CivvisSoloMark
+		state.CivvisSoloHandoff = nil
+		if reload then state.CivvisSoloMark = function() end end
+		fire(changed, 1)
+		assert(#builds == (reload and 7 or 6))
+	end
 	if screen == "CivicsTree" then
 		env.Events.LocalPlayerChanged.Remove(env.OnLocalPlayerChanged)
 		assert(#changed == 0)
@@ -722,6 +785,14 @@ do
 	env.OnDistrictVisibilityChanged(2, 2, 1)
 	env.OnImprovementVisibilityChanged(2, 3, 2)
 	assert(rebuilds==0 and table.concat(seen,",")=="410,221,232")
+	change(4)
+	state.CivvisSoloMark = function() end
+	open.returned = state.CivvisSoloMark
+	state.CivvisSoloOpen = {seat=5, person=2}
+	change(2)
+	assert(rebuilds==0, "keep the banners when gameplay already advanced")
+	state.CivvisSoloMark = function() end
+	state.CivvisSoloOpen = open
 	-- An unrelated player change, a replaced turn and a longer
 	-- handoff all use the original rebuild and visibility handlers.
 	change(4); change(5)
@@ -745,6 +816,44 @@ do
 	assert(release(2, 205) == 1 and release(3, 281) == 1, "batch new engines")
 	assert(release(4, 322) == 2, "never defer 192 MB of new allocations")
 	assert(release(2, 194) == 3, "apply the normal limit after startup")
+end
+-- A completed incremental sweep moves the baseline, a partial or
+-- unsupported one must still let the end-of-turn collection run.
+for _, stays in ipairs({130, 2040, 4090}) do
+	for _, mode in ipairs({"done", "partial", "unavailable"}) do
+		local h = game(0, {embedded=true, lineup="site"})
+		fire(h.hooks.loaded); h.toFirst()
+		assert(not h.X.CivvisSoloOpen.sweep)
+		h.stays = stays
+		h.close(1); h.toFirst()
+		assert(h.cleared == 1 and h.X.CivvisSoloOpen.sweep)
+		local function frame(mb)
+			h.memory = stays + mb
+			h.frame(.01)
+		end
+		frame(-1); frame(15)
+		h.processing = true; frame(16); h.processing = nil
+		h.busy = .005; frame(16)
+		assert(not h.steps)
+		h.noStep = mode == "unavailable"
+		if mode == "done" then h.swept = stays + 9 end
+		frame(16)
+		assert(h.steps == 1 and h.stepSize == 64 * 1024)
+		frame(23)
+		assert(h.steps == (mode == "partial" and 2 or 1))
+		h.X.CivvisSoloClose(1, "agent")
+		local before = h.steps
+		frame(64)
+		assert(h.steps == before)
+		h.X.CivvisSoloRelease()
+		assert(h.cleared == (mode == "done" and 1 or 2))
+	end
+end
+do
+	local h = game(0, {app=true, age=1, lineup="mixed"})
+	fire(h.hooks.loaded); h.toFirst()
+	h.close(1); h.toFirst()
+	assert(not h.X.CivvisSoloOpen.sweep)
 end
 -- Rival movement, combat during the private handoff, and the next
 -- camera update use the person's sight, even when the rival is local.

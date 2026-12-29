@@ -41,7 +41,8 @@ if changed then
 		-- The panel never switched away. Replaying RestoreVisualState
 		-- would clear it twice and add all the same alerts again. Always
 		-- rebuild if the person's notifications changed during the pair.
-		if previous and previous == open and open.paired and id == open.person then return; end
+		if previous and previous.paired and id == previous.person and (previous == open
+				or (previous.returned and previous.returned == ExposedMembers.CivvisSoloMark)) then return; end
 		return changed(...);
 	end
 end

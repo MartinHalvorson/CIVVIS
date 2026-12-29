@@ -105,8 +105,21 @@ end
 -- map with eleven rivals holds that much. So take the difference round that circle.
 local CLEAR_KB, kept = 64 * 1024, 0;
 local started = {};
+local function growth()
+	return (collectgarbage("count") - kept) % 4194304;
+end
+-- Once the built-in planner has its engine, use the frames it takes to
+-- think to work through the heap. A step requests work proportional to
+-- 64 MiB of allocations. Only a completed cycle sets a new baseline.
+-- Leave the shared collector's settings alone. If the steps are absent
+-- or fall behind, clear() still checks the full limit after every seat.
+local function sweep()
+	local grown = growth();
+	if grown < CLEAR_KB / 4 or grown > 2097152 then return; end
+	if collectgarbage("step", CLEAR_KB) then kept = collectgarbage("count"); end
+end
 local function clear(seat)
-	local grown = (collectgarbage("count") - kept) % 4194304;
+	local grown = growth();
 	-- Each built-in planner keeps its own engine. On a Huge save the
 	-- first turn of each seat allocated 73-77 MB and a sweep freed just
 	-- 7-12 MB. Batch that one-time growth, still checking after every
@@ -164,7 +177,7 @@ GameEvents.PlayerTurnStarted.Add(function(pid)
 			end);
 		end
 		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn(), person = person or 0,
-			surprises = surprises[pid] };
+			surprises = surprises[pid], sweep = planner and started[pid] and sweep };
 	end
 	surprises[pid] = nil;
 end);

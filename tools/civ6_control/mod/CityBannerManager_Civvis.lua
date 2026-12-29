@@ -10,13 +10,13 @@ function OnLocalPlayerChanged(...)
 	local open = ExposedMembers and (ExposedMembers.CivvisSoloHandoff or ExposedMembers.CivvisSoloOpen);
 	local previous = held;
 	held = nil;
-	if open and open.paired then
-		local id = Game.GetLocalPlayer();
-		if id == open.seat and ExposedMembers.CivvisSoloViewer == open.person then
-			held = open;
-			return;
-		end
-		if id == open.person and previous == open then return; end
+	if not open and not previous then return changed(...); end
+	local id = Game.GetLocalPlayer();
+	if previous and previous.paired and id == previous.person and (previous == open
+			or (previous.returned and previous.returned == ExposedMembers.CivvisSoloMark)) then return; end
+	if open and open.paired and id == open.seat and ExposedMembers.CivvisSoloViewer == open.person then
+		held = open;
+		return;
 	end
 	return changed(...);
 end
