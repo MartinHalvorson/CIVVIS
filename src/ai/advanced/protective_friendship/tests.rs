@@ -709,4 +709,45 @@ fn large_nobarb_peaceful_seats_befriend_weaker_rivals_despite_stronger_only_gene
     with_barbs.barb_pid = Some(5);
     cul.propose_protective_friendship(&mut with_barbs, 0);
     assert!(with_barbs.pending_deals.is_empty());
+
+    // Without explicit opt-in flags, large No-Barbarians planning seats
+    // auto-arm protective friendships, and a Domination seat in Recovery or
+    // answering Science can also befriend a weaker neighbor.
+    let plain_sci = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(!plain_sci.befriend_the_strongest);
+    let mut plain_g = g.clone();
+    plain_sci.propose_protective_friendship(&mut plain_g, 0);
+    assert!(
+        plain_g
+            .pending_deals
+            .iter()
+            .any(|deal| deal.from == 0 && deal.to == 1 && deal.friendship),
+        "large No-Barbarians Science seat auto-arms protective friendships"
+    );
+
+    let mut dom_rec = AdvancedAi::targeting(VictoryTarget::Domination);
+    dom_rec.enable_friendship_only_with_the_stronger();
+    dom_rec.plan = Some(crate::ai::StrategicPlan {
+        strategy: crate::ai::GrandStrategy::Recovery,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    });
+    let mut dom_rec_g = g.clone();
+    dom_rec.propose_protective_friendship(&mut dom_rec_g, 0);
+    assert!(
+        dom_rec_g
+            .pending_deals
+            .iter()
+            .any(|deal| deal.from == 0 && deal.to == 1 && deal.friendship),
+        "Domination seat in Recovery befriends a weaker neighbor on large No-Barbarians board"
+    );
+
+    let mut frozen_plain = plain_sci;
+    frozen_plain.set_rival_rules_frozen();
+    let mut frozen_plain_g = g.clone();
+    frozen_plain.propose_protective_friendship(&mut frozen_plain_g, 0);
+    assert!(frozen_plain_g.pending_deals.is_empty());
 }
