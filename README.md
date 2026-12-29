@@ -2,6 +2,8 @@
 
 On a quest to fix Civ 6 AI!
 
+Playable [state-of-the-art Civ 6 AI Steam mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201) is out now.
+
 All for fun. Everything from me is free, open source, and runs locally. Please don't try to use AI against other players in multiplayer online.
 
 I'm going to try to keep this README in my words. Everything else (source code, civvis.ai website, steam mod page, etc) is liberally vibecoded, thanks to Claude, Codex & Gemini. Apologies for any mistakes here or there. Trying to move fast, but will cleanup and fix things where I can.
