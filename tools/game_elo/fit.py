@@ -16,9 +16,10 @@ What each number is for is in `docs/ELO.md`, "Game Elo". In short:
   which says more about how strong a player is than the final score does.
 * `strength` is what a point of published rating, and of a difficulty's bonus, is worth
   at the table, and how much of either shows in who finishes ahead of whom.
-* These three are made for each kind of table: by its size, by whether anybody plays
-  with a bonus the others lack, and by whether faith can win. A kind starts from what
-  all the games say and moves as far as its own games push it.
+* These three are made for each kind of table: by its size, by whether it is a person's
+  (one seat against the site's own rivals) or one where anybody plays with a bonus the
+  others lack, and by whether faith can win. A kind starts from what all the games say
+  and moves as far as its own games push it.
 * `play` reads an Elo off the board alone, for a player nothing has rated, and
   `unsure` is its standard error. Such a player is taken for one of its rivals' own
   level until the board says otherwise.
@@ -33,6 +34,7 @@ import gzip
 import json
 import math
 from pathlib import Path
+import re
 import sys
 from typing import NamedTuple
 
@@ -72,7 +74,7 @@ RAMP = 10.0
 #: The sizes of table fitted. The engine takes the nearest.
 SIZES = [2, 4, 6, 8]
 #: How many games' worth of pull what all the games say has on one kind of table.
-PULL = 100.0
+PULL = 30.0
 #: The say that tables shaped like a person's have in what an unrated player's empire is
 #: worth: one rated agent among house rivals. The other tables are nine seats in ten.
 PERSON = 0.95
@@ -96,15 +98,36 @@ def read(paths: list[str]) -> list[dict]:
     return games
 
 
+def odds_before(game: dict, turn: float, now: list[float]) -> np.ndarray:
+    """The odds the page gave before it had this forecast (`odds.rs`), which the recorded
+    ones are where everybody is rated. With the site's own rivals at the table it took
+    everybody for equals, so the ratings the recorder used come back out."""
+    now = np.array(now)
+    if "house" not in game["seats"]:
+        return now
+    limit = game["max_turns"] or 250 * STRETCH[game["speed"]]
+    fade = 1 - 0.5 * min(turn / limit, 1.0)
+    now = now * np.exp(-fade * (np.array(game["ratings"]) - 1500) / PER_LOGIT)
+    return now / max(now.sum(), 1e-300)
+
+
 class Kind(NamedTuple):
-    """A kind of table. `docs/ELO.md`, "The forecast", says why these three."""
+    """A kind of table. `docs/ELO.md`, "The forecast", says why these."""
 
     size: int
     bonus: bool = False
     faithless: bool = False
+    #: One seat against the site's own rivals, bonuses or not: what a person sits down to.
+    house: bool = False
 
     def __str__(self) -> str:
-        return str(self.size) + " bonus" * self.bonus + " faithless" * self.faithless
+        return str(self.size) + " bonus" * self.bonus + " house" * self.house + " faithless" * self.faithless
+
+    @classmethod
+    def of(cls, game: dict, bonus: np.ndarray) -> Kind:
+        house = game["seats"].count("house") >= game["players"] - 1
+        return cls(min(SIZES, key=lambda size: abs(size - game["players"])), bool(np.ptp(bonus)) and not house,
+                   not game["victories"].get("religious", False), house)
 
 
 class Corpus:
@@ -133,13 +156,11 @@ class Corpus:
         self.game = np.array([row[0] for row in rows])
         self.now = np.zeros((len(rows), self.most))
         self.board = self.boards(rows)
-        for at, (_, _, seats) in enumerate(rows):
-            self.now[at, : len(seats)] = [seat["now"] for seat in seats]
+        for at, (index, turn, seats) in enumerate(rows):
+            self.now[at, : len(seats)] = odds_before(games[index], turn, [seat["now"] for seat in seats])
         self.last = self.boards([(index, game["end_turn"], game["last"]["seats"])
                                  for index, game in enumerate(games)])
-        self.kinds = [Kind(min(SIZES, key=lambda size: abs(size - game["players"])),
-                           bool(np.ptp(self.bonus[index][self.dealt[index]])),
-                           not game["victories"].get("religious", False)) for index, game in enumerate(games)]
+        self.kinds = [Kind.of(game, self.bonus[index][self.dealt[index]]) for index, game in enumerate(games)]
         #: Every game counts once, however long it went on.
         self.weight = 10.0 / np.bincount(self.game, minlength=count)[self.game]
         #: The seat whose rating is hidden where that is measured: the person's, where one
@@ -283,9 +304,9 @@ def fit_pairs(first, second, ahead, weight, ridge=1.0, near=None) -> np.ndarray:
     return rising(slope, curve, value, inputs.shape[1], near)
 
 
-def worth_of(corpus: Corpus, chosen: np.ndarray, near: tuple[float, float]) -> list[float]:
+def worth_of(corpus: Corpus, chosen: np.ndarray, near: tuple[float, float], give: float = 0.4) -> list[float]:
     """What a point of rating, and a point of bonus, is worth over these tables. `near` is
-    what to think before looking, give or take half as much again."""
+    what to think before looking, give or take half as much again (`give`, as a logarithm)."""
     dealt, winner = corpus.dealt[chosen], corpus.winner[chosen]
     middle = lambda x: np.where(dealt, x - (x * dealt).sum(1, keepdims=True) / dealt.sum(1, keepdims=True), 0)
     inputs = [middle(np.where(dealt, values[chosen], 0) / PER_LOGIT) for values in (corpus.elo, corpus.bonus)]
@@ -293,7 +314,7 @@ def worth_of(corpus: Corpus, chosen: np.ndarray, near: tuple[float, float]) -> l
 
     def loss(at: list[float]) -> float:
         told = shares(at[0] * inputs[0] + at[1] * inputs[1], dealt)[0][each, winner].sum()
-        return -told + sum(math.log(value / start) ** 2 for value, start in zip(at, near)) / (2 * 0.4**2)
+        return -told + sum(math.log(value / start) ** 2 for value, start in zip(at, near)) / (2 * give**2)
 
     steps = np.exp(np.linspace(-1.5, 1.5, 61))
     for reach in (1.0, 1.0, 0.1, 0.1, 0.02):
@@ -423,7 +444,9 @@ def main() -> int:
     if args.record:
         Path(args.record).write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
     if args.write:
-        OUT.write_text(json.dumps(model, indent=1) + "\n", encoding="utf-8")
+        # A row of numbers to a line: the page carries this file.
+        text = re.sub(r"\[[^][{}]*\]", lambda row: "".join(row[0].split()), json.dumps(model, indent=1))
+        OUT.write_text(text + "\n", encoding="utf-8")
         print(f"wrote {OUT.relative_to(ROOT)}")
     return 0
 

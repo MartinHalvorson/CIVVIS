@@ -1404,15 +1404,20 @@ the same at all of them:
 | Table | What a point of rating is worth |
 | --- | --- |
 | Two players | 0.8 |
-| Four players | 1.1 |
-| Six players | 2.6 |
-| Eight players | 2.9 |
-| Four players, a difficulty's bonuses in play | 3.0 |
+| Four players | 1.3 |
+| Six players | 2.4 |
+| Eight players | 3.0 |
+| Two players, the other the site's own rival | 1.0 |
+| Four players, the others the site's own rivals | 2.4 |
+| Six players, the others the site's own rivals | 3.3 |
 | Six players, a difficulty's bonuses in play | 2.4 |
 | Six players, no Religious victory | 0.9 |
 
 (1 is the textbook Elo curve.) The published ratings were earned at tables
-where faith can win, and say little about a game where it cannot. A kind of
+where faith can win, and say little about a game where it cannot. A table where
+one player sits down with the site's own rivals, as a person does unless they
+choose others, is a kind of its own, with bonuses or without: read with the other
+tables where somebody has a bonus, the forecast there was a tenth worse. A kind of
 table starts from what all the games say and moves as far as its own games
 push it. Where the turn limit is close and nobody will win before it, the
 Score counts for more and more.
@@ -1448,25 +1453,26 @@ no published rating. The fit gives it one from the tables it sat at.
 ### How it was checked
 
 Every figure here is for games the fit was not shown: a fifth of the games is
-held out at a time. There are 8,095 of them, at two to eight players, with
+held out at a time. There are 15,255 of them, at two to eight players, with
 and without a difficulty's bonuses, and with every victory but Score turned off
 in some. Only the four numbers for the clocks were chosen on all of them.
-1,979 are tables like a person's: one rated agent among the site's own
+2,499 are tables like a person's: one rated agent among the site's own
 rivals, at every difficulty from Warlord to Deity.
 
 How well the chances foretell the winner, as log loss (lower is better, and 0
 is certainty about the right one). "Before" is the forecast the **NOW** column
-used until this one:
+used until 2026-12-29. With the site's own rivals at the table that one took everybody
+for equals:
 
 | Online turns | All, before | All, now | Six players like a person's, before | now |
 | --- | --- | --- | --- | --- |
-| 5 to 25 | 1.40 | 1.11 | 2.14 | 1.37 |
-| 25 to 50 | 1.35 | 0.99 | 2.01 | 0.83 |
-| 50 to 75 | 1.30 | 0.89 | 1.77 | 0.71 |
-| 75 to 100 | 1.20 | 0.84 | 1.51 | 0.69 |
-| 100 to 125 | 1.13 | 0.83 | 1.39 | 0.90 |
-| 125 to 150 | 1.09 | 0.79 | 1.25 | 1.07 |
-| 150 and later | 0.89 | 0.60 | 1.23 | 0.91 |
+| 5 to 25 | 1.27 | 1.13 | 1.73 | 1.35 |
+| 25 to 50 | 1.24 | 1.01 | 1.67 | 0.76 |
+| 50 to 75 | 1.21 | 0.90 | 1.49 | 0.68 |
+| 75 to 100 | 1.14 | 0.84 | 1.28 | 0.68 |
+| 100 to 125 | 1.09 | 0.81 | 1.18 | 0.86 |
+| 125 to 150 | 1.06 | 0.79 | 1.17 | 1.03 |
+| 150 and later | 0.89 | 0.60 | 1.31 | 0.96 |
 
 What the reading says when a game ends, against the formula it replaced (that
 one on 481 of the six-player games):
@@ -1476,17 +1482,24 @@ one on 481 of the six-player games):
 | Losers who finish above their own rating | 62% | none |
 | Players rated 1400 to 1600 who finish above 2000 | 16% | none |
 | Winners who finish above their own rating | not measured | all |
-| A winner's average gain | not measured | 190 |
-| A loser's average change | not measured | -51 |
+| A winner's average gain | not measured | 193 |
+| A loser's average change | not measured | -50 |
 
 A reading during the game is a fair guess at the final one: for each point it
-stands away from the player's rating, the final one stands 0.85 to 1.10 points
+stands away from the player's rating, the final one stands 0.90 to 1.07 points
 away on average.
 
 A person's rating is a rougher guess. Agents who sat in a person's place with
-their ratings hidden were placed within 278 points at turns 5 to 25,
-216 at turns 75 to 100 and 176 from turn 150 on (root mean square, six
+their ratings hidden were placed within 286 points at turns 5 to 25,
+217 at turns 75 to 100 and 189 from turn 150 on (root mean square, six
 players).
+
+With that agent's rating hidden the page still has to say who will win. The log
+loss over all six players was then 1.39 at turns 5 to 25, 0.74 at turns 25 to 50 and
+0.67 at turns 75 to 100. The hidden player's own chance reads high early on: 9% on
+average at turns 5 to 25, where 2% of them won. That is the 350 points either way at
+work. A person may be stronger than any agent that sat there, and these games
+cannot say how many are.
 
 The weakest spots are duels before turn 75, where the board says little more
 than the ratings do, tables of four with the site's own rivals between turns
@@ -1533,8 +1546,14 @@ has the 1,512 recorded games it was fitted to and how it does on games it never 
   Online speed, after a later start than the Ancient era, or in a team game.
 - **NOW** is the same forecast's chance of winning. On 58 recorded games it was not
   shown, at turns 30 to 150, our seat won 48%. The forecast averaged 50% with a log loss
-  of 0.50, and the odds it replaced 13% with 1.30. **START** is still what the
-  difficulty's bonuses and the number of players say.
+  of 0.50, and the odds it replaced 13% with 1.30.
+- **START** is how often our agent won the recorded games with as many players at that
+  level: 92% at Prince, 58% at Emperor and 22% at Deity with six. For games left out of
+  it the log loss is 0.43. The difficulty's bonuses, which it went by before, said 12%,
+  1% and 0.1%, a log loss of 1.31 over the same games.
+- **NOW** stays at **START** until our seat has met a rival and turn 10 has come. An
+  empire with nothing beside it says little: the forecast's log loss was 1.2 to 1.9 on
+  such boards with six players before turn 100, and START's 0.5 to 0.6.
 
 ### Fitting it again
 

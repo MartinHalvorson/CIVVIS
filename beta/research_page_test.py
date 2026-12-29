@@ -3042,7 +3042,7 @@ class Page(unittest.TestCase):
 
     def test_ai_mods_toggle_and_note_explain_rhai_extra_bonuses(self):
         self.assertIn('data-rivals="mods" aria-pressed="false" title="Games against AI mods rated on ELO Rankings', PAGE)
-        self.assertIn("standard RHAI builds add +1&#9733; extra AI-only bonuses", PAGE)
+        self.assertIn("standard RomanHoliday&#8217;s AI Rework (RHAI) builds add +1&#9733; extra AI-only bonuses", PAGE)
         self.assertIn('href="../tournaments/#bench-mods"', PAGE)
 
     def test_level_bonus_tooltips_match_difficulties_json(self):

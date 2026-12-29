@@ -121,3 +121,30 @@ fn a_rival_out_of_the_game_is_behind_everybody() {
     assert!((out.elo - out.if_lost).abs() < 1e-6 && out.elo < out.own);
     assert!(ours.elo > before[0].reading.unwrap().elo);
 }
+
+/// Before a turn is played our agent has the chance its record at that level gives it,
+/// and the AIs share the rest.
+#[test]
+fn a_game_starts_at_what_our_agent_won_at_that_level() {
+    let table = |level, rivals| {
+        let mut levels = vec![Some(level); rivals];
+        levels.insert(0, None);
+        start(&levels).unwrap()
+    };
+    // Won with six players, of the recorded games: 88% at Prince, 22% at Deity.
+    assert!((table(4, 5)[0] - 0.88).abs() < 0.06);
+    assert!((table(8, 5)[0] - 0.22).abs() < 0.03);
+    for rivals in 1..12 {
+        let ladder: Vec<f64> = (4..=8).map(|level| table(level, rivals)[0]).collect();
+        assert!(
+            ladder.windows(2).all(|pair| pair[0] > pair[1]),
+            "{ladder:?}"
+        );
+        let deity = table(8, rivals);
+        assert!((deity.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+        assert!(deity[1..].iter().all(|chance| *chance == deity[1]));
+    }
+    // A level outside the ladder has the nearest one's, and two of ours is no such game.
+    assert_eq!(table(1, 5), table(4, 5));
+    assert!(start(&[None, None, Some(8)]).is_none() && start(&[None]).is_none());
+}
