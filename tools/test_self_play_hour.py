@@ -188,7 +188,11 @@ class TheChartsOfAnHour(unittest.TestCase):
             3, 180, "culture", 1, civ=["Rome", "Inca", "Maya", "Maya", "Gaul", "Gaul"],
             city_two_turn=[13, 12, 12, 15, 16, 18], city_three_turn=[22, 19, 24, 33, 35, 40],
             founded_religion=[False, True, False, False, False, True]))
+        # A ten-seat CPL game of a mixed batch: an hour's game, not a chart's.
+        self.tournament.finish(BATCH, self.game(4, 150, "science", 0, civ=["Mali"] * 6, table=["cpl"] * 6))
         end = self_play_hour.mark(self.state, now=4600.0)
+        games = self_play_hour.finished(self.state, start, end)
+        self.assertEqual([self_play_hour.reading(start, end, held, []).get("cpl_games") for held in (games, games[:2])], [1, None])
         got = self_play_hour.charts(self.state, start, end)
         self.assertEqual(got["seats"], 12)
         self.assertEqual(got["city2"], {"0": [1, 0], "12": [4, 2], "13": [1, 0], "14": [2, 0], "15": [1, 0], "16": [1, 0], "18": [1, 0], "20": [1, 0]})

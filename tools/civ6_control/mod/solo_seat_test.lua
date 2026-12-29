@@ -532,6 +532,17 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 			h.localPlayer = id
 			-- The ID is already the rival's. MinimapPanel or the lens
 			-- can run before our LocalPlayerChanged or publication hook.
+			if id == 1 and changes == "pending" then
+				-- The game changed both layers. Neither event has arrived.
+				on, city = not on, not city
+			elseif id == 1 and changes == "hide" then
+				on = false
+				fire(h.hooks.iconsOff)
+				assert(not city and h.alpha == 0, "the other yield layer stayed up")
+			elseif id == 1 and changes == "clear" then
+				toggle(72, false)
+				assert(not on and h.alpha == 0, "map yields survived the first lens callback")
+			end
 			if id == 1 and (changes == "icons" or changes == "layer" or changes == "banner"
 					or changes == "key" or changes == "preview") then
 				if changes == "icons" or changes == "key" then refreshIcons()
@@ -674,6 +685,9 @@ for _, embedded in ipairs({true, false}) do
 		privacy(embedded, initial, 73, false, "banner")
 		privacy(embedded, initial, 73, false, "key")
 		privacy(embedded, initial, 73, false, "preview")
+		privacy(embedded, initial, 73, false, "pending")
+		privacy(embedded, initial, 73, false, "hide")
+		privacy(embedded, initial, 73, false, "clear")
 		privacy(embedded, initial, 73, false, "lasting")
 		for _, quit in ipairs({true, false}) do
 			privacy(embedded, initial, 73, quit)
