@@ -506,21 +506,25 @@ local function updateView(open, dt)
 end
 if cfg.RequireHarness == true then
 	if Events.Camera_Updated then Events.Camera_Updated.Add(keepMap); end
-	-- MinimapPanel.lua:242,525 asks PlotInfo to show yields twice
-	-- on a return. LensLayerOn can arrive a draw later, after the
-	-- icons have already flashed. Keep the saved setting untouched.
+	-- MinimapPanel.lua:242,525 can reapply the person's yield option
+	-- during a switch. LensLayerOn may arrive a draw later. A paired
+	-- switch arms the viewer before it covers the map, so wait for
+	-- the cover unless the person hid the HUD for the whole wait.
 	if LuaEvents and LuaEvents.PlotInfo_ShowYieldIcons then
 		LuaEvents.PlotInfo_ShowYieldIcons.Add(function()
-			if waitHUD and X.CivvisSoloRestore == restore then pcall(hideYield, "Yield_Icons"); end
+			if X.CivvisSoloRestore == restore and (waitHUD or (view and X.CivvisSoloViewer ~= nil)) then
+				pcall(hideYield, "Yield_Icons");
+			end
 		end);
 	end
 	if Events.LensLayerOn then
 		Events.LensLayerOn.Add(function(layer)
 			-- A minimap or lens refresh can happen between frames.
 			if X.CivvisSoloRestore ~= restore or hidden[layer] == nil then return; end
-			if waitHUD and layer == yields.Yield_Icons then
+			if not X.CivvisSoloViewer and not heldIcon(layer) then return; end
+			if layer == yields.Yield_Icons then
 				pcall(hideYield, "Yield_Icons"); -- already hidden on a late notification
-			elseif X.CivvisSoloViewer or heldIcon(layer) then
+			else
 				pcall(UILens.ToggleLayerOff, layer);
 			end
 		end);

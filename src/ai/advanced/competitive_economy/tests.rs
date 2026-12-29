@@ -128,6 +128,90 @@ fn growth_premium_requires_a_reachable_useful_slot_and_solvent_origin() {
     assert_eq!(premium(&distant), 0.0);
 }
 
+#[test]
+fn growth_counts_specialty_foundations_and_respects_the_host_limit() {
+    let (mut g, origin, _) = board();
+    let ai = growth_ai();
+    let premium = |seat: &AdvancedAi, g: &Game| {
+        seat.trade_growth_to_district_premium(
+            g,
+            0,
+            Some(origin),
+            Yields {
+                food: 3.0,
+                ..Yields::default()
+            },
+        )
+    };
+    let city = &g.cities[&origin];
+    let site = *city.owned_tiles.iter().find(|&&p| p != city.pos).unwrap();
+    Arc::make_mut(&mut g.host_district_capacity).insert(origin, 2);
+    assert_eq!(premium(&ai, &g), 0.0);
+    let foundation = |district| crate::world::DistrictFoundation {
+        district,
+        cost: 80.0,
+    };
+    g.map.tiles.get_mut(&site).unwrap().district_foundation =
+        Some(foundation(crate::name!("aqueduct")));
+    assert_eq!(premium(&ai, &g), 0.0);
+    g.map.tiles.get_mut(&site).unwrap().district_foundation =
+        Some(foundation(crate::name!("commercial_hub")));
+    assert!(premium(&ai, &g) > 0.0);
+    let mut rival = growth_ai();
+    rival.set_rival_rules_frozen();
+    assert_eq!(premium(&rival, &g), 0.0);
+    Arc::make_mut(&mut g.host_district_capacity).insert(origin, 1);
+    assert_eq!(premium(&ai, &g), 0.0);
+    assert!(premium(&rival, &g) > 0.0);
+}
+
+#[test]
+fn growing_back_to_seven_does_not_release_an_already_occupied_slot() {
+    let (mut g, origin, _) = board();
+    let cost = g.growth_cost(6);
+    let city = g.cities.get_mut(&origin).unwrap();
+    city.pop = 6;
+    city.food = cost - 18.0;
+    let mut sites = city.owned_tiles.iter().copied().filter(|p| *p != city.pos);
+    let hub = sites.next().unwrap();
+    let zone = sites.next().unwrap();
+    city.districts.insert(crate::name!("commercial_hub"), hub);
+    g.map.tiles.get_mut(&hub).unwrap().pillaged = true;
+    Arc::make_mut(&mut g.observed_city_amenity_adjustments).insert(origin, 3);
+    Arc::make_mut(&mut g.observed_city_housing_adjustments).insert(origin, 10.0);
+    Arc::make_mut(&mut g.observed_city_yield_adjustments).remove(&origin);
+    g.board_written();
+    let food = g.city_yields(origin).food;
+    Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        origin,
+        Yields {
+            food: 13.0 - food,
+            ..Yields::default()
+        },
+    );
+    g.board_written();
+    let ai = growth_ai();
+    let route = Yields {
+        food: 3.0,
+        ..Yields::default()
+    };
+    let premium = |g: &Game| ai.trade_growth_to_district_premium(g, 0, Some(origin), route);
+    assert_eq!(g.city_specialty_district_capacity(&g.cities[&origin]), 2);
+    assert!(premium(&g) > 0.0);
+    // A city that lost a citizen after placing its Industrial Zone still
+    // needs a fourth slot to start another specialty district.
+    g.cities
+        .get_mut(&origin)
+        .unwrap()
+        .districts
+        .insert(crate::name!("industrial_zone"), zone);
+    g.board_written();
+    assert_eq!(premium(&g), 0.0);
+    let mut rival = growth_ai();
+    rival.set_rival_rules_frozen();
+    assert!(rival.trade_growth_to_district_premium(&g, 0, Some(origin), route) > 0.0);
+}
+
 fn builder_board() -> (Game, u32) {
     let (mut g, cid, _) = board();
     g.players[0].civ = "Rome".to_string();

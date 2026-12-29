@@ -423,9 +423,21 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 			assert(now[bus] == (expected or initial), bus .. " at " .. tostring(now[bus]))
 		end
 	end
+	local hides = 0
 	local function toggle(layer, value)
+		if layer == 71 and not value then hides = hides + 1 end
 		if layer == 71 then on = value else assert(layer == 72); city = value end
 		if value then fire(h.hooks.layer, layer) end
+	end
+	local function refreshIcons()
+		-- PlotInfo has switched the layer on. Its LensLayerOn event
+		-- can be a draw later than the minimap request.
+		local before = hides
+		on = true
+		fire(h.hooks.icons)
+		assert(not on, "yield icons exposed before LensLayerOn")
+		fire(h.hooks.layer, 71)
+		assert(not on and hides == before + 1, "late event hid the same layer twice")
 	end
 	shared.UILens = {
 		CreateLensLayerHash = function(name) return ({Yield_Icons = 71, City_Yields = 72})[name] end,
@@ -476,6 +488,8 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 		assert(table.concat(queued, ",") == "1,0" and #h.sent == 0 and h.X.CivvisSoloViewer == 0)
 		assert(not h.pins and h.observer == 0, "the paired return already restores the observer")
 		assert(message == (changes == "late" and 1 or nil))
+		-- The guard is armed while the human is still looking around.
+		if yields then fire(h.hooks.icons); assert(on and hides == 0) end
 		fire(h.hooks.changed, 0) -- an echo before the first change
 		h.frame(.5); h.frame(.5)
 		assert(h.X.CivvisSoloViewer == 0 and #h.sent == 0 and writes == 0, "slow pending publication")
@@ -524,6 +538,7 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 			if id == 1 then
 				assert(h.alpha == 0 and not on and not city and h.input(nil, 65))
 				assert(added == 1 and restored == 0)
+				refreshIcons()
 				fire(h.hooks.changed, id)
 				-- Only a change to the human list warrants a replay.
 				panel.OnNotificationDismissed(1, 18)
@@ -574,6 +589,7 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 		"a longer switch must keep the person's observer and alerts")
 	exact(0)
 	-- A lens refresh can re-enable yields before the next frame.
+	refreshIcons()
 	toggle(71, true); toggle(72, true); assert(not on and not city, "yield flash on a lens refresh")
 	on = true; h.frame(.05); assert(not on, "a silent yield reset lasted into the next frame")
 	if quit then

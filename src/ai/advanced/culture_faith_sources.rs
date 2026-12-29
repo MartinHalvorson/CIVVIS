@@ -257,19 +257,8 @@ impl AdvancedAi {
     /// specialty districts standing and the foundations laid
     /// (`Game::city_accepts_new_district_site`'s count).
     fn culture_faith_free_slots(g: &Game, city: &crate::game::City) -> usize {
-        let used = city
-            .districts
-            .keys()
-            .filter(|name| g.rules.districts[*name].specialty)
-            .count()
-            + city
-                .owned_tiles
-                .iter()
-                .filter_map(|pos| g.map.get(*pos)?.district_foundation.as_ref())
-                .filter(|foundation| g.rules.districts[foundation.district].specialty)
-                .count();
         g.city_specialty_district_capacity(city)
-            .saturating_sub(used)
+            .saturating_sub(Self::occupied_specialty_slots(g, city))
     }
 
     /// `culture-faith-site-per-theater-3`: whether `cid` keeps its last free
