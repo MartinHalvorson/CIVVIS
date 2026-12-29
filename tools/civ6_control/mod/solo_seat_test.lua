@@ -567,10 +567,22 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 				end
 			end
 			-- The panel can run on either side of the controller.
-			local after = id == 0 and changes == "late"
+			local after = (id == 0 and changes == "late") or changes == "controller"
 			if after then fire(h.hooks.changed, id) end
+			local sent, muted = #h.sent, writes
 			panel.OnLocalPlayerChanged(id)
+			-- On Windows the panel can run before both the handoff
+			-- observer and the controller, in the same publication.
+			if id == 1 then
+				assert(h.alpha == 0 and not on and not city and h.input(nil, 65),
+					"rival visible after the notification panel saw the switch")
+			end
+			assert(#h.sent == sent and writes == muted, "the panel must not submit or mute")
 			panel.OnNotificationAdded(id, 18)
+			if id == 1 and changes == "redraw" then
+				-- Another listener can repaint before LensLayerOn arrives.
+				on, city = true, true
+			end
 			if not after then
 				if embedded then fire(h.hooks.changed, id) else fire(h.hooks.changed) end
 			end
@@ -677,6 +689,8 @@ end
 for _, embedded in ipairs({true, false}) do
 	for _, initial in ipairs({true, false}) do
 		privacy(embedded, initial, 73, false, true)
+		privacy(embedded, initial, 73, false, "controller")
+		privacy(embedded, initial, 73, false, "redraw")
 		privacy(embedded, initial, 73, false, "late")
 		privacy(embedded, initial, 73, false, "delayed")
 		privacy(embedded, initial, 73, false, "early")
