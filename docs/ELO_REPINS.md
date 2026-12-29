@@ -4255,3 +4255,16 @@ The engine before this change measures **17,869 decisions /
 `0x38ae_c18f_8adc_f330`**. The legacy planning
 configuration and the five anchor profiles are unchanged. This re-pin records a rules
 boundary and does not establish stronger play.
+
+## v167 (2026-12-28) — city-states finish what half of the majors know, and Free Cities strike back
+
+What half of the living majors know leaves a city-state and the Free Cities one point short of
+it, and they study the rest themselves. A levy and a quest end in the change that ends them, a
+city-state at peace stops at six units of any kind, and a Free City that is attacked or
+pillaged sends a raid once. A visitor listed these (#12155). The rules are in `FIDELITY.md`.
+
+The engine before this change measures **17,187 decisions /
+`0x38ae_c18f_8adc_f330`**. The corrected engine measures **17,460 decisions /
+`0x3f3d_e8d9_c219_7a12`**. The legacy planning
+configuration and the five anchor profiles are unchanged. This re-pin records a rules
+boundary and does not establish stronger play.
