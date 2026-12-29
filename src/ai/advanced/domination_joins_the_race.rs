@@ -21,12 +21,30 @@ use super::{AdvancedAi, VictoryTarget};
 use crate::game::Game;
 
 impl AdvancedAi {
+    /// Whether `domination-joins-the-race` is active on this board.
+    pub(super) fn domination_joins_the_race_active(&self, g: &Game) -> bool {
+        self.domination_joins_the_race || self.large_no_barbarians_planning_game(g)
+    }
+
     /// Whether a Domination seat's answer may open on this reading: the gene
     /// is on, the seat races Domination, and its techs are within
     /// [`SCIENCE_DRIVE_TECH_SLACK`] of the best living rival's. The caller
     /// has already established that a rival has landed a space project.
+    #[cfg(test)]
     pub(super) fn domination_answers_at_parity(&self, standing: &ScienceStanding) -> bool {
         self.domination_joins_the_race
+            && self.victory_target == Some(VictoryTarget::Domination)
+            && standing.own_techs + SCIENCE_DRIVE_TECH_SLACK >= standing.best_rival_techs
+    }
+
+    /// Board-aware counterpart of [`Self::domination_answers_at_parity`],
+    /// auto-armed on large No-Barbarians planning boards.
+    pub(super) fn domination_answers_at_parity_for(
+        &self,
+        g: &Game,
+        standing: &ScienceStanding,
+    ) -> bool {
+        self.domination_joins_the_race_active(g)
             && self.victory_target == Some(VictoryTarget::Domination)
             && standing.own_techs + SCIENCE_DRIVE_TECH_SLACK >= standing.best_rival_techs
     }
@@ -41,11 +59,21 @@ impl AdvancedAi {
                     && self.science_drive.is_some_and(|drive| drive.answering)))
     }
 
+    /// Board-aware counterpart of [`Self::space_race_excluded`], lifting the
+    /// Domination exclusion while an answering drive is active on large
+    /// No-Barbarians planning boards too.
+    pub(super) fn space_race_excluded_for(&self, g: &Game) -> bool {
+        self.victory_target == Some(VictoryTarget::Culture)
+            || (self.victory_target == Some(VictoryTarget::Domination)
+                && !(self.domination_joins_the_race_active(g)
+                    && self.science_drive.is_some_and(|drive| drive.answering)))
+    }
+
     /// Whether space-race production is unavailable on this board: either the
     /// Science victory is disabled in the lobby or this seat's target excludes
     /// the space race.
     pub(super) fn space_race_unavailable(&self, g: &Game) -> bool {
-        !g.victory_conditions.science || self.space_race_excluded()
+        !g.victory_conditions.science || self.space_race_excluded_for(g)
     }
 }
 
