@@ -1467,11 +1467,15 @@ local function governed(seat)
 	return ok and not busy;
 end
 local function partner(open)
+	local last;
 	for _, id in ipairs(PlayerManager.GetAliveMajorIDs()) do
-		if id ~= open.seat and id ~= open.person and id ~= open.marked and not Players[id]:IsHuman()
-				and PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_COMPUTER
-				and DiplomacyManager.FindOpenSessionID(open.seat, id) == nil then return id; end
+		if id ~= open.seat and id ~= open.person and DiplomacyManager.FindOpenSessionID(open.seat, id) == nil then
+			-- With two rivals the only other one can be marked for the next turn.
+			if id == open.marked then last = id;
+			elseif not Players[id]:IsHuman() and PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_COMPUTER then return id; end
+		end
 	end
+	return last;
 end
 local function quietly(open, dt)
 	if open.quiet == "loud" then return false; end
