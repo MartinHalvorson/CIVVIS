@@ -1,5 +1,6 @@
 """Synthetic checks of private evidence handling. No gameplay recordings are embedded."""
 
+import hashlib
 import io
 import json
 import sys
@@ -107,6 +108,19 @@ class Evidence(unittest.TestCase):
         self.assertIsNone(case["first_gap"])
         self.assertIsNone(case["first_decision"])
 
+    def test_observation_precedes_actions_and_exact_ten_percent_is_a_gap(self):
+        rows = fixture()
+        for row in rows:
+            row["samples"] = row["samples"][:2]
+            row["samples"][1].update(raw_prod=17.0, mil=30)
+            row["decisions"] = [dict(turn=10, kind="produce", choice=row["agent"])]
+            row["result"].update(finished=False, winner=None, first=None, turn=10, victory=None)
+        rows[1]["samples"][1].update(raw_prod=15.3, mil=30.123456)
+        case = self.analyze(rows)["cases"][0]
+        self.assertIsNone(case["first_decision"])
+        self.assertEqual(case["first_gap"]["metrics"], ["raw_prod"])
+        self.assertEqual(case["first_gap"]["context_delta"], {"settlers": 0, "mil": 0.12346})
+
     def test_city_breakdown_separates_site_choice_from_output_on_shared_tiles(self):
         rows = fixture()
         for row in rows:
@@ -119,13 +133,18 @@ class Evidence(unittest.TestCase):
             dict(turn=30, pos=[1, 2], pop=4, production=11, building="worker"),
             dict(turn=30, pos=[7, 4], pop=7, production=13)]
         rows[1]["samples"][-1]["raw_prod"] = 24
-        case = self.analyze(rows)["cases"][0]
+        report = self.analyze(rows)
+        case = report["cases"][0]
+        self.assertEqual(report["cohorts"][0]["checkpoints"][30]["median_site_delta"],
+                         {"common_production": -4, "unmatched_production": -2})
         sites = case["first_gap"]["sites"]
         self.assertEqual((sites["common_sites"], sites["reference_only"], sites["candidate_only"]), (1, 2, 1))
         self.assertEqual((sites["common_production"], sites["unmatched_production"]), (-4, -2))
         self.assertEqual(sites["largest_common_drops"], [dict(pos=(1, 2), production=-4, pop=-1,
                                                               reference_build="settler", candidate_build="worker")])
         self.assertEqual(sites, case["checkpoints"][30]["sites"])
+        improved = audit.site_delta({(2, 3): {"production": 2}}, {(2, 3): {"production": 2.1}})
+        self.assertEqual(improved["largest_common_drops"], [])
         rows[0]["towns"][-1]["production"] = 4
         with self.assertRaisesRegex(ValueError, "seat totals"):
             self.analyze(rows)
@@ -170,6 +189,8 @@ class Evidence(unittest.TestCase):
         first, retry = report["cohorts"]
         self.assertEqual(first["outcomes"], {"gained_first": 1, "lost_first": 1, "aborted": 1})
         self.assertEqual(first["first_gap_counts"], {"cities": 2, "raw_prod": 2})
+        self.assertEqual(first["preceding_change_counts"], {"produce": 2})
+        self.assertEqual(first["clock_checks"], {"unmeasured": 2})
         self.assertEqual(first["scored"], 2)
         self.assertEqual(first["net_firsts"], 0)
         self.assertEqual(first["checkpoints"][30]["median_delta"]["cities"], 0.0)
@@ -197,7 +218,8 @@ class Evidence(unittest.TestCase):
                      ("samples", 2, "raw_prod", float("nan")), ("samples", 1, "pop", True),
                      ("decisions", 0, "turn", 8), ("decisions", 2, "choice", []),
                      ("result", "winner", 10), ("result", "winner", False), ("result", "first", 1),
-                     ("result", "first", False), ("result", "finished", False), ("orders", "forced", -1)]:
+                     ("result", "turn", 79), ("result", "first", False), ("result", "finished", False),
+                     ("result", "finished", 1), ("orders", "aborted", 0), ("orders", "forced", -1)]:
             rows = fixture()
             replace(rows[1], *path)
             with self.subTest(path=path), self.assertRaises(ValueError):
@@ -206,13 +228,17 @@ class Evidence(unittest.TestCase):
             self.analyze(fixture() * 2)
         with self.assertRaisesRegex(ValueError, "missing reference"):
             self.analyze(fixture()[1:])
+        with self.assertRaisesRegex(ValueError, "no pairs"):
+            audit.report([])
 
     def test_both_arms_must_meet_the_private_ffa_contract(self):
         for key, bad in dict(terms="royal-rumble", majors=8, profile="stock", teams=True, speed="standard",
-                             observation="observer", refuse="all", bonuses={"0": 1}).items():
+                             turn_structure="sequential", difficulty="deity", observation="observer", refuse="all",
+                             bonuses={"0": 1}, map="lakes").items():
             rows = fixture()
             for row in rows:
                 row["settings"][key] = bad
+                row["rules_id"] = audit.fingerprint(row["settings"])
             with self.subTest(key=key), self.assertRaises(ValueError):
                 self.analyze(rows)
         for value in ("1", "A" * 64, None):
@@ -225,6 +251,38 @@ class Evidence(unittest.TestCase):
         for row in rows:
             row["settings"]["refuse"] = "pacts"
         with self.assertRaisesRegex(ValueError, "settings digest"):
+            self.analyze(rows)
+        self.assertEqual(audit.fingerprint({"test": "é"}), hashlib.sha256('{"test":"é"}'.encode()).hexdigest())
+
+    def test_there_must_be_ten_distinct_known_simulator_civilizations(self):
+        for replacement in ("LEADER_TRAJAN", "LEADER_JULIUS_CAESAR", "LEADER_UNKNOWN"):
+            rows = fixture()
+            for row in rows:
+                row["leaders"][2] = replacement
+            with self.subTest(replacement=replacement), self.assertRaises(ValueError):
+                self.analyze(rows)
+        rows = fixture()
+        for row in rows:
+            row["leader"] = "LEADER_HOJO"
+        with self.assertRaisesRegex(ValueError, "leader lineup"):
+            self.analyze(rows)
+
+    def test_identity_checks_apply_even_to_agreeing_traces(self):
+        for seat in (10, -1, True):
+            rows = fixture()
+            for row in rows:
+                row["seat"] = seat
+            with self.subTest(seat=seat), self.assertRaisesRegex(ValueError, "invalid focal seat"):
+                self.analyze(rows)
+        rows = fixture()
+        for row in rows:
+            row["civ"] = " "
+        with self.assertRaisesRegex(ValueError, "focal identity"):
+            self.analyze(rows)
+        rows = fixture()
+        for row in rows:
+            row["roster"][9] = ""
+        with self.assertRaisesRegex(ValueError, "opponents"):
             self.analyze(rows)
 
     def test_deficit_narrowing_needs_all_cells_equal_clocks_and_no_missed_defense(self):
@@ -289,6 +347,9 @@ class Evidence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "human reference"):
             self.analyze(packet)
         packet["participant"] = "control"
+        packet["consent"]["file"] = str(self.root / "permission")
+        with self.assertRaisesRegex(ValueError, "relative evidence"):
+            self.analyze(packet)
         packet["consent"] = packet["rules"]
         with self.assertRaisesRegex(ValueError, "reused evidence"):
             self.analyze(packet)

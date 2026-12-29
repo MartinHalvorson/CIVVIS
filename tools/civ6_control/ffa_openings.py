@@ -19,8 +19,10 @@ STUDY = "civvis-ffa-study-1"
 CAPTURE = "civvis-ffa-capture-1"
 CHECKPOINTS = (30, 50, 80)
 METRICS = ("cities", "pop", "raw_prod", "sci", "cul")
-CONTEXT = ("mil", "cities_lost", "settlers", "builders", "routes", "met", "plaza", "monuments",
-           "ch", "campus", "harbor", "ts", "iz", "techs", "civics", "era_score", "at_war")
+CONTEXT = ("mil", "cities_lost", "units_lost_to_majors", "settlers", "builders", "builder_charges",
+           "routes", "cap", "met", "plaza", "monuments", "ch", "campus", "harbor", "ts", "iz",
+           "techs", "civics", "era_score", "at_war", "friends", "happy", "luxuries", "imports",
+           "trades", "swaps")
 COUNTS = ("forced", "dropped", "unplanned_seats", "lost_seats")
 ARMS = {"reference", "candidate", "baseline"}
 
@@ -142,7 +144,7 @@ def check_pair(arms):
     require(settings["map"] == ref["map"] and ref["map"] in (*MAPS, "highlands"), "unrecognized map")
     require(identifier(ref["civ"]) and ref["leader"] in LEADERS, "invalid focal identity")
     leaders = ref["leaders"]
-    require(isinstance(leaders, list) and len(leaders) == len(set(leaders)) == 10 and set(leaders) <= LEADERS
+    require(isinstance(leaders, list) and len(leaders) == len(set(leaders)) == 10 and all(k in LEADERS for k in leaders)
             and leaders[seat] == ref["leader"], "inconsistent leader lineup")
     same = ("format", "map", "seat", "civ", "leader", "leaders", "settings", "start_id", "rules_id")
     if ref["format"] == SIM:
@@ -274,7 +276,7 @@ def compare(arms):
         delta = {key: round(trial[key] - ref[key], 5) for key in METRICS}
         context = {k: round(trial[k] - ref[k], 5) for k in CONTEXT if k in trial and k in ref}
         sites = site_delta(left[turn], right[turn]) if left is not None and right is not None else None
-        behind = [k for k, d in delta.items() if d <= -(1 if k in ("cities", "pop") else max(1, ref[k] * 0.1))]
+        behind = [k for k, d in delta.items() if d <= -1 and (k in ("cities", "pop") or -10 * d >= ref[k])]
         if behind and first_gap is None:
             prior = [d for d in changes if d["turn"] < turn]
             first_by_kind = {}
@@ -366,10 +368,18 @@ def summarize(cases):
         if rows:
             windows[turn] = dict(pairs=len(rows),
                                  median_delta={k: median(row["delta"][k] for row in rows) for k in METRICS})
+            sites = [r["sites"] for r in rows if r["sites"]]
+            if sites:
+                windows[turn]["site_pairs"] = len(sites)
+                windows[turn]["median_site_delta"] = {
+                    k: median(s[k] for s in sites) for k in ("common_production", "unmatched_production")}
     return dict(condition=cases[0]["condition"], pairs=len(cases), outcomes=outcomes, scored=scored,
                 net_firsts=outcomes["gained_first"] - outcomes["lost_first"] if scored else None,
                 checkpoints=windows, first_gap_counts=Counter(k for c in valid if c["first_gap"]
                                                             for k in c["first_gap"]["metrics"]),
+                preceding_change_counts=Counter(k for c in valid if c["first_gap"]
+                                                for k in c["first_gap"]["first_change_turns"]),
+                clock_checks=Counter(c["clock"] for c in valid),
                 measured_triples=sum(c["narrowed_without_widening"] is not None for c in valid),
                 narrowed_without_widening=sum(c["narrowed_without_widening"] is True for c in valid))
 

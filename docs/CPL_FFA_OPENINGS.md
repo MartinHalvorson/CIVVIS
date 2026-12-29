@@ -51,12 +51,16 @@ outputs so the reported opening digest can be checked by replay.
 
 The summary keeps conditions separate, including the map, roster,
 opponents, refusal setting, agents and type of reference. It gives paired
-median changes with observation counts. Missing checkpoints remain missing.
+median changes with observation counts, including the production split
+when sites are available. `preceding_change_counts` counts how often a
+kind of decision differed before the first shortfall. Count each kind
+once per opening, even if it recurs. Missing checkpoints remain missing.
 Only completed simulator pairs with coherent winners count toward
 `gained_first`, `lost_first`, `both_first` or `neither_first`. An abort
 withholds both the result and the pair's summary metrics. A partial run
 can supply opening observations. Check forced orders, dropped actions,
-unplanned seats and eliminations in `order_counts`.
+unplanned seats and eliminations across the entire game in `order_counts`.
+Those counts alone cannot attribute a missed order to the focal player.
 
 ## Private human exercises
 
