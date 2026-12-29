@@ -1,6 +1,6 @@
 //! One focal seat on a ten-player free-for-all. Resolve the opening once,
 //! clone it for both arms and pass no run metadata to any controller.
-use crate::sha256::sha256_hex;
+use super::sha256::sha256_hex;
 use civvis::ai::{Ai, BasicAi};
 use civvis::game::{DuelTrades, Game, GameOptions, LeaderPool, VictoryConditions};
 use civvis::leaders;
