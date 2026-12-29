@@ -728,6 +728,7 @@ const DEBUG_BAR_STYLE = `
   html.dbg-held body { cursor: progress; }
   @keyframes dbg-at-work { from { box-shadow: 0 2px 6px #0007, 0 0 0 0 #ffd23f66; } to { box-shadow: 0 2px 6px #0007, 0 0 0 7px #ffd23f00; } }
   #debugbar.dbg-branching button.dbg-branch { animation: dbg-at-work .8s ease-out infinite; }
+  @media (prefers-reduced-motion: reduce) { #debugbar.dbg-branching button.dbg-branch { animation: none; } }
   #debugbar.dbg-branching button.dbg-branch::after { content: "ing…"; margin-left: -4px; }
   /* A game that opens on its two tracks is not shown on one first: the window
      waits, as the page's own curtain has it wait, for the two to be there. */
@@ -832,6 +833,13 @@ const DEBUG_BAR_STYLE = `
     color: #10140f; background: var(--gold-bright, #e7c873); border-color: transparent;
   }
   #debugbar .dbg-search button.dbg-search-go.on { color: var(--text); background: #14231f; border-color: #e2574c; }
+  @media (pointer: coarse) {
+    #debugbar :is(.dbg-pop, .dbg-ask, .dbg-search) :is(button, select, input[type=text], input[type=number]) { min-height: 36px; height: auto; box-sizing: border-box; }
+    #debugbar :is(.dbg-pop, .dbg-ask, .dbg-search) label { min-height: 36px; }
+    #debugbar .dbg-search button.dbg-search-shut, #debugbar .dbg-search-term button { width: 36px; height: 36px; min-width: 36px; }
+    #debugbar .dbg-search button.dbg-search-add { height: 36px; padding: 0 12px; }
+    #debugbar .dbg-search button.dbg-search-go { height: 40px; }
+  }
   #debugbar .dbg-search-status { flex: 1 1 120px; min-width: 0; color: var(--text); font-variant-numeric: tabular-nums; }
   /* Each core's place on the turns being searched: a row a core, the turns
      it holds of the line it is on as a bar, walked back and played on again. */
@@ -12463,6 +12471,10 @@ const FRONTS_STYLE = `
       width: auto; max-height: min(46vh, var(--fr-sheet-max, 46vh));
     }
   }
+  @media (pointer: coarse) {
+    #fronts .fr-fold, #fronts .fr-civ { min-height: 36px; padding: 4px 11px; box-sizing: border-box; }
+    #fronts .fr-lines .fr-at { min-width: 36px; min-height: 36px; display: inline-grid; place-items: center; }
+  }
 `;
 
 const fronts = {
@@ -13112,6 +13124,9 @@ const WORLDSEND_STYLE = `
   #worldsend .we-t { color: var(--faint, #82958e); font-size: 10.5px; font-variant-numeric: tabular-nums; }
   #worldsend .we-at { padding: 0 5px; line-height: 1.2; }
   #worldsend .we-none { color: var(--faint, #82958e); }
+  @media (pointer: coarse) {
+    #worldsend button { min-height: 36px; min-width: 36px; padding: 4px 10px; box-sizing: border-box; }
+  }
 `;
 
 // Which way a move went round to the strip's other side: 1 going east, -1
