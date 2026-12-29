@@ -1,0 +1,30 @@
+# Steam Workshop visual gallery cards
+
+Ready-to-upload `1280×720` (16:9) visual explainer cards for the
+[CIVVIS AI fix Steam Workshop page](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+so newcomers browsing the Workshop media carousel understand what CIVVIS does,
+how to start in 3 steps, and all 8 built-in strategies at a glance.
+
+## 1. How CIVVIS AI fix works (vs. Stock Firaxis & weight-tweak mods)
+
+![How CIVVIS AI fix works](01-how-civvis-works.jpg)
+
+## 2. Start your first game in 3 steps
+
+![Start your first game in 3 steps](02-three-step-setup.jpg)
+
+## 3. Eight distinct strategies & independent AI bonuses
+
+![Eight distinct strategies](03-eight-strategies.jpg)
+
+## Updating the Steam Workshop carousel
+
+1. Regenerate the cards after any setup or strategy change:
+   ```sh
+   python3 tools/civ6_control/workshop_gallery.py
+   ```
+2. On the [CIVVIS AI fix Steam Workshop page](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201),
+   open **Add/Edit Images & Videos** and upload `01-how-civvis-works.jpg`,
+   `02-three-step-setup.jpg`, and `03-eight-strategies.jpg` (each is `1280×720`
+   and well under Steam's 1 MiB image cap) behind the cover thumbnail
+   (`tools/civ6_control/rivals/preview.jpg`).
