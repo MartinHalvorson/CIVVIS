@@ -958,6 +958,27 @@ impl AdvancedAi {
             }
             Item::Building { building } => {
                 let base = Self::base_building(g, building);
+                if base == "monument"
+                    && self.plays_planning_rules()
+                    && g.world_era < SCIENCE_DRIVE_PRODUCTION_ERA
+                    && g.cities.values().filter(|c| c.owner == pid).count() >= 3
+                    && !city
+                        .buildings
+                        .iter()
+                        .any(|held| Self::base_building(g, held) == "monument")
+                {
+                    return 220.0;
+                }
+                if base == "royal_society"
+                    && self.plays_planning_rules()
+                    && player.techs.contains(&crate::name!("rocketry"))
+                    && g.city_has_district_family(city, crate::name!("government_plaza"))
+                    && !g.cities.values().any(|c| {
+                        c.owner == pid && c.buildings.contains(&crate::name!("royal_society"))
+                    })
+                {
+                    return 1_200.0;
+                }
                 if g.city_has_district_family(city, crate::name!("campus")) {
                     if let Some((_, bonus)) = SCIENCE_DRIVE_ASSIGNED_BUILDING_BONUS
                         .iter()

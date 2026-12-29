@@ -270,6 +270,7 @@
   }
   @media (pointer: coarse) {
     .fair-elo-guide summary { padding: 7px 0; }
+    .fair-elo-play button { min-height: 36px; }
     .fair-elo-checks label { min-height: 36px; }
     .fair-elo-hint-btn { display: inline-block; padding: 7px 0; }
   }

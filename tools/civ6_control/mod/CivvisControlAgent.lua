@@ -31965,6 +31965,21 @@ CivvisQueue.holdersAt = function(player, x, y)
 	end
 	return holders[x .. "," .. y];
 end;
+
+-- At (56,34) on turn 4 the host accepted FORM_CORPS, then returned no
+-- path for another AT Crew until it removed the joining unit. Only the
+-- partner of a sent command leaves. The actor keeps its plot.
+CivvisQueue.joiningFormation = function(pid, id)
+	local pending = CivvisFrames.pendingFormations;
+	if pending == nil then return false; end
+	for _, formation in pairs(pending) do
+		if formation.partner == id and formation.pid == pid and formation.turn == CivvisQueue.turn then
+			return true;
+		end
+	end
+	return false;
+end;
+
 CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 	if cfg.CapMovesToReach == false then return nil; end
 	local rebase = row.verb == "REBASE";
@@ -32019,7 +32034,7 @@ CivvisQueue.moveDepartureWait = function(player, pid, row, rows, index)
 							break;
 						end
 					end
-					if not departs then return nil; end
+					if not departs and (rebase or not CivvisQueue.joiningFormation(pid, holder.id)) then return nil; end
 					peers[#peers + 1] = holder.id;
 				end
 			end
@@ -32091,7 +32106,8 @@ CivvisQueue.moveDepartureState = function(pid, dependency)
 			if other ~= nil and other:GetX() == dependency.x and other:GetY() == dependency.y then
 				local ahead = CivvisQueue.pending[id];
 				local waiting = ahead ~= nil and ahead.rows[ahead.next] or nil;
-				if CivvisQueue.departing ~= nil and CivvisQueue.departing[id] then
+				if (CivvisQueue.departing ~= nil and CivvisQueue.departing[id])
+						or (dependency.verb == nil and CivvisQueue.joiningFormation(pid, id)) then
 					if state ~= "queued" then state = "leaving"; end
 				elseif waiting ~= nil and waiting.verb == (dependency.verb or "MOVE_TO") then
 					-- Its own move is still queued: behind the plot ahead of
