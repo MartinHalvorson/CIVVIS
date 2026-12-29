@@ -40,6 +40,20 @@ The baseline won 54 of 96 maps. Each comparison uses the same seats and five riv
 | Add `science-seat-appoints-pingala-first` | 95 | 52 | 10 / 12 | -2.1 ± 4.9 | +16.3 | +4.9 | -0.07 |
 | Add `science-seat-writes-first` | 60 | 50 | 5 / 9 | -4.2 ± 3.9 | -2.8 | -6.7 | -0.06 |
 
+### 120 Science maps from seed 1864000000
+
+The baseline won 65 of 120 maps. Each comparison uses the same seats and five rivals on the same maps.
+
+| Change to live rules | Changed | Wins | Gained / lost | Win change (pp ± SE) | Production | Science | Cities lost |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Remove `colonization-earns-its-slot-2` | 48 | 65 | 3 / 3 | +0.0 ± 2.0 | -1.3 | +0.0 | +0.02 |
+| Remove `retainers-prices-the-coming-garrisons` | 18 | 65 | 1 / 1 | +0.0 ± 1.2 | +0.7 | +0.1 | +0.00 |
+| Remove `retainers-leads-an-amenity-crisis` | 41 | 64 | 3 / 4 | -0.8 ± 2.2 | +2.6 | +2.7 | -0.04 |
+| Remove `expansion-hall-district` | 8 | 65 | 0 / 0 | +0.0 ± 0.0 | -0.7 | -0.2 | -0.03 |
+| Remove `builders-improve-the-worked-for-production` | 110 | 63 | 4 / 6 | -1.7 ± 2.6 | -1.2 | -0.1 | +0.00 |
+| Add `science-ladder-takes-the-merchant-republic` | 0 | 65 | 0 / 0 | +0.0 ± 0.0 | +0.0 | +0.0 | +0.00 |
+| Add `medina-yields-to-the-amenities` | 32 | 66 | 2 / 1 | +0.8 ± 1.4 | +0.1 | +0.3 | +0.00 |
+
 ### 144 Science maps from seed 1865300000
 
 The baseline won 62 of 144 maps. Each comparison uses the same seats and five rivals on the same maps.

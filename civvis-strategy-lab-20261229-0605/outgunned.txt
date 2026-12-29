@@ -1,0 +1,14 @@
+gene     outgunned-seat-opens-armed
+flag     outgunned_seat_opens_armed
+kind     OptIn
+armed in deploy/live-force-on.txt: yes
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: no effect shown: -0.07 points of a seat's win rate with it on (z -1.0), newest 200,000 games
+Deity against RHAI: no effect shown: -2.3 ± 1.6 points of win rate with it on (z -1.2, 4 needed), 6,560 simulated games of 2026-12-26
+module   src/ai/advanced/outgunned_seat_opens_armed.rs  (673 lines)
+         `outgunned-seat-opens-armed` (opt-in): where the difficulty hands our rivals [`OUTGUNNED_BY`] or more Combat Strength (Deity), the first real government is Oligarchy ins…
+
+2 read(s) of the flag:
+    src/ai/advanced/outgunned_seat_opens_armed.rs:76
+    src/ai/advanced/outgunned_seat_opens_armed.rs:227
