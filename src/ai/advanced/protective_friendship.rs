@@ -301,7 +301,9 @@ impl AdvancedAi {
         }
         // See `advanced/culture_leader_war.rs`.
         if self.culture_leader_bars_pact(g, pid, other) {
-            return Some("they run away with the game or its Culture race, or have more bonuses than we do");
+            return Some(
+                "they run away with the game or its Culture race, or have more bonuses than we do",
+            );
         }
         if g.pending_deals.iter().any(|deal| {
             ((deal.from == pid && deal.to == other) || (deal.from == other && deal.to == pid))
