@@ -261,3 +261,28 @@ fn a_religion_seat_of_a_late_start_plays_science() {
     ai.hand_over_a_lost_religion_lane(&g, 0);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
 }
+
+/// Mvemba of Kongo may never have a Great Prophet, so his seat has no race to
+/// wait for. Nzinga Mbande's Kongo and everyone else have one.
+#[test]
+fn a_leader_who_may_have_no_prophet_hands_over_on_the_first_turn() {
+    for (civ, leader, expected) in [
+        ("Kongo", None, VictoryTarget::Science),
+        ("Kongo", Some("LEADER_MVEMBA"), VictoryTarget::Science),
+        (
+            "Kongo",
+            Some("LEADER_NZINGA_MBANDE"),
+            VictoryTarget::Religion,
+        ),
+        ("Rome", None, VictoryTarget::Religion),
+    ] {
+        let (mut g, mut ai) = open_race();
+        g.players[0].civ = civ.to_string();
+        if let Some(leader) = leader {
+            std::sync::Arc::make_mut(&mut g.observed_leader_types).insert(0, leader.to_string());
+        }
+        ai.enable_religion_lane_hands_over();
+        ai.hand_over_a_lost_religion_lane(&g, 0);
+        assert_eq!(ai.victory_target, Some(expected), "{civ} {leader:?}");
+    }
+}
