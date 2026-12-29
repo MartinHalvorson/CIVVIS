@@ -96,12 +96,12 @@
     transition: border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
   }
   a.get::after { content: "\2193"; margin-left: auto; color: #8da69a; font-size: 14px; transition: color 160ms ease, transform 160ms ease; }
-  a.get:hover {
+  a.get:hover, a.get:focus-visible {
     border-color: #d7b66a;
     box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(215, 182, 106, 0.25), inset 0 1px 0 rgba(246, 228, 172, 0.22);
     transform: translateY(-2px);
   }
-  a.get:hover::after { color: #f6e4ac; transform: translateY(2px); }
+  a.get:hover::after, a.get:focus-visible::after { color: #f6e4ac; transform: translateY(2px); }
   a.get:focus-visible { outline: 2px solid #d7b66a; outline-offset: 2px; }
   a.get b { font-weight: 400; letter-spacing: 0.16em; text-transform: uppercase; font-size: 13px; color: #f6e4ac; }
   a.get span { font-size: 12px; letter-spacing: 0.1em; color: #8aa095; }
@@ -142,7 +142,7 @@
     cursor: pointer;
     transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
   }
-  .code-copy:hover { border-color: #d7b66a; color: #f6e4ac; background: rgba(22, 46, 40, 0.85); }
+  .code-copy:hover, .code-copy:focus-visible { border-color: #d7b66a; color: #f6e4ac; background: rgba(22, 46, 40, 0.85); }
   .code-copy:focus-visible { outline: 2px solid #d7b66a; outline-offset: 2px; }
   pre {
     margin: 0 0 16px;
@@ -177,17 +177,27 @@
   code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92em; color: #d7b66a; }
 
   a { color: #d7b66a; transition: color 140ms ease; }
-  a:hover { color: #f6e4ac; }
+  a:hover, a:focus-visible { color: #f6e4ac; }
   a:focus-visible { outline: 2px solid #d7b66a; outline-offset: 2px; border-radius: 3px; }
 
-  nav.back { margin-top: 52px; text-align: center; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; }
-  nav.back a { margin: 0 10px; color: #8aa095; text-decoration: none; }
-  nav.back a:hover { color: #d7b66a; }
+  nav.back {
+    margin-top: 52px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 20px;
+    text-align: center;
+    font-size: 12px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+  }
+  nav.back a { color: #8aa095; text-decoration: none; }
+  nav.back a:hover, nav.back a:focus-visible { color: #d7b66a; }
   p.fine { margin: 18px 0 0; text-align: center; font-size: 12px; color: #8a9a90; }
 
   @media (prefers-reduced-motion: reduce) {
-    a, a.get, a.get::after { transition: none; }
-    a.get:hover, a.get:hover::after { transform: none; }
+    a, a.get, a.get::after, .code-copy { transition: none; }
+    a.get:hover, a.get:focus-visible, a.get:hover::after, a.get:focus-visible::after { transform: none; }
   }
 </style>
 </head>
@@ -317,7 +327,7 @@ cargo build --release
 
   <!-- Lane-relative, like every link between the site's pages: the test
        lane's download page sends you to the test home and test viewer. -->
-  <nav class="back">
+  <nav class="back" aria-label="Back to CIVVIS">
     <a href="../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6</a>
     <a href="../home/">Home</a>
     <a href="../">Play in the browser</a>

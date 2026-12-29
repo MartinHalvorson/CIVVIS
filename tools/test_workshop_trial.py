@@ -31,6 +31,22 @@ class TrialTests(unittest.TestCase):
             ps.side_effect = OSError("gone")
             self.assertIsNone(w.process_cpu(71))
 
+    def test_without_posix_locks_the_lab_cannot_claim_or_modify_a_home_or_queue(self):
+        import workshop_trial_home
+
+        with (patch.dict(sys.modules, {"fcntl": None}),
+              patch.object(w.gamelock, "operator_halt_description", return_value=None),
+              patch.object(w.lab, "open_games", return_value={})):
+            with self.assertRaises(ModuleNotFoundError):
+                w.lab.claim_home(1)
+            with self.assertRaises(ModuleNotFoundError):
+                w.lab.loading_place()
+            with self.assertRaises(ModuleNotFoundError):
+                w.lab.take(self.root / "jobs")
+            with self.assertRaises(ModuleNotFoundError), workshop_trial_home.reserve():
+                self.fail("reserved an unlocked home")
+        self.assertEqual(list(self.root.iterdir()), [])
+
     def test_timing_omits_missing_rounds_and_separates_loading(self):
         t = self.trial
         t.first, t.until, t.launched, t.process = 2, 4, 10.0, SimpleNamespace(pid=7)
@@ -346,12 +362,15 @@ class TrialTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "sound options"):
             w.handoff_options(self.root, True)
 
-    def test_trace_observes_both_edges_of_the_actual_update(self):
+    def lua51(self):
         try:
             from lupa.lua51 import LuaRuntime
         except ImportError:
-            self.skipTest("needs Lua 5.1")
-        lua = LuaRuntime()
+            self.skipTest("needs lupa.lua51")
+        return LuaRuntime()
+
+    def test_trace_observes_both_edges_of_the_actual_update(self):
+        lua = self.lua51()
         lua.execute("""
             ExposedMembers = {CivvisSoloOpen={seat=2}, CivvisTimeScale=2}
             Game = {GetLocalPlayer=function() return 0 end, GetLocalObserver=function() return 0 end}
@@ -567,10 +586,8 @@ class TrialTests(unittest.TestCase):
         target.write_bytes((Path(__file__).resolve().parent / "civ6_control/mod/CivvisControlAgent.lua").read_bytes())
         w.gate_human(self.root, 3, assigned=True)
         log = self.root / "Automation.log"
-        script = target.read_text()
+        script = target.read_text(encoding="utf-8")
         self.assertIn(w.ASSIGNMENTS, script)
-        if not w.shutil.which("lua5.1"):
-            self.skipTest("requires lua5.1")
         observe = r"""
 Game = {GetLocalPlayer=function() return 0 end, GetCurrentGameTurn=function() return turn end}
 Events = {LocalPlayerTurnBegin={Add=function(fn) observe=fn end}}
@@ -592,7 +609,15 @@ Players[3]=plan("swing")
 turn=4
 observe()
 """
-        lines = w.subprocess.check_output(["lua5.1", "-"], input=observe, text=True)
+        if w.shutil.which("lua5.1"):
+            lines = w.subprocess.check_output(["lua5.1", "-"], input=observe, text=True)
+        else:
+            lua = self.lua51()
+            output = []
+            lua.globals().capture = output.append
+            lua.execute("io.write = capture")
+            lua.execute(observe)
+            lines = "".join(output)
         log.write_text(lines)
         self.assertEqual(w.draw(log, 1, 3, [1, 3], assigned=True), "1=tourist,3=moonshot")
         for first, last, seats in [(2, 4, [1, 3]), (1, 3, [1, 2]), (2, 3, [1, 2, 3]), (5, 5, [1, 3])]:

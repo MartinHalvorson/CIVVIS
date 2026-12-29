@@ -117,6 +117,12 @@ pub(super) fn apply_seat_rules(game: &mut crate::game::Game, seat: &Seat) {
     } else {
         game.game_modes.remove("monopolies");
     }
+    if seat.modes.iter().any(|id| id == "GAMEMODE_TREE_RANDOMIZER") {
+        game.game_modes
+            .insert("GAMEMODE_TREE_RANDOMIZER".to_owned());
+    } else {
+        game.game_modes.remove("GAMEMODE_TREE_RANDOMIZER");
+    }
     // The older rule sets have no Diplomatic victory. What the host answers for
     // a victory it does not know is not to be relied on.
     let congress = game.rules.congress_meets();

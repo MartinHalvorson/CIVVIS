@@ -1,5 +1,12 @@
 # Simulator performance
 
+> **Plain-English overview:** Historical engineering notes on profiling and
+> speeding up the CIVVIS Rust simulator so strategies can be tested across far
+> more games. For current live speed numbers, see
+> [CIVVIS Performance](https://civvis.ai/charts/civvis-performance/); to play
+> against CIVVIS AI in Civilization VI, see
+> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/).
+
 ⚠ `ai_eval` was removed in #2351 (2026-08-23): the paired evaluator and its arm registry were retired in favour of the gene screen (`docs/GENE_SCREEN.md`). Every `ai_eval` command in this document is kept as the record of how a result was measured — it does not run against this tree.
 
 This note records the July 2026 simulator profile, the changes kept from that

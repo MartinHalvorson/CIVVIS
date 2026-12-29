@@ -751,3 +751,40 @@ fn our_soldiers_condemn_the_spreaders_in_the_war_it_opened() {
     assert!(hunters.contains(&warrior));
     assert!(!g.units.contains_key(&missionary), "hunted and condemned");
 }
+
+#[test]
+fn planning_faith_war_yields_under_second_major_war_or_stale_spreaders_with_frozen_parity() {
+    let (mut g, mut ai, plan, _, _) = the_genes_war_outmatched();
+    // Second major war opened against player 2 while player 1 is NOT at match point.
+    g.at_war.insert((0, 2));
+    g.at_war.insert((2, 0));
+    assert!(
+        !ai.faith_war_keeps_the_war(&g, 0, 1),
+        "planning seat drops non-match-point faith war hold when fighting a second major war"
+    );
+    assert!(
+        ai.faith_war_exit_peace(&g, 0, 1, &plan),
+        "planning seat exits non-match-point faith war under multi-front major war"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.faith_war_keeps_the_war(&g, 0, 1),
+        "frozen rival preserves legacy multi-front faith war hold"
+    );
+
+    // Single-front faith war whose last enemy spreader was 20 turns ago (stale passive pressure).
+    g.at_war.remove(&(0, 2));
+    g.at_war.remove(&(2, 0));
+    ai.faith_war_before_the_flip_war = Some(FaithWar {
+        rival: 1,
+        opened: 60,
+        spreader_seen: 65,
+    });
+    g.turn = 95;
+    assert!(
+        !ai.faith_war_keeps_the_war(&g, 0, 1),
+        "planning seat stops holding faith war after 15+ standard turns with no enemy spreader"
+    );
+}

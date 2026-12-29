@@ -37,7 +37,6 @@ lock they all share (`civ6_control/gamelock.py`). This run holds it while it pla
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import os
 import plistlib
@@ -296,6 +295,10 @@ def seat_taken() -> str | None:
 def claim_home(number: int):
     """An open, locked file: this run has the home to itself. None when another run has it. Ends a game that
     was left over in it by a run that was killed."""
+    # Offline Workshop checks also import this module on Windows. Require
+    # POSIX locks at each entry point, before creating or changing files.
+    import fcntl
+
     (LAB / "homes" / str(number)).mkdir(parents=True, exist_ok=True)
     file = open(LAB / "homes" / str(number) / "lock", "w")  # noqa: SIM115 - held as long as the run plays
     try:
@@ -451,6 +454,8 @@ def idle_percent() -> float:
 
 def loading_place():
     """An open, locked file: one of the LOADING places for a game that loads its map. Closing it frees the place."""
+    import fcntl
+
     (LAB / "locks").mkdir(parents=True, exist_ok=True)
     while not BROKEN_OFF.is_set():
         for number in range(LOADING):
@@ -688,6 +693,8 @@ def take(jobs: Path) -> str | None:
     if halted := gamelock.operator_halt_description():
         print(f"no more games: {halted}", flush=True)
         return None
+    import fcntl
+
     (LAB / "locks").mkdir(parents=True, exist_ok=True)
     with open(LAB / "locks" / "jobs", "w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)

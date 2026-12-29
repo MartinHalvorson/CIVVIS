@@ -1,5 +1,15 @@
 # Gene screen: pricing every gene from one batch of random-genome games
 
+> **Plain-English overview:** Every strategy behavior inside CIVVIS AI (such as
+> settling priorities, district timing, or military tactics) is controlled by a
+> toggleable "gene." Instead of guessing whether a rule helps, CIVVIS runs large
+> randomized tournaments where each AI randomly turns rules on or off and
+> measures which rules actually raise win rate — powering the
+> [Civ AI Interpretability](https://civvis.ai/charts/civ-ai-interpretability/)
+> and [Tournaments](https://civvis.ai/charts/tournaments/) charts. To play
+> against the winning strategies inside Civilization VI, subscribe to
+> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201).
+
 ## The genome doctrine (operator, 2026-08-20, restated 2026-08-23)
 
 The controller is treated as a **genome**: every behaviour flag is a gene, a

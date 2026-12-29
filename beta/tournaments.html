@@ -605,6 +605,7 @@
   .sp-marks .sp-n { color: var(--text); font-weight: 700; }
   .sp-early { margin: -4px 0 14px; }
   .sp-early summary { width: fit-content; color: var(--faint); font-size: 11.5px; cursor: pointer; }
+  .sp-early summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .sp-early .sp-marks { margin-bottom: 0; border-top: 0; }
   .sp-plot .sp-mark { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 2 3; }
   .sp-plot text.sp-mark-n { fill: var(--text); font-weight: 700; }
@@ -614,12 +615,14 @@
   .sp-show { display: inline-flex; gap: 4px; }
   .sp-show button { padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
   .sp-show button:hover { border-color: var(--border-strong); background: var(--panel-raised); color: #fff; }
+  .sp-show button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .sp-show button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong)); background: linear-gradient(180deg, #2b4862 0%, #21374c 100%); color: #fff; }
   .sp-search { min-width: 170px; max-width: 240px; padding: 4px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; font-size: 11.5px; }
   .sp-search::placeholder { color: var(--faint); }
   .sp-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
   .sp-count { color: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
   .sp-scroll { max-height: 560px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+  .sp-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .sp-lanes { margin-top: 14px; }
   .sp-lanes h3 { margin: 0 0 4px; font-size: 13px; }
   .sp-lanes .sp-legend { margin-bottom: 6px; }
@@ -641,6 +644,7 @@
   .sp-tag { margin-left: 6px; padding: 0 5px; border: 1px solid var(--border); border-radius: 3px; color: var(--faint); font-size: 10.5px; font-weight: 500; }
   .sp-move { padding: 1px 7px; border: 1px solid var(--border); border-radius: 3px; background: transparent; color: var(--text); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
   .sp-move:hover, .sp-move[aria-expanded="true"] { border-color: var(--accent); color: #fff; }
+  .sp-move:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .sp-ends { display: flex; gap: 2px; width: 132px; height: 10px; }
   .sp-ends span { min-width: 2px; border-radius: 2px; }
   .sp-won { display: flex; align-items: center; gap: 8px; }
@@ -957,6 +961,34 @@
   .tour-slide > .tour-card { padding-top: 4px; border-top: 0; }
   .tour-state { margin: 0; color: var(--faint); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
   .tour-slide.is-running > .tour-state { color: var(--gold); }
+
+  .site-foot { margin-top: 8px; }
+  .foot-cta {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    padding: 16px 0 14px; border-top: 1px solid rgba(102, 192, 244, 0.14);
+  }
+  .foot-cta-label {
+    margin-right: 4px; color: var(--muted); font-size: 12px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .foot-link {
+    display: inline-flex; align-items: center; padding: 6px 12px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--panel); color: var(--text); font-size: 13px; font-weight: 600;
+    text-decoration: none; white-space: nowrap;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+  }
+  .foot-link:hover, .foot-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; transform: translateY(-1px); }
+  .foot-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .foot-link.is-battle {
+    border-color: rgba(232, 69, 75, 0.55);
+    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
+    box-shadow: 0 2px 10px rgba(225, 50, 55, 0.28);
+  }
+  .foot-link.is-battle:hover, .foot-link.is-battle:focus-visible {
+    border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
+  }
+  .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
 </style>
 </head>
 <body>
@@ -1201,7 +1233,7 @@
       <dl class="sp-tiles" data-tiles></dl>
       <div class="sp-head">
         <h3>The rules on by default, over time</h3>
-        <p class="sp-legend"><span><span class="sp-key is-on"></span>On by default &amp; turned on</span><span><span class="sp-key is-pool"></span>Rules being tested</span><span><span class="sp-key is-off"></span>Turned off</span></p>
+        <p class="sp-legend"><span><span class="sp-key is-on"></span>On by default &amp; turned on</span> <span><span class="sp-key is-pool"></span>Rules being tested</span> <span><span class="sp-key is-off"></span>Turned off</span></p>
       </div>
       <div class="sp-plot" data-plot tabindex="0" role="img" aria-label="The rules being tested and the rules on by default at every standard self-play tournament, and the rules turned on and off between them. The table under it has the same figures.">
         <div class="sp-tip" data-tip hidden></div>
@@ -1355,6 +1387,17 @@
       </p>
     </section>
   </main>
+  <footer class="shell site-foot">
+    <nav class="foot-cta" aria-label="Next steps">
+      <span class="foot-cta-label">Ready to try CIVVIS?</span>
+      <a class="foot-link is-battle" href="../../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="foot-link" href="../../">Watch live simulator</a>
+      <a class="foot-link" href="../elo-rankings/">ELO Rankings</a>
+      <a class="foot-link" href="../win-analytics/">Win Analytics</a>
+      <a class="foot-link" href="../../home/">Home</a>
+    </nav>
+    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
+  </footer>
 
   <script type="application/json" id="tournaments-data">null</script>
   <script>

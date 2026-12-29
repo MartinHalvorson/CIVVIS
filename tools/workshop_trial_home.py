@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import contextlib
 from dataclasses import dataclass
-import fcntl
 import os
 from pathlib import Path
 import secrets
@@ -37,6 +36,8 @@ class Slot:
 @contextlib.contextmanager
 def reserve():
     """Never reclaim an old home. The regular lab's claim_home can kill a leftover game."""
+    import fcntl
+
     homes = lab.LAB / "homes"
     if homes.resolve() != homes:
         raise RuntimeError("shared trials require an absolute lab path without links")

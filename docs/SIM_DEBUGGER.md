@@ -1,5 +1,11 @@
 # AI Debugger
 
+> **Try it in your browser (no install):** Open the live
+> [CIVVIS AI Debugger](https://civvis.ai/debugger) to play a turn, rewind to any
+> earlier era, swap AI strategies mid-game, and compare alternate timelines side
+> by side. Looking to battle CIVVIS AI inside Civilization VI itself? Subscribe
+> to [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201).
+
 The AI Debugger (formerly Sim debugger) is the played game (`docs/SINGLE_PLAYER.md`) with a
 debugger's controls on it. Playing every decision by hand is its lowest
 level; everything here is a layer of automation above that, or a way to move
