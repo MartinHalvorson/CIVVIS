@@ -99,6 +99,7 @@ impl AdvancedAi {
     /// Site, Shrine or Temple, not finishing this turn, and not a military
     /// unit while a major is at war with us or a paid defender close to
     /// completion with barbarians outside an unwalled city.
+    #[cfg(test)]
     fn bound_granary_may_defer(
         g: &Game,
         pid: usize,
