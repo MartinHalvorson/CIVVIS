@@ -270,6 +270,44 @@ check("a refused purchase does not cross", findType(purchasable, "UNIT_SPEARMAN"
 check("an excluded one does not either", findType(purchasable, "BUILDING_WALLS"), nil)
 check("a refused district does not", findType(purchasable, "DISTRICT_CAMPUS"), nil)
 
+do
+	local normal = CityManager.CanStartCommand
+	local seen, allocations, malformed = {}, 0, false
+	CityManager.CanStartCommand = function(city, command, exclusion, params, wantResults)
+		local key = params.PARAM_UNIT_TYPE and "unit"
+			or params.PARAM_BUILDING_TYPE and "building"
+			or params.PARAM_DISTRICT_TYPE and "district"
+		local keys = 0
+		for _ in pairs(params) do keys = keys + 1 end
+		local first = seen[params]
+		if not first then
+			allocations = allocations + 1
+			seen[params] = { city = city, key = key }
+		end
+		if not key or not params.PARAM_YIELD_TYPE or keys ~= 2 or
+			(first and (city ~= first.city or key ~= first.key)) then malformed = true end
+		return normal(city, command, exclusion, params, wantResults)
+	end
+	for _ = 1, 2 do menus.purchasable(fakeCity(fakeQueue())) end
+	check("one purchase query table per city and type", allocations, 6)
+	check("only the currency and the current type cross", malformed, false)
+
+	for _, failedStage in ipairs({ true, false }) do
+		CityManager.CanStartCommand = function(city, command, exclusion, params, wantResults)
+			if params.PARAM_UNIT_TYPE == 301 and exclusion == failedStage then
+				params.damaged = true
+				error("bad purchase query")
+			end
+			if params.damaged then return false end
+			return normal(city, command, exclusion, params, wantResults)
+		end
+		local rows = menus.purchasable(fakeCity(fakeQueue()))
+		check("an unreadable price is omitted", findType(rows, "UNIT_WARRIOR"), nil)
+		check("the next quote recovers after a failed query", (findType(rows, "UNIT_MISSIONARY") or {}).f, 303)
+	end
+	CityManager.CanStartCommand = normal
+end
+
 -- ------------------------------------------------------------------- queue
 local queued = menus.queue(fakeCity(fakeQueue()))
 check("the queue behind the head crosses", queued and #queued, 2)

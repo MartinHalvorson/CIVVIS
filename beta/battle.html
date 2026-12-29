@@ -672,6 +672,63 @@
   .bt-ai-help summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
   .bt-ai-help .bt-list { max-width: 78ch; color: #ccddeb; font-size: 13.5px; line-height: 1.6; }
   .bt-ai-help .bt-list b { color: #fff; }
+  .bt-bonus-tbl {
+    width: 100%; min-width: 620px; border-collapse: separate; border-spacing: 0; margin: 0 0 8px;
+    border: 1px solid rgba(102, 192, 244, 0.24); border-radius: var(--radius-sm); overflow: hidden;
+    background: rgba(14, 23, 35, 0.85); font-size: 13px; line-height: 1.4; font-variant-numeric: tabular-nums;
+  }
+  .bt-bonus-tbl th, .bt-bonus-tbl td {
+    padding: 8px 10px; text-align: left; border-top: 1px solid rgba(102, 192, 244, 0.14);
+  }
+  .bt-bonus-tbl thead th {
+    border-top: 0; background: rgba(24, 38, 56, 0.92); color: #9eb7cf;
+    font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+  }
+  .bt-bonus-tbl th.is-num, .bt-bonus-tbl td.is-num { text-align: right; white-space: nowrap; }
+  .bt-bonus-tbl tbody th { color: #eaf2fa; font-weight: 700; white-space: nowrap; }
+  .bt-bonus-tbl td { color: #c4d7e8; }
+  .bt-bonus-tbl tr.is-fair th, .bt-bonus-tbl tr.is-fair td { background: rgba(22, 68, 49, 0.45); color: #dffbeb; }
+  .bt-bonus-tbl tr.is-fair th { color: #fff; }
+  .bt-bonus-tbl tr.is-fair td.is-num b { color: #9cf0c0; }
+  .bt-bonus-tbl tr.is-stock th, .bt-bonus-tbl tr.is-stock td { background: rgba(20, 31, 45, 0.6); color: #9ab2c8; font-weight: 500; }
+  .bt-bonus-tbl tr.is-deity th, .bt-bonus-tbl tr.is-deity td { background: rgba(26, 52, 80, 0.36); color: #eaf3fc; }
+  .bt-bonus-tbl tr.is-beyond th, .bt-bonus-tbl tr.is-beyond td { background: rgba(58, 46, 18, 0.38); color: #faecc4; }
+  .bt-bonus-tbl tr.is-beyond th { color: #fff5d6; }
+  .bt-bonus-tag {
+    display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px;
+    border: 1px solid rgba(154, 178, 201, 0.36); background: rgba(14, 24, 36, 0.85);
+    color: #adc3d8; font-size: 10px; font-weight: 800; letter-spacing: 0.05em; vertical-align: 1px;
+  }
+  .bt-bonus-tag.is-fair { border-color: rgba(110, 219, 159, 0.6); background: rgba(16, 58, 42, 0.85); color: #9cf0c0; }
+  .bt-bonus-tag.is-gold { border-color: rgba(232, 201, 122, 0.6); background: rgba(62, 48, 18, 0.85); color: #fce8b3; }
+  .bt-bonus-note { margin: 0 0 6px; color: #9ab3c7; font-size: 12.5px; line-height: 1.5; }
+  @media (max-width: 639px) {
+    .bt-bonus-tbl { min-width: 0; display: block; border: 0; background: none; }
+    .bt-bonus-tbl thead { display: none; }
+    .bt-bonus-tbl tbody { display: grid; gap: 8px; }
+    .bt-bonus-tbl tr {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px;
+      padding: 10px 11px; border: 1px solid rgba(102, 192, 244, 0.22); border-radius: 8px;
+      background: rgba(14, 23, 35, 0.85);
+    }
+    .bt-bonus-tbl tr.is-fair { border-color: rgba(110, 219, 159, 0.45); background: rgba(22, 68, 49, 0.45); }
+    .bt-bonus-tbl tr.is-deity { border-color: rgba(102, 192, 244, 0.4); background: rgba(26, 52, 80, 0.36); }
+    .bt-bonus-tbl tr.is-beyond { border-color: rgba(232, 201, 122, 0.45); background: rgba(58, 46, 18, 0.38); }
+    .bt-bonus-tbl tbody th { grid-column: 1 / -1; padding: 0 0 3px; border: 0; background: none; font-size: 13.5px; white-space: normal; }
+    .bt-bonus-tbl td {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
+      padding: 4px 8px; border: 0; border-radius: 5px; background: rgba(16, 22, 31, 0.52);
+      font-size: 12.5px; text-align: right;
+    }
+    .bt-bonus-tbl tr.is-fair th, .bt-bonus-tbl tr.is-stock th, .bt-bonus-tbl tr.is-deity th, .bt-bonus-tbl tr.is-beyond th { background: none; }
+    .bt-bonus-tbl tr.is-fair td, .bt-bonus-tbl tr.is-stock td, .bt-bonus-tbl tr.is-deity td, .bt-bonus-tbl tr.is-beyond td { background: rgba(16, 22, 31, 0.48); }
+    .bt-bonus-tbl td::before {
+      content: attr(data-col); color: #8ea7be; font-size: 10.5px; font-weight: 700;
+      letter-spacing: 0.04em; text-transform: uppercase; text-align: left;
+    }
+    .bt-bonus-tbl td.is-units { grid-column: 1 / -1; display: block; text-align: left; }
+    .bt-bonus-tbl td.is-units::before { display: block; margin-bottom: 2px; }
+  }
   .bt-desktop + .bt-setup-hint { margin-bottom: 12px; }
   @media (max-width: 759px) {
     .bt-workshop { grid-template-columns: minmax(0, 1fr); }
@@ -1108,6 +1165,91 @@
           <li><b>SwingVote</b> <em>Diplomacy</em> <span>Courts city-states, banks Diplomatic Favor, and contests World Congress votes and Statue of Liberty.</span><small class="bt-counter"><b>Counterplay:</b> Check diplomatic standings before voting — Statue of Liberty is worth four points in Gathering Storm.</small></li>
           <li><b>SiegeTheDay</b> <em>Domination</em> <span>Assembles a combined field army (and late air power) and pushes directly for capitals.</span><small class="bt-counter"><b>Counterplay:</b> Scout capital approaches, protect ranged defenders behind walls, and deny safe airbases late.</small></li>
         </ul>
+      </details>
+      <details class="bt-ai-help">
+        <summary>Compare independent CIVVIS bonus levels (zero-bonus Prince to Deity+2)</summary>
+        <p class="bt-roster-lead">Set <b>Advanced Setup → CIVVIS bonuses</b> independently of your game difficulty (defaults to <b>Match game difficulty</b>). Human players, city-states, and stock Firaxis opponents keep their normal rules.</p>
+        <div class="bt-cmp-scroll">
+          <table class="bt-bonus-tbl">
+            <thead>
+              <tr>
+                <th scope="col">CIVVIS bonuses option</th>
+                <th scope="col" class="is-num">Sci / Cul / Faith</th>
+                <th scope="col" class="is-num">Prod / Gold</th>
+                <th scope="col" class="is-num">Unit XP</th>
+                <th scope="col" class="is-num">Combat</th>
+                <th scope="col">Extra starting units &amp; notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="is-fair">
+                <th scope="row">Lv 4 (Prince) - No bonuses <span class="bt-bonus-tag is-fair">FAIR PLAY</span></th>
+                <td class="is-num" data-col="Sci/Cul/Faith"><b>0%</b></td>
+                <td class="is-num" data-col="Prod/Gold"><b>0%</b></td>
+                <td class="is-num" data-col="Unit XP"><b>0%</b></td>
+                <td class="is-num" data-col="Combat"><b>+0</b></td>
+                <td class="is-units" data-col="Extra starting units"><b>None</b> — removes Civ VI&#8217;s built-in Prince AI yields, even on Deity</td>
+              </tr>
+              <tr class="is-stock">
+                <th scope="row">Prince with Firaxis bonuses <span class="bt-bonus-tag">STOCK</span></th>
+                <td class="is-num" data-col="Sci/Cul/Faith">+8%</td>
+                <td class="is-num" data-col="Prod/Gold">+20%</td>
+                <td class="is-num" data-col="Unit XP">+10%</td>
+                <td class="is-num" data-col="Combat">+0</td>
+                <td class="is-units" data-col="Extra starting units">None (Civ VI&#8217;s built-in Prince AI package)</td>
+              </tr>
+              <tr>
+                <th scope="row">Lv 5 (King)</th>
+                <td class="is-num" data-col="Sci/Cul/Faith">+16%</td>
+                <td class="is-num" data-col="Prod/Gold">+40%</td>
+                <td class="is-num" data-col="Unit XP">+20%</td>
+                <td class="is-num" data-col="Combat">+1</td>
+                <td class="is-units" data-col="Extra starting units">+1 military unit, +1 Builder</td>
+              </tr>
+              <tr>
+                <th scope="row">Lv 6 (Emperor)</th>
+                <td class="is-num" data-col="Sci/Cul/Faith">+24%</td>
+                <td class="is-num" data-col="Prod/Gold">+60%</td>
+                <td class="is-num" data-col="Unit XP">+30%</td>
+                <td class="is-num" data-col="Combat">+2</td>
+                <td class="is-units" data-col="Extra starting units">+2 military units, +1 Builder, +1 Settler</td>
+              </tr>
+              <tr>
+                <th scope="row">Lv 7 (Immortal)</th>
+                <td class="is-num" data-col="Sci/Cul/Faith">+32%</td>
+                <td class="is-num" data-col="Prod/Gold">+80%</td>
+                <td class="is-num" data-col="Unit XP">+40%</td>
+                <td class="is-num" data-col="Combat">+3</td>
+                <td class="is-units" data-col="Extra starting units">+3 military units, +2 Builders, +1 Settler</td>
+              </tr>
+              <tr class="is-deity">
+                <th scope="row">Lv 8 (Deity)</th>
+                <td class="is-num" data-col="Sci/Cul/Faith">+40%</td>
+                <td class="is-num" data-col="Prod/Gold">+100%</td>
+                <td class="is-num" data-col="Unit XP">+50%</td>
+                <td class="is-num" data-col="Combat">+4</td>
+                <td class="is-units" data-col="Extra starting units">+4 military units, +2 Builders, +2 Settlers</td>
+              </tr>
+              <tr class="is-beyond">
+                <th scope="row">Lv 9 (Deity+1) <span class="bt-bonus-tag is-gold">BEYOND</span></th>
+                <td class="is-num" data-col="Sci/Cul/Faith">+48%</td>
+                <td class="is-num" data-col="Prod/Gold">+120%</td>
+                <td class="is-num" data-col="Unit XP">+60%</td>
+                <td class="is-num" data-col="Combat">+5</td>
+                <td class="is-units" data-col="Extra starting units">+5 military units, +3 Builders, +2 Settlers</td>
+              </tr>
+              <tr class="is-beyond">
+                <th scope="row">Lv 10 (Deity+2) <span class="bt-bonus-tag is-gold">MAX</span></th>
+                <td class="is-num" data-col="Sci/Cul/Faith">+56%</td>
+                <td class="is-num" data-col="Prod/Gold">+140%</td>
+                <td class="is-num" data-col="Unit XP">+70%</td>
+                <td class="is-num" data-col="Combat">+6</td>
+                <td class="is-units" data-col="Extra starting units">+6 military units, +3 Builders, +3 Settlers</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="bt-bonus-note">Lv 1 (Settler) &#8211; Lv 3 (Warlord) also give 0% AI bonuses. In Standard Rules, tiers from stock Prince up also include tech and civic boosts.</p>
       </details>
       <details class="bt-ai-help">
         <summary>Quick troubleshooting &amp; FAQ</summary>

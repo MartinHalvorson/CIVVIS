@@ -197,6 +197,16 @@ class SetupPage(unittest.TestCase):
             self.assertIn(handle, roster)
         self.assertIn('href="../charts/elo-rankings/"', card)
         self.assertIn('href="../charts/win-analytics/"', card)
+        bonus_sql = (ROOT / "tools" / "civ6_control" / "rivals" / "CivvisBonusOptions.sql").read_text(encoding="utf-8")
+        sql_bonuses = re.findall(
+            r"\('CivvisBonusLevels',\s*'(?:fair4|ai4|ai5|ai6|ai7|ai8|lv9|lv10)',\s*'([^']+)'",
+            bonus_sql,
+        )
+        self.assertEqual(len(sql_bonuses), 8)
+        bonus_table = said(card.split('<table class="bt-bonus-tbl">', 1)[1].split("</table>", 1)[0])
+        for label in sql_bonuses:
+            self.assertIn(label, bonus_table)
+        self.assertIn("Compare independent CIVVIS bonus levels", said(card))
         self.assertIn("Quick troubleshooting & FAQ", said(card))
         self.assertIn("Which rulesets, expansions & game modes work?", said(card))
         self.assertIn("CIVVIS partial", said(card))

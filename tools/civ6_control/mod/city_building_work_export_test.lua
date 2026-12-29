@@ -110,8 +110,41 @@ check("observed empty works", #emptyWorks, 0)
 check("no creation turn map serialized as list", emptyTurns, nil)
 
 local export = assert(source:find("local function exportState", b, true))
-local rosterCall = assert(source:find("CivvisK.readOwnedBuildingRoster(blds)", export, true))
+local rosterCall = assert(source:find("CivvisK.readOwnedBuildingRoster(blds, cityCatalog)", export, true))
 check("roster carried from the city pass", rosterCall < workStart, true)
+
+do
+	local definitions, visited = {}, {}
+	local scansBefore, errorsBefore = scans, #failures
+	local broken = {
+		HasBuilding = function(_, i)
+			visited[#visited + 1] = i
+			if i == 2 or i == 3 then error("unreadable") end
+			return i == 1 or i == 5
+		end,
+		IsPillaged = function(_, i)
+			if i == 1 then error("pillage unknown") end
+			return true
+		end,
+	}
+	local names, pillaged, held, known = CivvisK.readOwnedBuildingRoster(broken, definitions)
+	check("advance past consecutive failures", table.concat(visited), "12345")
+	check("partial roster", table.concat(names, ","), "BUILDING_MARKET,BUILDING_GRANARY")
+	check("later pillage", table.concat(pillaged), "BUILDING_GRANARY")
+	check("later slot source", held[2], catalog[5])
+	check("unknown ownership prevents a vacancy count", known, false)
+	check("individual error reports", #failures - errorsBefore, 3)
+	local other = {
+		HasBuilding = function(_, i) return i == 2 end,
+		IsPillaged = function() return false end,
+	}
+	local otherNames, _, _, otherKnown = CivvisK.readOwnedBuildingRoster(other, definitions)
+	check("one catalog for two cities", scans - scansBefore, 1)
+	check("independent city", table.concat(otherNames), "BUILDING_LIBRARY")
+	check("independent completeness", otherKnown, true)
+	CivvisK.readOwnedBuildingRoster(other, {})
+	check("read the catalog anew next export", scans - scansBefore, 2)
+end
 
 -- A landscape filled a slot in Sparda between two looks on turn 141.
 -- Count the occupied and available slots from one reading each time.

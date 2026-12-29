@@ -147,31 +147,63 @@ impl AdvancedAi {
         } else {
             f64::INFINITY
         });
+        let is_space_item = matches!(
+            item,
+            Item::District { district, .. } if g.district_family(*district) == "spaceport"
+        ) || matches!(
+            item,
+            Item::Project { project } if Game::is_space_race_project(project.as_str())
+        );
         // A live project's quoted duration includes modifiers the native
         // model may not reproduce. Anchor there when available, and estimate
         // the new duration from the proportional change in origin production.
-        let (without_route, with_route) = if let Some(turns) = g
+        let (without_exact, with_exact) = if let Some(turns) = g
             .host_production_turns(city.id, item)
             .filter(|turns| turns.is_finite() && *turns > 0.0)
         {
-            (
-                turns.ceil(),
-                (turns * production / (production + yields.production)).ceil(),
-            )
+            (turns, turns * production / (production + yields.production))
         } else {
             (
-                (remaining / (production * multiplier)).ceil(),
-                (remaining / ((production + yields.production) * multiplier)).ceil(),
+                remaining / (production * multiplier),
+                remaining / ((production + yields.production) * multiplier),
             )
         };
-        if with_route > horizon {
+        let (without_route, with_route) = (without_exact.ceil(), with_exact.ceil());
+        if with_route > horizon || without_exact <= 1.0 {
             return 0.0;
         }
-        let without_route = without_route.min(horizon);
-        // The same completion turn earns nothing. The cap sits above the +45
-        // alliance route bonus so a high-Production domestic route that shaves
-        // 6+ turns off a Spaceport or launch project actually wins.
-        ((without_route - with_route).max(0.0) / g.game_speed.scale(1.0) * 4.0).min(64.0)
+        let whole_saved = (without_route.min(horizon) - with_route).max(0.0);
+        let speed = g.game_speed.scale(1.0);
+        if self.plays_planning_rules() && is_space_item {
+            let exact_saved = (without_exact.min(horizon) - with_exact).max(0.0);
+            let is_repeatable_laser = matches!(
+                item,
+                Item::Project { project }
+                    if matches!(
+                        project.as_str(),
+                        "lagrange_laser_station" | "terrestrial_laser_station"
+                    )
+            );
+            if is_repeatable_laser {
+                // Repeatable Laser stations run back-to-back across the full
+                // ~25-turn Trade Route window (which does not halve at Online
+                // speed). Scale by `yields.production / production` so the
+                // marginal bonus stays monotonic in existing city Production
+                // and avoids `.ceil()` dead zones on 3-5 turn projects.
+                let chain_turns = 25.0 * (yields.production / production);
+                return (chain_turns.max(exact_saved) / speed * 4.0).min(64.0);
+            }
+            if whole_saved <= 0.0 {
+                // Avoid `.ceil()` quantizing a real fractional speedup (e.g.
+                // 5.0 -> 4.49 turns) to zero on Spaceports and launch projects.
+                return (exact_saved / speed * 4.0).min(48.0);
+            }
+        }
+        // The same completion turn earns nothing on non-Space or frozen paths.
+        // The cap sits above the +45 alliance route bonus so a high-Production
+        // domestic route that shaves 6+ turns off a Spaceport or launch project
+        // actually wins.
+        (whole_saved / speed * 4.0).min(64.0)
     }
 
     /// Whether `cid` is currently building a Spaceport/Space Race launch item

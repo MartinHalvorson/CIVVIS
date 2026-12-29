@@ -758,6 +758,25 @@ impl AdvancedAi {
                 GrandStrategy::Expansion | GrandStrategy::Diplomacy => "economic",
             }
         };
+        // Under CPL FFA (`ALLIANCE_MILITARY=0`), Military Alliances are
+        // forbidden; fall back to Research (or Economic if Research is already
+        // held) instead of returning empty-handed on Conquest/Recovery turns.
+        let kind = if self.plays_planning_rules()
+            && kind == "military"
+            && g.duel_trades == Some(crate::game::DuelTrades::CplFfa)
+        {
+            let has_research = g.players[pid]
+                .alliances
+                .values()
+                .any(|alliance| alliance.ends > g.turn && alliance.kind == "research");
+            if has_research {
+                "economic"
+            } else {
+                "research"
+            }
+        } else {
+            kind
+        };
         // Empty when `science-threat-denial` is off, so the partner filter
         // below is unchanged.
         let science_threats = self.science_threat_seats(g, pid);
@@ -3395,5 +3414,76 @@ impl AdvancedAi {
         } else {
             (0.0, 0.0)
         }
+    }
+}
+
+#[cfg(test)]
+mod cpl_alliance_tests {
+    use super::*;
+
+    #[test]
+    fn cpl_ffa_recovery_falls_back_from_forbidden_military_to_research_or_economic_alliance() {
+        let mut g = Game::new(3, 24, 16, 420_002, 250, 0);
+        g.duel_trades = Some(crate::game::DuelTrades::CplFfa);
+        g.turn = 12; // matches pid 0 cadence (`turn % 12 == 0`)
+        g.record_contact(0, 1);
+        g.record_contact(0, 2);
+        for p in 0..3 {
+            g.players[p].civics.insert(crate::name!("civil_service"));
+        }
+        g.players[0].friends_until.insert(1, 50);
+        g.players[1].friends_until.insert(0, 50);
+        g.players[0].friends_until.insert(2, 50);
+        g.players[2].friends_until.insert(0, 50);
+
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+
+        // Frozen legacy asks for military and gets rejected by `alliance_kind_taken`.
+        let mut g_legacy = g.clone();
+        let mut legacy = AdvancedAi::legacy();
+        legacy.propose_strategic_alliance(&mut g_legacy, 0, &plan, None);
+        assert!(g_legacy.pending_deals.is_empty());
+
+        // Planning controller falls back to Research under CPL FFA.
+        let mut g_plan = g.clone();
+        let mut planning = AdvancedAi::new();
+        planning.propose_strategic_alliance(&mut g_plan, 0, &plan, None);
+        assert_eq!(
+            g_plan
+                .pending_deals
+                .last()
+                .and_then(|d| d.alliance.as_deref()),
+            Some("research"),
+            "CPL FFA Recovery seat should fall back to Research alliance"
+        );
+
+        // Once Research is already held, falls back to Economic.
+        let mut g_econ = g;
+        g_econ.players[0].alliances.insert(
+            1,
+            crate::game::AllianceState {
+                kind: "research".into(),
+                points: 1.0,
+                level: 1,
+                ends: 50,
+            },
+        );
+        let mut planning2 = AdvancedAi::new();
+        planning2.propose_strategic_alliance(&mut g_econ, 0, &plan, None);
+        assert_eq!(
+            g_econ
+                .pending_deals
+                .last()
+                .and_then(|d| d.alliance.as_deref()),
+            Some("economic"),
+            "CPL FFA Recovery seat holding Research should fall back to Economic alliance"
+        );
     }
 }
