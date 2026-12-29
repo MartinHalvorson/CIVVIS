@@ -1,0 +1,450 @@
+[
+ {
+  "tag": "civvis-t11-20261216T030430Z",
+  "lane": "science",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261216T030430Z.gz",
+  "sha256": "3174b5bbf9af3fd96500884a23e074932157445b8f548dc7354ef4353d04c5c2",
+  "civ": "CIVILIZATION_SUMERIA"
+ },
+ {
+  "tag": "civvis-t11-20261216T033220Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261216T033220Z.gz",
+  "sha256": "fec96ee8f7da7b865569e40f0dbefbb88ad30332ae245b49175c837ab4f2f374",
+  "civ": "CIVILIZATION_NETHERLANDS"
+ },
+ {
+  "tag": "civvis-t11-20261216T041222Z",
+  "lane": "diplomatic",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261216T041222Z.gz",
+  "sha256": "1ded9395fb95b961fd69f09d274b7fa7e963e4065b4dc8ddaefe60af5e4c4ebe",
+  "civ": "CIVILIZATION_EGYPT"
+ },
+ {
+  "tag": "civvis-t11-20261216T044030Z",
+  "lane": "civvis",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261216T044030Z.gz",
+  "sha256": "0707a21408286230edb80cd40398fe16866b75f9d3b1180e20c8531d86681f29",
+  "civ": "CIVILIZATION_NORWAY"
+ },
+ {
+  "tag": "civvis-t11-20261216T051158Z",
+  "lane": "science",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261216T051158Z.gz",
+  "sha256": "cb5f5e2305e51cd1d9f70248c0f1975a63c0beb62d212c0dfb7f3585c37f36d5",
+  "civ": "CIVILIZATION_GREECE"
+ },
+ {
+  "tag": "civvis-t11-20261216T054425Z",
+  "lane": "diplomatic",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261216T054425Z.gz",
+  "sha256": "ef53de1014716312f615a20c10aaf3924d1bcdfea454fdc3351de591acfabd5c",
+  "civ": "CIVILIZATION_AUSTRALIA"
+ },
+ {
+  "tag": "civvis-t11-20261216T062147Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261216T062147Z.gz",
+  "sha256": "9041457e69b466bd1f59d3257e08d2719909a82c5fd519bbb8a89de276d3e469",
+  "civ": "CIVILIZATION_SWEDEN"
+ },
+ {
+  "tag": "civvis-t11-20261216T071536Z",
+  "lane": "science",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261216T071536Z.gz",
+  "sha256": "a72526e72969e1bbd6e9380b20e7e5854807de0f377245e4abed504da0b86888",
+  "civ": "CIVILIZATION_MAPUCHE"
+ },
+ {
+  "tag": "civvis-t11-20261216T081546Z",
+  "lane": "science",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261216T081546Z.gz",
+  "sha256": "fc3e1787fe5f1cff7eb99e4d0c773733e33e4dc0f61aaf41ec9e54c14a7397ae",
+  "civ": "CIVILIZATION_MAYA"
+ },
+ {
+  "tag": "civvis-t11-20261216T091725Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261216T091725Z.gz",
+  "sha256": "84af7d2ade4f88841e7cf9f5c7a9a01c60c6bed62c83eb76b85e31af9f58e9ef",
+  "civ": "CIVILIZATION_GREECE"
+ },
+ {
+  "tag": "civvis-t11-20261216T095939Z",
+  "lane": "diplomatic",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261216T095939Z.gz",
+  "sha256": "d6c817915c8a1dd2071e8ae5d50f9afc76004943db1963cf0212e3c8c2c7abd6",
+  "civ": "CIVILIZATION_MACEDON"
+ },
+ {
+  "tag": "civvis-t11-20261216T105335Z",
+  "lane": "science",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261216T105335Z.gz",
+  "sha256": "18cfd2a7b763e87438664243f296b1c9a86cd93c45ab906395c90b31a909e94b",
+  "civ": "CIVILIZATION_KHMER"
+ },
+ {
+  "tag": "civvis-t11-20261216T113058Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261216T113058Z.gz",
+  "sha256": "e97191a9a2b56ccdd990eab51c7d824a65f1ebd772f0fa2af431b106db0bf355",
+  "civ": "CIVILIZATION_ENGLAND"
+ },
+ {
+  "tag": "civvis-t11-20261216T114458Z",
+  "lane": "science",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261216T114458Z.gz",
+  "sha256": "eabca65120a1f8d3537333096a645a44215720744f8499aec72edc0f0cfdeaf8",
+  "civ": "CIVILIZATION_GERMANY"
+ },
+ {
+  "tag": "civvis-t11-20261216T115656Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261216T115656Z.gz",
+  "sha256": "bc85904dde7b08e8773bdace5c82b2dc45ce8afbae57a46244e8792cb63b9dc3",
+  "civ": "CIVILIZATION_PHOENICIA"
+ },
+ {
+  "tag": "civvis-t11-20261216T121042Z",
+  "lane": "science",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261216T121042Z.gz",
+  "sha256": "13e4aa3c3860862906bd72fb942448a80c57b4d321325084d34db588ab863a6e",
+  "civ": "CIVILIZATION_PORTUGAL"
+ },
+ {
+  "tag": "civvis-t11-20261216T122450Z",
+  "lane": "diplomatic",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261216T122450Z.gz",
+  "sha256": "e398253f969a6de3752523018a244db0c8d1fcb2d615f9807a4dbef81fec0dc9",
+  "civ": "CIVILIZATION_PORTUGAL"
+ },
+ {
+  "tag": "civvis-t11-20261222T204318Z",
+  "lane": "science",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261222T204318Z.gz",
+  "sha256": "353caccaae03961fa43bd6890212229d8434305a3b53e5b022c52cb07317b3d6",
+  "civ": "CIVILIZATION_MACEDON"
+ },
+ {
+  "tag": "civvis-t11-20261222T205532Z",
+  "lane": "science",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261222T205532Z.gz",
+  "sha256": "633687c9487ebe75d1b3ebdb21d3f94dc9aa1fb8f8d64a8efaba3aef9fdc1af1",
+  "civ": "CIVILIZATION_NUBIA"
+ },
+ {
+  "tag": "civvis-t11-20261222T211604Z",
+  "lane": "diplomatic",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t11-20261222T211604Z.gz",
+  "sha256": "dfa31a9891489921c517faa2ccedc3638352b2117a410b252188543f679938c7",
+  "civ": "CIVILIZATION_INDIA"
+ },
+ {
+  "tag": "civvis-t12-20261215T001116Z",
+  "lane": "diplomatic",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261215T001116Z.gz",
+  "sha256": "315f19cbd7a654cf4160d4be8e5f394ac5dd73097b3a319977b5376b47d942a6",
+  "civ": "CIVILIZATION_SCOTLAND"
+ },
+ {
+  "tag": "civvis-t12-20261215T012008Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261215T012008Z.gz",
+  "sha256": "b7253a8e934eb0e8fc391460f5acc55c34630ed0f65b8e8b780d198d98806617",
+  "civ": "CIVILIZATION_OTTOMAN"
+ },
+ {
+  "tag": "civvis-t12-20261215T032652Z",
+  "lane": "domination",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261215T032652Z.gz",
+  "sha256": "34b05f1343566dd1ddf47eca07c682e9436b10c979feba3baf2d885eb3102498",
+  "civ": "CIVILIZATION_SCYTHIA"
+ },
+ {
+  "tag": "civvis-t12-20261215T064447Z",
+  "lane": "diplomatic",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261215T064447Z.gz",
+  "sha256": "d18a5813a4f7b741e84d4d0907f53ad94465a487636fad79e0ec327974a613d8",
+  "civ": "CIVILIZATION_GEORGIA"
+ },
+ {
+  "tag": "civvis-t12-20261215T093620Z",
+  "lane": "diplomatic",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261215T093620Z.gz",
+  "sha256": "4e183273070988e607d2f13a7e89a2ecab3ff7db507dba0a1fbb3b28704bec43",
+  "civ": "CIVILIZATION_EGYPT"
+ },
+ {
+  "tag": "civvis-t12-20261215T113524Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261215T113524Z.gz",
+  "sha256": "647844db58d2e6f1315cd686aab364af4be38edc9a90031902ceef6eb1332927",
+  "civ": "CIVILIZATION_PERSIA"
+ },
+ {
+  "tag": "civvis-t12-20261215T123133Z",
+  "lane": "civvis",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261215T123133Z.gz",
+  "sha256": "3fb21d2eab1b479c14e68bc61b68a46486f5f1983b3f54ee5d0a8806ee882c7b",
+  "civ": "CIVILIZATION_GREECE"
+ },
+ {
+  "tag": "civvis-t12-20261215T184227Z",
+  "lane": "domination",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261215T184227Z.gz",
+  "sha256": "b63adea9b1047d48e43101844e0e5a570869e410fcb10c5a67f9d295f3abe8c2",
+  "civ": "CIVILIZATION_PERSIA"
+ },
+ {
+  "tag": "civvis-t12-20261215T200850Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261215T200850Z.gz",
+  "sha256": "4425cdff91fd60104367b7417e97bd52e380789f0ac5c1680228ce7ec51e9d46",
+  "civ": "CIVILIZATION_AUSTRALIA"
+ },
+ {
+  "tag": "civvis-t12-20261215T205415Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261215T205415Z.gz",
+  "sha256": "3ad4e6f1478e257a0118c43c33446936111bb9ddc02c94e3b6efb4b453754f51",
+  "civ": "CIVILIZATION_KOREA"
+ },
+ {
+  "tag": "civvis-t12-20261215T213826Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261215T213826Z.gz",
+  "sha256": "39f5506124a76dd7e5a6c9fe5053a3b77707c016b03b5d2e13333f6acb726a1f",
+  "civ": "CIVILIZATION_AMERICA"
+ },
+ {
+  "tag": "civvis-t12-20261215T231203Z",
+  "lane": "diplomatic",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261215T231203Z.gz",
+  "sha256": "ec824a67cfdff0d4235a7a09f56f263f651825380084062ed0e780caba1a0215",
+  "civ": "CIVILIZATION_VIETNAM"
+ },
+ {
+  "tag": "civvis-t12-20261216T015048Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261216T015048Z.gz",
+  "sha256": "820b37014e69e08bebaa26489ea9ac8c596c78b9af94215ef56c9ddb5b516194",
+  "civ": "CIVILIZATION_HUNGARY"
+ },
+ {
+  "tag": "civvis-t12-20261216T124807Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261216T124807Z.gz",
+  "sha256": "d5d86df82ecd84fdcab158d5e944fbe8df5d61903b3fd4ee187b310d53caf5f2",
+  "civ": "CIVILIZATION_GREECE"
+ },
+ {
+  "tag": "civvis-t12-20261216T184711Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261216T184711Z.gz",
+  "sha256": "2e56597deaae5b28ef8d96d418d09781f837e18bf0b8634de8a81640758afed4",
+  "civ": "CIVILIZATION_CREE"
+ },
+ {
+  "tag": "civvis-t12-20261216T195718Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261216T195718Z.gz",
+  "sha256": "11d0c543dca064a5aedf6e5f7cdee62acd908e1f016abeadf50e059476e7699f",
+  "civ": "CIVILIZATION_GAUL"
+ },
+ {
+  "tag": "civvis-t12-20261216T203122Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261216T203122Z.gz",
+  "sha256": "4825cffc0cf6b2ffe69969edc65489ef59be97cb20d790f2db147a956ecd2578",
+  "civ": "CIVILIZATION_MONGOLIA"
+ },
+ {
+  "tag": "civvis-t12-20261216T210358Z",
+  "lane": "civvis",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261216T210358Z.gz",
+  "sha256": "b78e612fcf008f2f94ae17f519d9b6dfe60e8644825fa23deacf0ac9b28f1459",
+  "civ": "CIVILIZATION_GAUL"
+ },
+ {
+  "tag": "civvis-t12-20261216T213656Z",
+  "lane": "civvis",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261216T213656Z.gz",
+  "sha256": "b2e1bd8c186e99b843f7da98462bf7a99382b2d433fcd6f55d87d7c69897d105",
+  "civ": "CIVILIZATION_SCYTHIA"
+ },
+ {
+  "tag": "civvis-t12-20261216T232714Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261216T232714Z.gz",
+  "sha256": "3ba6f4c45607c4e216e87ee08edcc23e4214106c6363ff05a4afb64931daf473",
+  "civ": "CIVILIZATION_OTTOMAN"
+ },
+ {
+  "tag": "civvis-t12-20261217T011231Z",
+  "lane": "diplomatic",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261217T011231Z.gz",
+  "sha256": "b2a2861a0a6d1f85051919066a95e8687368410bd1793a56c7051c2baea388ff",
+  "civ": "CIVILIZATION_EGYPT"
+ },
+ {
+  "tag": "civvis-t12-20261220T082237Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261220T082237Z.gz",
+  "sha256": "a93904bb7866bb1653205fbbe25037df94c7b88b3f3e573467ac8a7ba73d8ecf",
+  "civ": "CIVILIZATION_NORWAY"
+ },
+ {
+  "tag": "civvis-t12-20261220T083418Z",
+  "lane": "science",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261220T083418Z.gz",
+  "sha256": "b85d3a0acb3f4fbdc8cc9fff4b59ad29afd4f479ffec88268ac8ac7444bbea08",
+  "civ": "CIVILIZATION_MONGOLIA"
+ },
+ {
+  "tag": "civvis-t12-20261220T100353Z",
+  "lane": "civvis",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261220T100353Z.gz",
+  "sha256": "2836b799d14c69fb7b5b3c033a85009d80b94abc2f6e579adc7bc838ab9e8836",
+  "civ": "CIVILIZATION_ROME"
+ },
+ {
+  "tag": "civvis-t12-20261220T104509Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261220T104509Z.gz",
+  "sha256": "e0ed07438024395240bb1a58b8955f8f5caec0de487f313d9266ce2b1666f52d",
+  "civ": "CIVILIZATION_ARABIA"
+ },
+ {
+  "tag": "civvis-t12-20261220T105534Z",
+  "lane": "science",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261220T105534Z.gz",
+  "sha256": "9711765912d190647d1e4ffb39d34f40bf34c2d5c77a17b8bd718e68358b1ab2",
+  "civ": "CIVILIZATION_KONGO"
+ },
+ {
+  "tag": "civvis-t12-20261220T122446Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261220T122446Z.gz",
+  "sha256": "f76fc3b6fb2534824224224a8cffa79904cc0291cfdc7bf4d98aa6f161677e74",
+  "civ": "CIVILIZATION_GAUL"
+ },
+ {
+  "tag": "civvis-t12-20261220T135642Z",
+  "lane": "science",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261220T135642Z.gz",
+  "sha256": "0661a1723634bab3c9da4afcdbc4c615ae4635d8fc51889574c975db1b180349",
+  "civ": "CIVILIZATION_GRAN_COLOMBIA"
+ },
+ {
+  "tag": "civvis-t12-20261220T141023Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261220T141023Z.gz",
+  "sha256": "2033d0de71d0920f1a02d77788ea5db9e78f8ba78ccf9c53e480002f66a60965",
+  "civ": "CIVILIZATION_INDONESIA"
+ },
+ {
+  "tag": "civvis-t12-20261220T151253Z",
+  "lane": "diplomatic",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261220T151253Z.gz",
+  "sha256": "fa5f782ea63fba4a82f49d21314ef3c33fd0abccb21ccec1904cbf4505b0d22d",
+  "civ": "CIVILIZATION_CANADA"
+ },
+ {
+  "tag": "civvis-t12-20261220T161342Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261220T161342Z.gz",
+  "sha256": "1dd9672ff9c75266b1ec77838d2269cf496e468d822154ca3678c9f128bb3533",
+  "civ": "CIVILIZATION_CANADA"
+ },
+ {
+  "tag": "civvis-t12-20261220T183325Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261220T183325Z.gz",
+  "sha256": "9d36c768af29353a064124d8e785a29ea79e74446acc0aba03500195020c81af",
+  "civ": "CIVILIZATION_FRANCE"
+ },
+ {
+  "tag": "civvis-t12-20261220T190321Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261220T190321Z.gz",
+  "sha256": "8f4ab3f6513105aae6747787f7ba575f67cd54fbf9a2c82b4f0a6916e5c03ad1",
+  "civ": "CIVILIZATION_MAYA"
+ },
+ {
+  "tag": "civvis-t12-20261220T204120Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261220T204120Z.gz",
+  "sha256": "0c84dbf00f87dbe9221a394bde056b5d21281084c66735f4d1ee933228772b72",
+  "civ": "CIVILIZATION_PHOENICIA"
+ },
+ {
+  "tag": "civvis-t12-20261220T213945Z",
+  "lane": "diplomatic",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261220T213945Z.gz",
+  "sha256": "418951796167f6fd839ebe1668270daf277a028de91c06b5cc0d83e01dc5a77e",
+  "civ": "CIVILIZATION_BYZANTIUM"
+ },
+ {
+  "tag": "civvis-t12-20261220T225428Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261220T225428Z.gz",
+  "sha256": "bda7ed57447b0cf2cca40fdda8f982928a160ec5a943adf99ca8c0bf614377b1",
+  "civ": "CIVILIZATION_AMERICA"
+ },
+ {
+  "tag": "civvis-t12-20261220T232724Z",
+  "lane": "domination",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261220T232724Z.gz",
+  "sha256": "3726b0f8f54865068ba9bb18d6e0a3ee4dcf8d63ecdeca85576e0e7893a16280",
+  "civ": "CIVILIZATION_VIETNAM"
+ },
+ {
+  "tag": "civvis-t12-20261221T010720Z",
+  "lane": "civvis",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261221T010720Z.gz",
+  "sha256": "d1e66420bcc3fbd64e35f68bb1101c27ac4c9ac6f28379f6d407b33bcb7208e4",
+  "civ": "CIVILIZATION_ENGLAND"
+ },
+ {
+  "tag": "civvis-t12-20261221T013606Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261221T013606Z.gz",
+  "sha256": "98cd8c960eca081b727b596d76dcb555be03a651f8c19967c3029ab1227d879d",
+  "civ": "CIVILIZATION_SPAIN"
+ },
+ {
+  "tag": "civvis-t12-20261221T051321Z",
+  "lane": "civvis",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261221T051321Z.gz",
+  "sha256": "0820ef3f48d0022c96c9daf99e45ba388665a86a8b7c949ed907eebb96592050",
+  "civ": "CIVILIZATION_MAPUCHE"
+ },
+ {
+  "tag": "civvis-t12-20261222T103440Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261222T103440Z.gz",
+  "sha256": "669c1e04b0b6bce2d7ad33008d2a9a8646b3f0e6a3a2336df3d3ef82ac78cad9",
+  "civ": "CIVILIZATION_POLAND"
+ },
+ {
+  "tag": "civvis-t12-20261222T133547Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261222T133547Z.gz",
+  "sha256": "f6d72b0388a85323b3f96ff6f70c8a46f70f57f2c39f31eda1fcd888f8e362ce",
+  "civ": "CIVILIZATION_SPAIN"
+ },
+ {
+  "tag": "civvis-t12-20261222T154244Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261222T154244Z.gz",
+  "sha256": "d7ee8466f2034d56de988d0b2be2a6e8ff4d0d7757ebb9a3fceb862f3c317bfa",
+  "civ": "CIVILIZATION_OTTOMAN"
+ },
+ {
+  "tag": "civvis-t12-20261222T192525Z",
+  "lane": "religious",
+  "file": "/Users/civvis/civvis-strategy-lab-20261229-0605/plots-source/civvis-t12-20261222T192525Z.gz",
+  "sha256": "f92a1fe2022596d7af803b0284dd11708ed192785960f85420f82de74221695a",
+  "civ": "CIVILIZATION_NORWAY"
+ }
+]
