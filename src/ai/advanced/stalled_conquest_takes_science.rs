@@ -48,6 +48,11 @@
 //! In teams and on a live board nothing changes, nor for a bench seat told to
 //! play as a filmed one (`gene_screen --assigned-lanes-stay`).
 //!
+//! **At a table of three a rival of the Workshop mod leaves early too**
+//! (2026-12-29, [`AdvancedAi::conquest_among_several`]), if the other rival is a
+//! CIVVIS one: to Culture on level terms and to Science above them. Never to
+//! Diplomacy: there the mod casts the ballots, not this planner.
+//!
 //! **Beside other CIVVIS rivals a conqueror far from the last capital leaves
 //! too** (2026-12-29, [`AdvancedAi::conquest_is_spent`]). One capital taken used
 //! to keep the seat on conquest to the end, with twelve to twenty-six cities and
@@ -86,6 +91,11 @@ const IDLE_CONQUEST_PERCENT: u32 = 30;
 const SPENT_CONQUEST_PERCENT: u32 = 40;
 const SPENT_CONQUEST_CAPITALS: usize = 3;
 
+/// How many rivals a CIVVIS rival in a live game must have to leave a conquest
+/// early: two, a table of three. With four players the person won more games,
+/// with five and six it gained nothing or the person won more.
+const LIVE_EARLY_RIVALS: usize = 2;
+
 /// How many rivals a seat may have for a race given up to go to Diplomacy. A
 /// duel has a rule of its own, and larger tables were not measured.
 const CONGRESS_RIVALS: std::ops::RangeInclusive<usize> = 2..=5;
@@ -112,11 +122,16 @@ impl AdvancedAi {
         self.plays_as_a_live_seat(g, pid)
     }
 
-    /// A free-for-all against two rivals or more, off a live Civilization VI
-    /// board: the tables a conquest is left early at.
+    /// A free-for-all against two rivals or more: the tables a conquest is left
+    /// early at. In a live Civilization VI game only beside another CIVVIS rival
+    /// and against [`LIVE_EARLY_RIVALS`].
     fn conquest_among_several(&self, g: &Game, pid: usize) -> bool {
-        Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
-            && !self.conquest_keeps_the_live_clock(g, pid)
+        Self::rivals_without_teams(g, pid).is_some_and(|rivals| {
+            let three_with_another_of_ours =
+                rivals == LIVE_EARLY_RIVALS && self.table_seats.len() > 1;
+            rivals > 1
+                && (three_with_another_of_ours || !self.conquest_keeps_the_live_clock(g, pid))
+        })
     }
 
     /// Whether a race given up among [`CONGRESS_RIVALS`] goes to Diplomacy: on

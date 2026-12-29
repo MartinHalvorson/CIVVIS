@@ -2899,7 +2899,17 @@ function debugDrawAsk(bar) {
       `<button data-dbg-ask="branch" title="A second timeline from this turn, played by ${picked}">⑂ Branch</button>` +
       `<button data-dbg-ask="close" title="Keep ${seated}">Cancel</button></div>`;
   }
-  if (box.dataset.drawn !== html) { box.dataset.drawn = html; box.innerHTML = html; }
+  if (box.dataset.drawn !== html) {
+    box.dataset.drawn = html;
+    box.innerHTML = html;
+    if (debugAsk.kind === "branch") {
+      const titles = new Map(offered.map(o => [o.value, o.title]));
+      for (const btn of box.querySelectorAll('[data-dbg-ask="seat"]')) {
+        const tip = titles.get(btn.value);
+        if (tip) btn.title = tip;
+      }
+    }
+  }
   box.classList.toggle("dbg-ask-wide", debugAsk.kind === "gene");
   if (debugAsk.kind === "gene") debugDrawGenes(box, branch.disabled);
   // Under the picker it is about, and inside the window, unless it was put
@@ -8897,6 +8907,10 @@ function strangeCurrent(letter) {
 // (`strangeCurrent`) and how it ends as its future has been played out to
 // the end (`strangeEndOutcome`, which the table's End outcome row said
 // before). The best end is lit, unless every world comes to the same.
+function strangeStrategyBlurb(strategy, held) {
+  return typeof seatStrategyBlurb === "function"
+    ? seatStrategyBlurb({ai_agent: strategy, ai_username: held}) : "";
+}
 function strangeOutcomesDraw(hud, ranked, tree) {
   const card = hud.querySelector("[data-strange-outcomes]");
   if (!card) return;
@@ -8905,17 +8919,20 @@ function strangeOutcomesDraw(hud, ranked, tree) {
   const best = ranked.map(letter => ends[letter]).reduce((one, other) => before(other, one) < 0 ? other : one, ends[ranked[0]]);
   const even = ranked.every(letter => before(ends[letter], best) === 0);
   const tiers = strangeTiers(ranked);
+  const panes = debugSplit ? debugSplit.panes : {};
   const rows = ranked.map(letter => {
       const now = strangeCurrent(letter), end = ends[letter], name = `${strangeName(letter)} · ${strangeSeries(letter, tree)}`;
+      const strategy = panes[letter] ? panes[letter].strategy : "";
+      const blurb = strangeStrategyBlurb(strategy, strangeHandle(strategy));
       const lit = !even && before(end, best) === 0;
       return `<div class="strange-outcome" data-key="${letter}" data-outcome-world="${letter}" data-tier="${tiers[letter]}">` +
-        `<b style="color:${strange.tint[letter]}" title="${escapeAttr(name)}">${strangeName(letter)}</b>` +
+        `<b style="color:${strange.tint[letter]}" title="${escapeAttr(`${name}${blurb ? ` — ${blurb}` : ""}`)}">${strangeName(letter)}</b>` +
         `<span data-current-world="${letter}" data-outcome="${now.outcome}" title="${escapeAttr(`${name}, now: ${now.text}`)}">${escapeAttr(now.text)}</span>` +
         `<span data-end-world="${letter}" data-outcome="${end.outcome}" title="${escapeAttr(`${end.text}\n${end.title}`)}">` +
         `${lit ? `<span class="strange-lit">${escapeAttr(end.text)}</span>` : escapeAttr(end.text)}</span></div>`;
     });
-  const html = `<div class="hud-section-heading"><span>Outcome Tracker</span></div>` +
-    `<div class="strange-outcomes"><i></i><em>Current</em><em>Predicted</em>` + rows.join("") + `</div>`;
+  const html = `<div class="hud-section-heading" title="Compares each open timeline’s current standing against its simulated finish"><span>Outcome Tracker</span></div>` +
+    `<div class="strange-outcomes"><i></i><em title="Where this timeline stands right now: score rank and war status">Current</em><em title="How this timeline ends when simulated ahead to completion">Predicted</em>` + rows.join("") + `</div>`;
   if (card.strangeDrawn !== html) {
     const grew = card.dataset.rows !== String(ranked.length);
     card.strangeDrawn = html;
@@ -9351,7 +9368,7 @@ function strangeMount() {
   hud.innerHTML = `
     <div class="strange-title strange-card">
       <nav class="strange-top" aria-label="Pages">
-        <a href="home" target="_top">Home</a><a href="charts/general/" target="_top">Other</a><a class="strange-civvis" href="./" target="_top">CIVVIS</a>
+        <a href="home" target="_top" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a><a href="charts/general/" target="_top" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a><a class="strange-civvis" href="./" target="_top" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       </nav>
       <b${STRANGE_SENDS ? "" : ` class="longer"`} title="One world, many timelines: each is the same game, with another player strategy playing your civilization from some turn on. In the chart time runs to the right, the upright line is the open turn, and right of it is each world’s future">${STRANGE_SENDS ? "Doctor Strange's CIVVIS" : "Doctor Strange's Debugger"}</b>
       <div class="strange-news" role="group" aria-label="New game">
@@ -9820,7 +9837,10 @@ function strangeDraw() {
     if (branch.options[0].textContent !== shut) { branch.options[0].textContent = shut; branch.dataset.drawn = ""; }
   } else {
     const offers = `<option value="">${shut}</option>` + strangeAgents().filter(name => name !== panes[follow].strategy)
-      .map(name => `<option value="${escapeAttr(name)}">${turn}-${escapeAttr(strangeHandle(name))}</option>`).join("");
+      .map(name => {
+        const handle = strangeHandle(name), blurb = strangeStrategyBlurb(name, handle);
+        return `<option value="${escapeAttr(name)}"${blurb ? ` title="${escapeAttr(blurb)}"` : ""}>${turn}-${escapeAttr(handle)}</option>`;
+      }).join("");
     if (branch.dataset.drawn !== offers && (document.activeElement !== branch || !idle)) {
       branch.dataset.drawn = offers;
       branch.innerHTML = offers;
@@ -9977,6 +9997,7 @@ function strangeDraw() {
     open.some(other => !elos[other] || elos[other].value < eloTop);
   const row = (letter, place) => {
     const name = strangeName(letter), held = strangeHandle(panes[letter].strategy), series = strangeSeries(letter, tree);
+    const blurb = strangeStrategyBlurb(panes[letter].strategy, held);
     const can = strangeCanClose(letter), elo = elos[letter];
     const same = sameAs[letter] ? `<span class="strange-same" title="${escapeAttr(`${name} is the same world as ${strangeName(sameAs[letter])} on turn ${panes[letter].turn ?? turn}`)}">= ${strangeName(sameAs[letter])}</span>` : "";
     // A game that is over: its row is grey, its numbers the ones it ended
@@ -9986,7 +10007,7 @@ function strangeDraw() {
     const tag = over ? `<span class="strange-tag" data-how="${escapeAttr(over.how)}" title="${escapeAttr(`${name} · ${held}: ${strangeEndedSaid(over)}. Its numbers are the ones it ended on`)}">${strangeEndedTag(over)}</span>` : "";
     return `<div class="strange-world-row${strange.over === letter ? " strange-over" : ""}${over ? " strange-done" : ""}" data-key="${letter}" data-row-world="${letter}" data-rank="${place + 1}" data-tier="${tiers[letter]}"${over ? ` data-ended="${escapeAttr(over.how)}"` : ""} style="--strange-tint:${strange.tint[letter]}">` +
       `<b data-cell="elo"${eloLead(letter) ? ' class="lead"' : ""} title="${escapeAttr(elo ? `${held}'s Elo: ${elo.text}` : `${held} has no Elo yet`)}">${lit(eloLead(letter), elo ? escapeAttr(elo.text) : "–")}</b>` +
-      `<span class="strange-player" data-cell="player" title="${escapeAttr(`${name} · ${series}: ${held} plays it now`)}">` +
+      `<span class="strange-player" data-cell="player" title="${escapeAttr(`${name} · ${series}: ${held} plays it now${blurb ? ` — ${blurb}` : ""}`)}">` +
       `<button class="strange-row-exit" data-strange="close-${letter}"${can ? "" : " disabled"} ` +
       `title="${escapeAttr(many ? `Delete ${name}: its line goes from the climb and its box from the window` : "The last world stays open")}" ` +
       `aria-label="Delete ${escapeAttr(name)}"></button>` +
@@ -9996,7 +10017,7 @@ function strangeDraw() {
   };
   const {key: sorted, down} = strange.sort;
   const heads = [["elo", "Elo", "Elo", "The Elo of the player strategy that holds each world’s seat now"],
-    ["player", "Player", "Player", "Each world’s number, and the player strategy that holds its seat now"],
+    ["player", "Player", "Player", "Each world’s number, and the player strategy that holds its seat now. Hover any strategy to read its playbook"],
     ...STRANGE_VERSUS_ROWS.map(([key, label, title]) => [key, label, STRANGE_VERSUS_SHORT[key] || label,
       STRANGE_TOTALS.includes(key) ? `${title}: a turn, and beside it what has been made over the game so far` : title])];
   const head = `<div class="strange-head">` + heads.map(([key, label, short, title]) => {

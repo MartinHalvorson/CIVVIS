@@ -2335,6 +2335,19 @@ impl AdvancedAi {
         self.air_surge_plan = Some(next);
     }
 
+    /// On large No-Barbarians planning boards, non-Domination Spaceport cities
+    /// stay dedicated to the Space Race rather than being hijacked by air-surge
+    /// Aerodromes or Bombers; other productive cities still build the air wing.
+    fn air_surge_skips_spaceport_city(&self, g: &Game, cid: u32) -> bool {
+        self.large_no_barbarians_planning_game(g)
+            && g.victory_conditions.science
+            && self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            && (Self::city_has_spaceport_commitment(g, cid)
+                || g.cities.get(&cid).is_some_and(|city| {
+                    city.queue.iter().any(|item| Self::space_race_item(g, item))
+                }))
+    }
+
     /// A queue is still a requirement until it finishes. Exclude this city's
     /// committed item from its own quota, while other cities continue to count
     /// it as supplied. Recount from the board because the governor may already
@@ -2347,6 +2360,9 @@ impl AdvancedAi {
         item: &Item,
         turns: f64,
     ) -> Option<f64> {
+        if self.air_surge_skips_spaceport_city(g, cid) {
+            return None;
+        }
         let Some(plan) = self.air_surge_plan.as_ref() else {
             return self.domination_air_readiness_value(g, pid, cid, item, turns);
         };
@@ -2710,7 +2726,7 @@ impl AdvancedAi {
         }
         let mut best: Option<(f64, u32, Item, f64)> = None;
         for cid in g.player_city_ids(pid) {
-            if held.contains(&Some(cid)) {
+            if held.contains(&Some(cid)) || self.air_surge_skips_spaceport_city(g, cid) {
                 continue;
             }
             let city = &g.cities[&cid];
@@ -2851,7 +2867,7 @@ impl AdvancedAi {
                 let besieged = (self.base.garrison_under_fire
                     && self.base.besieged_city_item(g, pid, cid).is_some())
                     || self.native_emergency_item(g, pid, cid).is_some();
-                if damaged || besieged {
+                if damaged || besieged || self.air_surge_skips_spaceport_city(g, cid) {
                     held.push(Some(cid));
                 }
             }

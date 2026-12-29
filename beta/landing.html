@@ -18,6 +18,7 @@
 <!-- What a shared link shows, and a search engine: neither runs a script. -->
 <meta property="og:site_name" content="CIVVIS.ai">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://civvis.ai/home/">
 <meta property="og:title" content="CIVVIS.ai">
 <meta property="og:description" content="An open source Civilization VI Simulator for fixing the Civ AI (fan project, open source, free).">
 <meta property="og:image" content="https://civvis.ai/home/assets/civvis-sim.webp">
@@ -407,6 +408,7 @@
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
     display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    overscroll-behavior: contain;
     border: 1px solid var(--border-strong); border-radius: 8px;
     background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -847,12 +849,20 @@
         const fit = () => {
           const menu = folder.lastElementChild;
           menu.style.left = "";
+          menu.style.maxHeight = "";
+          menu.style.overflowY = "";
           const past = menu.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
           const room = folder.getBoundingClientRect().left - 8;
           if (past > 0) menu.style.left = `${-Math.ceil(Math.min(past, Math.max(room, 0)))}px`;
+          const below = window.innerHeight - menu.getBoundingClientRect().top - 10;
+          if (below > 120 && menu.scrollHeight > below) {
+            menu.style.maxHeight = `${Math.floor(below)}px`;
+            menu.style.overflowY = "auto";
+          }
         };
         folder.addEventListener("pointerenter", fit);
         folder.addEventListener("focusin", fit);
+        window.addEventListener("resize", () => { if (folder.classList.contains("is-open")) fit(); });
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
           event.preventDefault();
@@ -861,6 +871,11 @@
         });
         document.addEventListener("click", (event) => {
           if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !folder.classList.contains("is-open")) return;
+          folder.classList.remove("is-open");
+          if (folder.contains(document.activeElement)) document.activeElement.blur();
         });
         folder.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;
@@ -1137,42 +1152,42 @@
       <div class="watch-grid">
         <figure class="watch-tile" id="watch-pov" data-video="9c8m87e3rCg" data-start="6">
           <figcaption><b>Single player POV</b> <span data-watch-title>A full Civ 6 match in 14 seconds</span> <a href="../charts/civvis-performance/">CIVVIS Performance</a></figcaption>
-          <a class="watch-poster" href="https://www.youtube.com/watch?v=9c8m87e3rCg&amp;t=6s" target="_blank" rel="noreferrer">
+          <a class="watch-poster" href="https://www.youtube.com/watch?v=9c8m87e3rCg&amp;t=6s" aria-label="Play the video: Single player POV: A full Civ 6 match in 14 seconds" target="_blank" rel="noreferrer">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/9c8m87e3rCg/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
         </figure>
         <figure class="watch-tile" id="watch-selfplay" data-video="ukt5GRNiIFs">
           <figcaption><b>11 games in 90 seconds</b> <span data-watch-title>CIVVIS self-play, shown in real time</span> <a href="../charts/civvis-performance/">CIVVIS Performance</a></figcaption>
-          <a class="watch-poster" href="https://www.youtube.com/watch?v=ukt5GRNiIFs" target="_blank" rel="noreferrer">
+          <a class="watch-poster" href="https://www.youtube.com/watch?v=ukt5GRNiIFs" aria-label="Play the video: 11 games in 90 seconds: CIVVIS self-play, shown in real time" target="_blank" rel="noreferrer">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/ukt5GRNiIFs/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
         </figure>
         <figure class="watch-tile" id="watch-science" data-video="rVDor7Xb4Mg">
           <figcaption><b>Lv 8 Deity Win - France, Science</b> <a href="https://www.youtube.com/playlist?list=PLWcKlP8e8iy4" target="_blank" rel="noreferrer">Lv 8 Deity Wins</a></figcaption>
-          <a class="watch-poster" href="https://www.youtube.com/watch?v=rVDor7Xb4Mg" target="_blank" rel="noreferrer">
+          <a class="watch-poster" href="https://www.youtube.com/watch?v=rVDor7Xb4Mg" aria-label="Play the video: Lv 8 Deity Win - France, Science" target="_blank" rel="noreferrer">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/rVDor7Xb4Mg/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
         </figure>
         <figure class="watch-tile" id="watch-culture" data-video="6PCd4R08UPM">
           <figcaption><b>Lv 8 Deity Win - Maya, Culture</b> <a href="https://www.youtube.com/playlist?list=PLWcKlP8e8iy4" target="_blank" rel="noreferrer">Lv 8 Deity Wins</a></figcaption>
-          <a class="watch-poster" href="https://www.youtube.com/watch?v=6PCd4R08UPM" target="_blank" rel="noreferrer">
+          <a class="watch-poster" href="https://www.youtube.com/watch?v=6PCd4R08UPM" aria-label="Play the video: Lv 8 Deity Win - Maya, Culture" target="_blank" rel="noreferrer">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/6PCd4R08UPM/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
         </figure>
         <figure class="watch-tile" id="watch-civvis" data-video="U0iwoVTK5q8" data-tool="../">
           <figcaption><b>CIVVIS.ai</b> <a href="https://www.youtube.com/watch?v=U0iwoVTK5q8" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.5 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg>YouTube</a></figcaption>
-          <a class="watch-poster" href="../">
+          <a class="watch-poster" href="../" aria-label="Open CIVVIS.ai">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/U0iwoVTK5q8/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>
         </figure>
         <figure class="watch-tile" id="watch-debugger" data-video="6W5t0hcR_N4" data-tool="../debugger">
           <figcaption><b>AI Debugger</b> <span data-watch-title>Multiverse, Time Travel</span> <a href="https://www.youtube.com/watch?v=6W5t0hcR_N4" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.5 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg>YouTube</a></figcaption>
-          <a class="watch-poster" href="../debugger">
+          <a class="watch-poster" href="../debugger" aria-label="Open AI Debugger">
             <img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" src="https://i.ytimg.com/vi_webp/6W5t0hcR_N4/hq720.webp" loading="lazy">
             <span class="watch-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
           </a>

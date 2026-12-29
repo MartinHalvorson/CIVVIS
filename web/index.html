@@ -806,7 +806,7 @@
     position: absolute; top: calc(100% + 3px); left: 0; z-index: 30;
     display: none; gap: 3px; width: max-content; min-width: 100%; max-width: 100cqw; padding: 4px;
     border: 1px solid var(--line); border-radius: 6px; background: var(--panel);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6); overscroll-behavior: contain;
   }
   .home-menu::before { content: ""; position: absolute; left: 0; right: 0; top: -4px; height: 4px; }
   .home-folder:hover > .home-menu,
@@ -7186,6 +7186,15 @@
     .empire-tabs { order: 0; flex: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; }
     .empire-tabs button { flex: none; }
     #empire, #diplomacy, #tree, #pedia, #trade { inset: 4px 6px; border-radius: 14px; }
+    #playerhud > .victory-turn { padding: 4px 6px; overflow-y: auto; scrollbar-width: thin; }
+    #playerhud > .victory-turn .turn-live { margin: 0 12px 1px 0; font-size: 12px; }
+    #playerhud > .victory-turn .turn-pace-line { margin: 0; }
+    #playerhud > .victory-turn .turn-setup-line { margin: 0 0 2px; }
+    #playerhud > .victory-turn.has-live-time .turn-setup-line { padding-bottom: 2px; }
+    #playerhud > .victory-turn .turn-era { font-size: 12px; }
+    #playerhud > .victory-turn .turn-count { margin: 1px 0 2px; }
+    #playerhud > .victory-turn strong { font-size: 2.0em; line-height: 1; }
+    #playerhud > .victory-turn .turn-settings { gap: 1px; padding-top: 3px; line-height: 1.1; }
     body.civ6-frame.city-open #actionpanel { visibility: hidden; }
     .city-build { bottom: var(--panel-edge); }
     /* Too short to dock both beside the minimap (including modern 844-932px
@@ -7472,8 +7481,9 @@
   #lenspicker-toggle { display: none; }
   body.civ6-frame #lenspicker-toggle { display: block; }
   #lens-picker {
-    position: fixed; left: 12px; bottom: 66px; z-index: 30; display: grid;
+    position: fixed; left: 12px; bottom: 72px; z-index: 30; display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; width: 270px; padding: 8px;
+    max-height: calc(100dvh - 134px); overflow-y: auto; overscroll-behavior: contain;
     color: #dbe5e0; background: #0a1512; border: 1px solid #d7b66a55; border-radius: 12px;
     box-shadow: 0 16px 44px #000a;
   }
@@ -7534,7 +7544,9 @@
   }
   #site-pick[hidden] { display: none; }
   /* The tiles being chosen between are the whole of what matters now. */
-  body.site-picking #moments { display: none; }
+  body.site-picking #moments,
+  body.site-picking #launchbar,
+  body.site-picking #hooksbar { display: none; }
   #site-pick button {
     flex: none; padding: 6px 10px; color: #dbe5e0; background: none; border: 1px solid #536c63; border-radius: 8px;
     font: 600 12px/1.2 var(--font-ui); cursor: pointer;
@@ -7603,12 +7615,18 @@
     .civtop-btn::after { content: ""; position: absolute; inset: -6px -6px; }
     .ubar-next::after { content: ""; position: absolute; inset: -5px; }
     body.civ6-frame #ubar > button { min-height: 36px; min-width: 36px; box-sizing: border-box; }
+    #site-pick button { min-height: 36px; box-sizing: border-box; }
     .lens-choice { min-height: 38px; box-sizing: border-box; }
+    .overlay-menu > summary { min-height: 36px; }
+    .overlay-menu > summary > input[type="checkbox"] { width: 22px; height: 22px; }
     .empire-tabs button { min-height: 36px; box-sizing: border-box; }
     #pediaq { min-height: 36px; box-sizing: border-box; }
     #pedialist button { min-height: 36px; box-sizing: border-box; }
     #treehead button, #pediahead button, .trade-head button { min-height: 36px; box-sizing: border-box; }
     #side .section-back { min-width: 36px; min-height: 36px; box-sizing: border-box; }
+    .home-menu { gap: 5px; }
+    .home-menu > .home-link { min-height: 36px; display: flex; align-items: center; padding: 4px 8px; box-sizing: border-box; }
+    .dossier-window .dossier-btn { min-height: 36px; box-sizing: border-box; }
     .sim-guide summary { padding: 10px 4px; }
     #side select, #side button.mini, .save-entry button,
     #side input:not([type="checkbox"], [type="radio"], [type="range"]) { min-height: 36px; box-sizing: border-box; }
@@ -8356,13 +8374,50 @@
       (() => {
         const folder = document.getElementById("otherfolder");
         if (!folder) return;
+        const side = document.getElementById("side");
+        const fit = () => {
+          const menu = folder.lastElementChild;
+          if (!menu) return;
+          menu.style.left = "";
+          menu.style.top = "";
+          menu.style.maxHeight = "";
+          menu.style.overflowY = "";
+          const sideRect = side ? side.getBoundingClientRect() : null;
+          const bound = sideRect ? Math.min(window.innerHeight, sideRect.bottom) : window.innerHeight;
+          const hl = folder.parentElement;
+          const hlRect = hl ? hl.getBoundingClientRect() : folder.getBoundingClientRect();
+          const below = bound - menu.getBoundingClientRect().top - 8;
+          if (below < 140 && sideRect && sideRect.right - hlRect.right > 190) {
+            menu.style.left = "calc(100% + 6px)";
+            menu.style.top = "0";
+            const beside = bound - hlRect.top - 10;
+            if (beside > 96 && menu.scrollHeight > beside) {
+              menu.style.maxHeight = `${Math.floor(beside)}px`;
+              menu.style.overflowY = "auto";
+            }
+            return;
+          }
+          if (below > 72 && menu.scrollHeight > below) {
+            menu.style.maxHeight = `${Math.floor(below)}px`;
+            menu.style.overflowY = "auto";
+          }
+        };
+        folder.addEventListener("pointerenter", fit);
+        folder.addEventListener("focusin", fit);
+        window.addEventListener("resize", () => { if (folder.classList.contains("is-open")) fit(); });
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
           event.preventDefault();
           folder.classList.add("is-open");
+          fit();
         });
         document.addEventListener("click", (event) => {
           if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !folder.classList.contains("is-open")) return;
+          folder.classList.remove("is-open");
+          if (folder.contains(document.activeElement)) document.activeElement.blur();
         });
         folder.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;

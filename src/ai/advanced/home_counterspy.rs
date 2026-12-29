@@ -36,9 +36,44 @@ use super::*;
 const GUARD_SPY_ATTACK_MEMORY: u32 = 4;
 
 impl AdvancedAi {
-    /// Whether our Science seat holds at least one standing Spaceport with no
-    /// Spy covering or heading to any Spaceport city, has no idle Spy ready to
-    /// take the post, and still has open Spy capacity.
+    /// Whether this seat should keep home Counterspies protecting its Spaceports.
+    /// On large No-Barbarians planning boards, committed Space Race seats keep
+    /// guarding their pads even during brief Recovery turns.
+    pub(super) fn spaceport_guard_active(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> bool {
+        g.victory_conditions.science
+            && (plan.strategy == GrandStrategy::Science
+                || (self.large_no_barbarians_planning_game(g)
+                    && self.science_endgame_lane_committed(g, pid)))
+    }
+
+    /// How many distinct standing Spaceports should have a home Counterspy.
+    /// Multi-Spaceport empires on large No-Barbarians boards guard up to two
+    /// pads once at least three Spy slots/agents are available, keeping room
+    /// for offensive Disrupt Rocketry abroad.
+    pub(super) fn desired_spaceport_guard_count(
+        &self,
+        g: &Game,
+        pad_count: usize,
+        spy_pool: usize,
+    ) -> usize {
+        if pad_count == 0 {
+            return 0;
+        }
+        if self.large_no_barbarians_planning_game(g) && pad_count >= 2 && spy_pool >= 3 {
+            pad_count.min(2)
+        } else {
+            1
+        }
+    }
+
+    /// Whether our Science seat holds at least one standing Spaceport that still
+    /// needs a home Counterspy, has no idle Spy ready to take the post, and
+    /// still has open Spy capacity.
     pub(super) fn needs_spaceport_guard_spy(
         &self,
         g: &Game,
@@ -48,8 +83,7 @@ impl AdvancedAi {
         if !self.plays_planning_rules()
             || self.base.minor
             || self.base.barb
-            || plan.strategy != GrandStrategy::Science
-            || !g.victory_conditions.science
+            || !self.spaceport_guard_active(g, pid, plan)
             || self.spy_losses_pause_training(g)
         {
             return false;
@@ -63,11 +97,12 @@ impl AdvancedAi {
             .into_iter()
             .filter(|cid| Self::holds_a_spaceport(g, *cid))
             .collect();
-        if pads.is_empty()
-            || pads
-                .iter()
-                .any(|cid| Self::spy_post_is_covered(g, pid, *cid))
-        {
+        let covered = pads
+            .iter()
+            .filter(|cid| Self::spy_post_is_covered(g, pid, **cid))
+            .count();
+        let desired = self.desired_spaceport_guard_count(g, pads.len(), capacity);
+        if pads.is_empty() || covered >= desired {
             return false;
         }
         // If an idle Spy is already available to take the post this turn,
@@ -175,7 +210,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         racers: &BTreeSet<usize>,
     ) -> Option<(u32, u32)> {
-        if plan.strategy != GrandStrategy::Science || !g.victory_conditions.science {
+        if !self.spaceport_guard_active(g, pid, plan) {
             return None;
         }
         let pads: Vec<u32> = g
@@ -183,21 +218,25 @@ impl AdvancedAi {
             .into_iter()
             .filter(|cid| Self::holds_a_spaceport(g, *cid))
             .collect();
-        if pads.is_empty()
-            || pads
-                .iter()
-                .any(|cid| Self::spy_post_is_covered(g, pid, *cid))
-        {
+        let covered = pads
+            .iter()
+            .filter(|cid| Self::spy_post_is_covered(g, pid, **cid))
+            .count();
+        let desired = self.desired_spaceport_guard_count(g, pads.len(), g.spy_agents(pid));
+        if pads.is_empty() || covered >= desired {
             return None;
         }
-        let post = pads.into_iter().max_by_key(|cid| {
-            let city = &g.cities[cid];
-            let races = city
-                .queue
-                .first()
-                .is_some_and(|item| Self::space_race_item(g, item));
-            (races, city.pop, std::cmp::Reverse(*cid))
-        })?;
+        let post = pads
+            .into_iter()
+            .filter(|cid| !Self::spy_post_is_covered(g, pid, *cid))
+            .max_by_key(|cid| {
+                let city = &g.cities[cid];
+                let races = city
+                    .queue
+                    .first()
+                    .is_some_and(|item| Self::space_race_item(g, item));
+                (races, city.pop, std::cmp::Reverse(*cid))
+            })?;
         let owner_of_post = |spy: &crate::game::Spy| {
             spy.city
                 .and_then(|city| g.cities.get(&city))
@@ -212,6 +251,11 @@ impl AdvancedAi {
                     && spy.mission.is_none()
                     && spy.ready_turn <= g.turn
                     && !(self.spy_mission_patience && self.spy_orders_until.contains_key(&spy.id))
+                    // Never pull a Counterspy already standing on another of our pads.
+                    && spy.city.is_none_or(|city| {
+                        !(g.cities.get(&city).is_some_and(|c| c.owner == pid)
+                            && Self::holds_a_spaceport(g, city))
+                    })
                     && owner_of_post(spy).is_none_or(|owner| !racers.contains(&owner))
             })
             .min_by_key(|spy| (owner_of_post(spy) != Some(pid), spy.id))?;

@@ -2460,7 +2460,30 @@ impl AdvancedAi {
                     .is_some_and(|city| Self::holds_a_spaceport(g, city));
                 (!pad, *spy)
             });
-        // No Spy of ours at our own Spaceport: one goes. See
+        // Multi-Spaceport large No-Barbarians empires with 3+ Spies keep up to
+        // two distinct Spaceport cities on active Counterspy duty.
+        let mut home_defenders: BTreeSet<u32> = home_defender.into_iter().collect();
+        if self.large_no_barbarians_planning_game(g) && g.spy_agents(pid) >= 3 {
+            let mut guarded_pads: BTreeSet<u32> = home_defender
+                .and_then(|spy| g.spies[&spy].city)
+                .filter(|city| Self::holds_a_spaceport(g, *city))
+                .into_iter()
+                .collect();
+            for &spy in &ids {
+                if guarded_pads.len() >= 2 {
+                    break;
+                }
+                if let Some(city) = g.spies[&spy].city {
+                    if g.cities.get(&city).is_some_and(|home| home.owner == pid)
+                        && Self::holds_a_spaceport(g, city)
+                        && guarded_pads.insert(city)
+                    {
+                        home_defenders.insert(spy);
+                    }
+                }
+            }
+        }
+        // Uncovered Spaceport(s): send an idle Spy home. See
         // `advanced/home_counterspy.rs`.
         let guard_post = self.spaceport_guard_post(g, pid, plan, &racer_spy_racers);
         for spy_id in ids {
@@ -2585,11 +2608,12 @@ impl AdvancedAi {
                 continue;
             }
             let current_city = g.spies.get(&spy_id).and_then(|spy| spy.city);
-            if Some(spy_id) == home_defender
-                && matches!(
+            if home_defenders.contains(&spy_id)
+                && (matches!(
                     plan.strategy,
                     GrandStrategy::Science | GrandStrategy::Recovery
-                )
+                ) || (self.large_no_barbarians_planning_game(g)
+                    && self.science_endgame_lane_committed(g, pid)))
                 && current_city.is_some_and(|city| g.cities[&city].owner == pid)
             {
                 let spaceport = current_city.and_then(|city| {
