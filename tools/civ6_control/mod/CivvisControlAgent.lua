@@ -10267,17 +10267,23 @@ CivvisMenus.purchasable = function(city)
 	-- `ComposeUnitForPurchase`: UNIT_TYPE and YIELD_TYPE only. The purchase
 	-- actuator below records why the formation parameter must stay off the
 	-- eligibility question.
-	local function price(param, hash, currency)
-		local params = { [param] = hash, [yieldType] = currency };
-		local listed, shown = pcall(canStart, city, purchase, true, params, false);
-		if not listed then CivvisK.noteError(shown, "try"); return nil; end
-		if shown ~= true then return nil; end
-		local ok, can = pcall(canStart, city, purchase, false, params, true);
-		if not ok or can ~= true then return nil; end
-		local priced, cost = pcall(purchaseCost, wallet, currency, hash);
-		if not priced then CivvisK.noteError(cost, "try"); return nil; end
-		if type(cost) == "number" and cost >= 0 and cost < math.huge then return cost; end
-		return nil;
+	-- CanStartCommand reads synchronously. Keep its two input keys local to
+	-- one type in one city. Never reuse this table for a queued command.
+	local function priceReader(param)
+		local params = {};
+		return function(hash, currency)
+			params[param], params[yieldType] = hash, currency;
+			local listed, shown = pcall(canStart, city, purchase, true, params, false);
+			if not listed then params = {}; CivvisK.noteError(shown, "try"); return nil; end
+			if shown ~= true then return nil; end
+			local ok, can = pcall(canStart, city, purchase, false, params, true);
+			if not ok then params = {}; return nil; end
+			if can ~= true then return nil; end
+			local priced, cost = pcall(purchaseCost, wallet, currency, hash);
+			if not priced then CivvisK.noteError(cost, "try"); return nil; end
+			if type(cost) == "number" and cost >= 0 and cost < math.huge then return cost; end
+			return nil;
+		end
 	end
 	local out, seen = {}, {};
 	local function record(name, g, f)
@@ -10295,39 +10301,39 @@ CivvisMenus.purchasable = function(city)
 	-- Use the purchase arm's rule here too so the planner can spend its
 	-- Faith elsewhere. A missing owner leaves the engine menu intact.
 	local owner = cfg.Hotseat == true and try(function() return city:GetOwner(); end) or nil;
-	local unitType = CityCommandTypes.PARAM_UNIT_TYPE;
+	local unitPrice = priceReader(CityCommandTypes.PARAM_UNIT_TYPE);
 	for row in GameInfo.Units() do
 		local hash, currency = row.Hash, row.PurchaseYield;
 		local g, f = nil, nil;
 		if currency == "YIELD_GOLD" then
-			g = price(unitType, hash, gold);
+			g = unitPrice(hash, gold);
 		end
 		if currency == "YIELD_FAITH" or unitFaith(hash) == true then
-			f = price(unitType, hash, faith);
+			f = unitPrice(hash, faith);
 		end
 		if (g ~= nil or f ~= nil)
 			and (owner == nil or not CivvisHotseatSpreaderRefused(owner, city, row.UnitType)) then
 			record(row.UnitType, g, f);
 		end
 	end
-	local buildingType = CityCommandTypes.PARAM_BUILDING_TYPE;
+	local buildingPrice = priceReader(CityCommandTypes.PARAM_BUILDING_TYPE);
 	for row in GameInfo.Buildings() do
 		local hash, currency = row.Hash, row.PurchaseYield;
 		local g, f = nil, nil;
 		if currency == "YIELD_GOLD" then
-			g = price(buildingType, hash, gold);
+			g = buildingPrice(hash, gold);
 		end
 		if currency == "YIELD_FAITH" or buildingFaith(hash) == true then
-			f = price(buildingType, hash, faith);
+			f = buildingPrice(hash, faith);
 		end
 		record(row.BuildingType, g, f);
 	end
-	local districtType = CityCommandTypes.PARAM_DISTRICT_TYPE;
+	local districtPrice = priceReader(CityCommandTypes.PARAM_DISTRICT_TYPE);
 	for row in GameInfo.Districts() do
 		if not row.InternalOnly then
 			record(row.DistrictType,
-				price(districtType, row.Hash, gold),
-				price(districtType, row.Hash, faith));
+				districtPrice(row.Hash, gold),
+				districtPrice(row.Hash, faith));
 		end
 	end
 	return out;
