@@ -7,7 +7,7 @@ import live_decisions as ld
 def read(p):return json.loads(p.read_text())
 def cpu():
  u=resource.getrusage(resource.RUSAGE_CHILDREN);return u.ru_utime+u.ru_stime
-out=LAB/'native-counters/uu';out.mkdir(exist_ok=True)
+out=LAB/'native-counters'/('uu-'+os.environ['ORDER']);out.mkdir(exist_ok=True)
 host=LAB/'uu-host'
 cases=[(q['tag'],q['lane'],q['opening'],host,'unique')for q in read(host/'manifest.json')]
 cases.extend((k,v['lane'],v['source'],LAB/'plots-logs','ordinary') for k,v in sorted(read(LAB/'plots-logs/cases.json').items()) if v['label']=='study')
@@ -17,8 +17,9 @@ seen=[]
 for j,(tag,lane,h,folder,group)in enumerate(cases):
  name=folder/(lane+'--'+tag+'.gz')
  assert digest(name)==h
+ if group!='unique':continue
  versions={}
- for i in ([1,0]if j%2==0 else [0,1]):
+ for i in ([1,0]if j%2==int(os.environ["ORDER"]) else [0,1]):
   binary=bins[i]
   if not binary.exists():binary=LAB/'tested-bins/uu-base/civvis_orders';assert not i
   dst=out/f'{tag}-{i}.json';timer=dst.with_suffix('.time')
@@ -45,7 +46,7 @@ for j,(tag,lane,h,folder,group)in enumerate(cases):
  seen.append(dict(group=group,tag=tag,n=n,changed=changed,**{k:100*math.log(versions[1][k]/versions[0][k])for k in ('cpu','wall','cycles','instructions')}))
  if (j+1)%8==0:print('Confirmed',j+1,'of',len(cases),'tapes',flush=True)
 (out/'paired.json').write_text(json.dumps(seen,indent=1)+'\n')
-for group in ['ordinary','unique']:
+for group in ['unique']:
  s=[r for r in seen if r['group']==group]
  print(group,len(s),sum(r['n']for r in s),'changed',sum(r['changed']for r in s))
  for k in ('cpu','wall','cycles','instructions'):

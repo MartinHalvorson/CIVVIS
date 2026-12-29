@@ -3,7 +3,7 @@ from pairs import LAB,digest
 from pathlib import Path
 import sys,subprocess,os,shutil,json
 name=sys.argv[1];opts=sys.argv[2:];arm,base=name.split('-');wd=LAB/(arm+'-pre') if base=='base' else Path.cwd()
-dest=LAB/'read-only'/name;dest.mkdir(exist_ok=True,parents=True)
+dest=LAB/'terminal'/name;dest.mkdir(exist_ok=True,parents=True)
 deps=wd/'target/ci/deps';exe=wd/'target/ci/gene_screen'
 (f,)=list((wd/'target/ci/.fingerprint').glob('civvis-*/bin-gene_screen.json'));metadata=json.load(f.open())
 assert json.loads(metadata['features'])==['developer-tools']
@@ -11,12 +11,12 @@ bin=dest/'src/bin';bin.mkdir(parents=True,exist_ok=True)
 shutil.copy2(wd/'src/sha256.rs',dest/'src/sha256.rs')
 shutil.copy2(wd/'src/bin/gene_screen.rs',bin/'gene_screen.rs');shutil.copytree(wd/'src/bin/gene_screen',bin/'gene_screen',dirs_exist_ok=True)
 p=bin/'gene_screen/readings.rs';s=p.read_text()
-observe=(LAB/'bundle-board.rs').read_text()
-s=s.replace('        test_observe(game);','''        test_observe(game);
+observe=(LAB/'final-city.rs').read_text()
+trigger='    pub(super) fn write_onto(&mut self, row: &mut Row, world: &Game, seat: usize) {'
+assert s.count(trigger)==1
+s=s.replace(trigger,trigger+'''
         if let Ok(lab) = std::env::var("OBSERVE_ECON") {
-            for &who in &self.seating.measured {
-                inspect_economy(&lab, game, who);
-            }
+            report_last_board(&lab, world, seat);
         }''')
 p.write_text(s+'\n'+observe)
 cmd=['rustc','--edition=2021','--crate-name','gene_screen',str(bin/'gene_screen.rs'),'--crate-type','bin','--cfg','feature="developer-tools"','-C','opt-level=1','-C','debug-assertions=off','-C','overflow-checks=off','-C','codegen-units=1','-C','strip=debuginfo','-L',f'dependency={deps}'];refs={}

@@ -1,0 +1,2299 @@
+{
+ "win": {
+  "n": 800,
+  "mean": 0.0,
+  "se": 0.0,
+  "median": 0.0,
+  "before": 50.25,
+  "after": 50.25
+ },
+ "cities_lost_100": {
+  "n": 800,
+  "mean": 0.0,
+  "se": 0.0,
+  "median": 0.0,
+  "before": 0.25625,
+  "after": 0.25625
+ },
+ "turns": {
+  "n": 800,
+  "mean": 0.0,
+  "se": 0.0,
+  "median": 0.0,
+  "before": 158.19875,
+  "after": 158.19875
+ },
+ "flips": {
+  "0->0": 398,
+  "1->1": 402
+ },
+ "first_diff": {
+  "same": 800
+ },
+ "30": {
+  "held": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 99.75,
+   "after": 99.75
+  },
+  "population": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 13.67875,
+   "after": 13.67875
+  },
+  "fighters": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 8.0075,
+   "after": 8.0075
+  },
+  "cities": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 4.24375,
+   "after": 4.24375
+  },
+  "production": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 56.9100625,
+   "after": 56.9100625
+  },
+  "military": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 144.6345883886719,
+   "after": 144.6345883886719
+  },
+  "science": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 15.5860805875,
+   "after": 15.5860805875
+  },
+  "culture": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 15.347946025,
+   "after": 15.347946025
+  },
+  "units_lost": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 0.5325,
+   "after": 0.5325
+  },
+  "districts": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 1.59875,
+   "after": 1.59875
+  },
+  "walled": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 0.955,
+   "after": 0.955
+  }
+ },
+ "40": {
+  "held": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 99.625,
+   "after": 99.625
+  },
+  "population": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 21.3975,
+   "after": 21.3975
+  },
+  "fighters": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 10.76,
+   "after": 10.76
+  },
+  "cities": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 5.34625,
+   "after": 5.34625
+  },
+  "production": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 88.2798125,
+   "after": 88.2798125
+  },
+  "military": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 215.6966456120801,
+   "after": 215.6966456120801
+  },
+  "science": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 26.698452701562502,
+   "after": 26.698452701562502
+  },
+  "culture": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 22.90524135,
+   "after": 22.90524135
+  },
+  "units_lost": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 1.145,
+   "after": 1.145
+  },
+  "districts": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 4.145,
+   "after": 4.145
+  },
+  "walled": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 2.895,
+   "after": 2.895
+  }
+ },
+ "50": {
+  "held": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 99.625,
+   "after": 99.625
+  },
+  "population": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 29.865,
+   "after": 29.865
+  },
+  "fighters": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 14.1075,
+   "after": 14.1075
+  },
+  "cities": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 6.0925,
+   "after": 6.0925
+  },
+  "production": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 133.0461875,
+   "after": 133.0461875
+  },
+  "military": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 313.6109627231738,
+   "after": 313.6109627231738
+  },
+  "science": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 43.99789260136719,
+   "after": 43.99789260136719
+  },
+  "culture": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 35.746110137500004,
+   "after": 35.746110137500004
+  },
+  "units_lost": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 2.275,
+   "after": 2.275
+  },
+  "districts": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 7.93375,
+   "after": 7.93375
+  },
+  "walled": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 4.41125,
+   "after": 4.41125
+  }
+ },
+ "60": {
+  "held": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 99.625,
+   "after": 99.625
+  },
+  "population": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 38.955,
+   "after": 38.955
+  },
+  "fighters": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 16.6275,
+   "after": 16.6275
+  },
+  "cities": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 6.70125,
+   "after": 6.70125
+  },
+  "production": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 177.431725,
+   "after": 177.431725
+  },
+  "military": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 430.757248334334,
+   "after": 430.757248334334
+  },
+  "science": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 65.65643521640625,
+   "after": 65.65643521640625
+  },
+  "culture": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 47.592614790625,
+   "after": 47.592614790625
+  },
+  "units_lost": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 3.73125,
+   "after": 3.73125
+  },
+  "districts": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 12.0225,
+   "after": 12.0225
+  },
+  "walled": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 5.5775,
+   "after": 5.5775
+  }
+ },
+ "80": {
+  "held": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 99.5,
+   "after": 99.5
+  },
+  "population": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 59.5325,
+   "after": 59.5325
+  },
+  "fighters": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 19.92875,
+   "after": 19.92875
+  },
+  "cities": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 7.81375,
+   "after": 7.81375
+  },
+  "production": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 304.57358750000003,
+   "after": 304.57358750000003
+  },
+  "military": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 716.8152528678215,
+   "after": 716.8152528678215
+  },
+  "science": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 122.44244358085938,
+   "after": 122.44244358085938
+  },
+  "culture": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 80.375191496875,
+   "after": 80.375191496875
+  },
+  "units_lost": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 7.0425,
+   "after": 7.0425
+  },
+  "districts": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 20.41875,
+   "after": 20.41875
+  },
+  "walled": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 6.98,
+   "after": 6.98
+  }
+ },
+ "100": {
+  "held": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 99.25,
+   "after": 99.25
+  },
+  "population": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 79.89125,
+   "after": 79.89125
+  },
+  "fighters": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 19.11125,
+   "after": 19.11125
+  },
+  "cities": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 8.7225,
+   "after": 8.7225
+  },
+  "production": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 535.3905375,
+   "after": 535.3905375
+  },
+  "military": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 918.2740335854988,
+   "after": 918.2740335854988
+  },
+  "science": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 206.41875256679688,
+   "after": 206.41875256679688
+  },
+  "culture": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 123.63834752968751,
+   "after": 123.63834752968751
+  },
+  "units_lost": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 10.245,
+   "after": 10.245
+  },
+  "districts": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 28.925,
+   "after": 28.925
+  },
+  "walled": {
+   "n": 800,
+   "mean": 0.0,
+   "se": 0.0,
+   "median": 0.0,
+   "before": 8.21375,
+   "after": 8.21375
+  }
+ },
+ "names": [
+  "armed-science"
+ ],
+ "blocks": {
+  "0": {
+   "win": {
+    "n": 400,
+    "mean": 0.0,
+    "se": 0.0,
+    "median": 0.0,
+    "before": 49,
+    "after": 49
+   },
+   "cities_lost_100": {
+    "n": 400,
+    "mean": 0.0,
+    "se": 0.0,
+    "median": 0.0,
+    "before": 0.245,
+    "after": 0.245
+   },
+   "turns": {
+    "n": 400,
+    "mean": 0.0,
+    "se": 0.0,
+    "median": 0.0,
+    "before": 158.605,
+    "after": 158.605
+   },
+   "flips": {
+    "0->0": 204,
+    "1->1": 196
+   },
+   "first_diff": {
+    "same": 400
+   },
+   "30": {
+    "held": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.75,
+     "after": 99.75
+    },
+    "population": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 13.615,
+     "after": 13.615
+    },
+    "fighters": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 8.04,
+     "after": 8.04
+    },
+    "cities": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 4.24,
+     "after": 4.24
+    },
+    "production": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 57.225125000000006,
+     "after": 57.225125000000006
+    },
+    "military": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 144.6997805,
+     "after": 144.6997805
+    },
+    "science": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 15.646209475000001,
+     "after": 15.646209475000001
+    },
+    "culture": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 15.3444711,
+     "after": 15.3444711
+    },
+    "units_lost": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 0.5175,
+     "after": 0.5175
+    },
+    "districts": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 1.5725,
+     "after": 1.5725
+    },
+    "walled": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 0.9975,
+     "after": 0.9975
+    }
+   },
+   "40": {
+    "held": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.5,
+     "after": 99.5
+    },
+    "population": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 21.285,
+     "after": 21.285
+    },
+    "fighters": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 10.8875,
+     "after": 10.8875
+    },
+    "cities": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 5.34,
+     "after": 5.34
+    },
+    "production": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 87.99712500000001,
+     "after": 87.99712500000001
+    },
+    "military": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 216.45823327498047,
+     "after": 216.45823327498047
+    },
+    "science": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 26.4558907609375,
+     "after": 26.4558907609375
+    },
+    "culture": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 22.787039175,
+     "after": 22.787039175
+    },
+    "units_lost": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 1.1125,
+     "after": 1.1125
+    },
+    "districts": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 4.115,
+     "after": 4.115
+    },
+    "walled": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 2.985,
+     "after": 2.985
+    }
+   },
+   "50": {
+    "held": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.5,
+     "after": 99.5
+    },
+    "population": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 29.755,
+     "after": 29.755
+    },
+    "fighters": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 14.1875,
+     "after": 14.1875
+    },
+    "cities": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 6.105,
+     "after": 6.105
+    },
+    "production": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 131.131625,
+     "after": 131.131625
+    },
+    "military": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 317.0639933741016,
+     "after": 317.0639933741016
+    },
+    "science": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 43.8442961390625,
+     "after": 43.8442961390625
+    },
+    "culture": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 35.354302350000005,
+     "after": 35.354302350000005
+    },
+    "units_lost": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 2.3375,
+     "after": 2.3375
+    },
+    "districts": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 7.8575,
+     "after": 7.8575
+    },
+    "walled": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 4.475,
+     "after": 4.475
+    }
+   },
+   "60": {
+    "held": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.5,
+     "after": 99.5
+    },
+    "population": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 38.825,
+     "after": 38.825
+    },
+    "fighters": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 16.6375,
+     "after": 16.6375
+    },
+    "cities": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 6.67,
+     "after": 6.67
+    },
+    "production": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 175.63670000000002,
+     "after": 175.63670000000002
+    },
+    "military": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 431.6990686239922,
+     "after": 431.6990686239922
+    },
+    "science": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 64.9106243984375,
+     "after": 64.9106243984375
+    },
+    "culture": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 46.95531896875001,
+     "after": 46.95531896875001
+    },
+    "units_lost": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 3.8775,
+     "after": 3.8775
+    },
+    "districts": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 11.82,
+     "after": 11.82
+    },
+    "walled": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 5.605,
+     "after": 5.605
+    }
+   },
+   "80": {
+    "held": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.5,
+     "after": 99.5
+    },
+    "population": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 59.27,
+     "after": 59.27
+    },
+    "fighters": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 20.0375,
+     "after": 20.0375
+    },
+    "cities": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 7.6975,
+     "after": 7.6975
+    },
+    "production": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 302.1496,
+     "after": 302.1496
+    },
+    "military": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 718.3126677453614,
+     "after": 718.3126677453614
+    },
+    "science": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 121.01570893046875,
+     "after": 121.01570893046875
+    },
+    "culture": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 79.64497063750001,
+     "after": 79.64497063750001
+    },
+    "units_lost": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 7.0725,
+     "after": 7.0725
+    },
+    "districts": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 20.05,
+     "after": 20.05
+    },
+    "walled": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 6.92,
+     "after": 6.92
+    }
+   },
+   "100": {
+    "held": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.25,
+     "after": 99.25
+    },
+    "population": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 78.9525,
+     "after": 78.9525
+    },
+    "fighters": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 19.315,
+     "after": 19.315
+    },
+    "cities": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 8.5875,
+     "after": 8.5875
+    },
+    "production": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 524.19998,
+     "after": 524.19998
+    },
+    "military": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 922.1048660159094,
+     "after": 922.1048660159094
+    },
+    "science": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 203.24654310742187,
+     "after": 203.24654310742187
+    },
+    "culture": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 120.59871423437501,
+     "after": 120.59871423437501
+    },
+    "units_lost": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 10.3525,
+     "after": 10.3525
+    },
+    "districts": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 28.3325,
+     "after": 28.3325
+    },
+    "walled": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 8.0375,
+     "after": 8.0375
+    }
+   }
+  },
+  "1": {
+   "win": {
+    "n": 400,
+    "mean": 0.0,
+    "se": 0.0,
+    "median": 0.0,
+    "before": 51.5,
+    "after": 51.5
+   },
+   "cities_lost_100": {
+    "n": 400,
+    "mean": 0.0,
+    "se": 0.0,
+    "median": 0.0,
+    "before": 0.2675,
+    "after": 0.2675
+   },
+   "turns": {
+    "n": 400,
+    "mean": 0.0,
+    "se": 0.0,
+    "median": 0.0,
+    "before": 157.7925,
+    "after": 157.7925
+   },
+   "flips": {
+    "1->1": 206,
+    "0->0": 194
+   },
+   "first_diff": {
+    "same": 400
+   },
+   "30": {
+    "held": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.75,
+     "after": 99.75
+    },
+    "population": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 13.7425,
+     "after": 13.7425
+    },
+    "fighters": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 7.975,
+     "after": 7.975
+    },
+    "cities": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 4.2475,
+     "after": 4.2475
+    },
+    "production": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 56.595000000000006,
+     "after": 56.595000000000006
+    },
+    "military": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 144.56939627734374,
+     "after": 144.56939627734374
+    },
+    "science": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 15.5259517,
+     "after": 15.5259517
+    },
+    "culture": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 15.35142095,
+     "after": 15.35142095
+    },
+    "units_lost": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 0.5475,
+     "after": 0.5475
+    },
+    "districts": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 1.625,
+     "after": 1.625
+    },
+    "walled": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 0.9125,
+     "after": 0.9125
+    }
+   },
+   "40": {
+    "held": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.75,
+     "after": 99.75
+    },
+    "population": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 21.51,
+     "after": 21.51
+    },
+    "fighters": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 10.6325,
+     "after": 10.6325
+    },
+    "cities": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 5.3525,
+     "after": 5.3525
+    },
+    "production": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 88.5625,
+     "after": 88.5625
+    },
+    "military": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 214.93505794917968,
+     "after": 214.93505794917968
+    },
+    "science": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 26.9410146421875,
+     "after": 26.9410146421875
+    },
+    "culture": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 23.023443525,
+     "after": 23.023443525
+    },
+    "units_lost": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 1.1775,
+     "after": 1.1775
+    },
+    "districts": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 4.175,
+     "after": 4.175
+    },
+    "walled": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 2.805,
+     "after": 2.805
+    }
+   },
+   "50": {
+    "held": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.75,
+     "after": 99.75
+    },
+    "population": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 29.975,
+     "after": 29.975
+    },
+    "fighters": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 14.0275,
+     "after": 14.0275
+    },
+    "cities": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 6.08,
+     "after": 6.08
+    },
+    "production": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 134.96075000000002,
+     "after": 134.96075000000002
+    },
+    "military": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 310.1579320722461,
+     "after": 310.1579320722461
+    },
+    "science": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 44.151489063671875,
+     "after": 44.151489063671875
+    },
+    "culture": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 36.137917925,
+     "after": 36.137917925
+    },
+    "units_lost": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 2.2125,
+     "after": 2.2125
+    },
+    "districts": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 8.01,
+     "after": 8.01
+    },
+    "walled": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 4.3475,
+     "after": 4.3475
+    }
+   },
+   "60": {
+    "held": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.75,
+     "after": 99.75
+    },
+    "population": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 39.085,
+     "after": 39.085
+    },
+    "fighters": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 16.6175,
+     "after": 16.6175
+    },
+    "cities": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 6.7325,
+     "after": 6.7325
+    },
+    "production": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 179.22675,
+     "after": 179.22675
+    },
+    "military": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 429.8154280446758,
+     "after": 429.8154280446758
+    },
+    "science": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 66.402246034375,
+     "after": 66.402246034375
+    },
+    "culture": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 48.2299106125,
+     "after": 48.2299106125
+    },
+    "units_lost": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 3.585,
+     "after": 3.585
+    },
+    "districts": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 12.225,
+     "after": 12.225
+    },
+    "walled": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 5.55,
+     "after": 5.55
+    }
+   },
+   "80": {
+    "held": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.5,
+     "after": 99.5
+    },
+    "population": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 59.795,
+     "after": 59.795
+    },
+    "fighters": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 19.82,
+     "after": 19.82
+    },
+    "cities": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 7.93,
+     "after": 7.93
+    },
+    "production": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 306.99757500000004,
+     "after": 306.99757500000004
+    },
+    "military": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 715.3178379902816,
+     "after": 715.3178379902816
+    },
+    "science": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 123.86917823125,
+     "after": 123.86917823125
+    },
+    "culture": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 81.10541235625,
+     "after": 81.10541235625
+    },
+    "units_lost": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 7.0125,
+     "after": 7.0125
+    },
+    "districts": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 20.7875,
+     "after": 20.7875
+    },
+    "walled": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 7.04,
+     "after": 7.04
+    }
+   },
+   "100": {
+    "held": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.25,
+     "after": 99.25
+    },
+    "population": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 80.83,
+     "after": 80.83
+    },
+    "fighters": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 18.9075,
+     "after": 18.9075
+    },
+    "cities": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 8.8575,
+     "after": 8.8575
+    },
+    "production": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 546.581095,
+     "after": 546.581095
+    },
+    "military": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 914.4432011550883,
+     "after": 914.4432011550883
+    },
+    "science": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 209.5909620261719,
+     "after": 209.5909620261719
+    },
+    "culture": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 126.677980825,
+     "after": 126.677980825
+    },
+    "units_lost": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 10.1375,
+     "after": 10.1375
+    },
+    "districts": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 29.5175,
+     "after": 29.5175
+    },
+    "walled": {
+     "n": 400,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 8.39,
+     "after": 8.39
+    }
+   }
+  }
+ },
+ "lanes": {
+  "science": {
+   "win": {
+    "n": 800,
+    "mean": 0.0,
+    "se": 0.0,
+    "median": 0.0,
+    "before": 50.25,
+    "after": 50.25
+   },
+   "cities_lost_100": {
+    "n": 800,
+    "mean": 0.0,
+    "se": 0.0,
+    "median": 0.0,
+    "before": 0.25625,
+    "after": 0.25625
+   },
+   "turns": {
+    "n": 800,
+    "mean": 0.0,
+    "se": 0.0,
+    "median": 0.0,
+    "before": 158.19875,
+    "after": 158.19875
+   },
+   "flips": {
+    "0->0": 398,
+    "1->1": 402
+   },
+   "first_diff": {
+    "same": 800
+   },
+   "30": {
+    "held": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.75,
+     "after": 99.75
+    },
+    "population": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 13.67875,
+     "after": 13.67875
+    },
+    "fighters": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 8.0075,
+     "after": 8.0075
+    },
+    "cities": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 4.24375,
+     "after": 4.24375
+    },
+    "production": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 56.9100625,
+     "after": 56.9100625
+    },
+    "military": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 144.6345883886719,
+     "after": 144.6345883886719
+    },
+    "science": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 15.5860805875,
+     "after": 15.5860805875
+    },
+    "culture": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 15.347946025,
+     "after": 15.347946025
+    },
+    "units_lost": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 0.5325,
+     "after": 0.5325
+    },
+    "districts": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 1.59875,
+     "after": 1.59875
+    },
+    "walled": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 0.955,
+     "after": 0.955
+    }
+   },
+   "40": {
+    "held": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.625,
+     "after": 99.625
+    },
+    "population": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 21.3975,
+     "after": 21.3975
+    },
+    "fighters": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 10.76,
+     "after": 10.76
+    },
+    "cities": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 5.34625,
+     "after": 5.34625
+    },
+    "production": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 88.2798125,
+     "after": 88.2798125
+    },
+    "military": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 215.6966456120801,
+     "after": 215.6966456120801
+    },
+    "science": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 26.698452701562502,
+     "after": 26.698452701562502
+    },
+    "culture": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 22.90524135,
+     "after": 22.90524135
+    },
+    "units_lost": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 1.145,
+     "after": 1.145
+    },
+    "districts": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 4.145,
+     "after": 4.145
+    },
+    "walled": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 2.895,
+     "after": 2.895
+    }
+   },
+   "50": {
+    "held": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.625,
+     "after": 99.625
+    },
+    "population": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 29.865,
+     "after": 29.865
+    },
+    "fighters": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 14.1075,
+     "after": 14.1075
+    },
+    "cities": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 6.0925,
+     "after": 6.0925
+    },
+    "production": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 133.0461875,
+     "after": 133.0461875
+    },
+    "military": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 313.6109627231738,
+     "after": 313.6109627231738
+    },
+    "science": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 43.99789260136719,
+     "after": 43.99789260136719
+    },
+    "culture": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 35.746110137500004,
+     "after": 35.746110137500004
+    },
+    "units_lost": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 2.275,
+     "after": 2.275
+    },
+    "districts": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 7.93375,
+     "after": 7.93375
+    },
+    "walled": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 4.41125,
+     "after": 4.41125
+    }
+   },
+   "60": {
+    "held": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.625,
+     "after": 99.625
+    },
+    "population": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 38.955,
+     "after": 38.955
+    },
+    "fighters": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 16.6275,
+     "after": 16.6275
+    },
+    "cities": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 6.70125,
+     "after": 6.70125
+    },
+    "production": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 177.431725,
+     "after": 177.431725
+    },
+    "military": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 430.757248334334,
+     "after": 430.757248334334
+    },
+    "science": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 65.65643521640625,
+     "after": 65.65643521640625
+    },
+    "culture": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 47.592614790625,
+     "after": 47.592614790625
+    },
+    "units_lost": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 3.73125,
+     "after": 3.73125
+    },
+    "districts": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 12.0225,
+     "after": 12.0225
+    },
+    "walled": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 5.5775,
+     "after": 5.5775
+    }
+   },
+   "80": {
+    "held": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.5,
+     "after": 99.5
+    },
+    "population": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 59.5325,
+     "after": 59.5325
+    },
+    "fighters": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 19.92875,
+     "after": 19.92875
+    },
+    "cities": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 7.81375,
+     "after": 7.81375
+    },
+    "production": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 304.57358750000003,
+     "after": 304.57358750000003
+    },
+    "military": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 716.8152528678215,
+     "after": 716.8152528678215
+    },
+    "science": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 122.44244358085938,
+     "after": 122.44244358085938
+    },
+    "culture": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 80.375191496875,
+     "after": 80.375191496875
+    },
+    "units_lost": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 7.0425,
+     "after": 7.0425
+    },
+    "districts": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 20.41875,
+     "after": 20.41875
+    },
+    "walled": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 6.98,
+     "after": 6.98
+    }
+   },
+   "100": {
+    "held": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 99.25,
+     "after": 99.25
+    },
+    "population": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 79.89125,
+     "after": 79.89125
+    },
+    "fighters": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 19.11125,
+     "after": 19.11125
+    },
+    "cities": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 8.7225,
+     "after": 8.7225
+    },
+    "production": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 535.3905375,
+     "after": 535.3905375
+    },
+    "military": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 918.2740335854988,
+     "after": 918.2740335854988
+    },
+    "science": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 206.41875256679688,
+     "after": 206.41875256679688
+    },
+    "culture": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 123.63834752968751,
+     "after": 123.63834752968751
+    },
+    "units_lost": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 10.245,
+     "after": 10.245
+    },
+    "districts": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 28.925,
+     "after": 28.925
+    },
+    "walled": {
+     "n": 800,
+     "mean": 0.0,
+     "se": 0.0,
+     "median": 0.0,
+     "before": 8.21375,
+     "after": 8.21375
+    }
+   }
+  }
+ }
+}

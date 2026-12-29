@@ -220,6 +220,110 @@
   }
  },
  {
+  "run": "armed-science",
+  "rule": "outgunned-seat-opens-armed",
+  "block": 0,
+  "n": 400,
+  "net": 0,
+  "base_wins": {
+   "science": 196
+  },
+  "test_wins": {
+   "science": 196
+  },
+  "losses": {},
+  "gains": {},
+  "base_defeats": {
+   "science": 163,
+   "culture": 38,
+   "religious": 3
+  },
+  "test_defeats": {
+   "science": 163,
+   "culture": 38,
+   "religious": 3
+  }
+ },
+ {
+  "run": "armed-science",
+  "rule": "outgunned-seat-opens-armed",
+  "block": 1,
+  "n": 400,
+  "net": 0,
+  "base_wins": {
+   "science": 206
+  },
+  "test_wins": {
+   "science": 206
+  },
+  "losses": {},
+  "gains": {},
+  "base_defeats": {
+   "science": 151,
+   "culture": 41,
+   "religious": 2
+  },
+  "test_defeats": {
+   "science": 151,
+   "culture": 41,
+   "religious": 2
+  }
+ },
+ {
+  "run": "armed-unassisted",
+  "rule": "outgunned-seat-opens-armed",
+  "block": 0,
+  "n": 150,
+  "net": 0,
+  "base_wins": {
+   "science": 1
+  },
+  "test_wins": {
+   "science": 1
+  },
+  "losses": {
+   "science": 1
+  },
+  "gains": {
+   "science": 1
+  },
+  "base_defeats": {
+   "science": 137,
+   "culture": 9,
+   "religious": 3
+  },
+  "test_defeats": {
+   "science": 128,
+   "culture": 20,
+   "religious": 1
+  }
+ },
+ {
+  "run": "armed-unassisted",
+  "rule": "outgunned-seat-opens-armed",
+  "block": 1,
+  "n": 150,
+  "net": 2,
+  "base_wins": {},
+  "test_wins": {
+   "science": 2
+  },
+  "losses": {},
+  "gains": {
+   "science": 2
+  },
+  "base_defeats": {
+   "science": 122,
+   "culture": 26,
+   "religious": 2
+  },
+  "test_defeats": {
+   "science": 124,
+   "religious": 3,
+   "culture": 21
+  }
+ },
+ {
   "run": "armed-whole",
   "rule": "outgunned-seat-opens-armed",
   "block": 0,
@@ -2002,6 +2106,135 @@
   }
  },
  {
+  "run": "trade-check",
+  "rule": "gold-buys-the-idle-trader",
+  "block": 0,
+  "n": 300,
+  "net": 12,
+  "base_wins": {
+   "diplomatic": 131,
+   "religious": 2
+  },
+  "test_wins": {
+   "diplomatic": 144,
+   "religious": 1
+  },
+  "losses": {
+   "diplomatic": 10,
+   "religious": 1
+  },
+  "gains": {
+   "diplomatic": 23
+  },
+  "base_defeats": {
+   "science": 121,
+   "diplomatic": 14,
+   "culture": 28,
+   "religious": 4
+  },
+  "test_defeats": {
+   "science": 111,
+   "culture": 23,
+   "diplomatic": 18,
+   "religious": 3
+  }
+ },
+ {
+  "run": "trade-check",
+  "rule": "gold-buys-the-idle-trader",
+  "block": 1,
+  "n": 300,
+  "net": -6,
+  "base_wins": {
+   "diplomatic": 117
+  },
+  "test_wins": {
+   "diplomatic": 111
+  },
+  "losses": {
+   "diplomatic": 26
+  },
+  "gains": {
+   "diplomatic": 20
+  },
+  "base_defeats": {
+   "science": 113,
+   "religious": 6,
+   "culture": 41,
+   "diplomatic": 23
+  },
+  "test_defeats": {
+   "science": 124,
+   "religious": 5,
+   "culture": 38,
+   "diplomatic": 22
+  }
+ },
+ {
+  "run": "trade-check",
+  "rule": "trader-fills-the-idle-route",
+  "block": 0,
+  "n": 300,
+  "net": 5,
+  "base_wins": {
+   "diplomatic": 131,
+   "religious": 2
+  },
+  "test_wins": {
+   "diplomatic": 136,
+   "religious": 2
+  },
+  "losses": {
+   "diplomatic": 28
+  },
+  "gains": {
+   "diplomatic": 33
+  },
+  "base_defeats": {
+   "science": 121,
+   "diplomatic": 14,
+   "culture": 28,
+   "religious": 4
+  },
+  "test_defeats": {
+   "science": 119,
+   "culture": 24,
+   "diplomatic": 17,
+   "religious": 2
+  }
+ },
+ {
+  "run": "trade-check",
+  "rule": "trader-fills-the-idle-route",
+  "block": 1,
+  "n": 300,
+  "net": -5,
+  "base_wins": {
+   "diplomatic": 117
+  },
+  "test_wins": {
+   "diplomatic": 112
+  },
+  "losses": {
+   "diplomatic": 34
+  },
+  "gains": {
+   "diplomatic": 29
+  },
+  "base_defeats": {
+   "science": 113,
+   "religious": 6,
+   "culture": 41,
+   "diplomatic": 23
+  },
+  "test_defeats": {
+   "science": 123,
+   "religious": 7,
+   "culture": 45,
+   "diplomatic": 13
+  }
+ },
+ {
   "run": "trade-scout",
   "rule": "early-route-feeds-production",
   "block": 0,
@@ -2338,6 +2571,34 @@
   }
  },
  {
+  "run": "bundle-whole",
+  "rule": "",
+  "block": 0,
+  "n": 64,
+  "net": -1,
+  "base_wins": {
+   "diplomatic": 27
+  },
+  "test_wins": {
+   "diplomatic": 26
+  },
+  "losses": {
+   "diplomatic": 1
+  },
+  "gains": {},
+  "base_defeats": {
+   "diplomatic": 1,
+   "science": 24,
+   "culture": 12
+  },
+  "test_defeats": {
+   "diplomatic": 2,
+   "science": 24,
+   "culture": 11,
+   "religious": 1
+  }
+ },
+ {
   "run": "guard-science",
   "rule": "",
   "block": 0,
@@ -2636,6 +2897,191 @@
   }
  },
  {
+  "run": "uu-science-Maya-1",
+  "rule": "",
+  "block": 0,
+  "n": 48,
+  "net": 0,
+  "base_wins": {
+   "science": 31
+  },
+  "test_wins": {
+   "science": 31
+  },
+  "losses": {},
+  "gains": {},
+  "base_defeats": {
+   "science": 10,
+   "culture": 7
+  },
+  "test_defeats": {
+   "science": 10,
+   "culture": 7
+  }
+ },
+ {
+  "run": "uu-science-Nubia-1",
+  "rule": "",
+  "block": 0,
+  "n": 48,
+  "net": 0,
+  "base_wins": {
+   "science": 23
+  },
+  "test_wins": {
+   "science": 23
+  },
+  "losses": {},
+  "gains": {},
+  "base_defeats": {
+   "science": 19,
+   "culture": 6
+  },
+  "test_defeats": {
+   "science": 19,
+   "culture": 6
+  }
+ },
+ {
+  "run": "uu-unassisted-Maya-1",
+  "rule": "",
+  "block": 0,
+  "n": 48,
+  "net": 0,
+  "base_wins": {},
+  "test_wins": {},
+  "losses": {},
+  "gains": {},
+  "base_defeats": {
+   "science": 40,
+   "culture": 8
+  },
+  "test_defeats": {
+   "science": 41,
+   "culture": 7
+  }
+ },
+ {
+  "run": "uu-unassisted-Maya-2",
+  "rule": "",
+  "block": 0,
+  "n": 48,
+  "net": 0,
+  "base_wins": {},
+  "test_wins": {},
+  "losses": {},
+  "gains": {},
+  "base_defeats": {
+   "science": 43,
+   "culture": 4,
+   "religious": 1
+  },
+  "test_defeats": {
+   "science": 45,
+   "culture": 2,
+   "religious": 1
+  }
+ },
+ {
+  "run": "uu-unassisted-Nubia-1",
+  "rule": "",
+  "block": 0,
+  "n": 48,
+  "net": 0,
+  "base_wins": {},
+  "test_wins": {},
+  "losses": {},
+  "gains": {},
+  "base_defeats": {
+   "science": 38,
+   "culture": 10
+  },
+  "test_defeats": {
+   "science": 38,
+   "culture": 10
+  }
+ },
+ {
+  "run": "uu-unassisted-Nubia-2",
+  "rule": "",
+  "block": 0,
+  "n": 48,
+  "net": 0,
+  "base_wins": {},
+  "test_wins": {},
+  "losses": {},
+  "gains": {},
+  "base_defeats": {
+   "science": 35,
+   "culture": 13
+  },
+  "test_defeats": {
+   "science": 39,
+   "culture": 9
+  }
+ },
+ {
+  "run": "uu-whole-Maya-1",
+  "rule": "",
+  "block": 0,
+  "n": 48,
+  "net": 0,
+  "base_wins": {
+   "diplomatic": 24
+  },
+  "test_wins": {
+   "diplomatic": 24
+  },
+  "losses": {
+   "diplomatic": 5
+  },
+  "gains": {
+   "diplomatic": 5
+  },
+  "base_defeats": {
+   "culture": 10,
+   "science": 12,
+   "diplomatic": 2
+  },
+  "test_defeats": {
+   "science": 13,
+   "culture": 7,
+   "diplomatic": 3,
+   "religious": 1
+  }
+ },
+ {
+  "run": "uu-whole-Maya-2",
+  "rule": "",
+  "block": 0,
+  "n": 48,
+  "net": -1,
+  "base_wins": {
+   "diplomatic": 23,
+   "religious": 1
+  },
+  "test_wins": {
+   "diplomatic": 23
+  },
+  "losses": {
+   "diplomatic": 10
+  },
+  "gains": {
+   "diplomatic": 9
+  },
+  "base_defeats": {
+   "science": 14,
+   "culture": 5,
+   "diplomatic": 4,
+   "religious": 1
+  },
+  "test_defeats": {
+   "science": 16,
+   "culture": 5,
+   "diplomatic": 4
+  }
+ },
+ {
   "run": "uu-whole-Nubia-1",
   "rule": "",
   "block": 0,
@@ -2662,6 +3108,59 @@
    "science": 19,
    "culture": 7,
    "diplomatic": 1
+  }
+ },
+ {
+  "run": "uu-whole-Nubia-2",
+  "rule": "",
+  "block": 0,
+  "n": 48,
+  "net": -2,
+  "base_wins": {
+   "diplomatic": 24
+  },
+  "test_wins": {
+   "diplomatic": 22
+  },
+  "losses": {
+   "diplomatic": 8
+  },
+  "gains": {
+   "diplomatic": 6
+  },
+  "base_defeats": {
+   "science": 17,
+   "diplomatic": 4,
+   "culture": 2,
+   "religious": 1
+  },
+  "test_defeats": {
+   "culture": 8,
+   "science": 15,
+   "diplomatic": 3
+  }
+ },
+ {
+  "run": "uu-whole-Rome-1",
+  "rule": "",
+  "block": 0,
+  "n": 16,
+  "net": 0,
+  "base_wins": {
+   "diplomatic": 10
+  },
+  "test_wins": {
+   "diplomatic": 10
+  },
+  "losses": {},
+  "gains": {},
+  "base_defeats": {
+   "science": 5,
+   "culture": 1
+  },
+  "test_defeats": {
+   "science": 5,
+   "culture": 1
   }
  }
 ]
