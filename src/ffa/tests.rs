@@ -324,6 +324,9 @@ fn order_budget_is_the_same_for_every_major_and_ends_at_the_actual_prefix() {
     .unwrap();
     let [a, b] = setup.pair(4212).unwrap();
     assert_eq!(a["settings"]["order_limit"], 1);
+    assert!(a["settings"].get("seconds_per_order").is_none());
+    assert!(a["planning"][0].get("input_limit").is_none());
+    assert!(a["submissions"][0].get("input_limit").is_none());
     assert_eq!(a["submissions"], b["submissions"]);
     assert_eq!(
         a["calls_per_seat"],
@@ -344,6 +347,81 @@ fn order_budget_is_the_same_for_every_major_and_ends_at_the_actual_prefix() {
             .all(|row| row["submitted"] == row["planned"].as_u64().unwrap().min(1)));
         assert!(plans.iter().any(|row| row["planned"].as_u64().unwrap() > 1));
     }
+}
+
+#[test]
+fn pacing_is_a_single_public_schedule_with_a_positive_allowance() {
+    for invalid in [
+        "0",
+        "-1",
+        "25",
+        "1.5",
+        "3 --order-limit 3",
+        "3 --seconds-per-order 1",
+    ] {
+        assert!(parse(&format!("--candidate ffa --seconds-per-order {invalid}")).is_err());
+    }
+    assert!(parse("--candidate ffa --order-limit 3 --seconds-per-order 2").is_err());
+    for seconds in 1..=24 {
+        let drill = parse(&format!("--candidate ffa --seconds-per-order {seconds}")).unwrap();
+        for (range, base) in [
+            (1..=5, 30usize),
+            (6..=10, 35),
+            (11..=20, 45),
+            (21..=30, 65),
+            (31..=50, 70),
+            (51..=75, 75),
+            (76..=100, 80),
+            (101..=250, 85),
+        ] {
+            for t in range {
+                let cap = drill.inputs.at(t).unwrap().get();
+                assert!(cap * seconds + 6 <= base && (cap + 1) * seconds + 6 > base);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_changed_limit_applies_to_both_arms_every_seat_and_each_receipt() {
+    let drill = parse("--reference ffa --candidate ffa --seconds-per-order 14 --seat 7 --through 7 --measure-time").unwrap();
+    let [a, b] = drill.pair(4212).unwrap();
+    assert_eq!(a["settings"]["seconds_per_order"], 14);
+    assert!(a["settings"]["order_limit"].is_null());
+    assert_eq!(a["submissions"], b["submissions"]);
+    assert_eq!(a["reviews"], b["reviews"]);
+    assert_eq!(a["decisions"], b["decisions"]);
+    let subs = a["submissions"].as_array().unwrap();
+    assert_eq!(subs.len(), N * 6);
+    for t in 1..=6 {
+        let cap = if t <= 5 { 1u64 } else { 2 };
+        for pid in 0..N {
+            let r = subs
+                .iter()
+                .find(|r| r["turn"] == t && r["seat"] == pid)
+                .unwrap();
+            assert_eq!(r["input_limit"], cap);
+            assert_eq!(r["submitted"], r["planned"].as_u64().unwrap().min(cap));
+        }
+        for row in [&a, &b] {
+            let call = &row["planning"][t - 1];
+            assert_eq!(call["turn"], t);
+            assert_eq!(call["input_limit"], cap);
+            let count = |k: &str| call[k].as_u64().unwrap();
+            assert_eq!(
+                count("submitted"),
+                count("committed") + count("skipped") + count("dropped")
+            );
+            assert_eq!(count("submitted"), count("orders").min(cap));
+            assert!(count("clock_seconds") >= cap * 14 + 6);
+        }
+    }
+    let constant = parse("--candidate ffa --order-limit 1 --seat 7 --through 7")
+        .unwrap()
+        .pair(4212)
+        .unwrap();
+    assert_eq!(constant[0]["start_id"], a["start_id"]);
+    assert_ne!(constant[0]["rules_id"], a["rules_id"]);
 }
 
 #[test]

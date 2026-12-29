@@ -73,7 +73,7 @@ mod provisional;
 mod receipts;
 pub use receipts::{OrderOutcome, OrderReceipt};
 mod settlements;
-pub use settlements::remember_refused_settlements;
+pub use settlements::{remember_refused_settlements, remember_refused_settlements_on_schedule};
 
 /// What became of every action the seats planned, over a whole game.
 ///

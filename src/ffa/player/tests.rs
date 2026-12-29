@@ -117,7 +117,7 @@ fn review_remembers_each_new_builders_charges_and_work_after_a_policy_change() {
 #[test]
 fn every_practice_profile_is_a_player_view_even_if_full_access_was_requested() {
     for &name in names() {
-        let mut player = build(name, None, None).unwrap();
+        let mut player = build(name, None, Inputs::Fixed(None)).unwrap();
         player.set_fog_honest(false);
         assert!(player.uses_player_observation(), "{name}");
     }
@@ -213,7 +213,7 @@ fn an_unmet_rivals_private_ledger_and_rng_never_change_our_turn() {
     b.players[2].civic_progress += 88.;
     b.players[2].research_progress += 99.;
     let play = |g: &mut Game| {
-        let mut ai = build("ffa", None, None).unwrap();
+        let mut ai = build("ffa", None, Inputs::Fixed(None)).unwrap();
         let start = g.log.len();
         ai.take_turn(g, 0);
         let log = g
@@ -370,7 +370,7 @@ fn met_enemies_in_fog_cannot_reveal_an_army_city_or_private_bargain() {
     assert_eq!(v.player_visibility(0), w.player_visibility(0));
     let plan = |mut g: Game, style| {
         let (notes, review) = super::super::review::channel();
-        let mut ai = build(style, Some(notes.clone()), None).unwrap();
+        let mut ai = build(style, Some(notes.clone()), Inputs::Fixed(None)).unwrap();
         ai.set_fog_honest(true);
         let mark = g.log.len();
         ai.take_turn(&mut g, 0);
@@ -772,7 +772,12 @@ fn an_adjacent_capture_requires_support_a_free_border_and_time_to_spare() {
         };
         let mut host = g.clone();
         host.set_fog_memory(true);
-        let mut seats = vec![build("ffa", None, Some(limit)).unwrap()];
+        let mut seats = vec![build(
+            "ffa",
+            None,
+            Inputs::Fixed(std::num::NonZeroUsize::new(limit)),
+        )
+        .unwrap()];
         seats.resize_with(host.players.len(), || Box::new(BasicAi::new()));
         let mut counts = SimultaneousCensus::default();
         let mut receipts = vec![];
@@ -1141,7 +1146,7 @@ fn decisions_over_multiple_turns_do_not_depend_on_hidden_ledgers_or_host_randomn
     g.duel_trades = Some(civvis::game::DuelTrades::CplFfa);
     g.set_fog_memory(true);
     let controllers = || {
-        let ours = build("ffa", None, cap.map(NonZeroUsize::get)).unwrap();
+        let ours = build("ffa", None, Inputs::Fixed(cap)).unwrap();
         let mut seats = vec![remember_refused_settlements(ours, cap)];
         seats.resize_with(g.players.len(), || Box::new(BasicAi::new()));
         seats
