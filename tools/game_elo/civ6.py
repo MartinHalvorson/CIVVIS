@@ -6,7 +6,8 @@
 
 `take` reads the finished games of CIVVIS against the game's own AI off the `ledger`
 branch: every fifth turn, what the World Rankings show of each player met. It starts no
-game. `fit` writes what it makes of them into `PlayerElo.lua`, for the Steam mod.
+game. `fit` writes what it makes of them into `PlayerElo.lua`, for the Steam mod, and
+into `data/game_elo_civ6.json`, for a live game on the page (`src/game_elo/civ6.rs`).
 
 The reading is `fit.py`'s and so are the functions. What differs is what is known:
 
@@ -42,6 +43,7 @@ from fit import (FOLDS, KNOTS, NEWCOMER, PER_LOGIT, PHASES, PLACE_GAIN, RAMP, WI
 
 ROOT = Path(__file__).resolve().parents[2]
 LUA = ROOT / "tools" / "civ6_control" / "rivals" / "PlayerElo.lua"
+DATA = ROOT / "data" / "game_elo_civ6.json"
 #: The AI's rating at each difficulty with five of it at the table, from 824 of these
 #: games (`docs/CIV6_WORKSHOP.md`).
 LEVELS = {"prince": 1000.0, "king": 1386.0, "emperor": 1662.0, "immortal": 1866.0, "deity": 1944.0}
@@ -390,6 +392,14 @@ def as_lua(model: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def as_json(model: dict) -> str:
+    """The same numbers for the page, a table to a line."""
+    lines = [f'"{name}": {json.dumps(value)}' for name, value in {**model, "levels": list(LEVELS.values())}.items()
+             if name != "play"]
+    rows = ",\n  ".join(map(json.dumps, model["play"]))
+    return "{" + ",\n ".join([*lines, f'"play": [\n  {rows}]']) + "}\n"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -423,7 +433,8 @@ def main() -> int:
         text = LUA.read_text(encoding="utf-8")
         before, after = text.index(MARKS[0]) + len(MARKS[0]), text.index(MARKS[1])
         LUA.write_text(text[:before] + as_lua(model) + text[after:], encoding="utf-8")
-        print(f"wrote {LUA.relative_to(ROOT)}")
+        DATA.write_text(as_json(model), encoding="utf-8")
+        print(f"wrote {LUA.relative_to(ROOT)} and {DATA.relative_to(ROOT)}")
     return 0
 
 

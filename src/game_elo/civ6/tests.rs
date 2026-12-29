@@ -1,0 +1,123 @@
+use super::*;
+
+/// The median empire of the game's AI on turn 100 of a six-player game, at Prince and
+/// at Deity, from the recorded games.
+const PRINCE_EMPIRE: Figures = Figures {
+    score: 326.0,
+    military: 220.0,
+    cities: 6.0,
+    techs: 26.0,
+    production: Some(73.0),
+    gold: 14.0,
+    science: 47.0,
+    culture: 34.0,
+    diplomacy: 2.0,
+    tourists: 0.0,
+    space: 0.0,
+};
+const DEITY_EMPIRE: Figures = Figures {
+    score: 610.0,
+    military: 570.0,
+    cities: 8.0,
+    techs: 39.0,
+    production: Some(262.0),
+    gold: 97.0,
+    science: 136.0,
+    culture: 153.0,
+    diplomacy: 3.0,
+    tourists: 0.03,
+    space: 0.0,
+};
+
+/// Ours with this empire, then five of the game's AI at `level` with theirs.
+fn table_of(ours: Figures, level: usize, theirs: Figures) -> Vec<Seat> {
+    let seat = |figures, level| Seat {
+        figures: Some(figures),
+        alive: true,
+        level,
+        won: false,
+    };
+    let mut seats = vec![seat(ours, None)];
+    seats.extend([seat(theirs, Some(level)); 5]);
+    seats
+}
+
+fn readings(turn: f64, seats: &[Seat]) -> Vec<Reading> {
+    let table = table(turn, seats).unwrap();
+    table.iter().map(|seat| seat.reading.unwrap()).collect()
+}
+
+#[test]
+fn an_empire_reads_as_the_level_that_builds_one_like_it() {
+    let prince = readings(100.0, &table_of(PRINCE_EMPIRE, 4, PRINCE_EMPIRE));
+    let deity = readings(100.0, &table_of(DEITY_EMPIRE, 8, DEITY_EMPIRE));
+    assert!((prince[0].own - 1000.0).abs() < 120.0, "{:?}", prince[0]);
+    assert!((deity[0].own - 1944.0).abs() < 120.0, "{:?}", deity[0]);
+    // The game's AI has its level's rating, whatever it built.
+    assert!(prince[1].rated && prince[1].own == 1000.0 && deity[1].own == 1944.0);
+    assert_eq!(level_elo(2), (1000.0, "Prince"));
+    assert_eq!(level_elo(9), (1944.0, "Deity"));
+}
+
+#[test]
+fn the_reading_follows_the_board_and_ends_with_the_outcome() {
+    let level = table_of(PRINCE_EMPIRE, 8, DEITY_EMPIRE);
+    let behind = table(100.0, &level).unwrap();
+    let total: f64 = behind.iter().map(|seat| seat.now).sum();
+    assert!((total - 1.0).abs() < 1e-9);
+    for seat in &behind {
+        let reading = seat.reading.unwrap();
+        assert!(reading.if_lost <= reading.own && reading.own < reading.if_won);
+        assert!(reading.if_lost <= reading.elo && reading.elo <= reading.if_won);
+    }
+    let mut ahead = level.clone();
+    ahead[1].figures = Some(PRINCE_EMPIRE);
+    assert!(table(100.0, &ahead).unwrap()[0].now > behind[0].now);
+
+    // A win is worth no less than the strongest player beaten, however small the empire.
+    let mut won = level.clone();
+    won[0].won = true;
+    let end = readings(150.0, &won);
+    assert!(end[0].elo >= 1944.0, "{:?}", end[0]);
+    assert!(end[1..].iter().all(|seat| seat.elo <= seat.own));
+    let mut lost = level;
+    lost[3].won = true;
+    let end = readings(150.0, &lost);
+    assert!(end[0].elo <= end[0].own && end[3].elo > 1944.0);
+    assert!((end[3].elo - end[3].if_won).abs() < 1e-9);
+}
+
+#[test]
+fn nobody_is_read_before_there_is_something_to_read() {
+    let mut seats = table_of(PRINCE_EMPIRE, 6, PRINCE_EMPIRE);
+    assert!(table(9.0, &seats).is_none());
+    // Nobody met yet: only what our own empire suggests, and no reading of them.
+    for rival in &mut seats[1..] {
+        rival.figures = None;
+    }
+    let alone = table(30.0, &seats).unwrap();
+    let ours = alone[0].reading.unwrap();
+    assert!((ours.elo - ours.own).abs() < 30.0, "{ours:?}");
+    assert!(alone[1..].iter().all(|seat| seat.reading.is_none()));
+    // One of them met: the others are taken to be like it.
+    seats[1].figures = Some(DEITY_EMPIRE);
+    let one = table(100.0, &seats).unwrap();
+    assert!(one[1].reading.is_some() && one[2].reading.is_none());
+    assert!((one[1].now - one[2].now).abs() < 1e-9);
+    // Two of ours, or none, is another game.
+    seats[1].level = None;
+    assert!(table(100.0, &seats).is_none());
+}
+
+#[test]
+fn a_rival_out_of_the_game_is_behind_everybody() {
+    let mut seats = table_of(PRINCE_EMPIRE, 8, DEITY_EMPIRE);
+    let before = table(100.0, &seats).unwrap();
+    seats[1].alive = false;
+    seats[1].figures = None;
+    let after = table(100.0, &seats).unwrap();
+    assert_eq!(after[1].now, 0.0);
+    let (out, ours) = (after[1].reading.unwrap(), after[0].reading.unwrap());
+    assert!((out.elo - out.if_lost).abs() < 1e-6 && out.elo < out.own);
+    assert!(ours.elo > before[0].reading.unwrap().elo);
+}
