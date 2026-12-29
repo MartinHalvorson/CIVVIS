@@ -102,14 +102,16 @@ function fdDifficultyNote(id) {
   const prod = rules.ai_yield_pct?.production || 0;
   const sci = rules.ai_yield_pct?.science || 0;
   const combat = rules.ai_combat_strength || 0;
+  const xp = rules.ai_xp_pct || 0;
   const head = Object.values(rules.ai_bonus_units || {}).reduce((sum, n) => sum + n, 0);
   // The level is what the rules hand each side; how well a rival plays is who it is.
   if (edge > 0) return `Your units fight at +${edge} strength. The rivals get no help, and play as well as at any other level.`;
-  if (!prod && !sci && !combat && !head) return "An even match: nobody gets a head start.";
+  if (!prod && !sci && !combat && !xp && !head) return "An even match: nobody gets a head start.";
   const parts = [];
   if (prod) parts.push(`+${prod}% production & gold`);
   if (sci) parts.push(`+${sci}% science, culture & faith`);
   if (combat) parts.push(`+${combat} combat strength`);
+  if (xp) parts.push(`+${xp}% unit XP`);
   if (head) parts.push(`${head} extra starting unit${head === 1 ? "" : "s"}`);
   return `Rivals get ${parts.join(", ")}.`;
 }
