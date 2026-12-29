@@ -597,13 +597,24 @@ class Game:
         match = re.search(rb"(?m)^CIVVISLAB start failed=([A-Z_]+|-?\d+)\r?$", lines)
         return match[1].decode("ascii") if match else None
 
-    def won(self) -> bool:
-        """Whether the control mod has reported a victory since the last look."""
+    def result(self, turn: int, *, stop_on_defeat: bool = False) -> str | None:
+        """An autoplay observer can keep watching after its first seat loses."""
         lines, self.read_to = self._records(self.read_to)
-        return re.search(rb'"kind"\s*:\s*"victory"', lines) is not None
-
-    def result(self, turn: int) -> str | None:
-        return f"won on turn {turn}" if self.won() else None
+        if re.search(rb'"kind"\s*:\s*"victory"', lines):
+            return f"won on turn {turn}"
+        if stop_on_defeat and b'"defeat"' in lines:
+            # PlayerDefeat fires for every seat. Only the loss of seat zero
+            # ends this game, often before the next Player_Stats update.
+            for match in re.finditer(rb'(?m)^CIVVISJSON (\{.*"defeat".*)$', lines):
+                try:
+                    event = json.loads(match[1])
+                except (ValueError, RecursionError):
+                    continue
+                if (event.get("ctx") == "agent" and event.get("kind") == "defeat" and event.get("ours") is True
+                        and all(type(event.get(key)) is int and event[key] == 0 for key in ("player", "local_player"))
+                        and type(event.get("turn")) is int and event["turn"] >= 0):
+                    return f"defeated on turn {event['turn']}"
+        return None
 
     def wait(self, seconds: float) -> None:
         """Time between checks. A game with a decision worker relays boards here."""
