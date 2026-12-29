@@ -197,10 +197,14 @@ class RivalsBuild(unittest.TestCase):
             "Lv 4 (Prince) - No bonuses",
             "Faster CIVVIS turns",
             "CIVVIS competition tactics",
+            "Hide HUD between turns",
+            "Built-in victory warnings",
             "Quick Deals",
             "Saves",
             "Hot Seat",
             "experimental network play",
+            "CIVVIS ready",
+            "Connected",
             "CIVVIS stopped",
         ):
             self.assertIn(essential, options)
