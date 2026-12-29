@@ -196,10 +196,24 @@ impl Terms {
 }
 
 // Installed only on the acting seat's disposable planning board. The
-// refusal decision is computed in advance from its own observation. Do not
-// inspect the host world or weaken an existing rule or refusal.
+// assessment comes from that seat's observation. Its own pending offers
+// can change during the turn. Never weaken an existing rule or refusal.
 impl ActionGate for Terms {
     fn refuses(&mut self, g: &mut Game, pid: usize, a: &Action) -> Option<&'static str> {
+        // The first offer might come from our front review, the next
+        // from the ordinary planner. A pending request isn't permission
+        // to send another copy to the same leader.
+        if let Action::ProposeDeal {
+            player,
+            peace: true,
+            ..
+        }
+        | Action::PeaceTerms { player, .. } = a
+        {
+            if g.peace_offer_waits(pid, *player) {
+                return Some("already waiting for a peace answer");
+            }
+        }
         self.reason(a).or_else(|| {
             self.before
                 .as_mut()

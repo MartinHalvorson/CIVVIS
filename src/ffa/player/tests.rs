@@ -974,3 +974,88 @@ fn decisions_over_multiple_turns_do_not_depend_on_hidden_ledgers_or_host_randomn
     }
     assert!(changed >= 12 && submitted >= 12);
 }
+
+// Recheck an outgoing proposal after playing it on our own planning
+// board, before handing the same turn back to the ordinary planner.
+#[test]
+fn a_second_peace_request_waits_for_the_first_answer() {
+    let mut g = situation();
+    g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
+    g.turn = g.peace_available_at(0, 1).unwrap();
+    let mut v = g.player_decision_view(0);
+    let clocks = BTreeMap::from([
+        (0, Finish::default()),
+        (1, Finish::default()),
+        (
+            2,
+            Finish {
+                closing: true,
+                ..Default::default()
+            },
+        ),
+    ]);
+    let (terms, plan) = table::Borders::default().review(&v, 0, &clocks, false, 12);
+    let peace = &plan
+        .iter()
+        .find(|o| o.reason == "offer_exit")
+        .unwrap()
+        .action;
+    terms.apply(&mut v);
+    v.apply(0, peace).unwrap();
+    assert!(v.peace_offer_waits(0, 1));
+    assert!(v.apply(0, peace).is_err());
+    assert_eq!(
+        v.pending_deals
+            .iter()
+            .filter(|d| d.peace && d.from == 0 && d.to == 1)
+            .count(),
+        1
+    );
+    table::Terms::restore(&mut v);
+    // Even a fresh player who has no contact history must notice the
+    // existing offer. The other side can accept without a cooldown.
+    let (_, later) = table::Borders::default().review(&v, 0, &clocks, false, 12);
+    assert!(later.iter().all(|o| o.reason != "offer_exit"));
+}
+
+// A waiting period for our own approaches must never keep an opponent's
+// legal reply off the table, even when fighting a second opponent.
+#[test]
+fn take_an_incoming_plain_peace_during_our_own_cooldown() {
+    let mut g = situation();
+    g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
+    let first = g.peace_available_at(0, 1).unwrap();
+    g.turn = first;
+    g.apply(0, &Action::DeclareWar { player: 2 }).unwrap();
+    g.current = 1;
+    g.apply(1, &Action::offer_peace(0)).unwrap();
+    g.current = 0;
+    let mut desk = table::Borders::default();
+    desk.attempted(g.turn - 1, &Action::offer_peace(1));
+    let clocks = BTreeMap::from([
+        (0, Finish::default()),
+        (1, Finish::default()),
+        (
+            2,
+            Finish {
+                closing: true,
+                ..Default::default()
+            },
+        ),
+    ]);
+    let v = g.player_decision_view(0);
+    let (terms, plan) = desk.review(&v, 0, &clocks, false, 12);
+    assert!(plan.iter().all(|o| o.reason != "offer_exit"));
+    let peace = &plan
+        .iter()
+        .find(|o| o.reason == "accept_exit")
+        .unwrap()
+        .action;
+    let mut board = v.clone();
+    terms.apply(&mut board);
+    board.apply(0, peace).unwrap();
+    assert!(!board.is_at_war(0, 1) && board.is_at_war(0, 2));
+    assert!(g.is_at_war(0, 1) && g.is_at_war(0, 2));
+    g.apply(0, peace).unwrap();
+    assert!(!g.is_at_war(0, 1) && g.is_at_war(0, 2));
+}
