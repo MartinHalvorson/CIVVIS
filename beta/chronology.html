@@ -436,6 +436,7 @@
   .chr-empty-filter { margin: 14px 0 4px; color: var(--muted); font-size: 13.5px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
   .chr-empty-filter button { min-height: 30px; padding: 3px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--panel-raised); color: var(--accent); font: 600 12px var(--sans); cursor: pointer; }
   .chr-empty-filter button:hover { color: #fff; border-color: var(--accent); }
+  .chr-empty-filter button:focus-visible { color: #fff; border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; }
   .chr-tile::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 2px; background: linear-gradient(90deg, rgba(102, 192, 244, 0.4), rgba(215, 182, 106, 0.25), transparent 82%); opacity: 0.85; }
   .chr-tile-label { display: flex; align-items: baseline; gap: 7px; margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.35; }
   .chr-tile-now { margin: 5px 0 0; color: #fff; font-size: 26px; font-weight: 700; line-height: 1.15; }
@@ -481,7 +482,8 @@
   .chr-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; }
   .chr-cta { margin: 0; font-size: 12.5px; }
   .chr-cta a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
-  .chr-cta a:hover { text-decoration: underline; }
+  .chr-cta a:hover, .chr-cta a:focus-visible { text-decoration: underline; }
+  .chr-cta a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .chr-counted { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
   /* The timeline: a row a category, a dot a milestone, time left to right.

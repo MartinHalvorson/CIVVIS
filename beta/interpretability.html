@@ -439,6 +439,7 @@
   .fine { margin-top: 10px; }
   .fine > summary { width: max-content; max-width: 100%; color: var(--faint); font-size: 11.5px; cursor: pointer; }
   .fine > summary:hover, .fine[open] > summary { color: var(--accent); }
+  .fine > summary:focus-visible { color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   details.fine > .rank-note, details.fine > .int-strip-note { max-width: 860px; margin-top: 6px; padding-top: 0; border-top: 0; color: var(--faint); font-size: 11.5px; }
   /* A figure of the page under its name, five across: what the agent is
      made of, counted off the source when the site is published. */
@@ -478,7 +479,8 @@
   .int-steps li { break-inside: avoid; padding: 1px 0; }
   .int-steps li i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; }
   .int-steps a { color: var(--text); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; text-decoration: none; overflow-wrap: anywhere; }
-  .int-steps a:hover { color: var(--accent); text-decoration: underline; }
+  .int-steps a:hover, .int-steps a:focus-visible { color: var(--accent); text-decoration: underline; }
+  .int-steps a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 
   /* The control, one row above everything it scopes: which seats. */
   .res-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 10px 0 4px; }
