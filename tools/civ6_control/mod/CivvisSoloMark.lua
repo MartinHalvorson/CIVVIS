@@ -931,7 +931,7 @@ local function press(open, waking)
 			and Players[open.seat]:IsTurnActive() and Players[open.seat]:IsTurnActiveComplete();
 		if canPair and (not open.presses or retry) and not open.borrowed and Game.GetLocalPlayer() == open.person then
 			if view then endView(); end
-			open.personSent = not open.presses and open.markConfirmed and open.close == "agent" and not open.words
+			open.personSent = not open.presses and open.markConfirmed and open.close == "agent" and not open.words and not open.missions
 				and UI.HasSentTurnComplete() == true and Game.GetLocalObserver and Game.GetLocalObserver() == open.person
 				and X.CivvisSoloAfter(open.person) == open.seat;
 			open.pairPress = (open.presses or 0) + 1;
@@ -1432,6 +1432,127 @@ local function handedBack(dt)
 	end
 end
 
+-- End a rival's turn without making it the local player.
+--
+-- Each change of the local player sends the whole map that player knows again, and Civ VI
+-- compares every one of those events with all that wait. On a Huge map that stopped the
+-- game for 72 to 109 ms a rival, and for 1.5 s once both sides knew every tile.
+--
+-- The turn of a computer's seat ends by itself when a session it is in closes, so this one
+-- opens a talk with another rival, met or not, lets go of the seat and closes the talk,
+-- both in the same update. City-states do not talk. Whatever stands in the way leaves the turn to End Turn (`press`),
+-- and so does `CivvisSoloSwitch`, which only a test sets, to compare the two on one build.
+--
+-- For that moment Civ VI's own AI has the seat. It has no plans (CivvisSolo.sql) and no
+-- moves, and left cities, cards and 5,000 gold alone, but it spends a Governor title that
+-- is left, places an idle Governor and moves the others round to suit: 14 of the 17 turns
+-- that had one. So a seat with either ends its turn the old way. A title cannot be set
+-- aside: `ChangeGovernorPoints` ignores a negative number.
+--
+-- Now and then it also moves a Governor who is well placed (9 of 87 turns after a load,
+-- 3 of the last 43), and one rival's again and again: that Governor never settles. So
+-- that rival ends its next 2 turns the old way, 4 after the second time, then 8, up to 32.
+--
+-- The Governors of Secret Societies never have a city (GovernorSupport.lua:110).
+local homeless = {};
+if GameInfo and GameInfo.GovernorsCannotAssign then
+	for row in GameInfo.GovernorsCannotAssign() do
+		if row.CannotAssign then homeless[GameInfo.Governors[row.GovernorType].Index] = true; end
+	end
+end
+local function posts(seat)
+	local governors = Players[seat]:GetGovernors();
+	if governors == nil then return ""; end
+	if governors:GetGovernorPoints() > governors:GetGovernorPointsSpent() then return nil; end
+	local _, list = governors:GetGovernorList();
+	local where = {};
+	for _, governor in ipairs(list or {}) do
+		local city = governor:GetAssignedCity();
+		if city ~= nil then where[#where + 1] = governor:GetType() .. "@" .. city:GetOwner() .. ":" .. city:GetID();
+		elseif not homeless[governor:GetType()] then return nil; end
+	end
+	table.sort(where);
+	return table.concat(where, " ");
+end
+local wary, strikes, watched = {}, {}, nil;
+local function beware(open)
+	local seat = open.seat;
+	strikes[seat] = math.min((strikes[seat] or 0) + 1, 5);
+	wary[seat] = open.turn + 1 + 2 ^ strikes[seat];
+end
+local function governed(open)
+	local ok, now = pcall(posts, open.seat);
+	open.posts = ok and now or nil;
+	return open.posts ~= nil and open.turn >= (wary[open.seat] or 0);
+end
+if Events.PlayerTurnDeactivated then
+	Events.PlayerTurnDeactivated.Add(function(pid)
+		local open = watched;
+		if open == nil or open.seat ~= pid then return; end
+		watched = nil;
+		local ok, now = pcall(posts, pid);
+		if ok and now ~= open.posts then beware(open); end
+	end);
+end
+local function partner(open)
+	local best, rank = nil, 0;
+	local met = Players[open.seat]:GetDiplomacy();
+	for _, id in ipairs(PlayerManager.GetAliveMajorIDs()) do
+		if id ~= open.seat and id ~= open.person and DiplomacyManager.FindOpenSessionID(open.seat, id) == nil then
+			-- With two rivals the only other one can be marked for the next turn.
+			local free = not Players[id]:IsHuman() and PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_COMPUTER;
+			local worth = (free or id == open.marked) and (met:HasMet(id) and 2 or 0) + (free and 2 or 1) or 0;
+			if worth > rank then best, rank = id, worth; end
+		end
+	end
+	return best;
+end
+--
+-- Civ VI has crashed in `FindOpenSessionID` and `GetSessionInfo` just after a session
+-- closed (civvis-t12-20261222T123730Z t123, civvis-t12-20261229T023411Z t95). So sessions
+-- are looked up only while the game core rests, and never once this one is closed.
+local function quietly(open, dt)
+	if open.quiet == "loud" then return false; end
+	local seat = open.seat;
+	if open.quiet == nil then
+		if not canPair or X.CivvisSoloSwitch == true or open.presses or open.borrowed or open.words or open.close ~= "agent"
+				or not Players[seat]:IsTurnActiveComplete() or not governed(open) then return false; end
+		if UI.IsGameCoreBusy() or UI.IsProcessingMessages() then
+			open.rest = (open.rest or 0) + dt;
+			return open.rest < 0.5;
+		end
+		open.partner = partner(open);
+		if open.partner == nil then return false; end
+		open.quiet, open.quietFor = "asked", 0;
+		UI.RequestPlayerOperation(seat, PlayerOperations.EXECUTE_SCRIPT, { OnStart = "CivvisSoloSettle" });
+		DiplomacyManager.RequestSession(seat, open.partner, "MAKE_DEAL");
+		return true;
+	end
+	open.quietFor = open.quietFor + dt;
+	if not Players[seat]:IsTurnActive() then
+		if open.quietFor >= LATE and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then X.CivvisSoloRelease(open); end
+		return true;
+	end
+	local session;
+	if open.quiet ~= "closed" and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then
+		session = DiplomacyManager.FindOpenSessionID(seat, open.partner);
+	end
+	if open.quiet == "settled" and session ~= nil then
+		open.quiet, open.quietFor, watched = "closed", 0, open;
+		X.CivvisSoloMark(seat, false);
+		DiplomacyManager.CloseSession(session);
+		return true;
+	end
+	if open.quietFor < 1 then return true; end
+	-- The game kept the turn. Take the seat back before End Turn, and do not
+	-- lose this second again next turn: what kept it can last.
+	beware(open);
+	if session ~= nil then DiplomacyManager.CloseSession(session); end
+	if open.quiet == "closed" then X.CivvisSoloMark(seat, true); end
+	open.quiet, open.ending = "loud", 0;
+	return true;
+end
+
 -- The turn is played: the seat after it is marked, and End Turn pressed until the game
 -- takes it.
 --
@@ -1448,6 +1569,8 @@ end
 -- breath came too late (single-dev5 t1 and t2).
 local function finish(open, dt)
 	if leaving(open) then return; end
+	-- The waits below are over once the talk is asked for.
+	if open.quiet and open.quiet ~= "loud" then quietly(open, dt); return; end
 	-- A player's Earth Satellite reveals every plot. Publishing two
 	-- changes of visibility on a Huge map took 2.7 s, charged to the
 	-- next frame. One slow draw cannot tell us the core refused our
@@ -1546,6 +1669,7 @@ local function finish(open, dt)
 	-- fully active seat can retry without a screen and mixer change.
 	if back and open.ending < LATE and (not Players[open.seat]:IsTurnActiveComplete()
 			or UI.IsGameCoreBusy() or UI.IsProcessingMessages()) then return; end
+	if quietly(open, dt) then return; end
 	-- The next seat stays marked however often End Turn is refused: the turn can still
 	-- pass a moment after (solo-20261224T081825Z t15 took its mark off just then).
 	press(open);
@@ -1631,7 +1755,10 @@ ContextPtr:SetUpdate(function(dt)
 		if not ok then deal = nil; end
 		busy = ok and trading;
 	end
-	if open.close ~= nil and not waitForPerson(open, dt) then
+	-- `waitForPerson` looks sessions up as well (`quietly`).
+	local ending = open.quiet == "closed" or open.quiet and open.quiet ~= "loud"
+		and (UI.IsGameCoreBusy() or UI.IsProcessingMessages());
+	if open.close ~= nil and (ending or not waitForPerson(open, dt)) then
 		local asked = pressing(open, dt);
 		if not asked and not busy and not pcall(finish, open, dt) then press(open); end
 	end
