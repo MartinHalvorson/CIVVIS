@@ -554,9 +554,10 @@ impl AdvancedAi {
         }
         // Under BBG 7.5.1, Collectivization (+4 Food, +4 Production on domestic
         // trade routes + +4 Gold on all routes) unlocks at Ideology in any
-        // government (`only_under: null`), Raj grants +2 Gold/Sci/Cul/Faith and
-        // +1 Food/Prod on every City-State trade route without Suzerainty, and
-        // Sports Media adds +1 Amenity in every city plus +100% Theater adj.
+        // government (`only_under: null`), and Raj grants +2 Gold/Sci/Cul/Faith
+        // and +1 Food/Prod on every City-State trade route without Suzerainty.
+        // Leave `sports_media` in its existing Culture deck rank so it never
+        // competes in `core_power` against Science or Tourism Economic cards.
         if g.base_ruleset.uses_bbg() {
             let domestic_routes = g
                 .routes
@@ -607,30 +608,6 @@ impl AdvancedAi {
                 .count();
             if cs_routes >= 2 && offered("raj") {
                 core_power.push("raj");
-            }
-            if offered("sports_media") {
-                let theater_cities = now
-                    .cities
-                    .iter()
-                    .filter(|cid| {
-                        g.city_has_district_family(&g.cities[cid], crate::name!("theater_square"))
-                    })
-                    .count();
-                let short_amenities = theater_cities < 2 && {
-                    let _memo = g.query_memo();
-                    now.cities
-                        .iter()
-                        .filter(|cid| {
-                            g.city_amenity_surplus(&g.cities[cid])
-                                < self.liberalism_repair_bar(g, now.pid)
-                        })
-                        .take(2)
-                        .count()
-                        >= 2
-                };
-                if theater_cities >= 2 || short_amenities {
-                    core_power.push("sports_media");
-                }
             }
         }
 

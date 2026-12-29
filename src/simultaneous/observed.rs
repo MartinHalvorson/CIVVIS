@@ -1,6 +1,8 @@
 //! Simultaneous practice with a player's observation as the entire planning world.
 
-use super::{step_cycle_with_planner, Ai, Bindings, Game, PlannedSeat, SimultaneousCensus};
+use super::{
+    step_cycle_with_planner, Ai, Bindings, Game, OrderReceipt, PlannedSeat, SimultaneousCensus,
+};
 use std::num::NonZeroUsize;
 
 mod research;
@@ -19,7 +21,7 @@ pub fn step_observed_cycle<A: Ai>(
     ais: &mut [A],
     census: &mut SimultaneousCensus,
 ) -> bool {
-    observed_cycle(g, ais, census, None)
+    observed_cycle(g, ais, census, None, None)
 }
 
 /// As [`step_observed_cycle`], but submit at most the first `limit`
@@ -35,7 +37,24 @@ pub fn step_observed_cycle_with_limit<A: Ai>(
     census: &mut SimultaneousCensus,
     limit: NonZeroUsize,
 ) -> bool {
-    observed_cycle(g, ais, census, Some(limit))
+    observed_cycle(g, ais, census, Some(limit), None)
+}
+
+/// Run the same observed cycle and append a receipt for every submitted
+/// major order, in planning order. `None` submits the whole plan. Receipts
+/// exclude withheld orders, minor turns, EndTurn and mandatory resolutions.
+/// A skipped submission remains distinct from a refused one.
+///
+/// These records reconcile the plans of different players after play.
+/// Keep them private and out of controllers' observations.
+pub fn step_observed_cycle_with_receipts<A: Ai>(
+    g: &mut Game,
+    ais: &mut [A],
+    census: &mut SimultaneousCensus,
+    limit: Option<NonZeroUsize>,
+    receipts: &mut Vec<OrderReceipt>,
+) -> bool {
+    observed_cycle(g, ais, census, limit, Some(receipts))
 }
 
 fn observed_cycle<A: Ai>(
@@ -43,8 +62,9 @@ fn observed_cycle<A: Ai>(
     ais: &mut [A],
     census: &mut SimultaneousCensus,
     limit: Option<NonZeroUsize>,
+    receipts: Option<&mut Vec<OrderReceipt>>,
 ) -> bool {
-    step_cycle_with_planner(g, census, |prepared| {
+    step_cycle_with_planner(g, census, receipts, |prepared| {
         prepared
             .into_iter()
             .map(|(seat, world)| {
