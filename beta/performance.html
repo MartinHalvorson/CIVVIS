@@ -656,6 +656,13 @@
      cell wraps too. */
   .rank-sub a { color: var(--accent); }
   .rank-table.perf-proc-table th { vertical-align: bottom; white-space: normal; }
+  .rank-table.perf-proc-table th[tabindex] { cursor: pointer; }
+  .rank-table.perf-proc-table th[tabindex]:hover,
+  .rank-table.perf-proc-table th[aria-sort="ascending"],
+  .rank-table.perf-proc-table th[aria-sort="descending"] { color: #fff; }
+  .rank-table.perf-proc-table th[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 3px; color: #fff; }
+  .rank-table.perf-proc-table th[aria-sort="ascending"]::after { content: "\A0\25B4"; color: var(--accent); }
+  .rank-table.perf-proc-table th[aria-sort="descending"]::after { content: "\A0\25BE"; color: var(--accent); }
   .rank-table.perf-proc-table td:first-child { min-width: 180px; max-width: 230px; }
   .perf-proc-table td small { min-width: 100px; white-space: normal; }
   .perf-proc-table td.perf-age { min-width: 120px; max-width: 170px; white-space: normal; }
@@ -2250,9 +2257,10 @@
         }
         let procSort = -1, procDir = -1;
         Array.from(head.children).forEach((th, idx) => {
-          th.style.cursor = "pointer";
-          th.title = "Click to sort by " + th.textContent;
-          th.addEventListener("click", () => {
+          th.tabIndex = 0;
+          th.setAttribute("aria-sort", "none");
+          th.title = "Sort by " + th.textContent;
+          const sortColumn = () => {
             procDir = procSort === idx ? -procDir : (idx === 0 || (idx >= 3 && idx < 3 + played.length) ? 1 : -1);
             procSort = idx;
             Array.from(head.children).forEach((h, j) => h.setAttribute("aria-sort", j === idx ? (procDir > 0 ? "ascending" : "descending") : "none"));
@@ -2264,6 +2272,13 @@
               return an ? procDir * (av - bv) : 0;
             });
             rows.replaceChildren(...procRows.map((r) => r.tr));
+          };
+          th.addEventListener("click", sortColumn);
+          th.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              sortColumn();
+            }
           });
         });
         if (site.name) {
