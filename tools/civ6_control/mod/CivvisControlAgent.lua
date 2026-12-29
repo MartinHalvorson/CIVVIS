@@ -275,6 +275,18 @@ CivvisWarDeclarations = {
 };
 function CivvisWarDeclarations.isValid(diplomacy, target, statement)
     if not CivvisWarDeclarations.statements[statement] then return false; end
+    -- Dramatic Ages deletes DIPLOACTION_DECLARE_GOLDEN_AGE_WAR
+    -- (Byzantium_Gaul_DramaticAges_Expansion2_MODE.xml:7); base game and mods
+    -- can omit other Casus Belli. Short-circuit absent actions when
+    -- GameInfo.DiplomaticActions is populated so we never query a deleted row.
+    if type(GameInfo) == "table" and GameInfo.DiplomaticActions ~= nil then
+        local actions = GameInfo.DiplomaticActions;
+        if (actions["DIPLOACTION_DECLARE_FORMAL_WAR"] ~= nil
+                or actions["DIPLOACTION_DECLARE_SURPRISE_WAR"] ~= nil)
+                and actions["DIPLOACTION_" .. statement] == nil then
+            return false;
+        end
+    end
     local ok, allowed = pcall(function()
         return diplomacy:IsDiplomaticActionValid("DIPLOACTION_" .. statement, target, true);
     end);
@@ -666,6 +678,18 @@ CivvisPolicy.isAvailable = function(culture, hash)
 	end);
 	if ok then return value; end
 	return nil;
+end;
+-- Normalize wildcard-equivalent policy slots (`SLOT_GREAT_PERSON` and any
+-- modded `GovernmentSlots` row with `AllowsAnyPolicy = true/1`) so seating and
+-- fitting treat them consistently with `SLOT_WILDCARD` (01_GameplaySchema.sql:1494).
+CivvisPolicy.slotType = function(slotName)
+	if slotName == nil then return nil; end
+	if slotName == "SLOT_GREAT_PERSON" then return "SLOT_WILDCARD"; end
+	local ok, row = pcall(function() return GameInfo.GovernmentSlots[slotName]; end);
+	if ok and row ~= nil and (row.AllowsAnyPolicy == true or row.AllowsAnyPolicy == 1) then
+		return "SLOT_WILDCARD";
+	end
+	return slotName;
 end;
 CivvisPolicy.availableNames = function(culture)
 	local ok, names = pcall(function()
@@ -2457,6 +2481,24 @@ function CivvisK.zombieGrowth(name)
 		local players = PlayerManager.GetWasEverAliveMajorsCount();
 		return players > 0 and math.floor(0.5 * fallen / players) or 0;
 	end, 0) or 0;
+end
+
+-- Live combat strength for units whose real strength diverges from their static
+-- `Units.Combat` row: Heroes (`HeroClassProgressions`), Zombies (global death
+-- scaling even when converted to a major/minor player), Vampires and modded
+-- units with `UseMaxMeleeTrainedStrength` (Ethiopia_SecretSocieties_MODE.xml:563),
+-- and Arthur's Questing Knights (Babylon_Heroes_MODE.xml:321, cannot form
+-- Corps/Army). Ordinary units keep `row.Combat` so Corps/Army bonuses from
+-- `unit:GetCombat()` are never double-counted with `formation`.
+function CivvisK.unitCombat(unit, name, row)
+	local base = row ~= nil and (row.Combat or 0) or 0;
+	if row ~= nil and (row.UseMaxMeleeTrainedStrength == true
+			or row.UseMaxMeleeTrainedStrength == 1
+			or name == "UNIT_QUESTING_KNIGHT") then
+		local live = unit ~= nil and try(function() return unit:GetCombat(); end, nil) or nil;
+		if type(live) == "number" and live > base then base = live; end
+	end
+	return CivvisK.heroStrength(name, "Combat", base) + CivvisK.zombieGrowth(name);
 end
 
 -- ★★★ THE MILITARY FORMATION TIER, WITHOUT WHICH ARMY IS UNREACHABLE LIVE.
@@ -7799,20 +7841,27 @@ local function fillPolicies(player)
 	-- card goes into. Under Dramatic Ages, Golden Age Wildcard policies are
 	-- prioritized for open Wildcard slots and `CivvisPolicy.isAvailable` blocks
 	-- age-gated or Congress-banned cards from poisoning the request.
-	local dramatic = try(function() return GameConfiguration.GetValue("GAMEMODE_DRAMATICAGES"); end, false) == true;
+	local dramaticVal = try(function() return GameConfiguration.GetValue("GAMEMODE_DRAMATICAGES"); end, false);
+	local dramatic = dramaticVal == true or dramaticVal == 1;
 	local goldenOrder = dramatic and (
 		cfg.VictoryLane == "domination" and {
-			"POLICY_TO_ARMS", "POLICY_PRAETORIAN_GUARD", "POLICY_CULTURE_INDUSTRY",
-			"POLICY_HEARTBEAT_OF_STEAM", "POLICY_MONUMENTALITY", "POLICY_FREE_ENQUIRY",
+			"POLICY_TO_ARMS", "POLICY_PRAETORIAN_GUARD", "POLICY_MILITARY_INDUSTRIAL_COMPLEX",
+			"POLICY_CULTURE_INDUSTRY", "POLICY_HEARTBEAT_OF_STEAM", "POLICY_MONUMENTALITY",
+			"POLICY_SAKDINA", "POLICY_SOLDARITY", "POLICY_FREE_ENQUIRY",
 		} or cfg.VictoryLane == "culture" and {
 			"POLICY_WISH_YOU_WERE_HERE", "POLICY_MONUMENTALITY", "POLICY_CULTURE_INDUSTRY",
+			"POLICY_MANDALA_STATE", "POLICY_POPULAR_FRONT", "POLICY_SAKDINA",
 			"POLICY_FREE_ENQUIRY", "POLICY_REFORM_THE_COINAGE", "POLICY_HEARTBEAT_OF_STEAM",
+			"POLICY_SOLDARITY",
 		} or cfg.VictoryLane == "religious" and {
-			"POLICY_EXODUS_OF_THE_EVANGELISTS", "POLICY_MONUMENTALITY", "POLICY_CULTURE_INDUSTRY",
+			"POLICY_EXODUS_OF_THE_EVANGELISTS", "POLICY_MONUMENTALITY", "POLICY_SOLDARITY",
+			"POLICY_MANDALA_STATE", "POLICY_CULTURE_INDUSTRY", "POLICY_POPULAR_FRONT",
 			"POLICY_FREE_ENQUIRY", "POLICY_REFORM_THE_COINAGE",
 		} or {
 			"POLICY_SKY_AND_STARS", "POLICY_HEARTBEAT_OF_STEAM", "POLICY_FREE_ENQUIRY",
-			"POLICY_CULTURE_INDUSTRY", "POLICY_MONUMENTALITY", "POLICY_REFORM_THE_COINAGE",
+			"POLICY_MILITARY_INDUSTRIAL_COMPLEX", "POLICY_CULTURE_INDUSTRY", "POLICY_SAKDINA",
+			"POLICY_MONUMENTALITY", "POLICY_POPULAR_FRONT", "POLICY_REFORM_THE_COINAGE",
+			"POLICY_MANDALA_STATE", "POLICY_SOLDARITY",
 		}
 	) or nil;
 	local function usablePolicy(row)
@@ -7830,9 +7879,14 @@ local function fillPolicies(player)
 			if row ~= nil then addList[i] = row.Hash; end
 		else
 			local slotId = try(function() return culture:GetSlotType(i); end);
-			local slotName = slotId ~= nil and try(function()
-				return GameInfo.GovernmentSlots[slotId].GovernmentSlotType;
+			local slotRow = slotId ~= nil and try(function()
+				return GameInfo.GovernmentSlots[slotId];
 			end) or nil;
+			local slotName = slotRow ~= nil and slotRow.GovernmentSlotType or nil;
+			if slotName == "SLOT_GREAT_PERSON"
+					or (slotRow ~= nil and (slotRow.AllowsAnyPolicy == true or slotRow.AllowsAnyPolicy == 1)) then
+				slotName = "SLOT_WILDCARD";
+			end
 			local picked = nil;
 			if goldenOrder ~= nil and slotName == "SLOT_WILDCARD" then
 				for _, gName in ipairs(goldenOrder) do
@@ -7841,12 +7895,24 @@ local function fillPolicies(player)
 				end
 			end
 			if picked == nil then
+				local darkFallback = nil;
 				for row in GameInfo.Policies() do
+					local cardSlot = row.GovernmentSlotType;
+					if cardSlot == "SLOT_GREAT_PERSON" then cardSlot = "SLOT_WILDCARD"; end
 					local fits = (slotName == nil)
-						or (row.GovernmentSlotType == slotName)
+						or (cardSlot == slotName)
 						or (slotName == "SLOT_WILDCARD");
-					if fits and usablePolicy(row) then picked = row; break; end
+					if fits and usablePolicy(row) then
+						local xp1 = GameInfo.Policies_XP1 ~= nil and GameInfo.Policies_XP1[row.PolicyType] or nil;
+						if xp1 ~= nil and (xp1.RequiresDarkAge == true or xp1.RequiresDarkAge == 1) then
+							if darkFallback == nil then darkFallback = row; end
+						else
+							picked = row;
+							break;
+						end
+					end
 				end
+				if picked == nil then picked = darkFallback; end
 			end
 			if picked ~= nil then
 				addList[i] = picked.Hash;
@@ -9623,8 +9689,22 @@ CivvisMenus = {};
 
 -- TechTree.lua:1112/1114 reads these for every node, including locked and
 -- non-current technologies. The host progress already includes earned boosts.
+-- Under Tech & Civic Shuffle (`GAMEMODE_TREE_RANDOMIZER` /
+-- `CAPABILITY_TREE_RANDOMIZER`), never export unrevealed nodes
+-- (`TechTree.lua:1248`, `IsTechRevealed == false`) so hidden shuffled costs
+-- cannot leak through the state snapshot.
 CivvisMenus.research_quote = function(techs, row)
 	if techs == nil then return nil; end
+	local shuffle = try(function()
+		local m = GameConfiguration.GetValue("GAMEMODE_TREE_RANDOMIZER");
+		if m == true or m == 1 then return true; end
+		return GameInfo ~= nil and GameInfo.Capabilities ~= nil
+			and GameInfo.Capabilities["CAPABILITY_TREE_RANDOMIZER"] ~= nil;
+	end, false) == true;
+	if shuffle and techs.IsTechRevealed ~= nil
+			and try(function() return techs:IsTechRevealed(row.Index); end, true) == false then
+		return nil;
+	end
 	local quote = try(function()
 		return { t = row.TechnologyType,
 			c = techs:GetResearchCost(row.Index),
@@ -10144,6 +10224,7 @@ CivvisHotseatSpyRefused = function(pid, verb, x, y)
 		SPY_SIPHON_FUNDS = true, SPY_GREAT_WORK_HEIST = true, SPY_SABOTAGE_PRODUCTION = true,
 		SPY_DISRUPT_ROCKETRY = true, SPY_NEUTRALIZE_GOVERNOR = true, SPY_RECRUIT_PARTISANS = true,
 		SPY_FOMENT_UNREST = true, SPY_FABRICATE_SCANDAL = true, SPY_BREACH_DAM = true,
+		SPY_ZOMBIFY = true,
 	};
 	if not hostile[verb] then return false; end
 	local owner = tonumber(try(function() return Map.GetPlot(x, y):GetOwner(); end, nil));
@@ -12595,7 +12676,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			spread_charges = progress.spread_charges,
 			heal_charges = progress.heal_charges,
 			religion = progress.religion,
-			combat = CivvisK.heroStrength(name, "Combat", row ~= nil and (row.Combat or 0) or 0),
+			combat = CivvisK.unitCombat(unit, name, row),
 			ranged = CivvisK.heroStrength(name, "RangedCombat", row ~= nil and (row.RangedCombat or 0) or 0),
 			levy = row ~= nil and ((row.Combat or 0) > 0 or (row.RangedCombat or 0) > 0)
 				and CivvisK.unitLevy(unit, turn) or nil,
@@ -12818,7 +12899,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 								build_charges = progress.build_charges,
 								spread_charges = progress.spread_charges,
 								religion = progress.religion,
-								combat = CivvisK.heroStrength(name, "Combat", row ~= nil and (row.Combat or 0) or 0),
+								combat = CivvisK.unitCombat(unit, name, row),
 								ranged = CivvisK.heroStrength(name, "RangedCombat", row ~= nil and (row.RangedCombat or 0) or 0),
 								fortify_turns = try(function() return unit:GetFortifyTurns(); end, 0),
 								fortified = try(function()
@@ -13358,8 +13439,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 								build_charges = progress.build_charges,
 								spread_charges = progress.spread_charges,
 								religion = progress.religion,
-								combat = row ~= nil and (row.Combat or 0) or 0,
-								ranged = row ~= nil and (row.RangedCombat or 0) or 0,
+								combat = CivvisK.unitCombat(unit, name, row),
+								ranged = CivvisK.heroStrength(name, "RangedCombat", row ~= nil and (row.RangedCombat or 0) or 0),
 								fortify_turns = try(function() return unit:GetFortifyTurns(); end, 0),
 								fortified = try(function()
 									return (unit:GetFortifyTurns() or 0) > 0;
@@ -13702,8 +13783,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 						build_charges = progress.build_charges,
 						spread_charges = progress.spread_charges,
 						religion = progress.religion,
-						combat = row ~= nil and (row.Combat or 0) + CivvisK.zombieGrowth(name) or 0,
-						ranged = row ~= nil and (row.RangedCombat or 0) or 0,
+						combat = CivvisK.unitCombat(unit, name, row),
+						ranged = CivvisK.heroStrength(name, "RangedCombat", row ~= nil and (row.RangedCombat or 0) or 0),
 						fortify_turns = try(function() return unit:GetFortifyTurns(); end, 0),
 						fortified = try(function()
 							return (unit:GetFortifyTurns() or 0) > 0;
@@ -16411,8 +16492,9 @@ function CivvisGreatWorks.productSlot(city, instance, name)
 	local blds = city:GetBuildings();
 	for entry in GameInfo.Building_GreatWorks() do
 		if entry.GreatWorkSlotType == "GREATWORKSLOT_PRODUCT" then
-			local index = GameInfo.Buildings[entry.BuildingType].Index;
-			if blds:HasBuilding(index) and (instance or not blds:IsPillaged(index)) then
+			local bld = GameInfo.Buildings[entry.BuildingType];
+			local index = bld and bld.Index or nil;
+			if index ~= nil and blds:HasBuilding(index) and (instance or not blds:IsPillaged(index)) then
 				for slot = 0, blds:GetNumGreatWorkSlots(index) - 1 do
 					local held = blds:GetGreatWorkInSlot(index, slot);
 					if not instance and held == -1 then
@@ -24536,10 +24618,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		local slotNames, currentBySlot, currentSet = {}, {}, {};
 		local currentCount = 0;
 		for i = 0, slots - 1 do
-			slotNames[i] = try(function()
+			slotNames[i] = CivvisPolicy.slotType(try(function()
 				local slotId = culture:GetSlotType(i);
 				return GameInfo.GovernmentSlots[slotId].GovernmentSlotType;
-			end);
+			end));
 			local current = try(function() return culture:GetSlotPolicy(i); end, -1);
 			currentBySlot[i] = current;
 			if current ~= nil and current >= 0 then
@@ -24555,11 +24637,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			return row ~= nil and row.PolicyType or tostring(index);
 		end
 		local function fits(card, slotType)
-			-- The stock UI treats great-person policy slots as wildcards.  The
-			-- normal path rarely sees them, but the repair must use the same rule.
-			if slotType == "SLOT_GREAT_PERSON" then slotType = "SLOT_WILDCARD"; end
-			local cardType = card.GovernmentSlotType;
-			if cardType == "SLOT_GREAT_PERSON" then cardType = "SLOT_WILDCARD"; end
+			slotType = CivvisPolicy.slotType(slotType);
+			local cardType = CivvisPolicy.slotType(card.GovernmentSlotType);
 			return slotType == nil or slotType == "SLOT_WILDCARD" or slotType == cardType;
 		end
 		local function exactDeck()
@@ -24633,7 +24712,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			return false;
 		end
 		for _, card in ipairs(desired) do
-			if card.GovernmentSlotType == "SLOT_WILDCARD" then
+			if CivvisPolicy.slotType(card.GovernmentSlotType) == "SLOT_WILDCARD" then
 				if not seat(card, "SLOT_WILDCARD") then
 					return noFit(card);
 				end
@@ -24643,7 +24722,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		end
 		local wildcard = {};
 		for _, card in ipairs(pending) do
-			if not seat(card, card.GovernmentSlotType) then
+			if not seat(card, CivvisPolicy.slotType(card.GovernmentSlotType)) then
 				wildcard[#wildcard + 1] = card;
 			end
 		end
@@ -24709,20 +24788,24 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		if not try(function() return culture:IsPolicyUnlocked(row2.Hash); end, false) then
 			return false, "locked_" .. resolved;
 		end
+		if CivvisPolicy.isAvailable(culture, row2.Hash) == false then
+			return false, "unavailable_" .. resolved;
+		end
 		-- Find a slot this card fits that is not already holding it. A wildcard slot
 		-- takes anything; a typed slot must match.
+		local cardSlot = CivvisPolicy.slotType(row2.GovernmentSlotType);
 		local slots = try(function() return culture:GetNumPolicySlots(); end, 0) or 0;
 		local target;
 		for i = 0, slots - 1 do
 			local held = try(function() return culture:GetSlotPolicy(i); end, -1);
 			if held == row2.Index then return false, "already_" .. resolved; end
 			if target == nil and (held == nil or held < 0) then
-				local slotName = try(function()
+				local slotName = CivvisPolicy.slotType(try(function()
 					local slotId = culture:GetSlotType(i);
 					return GameInfo.GovernmentSlots[slotId].GovernmentSlotType;
-				end);
+				end));
 				if slotName == nil or slotName == "SLOT_WILDCARD"
-						or slotName == row2.GovernmentSlotType then
+						or slotName == cardSlot then
 					target = i;
 				end
 			end
@@ -25062,8 +25145,10 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		-- while an enemy stands before a city without walls.
 		if not immediateThreat and CivvisK.heldProject(current) ~= nil then
 			CivvisK.heroes.next[cityId] = row2.Hash;
+			local hasPlot = x ~= nil or y ~= nil;
 			civvisBuild[cityId], civvisBuild[tostring(cityId) .. ":next"],
-				civvisBuild[tostring(cityId) .. ":next-plot"] = resolved, nil, nil;
+				civvisBuild[tostring(cityId) .. ":next-plot"] =
+				resolved, hasPlot and resolved or nil, hasPlot and { x = x, y = y } or nil;
 			return true, "after_the_hero";
 		end
 		-- An opening Settler is a commitment, not a provisional queue suggestion.
@@ -27020,7 +27105,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		-- nothing to aim at, so a missing destination is named rather than
 		-- sent as an empty-parameter operation that would silently do nothing.
 		if verb:sub(1, 4) == "SPY_" then
-			local hash = OP["UNITOPERATION_" .. verb];
+			local hash = OP["UNITOPERATION_" .. verb] or opHash("UNITOPERATION_" .. verb);
 			if hash == nil then return false, "unknown_op_" .. verb; end
 			if x == nil or y == nil then return false, "no_spy_target:" .. verb; end
 			-- Never a hostile mission in a fellow hotseat seat's city: see
@@ -30374,8 +30459,14 @@ end
 -- buy Naturalists. Hercules is called for the districts under way.
 function CivvisK.recallHero(player, pid, turn, view)
 	if cfg.VictoryLane == "religious" or (cfg.VictoryLane == "culture" and view.era >= 4) then return nil; end
-	local faith = player:GetReligion():GetFaithBalance();
-	local currency = GameInfo.Yields["YIELD_FAITH"].Index;
+	if view.manager == nil then return nil; end
+	local faith = try(function() return player:GetReligion():GetFaithBalance(); end, 0) or 0;
+	local currencyRow = GameInfo.Yields ~= nil and GameInfo.Yields["YIELD_FAITH"] or nil;
+	if currencyRow == nil then return nil; end
+	local currency = currencyRow.Index;
+	local formation = MilitaryFormationTypes ~= nil
+		and (MilitaryFormationTypes.STANDARD_MILITARY_FORMATION
+			or MilitaryFormationTypes.STANDARD_FORMATION) or 0;
 	local best;
 	for row in GameInfo.HeroClasses() do
 		local origin = view.manager:GetHeroClaimPlayer(row.Index) == pid
@@ -30386,7 +30477,6 @@ function CivvisK.recallHero(player, pid, turn, view)
 			local params = {};
 			params[CityCommandTypes.PARAM_UNIT_TYPE] = unit.Hash;
 			params[CityCommandTypes.PARAM_YIELD_TYPE] = currency;
-			local formation = MilitaryFormationTypes.STANDARD_MILITARY_FORMATION;
 			local price = city:GetGold():GetPurchaseCost(currency, unit.Hash, formation);
 			local name = CivvisK.heroName(row.UnitType);
 			local worth = CivvisK.heroWorth(name, view);
