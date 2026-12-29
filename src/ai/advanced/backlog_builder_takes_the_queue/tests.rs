@@ -528,6 +528,35 @@ fn the_backlog_builder_spares_science_in_progress() {
     assert_eq!(mixed.cities[&second].queue.first(), Some(&unit("builder")));
 }
 
+#[test]
+fn large_no_barbarians_board_arms_science_heads_keep_their_queue_with_parity() {
+    let mut g = Game::new_full(6, 74, 46, 51_209, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    let cid = g.found_city_for(0, (10, 10), None);
+    g.cities.get_mut(&cid).unwrap().queue = vec![building("library")];
+
+    let planning = AdvancedAi::new();
+    assert!(!planning.science_heads_keep_their_queue);
+    assert!(
+        planning.science_head_keeps_its_queue(&g, cid),
+        "large No-Barbarians planning seat preserves in-progress Campus buildings"
+    );
+
+    let mut frozen = planning.clone();
+    frozen.rival_rules_frozen = true;
+    assert!(
+        !frozen.science_head_keeps_its_queue(&g, cid),
+        "frozen rival keeps explicit opt-in parity"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        !planning.science_head_keeps_its_queue(&with_barbs, cid),
+        "Barbarian-active board keeps explicit opt-in parity"
+    );
+}
+
 /// One pass over the cities takes the empire-wide backlog census once, not
 /// once per city, and both idle-queue passes do.
 ///
