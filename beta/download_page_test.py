@@ -109,6 +109,7 @@ class Page(unittest.TestCase):
                     lines: [...document.querySelectorAll("a.get")].map((one) => Math.round(box(one).height)),
                     copy: Boolean(document.getElementById("build-copy")?.offsetHeight),
                     backRows: new Set([...document.querySelectorAll("nav.back a")].map((one) => Math.round(box(one).top))).size,
+                    downloadTips: [...document.querySelectorAll(".downloads a.get")].every((one) => one.title.includes("Standalone offline CIVVIS simulator binary")),
                 };
             })()""")
             with self.subTest(width=width):
@@ -117,6 +118,7 @@ class Page(unittest.TestCase):
                 # Each download is one line, its arrow at the end of it.
                 self.assertLess(max(drawn["lines"]), 65, drawn["lines"])
                 self.assertTrue(drawn["copy"])
+                self.assertTrue(drawn["downloadTips"])
                 if width >= 1280:
                     self.assertEqual(drawn["backRows"], 1)
         self.assertEqual(dev.console, [])

@@ -1313,6 +1313,9 @@
   #map-search:focus-within {
     border-color: #d7b66aa8; box-shadow: inset 0 1px #ffffff08, 0 0 0 2px #d7b66a24;
   }
+  #map-search:has(#map-search-input:focus-visible) {
+    outline: 2px solid var(--gold); outline-offset: 1px;
+  }
   #map-search.no-match { border-color: #a6545080; }
   .map-search-entry {
     display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center;
@@ -1323,6 +1326,7 @@
     display: grid; place-items: center; cursor: pointer; list-style: none;
     border-radius: 6px; color: var(--muted);
   }
+  .map-search-filters > summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   .map-search-filters > summary::-webkit-details-marker { display: none; }
   .map-search-filters > summary:hover,
   .map-search-filters[open] > summary { background: #ffffff0d; color: var(--text); }
@@ -1358,6 +1362,7 @@
   }
   #map-search-exclude::placeholder { color: #718078; font-weight: 650; }
   #map-search-exclude:focus { border-color: #d7b66aa8; }
+  #map-search-exclude:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   /* Open toward the menu so suggestions stay inside its scroller. */
   #map-search-suggestions {
     position: absolute; left: 0; right: 0; bottom: calc(100% + 5px); z-index: 30;
@@ -2733,6 +2738,7 @@
   .save-row input { flex: 1; min-width: 0; padding: 7px 9px; border-radius: 8px;
     color: var(--text); background: #0d1816; border: 1px solid #385149; outline: none; font-size: var(--type-control); }
   .save-row input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px #d7b66a1d; }
+  .save-row input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   .save-row button { margin: 0; }
   #saves-list { max-height: 420px; overflow-y: auto; }
   .save-entry { display: flex; align-items: center; gap: 7px; padding: 5px 0; border-bottom: 1px solid var(--line-soft); }
@@ -4259,6 +4265,7 @@
     color: var(--text); background: #0d1816; border: 1px solid #385149; outline: none;
   }
   #newgame-options input[type="number"]:focus { border-color: var(--gold); box-shadow: 0 0 0 3px #d7b66a1d; }
+  #newgame-options input[type="number"]:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   #newgame-options .setup-number-hint { display: block; margin-top: 3px; color: var(--faint); font-size: var(--type-label); line-height: 1.3; }
   /* The world's own seed, under the field it is no longer copied into. A
      class with `display` outranks the user agent's `[hidden]`, so the line
@@ -4537,6 +4544,7 @@
     flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid #3d5850; border-radius: 8px;
     background: #0b1a16; color: inherit; font: inherit;
   }
+  #pediaq:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   #pediabody { display: grid; flex: 1; grid-template-columns: minmax(180px, 1fr) 2fr; gap: 14px; min-height: 0; }
   #pedialist { min-width: 0; overflow-y: auto; padding-right: 4px; }
   #pedialist .pedia-cat {
@@ -7571,12 +7579,23 @@
     body.civ6-frame #modeline { left: 8px; right: 60px; bottom: calc(var(--above-unit) + 58px); width: auto; max-width: none; transform: none; border-radius: 14px; }
   }
   @media (pointer: coarse) {
-    .civtop-btn::after { content: ""; position: absolute; inset: -6px -3px; }
+    .civtop-btn::after { content: ""; position: absolute; inset: -6px -6px; }
     .ubar-next::after { content: ""; position: absolute; inset: -5px; }
     body.civ6-frame #ubar > button { min-height: 36px; min-width: 36px; box-sizing: border-box; }
     .lens-choice { min-height: 38px; box-sizing: border-box; }
     .empire-tabs button { min-height: 36px; box-sizing: border-box; }
     #pediaq { min-height: 36px; box-sizing: border-box; }
+    #pedialist button { min-height: 36px; box-sizing: border-box; }
+    #treehead button, #pediahead button, .trade-head button { min-height: 36px; box-sizing: border-box; }
+    #side .section-back { min-width: 36px; min-height: 36px; box-sizing: border-box; }
+    #side select, #side button.mini, .save-entry button,
+    #side input:not([type="checkbox"], [type="radio"], [type="range"]) { min-height: 36px; box-sizing: border-box; }
+    #side :is(.victory-option, .mod-option, .overlay-option, .setting-row, .hud-column-item label) { min-height: 36px; box-sizing: border-box; }
+    .map-search-entry { padding-right: 40px; }
+    .map-search-filters > summary { width: 36px; height: 36px; }
+    #map-search-input, #map-search-exclude, #map-search-civ { min-height: 36px; height: 36px; box-sizing: border-box; }
+    #zoomctl button, #skynav button { min-width: 36px; min-height: 36px; box-sizing: border-box; }
+    #zoomctl-main > button, #spin-wrap { flex: 0 0 36px; width: 36px; height: 36px; }
     body.civ6-frame #actionpanel .action-option { min-height: 36px; box-sizing: border-box; }
     .city-head button { min-width: 36px; min-height: 36px; box-sizing: border-box; }
     .city-tools button { min-height: 36px; box-sizing: border-box; }

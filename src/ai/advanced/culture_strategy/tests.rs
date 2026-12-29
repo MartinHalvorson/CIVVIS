@@ -1218,3 +1218,88 @@ fn bbg_culture_routes_neighborhood_capitalism_social_media_and_admits_steel_earl
         "Renaissance Culture seat should admit Flight ahead of Medieval backfill"
     );
 }
+
+#[test]
+fn large_no_barbarians_culture_defense_wakes_early_in_stock_and_bbg_with_parity() {
+    let make_board = |bbg: bool, barb: bool| {
+        let mut options = crate::game::GameOptions::new(6, 76, 48, 44_998, 250, 0);
+        options.barbarians = barb;
+        if bbg {
+            options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+        }
+        let mut g = Game::new_with(options);
+        for other in 1..6 {
+            g.record_contact(0, other);
+        }
+        g.world_era = 3;
+        let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+        stats.entry(0).or_default().domestic_tourists = Some(68);
+        stats.entry(2).or_default().domestic_tourists = Some(100);
+        stats.entry(1).or_default().foreign_tourists = Some(28);
+        g
+    };
+
+    let sci = AdvancedAi::targeting(VictoryTarget::Science);
+    let mut frozen = sci.clone();
+    frozen.set_rival_rules_frozen();
+
+    // 1. BBG large No-Barbarians: 28% pressure in Renaissance wakes trade
+    //    threats, international trade-route denial, and domestic urgency even
+    //    at 68% of the domestic bar (between 0.65 and 0.75).
+    let bbg = make_board(true, false);
+    assert_eq!(sci.culture_trade_threats(&bbg, 0), BTreeSet::from([1]));
+    assert!(sci.culture_defense_urgency(&bbg, 0) >= 0.25);
+    assert!(sci.culture_route_bonus(&bbg, 0, 1, GrandStrategy::Science) < -50.0);
+
+    // Parity: Barbarian-active boards and frozen rivals remain silent at 28%.
+    let bbg_barbs = make_board(true, true);
+    assert!(sci.culture_trade_threats(&bbg_barbs, 0).is_empty());
+    assert_eq!(sci.culture_defense_urgency(&bbg_barbs, 0), 0.0);
+    assert_eq!(
+        sci.culture_route_bonus(&bbg_barbs, 0, 1, GrandStrategy::Science),
+        0.0
+    );
+    assert!(frozen.culture_trade_threats(&bbg, 0).is_empty());
+    assert_eq!(frozen.culture_defense_urgency(&bbg, 0), 0.0);
+    assert_eq!(
+        frozen.culture_route_bonus(&bbg, 0, 1, GrandStrategy::Science),
+        0.0
+    );
+
+    // 2. Stock GS large No-Barbarians: quiet at 28%, wakes at 36% in era 3.
+    let mut stock = make_board(false, false);
+    assert!(sci.culture_trade_threats(&stock, 0).is_empty());
+    assert_eq!(sci.culture_defense_urgency(&stock, 0), 0.0);
+    Arc::make_mut(&mut stock.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .foreign_tourists = Some(36);
+    assert_eq!(sci.culture_trade_threats(&stock, 0), BTreeSet::from([1]));
+    assert!(sci.culture_defense_urgency(&stock, 0) >= 0.35);
+    assert!(sci.culture_route_bonus(&stock, 0, 1, GrandStrategy::Science) < -50.0);
+
+    // 3. Even an existing Research Alliance redirects trade routes once the
+    //    Culture leader hits >= 50% on a large No-Barbarians planning board.
+    stock.players[0].alliances.insert(
+        1,
+        crate::game::AllianceState {
+            kind: "research".into(),
+            level: 1,
+            points: 1.0,
+            ends: stock.turn + 20,
+        },
+    );
+    assert_eq!(
+        sci.culture_route_bonus(&stock, 0, 1, GrandStrategy::Science),
+        0.0
+    );
+    Arc::make_mut(&mut stock.observed_public_empire_stats)
+        .get_mut(&1)
+        .unwrap()
+        .foreign_tourists = Some(55);
+    assert!(sci.culture_route_bonus(&stock, 0, 1, GrandStrategy::Science) < -50.0);
+    assert_eq!(
+        frozen.culture_route_bonus(&stock, 0, 1, GrandStrategy::Science),
+        0.0
+    );
+}

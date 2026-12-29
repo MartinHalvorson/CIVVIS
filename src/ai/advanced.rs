@@ -6840,6 +6840,9 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// The turn since which no menu of ours lists the Mahabodhi Temple. See
+    /// `advanced/diplomat_founds_for_the_mahabodhi.rs`.
+    mahabodhi_unlisted_since: Option<u32>,
     /// What each seat of the lobby is known to play for, by player id. Empty
     /// where nobody said. See `advanced/reads_the_line_up.rs`.
     line_up: Vec<SeatPlan>,
@@ -14109,6 +14112,9 @@ impl AdvancedAi {
         // What an idle city runs. Lent the same way; see `goal_project`.
         let restore_goal_project = self.base.goal_project;
         self.base.goal_project = self.goal_project(g, pid);
+        let restore_filter_religion_wonders = self.base.filter_religion_fallback_wonders;
+        self.base.filter_religion_fallback_wonders = self.large_no_barbarians_planning_game(g)
+            && self.base.goal_project == Some("holy_site_prayers");
         // The delegated governor's own Gold pass keeps the upgrade bills
         // `purchase_upkeep_floor` holds back. Lent for the call.
         let restore_reserve_floor = self.base.reserve_floor;
@@ -14153,6 +14159,7 @@ impl AdvancedAi {
             self.base.digs_one_museum = restore_dig_museum;
             self.base.dig_museums_wanted = restore_dig_museums_wanted;
             self.base.goal_project = restore_goal_project;
+            self.base.filter_religion_fallback_wonders = restore_filter_religion_wonders;
             self.base.w.mil_per_city = restore_military;
             self.base.builders_cover_the_worked_backlog = restore_backlog_builders;
             self.base.lent_navy_cap = restore_navy_cap;
@@ -14200,6 +14207,7 @@ impl AdvancedAi {
         self.base.digs_one_museum = restore_dig_museum;
         self.base.dig_museums_wanted = restore_dig_museums_wanted;
         self.base.goal_project = restore_goal_project;
+        self.base.filter_religion_fallback_wonders = restore_filter_religion_wonders;
         self.base.w.city_target = restore_target;
         self.base.w.settler_stop_turn = restore_stop;
         self.base.w.builder_per_city = restore_builders;

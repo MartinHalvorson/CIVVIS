@@ -326,6 +326,10 @@ impl AdvancedAi {
         if self.adaptive_skips_lost_prophet_holy_site(g, pid, plan, family.as_str()) {
             return -10_000.0;
         }
+        let science_culture_defense = self.large_no_barbarians_planning_game(g)
+            && family == "theater_square"
+            && !Self::city_has_spaceport_commitment(g, cid)
+            && self.culture_defense_urgency(g, pid) > 0.0;
         if self.victory_target == Some(VictoryTarget::Science)
             && specialization_active
             && matches!(
@@ -335,6 +339,7 @@ impl AdvancedAi {
             && !trade_network_district
             && !science_trade_support
             && !science_civic_support
+            && !science_culture_defense
         {
             return -10_000.0;
         }

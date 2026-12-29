@@ -694,6 +694,69 @@ impl AdvancedAi {
             }
         }
 
+        // On large No-Barbarians planning boards, when defending the Domestic
+        // Tourist bar (`culture_defense_urgency > 0`), slot high-multiplier
+        // Culture cards into spare Diplomatic/Economic/Wildcard slots strictly
+        // behind core Science multipliers (`five_year_plan`, `rationalism`,
+        // `international_space_agency`, `integrated_space_cell`) and ahead of
+        // routine tail filler.
+        if self.large_no_barbarians_planning_game(g)
+            && self.culture_defense_urgency(g, now.pid) > 0.0
+        {
+            let suzerains = g
+                .players
+                .iter()
+                .filter(|other| {
+                    other.alive && other.is_city_state() && g.suzerain_of(other.id) == Some(now.pid)
+                })
+                .count();
+            if suzerains >= 1 && offered("collective_activism") {
+                core_power.push("collective_activism");
+            }
+            let theater_cities = now
+                .cities
+                .iter()
+                .filter(|cid| {
+                    g.city_has_district_family(&g.cities[cid], crate::name!("theater_square"))
+                })
+                .count();
+            let theater_adj = Self::raw_district_adjacency_total(g, &now.cities, "theater_square");
+            let mut defense_econ = Vec::new();
+            if theater_cities >= 2 && offered("grand_opera") {
+                defense_econ.push("grand_opera");
+            }
+            if theater_cities >= 2 || theater_adj >= 3.0 {
+                if offered("sports_media") {
+                    defense_econ.push("sports_media");
+                } else if offered("aesthetics") {
+                    defense_econ.push("aesthetics");
+                }
+            }
+            defense_econ.retain(|card| !deck.wants(card) && !deck.without_yield.contains(*card));
+            if !defense_econ.is_empty() {
+                let at = deck
+                    .cards
+                    .iter()
+                    .position(|card| {
+                        matches!(
+                            *card,
+                            "ecommerce"
+                                | "market_economy"
+                                | "triangular_trade"
+                                | "new_deal"
+                                | "gunboat_diplomacy"
+                                | "cryptography"
+                                | "communications_office"
+                                | "wars_of_religion"
+                                | "logistics"
+                                | "military_research"
+                        )
+                    })
+                    .unwrap_or(deck.cards.len());
+                deck.cards.splice(at..at, defense_econ);
+            }
+        }
+
         core_power.retain(|card| !deck.wants(card) && !deck.without_yield.contains(*card));
         if core_power.is_empty() {
             return;
@@ -1103,7 +1166,11 @@ impl AdvancedAi {
         };
         let mut timely = Vec::new();
         match now.objective {
-            GrandStrategy::Science if offered("monasticism") => {
+            GrandStrategy::Science
+                if offered("monasticism")
+                    && !(self.large_no_barbarians_planning_game(g)
+                        && self.culture_defense_urgency(g, now.pid) > 0.0) =>
+            {
                 let holy_site_cities = now
                     .cities
                     .iter()

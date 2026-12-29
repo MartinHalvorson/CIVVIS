@@ -151,6 +151,7 @@ if SCREEN_FREE_FLAG in sys.argv[1:]:
 import civ6_env as env  # noqa: E402
 import civ6_setup  # noqa: E402
 import civ6_play as play  # noqa: E402
+import computer_control  # noqa: E402
 from hotseat_options import (  # noqa: E402
     AGENT_HANDLES, AGENT_LANES, CHEAT_PRESETS, CHEAT_RUNGS, COVER_SOUND, FAST_ANIMATIONS,
     FAST_ANIMATIONS_MAX, MAP_SIZE_PLAYERS, MAX_QUICK_PLAYERS, SPEED_TURNS, STRONGEST,
@@ -3020,6 +3021,21 @@ def stage_save(save: Path, directory: Path = HOTSEAT_SAVES) -> Path:
     return staged
 
 
+def clear_crash_alert(log: Log) -> None:
+    """Press Ignore on macOS's "Civilization VI quit unexpectedly".
+
+    The alert of the game that crashed stays above the next one. In the filmed
+    game `rhai5-ffa-20261229T191612Z` (turn 90) it covered the names in the
+    Load Game list, the staged save was never found, and Civ VI could not be
+    quit by its own menu either. Only alerts that tell of a crash are touched,
+    and never by Reopen or Report. Never raises: the setup goes on without it."""
+    try:
+        for alert in computer_control.dismiss_modals(crashes_only=True):
+            log(f"[setup] a crash alert was over the game: {alert.get('action')}")
+    except Exception as error:  # noqa: BLE001 — best effort, see above
+        log(f"[setup] crash alerts could not be looked for: {error}")
+
+
 def load_saved_game(run_dir: Path, bounds: tuple, log: Log) -> bool:
     """From the Hot Seat setup page: Load Game -> the staged save -> Load Game."""
     _, rows = read_screen(run_dir, "load-open")
@@ -3034,6 +3050,7 @@ def load_saved_game(run_dir: Path, bounds: tuple, log: Log) -> bool:
         _, rows = read_screen(run_dir, f"load-{attempt}")
         row = find(rows, RESUME_STEM, exact=False)
         if not row:
+            clear_crash_alert(log)
             time.sleep(2.0)
             continue
         click(log, (row[0]["x"], row[0]["y"]))
@@ -6409,6 +6426,7 @@ class ScriptedTable(HotseatRun):
         person at the Mac has a few clicks left, and everything after them is
         the same game."""
         args, log = self.args, self.log
+        clear_crash_alert(log)
         if set_up_game(self.run_dir, args, log):
             if self.nobody_there:
                 # In the background: the brains start while the map loads.

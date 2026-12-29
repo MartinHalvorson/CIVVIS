@@ -79,6 +79,7 @@ takes a turn and check the CIVVIS button label:
 - **`CIVVIS partial`** — one opponent briefly fell back to Civ VI moves with CIVVIS priorities for a turn while other CIVVIS opponents keep using the built-in engine (retries automatically).
 - **`CIVVIS app`** — the optional desktop app is running the CIVVIS engine natively.
 - **`Connected`** — priority scripts only (Hot Seat, experimental network play, fallback, or version 12 and earlier), with Civ VI moving units.
+- **`CIVVIS stopped`** — the built-in Single Player engine stopped and Civ VI safely resumed unit moves with CIVVIS priorities; reload your save to retry (or let Steam finish updating and restart Civ VI).
 
 The desktop app can also play human Hot Seat slots or all computer opponents in
 Single Player without a Workshop subscription. It includes the controller,

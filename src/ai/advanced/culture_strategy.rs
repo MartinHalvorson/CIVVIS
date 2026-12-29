@@ -321,12 +321,60 @@ impl AdvancedAi {
             .then_some(unlock_str)
     }
 
+    /// `(min_world_era, min_foreign_tourists, min_pressure_pct)` for
+    /// trade-denial, Great Work heist targeting, Research Alliance cutoff,
+    /// international trade-route redirection, and domestic-tourist defense.
+    ///
+    /// Smaller and Barbarian-active boards keep the stock 50% threshold
+    /// (`world_era >= 4`, 25 foreign tourists for trade-route redirection). On
+    /// large No-Barbarians planning boards, accelerates activation to 35%
+    /// (`world_era >= 3`, 15 tourists) — and 25% (`world_era >= 3`, 12
+    /// tourists) under BBG 7.5.1 where Culture victories close an era earlier
+    /// — so trade denial, heist spies, and domestic Culture defense wake
+    /// 15–20 turns before the rival crosses the bar.
+    pub(super) fn culture_trade_threat_thresholds(&self, g: &Game) -> (usize, i64, i32) {
+        if !self.large_no_barbarians_planning_game(g) {
+            return (4, CULTURE_THREAT_MIN_TOURISTS, CULTURE_THREAT_PRESSURE);
+        }
+        if g.base_ruleset.uses_bbg() {
+            (3, 12, 25)
+        } else {
+            (3, 15, CULTURE_OPEN_BORDERS_PRESSURE)
+        }
+    }
+
+    fn is_early_large_nobarb_culture_threat(&self, g: &Game, rival: usize, pressure: i32) -> bool {
+        if !self.large_no_barbarians_planning_game(g) {
+            return false;
+        }
+        let (min_era, min_tourists, min_pressure) = self.culture_trade_threat_thresholds(g);
+        g.world_era >= min_era
+            && g.foreign_tourists(rival) >= min_tourists
+            && pressure >= min_pressure
+    }
+
     /// Public counters, not score or our own small domestic total. Firaxis's
     /// WorldRankings.lua:1674-1687 compares visitors with the largest rival
     /// staycationer count. Halfway is a preparation threshold, not a forecast
     /// that the rival will win in a particular number of turns.
     pub(super) fn culture_trade_threats(&self, g: &Game, pid: usize) -> BTreeSet<usize> {
-        self.culture_threats_at(g, pid, CULTURE_THREAT_PRESSURE)
+        if !self.large_no_barbarians_planning_game(g) {
+            return self.culture_threats_at(g, pid, CULTURE_THREAT_PRESSURE);
+        }
+        if !g.victory_conditions.culture {
+            return BTreeSet::new();
+        }
+        self.rival_culture_pressures(g)
+            .into_iter()
+            .filter(|(rival, pressure)| {
+                *rival != pid
+                    && !g.same_team(pid, *rival)
+                    && g.has_met(pid, *rival)
+                    && (*pressure >= CULTURE_THREAT_PRESSURE
+                        || self.is_early_large_nobarb_culture_threat(g, *rival, *pressure))
+            })
+            .map(|(rival, _)| rival)
+            .collect()
     }
 
     /// `(min_world_era, min_foreign_tourists, min_pressure_pct)` for denying
@@ -553,6 +601,8 @@ impl AdvancedAi {
         if !self.victory_planning || !g.victory_conditions.culture {
             return 0.0;
         }
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        let min_share = if large_nobarb { 0.65 } else { 0.75 };
         let ours = g.domestic_tourists(pid).max(0) as f64;
         self.rival_culture_pressures(g)
             .into_iter()
@@ -560,7 +610,8 @@ impl AdvancedAi {
                 *rival != pid
                     && !g.same_team(pid, *rival)
                     && g.has_met(pid, *rival)
-                    && *pressure >= CULTURE_THREAT_PRESSURE
+                    && (*pressure >= CULTURE_THREAT_PRESSURE
+                        || self.is_early_large_nobarb_culture_threat(g, *rival, *pressure))
             })
             .map(|(rival, pressure)| {
                 let bar = g
@@ -575,7 +626,7 @@ impl AdvancedAi {
                             .unwrap_or(1)
                             .max(1)
                     }) as f64;
-                if ours < bar * 0.75 {
+                if ours < bar * min_share {
                     0.0
                 } else {
                     pressure as f64 / 100.0
@@ -691,17 +742,23 @@ impl AdvancedAi {
             return 0.0;
         }
         // Tourism-multiplier hygiene (`GlobalParameters.xml:579`,
-        // `TOURISM_TRADE_ROUTE_BONUS = 25`; `TradeOverview.lua:607,614`): in
-        // the Industrial+ era, on a non-Culture seat, redirect international
-        // trade routes away from a rival major threatening a Culture victory
-        // (`>= 50%`, >= 25 foreign tourists) unless bound by a Research
-        // Alliance.
+        // `TOURISM_TRADE_ROUTE_BONUS = 25`; `TradeOverview.lua:607,614`): on a
+        // non-Culture seat, redirect international trade routes away from a
+        // rival major threatening a Culture victory (stock: Industrial+, >= 50%,
+        // >= 25 foreign tourists; large No-Barbarians planning boards:
+        // Renaissance+, >= 35% / 15 tourists or >= 25% / 12 tourists under BBG,
+        // and even across an existing Research Alliance once >= 50%).
         if objective != GrandStrategy::Culture {
-            return if g.world_era >= 4
-                && g.foreign_tourists(target) >= CULTURE_THREAT_MIN_TOURISTS
-                && g.alliance_with(pid, target)
-                    .is_none_or(|alliance| alliance.kind != "research")
-                && self.is_culture_threat_at(g, pid, target, CULTURE_THREAT_PRESSURE)
+            let (min_era, min_tourists, min_pressure) = self.culture_trade_threat_thresholds(g);
+            let research_alliance = g
+                .alliance_with(pid, target)
+                .is_some_and(|alliance| alliance.kind == "research");
+            let sever_alliance_route = self.large_no_barbarians_planning_game(g)
+                && self.is_culture_threat_at(g, pid, target, CULTURE_THREAT_PRESSURE);
+            return if g.world_era >= min_era
+                && g.foreign_tourists(target) >= min_tourists
+                && (!research_alliance || sever_alliance_route)
+                && self.is_culture_threat_at(g, pid, target, min_pressure)
             {
                 -75.0
             } else {

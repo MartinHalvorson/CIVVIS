@@ -7,11 +7,11 @@
     "A source is one of: `pr` (a pull request number), `commit` (a commit on main, for the first days, before pull requests), `ledger` (a game's tag on the ledger branch, under `runs/`), `data` (a file in this repository), `video` (a YouTube address) or `release` (a release tag). `says` is what the link reads as; without one the page words it from the kind.",
     "Dates are UTC days: a game's is the day its result was recorded (`utc` on its line of `results.jsonl`), a pull request's or commit's the day it reached main. A milestone that sums a stretch of days is dated on the stretch's last day.",
     "`beta/chronology_page_test.py` holds every milestone to this shape and checks the ones that restate a file in this repository against that file (`docs/civ6_ladder.json`, `data/performance/*.json`, `data/tournaments.json`). A figure read off the ledger branch says so in `checked` and names the day it was read: the ledger is not in this tree, so no test here can read it again.",
-    "Where the ledger's figures were read, for whoever reads them again: the ledger figures (first wins, weekly Deity records, game counts) were read off `results.jsonl` on the ledger branch as it stood at 2026-11-28T06:43:27Z, counting a game once by its best run as `tools/live_status.py` does; those of the Dec 11–22 milestones were read off `results.jsonl`, `hotseat_testing.jsonl` and `benchmarks/self_play_hours.jsonl` at 2026-12-22T19:05:00Z, and the Dec 23–28 milestones were read from `data/performance/headless_benchmark.json`, `beta/general_page.py`, and pull requests #8711, #8978, #10000, and #11687. The commit count is `git rev-list --count main` at 6daa2053 the same day.",
+    "Where the ledger's figures were read, for whoever reads them again: the ledger figures (first wins, weekly Deity records, game counts) were read off `results.jsonl` on the ledger branch as it stood at 2026-11-28T06:43:27Z, counting a game once by its best run as `tools/live_status.py` does; those of the Dec 11–22 milestones were read off `results.jsonl`, `hotseat_testing.jsonl` and `benchmarks/self_play_hours.jsonl` at 2026-12-22T19:05:00Z, and the Dec 23–29 milestones were read from `data/performance/headless_benchmark.json`, `beta/general_page.py`, and pull requests #8711, #8978, #10000, #11687, #12607, and #12608. The commit count is `git rev-list --count main` at 6daa2053 the same day.",
     "Write for a visitor who knows Civilization VI and nothing of this project: days as `Nov 5` (`11-05` is 11 May to half of them), and no word of ours that the sentence does not explain (ledger, headless, build, lane).",
     "To add a milestone, add a line here in date order. The page needs no other change."
   ],
-  "checked": "First wins, weekly Deity records and game counts were read from those records on Nov 28, 2026, each game counted once. Later milestones were read from those records and pull requests through Dec 28.",
+  "checked": "First wins, weekly Deity records and game counts were read from those records on Nov 28, 2026, each game counted once. Later milestones were read from those records and pull requests through Dec 29.",
   "categories": [
     {
       "key": "capability",
@@ -31,7 +31,7 @@
     {
       "key": "other",
       "name": "Other",
-      "says": "The project itself: its start, its licence, how it is built."
+      "says": "The project itself: its start, its license, how it is built."
     }
   ],
   "progress": [
@@ -375,8 +375,8 @@
     {
       "date": "2026-11-27",
       "category": "other",
-      "title": "MIT licence",
-      "detail": "CIVVIS’s own code goes under the MIT licence, with notices for the work of others it carries and a statement that it is a fan project. It was GPL from Aug 2 until the licence was taken off for review on Nov 25.",
+      "title": "MIT license",
+      "detail": "CIVVIS’s own code goes under the MIT license, with notices for the work of others it carries and a statement that it is a fan project. It was GPL from Aug 2 until the license was taken off for review on Nov 25.",
       "sources": [{"kind": "pr", "ref": 5933}, {"kind": "pr", "ref": 899}, {"kind": "pr", "ref": 5830}]
     },
     {
@@ -494,6 +494,20 @@
       "title": "Full CIVVIS AI planner on Steam Workshop",
       "detail": "Version 13 of CIVVIS AI fix publishes to the Steam Workshop with CIVVIS’s full Single Player planner built in — cities, science, civics, diplomacy, and unit tactics — with no separate desktop app required.",
       "sources": [{"kind": "pr", "ref": 11687}, {"kind": "data", "ref": "docs/CIV6_WORKSHOP.md", "says": "how to install it"}]
+    },
+    {
+      "date": "2026-12-29",
+      "category": "features",
+      "title": "Live Game Elo forecast in the simulator",
+      "detail": "Each civilization in the browser simulator gets a live Game ELO est fitted to self-play outcomes: it starts at the player’s rating, moves with its win odds and position, and lands highest on the winner.",
+      "sources": [{"kind": "pr", "ref": 12607}, {"kind": "data", "ref": "docs/ELO.md", "says": "how Game Elo is fitted"}]
+    },
+    {
+      "date": "2026-12-29",
+      "category": "features",
+      "title": "Version 16 of CIVVIS AI fix on Steam Workshop",
+      "detail": "Version 16 keeps the interface and music steady between turns, lets you pan the map and inspect cities during AI turns, introduces LeapOfFaith, CultureShock, and HammerTime, and names each rival’s strategy in its portrait tooltip.",
+      "sources": [{"kind": "pr", "ref": 12608}, {"kind": "data", "ref": "docs/CIV6_WORKSHOP.md", "says": "release notes"}]
     }
   ]
 }
