@@ -334,6 +334,13 @@ async function fdBegin() {
   await startNewSimulation();
   fdShowIntro();
 }
+function frontDoorHandleEscape() {
+  const door = fdElement("frontdoor");
+  if (!door || door.hidden) return false;
+  if (!fdElement("fd-create").hidden) fdShow("menu");
+  else closeFrontDoor();
+  return true;
+}
 function fdWire() {
   const door = fdElement("frontdoor");
   fdElement("fd-play").onclick = () => { fdRenderCreate(); fdShow("create"); };
@@ -401,8 +408,7 @@ function fdWire() {
     event.stopPropagation();
     if (event.key !== "Escape") return;
     event.preventDefault();
-    if (!fdElement("fd-create").hidden) fdShow("menu");
-    else closeFrontDoor();
+    frontDoorHandleEscape();
   });
   // A brand link in the sidebar or the game menu can ask for it back later.
   document.addEventListener("click", event => {
