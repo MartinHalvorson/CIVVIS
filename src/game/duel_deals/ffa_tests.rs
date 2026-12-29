@@ -6,7 +6,7 @@ use crate::ai::BasicAi;
 use crate::game::{trade_deal_tests::trade_game, Action, ActiveTradeDeal, GameOptions, QuickDeal};
 use crate::setup::BaseRuleset;
 
-mod offers;
+mod offer_tests;
 
 /// Two met capitals, two Silks opposite two Wines, neither in the other's
 /// sight. Seat 0 is due a round of quotes.
