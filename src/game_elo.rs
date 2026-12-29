@@ -35,6 +35,8 @@
 //! Nothing here is an outcome of the game. The Mercy Rule keeps to
 //! [`crate::odds::mercy_leader`].
 
+pub mod civ6;
+
 use crate::game::Game;
 use crate::odds;
 use serde::Deserialize;
@@ -154,6 +156,28 @@ pub struct Reading {
     pub if_lost: f64,
 }
 
+impl Reading {
+    /// What a game says of a rating of `own`. `view` is the chance the seat sat down with
+    /// and the share of its rivals it was expected to finish ahead of, then both as they
+    /// are now; `gains` is what the whole of each is worth. A win is worth no less than
+    /// `least`.
+    fn of(own: f64, rated: bool, view: [f64; 4], gains: [f64; 2], least: f64) -> Reading {
+        let [start, stood, chance, stands] = view;
+        // Whoever wins has beaten everybody, so nobody beats fewer than it wins.
+        let (stood, stands) = (stood.max(start), stands.max(chance));
+        let left = ((stands - chance) / (1.0 - chance).max(1e-9)).clamp(0.0, 1.0);
+        let win = (gains[0] * (1.0 - start) + gains[1] * (1.0 - stood)).max(least);
+        let loss = (gains[0] * start + gains[1] * (stood - left)).max(0.0);
+        Reading {
+            elo: own + chance * win - (1.0 - chance) * loss,
+            own,
+            rated,
+            if_won: own + win,
+            if_lost: own - loss,
+        }
+    }
+}
+
 /// A living seat as the model reads it.
 #[derive(Clone, Copy)]
 struct Position {
@@ -176,7 +200,7 @@ impl Position {
 }
 
 /// How many of this game's turns make one at Online speed.
-fn stretch(game: &Game) -> f64 {
+pub(crate) fn stretch(game: &Game) -> f64 {
     game.speed_spec().cost_pct / 50.0
 }
 
@@ -296,26 +320,15 @@ pub fn table(
     let standing = field.price(&of.win, None);
     let read = |at: usize| {
         let seat = &seats[at];
-        let [start, stood, chance, stands] = view.0[at].map(|share| share.clamp(0.0, 1.0));
-        // Whoever wins has beaten everybody, so nobody beats fewer than it wins.
-        let (stood, stands) = (stood.max(start), stands.max(chance));
+        let view = view.0[at].map(|share| share.clamp(0.0, 1.0));
         let has_rival = seats.iter().any(|other| other.side != seat.side);
         let reads = has_rival && (seat.rated || turn >= FIRST_UNRATED);
-        let reading = seat.own.filter(|_| reads).map(|own| {
-            let left = ((stands - chance) / (1.0 - chance).max(1e-9)).clamp(0.0, 1.0);
-            let win = model.win_gain * (1.0 - start) + model.place_gain * (1.0 - stood);
-            let loss = (model.win_gain * start + model.place_gain * (stood - left)).max(0.0);
-            Reading {
-                elo: own + chance * win - (1.0 - chance) * loss,
-                own,
-                rated: seat.rated,
-                if_won: own + win,
-                if_lost: own - loss,
-            }
-        });
+        let gains = [model.win_gain, model.place_gain];
+        let reading = seat.own.filter(|_| reads);
+        let reading = reading.map(|own| Reading::of(own, seat.rated, view, gains, 0.0));
         let forecast = Forecast {
-            start,
-            now: chance,
+            start: view[0],
+            now: view[2],
             standing: PER_LOGIT * standing[at].max(-10.0),
             reading,
         };
@@ -606,8 +619,7 @@ fn kind(game: &Game, seats: &[Seat]) -> String {
 }
 
 /// Where `turn` falls between the knots: the one before it and how far on.
-fn knot(turn: f64) -> (usize, f64) {
-    let knots = &model().knots;
+fn between(knots: &[f64], turn: f64) -> (usize, f64) {
     let last = knots.len() - 1;
     let turn = turn.clamp(knots[0], knots[last]);
     let at = knots.partition_point(|knot| *knot <= turn).clamp(1, last) - 1;
@@ -615,7 +627,7 @@ fn knot(turn: f64) -> (usize, f64) {
 }
 
 fn at_turn(values: &[f64], turn: f64) -> f64 {
-    let (at, part) = knot(turn);
+    let (at, part) = between(&model().knots, turn);
     values[at] + part * (values[at + 1] - values[at])
 }
 

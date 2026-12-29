@@ -19,7 +19,7 @@ import workshop_game as game
 
 
 OPEN = re.compile(r"open seat=(\d+) turn=(\d+) human=(true|false)")
-CLOSE = re.compile(r"close human=(false|true) seat=(\d+) turn=(\d+) why=(agent|planner) presses=\d+")
+CLOSE = re.compile(r"close human=(false|true) seat=(\d+) turn=(\d+) why=(agent|planner) presses=\d+(?: quiet)?")
 NOTICE = re.compile(r"embedded (time limit|missed turn|invalid decision|late decision|board limit|"
                     r"turn changed while deciding|unexpected board|unavailable|wrong seat|"
                     r"update error|missing seat|missing plan)(?: seat=(\d+) turn=(\d+) again=(\d+))?")

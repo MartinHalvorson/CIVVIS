@@ -1577,8 +1577,23 @@ Saves are ordinary Single Player saves.
    what it sees to its planner. The built-in planner receives this in memory.
    Only the app path needs to exchange events and orders with another process.
 4. After marking the next rival, the game core finishes the current rival's
-   moves. It makes the rival local and returns both the local player and
-   the observer to the person in one operation. An extra observer change
+   moves. The turn of a computer's seat ends by itself when a diplomacy
+   session it is in closes, so the mod opens one between this rival and
+   another, removes the rival's mark and closes the session in the same
+   update. The local player never changes, so nothing is redrawn or hidden.
+   While the mark is off, Civ VI's own AI has the seat. It spends a spare
+   Governor title and places an idle Governor. A rival with either ends its
+   turn with the switch described next. So does one with a denouncement for
+   another rival (only the local player can send it), and the only rival in
+   a duel. If Civ VI moves a Governor who was already placed, that rival
+   uses the switch for the next 2 turns, then 4, 8 and up to 32.
+   If the turn is still open after a second, the mod marks the seat again
+   and uses the switch.
+5. The switch makes the rival local and returns both the local player and
+   the observer to the person in one operation. Each change makes Civ VI
+   send every tile that player knows, which stops the game for about a
+   tenth of a second on a Huge map and 1.5 seconds once both sides know
+   all of it. An extra observer change
    here would make Civ VI process the map twice, especially costly after
    **Launch Earth Satellite**. Returning control can also change the
    rival's seat back to Computer. If its turn is still active, the mod
@@ -1596,7 +1611,7 @@ Saves are ordinary Single Player saves.
    if you still own it and have no newer selection. The city panel refreshes
    without sliding in again. The mod rebuilds the notification list on
    return only if your alerts changed during the switch.
-5. If a change spans a draw, the mod keeps the view protected. If the
+6. If a change spans a draw, the mod keeps the view protected. If the
    callback never comes or the turn stays open, it checks for outstanding
    diplomacy and can retry with the rival held local. In that case the
    game core separately keeps the person as the observer. During a longer
@@ -1939,6 +1954,28 @@ and nobody won more or less.
 The whole rule of civvis.ai, where a conquest with nothing under way is left from turn 75, was tried
 on the first 160 maps. SiegeTheDay won 16 instead of 7, but the person's stand-in won 88 instead of
 77 (within chance), so live games keep their later clock.
+
+**At a large table CultureShock plays for Science.** A Culture Victory needs more visitors than the
+most cultured of all the others keeps at home, so every further player puts it further away. With six
+players CultureShock wins about as often as the other rivals. With ten and Religious Victory off it
+won 2 of 127 seats. Since 2026-12-29 a rival that plays for Culture turns to Science on its first turn
+when the game has eight civilizations or more, no teams, Science Victory and another CIVVIS rival
+(`culture_is_hopeless_at_a_large_table` in `src/ai/advanced/deity_culture_lane_takes_science.rs`).
+JackOfAllTrades does too where it was dealt Culture.
+
+It was found on 80 maps with ten players and confirmed on 360 new ones, half on Deity and half on
+Prince, each played with and without it, a strong stand-in for the person in every game:
+
+| Religious Victory off | CultureShock wins | The person's stand-in wins |
+|---|---:|---:|
+| 8 players, 80 maps | 4 -> **16** | 39 -> **31** |
+| 10 players, 80 maps | 0 -> **9** | 32 -> **28** |
+| 12 players, 40 maps | 1 -> **9** | 15 -> **13** |
+| together, 200 maps | 5 -> **34** | 86 -> **72** |
+
+On Prince the stand-in won 27 instead of 39 of 100 and on Deity 45 instead of 47. With every victory
+open LeapOfFaith decides most games as before (144 of 160, now 147), and the stand-in won 5 instead
+of 3, within chance. The price is variety: such a table has no Culture race.
 
 **A city left open is taken, by you or by anyone else.** A rival on Science, Culture or
 Diplomacy builds no army for a war, but it has soldiers, and it uses them on a neighbour's
