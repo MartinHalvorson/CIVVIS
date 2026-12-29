@@ -10094,14 +10094,18 @@ end;
 CivvisMenus.buildable = function(city)
 	local queue = city:GetBuildQueue();
 	if queue == nil then return nil; end
+	-- Resolve the host method once for this queue. Protect each probe
+	-- separately so a single bad item cannot hide the rest of the menu.
+	local canProduce = try(function() return queue.CanProduce; end);
+	if not canProduce then return {}; end
 	local function listed(arg)
-		return try(function() return queue:CanProduce(arg, true); end, false) == true;
+		local ok, shown = pcall(canProduce, queue, arg, true);
+		if not ok then CivvisK.noteError(shown, "try"); end
+		return ok and shown == true;
 	end
 	-- The three-argument form returns (can, results); a raise is "no".
 	local function startable(arg)
-		local ok, can, results = pcall(function()
-			return queue:CanProduce(arg, false, true);
-		end);
+		local ok, can, results = pcall(canProduce, queue, arg, false, true);
 		if ok and can == true then return true, results; end
 		return false, nil;
 	end
@@ -10208,26 +10212,26 @@ CivvisMenus.purchasable = function(city)
 	if gold == nil or faith == nil then return nil; end
 	local wallet = try(function() return city:GetGold(); end);
 	if wallet == nil then return nil; end
+	local canStart = try(function() return CityManager.CanStartCommand; end);
+	local purchaseCost = try(function() return wallet.GetPurchaseCost; end);
+	if not canStart or not purchaseCost then return {}; end
+	local unitFaith = CivvisMenus.nodeReader(wallet, "IsUnitFaithPurchaseEnabled");
+	local buildingFaith = CivvisMenus.nodeReader(wallet, "IsBuildingFaithPurchaseEnabled");
+	local purchase, yieldType = CityCommandTypes.PURCHASE, CityCommandTypes.PARAM_YIELD_TYPE;
 	-- `ComposeUnitForPurchase`: UNIT_TYPE and YIELD_TYPE only. The purchase
 	-- actuator below records why the formation parameter must stay off the
 	-- eligibility question.
 	local function price(param, hash, currency)
-		local params = {};
-		params[param] = hash;
-		params[CityCommandTypes.PARAM_YIELD_TYPE] = currency;
-		local shown = try(function()
-			return CityManager.CanStartCommand(
-				city, CityCommandTypes.PURCHASE, true, params, false);
-		end, false);
+		local params = { [param] = hash, [yieldType] = currency };
+		local listed, shown = pcall(canStart, city, purchase, true, params, false);
+		if not listed then CivvisK.noteError(shown, "try"); return nil; end
 		if shown ~= true then return nil; end
-		local ok, can = pcall(function()
-			return CityManager.CanStartCommand(
-				city, CityCommandTypes.PURCHASE, false, params, true);
-		end);
+		local ok, can = pcall(canStart, city, purchase, false, params, true);
 		if not ok or can ~= true then return nil; end
-		local cost = try(function() return wallet:GetPurchaseCost(currency, hash); end);
-		if type(cost) ~= "number" or cost < 0 then return nil; end
-		return cost;
+		local priced, cost = pcall(purchaseCost, wallet, currency, hash);
+		if not priced then CivvisK.noteError(cost, "try"); return nil; end
+		if type(cost) == "number" and cost >= 0 and cost < math.huge then return cost; end
+		return nil;
 	end
 	local out, seen = {}, {};
 	local function record(name, g, f)
@@ -10245,38 +10249,39 @@ CivvisMenus.purchasable = function(city)
 	-- Use the purchase arm's rule here too so the planner can spend its
 	-- Faith elsewhere. A missing owner leaves the engine menu intact.
 	local owner = cfg.Hotseat == true and try(function() return city:GetOwner(); end) or nil;
+	local unitType = CityCommandTypes.PARAM_UNIT_TYPE;
 	for row in GameInfo.Units() do
+		local hash, currency = row.Hash, row.PurchaseYield;
 		local g, f = nil, nil;
-		if row.PurchaseYield == "YIELD_GOLD" then
-			g = price(CityCommandTypes.PARAM_UNIT_TYPE, row.Hash, gold);
+		if currency == "YIELD_GOLD" then
+			g = price(unitType, hash, gold);
 		end
-		if row.PurchaseYield == "YIELD_FAITH" or try(function()
-			return wallet:IsUnitFaithPurchaseEnabled(row.Hash);
-		end, false) == true then
-			f = price(CityCommandTypes.PARAM_UNIT_TYPE, row.Hash, faith);
+		if currency == "YIELD_FAITH" or unitFaith(hash) == true then
+			f = price(unitType, hash, faith);
 		end
 		if (g ~= nil or f ~= nil)
 			and (owner == nil or not CivvisHotseatSpreaderRefused(owner, city, row.UnitType)) then
 			record(row.UnitType, g, f);
 		end
 	end
+	local buildingType = CityCommandTypes.PARAM_BUILDING_TYPE;
 	for row in GameInfo.Buildings() do
+		local hash, currency = row.Hash, row.PurchaseYield;
 		local g, f = nil, nil;
-		if row.PurchaseYield == "YIELD_GOLD" then
-			g = price(CityCommandTypes.PARAM_BUILDING_TYPE, row.Hash, gold);
+		if currency == "YIELD_GOLD" then
+			g = price(buildingType, hash, gold);
 		end
-		if row.PurchaseYield == "YIELD_FAITH" or try(function()
-			return wallet:IsBuildingFaithPurchaseEnabled(row.Hash);
-		end, false) == true then
-			f = price(CityCommandTypes.PARAM_BUILDING_TYPE, row.Hash, faith);
+		if currency == "YIELD_FAITH" or buildingFaith(hash) == true then
+			f = price(buildingType, hash, faith);
 		end
 		record(row.BuildingType, g, f);
 	end
+	local districtType = CityCommandTypes.PARAM_DISTRICT_TYPE;
 	for row in GameInfo.Districts() do
 		if not row.InternalOnly then
 			record(row.DistrictType,
-				price(CityCommandTypes.PARAM_DISTRICT_TYPE, row.Hash, gold),
-				price(CityCommandTypes.PARAM_DISTRICT_TYPE, row.Hash, faith));
+				price(districtType, row.Hash, gold),
+				price(districtType, row.Hash, faith));
 		end
 	end
 	return out;
