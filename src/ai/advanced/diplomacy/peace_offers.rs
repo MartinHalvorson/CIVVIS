@@ -156,7 +156,12 @@ impl AdvancedAi {
             reasons.push(PeaceReason::ScoreCityIsTaken);
         }
         // Before the ordinary power threshold, but the other side decides.
-        if self.victory_target == Some(VictoryTarget::Science)
+        // On large No-Barbarians planning boards, extend the early threatened-
+        // city truce offer to Culture, Religion, and Adaptive peaceful seats too.
+        let peaceful_danger_seat = self.victory_target == Some(VictoryTarget::Science)
+            || (self.large_no_barbarians_planning_game(g)
+                && self.active_victory_target(g) != Some(VictoryTarget::Domination));
+        if peaceful_danger_seat
             && plan.strategy != GrandStrategy::Conquest
             && plan.threatened_city.is_some()
             && my_power < their_power * 0.85
