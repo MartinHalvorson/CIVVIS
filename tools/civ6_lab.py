@@ -91,10 +91,12 @@ USER_OPTIONS = {"AutoSaveKeepCount": 5, "QuickMovement": 1, "QuickCombat": 1, "P
 
 #: Appended to the main menu's own script, in a scratch home only. `Network.LoadGame` as in
 #: Automation_StandardTests.lua "LoadGame", hosting as in its "PlayGame".
+#: Start both additions with a statement. On Windows My2K ends in a call
+#: without a semicolon, so another "(" can be parsed as a second call.
 MENU = r"""
 
 -- Added by tools/civ6_lab.py, in a scratch home only: load the save, or host the game, this home is for.
-(function()
+do
 	local cfg = %s
 	local function say(text)
 		pcall(function() Automation.Log("CIVVISLAB " .. text .. "\n"); Automation.Log("CIVVISLAB .\n"); end);
@@ -185,7 +187,7 @@ MENU = r"""
 			say((cfg.Save and "load" or "host") .. " ok=" .. tostring(ok) .. " answer=" .. tostring(answer));
 		end);
 	end);
-end)();
+end
 """
 
 #: With the 2K login unreachable its notice ("Connection Issue ... OK") stands before the main menu,
@@ -195,7 +197,7 @@ end)();
 NOTICE = r"""
 
 -- Added by tools/civ6_lab.py, in a scratch home only: acknowledge the "Connection Issue" notice.
-(function()
+do
 	local shipped = CreateMessageDialog;
 	function CreateMessageDialog()
 		shipped();
@@ -209,7 +211,7 @@ NOTICE = r"""
 			if press and m_currentDialogData == data then press(); end
 		end);
 	end
-end)();
+end
 """
 
 
