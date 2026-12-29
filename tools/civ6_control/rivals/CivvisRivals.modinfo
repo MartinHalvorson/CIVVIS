@@ -2,14 +2,14 @@
 <Mod id="68ba6efa-9e24-4568-8a44-08180ed9d7e2" version="15">
   <Properties>
     <Name>CIVVIS AI fix</Name>
-    <Teaser>CIVVIS replaces the Single Player AI. You choose your opponents' difficulty bonuses.</Teaser>
-    <Description>CIVVIS plans cities, research, trades and unit moves under fog of war. It runs offline inside Civ VI without a separate app.
+    <Teaser>Full custom Single Player AI engine (not an LLM). Runs 100% offline inside Civ VI - no separate app.</Teaser>
+    <Description>CIVVIS replaces Single Player computer opponents with a fast, deterministic game AI (not an LLM) that plans cities, research, fair trades and unit moves under full fog of war. Runs 100% offline inside Civ VI with no separate app.
 
-In Single Player, open Create Game. Leave Choose AI on CIVVIS - civvis.ai lineup.
+Quick start: Open Single Player, then Create Game. Leave Choose AI on CIVVIS - civvis.ai lineup and start with Computer opponents. Disable other AI overhauls (RHAI, Real Strategy, AI+); UI mods like Quick Deals work.
 
-In Advanced Setup, the default for CIVVIS bonuses is Match game difficulty. To remove your opponents' bonuses even on Deity, select Lv 4 (Prince) - No bonuses.
+In Advanced Setup, CIVVIS bonuses defaults to Match game difficulty. For zero AI cheats even on Deity, select Lv 4 (Prince) - No bonuses.
 
-After the first computer turn, open Reports and look under Global for CIVVIS active. Network play is experimental.</Description>
+Hover met leader portraits for strategies. After turn 1, open Reports and check Global for CIVVIS active (shows CIVVIS ready on turn 1). Hot Seat and network play set priorities only (experimental).</Description>
     <Authors>CIVVIS</Authors>
     <EnabledByDefault>1</EnabledByDefault>
     <CompatibleVersions>1.2,2.0</CompatibleVersions>
