@@ -773,6 +773,7 @@ function gameStatsMarkup(st) {
 function gameStatsMount() {
   const grid = document.querySelector("#winner .game-stats-grid");
   if (!grid || !gameStatsView) return;
+  for (const el of grid.querySelectorAll(".gs-by")) el.title = el.textContent;
   if (typeof ResizeObserver !== "function") { gameStatsFit(); return; }
   if (!gameStatsObserver) gameStatsObserver = new ResizeObserver(gameStatsFit);
   gameStatsObserver.disconnect();
@@ -826,7 +827,10 @@ function gameStatsBox(w, h, widest, widestRight = 3) {
   const font = w >= 620 && h >= 340 ? 12 : w >= 430 && h >= 220 ? 11 : 10;
   const left = Math.max(22, Math.ceil(widest * font * 0.6) + 8);
   const right = w - Math.max(Math.ceil(font * 3.2), Math.ceil(widestRight * font * 0.62) + 8);
-  const axis = font + 6, strip = Math.round(Math.min(48, Math.max(18, h * 0.14))), gap = font + 8;
+  const compact = h < 105;
+  const axis = font + (compact ? 3 : 6);
+  const strip = Math.round(Math.min(48, Math.max(compact ? 12 : 18, h * 0.14)));
+  const gap = font + (compact ? 4 : 8);
   const top = Math.ceil(font / 2) + 2, stripTop = h - axis - strip;
   return {w, h, font, left, right, top, bottom: stripTop - gap, stripTop, stripBottom: stripTop + strip};
 }
@@ -965,10 +969,11 @@ function gameStatsEnds(turns, row, scale) {
   };
   const ends = GAME_STATS_SERIES.map(series => end(row[series.key], series.color, series.label, scale.y))
     .filter(Boolean).sort((a, b) => a.y - b.y);
-  for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + room);
   const floor = box.bottom + 2;
+  const step = ends.length > 1 ? Math.min(room, Math.max(0, (floor - box.top) / (ends.length - 1))) : room;
+  for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + step);
   for (let i = ends.length - 1; i >= 0; i--)
-    ends[i].y = Math.min(ends[i].y, i === ends.length - 1 ? floor : ends[i + 1].y - room);
+    ends[i].y = Math.min(ends[i].y, i === ends.length - 1 ? floor : ends[i + 1].y - step);
   const cities = end(row.cities, GAME_STATS_CITIES, "Cities", scale.cy);
   return cities ? [...ends, cities] : ends;
 }

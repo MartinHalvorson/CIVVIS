@@ -2952,8 +2952,9 @@
   .build-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 10px 12px; }
   .city-yields { display: grid; gap: 5px; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 9px; }
   /* When the city card narrows (e.g. 1024px desktop beside the minimap and
-     build drawer), six columns squeeze "PRODUCTION" past its button edge. */
-  @container (max-width: 390px) {
+     build drawer, or an 844x390 landscape phone split 50/50), six columns
+     squeeze "PRODUCTION" past its button edge. */
+  @container (max-width: 430px) {
     .city-yields { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
   }
   .city-yield-icon {
@@ -3453,7 +3454,7 @@
     .final-standings th, .final-standings td { padding-inline: 1.5px; }
   }
   @container final-standings (max-width: 300px) {
-    .final-standings :is(th, td).elo { display: none; }
+    .final-standings :is(th, td):is(.elo, .game-elo) { display: none; }
   }
   /* Each figure takes its word's own width: five equal shares of a phone ran
      two of them together, "PopulationTechnologies". */
@@ -3659,6 +3660,17 @@
   .gs-won, .gs-out { margin-left: auto; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; }
   .gs-won { color: var(--gold-bright); }
   .gs-out { color: var(--muted); }
+  /* On fixed-height desktop grids (e.g. 10-16 players in 3-4 rows), keep the
+     agent/version line compact and single-line with ellipsis so each plot
+     keeps >= 60px of drawing height instead of staying blank. */
+  @media (min-width: 641px) and (min-height: 481px) {
+    .gs-civ { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .gs-by {
+      flex: 1 1 0; min-width: 0;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .gs-won, .gs-out { flex: none; white-space: nowrap; }
+  }
   /* The chart is drawn for the pixels of this box and laid over it, so the
      drawing never sets the size it was measured from. */
   .game-stats-plot { flex: 1; position: relative; min-height: 0; overflow: hidden; }
@@ -7567,6 +7579,10 @@
     #pediaq { min-height: 36px; box-sizing: border-box; }
     body.civ6-frame #actionpanel .action-option { min-height: 36px; box-sizing: border-box; }
     .city-head button { min-width: 36px; min-height: 36px; box-sizing: border-box; }
+    .city-tools button { min-height: 36px; box-sizing: border-box; }
+    .build-tabs button { min-height: 36px; box-sizing: border-box; }
+    .build-queue-mode { min-height: 36px; box-sizing: border-box; }
+    summary.city-group-head { min-height: 36px; align-items: center; box-sizing: border-box; }
     .trade-filter { min-height: 36px; box-sizing: border-box; }
     .empire-card-actions button { min-height: 36px; box-sizing: border-box; }
     #map-lenses button, #map-lens-sets button, #district-lens-list button { min-height: 36px; height: auto; box-sizing: border-box; }
