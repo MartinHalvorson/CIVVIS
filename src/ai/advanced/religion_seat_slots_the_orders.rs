@@ -47,6 +47,22 @@ impl AdvancedAi {
         {
             return false;
         }
+        // Under planning rules, never evict Simultaneum (+100% / +200% BBG
+        // Holy Site building Faith) to slot Religious Orders when the empire
+        // holds Holy Site buildings — let an ordinary Economic card give way
+        // instead of cutting the Faith income that buys Apostles.
+        if self.plays_planning_rules() && current == "simultaneum" {
+            let has_holy_site_building = g.player_city_ids(pid).into_iter().any(|cid| {
+                g.cities[&cid].buildings.iter().any(|b| {
+                    g.rules.buildings[b]
+                        .district
+                        .is_some_and(|d| g.district_family(d) == "holy_site")
+                })
+            });
+            if has_holy_site_building {
+                return false;
+            }
+        }
         // Under BBG 7.5.1, Religious Orders adds +50% foreign spread strength
         // (`religious_unit_foreign_spread_pct: 50`) on top of +5 theological
         // strength, amplifying both Missionaries and Apostles.
