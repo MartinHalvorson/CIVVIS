@@ -312,7 +312,7 @@ fn best_royal_society_buy_city(
 impl AdvancedAi {
     /// Whether `royal-society-feeds-the-launch` is active for `pid`.
     pub(super) fn royal_society_launch_active(&self, g: &Game, pid: usize) -> bool {
-        self.royal_society_feeds_the_launch
+        (self.royal_society_feeds_the_launch || self.large_no_barbarians_planning_game(g))
             && g.victory_conditions.science
             && self.science_endgame_lane_committed(g, pid)
             && (g.players[pid].techs.contains(&crate::name!("chemistry"))
@@ -327,7 +327,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> bool {
-        self.royal_society_feeds_the_launch
+        (self.royal_society_feeds_the_launch || self.large_no_barbarians_planning_game(g))
             && g.victory_conditions.science
             && self.science_endgame_lane_committed(g, pid)
             && (empire_has_royal_society(g, pid)

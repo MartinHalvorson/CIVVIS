@@ -249,7 +249,7 @@ do
 			query = nil;
 		end
 		local budget, deadline, decisionBudget, wallDeadline;
-		local wallTarget, lastFrame;
+		local wallTarget, lastFrame, scrolling;
 		local function checkpoint()
 			budget = budget - 1;
 			if budget <= 0 or (budget % 4 == 0 and clock() >= deadline) then
@@ -270,7 +270,7 @@ do
 			request.input = nil;
 			return decode(result, request, w);
 		end
-		local function advance(open, dt)
+		local function advance(open, dt, moving)
 			if not live() then return; end
 			if pending and (pending.open ~= open or open.close or open.turn ~= pending.turn + late()) then
 				fail(pending.open.seat, "turn changed while deciding");
@@ -331,7 +331,10 @@ do
 				watched, charged = nil, nil;
 				return;
 			end
-			if open ~= watched then watched, idle, working, frames, charged, now = open, 0, 0, 0, nil, open.turn; end
+			if open ~= watched then
+				watched, idle, working, frames, charged, now = open, 0, 0, 0, nil, open.turn;
+				scrolling = 0;
+			end
 			if open.close then stage = "closing"; return; end
 			frames = frames + 1;
 			if charged then
@@ -450,6 +453,10 @@ do
 			quietFrames = 0;
 			if times.last > 0 then times.orders, times.last = times.orders + times.last, 0; end
 			stage = "thinking";
+			-- On Mac reading the map and cities could take 130 ms in
+			-- the same draw as this update. Start planning on the next
+			-- draw. Keep the usual timeout and charge no checkpoints.
+			if request.fresh then request.fresh = nil; return true; end
 			-- Sampling is part of the same time and frame allowance.
 			if sampling > 0 then return true; end
 			local begin = clock();
@@ -460,6 +467,15 @@ do
 			local wall = seconds();
 			local busyFrame = math.min(dt, lastFrame or 0);
 			local window = math.max(0.018, math.min(0.036, math.max(draw, busyFrame / 2)));
+			-- Give a moving map more frequent draws on a responsive
+			-- display. A long drag on a large board can otherwise use
+			-- up the turn before the seat finishes. Share eight seconds
+			-- of short batches across its replans and skip slow frames.
+			if moving and window < slice and busyFrame < 1 / 30 and scrolling < 8 then
+				scrolling = scrolling + passed;
+				window = 0.008;
+				deadline = begin + window * scale;
+			end
 			lastFrame, wallDeadline = dt, wall and wall + window;
 			-- Startup uses the same slice and timeout. Counting it toward
 			-- Quick Turns could skip a replan after loading a saved game.
@@ -582,7 +598,7 @@ do
 					seat, payload.turn, frame, w.plan, w.table);
 				w.events[0], w.events[#w.events + 1] = head, "";
 				pending = { owner = w, open = open, turn = payload.turn, frame = frame, thread = co.create(run),
-					input = table.concat(w.events, "\n", 0) };
+					fresh = true, input = table.concat(w.events, "\n", 0) };
 				w.events, w.bytes = {}, 0;
 			end
 			-- Whether a round in which every seat thinks as long as this one
@@ -657,10 +673,13 @@ do
 				local open = X.CivvisSoloOpen;
 				if open then fail(open.seat, "time limit", true); end
 			end,
-			advance = function(open, dt)
-				local ok, progressed = pcall(advance, open, dt);
+			advance = function(open, dt, moving)
+				local ok, progressed = pcall(advance, open, dt, moving);
 				if not ok then stop("update error"); return; end
 				return progressed;
+			end,
+			finishFrame = function()
+				if pending then pending.fresh = nil; end
 			end,
 			shutdown = function()
 				if X.CivvisSoloPlanner == bridge then

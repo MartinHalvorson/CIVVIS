@@ -801,8 +801,8 @@ fn pre_industrial_science_catches_up_monument_and_late_large_empire_builds_museu
     ai.maintain_science_drive(&g, 0);
     let p = plan();
 
-    // Pre-Industrialization (`!crg_open`): idle settled city without Monument
-    // claims Monument instead of leaving Culture starving until Industrialization.
+    // Pre-Industrialization (`!crg_open`): idle queues stay free for BasicAi's
+    // core Commercial Hubs, Industrial Zones, Workshops, and defense.
     let target = ranked[1];
     g.cities
         .get_mut(&target)
@@ -815,12 +815,10 @@ fn pre_industrial_science_catches_up_monument_and_late_large_empire_builds_museu
         }
     }
     ai.claim_queues_for_the_space_people(&mut g, 0, &p);
-    assert_eq!(
-        g.cities[&target].queue.first(),
-        Some(&Item::Building {
-            building: crate::name!("monument")
-        }),
-        "pre-Industrialization Science city builds Monument when Culture lags"
+    assert!(
+        g.cities[&target].queue.is_empty(),
+        "pre-Industrialization Science idle queue must not be hijacked ahead of core districts: {:?}",
+        g.cities[&target].queue.first()
     );
 
     // Post-Class Struggle + Cold War on a 6+ city empire still chasing Space Race /

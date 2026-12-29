@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workshop_planner as release  # noqa: E402
-from test_workshop_planner import blob, section  # noqa: E402
+from test_workshop_planner import LUA, blob, section  # noqa: E402
 
 
 class SearchBuild(unittest.TestCase):
@@ -44,9 +44,9 @@ class SearchBuild(unittest.TestCase):
         self.assertEqual(release.search_helpers(pages), ["memcmp"])
         self.assertFalse(any(marker.decode() in page for page in pages.values()))
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_memcmp_uses_only_the_first_differing_byte_within_the_slice(self):
-        subprocess.run(["lua5.1", "-e", """
+        subprocess.run([LUA, "-e", """
             M,X = {},{}
             dofile("Memory.lua")
             dofile("Natives.lua")
@@ -74,9 +74,9 @@ class SearchBuild(unittest.TestCase):
             end
         """], cwd=release.planner.HERE, check=True)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_memcmp_preserves_every_signed_byte_difference_after_an_equal_prefix(self):
-        subprocess.run(["lua5.1", "-e", """
+        subprocess.run([LUA, "-e", """
             M,X = {},{}
             dofile("Memory.lua")
             dofile("Natives.lua")

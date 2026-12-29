@@ -238,6 +238,17 @@ LuaEvents.ProductionPanel_Close.Add(function()
 end)
 -- In the same disposable copy check every controller update. A complete
 -- return in the event log alone cannot catch hiding the HUD in advance.
+-- The trial uses the default wait. Hide HUD between turns moves these
+-- screen-sized groups without fading them (InGame.xml:17,34,47,76).
+local groups = {"HUD", "TopLevelHUD", "PartialScreens", "WorldViewControls"}
+local function checkPlacement()
+    local width, height = UIManager:GetScreenSizeVal()
+    for _, name in ipairs(groups) do
+        local group = ContextPtr:LookUpControl("/InGame/"..name)
+        assert(group and math.abs(group:GetOffsetX()) < width and math.abs(group:GetOffsetY()) < height)
+        if name == "HUD" then assert(group:IsHidden() == false and group:GetAlpha() == 1) end
+    end
+end
 local sawPlayback = false
 local function checkFrame()
     local open = ExposedMembers.CivvisSoloOpen
@@ -252,10 +263,10 @@ local function checkFrame()
         Automation.Log("CIVVISLAB playback normal\n")
         sawPlayback = true
     end
-    local hud = ContextPtr:LookUpControl("/InGame/HUD")
+    checkPlacement()
     local icons = UILens.IsLayerOn(UILens.CreateLensLayerHash("Yield_Icons"))
     local city = UILens.IsLayerOn(UILens.CreateLensLayerHash("City_Yields"))
-    assert(Game.GetLocalPlayer() == 0 and Game.GetLocalObserver() == 0 and hud and hud:GetAlpha() == 1
+    assert(Game.GetLocalPlayer() == 0 and Game.GetLocalObserver() == 0
            and icons == UserConfiguration.ShowMapYield() and not city)
     return open.seat
 end
@@ -356,7 +367,13 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: 
                 pending = stamp
     # The game verifier requires each seat to finish every round. Do not
     # let a missing pair in a later round pass on first-round coverage.
-    if not seen or seen != dict.fromkeys(expected, rounds) or pending is not None or (trace and sampled != seen.keys()):
+    # A second, protected switch is still an extra map update. Name the
+    # seat and count so a retry can be distinguished from a missing turn.
+    for seat in expected:
+        count = seen.get(seat, 0)
+        if count != rounds:
+            raise ValueError(f"handoff coverage mismatch for seat {seat} (expected {rounds}, observed {count})")
+    if not seen or seen.keys() != set(expected) or pending is not None or (trace and sampled != seen.keys()):
         raise ValueError("missing handoff coverage")
     result = dict(seats=sorted(seen), restored=returns, same_frame=True, yields=yields)
     if trace:
