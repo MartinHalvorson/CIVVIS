@@ -78,8 +78,8 @@ fn elsewhere_it_plays_for_the_congress_to_the_end() {
     assert_eq!(plays_after(&g, &mut maxxer), VictoryTarget::Diplomacy);
 }
 
-/// Three or four players with another CIVVIS rival at the table: Culture from the
-/// first turn, and no Mahabodhi loan afterwards.
+/// Three or four players with another CIVVIS rival at the table, or a duel with
+/// Religion closed: Culture from the first turn, and no Mahabodhi loan afterwards.
 #[test]
 fn a_rival_of_the_mod_at_a_small_table_plays_culture_from_the_start() {
     let seated = |seats: usize| {
@@ -103,11 +103,21 @@ fn a_rival_of_the_mod_at_a_small_table_plays_culture_from_the_start() {
             g.victory_conditions.culture = false;
             assert_eq!(plays_after(&g, &mut seated(2)), stays, "Culture is closed");
         }
-        for players in [2, 5, 6] {
+        for players in [5, 6] {
             let mut g = congress(players, rung);
             g.turn = 1;
             assert_eq!(plays_after(&g, &mut seated(2)), stays, "{players} players");
         }
+        let mut duel = congress(2, rung);
+        duel.turn = 1;
+        assert_eq!(plays_after(&duel, &mut seated(1)), VictoryTarget::Culture);
+        assert_eq!(plays_after(&duel, &mut seated(0)), stays, "not the mod's");
+        duel.victory_conditions.religious = true;
+        assert_eq!(
+            plays_after(&duel, &mut seated(1)),
+            stays,
+            "Religion is open"
+        );
     }
     let mut g = congress(4, "deity");
     g.turn = 1;
