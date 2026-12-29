@@ -4886,6 +4886,7 @@
        floor only. */
     --hud-ident-min: 30px; --hud-ident-num-min: 60px;
     --hud-odds-min: 36px; --hud-odds-trend-min: 22px;
+    --hud-game-elo-min: 72px;
     /* A player's name stands on the label floor, and its rating on one of
        its own. At a table of rated agents syncRatedPlayerFloors() raises
        both to what the widest handle and rating need to be shown whole. */
@@ -4925,6 +4926,7 @@
       minmax(var(--hud-odds-min), .55fr)
       minmax(var(--hud-odds-trend-min), .2fr)
       minmax(var(--hud-odds-min), .55fr)
+      minmax(var(--hud-game-elo-min), 1.4fr)
       minmax(var(--hud-ident-min), 2.035fr)
       minmax(var(--hud-closest-min), 2.035fr)
       minmax(var(--hud-ident-min), 1.3fr)
@@ -5040,6 +5042,7 @@
     display: grid; place-items: center; border-left: 0;
     font-size: var(--type-caption); letter-spacing: .015em;
   }
+  .hud-head-stat.game_elo { text-transform: none; letter-spacing: 0; }
   .hud-head-watch { display: grid; align-items: center; border-left: 0; padding-inline: 0; }
   /* Every data heading is also its sort target. The invisible button keeps the
      compact label's exact footprint; the active direction is a line under the

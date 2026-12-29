@@ -2267,6 +2267,8 @@ const PLAYER_HUD_COLUMNS = [
   {key:"win_start", label:"Win odds · start", block:"identity", min:"--hud-odds-min", width:.55},
   {key:"win_delta", label:"Win odds trend", block:"identity", min:"--hud-odds-trend-min", width:.2},
   {key:"win", label:"Win odds · now", block:"identity", min:"--hud-odds-min", width:.55},
+  {key:"game_elo", label:"Game ELO est", block:"stats", min:"--hud-game-elo-min", width:1.4,
+   exists:worldStandingsInPlay},
   {key:"plan", label:"Plan", block:"identity", min:"--hud-ident-min", width:2.035},
   // The soonest road to a win and how far away it is, as the victory planner
   // prices it: "science-39". The server sends every road it can put a clock
@@ -2379,6 +2381,10 @@ try {
         rest.splice(at < 0 ? rest.length : at, 0, key);
         merged = rest;
       }
+    if (!known.includes("game_elo")) {
+      merged = merged.filter(key => key !== "game_elo");
+      merged.splice(merged.indexOf("win") + 1, 0, "game_elo");
+    }
     // Tourism joined after Culture, which is where it goes in a layout saved
     // before it existed, wherever that viewer has put Culture.
     if (!known.includes("tourism")) {
@@ -2901,6 +2907,7 @@ const PLAYER_HUD_HEAD_LABELS = {
   win_start:["START", "Win odds at the start of the game", "numeric"],
   win_delta:["Δ", "Change in win odds", "odds-trend-head"],
   win:["NOW", "Current win odds", "numeric"],
+  game_elo:["Game ELO est", "Estimated playing strength this game", "numeric"],
   age:["AGE", "Civilization age"], plan:["PLAN", "AI active strategy"],
   closest_victory:["CLOSEST", "Closest victory and the estimated turns to it"],
   cities:["CITY", "Cities controlled"], loyalty:["LOY", "Average loyalty per turn"],
@@ -9213,6 +9220,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
   if (newWorld) void adoptWorldRules(st);
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
+  // In global view the side panel's player follows the acting major.
+  // That can change several times in one turn without changing our view.
+  updateGameElo(st, newWorld || viewChanged || st.spectate !== state.spectate ||
+    (!st.spectate && st.player !== state.player) || st.game_speed !== state.game_speed);
   if (newWorld || viewChanged) {
     watchedEmpireAutoFrame = Number.isInteger(st.view_player);
     pangaeaOverviewAutoFrame = isPangaeaOverview(st);
@@ -27761,6 +27772,7 @@ function playerHudStats(player, rank) {
   const y = player.yields || {};
   const goldPerTurn = Number.isFinite(+player.gold_per_turn) ? +player.gold_per_turn : +(y.gold || 0);
   return [
+    gameEloRow(player),
     ["cities", "CITY", player.cities, `Cities controlled: ${exactStat(player.cities)}`],
     averageRow("loyalty", "LOY", player.avg_loyalty_per_turn, "Average loyalty per turn"),
     ["population", "POP", player.population, `Total population: ${exactStat(player.population)}`],
@@ -28220,7 +28232,7 @@ function drawPlayerHud() {
           `data-hud-action="${answers}" data-hud-civ="${p.id}" ` +
           `title="${label}${marker ? " · * Founded a religion" : ""}${isLeader ? ` · Category leader${known}` : ""} · ${escapeAttr(does)}" ` +
           `aria-label="${label}; ${escapeAttr(does[0].toLowerCase() + does.slice(1))}">` +
-          `<b>${kind === "score" ? ribbonScore(value)
+          `<b>${kind === "game_elo" ? value ?? "-" : kind === "score" ? ribbonScore(value)
             : PLAYER_HUD_AVERAGES.has(kind) ? ribbonAverage(kind, value) : ribbonStat(value)}</b>${markerHtml}</button>`;
       };
       const citiesOpen = openCityPlayer?.id === p.id;

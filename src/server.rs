@@ -2969,10 +2969,20 @@ impl Session {
             let Some(id) = player["id"].as_u64().map(|id| id as usize) else {
                 continue;
             };
-            if player["met"] == json!(false) || !g.players.get(id).is_some_and(|p| p.is_major()) {
+            if let Some(table) = &self.mirror {
+                table.standings.apply(g.turn, player);
+            }
+            if player["met"] == false && player["mirror_standing"] != true {
                 continue;
             }
             if let Some(seat) = odds.get(&id) {
+                // A display-only mirror row can have a complete economy
+                // before contact. Price its bonuses for Game ELO est while
+                // keeping the prior and both forecasts behind contact.
+                player["odds_handicap_elo"] = json!(seat.handicap_elo.round() as i64);
+                if player["met"] == false {
+                    continue;
+                }
                 // Preserve the model's positive probability exactly. Rounding
                 // at the transport boundary can turn a living long shot into
                 // numeric zero, which the client correctly reserves for a seat
@@ -2982,7 +2992,6 @@ impl Session {
                 // What made the number, so a dossier can say why rather than
                 // asking the reader to trust a percentage.
                 player["odds_prior_elo"] = json!(seat.prior_elo.round() as i64);
-                player["odds_handicap_elo"] = json!(seat.handicap_elo.round() as i64);
                 player["odds_standing_elo"] = json!(seat.standing_elo.round() as i64);
             }
         }
@@ -3002,9 +3011,6 @@ impl Session {
             let Some(id) = player["id"].as_u64().map(|id| id as usize) else {
                 continue;
             };
-            if let Some(table) = &self.mirror {
-                table.standings.apply(self.game.turn, player);
-            }
             if (player["met"] == false && player["mirror_standing"] != true)
                 || !self
                     .game
