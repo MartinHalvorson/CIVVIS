@@ -667,6 +667,10 @@
     min-width: 170px; max-width: 240px; padding: 5px 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
     background: rgba(16, 22, 31, 0.65); color: #fff; font: 500 12.5px/1.2 var(--sans);
   }
+  @media (max-width: 559px) {
+    .civ-tools .civ-seg button { padding: 0 8px; font-size: 12px; }
+    .civ-tools .civ-search { flex: 1 1 100%; max-width: none; }
+  }
   .civ-search::placeholder { color: var(--faint); }
   .civ-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .civ-step-ext { margin-left: 4px; color: var(--accent); font-size: 11px; }
@@ -854,10 +858,10 @@
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
-    .fine > summary, .civ-table summary { padding: 7px 0; }
-    .civ-seg button, .civ-search { min-height: 36px; box-sizing: border-box; }
+    .fine > summary, .civ-table summary { padding: 9px 0; }
+    .civ-seg button, .civ-search, .rank-more, .foot-link { min-height: 36px; box-sizing: border-box; }
     .civ-play-link { display: inline-flex; align-items: center; min-height: 36px; }
-    .civ-heat th button { min-height: 32px; }
+    .civ-heat th button, .civ-heat th.civ-heat-cell button { min-height: 36px; }
   }
 </style>
 </head>
