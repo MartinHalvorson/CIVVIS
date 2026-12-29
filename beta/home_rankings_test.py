@@ -533,13 +533,13 @@ class HomeRankings(unittest.TestCase):
         tiles = re.findall(
             r'<figure class="watch-tile" id="(watch-[a-z]+)" data-video="([\w-]{11})"( data-start="\d+")?(?: data-tool="[^"]+")?>\s*'
             r"<figcaption><b>([^<]+)</b> (?:<span data-watch-title>([^<]+)</span> )?<a [^>]+>(?:<svg [^>]+><path [^>]+/></svg>)?[^<]+</a></figcaption>\s*"
-            r'<a class="watch-poster" href="([^"]+)"((?: target="_blank" rel="noreferrer")?)>\s*'
+            r'<a class="watch-poster" href="([^"]+)" aria-label="([^"]+)"((?: target="_blank" rel="noreferrer")?)>\s*'
             r'<img alt="" width="1280" height="720" decoding="async" referrerpolicy="no-referrer" '
             r'src="https://i\.ytimg\.com/vi_webp/([\w-]{11})/hq720\.webp" loading="lazy">',
             LANDING,
         )
         self.assertEqual(
-            [(ident, video, label, title) for ident, video, _, label, title, _, _, _ in tiles],
+            [(ident, video, label, title) for ident, video, _, label, title, _, _, _, _ in tiles],
             [
                 ("watch-pov", "9c8m87e3rCg", "Single player POV", "A full Civ 6 match in 14 seconds"),
                 ("watch-selfplay", "ukt5GRNiIFs", "11 games in 90 seconds", "CIVVIS self-play, shown in real time"),
@@ -551,8 +551,9 @@ class HomeRankings(unittest.TestCase):
                 ("watch-debugger", "6W5t0hcR_N4", "AI Debugger", "Multiverse, Time Travel"),
             ],
         )
-        for _, video, _, _, _, _, _, picture in tiles:
+        for _, video, _, _, _, _, aria_label, _, picture in tiles:
             self.assertEqual(picture, video)
+            self.assertTrue(aria_label.strip())
         # Pressing a video: the two of the site's own tools open the tool,
         # CIVVIS.ai the simulator and the debugger the debugger, as the site
         # list names them, in the same tab; the other four play, or open on
@@ -562,7 +563,7 @@ class HomeRankings(unittest.TestCase):
         # existing link is, upper right of the video").
         youtube = "https://www.youtube.com/watch?v="
         new_tab = ' target="_blank" rel="noreferrer"'
-        self.assertEqual([(ident, poster, tab) for ident, _, _, _, _, poster, tab, _ in tiles], [
+        self.assertEqual([(ident, poster, tab) for ident, _, _, _, _, poster, _, tab, _ in tiles], [
             ("watch-pov", youtube + "9c8m87e3rCg&amp;t=6s", new_tab),
             ("watch-selfplay", youtube + "ukt5GRNiIFs", new_tab),
             ("watch-science", youtube + "rVDor7Xb4Mg", new_tab),
@@ -571,7 +572,7 @@ class HomeRankings(unittest.TestCase):
             ("watch-debugger", "../debugger", ""),
         ])
         tools = re.findall(r'<figure class="watch-tile" id="(watch-[a-z]+)" data-video="[\w-]{11}" data-tool="([^"]+)">', LANDING)
-        self.assertEqual(tools, [(ident, poster) for ident, _, _, _, _, poster, tab, _ in tiles if not tab])
+        self.assertEqual(tools, [(ident, poster) for ident, _, _, _, _, poster, _, tab, _ in tiles if not tab])
         # The link at the upper right of a video: the top two lead to
         # CIVVIS Performance, the two victories to the playlist of them, and
         # a tool's video to itself on YouTube, with YouTube's mark.
@@ -608,7 +609,7 @@ class HomeRankings(unittest.TestCase):
         # The single player's game starts 6 seconds in, on the page and on
         # YouTube; the other five start at their start.
         self.assertEqual(
-            [(start, poster.endswith("&amp;t=6s")) for _, _, start, _, _, poster, _, _ in tiles],
+            [(start, poster.endswith("&amp;t=6s")) for _, _, start, _, _, poster, _, _, _ in tiles],
             [(' data-start="6"', True)] + [("", False)] * 5,
         )
         # A tile with no second line is named by its title alone.
