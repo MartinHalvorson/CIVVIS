@@ -76,6 +76,7 @@ on:
       - src/pools.rs
       - src/server.rs
       - tools/civ6_embedded_orders.py
+      - tools/test_civ6_embedded_orders.py
       - tools/civ6_tactics_ledger.py
       - tools/civ6_control/planner/**
       - tools/civ6_control/solo.py

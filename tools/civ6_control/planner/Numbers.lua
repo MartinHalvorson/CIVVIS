@@ -369,7 +369,11 @@ do
     -- Adding and taking off a power of two rounds at the wanted bit.
     local LIMIT = 2 ^ 128
     local function f32(x)
-        if x == 0 or x ~= x then return x end
+        -- Combat forecasts mostly use small multiples of 1/256. Here
+        -- x*256 is an integer of magnitude at most 2^24, so x is already
+        -- exact at single precision. Returning x also preserves -0.
+        if x >= -65536 and x <= 65536 and x % 0.00390625 == 0 then return x end
+        if x ~= x then return x end
         local a = abs(x)
         if a >= LIMIT then return x < 0 and -huge or huge end
         local _, e = frexp(a)

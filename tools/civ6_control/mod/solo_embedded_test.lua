@@ -532,6 +532,15 @@ for _, scale in ipairs({1,3}) do
     assert(elapsed < 110 and slice < 0.04)
     elapsed, slice = pace(3,0.00008,scale,false,60,"uneven",{12000,8000,4000},nil,nil,true)
     assert(elapsed < 35 and slice < 0.04)
+    -- A large attack on a display drawing only 3.5 times a second used
+    -- to run out of the two minutes before the first orders arrived.
+    elapsed, slice = pace(3.5,0.00008,scale,false,60,"late",{180000},nil,nil,true)
+    assert(elapsed < 118 and slice < 0.047)
+    -- Leave a moving map alone, and ignore isolated pairs of slow frames.
+    elapsed, slice = pace(3.5,0.00008,scale,false,60,"late",{90000},nil,nil,true,true)
+    assert(slice < 0.04)
+    elapsed, slice = pace(6,0.00008,scale,false,60,"late",{90000},nil,{0.7,1.4,1.4,0.5},true)
+    assert(slice < 0.04)
     -- On Huge, seat 4 took 1.3 s of planner time over 39 s, with
     -- 132 batches at the minimum. Replay the first uneven draws.
     local draws = {1.75,0.69,0.46,0.48,0.41,0.42,0.50,0.42,0.69,0.36,1.75,1.44}
