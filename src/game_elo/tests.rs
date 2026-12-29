@@ -234,6 +234,7 @@ fn a_board_the_fit_never_saw_has_no_reading() {
 #[test]
 fn a_religious_clock_is_believed_less_as_the_game_goes_on() {
     let mut game = game_of(4, vec![]);
+    game.max_turns = 1000;
     let pace = stretch(&game);
     // Online turns to a win that its clock says is twenty of them off.
     let near = |game: &Game, road| soonest(game, &[(road, f64::from(game.turn) + 20.0 * pace)]);
