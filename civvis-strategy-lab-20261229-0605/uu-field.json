@@ -1,0 +1,418 @@
+[
+ {
+  "seed": 1867100000,
+  "game": "uu-unassisted-Maya-1",
+  "civ": "Maya",
+  "fire": 21,
+  "base": {
+   "at_claim": 1,
+   "first": 20,
+   "additional": 13,
+   "field40": 0,
+   "field60": 2,
+   "all40": 0,
+   "all60": 2,
+   "unit_turns": 37
+  },
+  "test": {
+   "at_claim": 1,
+   "first": 20,
+   "additional": 7,
+   "field40": 3,
+   "field60": 5,
+   "all40": 3,
+   "all60": 5,
+   "unit_turns": 131
+  }
+ },
+ {
+  "seed": 1867100001,
+  "game": "uu-unassisted-Maya-1",
+  "civ": "Maya",
+  "fire": 20,
+  "test": {
+   "at_claim": 1,
+   "first": 20,
+   "additional": 6,
+   "field40": 4,
+   "field60": 4,
+   "all40": 4,
+   "all60": 4,
+   "unit_turns": 149
+  },
+  "base": {
+   "at_claim": 1,
+   "first": 20,
+   "additional": 17,
+   "field40": 2,
+   "field60": 6,
+   "all40": 2,
+   "all60": 6,
+   "unit_turns": 138
+  }
+ },
+ {
+  "seed": 1867100002,
+  "game": "uu-unassisted-Maya-1",
+  "civ": "Maya",
+  "fire": 31,
+  "base": {
+   "at_claim": 0,
+   "first": 34,
+   "additional": 3,
+   "field40": 3,
+   "field60": 5,
+   "all40": 3,
+   "all60": 5,
+   "unit_turns": 104
+  },
+  "test": {
+   "at_claim": 0,
+   "first": 34,
+   "additional": 3,
+   "field40": 4,
+   "field60": 6,
+   "all40": 4,
+   "all60": 6,
+   "unit_turns": 112
+  }
+ },
+ {
+  "seed": 1867100003,
+  "game": "uu-unassisted-Maya-1",
+  "civ": "Maya",
+  "fire": 23,
+  "test": {
+   "at_claim": 2,
+   "first": 20,
+   "additional": 7,
+   "field40": 4,
+   "field60": 6,
+   "all40": 4,
+   "all60": 6,
+   "unit_turns": 148
+  },
+  "base": {
+   "at_claim": 2,
+   "first": 20,
+   "additional": 38,
+   "field40": 2,
+   "field60": 2,
+   "all40": 2,
+   "all60": 2,
+   "unit_turns": 82
+  }
+ },
+ {
+  "seed": 1867000000,
+  "game": "uu-unassisted-Nubia-1",
+  "civ": "Nubia",
+  "fire": 32,
+  "base": {
+   "at_claim": 0,
+   "first": 44,
+   "additional": 12,
+   "field40": 0,
+   "field60": 1,
+   "all40": 0,
+   "all60": 1,
+   "unit_turns": 17
+  },
+  "test": {
+   "at_claim": 0,
+   "first": 35,
+   "additional": 3,
+   "field40": 4,
+   "field60": 5,
+   "all40": 4,
+   "all60": 5,
+   "unit_turns": 100
+  }
+ },
+ {
+  "seed": 1867000001,
+  "game": "uu-unassisted-Nubia-1",
+  "civ": "Nubia",
+  "fire": 20,
+  "test": {
+   "at_claim": 0,
+   "first": 25,
+   "additional": 5,
+   "field40": 4,
+   "field60": 4,
+   "all40": 4,
+   "all60": 4,
+   "unit_turns": 131
+  },
+  "base": {
+   "at_claim": 0,
+   "first": 26,
+   "additional": 6,
+   "field40": 1,
+   "field60": 4,
+   "all40": 1,
+   "all60": 4,
+   "unit_turns": 52
+  }
+ },
+ {
+  "seed": 1867000002,
+  "game": "uu-unassisted-Nubia-1",
+  "civ": "Nubia",
+  "fire": 21,
+  "base": {
+   "at_claim": 0,
+   "first": 36,
+   "additional": 15,
+   "field40": 2,
+   "field60": 4,
+   "all40": 2,
+   "all60": 4,
+   "unit_turns": 74
+  },
+  "test": {
+   "at_claim": 0,
+   "first": 28,
+   "additional": 7,
+   "field40": 5,
+   "field60": 6,
+   "all40": 5,
+   "all60": 6,
+   "unit_turns": 148
+  }
+ },
+ {
+  "seed": 1867000003,
+  "game": "uu-unassisted-Nubia-1",
+  "civ": "Nubia",
+  "fire": 23,
+  "test": {
+   "at_claim": 0,
+   "first": 29,
+   "additional": 6,
+   "field40": 4,
+   "field60": 5,
+   "all40": 4,
+   "all60": 5,
+   "unit_turns": 125
+  },
+  "base": {
+   "at_claim": 0,
+   "first": 33,
+   "additional": 10,
+   "field40": 2,
+   "field60": 4,
+   "all40": 2,
+   "all60": 4,
+   "unit_turns": 81
+  }
+ },
+ {
+  "seed": 1867300000,
+  "game": "uu-whole-Maya-1",
+  "civ": "Maya",
+  "fire": 20,
+  "base": {
+   "at_claim": 0,
+   "first": 27,
+   "additional": 7,
+   "field40": 2,
+   "field60": 2,
+   "all40": 2,
+   "all60": 2,
+   "unit_turns": 63
+  },
+  "test": {
+   "at_claim": 0,
+   "first": 26,
+   "additional": 6,
+   "field40": 4,
+   "field60": 4,
+   "all40": 4,
+   "all60": 4,
+   "unit_turns": 122
+  }
+ },
+ {
+  "seed": 1867300001,
+  "game": "uu-whole-Maya-1",
+  "civ": "Maya",
+  "fire": 20,
+  "test": {
+   "at_claim": 1,
+   "first": 20,
+   "additional": 4,
+   "field40": 5,
+   "field60": 7,
+   "all40": 5,
+   "all60": 7,
+   "unit_turns": 195
+  },
+  "base": {
+   "at_claim": 1,
+   "first": 20,
+   "additional": 6,
+   "field40": 4,
+   "field60": 5,
+   "all40": 4,
+   "all60": 5,
+   "unit_turns": 151
+  }
+ },
+ {
+  "seed": 1867300002,
+  "game": "uu-whole-Maya-1",
+  "civ": "Maya",
+  "fire": 31,
+  "base": {
+   "at_claim": 0,
+   "first": 53,
+   "additional": 22,
+   "field40": 0,
+   "field60": 2,
+   "all40": 0,
+   "all60": 2,
+   "unit_turns": 14
+  },
+  "test": {
+   "at_claim": 0,
+   "first": 34,
+   "additional": 3,
+   "field40": 4,
+   "field60": 4,
+   "all40": 4,
+   "all60": 4,
+   "unit_turns": 100
+  }
+ },
+ {
+  "seed": 1867300003,
+  "game": "uu-whole-Maya-1",
+  "civ": "Maya",
+  "fire": 20,
+  "test": {
+   "at_claim": 1,
+   "first": 20,
+   "additional": 9,
+   "field40": 5,
+   "field60": 6,
+   "all40": 5,
+   "all60": 6,
+   "unit_turns": 192
+  },
+  "base": {
+   "at_claim": 1,
+   "first": 20,
+   "additional": 22,
+   "field40": 1,
+   "field60": 6,
+   "all40": 1,
+   "all60": 6,
+   "unit_turns": 102
+  }
+ },
+ {
+  "seed": 1867200000,
+  "game": "uu-whole-Nubia-1",
+  "civ": "Nubia",
+  "fire": 27,
+  "base": {
+   "at_claim": 0,
+   "first": 28,
+   "additional": 1,
+   "field40": 1,
+   "field60": 3,
+   "all40": 1,
+   "all60": 3,
+   "unit_turns": 57
+  },
+  "test": {
+   "at_claim": 0,
+   "first": 28,
+   "additional": 1,
+   "field40": 4,
+   "field60": 4,
+   "all40": 4,
+   "all60": 4,
+   "unit_turns": 121
+  }
+ },
+ {
+  "seed": 1867200001,
+  "game": "uu-whole-Nubia-1",
+  "civ": "Nubia",
+  "fire": 20,
+  "test": {
+   "at_claim": 0,
+   "first": 22,
+   "additional": 2,
+   "field40": 4,
+   "field60": 10,
+   "all40": 4,
+   "all60": 10,
+   "unit_turns": 162
+  },
+  "base": {
+   "at_claim": 0,
+   "first": 28,
+   "additional": 8,
+   "field40": 2,
+   "field60": 7,
+   "all40": 2,
+   "all60": 7,
+   "unit_turns": 77
+  }
+ },
+ {
+  "seed": 1867200002,
+  "game": "uu-whole-Nubia-1",
+  "civ": "Nubia",
+  "fire": 20,
+  "base": {
+   "at_claim": 1,
+   "first": 20,
+   "additional": 19,
+   "field40": 2,
+   "field60": 6,
+   "all40": 2,
+   "all60": 6,
+   "unit_turns": 94
+  },
+  "test": {
+   "at_claim": 1,
+   "first": 20,
+   "additional": 7,
+   "field40": 4,
+   "field60": 8,
+   "all40": 4,
+   "all60": 8,
+   "unit_turns": 186
+  }
+ },
+ {
+  "seed": 1867200003,
+  "game": "uu-whole-Nubia-1",
+  "civ": "Nubia",
+  "fire": 26,
+  "test": {
+   "at_claim": 0,
+   "first": 27,
+   "additional": 1,
+   "field40": 4,
+   "field60": 5,
+   "all40": 4,
+   "all60": 5,
+   "unit_turns": 133
+  },
+  "base": {
+   "at_claim": 0,
+   "first": 27,
+   "additional": 1,
+   "field40": 2,
+   "field60": 3,
+   "all40": 2,
+   "all60": 3,
+   "unit_turns": 71
+  }
+ }
+]

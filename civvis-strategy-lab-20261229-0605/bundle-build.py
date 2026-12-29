@@ -11,7 +11,7 @@ bin=dest/'src/bin';bin.mkdir(parents=True,exist_ok=True)
 shutil.copy2(wd/'src/sha256.rs',dest/'src/sha256.rs')
 shutil.copy2(wd/'src/bin/gene_screen.rs',bin/'gene_screen.rs');shutil.copytree(wd/'src/bin/gene_screen',bin/'gene_screen',dirs_exist_ok=True)
 p=bin/'gene_screen/readings.rs';s=p.read_text()
-observe=(LAB/'route-orders.rs').read_text()
+observe=(LAB/'bundle-board.rs').read_text()
 s=s.replace('        test_observe(game);','''        test_observe(game);
         if let Ok(lab) = std::env::var("OBSERVE_ECON") {
             for &who in &self.seating.measured {
