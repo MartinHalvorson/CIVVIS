@@ -108,6 +108,34 @@ local function game(mode, quick, rules, query)
     return h
 end
 
+-- A discarded event must skip the agent's encoder too. Retain the receipts
+-- for barter, unknown orders and failures as well as the dispatch counters.
+do
+    local h = game()
+    local agent = h.agent(1)
+    assert(h.scheduler.start({1}))
+    h.open(1, 7)
+    h.response = "7\t0\t0\n"
+    agent.send("seat", {local_player=1})
+    local clock = 0
+    agent.Automation.GetTime = function() clock = clock + 1 return 3 end
+    for _, kind in ipairs({"builder_naval_land_clear", "actions", "deal_probe", "tiles_delta"}) do
+        agent.send(kind, {turn=7, reason="diagnostic"})
+    end
+    agent.send("order_verified", {turn=6, order_kind="unit", verb="MOVE_TO"})
+    assert(clock == 0, "an unread event reached the wire encoder")
+    agent.send("order_verified", {turn=6, order_kind="buy", verb="LUXURY_ANY;GOLD=3"})
+    agent.send("order_verified", {turn=6, verb="unknown"})
+    agent.send("order_failed", {turn=6, order_kind="unit", reason="did_not_move"})
+    agent.send("state", {turn=7})
+    h.frame()
+    local input = h.inputs[1].input
+    for _, word in ipairs({"LUXURY_ANY", "unknown", "did_not_move"}) do
+        assert(input:find(word, 1, true), word)
+    end
+    assert(not input:find("diagnostic") and not input:find("MOVE_TO"))
+end
+
 -- A strike reserve explicitly released for a fresh plan is neither
 -- an accepted host request nor a refusal. Its count resets next turn.
 do
