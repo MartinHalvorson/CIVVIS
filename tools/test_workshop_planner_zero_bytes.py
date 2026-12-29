@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from civ6_control import planner  # noqa: E402
-from test_workshop_planner import Builder, I64, ROOT, TOOLS, compare, finish, get, i32, questions  # noqa: E402
+from test_workshop_planner import Builder, I64, ROOT, TOOLS, compare, const, finish, get, i32, questions, tee  # noqa: E402
 
 
 def mask(value, other=None):
@@ -15,6 +15,35 @@ def mask(value, other=None):
 
 
 class ByteSearch(unittest.TestCase):
+    @TOOLS
+    def test_full_byte_mask_keeps_borrows_between_the_words(self):
+        module = Builder(b"")
+        ones = 0x0101010101010101
+        high = 0x8080808080808080
+
+        def search(*, local=4, other=4, flip=-1, sub=ones, mask=high, op=b"\x83"):
+            return (get(1) + tee(local) + const(I64, flip) + b"\x85" + get(other)
+                    + const(I64, -sub) + b"\x7c" + op + const(I64, mask) + b"\x83")
+
+        # Test the mask itself, the original local, several near misses,
+        # and a wide local index. The mask can also flag a 1 after a 0.
+        # A return can end a valid function before the end of the probe.
+        early = get(1) + tee(4) + const(I64, -1) + b"\x85" + get(4) + const(I64, -ones) + b"\x0f"
+        cases = [search(), search() + get(4) + b"\x85", search(other=5),
+                 search(flip=-2), search(sub=ones + 1), search(mask=high >> 1),
+                 search(op=b"\x84"), early, b"\x01" * 505 + search()]
+        roots = [module.add(ROOT, I64, [I64, I64], code) for code in cases]
+        roots.append(module.add(ROOT, I64, [I64] * 125, search(local=128, other=128)))
+        binary = finish(module)
+        code = "".join(planner._pages(planner.Module.read(binary)))
+        self.assertEqual(code.count("N.zero_byte_mask("), 3)
+        requests = questions(roots, 909, 64)
+        for root in roots:
+            for n in range(256):
+                word = sum((n >> i & 1) << (i * 8) for i in range(8))
+                requests.append((0, struct.pack("<IIQ", root + 1, 0, word) + bytes(16)))
+        compare(binary, requests)
+
     @TOOLS
     def test_high_bits_of_either_word_keep_the_mask_value(self):
         module = Builder(b"")
