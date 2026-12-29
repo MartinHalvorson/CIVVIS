@@ -70,7 +70,7 @@ class AgreesWithTheEngine(unittest.TestCase):
         arms = dict(re.findall(r"Self::(\w+) => ([\d_]+)", body.group(1)))
         engine = {f"GAMESPEED_{name.upper()}": int(turns) for name, turns in arms.items()}
         # Two speeds are CIVVIS's own, and Civilization VI cannot be asked for them.
-        for ours, turns in (("GAMESPEED_ULTRAMARATHON", 5000), ("GAMESPEED_SUPERULTRAMARATHON", 10000)):
+        for ours, turns in (("GAMESPEED_ULTRAMARATHON", 6250), ("GAMESPEED_SUPERULTRAMARATHON", 12500)):
             self.assertEqual(engine.pop(ours), turns)
         self.assertEqual(engine, game_speed.TURN_LIMITS)
 

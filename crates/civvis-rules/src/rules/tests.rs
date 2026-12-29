@@ -766,7 +766,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-29: two speeds of our own, Ultramarathon and Super Ultramarathon.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:9c06e6e9f8d43e74"
+        "fnv1a64:fb142a70e1bc5c9d"
     );
 }
 

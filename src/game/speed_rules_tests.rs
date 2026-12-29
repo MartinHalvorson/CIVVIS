@@ -69,7 +69,7 @@ fn a_drought_runs_by_the_speed() {
     });
     let shipped = [(2, 5), (3, 6), (5, 10), (7, 15), (15, 30)];
     assert_eq!(turns[..5], shipped);
-    assert_eq!(turns[5..], [(50, 100), (100, 200)]);
+    assert_eq!(turns[5..], [(62, 125), (125, 250)]);
 }
 
 /// The World Congress opens as the world turns Medieval, its vote lasts one

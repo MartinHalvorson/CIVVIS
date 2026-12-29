@@ -864,8 +864,8 @@ fn stock_game_speeds_scale_costs_durations_and_turn_limits() {
         (GameSpeed::Standard, 100, 500, 100, 30),
         (GameSpeed::Epic, 150, 750, 125, 40),
         (GameSpeed::Marathon, 300, 1500, 200, 60),
-        (GameSpeed::Ultramarathon, 1000, 5000, 550, 165),
-        (GameSpeed::SuperUltramarathon, 2000, 10_000, 1050, 315),
+        (GameSpeed::Ultramarathon, 1250, 6250, 675, 203),
+        (GameSpeed::SuperUltramarathon, 2500, 12_500, 1300, 390),
     ];
     assert_eq!(CIV6_GAME_SPEEDS.len(), expected.len());
     for (speed, percent, turns, duration_percent, thirty) in expected {
@@ -890,12 +890,12 @@ fn stock_game_speeds_scale_costs_durations_and_turn_limits() {
     // shortens a 5-turn duration at all.
     // The last two columns are ours, for the two speeds the game has not.
     let rows: [(u32, [u32; 7]); 6] = [
-        (5, [5, 5, 5, 10, 15, 28, 53]),
-        (10, [8, 9, 10, 15, 25, 55, 105]),
-        (15, [10, 12, 15, 20, 30, 83, 158]),
-        (29, [19, 24, 29, 39, 59, 164, 314]),
-        (30, [20, 25, 30, 40, 60, 165, 315]),
-        (60, [40, 50, 60, 80, 120, 330, 630]),
+        (5, [5, 5, 5, 10, 15, 34, 65]),
+        (10, [8, 9, 10, 15, 25, 68, 130]),
+        (15, [10, 12, 15, 20, 30, 102, 195]),
+        (29, [19, 24, 29, 39, 59, 202, 389]),
+        (30, [20, 25, 30, 40, 60, 203, 390]),
+        (60, [40, 50, 60, 80, 120, 405, 780]),
     ];
     let order = [
         GameSpeed::Online,

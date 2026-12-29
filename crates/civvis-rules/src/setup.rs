@@ -2356,10 +2356,12 @@ pub enum GameSpeed {
     Epic,
     Marathon,
     /// Not in Civilization VI: eras of about 500 turns. A world era is held
-    /// open for 40 to 60 turns times the cost scale, so ten times Standard's
-    /// costs run it for 400 to 600.
+    /// open for 40 to 60 turns times the cost scale, and all but the first end
+    /// at the 40 (31 eras of whole games, 2026-12-29), so 12.5 times Standard's
+    /// costs run an era for 500, and the first for up to 750.
     Ultramarathon,
-    /// Not in Civilization VI either: eras of about 1000 turns, 800 to 1200.
+    /// Not in Civilization VI either: eras of about 1000 turns, the first up to
+    /// 1500.
     SuperUltramarathon,
 }
 
@@ -2384,8 +2386,8 @@ impl GameSpeed {
             Self::Standard => 100,
             Self::Epic => 150,
             Self::Marathon => 300,
-            Self::Ultramarathon => 1000,
-            Self::SuperUltramarathon => 2000,
+            Self::Ultramarathon => 1250,
+            Self::SuperUltramarathon => 2500,
         }
     }
 
@@ -2398,8 +2400,8 @@ impl GameSpeed {
             Self::Standard => (100, 10, 20),
             Self::Epic => (150, 15, 30),
             Self::Marathon => (300, 30, 60),
-            Self::Ultramarathon => (1000, 100, 200),
-            Self::SuperUltramarathon => (2000, 200, 400),
+            Self::Ultramarathon => (1250, 125, 250),
+            Self::SuperUltramarathon => (2500, 250, 500),
         }
     }
 
@@ -2410,8 +2412,8 @@ impl GameSpeed {
             Self::Standard => 500,
             Self::Epic => 750,
             Self::Marathon => 1500,
-            Self::Ultramarathon => 5000,
-            Self::SuperUltramarathon => 10_000,
+            Self::Ultramarathon => 6250,
+            Self::SuperUltramarathon => 12_500,
         }
     }
 
@@ -2454,8 +2456,8 @@ impl GameSpeed {
             Self::Standard => 100,
             Self::Epic => 125,
             Self::Marathon => 200,
-            Self::Ultramarathon => 550,
-            Self::SuperUltramarathon => 1050,
+            Self::Ultramarathon => 675,
+            Self::SuperUltramarathon => 1300,
         }
     }
 
@@ -2470,12 +2472,12 @@ impl GameSpeed {
         // The last two columns are CIVVIS's own, by `duration_percent`, with 29
         // kept one turn short of 30 as every shipped speed has it.
         const DURATIONS: [(u32, [u32; 7]); 6] = [
-            (5, [5, 5, 5, 10, 15, 28, 53]),
-            (10, [8, 9, 10, 15, 25, 55, 105]),
-            (15, [10, 12, 15, 20, 30, 83, 158]),
-            (29, [19, 24, 29, 39, 59, 164, 314]),
-            (30, [20, 25, 30, 40, 60, 165, 315]),
-            (60, [40, 50, 60, 80, 120, 330, 630]),
+            (5, [5, 5, 5, 10, 15, 34, 65]),
+            (10, [8, 9, 10, 15, 25, 68, 130]),
+            (15, [10, 12, 15, 20, 30, 102, 195]),
+            (29, [19, 24, 29, 39, 59, 202, 389]),
+            (30, [20, 25, 30, 40, 60, 203, 390]),
+            (60, [40, 50, 60, 80, 120, 405, 780]),
         ];
         let column = match self {
             Self::Online => 0,
@@ -2558,17 +2560,17 @@ pub const CIV6_GAME_SPEEDS: [GameSpeedSpec; 7] = [
     GameSpeedSpec {
         id: "ultramarathon",
         name: "Ultramarathon",
-        cost_percent: 1000,
-        turn_limit: 5000,
-        description: "About 500 turns an era (10 times Standard).",
+        cost_percent: 1250,
+        turn_limit: 6250,
+        description: "About 500 turns an era (12.5 times Standard).",
         speed: GameSpeed::Ultramarathon,
     },
     GameSpeedSpec {
         id: "super_ultramarathon",
         name: "Super Ultramarathon",
-        cost_percent: 2000,
-        turn_limit: 10_000,
-        description: "About 1000 turns an era (20 times Standard).",
+        cost_percent: 2500,
+        turn_limit: 12_500,
+        description: "About 1000 turns an era (25 times Standard).",
         speed: GameSpeed::SuperUltramarathon,
     },
 ];

@@ -218,7 +218,7 @@ const GAME_ELO_PACE = [
   [180, 502.49, 628.71, 801.99, 899.13, 1024.58],
 ];
 const GAME_ELO_SPEED = {online:50, quick:67, standard:100, epic:150, marathon:300,
-                        ultramarathon:1000, super_ultramarathon:2000};
+                        ultramarathon:1250, super_ultramarathon:2500};
 // Rounded prices of the five packages (src/odds.rs, handicap_elo).
 const GAME_ELO_BONUSES = [63, 266, 470, 673, 876];
 
