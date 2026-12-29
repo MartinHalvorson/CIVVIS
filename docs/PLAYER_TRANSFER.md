@@ -11,7 +11,7 @@ Every standard tournament chair still draws its own genome and contributes a
 row. Victory objectives are sampled independently per chair, from
 `ai::player::TRAINING_TARGETS`. `gene_screen --target-mix` accepts a weighted
 list (repeat a name to give it additional weight); `civvis` means adaptive and
-`production` ProdMaxxer's plan, industry first and the victory named late
+`production` HammerTime's plan, industry first and the victory named late
 (`docs/PRODUCTION_FIRST.md`), in the standard mix since 2026-12-24.
 No Firaxis-style chair is reserved or removed from the six-seat sample.
 The new standard enables native scored competitions so diplomatic objectives

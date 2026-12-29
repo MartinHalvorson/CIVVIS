@@ -15273,15 +15273,18 @@ end
 -- so a contaminated plot is sent once and not every turn. Read only in sight:
 -- fog keeps the last reading until its time is up.
 CivvisTiles.fallout = {};
-function CivvisTiles.falloutEnds(manager, plot, pid, x, y, turn, visible)
-    local key = pid * 1000000 + y * 1000 + x;
+function CivvisTiles.falloutEnds(manager, plot, key, turn, visible)
+    local ends = CivvisTiles.fallout[key];
     if visible and manager ~= nil then
         local left = try(function() return manager:GetFalloutTurnsRemaining(plot:GetIndex()); end, nil);
         if type(left) == "number" then
-            CivvisTiles.fallout[key] = left > 0 and turn + left or nil;
+            local observed = left > 0 and turn + left or nil;
+            if observed ~= ends then
+                ends = observed;
+                CivvisTiles.fallout[key] = ends;
+            end
         end
     end
-    local ends = CivvisTiles.fallout[key];
     if ends ~= nil and ends <= turn then
         ends = nil; CivvisTiles.fallout[key] = nil;
     end
@@ -15334,9 +15337,8 @@ end
 -- CityBannerManager.lua:715-718 reads these two independent defense pools.
 -- City-center health uses the city record.
 -- Refresh only visible completed districts; fog retains the last observation.
-function CivvisTiles.healthState(plot, pid, x, y)
+function CivvisTiles.healthState(plot, pid, x, y, key)
     return try(function()
-        local key = pid .. ":" .. x .. ":" .. y;
         local kind = plot:GetDistrictType();
         local owner = plot:GetOwner();
         local row = GameInfo.Districts[kind];
@@ -15398,10 +15400,8 @@ end
 -- visible completed district with a revealed parent center. A visible Spaceport
 -- foundation can also name its currently revealed parent, without caching it.
 -- Fog/API failures keep only a completed district's last known parent.
-function CivvisTiles.parentState(plot, pid)
+function CivvisTiles.parentState(plot, pid, x, y, key)
     return try(function()
-        local x, y = plot:GetX(), plot:GetY();
-        local key = pid .. ":" .. x .. ":" .. y;
         local kind, owner = plot:GetDistrictType(), plot:GetOwner();
         local cached = CivvisTiles.districtParent[key];
         if cached ~= nil and (cached.kind ~= kind or cached.owner ~= owner) then
@@ -15606,15 +15606,13 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 
 	-- PlotToolTip.lua:661 names our purchase city; foreign plots name only
 	-- an observed district parent. Keep this field in both payload and delta.
-	CivvisTiles.owningCity = function(plot, ownerID, observed)
+	CivvisTiles.owningCity = function(plot, ownerID, observed, x, y, key)
 		return try(function()
 			if (observed and observed.owner or plot:GetOwner()) ~= ownerID then
-				return CivvisTiles.parentState and CivvisTiles.parentState(plot, ownerID) or nil;
+				return CivvisTiles.parentState and CivvisTiles.parentState(plot, ownerID, x, y, key) or nil;
 			end
-			if CivvisTiles.districtParent ~= nil and next(CivvisTiles.districtParent) ~= nil then
-				try(function()
-					CivvisTiles.districtParent[ownerID .. ":" .. plot:GetX() .. ":" .. plot:GetY()] = nil;
-				end, nil);
+			if key and CivvisTiles.districtParent[key] then
+				CivvisTiles.districtParent[key] = nil;
 			end
 			local city = Cities.GetPlotPurchaseCity(plot);
 			if city ~= nil and city:GetOwner() == ownerID then return city:GetID(); end
@@ -15628,6 +15626,14 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	end
 
 	local known = CivvisTiles.known;
+	-- The signature covers most of the map. Start at zero for each seat
+	-- so Lua can keep those keys in the array part of the table.
+	if not known[pid] then known[pid] = {}; end
+	known = known[pid];
+	-- Share one key across the sparse fallout and district tables. Use
+	-- the actual row width and reserve a full map for each observer.
+	local seatStart = pid * width * height;
+	local parents, defenses = CivvisTiles.districtParent, CivvisTiles.districtHealth;
 	local research = try(function() return CivvisTiles.researchChanges(player, pid, full); end);
 	local sites = CivvisTiles.archaeologicalSites[pid] or {};
 	CivvisTiles.archaeologicalSites[pid] = sites;
@@ -15642,6 +15648,8 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 			-- Unexplored ground stays a hole in this seat's mirror. Check
 			-- before fetching the plot, especially on early full-map sweeps.
 			if plotRevealed(pid, x, y) then
+				local key = y * width + x;
+				local seatKey = seatStart + key;
 				local plot = try(function() return Map.GetPlot(x, y); end);
 				-- ★★★★ WHAT IS ON THE PLOT, NOT ONLY WHO HOLDS IT.
 				--
@@ -15688,21 +15696,18 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					local observed = batchScalars and shared;
 					local noDistrict = observed and shared.district == -1;
 					if noDistrict then
-						if next(CivvisTiles.districtParent) or next(CivvisTiles.districtHealth) then
-							local key = pid .. ":" .. x .. ":" .. y;
-							CivvisTiles.districtParent[key] = nil;
-							CivvisTiles.districtHealth[key] = nil;
-						end
+						if parents[seatKey] then parents[seatKey] = nil; end
+						if defenses[seatKey] then defenses[seatKey] = nil; end
 						shared.health = nil;
 					else
-						shared.health = CivvisTiles.healthState(plot, pid, x, y);
+						shared.health = CivvisTiles.healthState(plot, pid, x, y, seatKey);
 					end
 					if noDistrict and shared.owner ~= pid then
 						shared.city = nil;
 					else
-						shared.city = CivvisTiles.owningCity(plot, pid, observed);
+						shared.city = CivvisTiles.owningCity(plot, pid, observed, x, y, seatKey);
 					end
-					shared.fallout = CivvisTiles.falloutEnds(falloutManager, plot, pid, x, y, turn, shared.visible);
+					shared.fallout = CivvisTiles.falloutEnds(falloutManager, plot, seatKey, turn, shared.visible);
 					if noDistrict and shared.improvement == -1 then
 						shared.improvementOwner, shared.pillaged = nil, nil;
 					else
@@ -15745,7 +15750,6 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 							.. (shared.park and "1" or "0");
 					end
 				end
-				local key = y * width + x;
 				-- A dig consumes a resource without changing owner, terrain or
 				-- improvement. Watch only sites this seat already knows about, and
 				-- retain the last sighting until the host shows that plot empty.

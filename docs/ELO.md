@@ -230,7 +230,7 @@ was about 35).
 
 | Entrant | 2026-11-11 | 2026-11-21 |
 |---|---|---|
-| `tourist` TouristTrap | 1178 | 1291 |
+| `tourist` CultureShock | 1178 | 1291 |
 | `holy` LeapOfFaith | 1128 | 1247 |
 | `jack` JackOfAllTrades | 1211 | 1143 |
 | `forward` ForwardSettle | 1202 | 1138 |
@@ -386,7 +386,7 @@ The earlier runs, each fitted alone, had put JackOfAllTrades between 1136 and
 | `forward` ForwardSettle | 1140 ±19 | 1668 ±93 |
 | `swing` SwingVote | 1065 ±22 | 1658 ±95 |
 | `jack` JackOfAllTrades | 1156 ±19 | 1657 ±93 |
-| `tourist` TouristTrap | 1277 ±20 | 1582 ±99 |
+| `tourist` CultureShock | 1277 ±20 | 1582 ±99 |
 | `moonshot` MoonshotMaven | 1076 ±22 | 1480 ±97 |
 | `siege` SiegeTheDay | 1078 ±22 | 1374 ±96 |
 | Emperor (rung) | 1535 ±28 | 1514 ±117 |
@@ -410,13 +410,13 @@ pool tables, where Rome's had won 328 of 960.
 | Entrant | Every victory, 12-22 | 12-25 | Diplomacy off, 12-22 | 12-25 |
 |---|---|---|---|---|
 | `holy` LeapOfFaith | 1826 ±95 | 1563 ±110 | 1979 | 1645 ±151 |
-| `tourist` TouristTrap | 1582 ±99 | 1563 ±117 | 1798 | 1688 ±157 |
+| `tourist` CultureShock | 1582 ±99 | 1563 ±117 | 1798 | 1688 ±157 |
 | `forward` ForwardSettle | 1668 ±93 | 1553 ±112 | 1697 | 1676 ±150 |
 | `jack` JackOfAllTrades | 1657 ±93 | 1531 ±115 | 1708 | 1653 ±153 |
 | `siege` SiegeTheDay | 1374 ±96 | 1508 ±115 | 1679 | 1603 ±151 |
 | `swing` SwingVote | 1658 ±95 | 1445 ±116 | 1710 | 1622 ±153 |
 | `moonshot` MoonshotMaven | 1480 ±97 | 1305 ±122 | 1774 | 1401 ±159 |
-| `foundry` ProdMaxxer | | 1300 ±115 | | 1386 ±153 |
+| `foundry` HammerTime | | 1300 ±115 | | 1386 ±153 |
 | King (rung) | 1169 ±141 | 1321 ±135 | 1206 | 1318 ±188 |
 | Emperor (rung) | 1514 ±117 | 1613 ±130 | 1626 | 1667 ±159 |
 | Immortal (rung) | 1670 ±97 | 1766 ±122 | 1904 | 1854 ±155 |
@@ -436,8 +436,8 @@ duel opens (#9665, #9641, #9677). The upper rungs are rated in every setup now.
 | `holy` LeapOfFaith | 1981 → 1699 | 1844 → 1732 | 1674 → 1748 | 1382 → 1495 | 1372 → 1744 |
 | `swing` SwingVote | 1753 → 1689 | 1647 → 1621 | 1671 → 1735 | 1457 → 1527 | 1820 → 1594 |
 | `siege` SiegeTheDay | 1631 → 1603 | 1639 → 1628 | 1591 → 1655 | 1169 → 1505 | 1180 → 1733 |
-| `tourist` TouristTrap | 1832 → 1720 | 1776 → 1707 | 1841 → 1720 | 1296 → 1334 | 1759 → 1708 |
-| `foundry` ProdMaxxer | 1395 | 1490 | 1475 | 1276 | 1224 |
+| `tourist` CultureShock | 1832 → 1720 | 1776 → 1707 | 1841 → 1720 | 1296 → 1334 | 1759 → 1708 |
+| `foundry` HammerTime | 1395 | 1490 | 1475 | 1276 | 1224 |
 | `moonshot` MoonshotMaven | 1782 → 1481 | 1703 → 1530 | 1720 → 1408 | 1291 → 1154 | 1443 → 1281 |
 | Emperor (rung) | 1586 | 1548 | 1351 | 1582 | 1728 |
 | Immortal (rung) | 1749 | 1829 | 1689 | 1738 | 1823 |
@@ -460,14 +460,14 @@ together with the run above, so an arrow here goes from one run to two:
 
 | Entrant | Four players, every victory | Diplomacy off | Duel, every victory | Duel, Religion off |
 |---|---|---|---|---|
-| `tourist` TouristTrap | 1563 → 1614 | 1688 → 1649 | 1334 → 1245 | 1708 → 1745 |
+| `tourist` CultureShock | 1563 → 1614 | 1688 → 1649 | 1334 → 1245 | 1708 → 1745 |
 | `holy` LeapOfFaith | 1563 → 1591 | 1645 → 1621 | 1495 → 1432 | 1744 → 1752 |
 | `jack` JackOfAllTrades | 1531 → 1580 | 1653 → 1628 | 1557 → 1536 | 1765 → 1747 |
 | `forward` ForwardSettle | 1553 → 1575 | 1676 → 1641 | 1492 → 1502 | 1746 → 1754 |
 | `siege` SiegeTheDay | 1508 → 1536 | 1603 → 1574 | 1505 → 1427 | 1733 → 1751 |
 | `swing` SwingVote | 1445 → 1530 | 1622 → 1595 | 1527 → 1493 | 1594 → 1555 |
 | `moonshot` MoonshotMaven | 1305 → 1422 | 1401 → 1496 | 1154 → 1106 | 1281 → 1253 |
-| `foundry` ProdMaxxer | 1300 → 1351 | 1386 → 1381 | 1276 → 1268 | 1224 → 1230 |
+| `foundry` HammerTime | 1300 → 1351 | 1386 → 1381 | 1276 → 1268 | 1224 → 1230 |
 
 The margins are 71 to 115, so the first five of a column are level.
 MoonshotMaven gained the most with four players, where it may now leave for
@@ -495,25 +495,25 @@ runs, so an arrow goes from two runs to three:
 
 | Entrant | Four players, every victory | Diplomacy off | Duel, every victory | Duel, Religion off |
 |---|---|---|---|---|
-| `tourist` TouristTrap | 1614 → 1586 | 1649 → 1609 | 1245 → 1321 | 1745 → 1758 |
+| `tourist` CultureShock | 1614 → 1586 | 1649 → 1609 | 1245 → 1321 | 1745 → 1758 |
 | `holy` LeapOfFaith | 1591 → 1581 | 1621 → 1606 | 1432 → 1448 | 1752 → 1743 |
 | `forward` ForwardSettle | 1575 → 1573 | 1641 → 1614 | 1502 → 1534 | 1754 → 1744 |
 | `jack` JackOfAllTrades | 1580 → 1567 | 1628 → 1601 | 1536 → 1549 | 1747 → 1748 |
 | `swing` SwingVote | 1530 → 1566 | 1595 → 1580 | 1493 → 1505 | 1555 → 1520 |
 | `siege` SiegeTheDay | 1536 → 1520 | 1574 → 1565 | 1427 → 1441 | 1751 → 1733 |
 | `moonshot` MoonshotMaven | 1422 → 1481 | 1496 → 1521 | 1106 → 1176 | 1253 → 1350 |
-| `foundry` ProdMaxxer | 1351 → 1401 | 1381 → 1405 | 1268 → 1276 | 1230 → 1248 |
+| `foundry` HammerTime | 1351 → 1401 | 1381 → 1405 | 1268 → 1276 | 1230 → 1248 |
 
 The margins are 64 to 97, from 71 to 115 before. The first five with four
 players are within 20 of each other, so they are level. MoonshotMaven and
-ProdMaxxer, the two last, came nearer in all four columns.
+HammerTime, the two last, came nearer in all four columns.
 
 With six players the ratings are still lower bounds that every table raises, and
 only the order counts. With every victory open SwingVote leads (1939), then
-JackOfAllTrades (1880), LeapOfFaith (1866), TouristTrap (1858) and ForwardSettle
-(1852), with margins of 28 to 51. ProdMaxxer is last there but rose the most, by
+JackOfAllTrades (1880), LeapOfFaith (1866), CultureShock (1858) and ForwardSettle
+(1852), with margins of 28 to 51. HammerTime is last there but rose the most, by
 174 where the others rose by 24 to 105. Where only Religion wins, LeapOfFaith's
-lead on the default player fell from 171 to 145, and ProdMaxxer is second.
+lead on the default player fell from 171 to 145, and HammerTime is second.
 
 None of these games show what was merged later that day: the fight against a
 Culture leader that runs away (#10364), the World Congress votes (#10459,
@@ -526,7 +526,7 @@ The four-player log with all victories open had 926 identical repeat rows
 from the previous run. Each game counts once. The other twelve logs had
 no repeats.
 
-ProdMaxxer's duel opening changed in #10133 and its four-player plan
+HammerTime's duel opening changed in #10133 and its four-player plan
 changed in #9779. The duel and four-player fits exclude 680 and 2,651
 older games respectively that seated the previous version. The six-player
 fits keep all four runs. Each arrow compares the previous published rating
@@ -537,10 +537,10 @@ so the difference alone cannot measure the effect of an opening.
 |---|---|---|---|---|
 | `holy` LeapOfFaith | 1581 → 1566 | 1606 → 1579 | 1448 → 1427 | 1743 → 1689 |
 | `swing` SwingVote | 1566 → 1540 | 1580 → 1525 | 1505 → 1475 | 1520 → 1507 |
-| `tourist` TouristTrap | 1586 → 1525 | 1609 → 1534 | 1321 → 1303 | 1758 → 1706 |
+| `tourist` CultureShock | 1586 → 1525 | 1609 → 1534 | 1321 → 1303 | 1758 → 1706 |
 | `jack` JackOfAllTrades | 1567 → 1518 | 1601 → 1549 | 1549 → 1505 | 1748 → 1690 |
 | `forward` ForwardSettle | 1573 → 1516 | 1614 → 1534 | 1534 → 1492 | 1744 → 1676 |
-| `foundry` ProdMaxxer | 1401 → 1515 | 1405 → 1525 | 1276 → 1505 | 1248 → 1556 |
+| `foundry` HammerTime | 1401 → 1515 | 1405 → 1525 | 1276 → 1505 | 1248 → 1556 |
 | `siege` SiegeTheDay | 1520 → 1468 | 1565 → 1504 | 1441 → 1367 | 1733 → 1670 |
 | `moonshot` MoonshotMaven | 1481 → 1424 | 1521 → 1466 | 1176 → 1163 | 1350 → 1430 |
 
@@ -593,7 +593,7 @@ foretold stands above it, and one that wins fewer stands below.
 
 The first reading (2026-11-29, read against the 6P Continents Online fits;
 442 games with the Diplomatic victory off and 180 with it on in the 7 days).
-Diplo off: LeapOfFaith 1788 ±204 (48 of 181; 1837 in self-play), TouristTrap
+Diplo off: LeapOfFaith 1788 ±204 (48 of 181; 1837 in self-play), CultureShock
 1532 ±303 (1 of 52, all at Deity; 1588) and MoonshotMaven 1467 ±221 (47 of
 209, none of 115 at Deity; 1363). Diplo on: MoonshotMaven 1620 ±254 (75 of
 125; 1418 in self-play) and LeapOfFaith 1528 ±273 (26 of 55; 1920). With the
@@ -648,7 +648,7 @@ Diplomacy sits out every World Congress session unless
 since 2026-12-24 `strategies::build_named` does for every agent of the roster
 but the scripted and frozen ones, so rated tables and the website seat agents
 that vote (operator: "yes"). In every table rated before that, LeapOfFaith,
-MoonshotMaven, TouristTrap and SiegeTheDay never voted, where Civilization VI
+MoonshotMaven, CultureShock and SiegeTheDay never voted, where Civilization VI
 makes every player vote on every proposal: a rating from before and one from
 after are of different games. The first count of this table was made with a
 seat that did not vote, and gave Deity 4% with every victory allowed.
@@ -715,10 +715,10 @@ lists the same CIVVIS AI strategies: the ones an official game can rate
 for. we should only have testable strategies in the elo rankings"). An
 official game seats the live decider on a victory lane or on none, and that
 seat is rated as the roster agent that plays it (`elo_page.TWINS`,
-`ADAPTIVE`): Science is MoonshotMaven, Culture TouristTrap, Religion
+`ADAPTIVE`): Science is MoonshotMaven, Culture CultureShock, Religion
 LeapOfFaith, Diplomacy SwingVote, Domination SiegeTheDay, and no lane
 JackOfAllTrades. Those six are `elo_page.TESTABLE`. The roster's other five,
-ForwardSettle, ProdMaxxer, ByTheBook, OldGuard and TrainingWheels, are genomes
+ForwardSettle, HammerTime, ByTheBook, OldGuard and TrainingWheels, are genomes
 of the simulator alone: no game in Civilization VI seats one, so no game against the
 Firaxis AI can test its Elo, and it has no row in the Elo table and no line on
 the graph, in Firaxis play or in self-play. The record leaves them out of
@@ -1177,7 +1177,7 @@ LeapOfFaith 1578, MoonshotMaven 1604):
 
 | Player | Games | Elo | From |
 |---|---:|---:|---|
-| Dev | 3 | at least 1709 ±411 | four games left unfinished at turns 25-50, ahead of every agent and Prince AI at the table in all four: LeapOfFaith in three (and a Prince AI in one of them), JackOfAllTrades, TouristTrap and SiegeTheDay. Only LeapOfFaith and the Prince AI have a figure in this column, so the game with SiegeTheDay alone says nothing yet. The Deity AI led on score in all four: its head start, left out |
+| Dev | 3 | at least 1709 ±411 | four games left unfinished at turns 25-50, ahead of every agent and Prince AI at the table in all four: LeapOfFaith in three (and a Prince AI in one of them), JackOfAllTrades, CultureShock and SiegeTheDay. Only LeapOfFaith and the Prince AI have a figure in this column, so the game with SiegeTheDay alone says nothing yet. The Deity AI led on score in all four: its head start, left out |
 | dev-48-jackofalltrades (then Dev+JackOfAllTrades) | 1 | at least 1399 ±606 | Dev's game to turn 48, JackOfAllTrades to a Science victory on turn 211 against a Deity and a Prince AI |
 
 ## What the Civilization VI mapping does and does not prove
@@ -1299,7 +1299,7 @@ A world nobody is playing, which is what civvis.ai opens on, is a contest
 between the agents. `Session::deal_watched_table` seats the top of the published
 ranking (`strategies::ranked`, strongest first) in every seat but one, and gives
 that one to a rated deployment agent from below the cut, drawn by the world's
-seed (`strategies::table`). Until 2026-12-24 the cut was final: ProdMaxxer and
+seed (`strategies::table`). Until 2026-12-24 the cut was final: HammerTime and
 SiegeTheDay never sat down at six seats, while JackOfAllTrades and ForwardSettle,
 one player since 2026-12-05, held two. A player under two names is now seated
 once, under the first. The seed also deals the agents round the seats, so none of
@@ -1332,7 +1332,7 @@ whatever level the host reports (`strategies::civ6_ai_seat_json`), and our own s
 the agent the live decider is playing, **Lv 4 (Prince) CIVVIS SwingVote** for
 `--victory diplomatic` (`strategies::live_seat_json`). The names go with the
 victory as they do in Hot Seat and on the ELO tables: MoonshotMaven for
-Science, TouristTrap for Culture, LeapOfFaith for Religion, SwingVote for
+Science, CultureShock for Culture, LeapOfFaith for Religion, SwingVote for
 Diplomacy, SiegeTheDay for Domination, JackOfAllTrades for whichever is open.
 `tools/follow.py` reads
 the lane from the decider's own first record in `why.log` and sends it with
@@ -1409,7 +1409,7 @@ uncalibrated.
 
 - The setup panel's **Rival Civ AI Agent** select, under Difficulty, seats every
   rival major with one agent. Each option reads Elo first, then the handle
-  (`1291 - TouristTrap`), then the nearest Civilization VI level and the
+  (`1291 - CultureShock`), then the nearest Civilization VI level and the
   tilt; the note under it is the whole ladder in Elo. `CIVVIS default` is the
   default fleet and changes nothing.
 - The auto-play bar's **Civ AI** select hands your own seat to an agent. It

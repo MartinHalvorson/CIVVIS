@@ -448,6 +448,23 @@ for _, scale in ipairs({1,3}) do
     end
 end
 
+-- The last four quiet draws can all be quicker than the next one.
+-- A 222 ms estimate at 4 Hz left only 8 ms for work each frame.
+-- The same 50,000 checkpoints timed out with both frame reports.
+for _, scale in ipairs({1,3}) do
+    local warm = {0.25,0.25,0.230,0.230,0.214,0.214}
+    for _, report in ipairs({"late","uneven"}) do
+        local elapsed, slice, quiet = pace(4,0.00008,scale,false,warm,report,{50000})
+        assert(elapsed < 80 and slice < 0.043 and quiet == 0)
+    end
+    local _, slice, quiet = pace(4,0.00008,scale,false,warm,"fine",{50000})
+    assert(slice < 0.025 and quiet == 0)
+    -- Here the mean was right. Raising it on a late report of an
+    -- expensive first script stretches later slices past 43 ms.
+    local _, _, _, after = pace(4.5,0.00025,scale,false,warm,"late",{8500},{at=4500,fps=4.5})
+    assert(after > 0 and after <= 0.036)
+end
+
 -- At 4 Hz the faster of two quiet pairs can be 50 ms too quick.
 -- Both reports used to run out of time on the same 36,000 checkpoints.
 for _, scale in ipairs({1,3}) do

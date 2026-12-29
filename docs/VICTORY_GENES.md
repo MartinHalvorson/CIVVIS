@@ -1822,7 +1822,7 @@ At Prince and below, with exactly three players and every victory open, a Domina
 seat whose conquest stalls and a Science seat that trails now leave for Diplomacy
 instead of Culture. Section above: up to six players since 2026-12-27.
 When they leave has not changed. With Religion or Diplomacy closed they still leave for
-Culture. ProdMaxxer names Diplomacy on turn 75, there and at more tables
+Culture. HammerTime names Diplomacy on turn 75, there and at more tables
 (`docs/PRODUCTION_FIRST.md`).
 
 An earlier test of this found nothing (see "Tried with three and four players" below).
@@ -1837,7 +1837,7 @@ civilizations, main `08c984880`):
 | Domination | 300 | 73 | **121** | 81 : 33 | +4.5 |
 | Science | 300 | 52 | **100** | 64 : 16 | +5.4 |
 | Culture, unless it makes most (not in this rule) | 300 | 97 | 120 | 48 : 25 | +2.7 |
-| ProdMaxxer from turn 75, beside its industry | 300 | 78 | **145** | 99 : 32 | +5.9 |
+| HammerTime from turn 75, beside its industry | 300 | 78 | **145** | 99 : 32 | +5.9 |
 
 **A second seat in the same race takes much of it away.** The same games by how many
 of the other two seats were assigned Diplomacy:
@@ -1847,7 +1847,7 @@ of the other two seats were assigned Diplomacy:
 | Domination | 52 to **99** of 189 | 15 to 18 of 90 | 6 to 4 of 21 |
 | Science | 40 to **81** of 195 | 9 to 17 of 94 | 3 to 2 of 11 |
 | Culture | 61 to **85** of 170 | 24 to 27 of 109 | 12 to 8 of 21 |
-| ProdMaxxer | 57 to **114** of 199 | 14 to **28** of 88 | 7 to 3 of 13 |
+| HammerTime | 57 to **114** of 199 | 14 to **28** of 88 | 7 to 3 of 13 |
 
 **It still pays when everybody follows it.** Here the other two seats had the rule
 throughout, and only the tested seat differed. Its other way to play is main's:
@@ -1856,7 +1856,7 @@ throughout, and only the tested seat differed. Its other way to play is main's:
 |---|---:|---:|---:|---:|---:|
 | Domination | 300 | 72 | **105** | 77 : 44 | +3.0 |
 | Science | 300 | 52 | **74** | 39 : 17 | +2.9 |
-| ProdMaxxer | 300 | 17 | **122** | 113 : 8 | +9.5 |
+| HammerTime | 300 | 17 | **122** | 113 : 8 | +9.5 |
 | Culture, unless it makes most (not in this rule) | 300 | **113** | 93 | 18 : 38 | -2.7 |
 
 **No condition on the rivals was added**, because their race cannot be read in time. In
@@ -1884,19 +1884,19 @@ followed the rule named:
 |---|---|---:|---:|---:|---:|---:|
 | Domination | none | 300 | 55 | 97 | 67 : 25 | +4.4 |
 | Science | none | 300 | 54 | 85 | 55 : 24 | +3.5 |
-| Domination | Science, ProdMaxxer | 300 | 48 | 66 | 52 : 34 | +1.9 |
-| Science | Domination, ProdMaxxer | 300 | **68** | 54 | 25 : 39 | -1.8 |
-| Domination | ProdMaxxer | 300 | 57 | 75 | 48 : 30 | +2.0 |
+| Domination | Science, HammerTime | 300 | 48 | 66 | 52 : 34 | +1.9 |
+| Science | Domination, HammerTime | 300 | **68** | 54 | 25 : 39 | -1.8 |
+| Domination | HammerTime | 300 | 57 | 75 | 48 : 30 | +2.0 |
 
 On the main with this rule the Science seat was played again on 300 new maps, beside a
-Domination seat and a ProdMaxxer that leave for Diplomacy: it won 56 when it left for
+Domination seat and a HammerTime that leave for Diplomacy: it won 56 when it left for
 Culture and 46 when it left for Diplomacy (36 maps to 26, z -1.3 for Diplomacy).
 
-ProdMaxxer's own rows are in `docs/PRODUCTION_FIRST.md`.
+HammerTime's own rows are in `docs/PRODUCTION_FIRST.md`.
 
 The cost is variety: most of these games are won by Diplomacy. At King, with three
 players, a Domination seat that left for Diplomacy won 78 of 300 against 67 for Science
-(z +1.2), so from King up both keep what they do now. ProdMaxxer names Diplomacy up to
+(z +1.2), so from King up both keep what they do now. HammerTime names Diplomacy up to
 Emperor. Teams and live boards keep theirs too.
 
 ### The same rules, counted against other strategies only (2026-12-25)
@@ -1951,7 +1951,7 @@ with the Culture race.
 | Seat | As it plays | To Culture | z |
 |---|---:|---:|---:|
 | Domination, conquest stalled | 33 of 135 | 32 of 117 | +0.5 |
-| ProdMaxxer, from turn 75 | 27 of 125 | 39 of 124 | +1.8 |
+| HammerTime, from turn 75 | 27 of 125 | 39 of 124 | +1.8 |
 | Science, unless it leads | 18 of 79 | 20 of 91 | -0.1 |
 | Diplomacy, unless it is ahead | 25 of 81 | 14 of 55 | -0.7 |
 
@@ -1978,7 +1978,7 @@ again since, see "With three players a race given up goes to Diplomacy"):
 | Domination, conquest stalled | 34 of 87 | 19 of 73 | -1.7 |
 | Science, unless it leads | 22 of 90 | 23 of 91 | +0.1 |
 | Culture, unless it makes most | 48 of 89 | 42 of 103 | -1.8 |
-| ProdMaxxer, from turn 75 | 12 of 88 | 19 of 96 | +1.1 |
+| HammerTime, from turn 75 | 12 of 88 | 19 of 96 | +1.1 |
 
 With four players all four leaned worse after 76 games and the run was stopped there.
 Two seats on Diplomacy at one table split the votes.
@@ -2217,14 +2217,14 @@ One assigned Science seat in every game, with the rule and without it on the sam
 At King it lost 101 games to a Culture win and not 126, and all 96 wins are by Science. At Prince a Science seat that trails leaves for Culture on turn 75, so the rule
 has less to do there: 218 of the 300 games were the same turn for turn.
 
-ProdMaxxer is on Science too for most of a game, and gains as much. One in every game with
+HammerTime is on Science too for most of a game, and gains as much. One in every game with
 three players at King, 300 maps: **79** won with the rule and 62 without (23 to 6, z +3.2),
 and 110 lost to a Culture win where 138 were.
 
 **Why not with more.** With four players the gain is too small to tell from chance. The
 tournament's own games (six players at Prince, random genomes, 200 on the same maps) with the rule for every seat on Science and for none: 3.2% more CPU
 time a game (standard error 0.9%) and an end 1.7 turns later, most of it from games that
-went another way. Assigned Science seats won 25 of 169 with it and 26 without, ProdMaxxer
+went another way. Assigned Science seats won 25 of 169 with it and 26 without, HammerTime
 43 of 138 and 36, assigned Culture 22 of 133 and 26. Five players were not played.
 
 ### The leader of the World Congress outbids, and a table stops only a runaway one (2026-12-26)
