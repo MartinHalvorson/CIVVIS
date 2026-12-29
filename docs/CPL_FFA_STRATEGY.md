@@ -134,6 +134,29 @@ Review which side acted first and whether the capital stayed in our
 hands. A planned interception can arrive too late. The simulator cannot
 establish who would win a simultaneous click in a human match.
 
+## Plan one set of policy cards
+
+Every major in `civvis ffa` uses the [same confirmation rule](CPL_FFA_POLICIES.md).
+On the player's own copy, the planner keeps its last proposed set, removes
+the cards that have to go, then adds the new ones. If it changes
+government, it checks the new slots first. The orders must fit together
+inside the allowance. While at peace, a player can fill earlier vacancies
+before other routine actions. The stack checks and emergency response
+still come first.
+
+A slot can remain empty after a government change. For example, one
+input can adopt Chiefdom, but the next turn needs at least two inputs
+to fill both slots. If a replacement also needs a removal the player
+can keep the old card and fill only the empty slots. A full set stays
+in place if there is no time for the proposed change.
+
+Check the purchases under the cards that actually took effect. For
+example, a Builder receives no extra charges from Serfdom if the player
+proposed it only briefly and then confirmed another economic card.
+The planner replays the other orders on its own observation to check
+that they are still possible. It can keep the old cards to save a
+purchase. A host refusal never gives the player a second attempt.
+
 ## Count actual Builders
 
 Add `--audit-builders` to the simulator command to replay the committed
