@@ -34270,7 +34270,7 @@ function drawPedia() {
   pediaListTo(list);
   const entry = (PEDIA || []).find(e => e.key === pediaKey) || best;
   const detail = document.getElementById("pediadetail");
-  if (!entry) { detail.innerHTML = `<div class="empty-state">Nothing matches.</div>`; return; }
+  if (!entry) { detail.innerHTML = `<div class="empty-state">Try another term — a unit, district, wonder, tech, or civic.</div>`; return; }
   const byKey = new Map((PEDIA || []).map(e => [e.key, e]));
   // The boost in the tree's words: the entry carries the engine's trigger.
   const study = RULES && (entry.category === "techs" ? RULES.techs : entry.category === "civics" ? RULES.civics : null);
