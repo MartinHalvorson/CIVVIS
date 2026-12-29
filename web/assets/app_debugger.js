@@ -1810,7 +1810,7 @@ function debugBuildBar() {
       <div id="dbg-condition-list" style="display:grid;gap:3px"></div>
       <div class="dbg-grid" id="dbg-category-list"></div>
       <label><input type="checkbox" data-dbg-field="important"> Any important event</label>
-      <label><input type="checkbox" data-dbg-field="every_seat"> Every civilization's events, not only mine</label>
+      <label><input type="checkbox" data-dbg-field="every_seat"> Every civilization’s events, not only mine</label>
       <div class="dbg-line"><button data-dbg="break-clear">Clear all</button></div>
     </div>`;
   document.body.appendChild(bar);
@@ -2041,6 +2041,11 @@ function debugBuildBar() {
       event.stopPropagation();
       debugAsk = null;
       drawDebugBar();
+      return;
+    }
+    if (event.key === "Escape" && debugSearchShown) {
+      event.stopPropagation();
+      debugSearchShow(false);
       return;
     }
     if (event.key === "Escape" && debugPopOpen) {
@@ -2978,8 +2983,8 @@ function debugDrawGenes(box, busy) {
       `<div class="dbg-gene-list">${found.slice(0, DEBUG_GENES_SHOWN).map(gene =>
         `<button data-dbg-ask="flip" value="${escapeAttr(gene.tag)}"${busy ? " disabled" : ""} ` +
         `title="Branch with ${escapeAttr(geneTitle(gene.tag))} switched ${gene.on ? "off" : "on"}. Its tag: ${escapeAttr(gene.tag)}">` +
-        `<b class="${gene.on ? "dbg-gene-on" : "dbg-gene-off"}">${gene.on ? "On" : "Off"}</b><span>${escapeAttr(geneTitle(gene.tag))}</span>` +
-        `<i>switch ${gene.on ? "off" : "on"}</i>${geneBlurb(gene.description) ? `<small>${escapeAttr(geneBlurb(gene.description))}</small>` : ""}</button>`).join("")}</div>` +
+        `<b class="${gene.on ? "dbg-gene-on" : "dbg-gene-off"}">${gene.on ? "On" : "Off"}</b> <span>${escapeAttr(geneTitle(gene.tag))}</span> ` +
+        `<i>switch ${gene.on ? "off" : "on"}</i>${geneBlurb(gene.description) ? ` <small>${escapeAttr(geneBlurb(gene.description))}</small>` : ""}</button>`).join("")}</div>` +
       (found.length > DEBUG_GENES_SHOWN ? `<p>${DEBUG_GENES_SHOWN} of ${found.length} shown: type more of a name to find the rest.</p>`
         : found.length ? "" : `<p>No gene ${ask.show === "all" ? "" : `${ask.show} `}matches “${escapeAttr(ask.find)}”.</p>`);
   }
@@ -5232,6 +5237,19 @@ function debugSearchDrawSoon() {
     if (debugBar && !debugBar.hidden && !debugHeld) debugDrawSearch(debugBar);
   }, 120);
 }
+function closeDebuggerOverlay() {
+  if (debugAsk) { debugAsk = null; drawDebugBar(); return true; }
+  if (debugSearchShown) { debugSearchShow(false); return true; }
+  if (debugPopOpen) {
+    debugPopOpen = null;
+    if (document.activeElement instanceof HTMLElement && debugBar && debugBar.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
+    drawDebugBar();
+    return true;
+  }
+  return false;
+}
 function debugSearchShow(on, letter = null) {
   debugSearchShown = on;
   if (on) debugPopOpen = null;
@@ -6138,6 +6156,7 @@ const STRANGE_STYLE = `
   }
   #strange-hud select { min-width: 0; max-width: 100%; background: #060d0b; }
   #strange-hud button:hover:not(:disabled) { border-color: ${STRANGE_GOLD}; }
+  #strange-hud :is(button, select, a):focus-visible { outline: 2px solid ${STRANGE_GOLD}; outline-offset: 2px; }
   #strange-hud button:disabled { opacity: .38; cursor: default; }
   #strange-hud .strange-card { border: 1px solid #35504a; border-radius: 12px; background: #07110fd9; }
   #strange-hud .strange-title {
@@ -6539,6 +6558,20 @@ const STRANGE_STYLE = `
   #strange-hud .strange-steps [data-strange="first"], #strange-hud .strange-steps [data-strange^="era-"] { padding: 0 7px; }
   #strange-hud .strange-steps button i { font-style: normal; font-size: 9px; letter-spacing: -.15em; margin: 0 4px 0 -1px; }
   #strange-hud .strange-steps [data-strange="era-on"] i { margin: 0 0 0 4px; }
+  /* Below 960px the title card narrows enough that the four middle step
+     buttons (-10, -1, +1, +10) would crush to ellipses on one row; split
+     into two balanced rows (Era jumps over turn steps) so every label stays
+     readable. */
+  @media (max-width: 960px) {
+    #strange-hud .strange-steps { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; }
+    #strange-hud .strange-steps [data-strange="first"],
+    #strange-hud .strange-steps [data-strange="era-back"],
+    #strange-hud .strange-steps [data-strange="era-on"] { grid-row: 1; grid-column: span 4; padding: 0 4px; }
+    #strange-hud .strange-steps [data-strange="back10"],
+    #strange-hud .strange-steps [data-strange="back1"],
+    #strange-hud .strange-steps [data-strange="on1"],
+    #strange-hud .strange-steps [data-strange="on10"] { grid-row: 2; grid-column: span 3; }
+  }
   #strange-hud .strange-title .strange-say { margin-top: 7px; color: #9fb3ab; font-size: 11px; min-height: 2.5em; }
   /* Operator 2026-11-26: "move "to the fork" up to be below the title on the
      left. move futures up to be right of this. then the -10, -1, 1, 10 line.
@@ -9941,7 +9974,7 @@ function strangeDraw() {
 // over the line, clear of the turn written on it and of Send it. Room is
 // kept on the left for the numbers up the side and under it for the turns.
 function strangeClimbPlot(g) {
-  const top = Math.max(16, strange.treeTop ?? 16) + 6, bottom = g.cy - 58;
+  const top = Math.max(16, strange.treeTop ?? 16) + 6, bottom = g.cy - 66;
   let left = 14, right = g.W - 14;
   for (const card of strange.cards) {
     if (card.bottom <= top || card.top >= bottom) continue;
@@ -10067,16 +10100,21 @@ function strangeScaleFlip(log = !strange.log) {
 // The scale's button stands beside what the climb is of, in the climb's
 // corner, and is out of sight while the climb has no room to be drawn. It is
 // moved only when where it stands has changed.
-function strangeScalePlace(left, middle) {
-  const at = left === null ? "" : `${Math.round(left)},${Math.round(middle)}`;
-  if (strange.scaleAt === at) return;
+function strangeScalePlace(left, middle, fallbackLeft = left, maxRight = Infinity) {
   const button = strange.hud && strange.hud.querySelector('[data-strange="scale"]');
   if (!button) return;
+  let x = left, y = middle;
+  if (x !== null) {
+    const wide = button.offsetWidth || 68;
+    if (x + wide > maxRight) { x = fallbackLeft; y = middle + 16; }
+  }
+  const at = x === null ? "" : `${Math.round(x)},${Math.round(y)}`;
+  if (strange.scaleAt === at) return;
   strange.scaleAt = at;
   button.hidden = at === "";
   if (at === "") return;
-  button.style.left = `${Math.round(left)}px`;
-  button.style.top = `${Math.round(middle) - 9}px`;
+  button.style.left = `${Math.round(x)}px`;
+  button.style.top = `${Math.round(y) - 9}px`;
 }
 // The turn the pointer is on in the climb, or null off it.
 function strangeClimbTurn(x, y) {
@@ -10281,13 +10319,13 @@ function strangePaint(time) {
       pen.fillText(String(Math.round(turn)), x, plot.bottom + 11);
     }
     pen.globalAlpha = .8; pen.fillStyle = "#9fb3ab"; pen.textAlign = "right";
-    pen.fillText("TURN", plot.right, plot.bottom + 24);
+    pen.fillText("TURN", plot.right, plot.bottom + 21);
     // What the climb is of, in the corner: the column the table is sorted by.
     pen.font = "800 11px system-ui, sans-serif"; pen.textAlign = "left"; pen.fillStyle = STRANGE_GOLD; pen.globalAlpha = .95;
     const named = `${label.toUpperCase()}${key === strange.sort.key ? (strange.sort.down ? " ▼" : " ▲") : ""}`;
     pen.fillText(named, plot.left + 6, plot.top + 8);
-    // The scale's button stands beside it.
-    strangeScalePlace(plot.left + 6 + pen.measureText(named).width + 10, plot.top + 8);
+    // The scale's button stands beside it, or neatly beneath it on narrow widths.
+    strangeScalePlace(plot.left + 6 + pen.measureText(named).width + 10, plot.top + 8, plot.left + 6, plot.right);
     // The eras the followed world has been through, each named where it began.
     pen.font = "600 10px system-ui, sans-serif";
     for (const era of (split.panes[follow].marks || {}).eras || []) {
@@ -11033,6 +11071,16 @@ const TOMORROW_STYLE = `
     #tmr-wake { height: 36px; padding: 0 6px; }
     #tomorrowbar #autoplaybtn { height: 36px; padding: 0 6px; font-size: 12px; }
   }
+  /* Between a phone and a wide desktop (tablets and split windows, where the
+     side panel takes 220px), putting the name beside the 436px button block
+     makes "CIVVIS: Edge of Tomorrow / Loop N" collide with Jump back. Give
+     the name its own top row over the buttons, keeping the track beneath both. */
+  @media (max-width: 980px) and (min-width: 721px) {
+    #tomorrowbar { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+    #tomorrowbar .tmr-name { grid-column: 1 / -1; justify-content: space-between; }
+    #tomorrowbar .tmr-acts { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); }
+    #tomorrowbar .tmr-track { grid-column: 1 / -1; grid-row: 3; }
+  }
   /* On a phone, one under the other: the name and loop, the line, what it
      says, and the pickers over the buttons as before. In the columns above,
      the buttons took more than the window: the name lay over Jump back, and
@@ -11058,6 +11106,7 @@ const TOMORROW_STYLE = `
      of 390 pixels until 2026-12-25. */
   @media (max-height: 500px) and (orientation: landscape) {
     html.phone #tomorrowbar { grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; padding: 5px 10px; }
+    html.phone #tomorrowbar .tmr-name, html.phone #tomorrowbar .tmr-acts { grid-column: auto; }
     html.phone #tomorrowbar .tmr-name b, html.phone #tomorrowbar .autoplay-field > span { display: none; }
     html.phone #tomorrowbar .tmr-acts {
       grid-template-columns: 64px minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 1.5fr) minmax(0, 1.1fr);
@@ -11379,7 +11428,7 @@ function tomorrowMount() {
   bar.setAttribute("role", "toolbar");
   bar.setAttribute("aria-label", "CIVVIS: Edge of Tomorrow");
   bar.innerHTML = `
-    <div class="tmr-name"><b>CIVVIS: Edge of Tomorrow</b><span class="tmr-loop">Loop <i id="tmr-loop">1</i></span></div>
+    <div class="tmr-name"><b>CIVVIS: Edge of Tomorrow</b> <span class="tmr-loop">Loop <i id="tmr-loop">1</i></span></div>
     <div class="tmr-track">
       <div class="tmr-rail" id="tmr-rail" role="img"></div>
       <div class="tmr-said" id="tmr-said" role="status"></div>
@@ -11515,7 +11564,7 @@ function tomorrowDraw(measure = true) {
   else said = `Going badly? Jump back to turn ${wake}. What you saw stays marked here.`;
   debugDrawn(bar.querySelector("#tmr-said"), said);
   const jump = bar.querySelector("#tmr-jump");
-  debugDrawn(jump, `<span>↺ Jump back</span><small>to turn ${wake}</small>`);
+  debugDrawn(jump, `<span>↺ Jump back</span> <small>to turn ${wake}</small>`);
   jump.disabled = !idle || !tomorrowCanJump();
   jump.classList.toggle("tmr-due", !!t.fate && t.fate.how !== "won" && t.looking);
   jump.title = `Go back to turn ${wake} as the world stood then, and begin loop ${t.loop + 1}. ` +
@@ -11769,7 +11818,8 @@ const MONEYBALL_STYLE = `
   .mb-table thead th small { display: block; color: #8fb38a; font-size: 11px; font-weight: 500; }
   .mb-table tbody th { text-align: left; font-weight: 600; }
   .mb-table .mb-sort { font: inherit; color: #e9f1e6; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
-  .mb-table .mb-sort:hover, .mb-table .mb-sort:focus-visible { color: #8fe07a; outline: none; text-decoration: underline; }
+  .mb-table .mb-sort:hover, .mb-table .mb-sort:focus-visible { color: #8fe07a; text-decoration: underline; }
+  .mb-table .mb-sort:focus-visible { outline: 2px solid #8fe07a; outline-offset: 2px; border-radius: 3px; }
   .mb-table .mb-sort[aria-sort="descending"] { color: #8fe07a; }
   .mb-table .mb-sort[aria-sort="descending"]::after { content: " \\25BE"; }
   .mb-table .mb-now { color: #9fb99a; background: #0c1c14; }
@@ -11787,14 +11837,16 @@ const MONEYBALL_STYLE = `
   .mb-picks { margin: 0; padding: 0 0 0 18px; color: #9fb99a; font-size: 12px; columns: 2 280px; }
   .mb-over { margin: 0; padding: 10px 12px; border: 1px solid #8fe07a; border-radius: 6px; background: #12301f; color: #f3f6ee; font-size: 14px; }
   .mb-over button { margin-left: 10px; }
+  @media (max-width: 1024px) {
+    .mb-table thead th:first-child, .mb-table tbody th { position: sticky; left: 0; z-index: 2; background: #0c1d14; }
+    .mb-table thead th:first-child { z-index: 3; background: #0e2218; }
+  }
   @media (max-width: 760px) {
     #moneyball { padding: 10px; }
     .mb-tools { margin-left: 0; gap: 5px 6px; }
     .mb-tools label { gap: 3px; font-size: 11.5px; }
     .mb-tools select, .mb-tools button, .mb-rows summary { padding: 3px 5px; font-size: 11.5px; }
     .mb-table th, .mb-table td { padding: 5px 6px; }
-    .mb-table thead th:first-child, .mb-table tbody th { position: sticky; left: 0; z-index: 2; background: #0c1d14; }
-    .mb-table thead th:first-child { z-index: 3; background: #0e2218; }
   }
 `;
 
@@ -12802,10 +12854,10 @@ function frontsDraw() {
     `<button type="button" class="fr-civ${player.alive === false ? " is-out" : ""}" data-fr-seat="${player.id}" aria-pressed="${player.id === seat}" ` +
     `style="background:${esc(pcol(player.id))};color:${esc(hudJerseyInk(player.id))}" title="Watch through ${esc(player.civ)}'s eyes">${esc(player.civ)}</button>`).join(""));
   const shape = fronts.shape;
-  setHtml(panel.querySelector(".fr-shape"), shape ? `<b>${esc(shape.label)}</b><span>${esc(shape.words || "")}</span>` +
-    (shape.since !== null || shape.was ? `<small>${shape.since !== null ? `Since turn ${shape.since}` : ""}${shape.was ? `${shape.since !== null ? " · " : ""}before that, ${esc(shape.was === "No wars" ? "no wars" : shape.was)}` : ""}</small>` : "") : "");
+  setHtml(panel.querySelector(".fr-shape"), shape ? `<b>${esc(shape.label)}</b> <span>${esc(shape.words || "")}</span>` +
+    (shape.since !== null || shape.was ? ` <small>${shape.since !== null ? `Since turn ${shape.since}` : ""}${shape.was ? `${shape.since !== null ? " · " : ""}before that, ${esc(shape.was === "No wars" ? "no wars" : shape.was)}` : ""}</small>` : "") : "");
   const lineList = (lines, most) => lines.length ? `<ol class="fr-lines">${lines.slice(-most).reverse().map(line =>
-    `<li><span class="fr-t">T${line.turn}</span><span class="${line.big ? "is-big" : ""}">${esc(line.text)}</span>` +
+    `<li><span class="fr-t">T${line.turn}</span> <span class="${line.big ? "is-big" : ""}">${esc(line.text)}</span> ` +
     (Array.isArray(line.at) ? `<button type="button" class="fr-at" data-fr-at="${line.at[0]},${line.at[1]}" title="Show this place on the map">⌖</button>` : "<span></span>") +
     `</li>`).join("")}</ol>` : "";
   const me = majors.find(player => player.id === seat);
@@ -12832,7 +12884,7 @@ function frontsDraw() {
         `<i style="flex:1;background:${esc(pcol(id))}"></i></span><span>${Math.round(theirs)}</span></div>` : "";
     const lines = fronts.lines.filter(line => frontsOnCard(line, seat) === id);
     return `<article class="fr-card${war ? " is-war" : ""}${gone ? " is-gone" : ""}" style="${chip(id)}" data-fr-rival="${id}">` +
-      `<div class="fr-card-head"><b>${esc(rival.civ)}</b><span class="fr-state">${esc(status)}</span></div>${tally}${arms}` +
+      `<div class="fr-card-head"><b>${esc(rival.civ)}</b> <span class="fr-state">${esc(status)}</span></div>${tally}${arms}` +
       (lines.length ? lineList(lines, FRONTS_CARD_LINES) : `<div class="fr-none">${war ? "No fighting yet." : "Nothing to report."}</div>`) + `</article>`;
   });
   setHtml(panel.querySelector(".fr-cards"), cards.join(""));
@@ -13081,7 +13133,7 @@ function worldsendDraw() {
   round.hidden = !worldsend.round;
   round.textContent = worldsend.round ? `Turn ${worldsend.round.turn}: ${worldsend.round.text}` : "";
   panel.querySelector(".we-log").innerHTML = lines.length
-    ? `<ol class="we-lines">${lines.map(line => `<li><span class="we-t">T${line.turn}</span><span>${esc(line.text)}</span>` +
+    ? `<ol class="we-lines">${lines.map(line => `<li><span class="we-t">T${line.turn}</span> <span>${esc(line.text)}</span> ` +
         `<button type="button" class="we-at" data-we-at="${line.at[0]},${line.at[1]}" title="Show this place on the map">⌖</button></li>`).join("")}</ol>`
     : `<div class="we-none">Nobody has been seen going round to the other side yet.</div>`;
 }

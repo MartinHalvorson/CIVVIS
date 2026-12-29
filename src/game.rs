@@ -1668,6 +1668,15 @@ impl Game {
         self.game_modes.contains(mode)
     }
 
+    /// Append a new minor city-state seat to an already-built mirrored game
+    /// (for example when a Barbarian Clans outpost converts into a city-state
+    /// mid-game without shifting existing player IDs).
+    pub(crate) fn add_mirrored_city_state(&mut self, civ: &str) -> usize {
+        let id = self.players.len();
+        self.players.push(Player::new(id, civ, true));
+        id
+    }
+
     /// Replace native observations without modifying the shared constructor
     /// rules or retaining knowledge from a newer export after a rewind.
     pub(crate) fn set_host_research_prerequisites(
@@ -1730,17 +1739,20 @@ impl Game {
                 .any(|(node, ancestors)| ancestors.contains(node.as_str()))
         };
         if cyclic(observed) {
+            let shuffled = self.game_mode("GAMEMODE_TREE_RANDOMIZER");
             // A revealed technology can name a still hidden parent. The
             // simulator may have drawn the opposite order for those two
-            // random nodes. Discard only a guessed edge that closes a loop
-            // back through a revealed node. Never drop a host or fixed edge.
+            // random nodes (or, under Tech & Civic Shuffle, any two nodes in
+            // the tree). Discard only an unobserved edge on an unrevealed node
+            // that closes a loop back through a revealed node. Never drop a
+            // host-observed edge.
             for (node, spec) in observed.techs.iter_mut() {
-                if !spec.random_prereqs || revealed.contains(node) {
+                if revealed.contains(node) || (!shuffled && !spec.random_prereqs) {
                     continue;
                 }
                 spec.requires.retain(|parent| {
                     !(revealed.contains(parent)
-                        && base.techs[parent].random_prereqs
+                        && (shuffled || base.techs[parent].random_prereqs)
                         && observed.tech_ancestors[parent].contains(node.as_str()))
                 });
             }
@@ -1837,13 +1849,14 @@ impl Game {
                 .any(|(node, ancestors)| ancestors.contains(node.as_str()))
         };
         if cyclic(observed) {
+            let shuffled = self.game_mode("GAMEMODE_TREE_RANDOMIZER");
             for (node, spec) in observed.civics.iter_mut() {
-                if !spec.random_prereqs || revealed.contains(node) {
+                if revealed.contains(node) || (!shuffled && !spec.random_prereqs) {
                     continue;
                 }
                 spec.requires.retain(|parent| {
                     !(revealed.contains(parent)
-                        && base.civics[parent].random_prereqs
+                        && (shuffled || base.civics[parent].random_prereqs)
                         && observed.civic_ancestors[parent].contains(node.as_str()))
                 });
             }

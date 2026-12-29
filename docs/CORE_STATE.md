@@ -1,5 +1,11 @@
 # The irreducible game state
 
+> **Plain-English overview:** Every save and simulated turn needs a compact
+> snapshot of the Civilization VI world (cities, units, map tiles, and rules)
+> without redundant cache data. This document explains how CIVVIS measures and
+> shrinks that core state so the simulator runs quickly in both native batches
+> and the browser at [civvis.ai](https://civvis.ai/).
+
 What a CIVVIS world must carry for the rules to play on, measured rather than
 argued, and how `Game` was reduced to carry only that beside it. Measured
 with `civvis core-probe` (`src/core_probe.rs`) and `tools/core_probe.py` on

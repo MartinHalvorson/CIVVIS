@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import io
 import json
 import math
 import re
@@ -11,6 +12,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from importlib.util import find_spec
 from pathlib import Path
 from unittest import mock
 
@@ -26,6 +28,7 @@ except ImportError:
     LuaRuntime = None
 
 VERSION = '{"App.WinProductVersion" : "1.0.12.54", "App.WinProductVersionStr" : "(951533)"}'
+needs_flock = unittest.skipUnless(find_spec("fcntl"), "lab homes and job queues require POSIX file locks")
 
 
 class Scratch(unittest.TestCase):
@@ -59,6 +62,14 @@ class Scratch(unittest.TestCase):
 
 
 class Home(Scratch):
+    def setUp(self) -> None:
+        super().setUp()
+        if sys.platform == "win32":
+            # Option copies need no privileged Steam link. The wait tests
+            # use the real game lock but never start a game in a loading slot.
+            self.enterContext(mock.patch.object(Path, "symlink_to", autospec=True))
+            self.enterContext(mock.patch.object(lab, "loading_place", side_effect=io.BytesIO))
+
     def test_a_game_gets_the_users_options_with_its_own_changes(self) -> None:
         before = {path.name: path.read_text() for path in self.options.iterdir()}
         root = lab.make_home(3)
@@ -160,6 +171,7 @@ class Home(Scratch):
             self.assertEqual(game.play(), "broken off")
         play.assert_not_called()
 
+    @needs_flock
     def test_a_home_belongs_to_one_run_and_only_its_own_leftover_is_ended(self) -> None:
         with mock.patch.object(lab, "open_games", lambda: {41: 1, 42: 2, 99: None}), mock.patch.object(lab.os, "kill") as kill:
             with lab.claim_home(1):
@@ -198,6 +210,7 @@ class Jobs(Scratch):
             with self.subTest(line), self.assertRaises(ValueError):
                 lab.job(1, line)
 
+    @needs_flock
     def test_the_list_is_taken_from_the_top_and_can_grow(self) -> None:
         jobs = self.lab / "jobs.txt"
         jobs.parent.mkdir(parents=True)
@@ -215,6 +228,7 @@ class Jobs(Scratch):
             self.assertIsNone(lab.take(jobs))
         self.assertEqual(jobs.read_text(), "one\n")
 
+    @needs_flock
     def test_breaking_off_ends_the_games_and_starts_no_other(self) -> None:
         jobs, started = self.lab / "jobs.txt", threading.Event()
         jobs.parent.mkdir(parents=True)
@@ -237,6 +251,7 @@ class Jobs(Scratch):
         stop.assert_called_once()
         self.assertEqual(jobs.read_text(), "d2_t4 main 5 d2/main\n")
 
+    @needs_flock
     def test_the_seat_is_free_after_the_run(self) -> None:
         jobs, held = self.lab / "jobs.txt", []
         jobs.parent.mkdir(parents=True)
@@ -251,6 +266,7 @@ class Jobs(Scratch):
         self.assertEqual(held, [(None, True)] * 2)
         self.assertFalse(self.lock.exists())
 
+    @needs_flock
     def test_one_broken_game_does_not_end_the_others(self) -> None:
         jobs = self.lab / "jobs.txt"
         jobs.parent.mkdir(parents=True)

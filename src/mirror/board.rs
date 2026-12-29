@@ -257,7 +257,20 @@ pub(super) fn write_plots(
                 terrain
             };
         tile.hills = hills;
-        tile.feature = ground.feature;
+        // Preserve impassability on Apocalypse Mode comet craters (`FEATURE_COMET_LAKE`)
+        // and unknown/modded features (e.g. Terra Mirabilis impassable Natural Wonders)
+        // where the host reports plot.i = true and the feature name is outside vocab.json.
+        // Known vanilla features keep their exact rules entry; mountains are already
+        // impassable by terrain.
+        tile.feature = if ground.feature.is_none()
+            && tile.terrain != unknown
+            && tile.terrain != crate::name!("mountain")
+            && (plot.i || plot.f.as_deref() == Some("FEATURE_COMET_LAKE"))
+        {
+            Some(crate::name!("ice"))
+        } else {
+            ground.feature
+        };
         tile.resource = resource_of(known, resources);
         // ★★★ WHAT IS ALREADY IMPROVED. An unimproved-looking world makes CIVVIS
         // order builders forever: 19 of them for one city in one measured run.

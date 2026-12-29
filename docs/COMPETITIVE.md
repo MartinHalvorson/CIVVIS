@@ -1,5 +1,11 @@
 # Competitive Civ VI baseline
 
+> **Plain-English overview:** CIVVIS aims to play Civilization VI using sound,
+> fair competitive principles rather than relying on AI stat cheats. This
+> document covers how CIVVIS aligns with Civilization Players League (CPL)
+> conventions. To play against CIVVIS AI in Single Player, subscribe to
+> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201).
+
 The **Civilization Players League (CPL)** is CIVVIS's source of truth for
 competitive Civ VI rules, mods and tournament conventions. We are working
 towards full alignment. For a match, follow the rules for its event and season,

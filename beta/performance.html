@@ -7,7 +7,7 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>CIVVIS Performance · CIVVIS.ai</title>
-<meta name="description" content="How fast the CIVVIS simulator plays a whole game, how many times faster that is than Civilization VI itself, how long self-play games take, and how the speed has grown.">
+<meta name="description" content="How fast the CIVVIS simulator plays whole Civilization VI games, how many times faster that is than human play, and how simulation throughput powers smarter no-cheat AI.">
 <link rel="canonical" href="https://civvis.ai/charts/civvis-performance/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
@@ -420,6 +420,7 @@
   .fine { margin-top: 10px; }
   .fine > summary { width: max-content; max-width: 100%; color: var(--faint); font-size: 11.5px; cursor: pointer; }
   .fine > summary:hover, .fine[open] > summary { color: var(--accent); }
+  .fine > summary:focus-visible { color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   details.fine > .rank-note { max-width: 860px; margin-top: 6px; padding-top: 0; border-top: 0; }
 
   /* The fastest game on video: the record's picture, which plays the video
@@ -840,7 +841,8 @@
   .speed-gap-part.is-waits { background: var(--series-2); }
   .speed-gap-part.is-outside { background: var(--series-3); }
   .speed-gap-part.is-last { border-radius: 0 4px 4px 0; }
-  .speed-gap-part:hover, .speed-gap-part:focus-visible { filter: brightness(1.15); outline: none; }
+  .speed-gap-part:hover { filter: brightness(1.15); }
+  .speed-gap-part:focus-visible { filter: brightness(1.15); outline: 2px solid var(--accent); outline-offset: 1px; }
   #speed-gap-keys { margin-top: 8px; color: var(--text); }
   #speed-gap-keys b { margin-left: 2px; color: var(--gold); font-weight: 700; font-variant-numeric: tabular-nums; }
   .speed-gap-sign { margin-right: 6px; color: var(--faint); }
@@ -1105,6 +1107,34 @@
   .res-tip b { min-width: 4.2em; color: #fff; font-weight: 700; text-align: right; }
   .res-tip span.n { margin-left: auto; padding-left: 8px; color: var(--faint); }
   .res-tip .res-linekey { width: 12px; }
+
+  .site-foot { margin-top: 8px; }
+  .foot-cta {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    padding: 16px 0 14px; border-top: 1px solid rgba(102, 192, 244, 0.14);
+  }
+  .foot-cta-label {
+    margin-right: 4px; color: var(--muted); font-size: 12px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .foot-link {
+    display: inline-flex; align-items: center; padding: 6px 12px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--panel); color: var(--text); font-size: 13px; font-weight: 600;
+    text-decoration: none; white-space: nowrap;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+  }
+  .foot-link:hover, .foot-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; transform: translateY(-1px); }
+  .foot-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .foot-link.is-battle {
+    border-color: rgba(232, 69, 75, 0.55);
+    background: linear-gradient(135deg, #7c0d14 35%, #cf2f36); color: #fff3e8;
+    box-shadow: 0 2px 10px rgba(225, 50, 55, 0.28);
+  }
+  .foot-link.is-battle:hover, .foot-link.is-battle:focus-visible {
+    border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
+  }
+  .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
 </style>
 </head>
 <body>
@@ -1921,6 +1951,17 @@
       </section>
     </div>
   </main>
+  <footer class="shell site-foot">
+    <nav class="foot-cta" aria-label="Next steps">
+      <span class="foot-cta-label">Ready to try CIVVIS?</span>
+      <a class="foot-link is-battle" href="../../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="foot-link" href="../../">Watch live simulator</a>
+      <a class="foot-link" href="../../download/">Download offline CLI</a>
+      <a class="foot-link" href="../elo-rankings/">ELO Rankings</a>
+      <a class="foot-link" href="../../home/">Home</a>
+    </nav>
+    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
+  </footer>
   <div class="res-tip" id="perf-tip" role="presentation" hidden></div>
 
   <script type="application/json" id="performance-data">null</script>

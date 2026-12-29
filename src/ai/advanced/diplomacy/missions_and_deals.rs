@@ -61,11 +61,26 @@ impl AdvancedAi {
         let worth = self.incoming_deal_value(g, pid, deal, plan);
         let affordable = g.players[pid].gold >= deal.request_gold
             && (deal.request_gpt <= 0.0 || deal.request_gpt <= g.available_deal_gpt(pid) + 1e-9);
+        let no_city_requested = deal
+            .trade
+            .as_ref()
+            .is_none_or(|trade| trade.request.cities.is_empty());
+        let acute_recovery_peace = deal.peace
+            && self.plays_planning_rules()
+            && no_city_requested
+            && plan.strategy == GrandStrategy::Recovery
+            && self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            && (g.military_power(pid) < g.military_power(deal.from) * 0.65
+                || g.player_city_ids(pid)
+                    .iter()
+                    .map(|cid| g.city_amenity_surplus(&g.cities[cid]))
+                    .sum::<i64>()
+                    <= -10);
         // `edge-unit-rushes-from-the-capital`: the rush takes no friendship
         // from the owner of its target and no peace from the rival its war
         // is pressing. See `advanced/edge_unit_takes_the_soft_city.rs`.
         let accept = affordable
-            && worth >= 0.0
+            && (worth >= 0.0 || (acute_recovery_peace && worth >= -180.0))
             && !(deal.peace && self.refuses_peace_from(g, pid, deal.from, plan))
             && !self.edge_rush_refuses_deal(g, deal.from, deal.friendship, deal.peace);
         (worth, accept)
@@ -305,4 +320,73 @@ fn peace_advice_uses_the_existing_plan_and_does_not_end_the_war() {
     assert!(g.pending_deals.is_empty());
     g.at_war.clear();
     assert!(!ai.welcomes_peace(&g, 0, 1, 27, 1));
+}
+
+#[test]
+fn acute_recovery_peace_accepts_modest_non_city_tribute_with_frozen_parity() {
+    let mut g = Game::new_full(2, 24, 16, 88_211, 250, 0, false);
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+    }
+    let cap = g.found_city_for(0, (4, 6), None);
+    let away = g.found_city_for(1, (14, 10), None);
+    let home_pos = g.cities[&cap].pos;
+    let away_pos = g.cities[&away].pos;
+    g.units.clear();
+    g.spawn_test_unit("warrior", 0, home_pos);
+    for _ in 0..8 {
+        g.spawn_test_unit("knight", 1, away_pos);
+    }
+    g.record_contact(0, 1);
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    g.players[0].gold = 600.0;
+    g.turn = 120;
+    g.board_written();
+
+    let deal = DiplomaticDeal {
+        id: 7,
+        from: 1,
+        to: 0,
+        give_gold: 0.0,
+        give_gpt: 0.0,
+        request_gold: 400.0,
+        request_gpt: 0.0,
+        open_borders: false,
+        friendship: false,
+        peace: true,
+        alliance: None,
+        joint_war_target: None,
+        demand: false,
+        promise: None,
+        trade: None,
+        expires: g.turn,
+    };
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: Some(cap),
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let (worth, accept) = ai.deal_response(&g, 0, &deal, &plan);
+    assert!(
+        (-180.0..0.0).contains(&worth),
+        "fixture: modest negative peace worth ({worth})"
+    );
+    assert!(
+        accept,
+        "planning seat in acute outgunned Recovery accepts affordable non-city peace down to -180 worth"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert!(
+        !frozen.deal_response(&g, 0, &deal, &plan).1,
+        "frozen rival preserves strict >= 0.0 peace threshold"
+    );
 }

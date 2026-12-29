@@ -1,5 +1,14 @@
 # The speed timeline
 
+> **Plain-English overview:** To build a stronger Civilization VI AI without
+> giving it stat cheats, CIVVIS needs to test strategies across vast numbers of
+> simulated games. This document explains how the
+> [CIVVIS Performance](https://civvis.ai/charts/civvis-performance/) timeline
+> measures how many times faster than a human game each simulation mode runs.
+> Want to play against the resulting AI inside Civilization VI? Subscribe to
+> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> (no external app required).
+
 How many times faster than a person a game of Civilization VI gets played.
 CIVVIS Performance shows it at the top of the page, over the computer control
 chart and its tables of sums, under the title the project owner gave it on

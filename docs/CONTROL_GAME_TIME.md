@@ -1,5 +1,13 @@
 # The computer control benchmark
 
+> **Plain-English overview:** This document tracks how fast CIVVIS plays a full
+> verification match inside the real Sid Meier's Civilization VI (from launch to
+> victory screen), powering the benchmark chart on
+> [CIVVIS Performance](https://civvis.ai/charts/civvis-performance/).
+> Just want to play against CIVVIS AI yourself in Single Player? Subscribe to
+> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> — it runs directly inside Civ VI with no separate setup needed.
+
 How long one game takes with CIVVIS at the controls of Civilization VI
 itself, end to end.
 
