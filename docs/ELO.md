@@ -1492,6 +1492,25 @@ The weakest spots are duels before turn 75, where the board says little more
 than the ratings do, tables of four with the site's own rivals between turns
 75 and 125, and tables without a Diplomatic victory.
 
+### In self-play
+
+Every row of a strategy test (`gene_screen`) carries `finish`: the share of the other
+majors the seat finished ahead of. It is 1 for a win, and otherwise goes by how close
+the last board had each player to winning, which is the place Game Elo counts.
+`tools/deity_gene_screen.py` shows its difference beside the win's, and the Game Elo
+the two add up to (220 for the win, 160 for the finish).
+
+A win says little about five of the six players at a table. How much more the finish
+says, as the number of games it saves: over 5,806 six-player games between agents,
+counting those rated 1400 to 1600, one game told their ratings apart as well by its
+finish as 2.0 games did by who won (95% interval 1.9 to 2.2). Game Elo came to 1.5
+and the place by final Score to 0.4. The finish was read by a model fitted to other games.
+
+This was not shown for a seat that rarely wins. In 1,900 games of one agent among
+stronger house rivals nearly all the wins were one agent's, SwingVote's, and among
+the agents rated above 1300 the finish followed the rating only weakly (correlation
+0.06, against 0.20 for the win). So it counts toward no verdict of the tool.
+
 ### Where it does not apply
 
 A later start than the Ancient era, a Tactics arena and a board seen only in

@@ -115,6 +115,26 @@ fn whoever_did_not_win_is_placed_by_how_close_it_came() {
 }
 
 #[test]
+fn a_finish_counts_the_rivals_left_behind() {
+    let mut game = game_of(4, vec![]);
+    game.turn = 150;
+    let clocks = |pid: usize| vec![("science", [190.0, 153.0, 170.0, 200.0][pid])];
+    let stopped = finish(&game, clocks).unwrap();
+    assert_eq!(stopped[&1], 1.0, "the closest, when nobody won");
+    assert!(stopped[&1] > stopped[&2] && stopped[&2] > stopped[&0] && stopped[&0] > stopped[&3]);
+    game.winner = Some(3);
+    let won = finish(&game, clocks).unwrap();
+    assert_eq!(won[&3], 1.0, "whoever wins has beaten everybody");
+    assert_eq!(won.values().sum::<f64>(), 2.0, "half the pairs, whoever they are");
+    assert!(won[&1] > won[&2] && won[&2] > won[&0]);
+    game.players[1].alive = false;
+    assert_eq!(finish(&game, clocks).unwrap()[&1], 0.0, "out of the game is last");
+    // The place the reading of a finished game goes by is the same one.
+    let table = table(&game, rated, clocks).unwrap();
+    assert!(elo(&table, 2) > elo(&table, 0) && elo(&table, 0) > elo(&table, 1));
+}
+
+#[test]
 fn an_unrated_player_is_read_off_the_board_from_the_tenth_turn() {
     let mut game = game_of(4, vec![]);
     let rating = |pid: usize| (pid != 0).then_some(1500.0);

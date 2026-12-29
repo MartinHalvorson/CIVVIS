@@ -81,6 +81,7 @@ pub(super) fn play_game_with_target(
         .zip(thread_cpu_seconds())
         .map(|(from, to)| to - from);
     let closed = table.closed_victories();
+    let finish = finishes(&world);
     let mut rows = Vec::new();
     for (index, &seat) in seating.majors.iter().enumerate() {
         if table.pinned_lane(index).is_some() {
@@ -89,6 +90,7 @@ pub(super) fn play_game_with_target(
         let genome = table.genome_on_the_row(index);
         let mut row = row_for_seat(&world, game, seed, seat, genome, secs);
         row.cpu_secs = cpu_secs;
+        row.finish = finish.get(&seat).copied();
         row.victories_off = closed.clone();
         if profile.cpl {
             row.table = tables::CPL.to_string();
@@ -107,6 +109,20 @@ pub(super) fn play_game_with_target(
         rows.push(row);
     }
     rows
+}
+
+/// [`Row::finish`] of every major, to three decimals.
+fn finishes(world: &Game) -> BTreeMap<usize, f64> {
+    let clocks = |pid: usize| {
+        let roads = AdvancedAi::victory_clocks(world, pid);
+        let named = roads
+            .iter()
+            .filter_map(|road| Some((road.target.as_str(), road.finish_turn?)));
+        named.collect()
+    };
+    let shares = civvis::game_elo::finish(world, clocks).unwrap_or_default();
+    let short = |(pid, share): (usize, f64)| (pid, (share * 1000.0).round() / 1000.0);
+    shares.into_iter().map(short).collect()
 }
 
 /// What one game is played on and by whom. All of it follows from the profile,
@@ -721,6 +737,12 @@ mod tests {
             };
             let (whole, left) = (play(None), play(Some(10)));
             assert!(whole.iter().any(|row| row.win), "Score ends the whole one");
+            for rows in [&whole, &left] {
+                let finish: Vec<f64> = rows.iter().map(|row| row.finish.unwrap()).collect();
+                let pairs = finish.iter().sum::<f64>();
+                assert!((pairs - 2.0).abs() < 0.01, "half of all pairs: {finish:?}");
+                assert!(rows.iter().all(|row| !row.win || row.finish == Some(1.0)));
+            }
             for (whole, left) in whole.iter().zip(&left) {
                 assert_eq!(left.turn, 10);
                 assert!(!left.win && left.victory.is_empty());
