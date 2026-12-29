@@ -997,6 +997,50 @@ for _, mode in ipairs({"closing", "gone", "delayed", "pending", "active", "settl
 	end
 end
 
+-- The native camera queues a trip to the capital during a paired
+-- return. Reassert the last world target even if it still looks right.
+for _, mode in ipairs({"still", "moved", "split", "follow", "advanced", "menu", "observer", "reload", "missing"}) do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	local ui = h.shared.UI
+	local x, y, calls = 117.25, 34.75, {}
+	ui.GetMapLookAtWorldTarget = function() return x, y end
+	ui.GetPlotCoordFromWorld = function() return 11, 3 end
+	if mode ~= "missing" then
+		ui.FocusMap = function(a,b) calls[#calls + 1] = {a,b,h.localPlayer} end
+	end
+	h.shared.Options = {GetUserOption=function() return 1 end}
+	h.shared.UserConfiguration = {IsQuickMovement=function() return false end}
+	h.shared.PlayersVisibility = {[0]={IsVisible=function() return true end, IsUnitVisible=function() return true end}}
+	h.shared.UnitManager.GetUnit = function() return {GetX=function() return 8 end, GetY=function() return 5 end} end
+	fire(h.hooks.loaded); h.toFirst()
+	h.agent.UI.RequestAction("end")
+	local open = h.X.CivvisSoloOpen
+	for _ = 1, 12 do h.frame(.05); if open.prepared then break end end
+	assert(open.prepared and open.paired)
+	h.localPlayer = 1
+	fire(h.hooks.changed, 1)
+	assert(#calls == 0)
+	if mode == "moved" then x, y = 230, 10 end
+	if mode == "split" then h.processing = true; h.frame(.05); h.processing = false end
+	if mode == "follow" then
+		fire(h.hooks.move, 1, 42, 8, 5)
+		assert(h.camera and h.camera[1] == 8)
+	end
+	if mode == "advanced" then h.close(1); h.open(2) end
+	if mode == "menu" then h.menu = {IsHidden=function() return false end} end
+	if mode == "observer" then h.observer = 2 end
+	if mode == "reload" then h.X.CivvisSoloMark = function() end end
+	h.localPlayer = 0
+	fire(h.hooks.changed, 0)
+	x, y = 87, 22
+	fire(h.hooks.camera); fire(h.hooks.changed, 0)
+	if mode == "still" or mode == "moved" or mode == "split" or mode == "advanced" then
+		assert(#calls == 1 and calls[1][1] == 117.25 and calls[1][2] == 34.75 and calls[1][3] == 0, mode)
+	else
+		assert(#calls == 0, mode)
+	end
+end
+
 -- Inspecting a city while waiting should survive the stock UI's
 -- DeselectAllCities on both changes. Re-read the city on the return.
 for _, mode in ipairs({"own", "changed", "closed", "foreign", "lost", "captured", "unit", "city", "menu", "talk", "lens"}) do
@@ -1033,6 +1077,9 @@ for _, mode in ipairs({"own", "changed", "closed", "foreign", "lost", "captured"
 	fire(h.hooks.changed, 0)
 	if mode == "own" or mode == "changed" then
 		assert(selected and selected[1] == (mode == "own" and 8 or 9) and selected[2] == false and selected[3] == 0, mode)
+		assert(h.X.CivvisSoloReselect == open)
+		h.frame(.05)
+		assert(not h.X.CivvisSoloReselect, "a missing event must not change the next click")
 	else
 		assert(not selected, mode)
 	end
@@ -1055,6 +1102,48 @@ do
 	for _ = 1, 12 do h.frame(.5) end
 	assert(not h.X.CivvisSoloHandoff and not h.X.CivvisSoloViewer and (h.alpha or .7) == .7)
 	assert(not h.cover and #h.sent == 0 and h.active == 2)
+end
+
+-- Skip the stock city panel's second entrance only on automatic
+-- reselection. A real click on that very same city must still animate.
+do
+	local playing, changed, calls = {}, {}, 0
+	local state = {CivvisSoloMark=function() end}
+	local hidden, production, current = false, false, 8
+	local function finish() calls = calls + 1 end
+	local env = setmetatable({
+		ContextPtr={GetID=function() return "CityPanel" end, IsHidden=function() return hidden end,
+			LookUpControl=function() return {IsHidden=function() return not production end} end},
+		Controls={CityPanelAlpha={SetToEnd=finish}, CityPanelSlide={SetToEnd=finish}},
+		UI={GetHeadSelectedCity=function()
+			return current and {GetID=function() return current end, GetOwner=function() return 0 end}
+		end},
+		Game={GetLocalPlayer=function() return 0 end},
+		LuaEvents={CivvisSoloPlaying=event(playing)}, Events={CitySelectionChanged=event(changed)},
+		ExposedMembers=state,
+	}, {__index=_G})
+	local name = "ToolTipLoader_CivvisProduction.lua"
+	run(name, env); run(name, env)
+	assert(#changed == 0)
+	fire(playing); fire(playing)
+	assert(#changed == 1)
+	local function restoring()
+		state.CivvisSoloReselect = {person=0, inspected=8, returned=state.CivvisSoloMark, paired=true}
+	end
+	local function pick(id, owner) fire(changed, owner or 0, id, 0, 0, 0, true) end
+	pick(8); assert(calls == 0)
+	restoring(); fire(changed, 0, 8, 0, 0, 0, false)
+	pick(8); pick(8)
+	assert(calls == 2 and not state.CivvisSoloReselect)
+	restoring(); pick(9); pick(8)
+	restoring(); pick(8, 1)
+	restoring(); hidden = true; pick(8); hidden = false
+	restoring(); production = true; pick(8); production = false
+	restoring(); current = 9; pick(8); current = 8
+	restoring(); state.CivvisSoloMark = function() end; pick(8)
+	restoring(); state.CivvisSoloReselect.paired = nil; pick(8)
+	restoring(); env.Controls.CityPanelSlide = nil; pick(8)
+	assert(calls == 2, "do not skip other city panel animations")
 end
 
 -- The tooltip extension loads several times before the production
@@ -1396,6 +1485,30 @@ do
 	for _=1,12 do h.frame(.1) end
 	assert(h.localPlayer==1 and not moved(14,9)); fire(h.hooks.camera)
 	assert(at[1]==33 and at[2]==20, "the handoff keeps the person's place")
+end
+-- A click can arrive before the first update of a rival's turn.
+-- A city carried over from our own turn still permits following.
+for _, mode in ipairs({"carried", "first", "changed", "closed", "late"}) do
+	local h = game(0, {embedded=true, lineup="site"})
+	local city = (mode == "carried" or mode == "changed" or mode == "closed") and 7 or nil
+	h.shared.Options = {GetUserOption=function() return 1 end}
+	h.shared.UserConfiguration = {IsQuickMovement=function() return false end}
+	h.shared.PlayersVisibility = {[0]={IsVisible=function() return true end, IsUnitVisible=function() return true end}}
+	h.shared.UnitManager.GetUnit = function() return {GetX=function() return 8 end, GetY=function() return 5 end} end
+	h.shared.UI.GetHeadSelectedCity = function() return city and {GetID=function() return city end} end
+	fire(h.hooks.loaded); h.toFirst()
+	if mode == "late" then h.frame(.04) end
+	if mode == "closed" then city = nil
+	elseif mode ~= "carried" then city = 8 end
+	h.frame(.04)
+	local function follows()
+		h.camera = nil
+		fire(h.hooks.move, 1, 42, 8, 5)
+		return h.camera ~= nil
+	end
+	assert(follows() == (mode == "carried" or mode == "closed"), "inspecting city at first update: " .. mode)
+	city = nil; h.frame(.04)
+	assert(follows(), "following after city closed")
 end
 -- The remaining fixtures use desktop, missing-app and scripted seats
 -- that the Workshop loader does not create. Let the source harness set
