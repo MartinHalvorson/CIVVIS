@@ -191,3 +191,52 @@ fn a_seat_with_only_stronger_rivals_keeps_the_later_answer() {
         assert_eq!(ai.answers_the_faith_of(&g, 0, 1), majors <= SMALL_TABLE);
     }
 }
+
+/// Seat 0 of a live board with `faith-war-at-match-point-2`, told `table`, once
+/// it has opened. Seat 1 founded the religion; seat `person` is the person's.
+fn told(g: &mut Game, table: &str, person: Option<usize>) -> AdvancedAi {
+    Arc::make_mut(&mut g.host_observed).insert((4, 8));
+    g.human_seats = person.into_iter().collect();
+    g.turn = 1;
+    let mut ai = AdvancedAi::new();
+    ai.enable_adaptive_early_victory();
+    ai.enable_faith_war_at_match_point_2();
+    crate::strategies::sit_at(&mut ai, table).unwrap();
+    ai.choose_early_victory(g, 0);
+    ai.reads_the_table(g, 0);
+    ai
+}
+
+#[test]
+fn with_the_gene_a_table_leaves_its_own_crusade_alone() {
+    let ours = "jack:me,holy,tourist,swing,siege";
+    let mut g = level_board(6);
+    // The founder is LeapOfFaith's; the person sits elsewhere and may be unmet.
+    for person in [Some(5), None] {
+        let ai = told(&mut g, ours, person);
+        assert!(ai.is_our_tables_faith(&g, 1));
+        assert!(!ai.answers_the_faith_of(&g, 0, 1));
+        assert!(!ai.faith_war_v2_bars_pact(&g, 0, 1));
+    }
+    // The person's own religion is answered, by a met founder at once.
+    let ai = told(&mut g, ours, Some(1));
+    assert!(ai.answers_the_faith_of(&g, 0, 1));
+    assert!(ai.faith_war_v2_bars_pact(&g, 0, 1));
+}
+
+#[test]
+fn with_the_gene_a_strangers_faith_is_still_answered() {
+    let mut g = level_board(6);
+    for (table, why) in [
+        ("jack:me,holy", "Civilization VI plays the other rivals"),
+        ("jack:me", "alone at the table"),
+        (
+            "tourist:me,swing,siege,moonshot,swing",
+            "nobody plays for Religion",
+        ),
+    ] {
+        let ai = told(&mut g, table, Some(5));
+        assert!(!ai.is_our_tables_faith(&g, 1), "{why}");
+        assert!(ai.answers_the_faith_of(&g, 0, 1), "{why}");
+    }
+}
