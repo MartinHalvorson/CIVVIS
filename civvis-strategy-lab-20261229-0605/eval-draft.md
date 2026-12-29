@@ -34,6 +34,7 @@ observation of a turn. For orders replay the history frame by frame as in
 target. A new order can change what the planner remembers. The next host
 observation stays fixed.
 
+Use Online speed, a 74 by 46 Continents map, nine city-states and 250 turns.
 In the simulator, keep the same map, game index, civilization, seat, target
 and five RHAI v5 opponents in each pair. Check the actual rules in the
 returned rows. The mixed profile uses the common rules, all victories and
@@ -89,22 +90,12 @@ A gain is a defeat that became a win. A loss is the reverse. The change
 is 100 times gains less losses divided by pairs. Each ± is one standard
 error of the paired differences. The intervals are conservative 95%
 intervals for individual comparisons. Take 97.5% Clopper–Pearson limits
-for the fraction of maps that flip and for the fraction of gains among
-flips. Bound their product after transforming the latter fraction to twice
-its value less one. Use the full range for the latter if nothing flips.
+for the fraction of maps that flip, `q`, and the share of gains among flips,
+`p`. Evaluate `100 × q × (2p − 1)` at the four corners and keep the extremes. Use the full range for `p` if nothing flips.
 The intervals allow for sparse changes. Testing many ideas still makes
 chance findings likely.
 
-| Change | Profile | First seed | Wins / pairs | Gains / losses | Change (pp ± SE) | 95% interval (pp) |
-|---|---|---:|---:|---:|---:|---:|
-| Earlier Feudalism | Mixed | 1863800000 | 264 → 262 / 600 | 5 / 7 | −0.33 ± 0.58 | −2.75 to +1.89 |
-| Earlier Feudalism | Science | 1863600000 | 391 → 387 / 800 | 65 / 69 | −0.50 ± 1.45 | −4.54 to +3.38 |
-| Drop Industrial Zone priority | Mixed | 1863200000 | 264 → 270 / 600 | 26 / 20 | +1.00 ± 1.13 | −2.28 to +4.78 |
-| Drop Industrial Zone priority | Science | 1863400000 | 296 → 293 / 600 | 28 / 31 | −0.50 ± 1.28 | −4.48 to +3.26 |
-| Repeat on fresh starts | Science | 1868500000 | 488 → 474 / 1000 | 40 / 54 | −1.40 ± 0.97 | −4.41 to +1.08 |
-| Earlier Spies | Mixed | 1866300000 | 358 → 357 / 800 | 13 / 14 | −0.12 ± 0.65 | −2.41 to +2.08 |
-| Earlier Spies | Science | 1866500000 | 400 → 406 / 800 | 45 / 39 | +0.75 ± 1.15 | −2.41 to +4.21 |
-| Drop both Monument triggers | Science | 1868700000 | 310 → 292 / 600 | 61 / 79 | −3.00 ± 1.97 | −8.73 to +1.86 |
+{{TABLE}}
 
 Use `science-feudalism-for-builders` at `e1489a49eb`,
 `industrial-zone-claims-the-producer-queue` at `5edb512d6e` for the
