@@ -1,10 +1,7 @@
--- Little-endian wasm32 memory, one Lua number per four-byte word. Each seat
--- has its own dense initial image. Reads beyond its memory still find nil.
--- Generated code reads and writes aligned words by itself.
+-- Little-endian wasm32. Generated code indexes aligned words directly.
 do
     local byte, char, concat, floor = string.byte, string.char, table.concat, math.floor
-    -- What the memory holds at the start, as text: a second table of numbers
-    -- would take thirty times the room.
+    -- As text the initial data takes 1/30 of the space of a number table.
     local start = {}
     local function trap() error("planner memory out of bounds") end
 
@@ -12,9 +9,7 @@ do
         start[#start+1] = a
         start[#start+1] = s
     end
-    -- The first decision also has to allocate the seat's entire memory.
-    -- Use the same interruptible fill as the running engine for gaps in
-    -- the image. Keep the direct loop for callers without a scheduler.
+    -- Yield while filling startup gaps if a scheduler is present.
     local function zero(m,first,stop)
         if stop<=first then return end
         if m.yield then
@@ -25,9 +20,8 @@ do
     end
     function M.new(tick)
         local m = { size=initial, limit=initial*65536, fuel=1024, yield=tick }
-        -- A complete word can go straight into the array. Fill the gap
-        -- before it, including the destination for a partial write that
-        -- needs to read its neighbors. Segments may overlap or go back.
+        -- Zero gaps and any neighbors a partial write reads. Segments
+        -- can overlap or go backwards.
         local filled = 0
         for j=1,#start,2 do
             local a, s = start[j], start[j+1]
@@ -42,8 +36,7 @@ do
             end
             zero(m,filled,need)
             M.write(m,a,s)
-            -- M.write charges only complete 4 KiB groups. Thousands
-            -- of short segments can otherwise run without a checkpoint.
+            -- Charge the tail left out of M.write's 4 KiB groups.
             if tick then M.step(m,floor((#s%4096+3)/4)) end
             if done>filled then filled = done end
         end
@@ -52,9 +45,7 @@ do
         return m
     end
 
-    -- Lua can double a 64 MiB array when a seat passes 256 Wasm pages.
-    -- Leave room for actual writes by omitting untouched words from the
-    -- last quarter of that block onward. Only a missing key takes this path.
+    -- Leave room for writes before Lua doubles the array at 256 pages.
     local unused = {__index=function(m,i)
         if type(i)=="number" and i>=0 and i%1==0 and i*4<m.limit then return 0 end
     end}
