@@ -83,12 +83,14 @@ def fixtures(options):
                 field[enemy - int(enemy > seat)] = "ffa-raid"
         if options["order_limit"] is not None:
             match["order-limit"] = options["order_limit"]
+        if options.get("audit_builders"):
+            match["audit-builders"] = True
         match["opponents"] = ",".join(field)
         yield match
 
 
 def plan(binary_hash, *, candidate, seed, pairs, reference="jack", draft="random",
-         refuse=None, through=None, order_limit=None, field="mixed"):
+         refuse=None, through=None, order_limit=None, field="mixed", audit_builders=False):
     require(audit.valid_hash(binary_hash), "expected a SHA-256 of the executable")
     require(audit.natural(seed) and audit.natural(pairs) and 1 <= pairs <= 10000
             and seed + pairs <= 2**64, "invalid size or seed range")
@@ -101,6 +103,9 @@ def plan(binary_hash, *, candidate, seed, pairs, reference="jack", draft="random
                    draft=draft, refuse=refuse, through=through, order_limit=order_limit)
     if field != "mixed":
         options["field"] = field
+    require(type(audit_builders) is bool, "invalid builder review option")
+    if audit_builders:
+        options["audit_builders"] = True
     return dict(format="civvis-ffa-series-1", executable=binary_hash,
                 options=options, games=list(fixtures(options)))
 
@@ -144,6 +149,10 @@ def read_pair(data, game, binary_hash):
             check_receipts(call, game.get("order-limit"))
             previous = call["turn"]
         check_reviews(row)
+        if game.get("audit-builders"):
+            check_builders(row)
+        else:
+            require(row.get("builders") is None, "unexpected builder review")
         require(result["turn"] == 1 or previous > 0, "missing planning trace")
         if result["finished"]:
             require(result["victory"] in VICTORIES and result["turn"] <= (game["through"] or 250),
@@ -160,6 +169,27 @@ def read_pair(data, game, binary_hash):
             return {**record, "planning": calls, "arm": None}
         require(play_only(rows[0]) == play_only(rows[1]), "identical players diverged")
     return arms
+
+
+def check_builders(row):
+    units = set()
+    policies = (None, "serfdom", "public_works")
+    end = row["result"]["turn"]
+    require(isinstance(row.get("builders"), list), "missing builder review")
+    for unit in row["builders"]:
+        pos = unit["pos"]
+        require(audit.natural(unit["unit"]) and unit["unit"] not in units
+                and audit.natural(unit["turn"]) and 1 <= unit["turn"] <= end
+                and audit.natural(unit["charges"]) and unit["charges"] > 0
+                and isinstance(pos, list) and len(pos) == 2 and all(type(i) is int for i in pos)
+                and audit.identifier(unit["action"]) and isinstance(unit["jobs"], list)
+                and all(unit[k] in policies for k in ("before", "after")), "invalid builder review")
+        units.add(unit["unit"])
+        last = unit["turn"]
+        for job in unit["jobs"]:
+            require(audit.natural(job["turn"]) and last <= job["turn"] <= end
+                    and audit.identifier(job["job"]), "invalid builder job")
+            last = job["turn"]
 
 
 def check_receipts(call, limit):
@@ -324,6 +354,7 @@ def review(root, expected):
     diagnostics = {arm: Counter() for arm in ARMS}
     focal = {arm: Counter() for arm in ARMS}
     decisions = {arm: {} for arm in ARMS}
+    builders = {arm: Counter() for arm in ARMS}
     metrics = ("cities", "pop", "raw_prod", "sci", "cul", "happy", "cities_lost")
     samples = {turn: [] for turn in (30, 50, 80, 100)}
     games = record["games"]
@@ -348,6 +379,9 @@ def review(root, expected):
         flags.extend(dict(fixture=i, arm=arm, seat=entry["seat"], turn=entry["turn"])
                      for arm, row in arms.items() for entry in row["separation"] if entry["review"])
         for arm, row in arms.items():
+            for unit in row.get("builders") or ():
+                policy = (unit["before"] or "neither") if unit["before"] == unit["after"] else "changed"
+                builders[arm].update({policy: 1, "units": 1, "charges": unit["charges"], "jobs": len(unit["jobs"])})
             for note in row.get("reviews", []):
                 state = note["outcome"] or ("withheld" if note["planned"] else "refused")
                 decisions[arm].setdefault(note["reason"], Counter())[state] += 1
@@ -370,7 +404,7 @@ def review(root, expected):
                    outcomes=Counter(outcomes), victories=victories, firsts=None,
                    winners=winners, focal_victories=focal_victories,
                    checkpoints={}, planning_us={}, orders=diagnostics, focal_orders=focal,
-                   decisions=decisions)
+                   decisions=decisions, builders=builders if record["options"].get("audit_builders") else None)
     for arm, calls in timing.items():
         if calls:
             calls.sort()
@@ -403,7 +437,9 @@ def play_one(root, index, binary, game, binary_hash):
     path = receipt(root, index)
     command = [str(binary), "ffa", "--measure-time"]
     for key, value in game.items():
-        if value is not None:
+        if key == "audit-builders" and value is True:
+            command.append("--audit-builders")
+        elif value is not None:
             command.extend(("--" + key, str(value)))
     # Keep interrupted or invalid attempts for inspection. Never score a
     # truncated file and never overwrite a previously completed fixture.
@@ -450,6 +486,7 @@ def main(argv=None):
     create.add_argument("--field", choices=tuple(POOLS), default="mixed")
     create.add_argument("--refuse", choices=("pacts", "luxuries", "both"))
     create.add_argument("--order-limit", type=int)
+    create.add_argument("--audit-builders", action="store_true")
     create.add_argument("--through", type=int)
     for name in ("play", "review"):
         cmd = commands.add_parser(name)

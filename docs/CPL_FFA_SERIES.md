@@ -58,6 +58,7 @@ separate from development and control games.
 | `--draft public_pressure` | After the leader bans, show one opposing raider before picking and seat the pressure player there. |
 | `--refuse luxuries`, `pacts` or `both` | Apply the same refusals to every player. |
 | `--order-limit N` | Submit only the first N orders per major per turn. City-states use ordinary turns. |
+| `--audit-builders` | Replay committed orders to inspect the charges and jobs of newly acquired Builders. |
 | `--through T` | Review openings at a cutoff without scoring a series win. |
 
 ## Read the report
@@ -93,6 +94,11 @@ separate from development and control games.
   seat can be eliminated before it acts. A player appearing during
   resolution increments `unplanned_seats`. Inspect both counts alongside
   applied orders and drops. An aborted game cannot enter the results.
+* With the [Builder review](CPL_FFA_STRATEGY.md#count-actual-builders),
+  `builders` counts the measured seat's units by the active policy at
+  creation. `changed` means the policy was different before and after that
+  order. Total initial charges and completed jobs include all these groups.
+  The second pass runs after play, outside the planning time.
 * Inspect `forced_resolutions` for a city decision completed by the host
   after the submitted orders ran out. Counts cover the entire table.
   An extra answer has no player receipt. Check this especially when

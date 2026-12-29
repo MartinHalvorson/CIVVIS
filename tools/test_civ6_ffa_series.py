@@ -298,6 +298,28 @@ class Series(unittest.TestCase):
             self.assertEqual(2, run.call_count)
             self.assertEqual(1, self.review()["incomplete_attempts"])
 
+    def test_builder_replay_tracks_the_birth_window_and_subsequent_jobs_separately(self):
+        plan = self.create(audit_builders=True)
+        self.assertIs(plan["games"][0]["audit-builders"], True)
+        rows = sample(plan)
+        path = series.receipt(self.root, 0)
+        path.write_bytes(encode(rows))
+        with self.assertRaisesRegex(ValueError, "missing builder review"):
+            self.review()
+        birth = dict(unit=38, turn=60, pos=[3, 2], charges=5, before="serfdom", after="serfdom",
+                     action="end_turn", jobs=[dict(turn=61, job="mine")])
+        rows[0]["builders"] = []
+        rows[1]["builders"] = [birth, dict(birth, unit=39, after=None, jobs=[])]
+        path.write_bytes(encode(rows))
+        self.assertEqual(dict(units=2, serfdom=1, changed=1, charges=10, jobs=1),
+                         self.review()["builders"]["candidate"])
+        for edits in (dict(unit=38), dict(charges=True), dict(before="other"),
+                      dict(jobs=[dict(turn=59, job="mine")]), dict(jobs=[dict(turn=301, job="mine")])):
+            with self.subTest(edits=edits), self.assertRaisesRegex(ValueError, "builder"):
+                rows[1]["builders"][1] = {**birth, "unit": 39, **edits}
+                path.write_bytes(encode(rows))
+                self.review()
+
     def test_mandatory_answers_are_visible_without_changing_the_primary_comparison(self):
         plan = self.create(pairs=3)
         for i in range(3):
