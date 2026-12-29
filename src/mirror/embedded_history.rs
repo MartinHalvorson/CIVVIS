@@ -319,17 +319,19 @@ impl EventsRead {
             self.dedications.seen = through;
             return;
         };
-        let mut suffix = String::with_capacity(shifted(self.text.len(), &edits) - start);
+        // All edits are in settled turns. Let the string move the untouched
+        // boards once, without first copying them into a second journal.
+        let end = edits.last().unwrap().end;
+        let mut replacement = String::with_capacity(shifted(end, &edits) - start);
         let mut at = start;
         for edit in &edits {
-            suffix.push_str(&self.text[at..edit.start]);
-            suffix.push_str(&edit.text);
+            replacement.push_str(&self.text[at..edit.start]);
+            replacement.push_str(&edit.text);
             at = edit.end;
         }
-        suffix.push_str(&self.text[at..]);
+        let removed = end - start - replacement.len();
         let text = std::rc::Rc::make_mut(&mut self.text);
-        text.truncate(start);
-        text.push_str(&suffix);
+        text.replace_range(start..end, &replacement);
 
         // Readers can be dormant for several turns. Translate each cursor,
         // including a cursor midway through the retired turn, independently.
@@ -374,7 +376,7 @@ impl EventsRead {
                 std::rc::Rc::make_mut(&mut hit.lines).truncate(keep);
             }
         }
-        self.recent.replace_suffix(text, start);
+        self.recent.retire(text, start, end, removed);
     }
 }
 

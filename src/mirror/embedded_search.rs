@@ -9,6 +9,7 @@ use super::line_hits;
 use std::collections::VecDeque;
 
 type Range = (usize, usize);
+const RECENT_FRAMES: usize = 8;
 
 #[derive(Default)]
 pub(super) struct Recent {
@@ -16,14 +17,28 @@ pub(super) struct Recent {
 }
 
 impl Recent {
-    pub(super) fn replace_suffix(&mut self, raw: &str, start: usize) {
-        // Keep the allocations. The changed suffix is the only part the
-        // readers that were current need to search again.
-        self.frames.truncate(1);
-        if let Some(frame) = self.frames.front_mut() {
-            frame.index(raw, start);
-        } else {
-            self.append(raw, start);
+    /// The edits replaced old bytes start..end with a shorter stretch.
+    /// Whole appends past that cut are identical, including their relative
+    /// word links. The first word need no longer be aligned in memory:
+    /// searches try all four alignments and verify hits in the actual text.
+    pub(super) fn retire(&mut self, raw: &str, start: usize, end: usize, removed: usize) {
+        let changed = self.frames.partition_point(|frame| frame.start < end);
+        let old = self.frames.drain(..changed).next();
+        for frame in &mut self.frames {
+            frame.start -= removed;
+            frame.end -= removed;
+            frame.words -= removed;
+            for newline in &mut frame.newlines {
+                *newline -= removed;
+            }
+        }
+        // Reuse the old allocation for the changed lines. An expired gap
+        // before eight intact frames is searched directly, as in append.
+        let until = self.frames.front().map_or(raw.len(), |frame| frame.start);
+        if start < until && self.frames.len() < RECENT_FRAMES {
+            let mut edited = old.unwrap_or_default();
+            edited.index(&raw[..until], start);
+            self.frames.push_front(edited);
         }
     }
 
@@ -32,7 +47,7 @@ impl Recent {
         // turn. Keep its opening sweep, up to six replans and the new frame
         // together until retirement replaces the suffix. A longer sequence
         // remains correct through the ordinary scan of an expired gap.
-        if self.frames.len() == 8 {
+        if self.frames.len() == RECENT_FRAMES {
             self.frames.rotate_left(1);
         } else {
             self.frames.push_back(Frame::default());
@@ -180,6 +195,60 @@ impl Frame {
             }
         }
         out.truncate(unique);
+    }
+}
+
+#[test]
+fn retiring_turns_keeps_unchanged_indexes_at_every_new_alignment() {
+    for cut in 1..=4 {
+        for kept in [0, 1, 3, RECENT_FRAMES, RECENT_FRAMES + 1] {
+            let mut raw = String::new();
+            let mut index = Recent::default();
+            let add = |raw: &mut String, index: &mut Recent, text: &str| {
+                let start = raw.len();
+                raw.push_str(text);
+                index.append(raw, start);
+            };
+            add(&mut raw, &mut index, "abcde prefix\n\"state\" early\r\n");
+            let start = raw.find('"').unwrap();
+            add(&mut raw, &mut index, "é settled 1234567\nkept line\r\n");
+            let end = raw.find("1234567").unwrap() + 7;
+            for n in 0..kept {
+                add(
+                    &mut raw,
+                    &mut index,
+                    &format!("{n} é order_refused {n} order_refused\r\n\"state\" new\n\n"),
+                );
+            }
+            let newest = index.frames.back().unwrap().previous.as_ptr();
+            let replacement = format!("\"state\"{}\n", "x".repeat(end - start - cut - 8));
+            raw.replace_range(start..end, &replacement);
+            index.retire(&raw, start, end, cut);
+            if kept > 0 {
+                assert_eq!(index.frames.back().unwrap().previous.as_ptr(), newest);
+            }
+            add(&mut raw, &mut index, "another order_refused\n");
+            assert!(index.frames.len() <= RECENT_FRAMES);
+            for from in std::iter::once(0).chain(raw.match_indices('\n').map(|(at, _)| at + 1)) {
+                for needle in [
+                    "",
+                    "\"state\"",
+                    "é order",
+                    "order_refused",
+                    "kept line",
+                    "xxxxxxx",
+                    "settled",
+                    "1234567",
+                    "another",
+                ] {
+                    let mut expected = vec![];
+                    let mut actual = vec![];
+                    line_hits(&raw, from, needle, &mut expected);
+                    assert_eq!(index.hits(&raw, from, needle, &mut actual), raw.len());
+                    assert_eq!(actual, expected, "{cut} {kept} {from} {needle:?}");
+                }
+            }
+        }
     }
 }
 
