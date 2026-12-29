@@ -107,6 +107,19 @@ class WhatGoesAndWhatStays(unittest.TestCase):
         self.assertIn("35 to delete", said[0])
         self.assertIn("dry run", said[-1])
 
+    def test_dry_run_distinguishes_builds_from_idle_and_unknown_stages_across_pages(self):
+        api = Cloudflare(30)
+        api.rows[0]["stages"] = [{"name": "build", "started_on": START.isoformat(), "status": "failure"}]
+        api.rows[1]["stages"] = [{"name": "deploy", "status": "success"}]
+        api.rows[2]["stages"] = None
+        api.rows[3]["stages"] = [None, {"name": "build", "status": "unknown"}]
+        api.rows[-1]["stages"] = [{"name": "build", "status": "idle", "started_on": None},
+                                  {"name": "deploy", "status": "success", "started_on": START.isoformat()}]
+        code, said = run(api, dry_run=True)
+        self.assertEqual(code, 0)
+        self.assertIn("30 retained deployments (1 started, 1 idle, 28 unknown)", " ".join(said))
+        self.assertTrue(all(method == "GET" for method, _ in api.calls))
+
     def test_a_refusal_is_counted_and_the_rest_still_go(self):
         api = Cloudflare(10, refuses=(2, 4))
         code, said = run(api, keep=3)
