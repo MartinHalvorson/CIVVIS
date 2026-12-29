@@ -121,6 +121,41 @@ class Series(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "decision outcome"):
             self.review()
 
+    def test_changed_orders_cannot_be_counted_again_under_a_different_index(self):
+        plan = self.create(order_limit=2)
+        rows = sample(plan)
+        for row in rows:
+            row["submissions"] = [dict(seat=i, planned=6, submitted=2, turn=1) for i in range(10)]
+            row["calls_per_seat"] = [1] * 10
+        call = rows[1]["planning"][0]
+        before, after = dict(type="move", unit=4), dict(type="move", unit=7)
+        call.update(planned_by_kind={"move": 2, "fortify": 4}, rebound=1,
+                    changes=[dict(index=0, planned=before, bound=after, outcome="committed")])
+        note = dict(turn=1, index=1, order=before, reason="defend", error=None, planned=True,
+                    submitted=True, outcome="committed", bound=before, committed=True)
+        rows[1]["reviews"] = [note]
+        path = series.receipt(self.root, 0)
+        path.write_bytes(encode(rows))
+        self.assertEqual(1, self.review()["decisions"]["candidate"]["defend"]["committed"])
+        call.update(committed_by_kind={"move": 1, "fortify": 1})
+        path.write_bytes(encode(rows))
+        with self.assertRaisesRegex(ValueError, "extra reviewed commitment"):
+            self.review()
+        call.update(committed_by_kind={"fortify": 2})
+        path.write_bytes(encode(rows))
+        with self.assertRaisesRegex(ValueError, "receipt kind"):
+            self.review()
+        call.update(committed=1, committed_by_kind={"move": 1}, dropped=1, rebound=0,
+                    changes=[dict(index=0, planned=before, bound=None, outcome="dropped")])
+        note.update(index=2, submitted=False, outcome=None, bound=None, committed=None)
+        path.write_bytes(encode(rows))
+        with self.assertRaisesRegex(ValueError, "extra withheld decision"):
+            self.review()
+        call["changes"][0]["planned"] = dict(type="trade")
+        path.write_bytes(encode(rows))
+        with self.assertRaisesRegex(ValueError, "receipt kind"):
+            self.review()
+
     def test_seat_map_and_public_draft_stay_balanced(self):
         plan = self.create(100, draft="public_pressure")
         pairs = Counter((g["map"], g["seat"]) for g in plan["games"])

@@ -229,6 +229,22 @@ def check_receipts(call, limit):
         changes["rebound"] += int(rebound)
     require(all(changes[k] == call[k] for k in ("dropped", "skipped", "rebound")),
             "missing or extra receipt detail")
+    receipt_balance(call)
+
+
+def receipt_balance(call):
+    """Account for every explicit index before matching other decisions by kind."""
+    unchanged = Counter(call["committed_by_kind"])
+    withheld = Counter(call["planned_by_kind"])
+    withheld.subtract(unchanged)
+    for change in call["changes"]:
+        kind = change["planned"]["type"]
+        # A remapped commitment is already in the total for this kind.
+        # Dropped and skipped submissions must not be counted as withheld.
+        counts = unchanged if change["outcome"] == "committed" else withheld
+        counts[kind] -= 1
+        require(counts[kind] >= 0, "receipt kind exceeds the reported count")
+    return unchanged, withheld
 
 
 def check_reviews(row):
@@ -244,8 +260,7 @@ def check_reviews(row):
         if turn != last_turn:
             call = calls[turn]
             changes = {e["index"]: e for e in call["changes"]}
-            remaining = Counter(call["planned_by_kind"])
-            committed = Counter(call["committed_by_kind"])
+            unchanged, withheld = receipt_balance(call)
             last_turn, previous = turn, -1
         order, index, planned = note["order"], note["index"], note["planned"]
         require(isinstance(order, dict) and audit.identifier(order.get("type"))
@@ -255,8 +270,6 @@ def check_reviews(row):
             require(audit.natural(index) and previous < index < call["orders"] and note["error"] is None,
                     "duplicate or missing decision index")
             previous = index
-            remaining[order["type"]] -= 1
-            require(remaining[order["type"]] >= 0, "extra reviewed order")
         else:
             require(index is None and audit.identifier(note["error"]), "invalid planning refusal")
         submitted = planned and index < call["submitted"]
@@ -269,10 +282,12 @@ def check_reviews(row):
                 bound, state = change["bound"], change["outcome"]
             else:
                 bound, state = order, "committed"
+                unchanged[order["type"]] -= 1
+                require(unchanged[order["type"]] >= 0, "extra reviewed commitment")
             success = state == "committed"
-            if success:
-                committed[order["type"]] -= 1
-                require(committed[order["type"]] >= 0, "extra reviewed commitment")
+        elif planned:
+            withheld[order["type"]] -= 1
+            require(withheld[order["type"]] >= 0, "extra withheld decision")
         require(note["bound"] == bound and note["committed"] is success and note["outcome"] == state,
                 "invalid decision outcome")
 
