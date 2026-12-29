@@ -1542,11 +1542,14 @@ impl AdvancedAi {
         for city in g.player_city_ids(pid) {
             let committed = g.cities[&city].queue.first().cloned();
             // A city in ruins has no health for a defender to save: standing
-            // its center up again is its defence.
-            if committed
-                .as_ref()
-                .is_some_and(|head| Self::repairs_the_city_center(g, city, head))
-            {
+            // its center up again is its defence. Likewise, a healthy,
+            // unbesieged Science-endgame city repairing a pillaged Spaceport
+            // or Campus in <= 3 turns keeps its repair ahead of routine land
+            // defenders caused by residual wall damage.
+            if committed.as_ref().is_some_and(|head| {
+                Self::repairs_the_city_center(g, city, head)
+                    || self.science_endgame_vital_repair(g, pid, city, head)
+            }) {
                 continue;
             }
             let siege_defence = self.base.besieged_city_item(g, pid, city);
