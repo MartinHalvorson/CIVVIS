@@ -1,0 +1,141 @@
+use super::*;
+use crate::game::{CongressResolution, CongressSession};
+use crate::protocol::{game_from_save, save_value};
+use crate::rules::Rules;
+
+#[test]
+fn only_the_voters_own_ballot_is_visible_even_on_a_second_look() {
+    let mut g = neighbors();
+    let resolution = crate::name!("trade_policy");
+    g.congress = Some(CongressSession {
+        convened: g.turn,
+        closes: g.turn + 3,
+        resolutions: vec![CongressResolution {
+            id: resolution.to_string(),
+            title: "Trade Policy".into(),
+            choices: vec!["A:1".into(), "B:0".into()],
+            ballots: Default::default(),
+        }],
+    });
+    let vote = |choice: &str| Action::CongressVote {
+        resolution,
+        choice: choice.to_owned(),
+        votes: 1,
+    };
+    g.apply(0, &vote("A:1")).unwrap();
+    let counts = play(&mut g, |v, pid| {
+        if pid == 1 {
+            assert!(v.congress.as_ref().unwrap().resolutions[0]
+                .ballots
+                .is_empty());
+            v.apply(pid, &vote("B:0")).unwrap();
+        }
+        let again = v.player_decision_view(pid);
+        for seen in [&*v, &again] {
+            let ballots = &seen.congress.as_ref().unwrap().resolutions[0].ballots;
+            assert_eq!(ballots.len(), 1);
+            assert_eq!(ballots[&pid], (["A:1", "B:0"][pid].to_owned(), 1));
+        }
+    });
+    assert_eq!((counts.applied, counts.dropped), (1, 0));
+    assert_eq!(g.congress.unwrap().resolutions[0].ballots.len(), 2);
+}
+
+#[test]
+fn a_different_hidden_draw_and_a_later_reload_leave_the_choice_alone() {
+    let base = table(2, 0);
+    let actual = base.rules.future_tree_layout();
+    let other = Rules::for_game(880_151, None, base.base_ruleset, base.future_era);
+    let mut alternate = base.clone();
+    // Alter only the hidden edges. Costs are a host quote and stay public.
+    let sheet = Rules::edit(&mut alternate.rules);
+    for (name, spec) in sheet.techs.iter_mut() {
+        if spec.random_prereqs {
+            spec.requires.clone_from(&other.techs[name].requires);
+        }
+    }
+    for (name, spec) in sheet.civics.iter_mut() {
+        if spec.random_prereqs {
+            spec.requires.clone_from(&other.civics[name].requires);
+        }
+    }
+    sheet.index_tech_ancestors();
+    sheet.index_civic_ancestors();
+    let changed = alternate.rules.future_tree_layout();
+    assert_ne!(actual.techs, changed.techs);
+    assert_ne!(actual.civics, changed.civics);
+    let mut later = base.clone();
+    later.turn = 52;
+    let restored = game_from_save(save_value(&later).unwrap()).unwrap();
+    let first = std::sync::Mutex::new(None);
+    let mut choices = Vec::new();
+    for mut g in [base, alternate, later, restored] {
+        let original = g.rules.future_tree_layout();
+        let counts = play(&mut g, |v, pid| {
+            if pid != 0 {
+                return;
+            }
+            let layout = v.rules.future_tree_layout();
+            let again = v.player_decision_view(pid);
+            assert_eq!(again.rules.future_tree_layout(), layout);
+            for (name, entry) in &layout.techs {
+                assert!(!v.host_research_prerequisites_revealed(*name));
+                assert_eq!(entry.cost, actual.techs[name].cost);
+            }
+            for (name, entry) in &layout.civics {
+                assert!(!v.host_civic_prerequisites_revealed(*name));
+                assert_eq!(entry.cost, actual.civics[name].cost);
+            }
+            let mut seen = first.lock().unwrap();
+            assert_eq!(*seen.get_or_insert_with(|| layout.clone()), layout);
+            let same = layout.techs == actual.techs && layout.civics == actual.civics;
+            let tech = v.available_techs(pid)[usize::from(same)];
+            v.apply(pid, &Action::Research { tech }).unwrap();
+        });
+        assert_eq!((counts.applied, counts.dropped), (1, 0));
+        assert_eq!(g.rules.future_tree_layout(), original);
+        choices.push(g.players[0].research.clone().unwrap());
+    }
+    assert!(choices.windows(2).all(|pair| pair[0] == pair[1]));
+}
+
+#[test]
+fn the_host_still_offers_real_future_choices_as_the_gateways_open() {
+    let mut g = table(2, 0);
+    for (name, spec) in g.rules.techs.iter() {
+        if !spec.random_prereqs {
+            g.players[0].techs.insert(*name);
+        }
+    }
+    for (name, spec) in g.rules.civics.iter() {
+        if !spec.random_prereqs {
+            g.players[0].civics.insert(*name);
+        }
+    }
+    g.board_written();
+    let techs = g.available_techs(0);
+    let civics = g.available_civics(0);
+    let real = g.rules.clone();
+    let counts = play(&mut g, |v, pid| {
+        if pid != 0 {
+            return;
+        }
+        let again = v.player_decision_view(pid);
+        for seen in [&*v, &again] {
+            for &tech in &techs {
+                assert_eq!(seen.host_can_research(pid, tech), Some(true));
+                assert_eq!(seen.rules.techs[tech].requires, real.techs[tech].requires);
+            }
+            for &civic in &civics {
+                assert_eq!(seen.host_can_progress_civic(pid, civic), Some(true));
+                assert_eq!(
+                    seen.rules.civics[civic].requires,
+                    real.civics[civic].requires
+                );
+            }
+        }
+        v.apply(pid, &Action::Research { tech: techs[0] }).unwrap();
+        v.apply(pid, &Action::Civic { civic: civics[0] }).unwrap();
+    });
+    assert_eq!((counts.applied, counts.dropped), (2, 0));
+}

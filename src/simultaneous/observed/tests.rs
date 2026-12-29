@@ -3,6 +3,9 @@ use super::*;
 use crate::game::{Action, DuelTrades, GameOptions, TurnStats};
 use crate::setup::{BaseRuleset, GameSpeed, TurnStructure};
 
+mod limit;
+mod menus;
+
 fn table(majors: usize, minors: usize) -> Game {
     let (width, height) = if majors == 10 { (96, 60) } else { (42, 28) };
     let mut g = Game::new_with(GameOptions {
