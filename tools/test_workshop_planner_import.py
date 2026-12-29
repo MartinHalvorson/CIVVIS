@@ -112,6 +112,13 @@ class QualifiedPages(unittest.TestCase):
             self.assertEqual(planner.certified(), installed)
             self.assertNotIn("lua_cpu_us", installed[1])
 
+    def test_windows_elapsed_samples_stay_out_of_the_cache(self):
+        self.tested["lua_wall_us"] = self.tested.pop("lua_cpu_us")
+        with patch.object(subprocess, "run", side_effect=self.download):
+            installed = planner.from_run(17)
+        self.assertEqual(installed, (self.pages, self.receipt))
+        self.assertNotIn("lua_wall_us", installed[1])
+
     def test_reject_matching_reports_that_no_longer_exercise_the_assault(self):
         for record in (self.receipt, self.tested):
             record["replay"][planner.worker.ASSAULT]["workshop:siege"]["battle_actions"] = ["bombardment"]

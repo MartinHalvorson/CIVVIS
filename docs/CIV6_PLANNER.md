@@ -706,21 +706,26 @@ file with Windows line endings. The build checks that size against the
 largest script known to load in Civ VI. Steam's download size and the
 size of the complete mod are separate measurements.
 
-A fresh build also records `lua_cpu_us` during the existing decision
-comparisons. Find it in `workshop-reports/planner.json` from qualification
-or run the build command above with `--refresh`. Each recording has one
-entry per Lua process. Page loading is shared by that process's seats.
+A fresh build records Lua timings in microseconds during the decision
+comparisons. On macOS and Linux, `lua_cpu_us` measures CPU time. On native
+Windows, Lua 5.1 uses the [Windows C runtime clock](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/clock),
+so `lua_wall_us` includes time spent waiting. Find these measurements in
+`workshop-reports/planner.json` from qualification or run the build command
+above with `--refresh`. Each recording has one entry per Lua process.
+Page loading is shared by that process's seats.
 Each worker starts with the shipped Lua text (`loader: source`). Later
 recordings start fresh processes with bytecode from the same Lua interpreter
 and the same pages (`loader: bytecode`). Use the source samples for startup
 timing. Only the temporary build directory holds the bytecode.
 Each seat reports initialization, genome lookup, all decisions and its
-slowest turn in CPU microseconds. A turn includes its replans. These are
+slowest turn. A turn includes its replans. These are
 short recorded samples, excluding rendering and the rest of the game.
 Cache hits omit timing data. For a speed comparison, use paired runs.
 
 Compare locally built stages on the same machine. Use a quiet host and the
-same Lua 5.1 build for both scripts. Run from the root of a source checkout.
+same Lua 5.1 build for both scripts. On Windows put the native Lua
+executable on PATH. A wrapper that starts a second process would report
+only the wrapper's CPU time. Run from the root of a source checkout.
 
 ```sh
 python3 tools/workshop_benchmark.py /tmp/old/content /tmp/new/content --pairs 3
@@ -730,9 +735,11 @@ python3 tools/workshop_benchmark.py /tmp/old/content /tmp/new/content --pairs 3 
 
 Each pair starts two fresh Lua processes. The first process alternates
 between the old and new stage across pairs. A single changed order or frame
-header invalidates the comparison. The report gives script size, CPU seconds
-for loading and decisions, total elapsed seconds and median paired savings.
-Positive percentages mean less time spent. Loading starts at the first
+header invalidates the comparison. For the whole Lua process, compare
+`replay_user_cpu_s` for user CPU time and `replay_wall_s` for elapsed time.
+The loading, decision and turn fields end in `_cpu_s` on macOS and Linux
+and `_wall_s` on Windows. The report also gives script size and median
+paired savings. Positive percentages mean less time spent. Loading starts at the first
 include. The first decision includes creating the seat. All observed frames
 for one turn count together, including replans. A short fixture can start
 or finish partway through a turn.

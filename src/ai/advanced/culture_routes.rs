@@ -38,7 +38,9 @@ impl AdvancedAi {
         proposed_destination: u32,
         covered: &std::collections::BTreeSet<usize>,
     ) -> Option<(u32, usize)> {
-        if !self.culture_routes_reach_every_rival
+        let armed =
+            self.culture_routes_reach_every_rival || self.large_no_barbarians_planning_game(g);
+        if !armed
             || self.lane_lost
             || self.active_victory_target(g) != Some(super::VictoryTarget::Culture)
             || g.tourism_per_turn(pid) < CULTURE_ROUTE_TOURISM_FLOOR
@@ -134,7 +136,9 @@ impl AdvancedAi {
         origin: u32,
         strategy: GrandStrategy,
     ) -> Option<(f64, u32)> {
-        if !self.culture_routes_reach_every_rival
+        let armed =
+            self.culture_routes_reach_every_rival || self.large_no_barbarians_planning_game(g);
+        if !armed
             || self.lane_lost
             || self.decision_objective(strategy) != GrandStrategy::Culture
             || g.tourism_per_turn(pid) < CULTURE_ROUTE_TOURISM_FLOOR
