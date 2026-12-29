@@ -1386,6 +1386,7 @@
   button:hover { transform: translateY(-1px); background: linear-gradient(180deg, #315048, #223a34); border-color: #57776d; }
   button:active { transform: translateY(0); }
   button:disabled { opacity: .5; cursor: default; pointer-events: none; }
+  button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   button.primary {
     width: 100%; padding: 12px 14px; margin: 0; border-radius: 11px;
     color: #17160f; background: linear-gradient(135deg, #f0d58f, #c99e4e);
@@ -7555,6 +7556,16 @@
     .empire-tabs button { min-height: 36px; box-sizing: border-box; }
     #pediaq { min-height: 36px; box-sizing: border-box; }
     body.civ6-frame #actionpanel .action-option { min-height: 36px; box-sizing: border-box; }
+    .city-head button { min-width: 36px; min-height: 36px; box-sizing: border-box; }
+    .trade-filter { min-height: 36px; box-sizing: border-box; }
+    .empire-card-actions button { min-height: 36px; box-sizing: border-box; }
+    #map-lenses button, #map-lens-sets button, #district-lens-list button { min-height: 36px; height: auto; box-sizing: border-box; }
+    #map-lens-exit { min-height: 36px; height: auto !important; padding: 0 10px !important; box-sizing: border-box; }
+    #map-lenses .overlay-close { flex: 0 0 36px; width: 36px; height: 36px; }
+    .overlay-close:not(#zoomctl .overlay-close):not(#map-lenses .overlay-close)::after { content: ""; position: absolute; inset: -4px -4px -14px -14px; }
+    #zoomctl .overlay-close { flex: 0 0 36px; width: 36px; min-height: 36px; }
+    .hud-fold:not(.turn-plate-fold) { position: relative; }
+    .hud-fold::after { content: ""; position: absolute; inset: -9px -4px -9px -14px; }
   }
   /* The timeline is open over a phone's game, and held sideways the next
      action reaches up over the turn that puts it away. */
