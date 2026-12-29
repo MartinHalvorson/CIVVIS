@@ -25,6 +25,8 @@ fn just_one_known_agent_per_seat_and_no_lobby_overrides() {
         "--seat 10",
         "--candidate jack",
         "--through 0",
+        "--order-limit 0",
+        "--order-limit -1",
         "--through 251",
         "--reference missing",
         "--opponents tourist,moonshot",
@@ -267,8 +269,34 @@ fn a_planned_order_can_be_absent_after_simultaneous_resolution() {
         readings: tx,
     };
     player.take_turn(&mut g.clone(), 0);
-    let row = rx.try_recv().unwrap().finish(&g, g.log.len(), 0);
+    let row = rx.try_recv().unwrap().finish(&g, g.log.len());
     assert_eq!(row["planned_by_kind"]["found_city"], 1);
     assert_eq!(row["orders"], 1);
     assert_eq!(row["committed"], 0);
+}
+
+#[test]
+fn order_budget_is_the_same_for_every_major_and_ends_at_the_actual_prefix() {
+    let setup = parse(
+        "--reference jack --candidate jack --seat 7 --order-limit 1 --through 4 --measure-time",
+    )
+    .unwrap();
+    let [a, b] = setup.pair(4212).unwrap();
+    assert_eq!(a["settings"]["order_limit"], 1);
+    assert_eq!(a["submissions"], b["submissions"]);
+    assert_eq!(a["decisions"], b["decisions"]);
+    assert_eq!(a["towns"], b["towns"]);
+    let rows = a["submissions"].as_array().unwrap();
+    assert_eq!(rows.len(), N * 3);
+    for seat in 0..N {
+        let plans = rows
+            .iter()
+            .filter(|row| row["seat"] == seat)
+            .collect::<Vec<_>>();
+        assert_eq!(plans.len(), 3);
+        assert!(plans
+            .iter()
+            .all(|row| row["submitted"] == row["planned"].as_u64().unwrap().min(1)));
+        assert!(plans.iter().any(|row| row["planned"].as_u64().unwrap() > 1));
+    }
 }

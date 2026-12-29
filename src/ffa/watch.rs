@@ -1,10 +1,11 @@
-//! Time one seat's planning call, then count the orders of each kind
-//! actually present in the host's action log for the same cycle.
+//! Measure the focal planning call and its receipts. On turns with an
+//! order limit also report each major's prefix before host resolution.
 use civvis::action_space::kind_name;
 use civvis::ai::Ai;
 use civvis::game::{Action, Game};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::num::NonZeroUsize;
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 
@@ -16,6 +17,7 @@ pub(super) struct Watch {
 }
 
 pub(super) struct Reading {
+    pub seat: usize,
     turn: u32,
     elapsed_us: u128,
     planned: Orders,
@@ -32,8 +34,16 @@ fn count<'a>(actions: impl Iterator<Item = &'a (usize, Action)>, pid: usize) -> 
 }
 
 impl Reading {
-    pub(super) fn finish(self, g: &Game, start: usize, pid: usize) -> Value {
-        let committed = count(g.log.since(start), pid);
+    pub(super) fn submission(&self, limit: NonZeroUsize) -> Value {
+        let planned = self.planned.values().sum::<usize>();
+        json!({
+            "turn":self.turn,"seat":self.seat,
+            "planned":planned, "submitted":planned.min(limit.get()),
+        })
+    }
+
+    pub(super) fn finish(self, g: &Game, start: usize) -> Value {
+        let committed = count(g.log.since(start), self.seat);
         json!({
             "turn":self.turn,"elapsed_us":self.elapsed_us,
             "orders":self.planned.values().sum::<usize>(), "committed":committed.values().sum::<usize>(),
@@ -55,6 +65,7 @@ impl Ai for Watch {
         let planned = count(g.log.since(at).take_while(|(p, _)| *p == pid), pid);
         let _ = self.readings.send(Reading {
             turn,
+            seat: pid,
             elapsed_us,
             planned,
         });

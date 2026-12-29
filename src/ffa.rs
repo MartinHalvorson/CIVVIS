@@ -8,10 +8,13 @@ use civvis::setup::{
     BaseRuleset, GameSpeed, MapScript, MapSize, MapTopology, StartPosition, TurnStructure,
     WorldAge, PREMIER_MAPS,
 };
-use civvis::simultaneous::{step_observed_cycle, SimultaneousCensus};
+use civvis::simultaneous::{
+    step_observed_cycle, step_observed_cycle_with_limit, SimultaneousCensus,
+};
 use civvis::strategies::{self, PlayerStrategy};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
+use std::num::NonZeroUsize;
 
 mod record;
 mod refusals;
@@ -44,6 +47,7 @@ struct Practice {
     candidate: Seat,
     through: Option<u32>,
     measure: bool,
+    order_limit: Option<NonZeroUsize>,
 }
 
 fn agent(id: &str) -> Result<Seat, String> {
@@ -65,6 +69,7 @@ impl Practice {
         let (mut reference, mut candidate) = ("jack", None);
         let mut through = None;
         let mut measure = false;
+        let mut order_limit = None;
         let mut refuse = None;
         let mut seen = BTreeSet::new();
         let mut args = args.iter().map(String::as_str);
@@ -80,6 +85,13 @@ impl Practice {
                 .next()
                 .ok_or_else(|| format!("missing value for {key}"))?;
             match key {
+                "--order-limit" => {
+                    order_limit = Some(
+                        value
+                            .parse::<NonZeroUsize>()
+                            .map_err(|_| "need a positive order limit")?,
+                    );
+                }
                 "--refuse" => {
                     refuse = Some(match value {
                         "luxuries" => Refusal::Luxuries,
@@ -145,6 +157,7 @@ impl Practice {
             candidate: agent(candidate.ok_or("specify a candidate player")?)?,
             through,
             measure,
+            order_limit,
         })
     }
 
@@ -271,7 +284,7 @@ impl Practice {
             if !ai.uses_player_observation() {
                 return Err(format!("{} requires full-board access", row.id));
             }
-            if self.measure && pid == self.seat {
+            if self.order_limit.is_some() || (self.measure && pid == self.seat) {
                 ai = Box::new(watch::Watch {
                     inner: ai,
                     readings: tx.clone(),
@@ -286,6 +299,7 @@ impl Practice {
         let mut trace = record::Trace::default();
         let mut counts = SimultaneousCensus::default();
         let mut planning = self.measure.then(Vec::new);
+        let mut submissions = self.order_limit.map(|_| Vec::new());
         g.set_fog_memory(true);
         g.set_war_ledger(false);
         while !g.is_finished() && g.turn <= g.max_turns {
@@ -297,11 +311,24 @@ impl Practice {
             let turn = g.turn;
             let start = g.log.len();
             let next_id = g.next_id;
-            if !step_observed_cycle(&mut g, &mut ais, &mut counts) || counts.aborted {
+            let ran = match self.order_limit {
+                Some(budget) => {
+                    step_observed_cycle_with_limit(&mut g, &mut ais, &mut counts, budget)
+                }
+                None => step_observed_cycle(&mut g, &mut ais, &mut counts),
+            };
+            if !ran || counts.aborted {
                 return Err(format!("aborted {arm} on seed {}, turn {turn}", g.seed));
             }
-            if let Some(plans) = &mut planning {
-                plans.extend(rx.try_iter().map(|r| r.finish(&g, start, self.seat)));
+            for call in rx.try_iter() {
+                if let (Some(rows), Some(limit)) = (&mut submissions, self.order_limit) {
+                    rows.push(call.submission(limit));
+                }
+                if call.seat == self.seat {
+                    if let Some(row) = &mut planning {
+                        row.push(call.finish(&g, start));
+                    }
+                }
             }
             trace.committed(&g, start, next_id, turn, self.seat);
         }
@@ -312,7 +339,7 @@ impl Practice {
             .is_finished()
             .then(|| record::field(&g, g.reported_turn()));
         Ok(json!({
-            "field":trace.field,"ending":ending,
+            "submissions":submissions,"field":trace.field,"ending":ending,
             "arm":arm,"agent":focal.id,"roster":lineup.iter().map(|r|r.id).collect::<Vec<_>>(),
             "samples":trace.samples,"towns":trace.towns,"payback":trace.payback,"milestones":trace.milestones,"decisions":trace.decisions,
             "orders":counts,"planning":planning,"trades":trace.trades,"swaps":trace.swaps,"result":{"finished":g.is_finished(),"turn":if g.is_finished(){g.reported_turn()}else{g.turn},
@@ -332,7 +359,7 @@ impl Practice {
             "speed":g.game_speed.id(),"limit":g.max_turns,"turn_structure":g.turn_structure.id(),
             "majors":N,"minors":MINORS,"teams":false,
             "victories":g.victory_conditions,"difficulty":g.difficulty,"bonuses":g.seat_cheat_levels,
-            "observation":"player","visibility":"after_upkeep","refuse":self.refuse.map(Refusal::id),
+            "order_limit":self.order_limit,"observation":"player","visibility":"after_upkeep","refuse":self.refuse.map(Refusal::id),
         });
         let meta = json!({
             "format":"civvis-ffa-1","seed":seed,"map":self.map.id(),"seat":self.seat,

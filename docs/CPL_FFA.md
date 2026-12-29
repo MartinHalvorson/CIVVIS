@@ -98,6 +98,14 @@ eliminations in the record even when the last requested snapshot is missing.
   excludes world preparation, simultaneous commit, communication and
   animation. Compare on the same host under similar load. A clock reading
   is no guarantee that a player acted before an opponent.
+* `--order-limit 16` gives each major the first 16 non-EndTurn orders of
+  its plan. The host truncates plans before resolving them. City-states
+  keep their usual turns. `submissions` records how many orders each major
+  planned and submitted. The table's `orders.planned` counts submitted
+  orders including those of city-states. The focal timing report still
+  describes planning the whole turn. This tests which actions come first
+  under a fixed input budget. It cannot reproduce clicks, lag or elapsed
+  game time. Omit the option for unrestricted practice.
 
 ## Limits of the exercise
 
