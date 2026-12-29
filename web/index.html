@@ -8577,7 +8577,8 @@
           <option value="flat" selected>Flat</option>
           <option value="planet">Planet</option>
         </select></label>
-        <label class="small">World size<select id="np" style="margin-top:4px">
+        <label class="small">World size<select id="np" style="margin-top:4px"
+          title="Number of civilizations, city-states, and map dimensions. Larger worlds take longer per turn.">
           <option value="2">Duel · 2 civs · 3 city-states · 44×26</option>
           <option value="4">Tiny · 4 civs · 6 city-states · 60×38</option>
           <option value="6" selected>Small · 6 civs · 9 city-states · 74×46</option>
@@ -8585,7 +8586,8 @@
           <option value="10">Large · 10 civs · 15 city-states · 96×60</option>
           <option value="12">Huge · 12 civs · 18 city-states · 106×66</option>
         </select></label>
-        <label class="small civ6-hidden tactics-hidden">World shape<select id="mapshape" style="margin-top:4px">
+        <label class="small civ6-hidden tactics-hidden">World shape<select id="mapshape" style="margin-top:4px"
+          title="World geometry: Flat (classic wraparound), Planet (3D globe), Tetrahedron (4-face polyhedron), Möbius strip (two-sided loop), or Portals (linked continents).">
           <option value="flat">Flat</option>
           <option value="planet" selected>Planet</option>
           <option value="tetrahedron">Tetrahedron</option>
@@ -8600,7 +8602,8 @@
              in comp too. comp essentially is every player playing the exact
              same map"). /rules refills it the same way, from each type's
              `group` and the order of `map_groups`. -->
-        <label class="small tactics-custom-only">Map<select id="maptype" style="margin-top:4px">
+        <label class="small tactics-custom-only">Map<select id="maptype" style="margin-top:4px"
+          title="Terrain layout: Original (classic Civ VI scripts), Expanded (custom worlds like Tennis Ball and Grand Canals), Comp (symmetric competitive maps), or Geometric.">
           <optgroup label="Original" data-group="original">
           <option value="lakes">Lakes</option>
           <option value="inland_sea">Inland Sea</option>
@@ -8638,11 +8641,13 @@
           <option value="mobius_strip">Möbius Strip</option>
           </optgroup>
         </select></label>
-        <label class="small civ6-hidden tactics-hidden">Start era<select id="startera" style="margin-top:4px">
+        <label class="small civ6-hidden tactics-hidden">Start era<select id="startera" style="margin-top:4px"
+          title="Starting era for every civilization (Ancient by default).">
           <option value="stone_age" disabled>Stone Age · later</option>
           <option value="ancient" selected>Ancient</option>
         </select></label>
-        <label class="small">Game speed<select id="gamespeed" style="margin-top:4px">
+        <label class="small">Game speed<select id="gamespeed" style="margin-top:4px"
+          title="Turn limit and production/research pacing: Online (250 turns, fastest) through Standard (500) up to Super Ultramarathon (12,500).">
           <option value="online" selected>Online · 250 turns</option>
           <option value="quick">Quick · 330 turns</option>
           <option value="standard">Standard · 500 turns</option>
@@ -8663,12 +8668,12 @@
         <div class="victory-options civ6-hidden" id="victory-options" role="group" aria-labelledby="victory-options-title">
           <h2 id="victory-options-title">Victory conditions</h2>
           <div class="victory-option-grid">
-            <label class="victory-option"><input type="checkbox" id="victory-science" checked>Science</label>
-            <label class="victory-option"><input type="checkbox" id="victory-culture" checked>Culture</label>
-            <label class="victory-option"><input type="checkbox" id="victory-religious" checked>Religion</label>
-            <label class="victory-option"><input type="checkbox" id="victory-diplomatic" checked>Diplomacy</label>
-            <label class="victory-option"><input type="checkbox" id="victory-domination" checked>Domination</label>
-            <label class="victory-option"><input type="checkbox" id="victory-score" checked>Score</label>
+            <label class="victory-option" title="Science Victory: launch the Exoplanet Expedition and reach the destination first."><input type="checkbox" id="victory-science" checked>Science</label>
+            <label class="victory-option" title="Culture Victory: attract more visiting foreign tourists than every other civilization’s domestic tourists."><input type="checkbox" id="victory-culture" checked>Culture</label>
+            <label class="victory-option" title="Religious Victory: spread your founded religion to more than half of every civilization’s cities."><input type="checkbox" id="victory-religious" checked>Religion</label>
+            <label class="victory-option" title="Diplomatic Victory: reach 20 Diplomatic Victory points via World Congress votes, competitions, and wonders."><input type="checkbox" id="victory-diplomatic" checked>Diplomacy</label>
+            <label class="victory-option" title="Domination Victory: control the original capital of every civilization."><input type="checkbox" id="victory-domination" checked>Domination</label>
+            <label class="victory-option" title="Score Victory: hold the highest Empire Score when the turn limit runs out."><input type="checkbox" id="victory-score" checked>Score</label>
           </div>
           <div class="victory-endgame civ6-hidden" id="victory-endgame">
             <label class="small">Mercy Rule<select id="mercyrule" style="margin-top:4px"
@@ -8802,7 +8807,8 @@
             <option value="1">On · each civilization’s own</option>
           </select></label>
         </div>
-        <label class="small game-advanced-setting" data-advanced-order="10">Base game ruleset<select id="baseruleset" style="margin-top:4px">
+        <label class="small game-advanced-setting" data-advanced-order="10">Base game ruleset<select id="baseruleset" style="margin-top:4px"
+          title="Core game ruleset simulated (Civilization VI rules).">
           <option value="civ6" selected>Civ 6</option>
         </select></label>
         <label class="small game-advanced-setting civ6-hidden" data-advanced-order="20">Teams<select id="teams" style="margin-top:4px"
@@ -8814,12 +8820,14 @@
           <option value="pairs">Pairs</option>
           <option value="cpl4v4">CPL seat order</option>
         </select></label>
-        <label class="small game-advanced-setting civ6-hidden" data-advanced-order="30">Leader pool<select id="leaderpool" style="margin-top:4px">
+        <label class="small game-advanced-setting civ6-hidden" data-advanced-order="30">Leader pool<select id="leaderpool" style="margin-top:4px"
+          title="Which roster of leaders can appear: stock Civilization VI leaders or Expanded Historical Figures.">
           <option value="civ6" selected>Civ 6 Leaders</option>
           <option value="historical">Expanded Historical Figures</option>
           <option value="today" disabled>Today's Leaders — roster pending</option>
         </select></label>
-        <label class="small game-advanced-setting civ6-hidden" data-advanced-order="40">Leader selection<select id="leaderselection" style="margin-top:4px">
+        <label class="small game-advanced-setting civ6-hidden" data-advanced-order="40">Leader selection<select id="leaderselection" style="margin-top:4px"
+          title="Automatic assigns random civilizations; Custom lets you choose each seat’s team and leader.">
           <option value="automatic" selected>Automatic selection</option>
           <option value="custom">Custom selection</option>
         </select></label>
@@ -8833,28 +8841,33 @@
             </table>
           </div>
         </div>
-        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="50">Thermal distribution<select id="mappoles" style="margin-top:4px">
+        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="50">Thermal distribution<select id="mappoles" style="margin-top:4px"
+          title="Climate layout: classic hot equator with polar snow, or randomized climate bands.">
           <option value="poles" selected>Hot equator, cold poles</option>
           <option value="randomized">Randomized</option>
         </select></label>
-        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="51">World age<select id="worldage" style="margin-top:4px">
+        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="51">World age<select id="worldage" style="margin-top:4px"
+          title="Terrain relief: New has more Hills and Volcanoes; Old is flatter with fewer hills and mountains.">
           <option value="new" title="As in a tournament lobby: many more Hills, and more Volcanoes.">New</option>
           <option value="standard" title="As in a single-player game." selected>Standard</option>
           <option value="old" title="Flatter ground, with fewer Hills and Volcanoes.">Old</option>
         </select></label>
-        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="52">Start position<select id="startposition" style="margin-top:4px">
+        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="52">Start position<select id="startposition" style="margin-top:4px"
+          title="Starting resource fairness: Balanced places strategic resources near every capital; Legendary adds extra luxuries and Natural Wonders.">
           <option value="balanced" title="As in a tournament lobby: Horses and Iron near every civilization, and no Mountain beside one.">Balanced</option>
           <option value="standard" title="As in a single-player game." selected>Standard</option>
           <option value="legendary" title="Horses and Iron near every civilization, more luxuries and bonus resources, and Natural Wonders as near as they fall.">Legendary</option>
         </select></label>
-        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="53">Disaster intensity<select id="disasters" style="margin-top:4px">
+        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="53">Disaster intensity<select id="disasters" style="margin-top:4px"
+          title="Frequency and severity of floods, storms, droughts, and volcanic eruptions (0 = minimal, 4 = hyperreal).">
           <option value="0" title="As in a tournament lobby: the fewest and the mildest. Better Balanced Game leaves only the volcanoes that are Natural Wonders.">0 · Minimal</option>
           <option value="1">1 · Light</option>
           <option value="2" title="As in a single-player game." selected>2 · Moderate</option>
           <option value="3">3 · Heavy</option>
           <option value="4">4 · Hyperreal</option>
         </select></label>
-        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="54">Barbarians<select id="barbarians" style="margin-top:4px">
+        <label class="small game-advanced-setting civ6-hidden tactics-hidden" data-advanced-order="54">Barbarians<select id="barbarians" style="margin-top:4px"
+          title="Whether barbarian camps spawn in unexplored tiles (Off matches competitive team lobbies).">
           <option value="on" selected>On</option>
           <option value="off" title="As in a tournament team game.">Off</option>
         </select></label>
@@ -8870,20 +8883,22 @@
         <label class="small game-advanced-setting civ6-hidden" data-advanced-order="60">Map seed<input id="mapseed" type="number" min="0" max="9007199254740991" step="1"
           inputmode="numeric" placeholder="Random" aria-describedby="mapseed-hint"
           title="Leave blank for a fresh random map; use a seed to replay one exactly"><small class="setup-number-hint" id="mapseed-hint">Leave blank for a fresh random map.</small><small class="setup-number-hint" id="mapseed-current" hidden>This world is seed <b id="mapseed-current-value"></b> <button type="button" class="mini" id="mapseed-replay" title="Fill in this world’s seed, so the next game replays this exact map and these civilizations">Replay it</button></small></label>
-        <label class="small human-setting civ6-hidden">Leader<select id="leader" style="margin-top:4px">
+        <label class="small human-setting civ6-hidden">Leader<select id="leader" style="margin-top:4px"
+          title="Choose your civilization and leader for play or AI Debugger mode, or leave on Random.">
           <option value="">Random</option>
         </select></label>
-        <label class="small human-setting">Difficulty<select id="difficulty" style="margin-top:4px"></select></label>
+        <label class="small human-setting">Difficulty<select id="difficulty" style="margin-top:4px"
+          title="Difficulty tier: Prince gives AI opponents zero extra bonuses (fair play); King through Deity add standard Civ VI AI yield, combat, and starting-unit handicaps."></select></label>
         <!-- Who the rivals are. Difficulty is what the rules hand them; this
              is how well they play, on an Elo scale pinned to Civilization
              VI's own levels (docs/ELO.md). -->
         <label class="small human-setting civ6-hidden">Rival Civ AI Agent<select id="rivalstrategy" style="margin-top:4px" title="Which of our Civ AI Agents plays every rival. CIVVIS default is our standard AI, the same one for each of them"><option value="">CIVVIS default</option></select><small id="rivalstrategy-note" style="display:block;margin-top:3px;opacity:.75"></small></label>
         <details class="advanced-settings" id="game-advanced-settings" data-advanced-settings="game">
-          <summary><span class="advanced-settings-summary">Advanced Settings<small id="game-advanced-summary">Rules, teams, leaders, climate, seed</small></span></summary>
+          <summary title="Configure rulesets, pre-game teams, custom leaders, climate, disasters, barbarians, and replayable map seeds"><span class="advanced-settings-summary">Advanced Settings<small id="game-advanced-summary">Rules, teams, leaders, climate, seed</small></span></summary>
           <div class="advanced-settings-body" id="game-advanced-settings-body"></div>
         </details>
         <details class="advanced-settings civ6-hidden" id="game-mod-settings" data-advanced-settings="mods">
-          <summary><span class="advanced-settings-summary">Mods<small id="game-mod-summary">3 of 8 selected</small></span></summary>
+          <summary title="Toggle ruleset mods such as Better Balanced Game (BBG) and save preferred Civ VI lobby mod presets"><span class="advanced-settings-summary">Mods<small id="game-mod-summary">3 of 8 selected</small></span></summary>
           <div class="advanced-settings-body">
             <div class="mod-options" role="group" aria-labelledby="mod-options-title">
               <h2 id="mod-options-title">Game mods</h2>
@@ -8920,7 +8935,7 @@
           </div>
         </details>
       </div>
-      <button class="primary" id="setup-start" type="button" hidden>Start new game</button>
+      <button class="primary" id="setup-start" type="button" hidden title="Generate a fresh world using the setup choices above">Start new game</button>
       </div>
     </details>
     <!-- Starts closed. The key is new because every browser that loaded the
@@ -8951,7 +8966,7 @@
       <div class="sec strategy-sec">
         <div class="strategy-track strategy-pick">
           <label class="log-filter"><span>Civ</span>
-            <select id="strategyplayer" aria-label="Whose active AI strategy to show"></select>
+            <select id="strategyplayer" aria-label="Whose active AI strategy to show" title="Choose which civilization’s active victory plan, tech/civic progress, and turn-by-turn decision factors to inspect"></select>
           </label>
         </div>
         <div class="strategy-track strategy-plan-track" id="strategyplantrack">
@@ -8959,11 +8974,11 @@
           <div id="strategyplan"></div>
         </div>
         <div class="strategy-track" id="researchtrack">
-          <div class="strategy-heading"><span>Research</span><span><button class="mini" onclick='openPedia()'>Pedia</button> <button class="mini" onclick='openTree("techs")'>Tree</button></span></div>
+          <div class="strategy-heading"><span>Research</span><span><button class="mini" onclick='openPedia()' title="Open the in-simulator Civilopedia reference for units, buildings, districts, wonders, techs, and civics">Pedia</button> <button class="mini" onclick='openTree("techs")' title="Open the full Technology tree and research path">Tree</button></span></div>
           <div id="research" class="progress-slot"></div>
         </div>
         <div class="strategy-track culture" id="civicstrack">
-          <div class="strategy-heading"><span>Civics</span><button class="mini" onclick='openTree("civics")'>Tree</button></div>
+          <div class="strategy-heading"><span>Civics</span><button class="mini" onclick='openTree("civics")' title="Open the full Civics tree and policy unlock path">Tree</button></div>
           <div id="civics" class="progress-slot"></div>
         </div>
         <div class="strategy-track gene-track" id="geneprogramtrack" hidden>
@@ -8975,14 +8990,14 @@
           <div id="reasoningcontext" class="strategy-reasoning-context"></div>
           <div class="strategy-reason-filters">
             <label class="log-filter"><span>Depth</span>
-              <select id="reasonlevel" aria-label="How deep into this civilization’s reasoning to show">
+              <select id="reasonlevel" aria-label="How deep into this civilization’s reasoning to show" title="Filter how much detail appears below: high-level Grand strategy, major Decisions, or Everything">
                 <option value="strategy">Grand strategy only</option>
                 <option value="decision">Decisions</option>
                 <option value="detail" selected>Everything</option>
               </select>
             </label>
             <label class="log-filter"><span>Topic</span>
-              <select id="reasontopic" aria-label="Which part of this civilization’s reasoning to show">
+              <select id="reasontopic" aria-label="Which part of this civilization’s reasoning to show" title="Filter decision factors to one area such as cities, science, culture, war, religion, or diplomacy">
                 <option value="all">All topics</option>
               </select>
             </label>
