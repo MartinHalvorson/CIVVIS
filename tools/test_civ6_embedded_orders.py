@@ -202,7 +202,8 @@ class RealWorker(unittest.TestCase):
     def test_roster_is_deployment_only_and_does_not_allocate_a_seat(self):
         with worker.Instance(self.wasm) as vm:
             roster = vm.roster()
-            self.assertEqual(roster["foundry"], "ProdMaxxer")
+            self.assertEqual(roster["foundry"], "HammerTime")
+            self.assertEqual(roster["tourist"], "CultureShock")
             self.assertNotIn("stock", roster)
             stamp, data = next(worker.frames(worker.FIXTURE, 1))
             vm.ask(dict(stamp, plan="workshop:foundry", format="tsv"), data)

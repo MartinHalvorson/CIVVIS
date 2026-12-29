@@ -16,7 +16,7 @@ database every AI player reads (Real Strategy v2.3.1 alone edits the base AI
 lists 80 times and changes the war operations, behaviour trees, unit roles,
 28 yield weights and 9 global parameters). So each table is:
 
-- seats 0 and 1: CIVVIS, LeapOfFaith and the #2 of the deal (TouristTrap,
+- seats 0 and 1: CIVVIS, LeapOfFaith and the #2 of the deal (CultureShock,
   SiegeTheDay, JackOfAllTrades in turn), playing as hot seat humans
   (`civ6_hotseat.py --civvis-seats 2`), each by its own decider, with no AI
   bonuses (`--agent-cheat-level` is not given);
@@ -129,8 +129,9 @@ VICTORY_MIX = ((), ("VICTORY_DIPLOMATIC",), ("VICTORY_DIPLOMATIC", "VICTORY_RELI
 #: table, the #2 in turn.
 FIRST = "holy"
 SECONDS = ("tourist", "siege", "jack")
-HANDLES = {"jack": "JackOfAllTrades", "holy": "LeapOfFaith", "tourist": "TouristTrap",
+HANDLES = {"jack": "JackOfAllTrades", "holy": "LeapOfFaith", "tourist": "CultureShock",
            "moonshot": "MoonshotMaven", "siege": "SiegeTheDay", "swing": "SwingVote"}
+FORMER_HANDLES = {"HolyRoller": "holy", "TouristTrap": "tourist"}
 #: The table every game is played at.
 PLAYERS = 6
 CIVVIS_SEATS = 2
@@ -385,8 +386,8 @@ def tally(summaries: list[dict]) -> list[dict]:
         for player in block.get("players") or []:
             # Historical tables used the original handle in both players and winner.
             name = player["name"]
-            if player.get("kind") == "civvis" and name == "HolyRoller":
-                name = HANDLES["holy"]
+            if player.get("kind") == "civvis" and name in FORMER_HANDLES:
+                name = HANDLES[FORMER_HANDLES[name]]
             row = rows.setdefault(name, {"name": name, "kind": player.get("kind"),
                                          "games": 0, "seats": 0, "wins": 0})
             row["games"] += 1
