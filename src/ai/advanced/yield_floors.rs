@@ -72,6 +72,11 @@ use crate::rules::BuildingSpec;
 /// major's. 0.7 puts the measured 0.30–0.50 King ratios at a shortfall of
 /// 0.29–0.57 and a seat at parity at zero.
 pub(crate) const CULTURE_FLOOR_RATIO: f64 = 0.7;
+/// On large No-Barbarians planning boards (e.g. 10p FFA), handicapped rivals
+/// snowball Culture fast enough to win Culture victories by 4-7 tourists and
+/// outpace Tier 3/4 Governments; raise the target share to 0.85 so Amphitheaters
+/// and Theater Squares compete before the Culture gap widens.
+pub(crate) const LARGE_NOBARB_CULTURE_FLOOR_RATIO: f64 = 0.85;
 /// A Theatre Square's bonus at a full shortfall. What it has to beat is not
 /// a lane row but the Campus's `RESEARCH_CAMPUS_COVERAGE` (300 × the research
 /// horizon) and an Industrial Zone's adjacency yields (≈260 for +2 under
@@ -106,7 +111,11 @@ pub(crate) struct YieldFloorFrame {
 /// `1 − ours / (ratio × best)`, clamped to `0..=1`; zero when nobody sets a
 /// bar.
 pub(crate) fn culture_shortfall_from(ours: f64, best: f64) -> f64 {
-    let floor = best * CULTURE_FLOOR_RATIO;
+    culture_shortfall_from_ratio(ours, best, CULTURE_FLOOR_RATIO)
+}
+
+fn culture_shortfall_from_ratio(ours: f64, best: f64, ratio: f64) -> f64 {
+    let floor = best * ratio;
     if floor <= 0.0 {
         return 0.0;
     }
@@ -153,7 +162,15 @@ impl AdvancedAi {
                 .map(|player| culture_per_turn(player.id))
                 .fold(0.0_f64, f64::max)
         });
-        let culture = culture_shortfall_from(culture_per_turn(pid), best);
+        let culture = if self.large_no_barbarians_planning_game(g) {
+            culture_shortfall_from_ratio(
+                culture_per_turn(pid),
+                best,
+                LARGE_NOBARB_CULTURE_FLOOR_RATIO,
+            )
+        } else {
+            culture_shortfall_from(culture_per_turn(pid), best)
+        };
         *self.yield_floor_frame.borrow_mut() = YieldFloorFrame {
             turn: Some(g.turn),
             pid,
@@ -406,6 +423,55 @@ mod tests {
         assert!(
             ai.culture_floor_shortfall(&g, 1) > 0.99,
             "and sets the bar for the rival"
+        );
+    }
+
+    #[test]
+    fn large_nobarb_culture_floor_uses_higher_ratio_with_barbarian_and_frozen_parity() {
+        let mut g = Game::new_full(6, 74, 46, 71_042, 250, 0, false);
+        g.barb_pid = None;
+        let adj = std::sync::Arc::make_mut(&mut g.observed_yield_adjustments);
+        adj.insert(
+            0,
+            crate::rules::Yields {
+                culture: 72.0,
+                ..Default::default()
+            },
+        );
+        adj.insert(
+            1,
+            crate::rules::Yields {
+                culture: 100.0,
+                ..Default::default()
+            },
+        );
+        g.board_written();
+
+        let mut ai = AdvancedAi::new();
+        ai.enable_culture_floor();
+        // At 72 vs 100, legacy 0.70 floor reads 0.0 while 0.85 floor reads > 0.15.
+        assert!(
+            ai.culture_floor_shortfall(&g, 0) > 0.15,
+            "large No-Barbarians floor reacts at 72% of leader Culture"
+        );
+
+        let mut barb_g = g.clone();
+        barb_g.barb_pid = Some(99);
+        let barb_ai = ai.clone();
+        barb_ai.yield_floor_frame.borrow_mut().turn = None;
+        assert_eq!(
+            barb_ai.culture_floor_shortfall(&barb_g, 0),
+            0.0,
+            "Barbarian board keeps legacy 0.70 floor"
+        );
+
+        let mut frozen = ai;
+        frozen.yield_floor_frame.borrow_mut().turn = None;
+        frozen.set_rival_rules_frozen();
+        assert_eq!(
+            frozen.culture_floor_shortfall(&g, 0),
+            0.0,
+            "frozen rival keeps legacy 0.70 floor"
         );
     }
 }

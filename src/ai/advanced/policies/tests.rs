@@ -746,3 +746,83 @@ fn large_no_barbarians_culture_defense_slots_spare_culture_cards_behind_science_
         g_frozen.players[0].policies
     );
 }
+
+#[test]
+fn large_nobarb_bbg_science_appoints_moksha_connoisseur_second_and_magnus_third() {
+    let make_board = |barb: bool| {
+        let mut options = crate::game::GameOptions::new(6, 74, 46, 51_991, 250, 0);
+        options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+        options.barbarians = barb;
+        let mut g = Game::new_with(options);
+        for (i, pos) in [(8, 8), (16, 8), (24, 8)].into_iter().enumerate() {
+            let cid = g.found_city_for(0, pos, None);
+            g.cities.get_mut(&cid).unwrap().pop = 10 - i as i32;
+        }
+        // Grant 6 Governor Titles via civics (no direct counters writes).
+        g.players[0].civics.extend(
+            [
+                "state_workforce",
+                "early_empire",
+                "defensive_tactics",
+                "recorded_history",
+                "guilds",
+                "medieval_faires",
+            ]
+            .into_iter()
+            .map(Name::new),
+        );
+        g.board_written();
+        g
+    };
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 8,
+        assessed_turn: 60,
+    };
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+
+    // On large No-Barbarians BBG boards, 6 titles produce:
+    // Pingala (researcher, grants) + Moksha (connoisseur) + Magnus.
+    let mut g = make_board(false);
+    assert_eq!(g.governor_titles_available(0), 6);
+    ai.strategic_governors(&mut g, 0, &plan);
+    assert!(
+        g.players[0]
+            .governor_roster
+            .get("moksha")
+            .is_some_and(|state| state.promotions.contains("connoisseur")),
+        "BBG Science seat should unlock Moksha Connoisseur by title 5: {:?}",
+        g.players[0].governor_roster.keys().collect::<Vec<_>>()
+    );
+    assert!(
+        g.players[0].governor_roster.contains_key("magnus"),
+        "Magnus should still be appointed as the 3rd anchor by title 6: {:?}",
+        g.players[0].governor_roster.keys().collect::<Vec<_>>()
+    );
+
+    // Barbarian boards and frozen rivals keep Magnus second before Moksha.
+    let mut barb_g = make_board(true);
+    ai.strategic_governors(&mut barb_g, 0, &plan);
+    assert!(
+        !barb_g.players[0].governor_roster.contains_key("moksha"),
+        "Barbarian BBG board keeps Magnus ahead of Moksha at 6 titles: {:?}",
+        barb_g.players[0].governor_roster.keys().collect::<Vec<_>>()
+    );
+
+    let mut frozen_g = make_board(false);
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    frozen.strategic_governors(&mut frozen_g, 0, &plan);
+    assert!(
+        !frozen_g.players[0].governor_roster.contains_key("moksha"),
+        "frozen rival keeps Magnus ahead of Moksha at 6 titles: {:?}",
+        frozen_g.players[0]
+            .governor_roster
+            .keys()
+            .collect::<Vec<_>>()
+    );
+}
