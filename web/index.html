@@ -7314,6 +7314,10 @@
   .fd-link:hover { color: var(--gold-bright); }
   .fd-link:focus-visible { color: var(--gold-bright); outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
   #fd-rivals-note .fd-link { margin: 0; padding: 2px 0; font: inherit; }
+  @media (pointer: coarse) {
+    .fd-step { min-height: 38px; box-sizing: border-box; }
+    .fd-create-foot .fd-link { min-height: 36px; box-sizing: border-box; }
+  }
   #fd-begin {
     padding: 13px 44px; border-radius: 10px; cursor: pointer; font-size: 17px; font-weight: 700;
     letter-spacing: .1em; text-transform: uppercase; color: #1a1407; border: 1px solid #f0d28c;
