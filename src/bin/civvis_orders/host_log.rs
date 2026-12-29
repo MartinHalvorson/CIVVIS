@@ -136,6 +136,7 @@ pub(super) struct ReceiptNeeds {
     pub(super) improvements: bool,
     pub(super) levies: bool,
     pub(super) detours: bool,
+    pub(super) capped_walks: bool,
     pub(super) pillages: bool,
     pub(super) spreader_escape: bool,
 }
@@ -185,7 +186,8 @@ pub(super) fn ledger_evidence_and_states(
         if (*kind == "repair_result" && !needs.repairs)
             || (*kind == "queue_follow_up_unlanded" && !needs.improvements)
             || (*kind == "levy" && !needs.levies)
-            || (matches!(*kind, "move_capped" | "escort_cap_synced") && !needs.detours)
+            || (*kind == "move_capped" && !needs.detours && !needs.capped_walks)
+            || (*kind == "escort_cap_synced" && !needs.detours)
         {
             continue;
         }
