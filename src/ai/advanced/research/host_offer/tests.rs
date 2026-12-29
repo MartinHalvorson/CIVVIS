@@ -191,10 +191,8 @@ fn research_goes_on_when_all_in_its_window_is_hidden() {
             0,
             BTreeMap::from([(mining, false), (steam, open)]),
         )]));
-        g.host_civic_eligibility = Arc::new(BTreeMap::from([(
-            0,
-            BTreeMap::from([(foreign, open)]),
-        )]));
+        g.host_civic_eligibility =
+            Arc::new(BTreeMap::from([(0, BTreeMap::from([(foreign, open)]))]));
         BasicAi::default().research(&mut g, 0);
         (g.players[0].research.clone(), g.players[0].civic.clone())
     };
