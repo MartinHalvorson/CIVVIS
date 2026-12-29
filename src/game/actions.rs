@@ -6537,11 +6537,21 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) -> Result<(), String> {
+        // A simulated FFA recipient knows its own contacts. The sender's
+        // list was removed from this view, even for a pending peace offer.
+        let (viewer, other) = if self.duel_trades == Some(DuelTrades::CplFfa)
+            && self.observed_by == Some(to)
+            && self.host_observed.is_empty()
+        {
+            (to, from)
+        } else {
+            (from, to)
+        };
         if from == to
             || to >= self.players.len()
             || !self.players[from].alive
             || !self.players[to].alive
-            || !self.has_met(from, to)
+            || !self.has_met(viewer, other)
             || self.players[from].is_minor
             || self.players[to].is_minor
             || self.players[from].is_barbarian

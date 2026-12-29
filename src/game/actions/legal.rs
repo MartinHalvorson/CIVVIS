@@ -1851,8 +1851,7 @@ impl Game {
                     // peace action against the city-state itself.
                     if !p.is_minor
                         && self.at_war.contains(&pair(pid, o.id))
-                        && !self.emergency_bars_peace(pid, o.id)
-                        && self.peace_available_at(pid, o.id).is_none()
+                        && self.peace_is_open(pid, o.id).is_ok()
                     {
                         if o.is_minor {
                             acts.push(Action::MakePeace { player: o.id });

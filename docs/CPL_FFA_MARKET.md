@@ -33,3 +33,12 @@ viewer's own valuation of gaining a first copy for a spare, so the quote
 reveals no rival city count. The simulator checks actual holdings and terms
 again at commitment. A person can accept or decline before anything changes
 hands. The live bridge receives no simulated offers.
+
+## Peace offers
+
+For each direct war with a met rival, the FFA seat's menu reflects whether
+the two may settle this turn. This applies to sending an offer, accepting one
+and signing with a city-state. The simulator checks again on commitment.
+The seat gets no war record, expiry turn or reason for the delay. Refresh the
+decision view each turn. The full board keeps the timing rules, including
+the minimum war duration and Joint War commitments.
