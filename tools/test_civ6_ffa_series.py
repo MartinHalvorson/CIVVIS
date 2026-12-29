@@ -145,6 +145,18 @@ class Series(unittest.TestCase):
             self.assertTrue(set(map(series.draft.CIVILIZATIONS.get, banned))
                             .isdisjoint(map(series.draft.CIVILIZATIONS.get, table)))
 
+    def test_both_arms_go_first_on_every_map_and_seat(self):
+        games = self.create(200)["games"]
+        self.assertEqual(list(range(1, 201)), [g["seed"] for g in games])
+        for i in range(0, 200, 10):
+            self.assertEqual(set(series.MAPS), {g["map"] for g in games[i:i + 10]})
+            self.assertEqual(set(range(10)), {g["seat"] for g in games[i:i + 10]})
+        for i in (0, 100):
+            group = games[i:i + 100]
+            self.assertEqual(100, len({(g["seat"], g["map"]) for g in group}))
+            self.assertEqual({5}, set(Counter((g["seat"], g["seed"] % 2) for g in group).values()))
+        self.assertEqual(200, len({(g["seat"], g["map"], g["seed"] % 2) for g in games}))
+
     def test_no_cherry_picking_or_repeated_starts(self):
         plan = self.create(2)
         one = sample(plan)

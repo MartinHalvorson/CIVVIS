@@ -63,7 +63,12 @@ def lineup(terrain, exercise):
 def fixtures(options):
     """Every ten trials cover the table. Each map visits all seats every 100."""
     for i in range(options["pairs"]):
-        lap, index = divmod(i, len(MAPS))
+        lap, slot = divmod(i, len(MAPS))
+        # The executable chooses which arm goes first by seed parity.
+        # Shift the map order every two laps so that no map always runs
+        # the same arm first. A map/seat pair repeats after ten laps in
+        # the opposite parity slot.
+        index = (slot + lap // 2) % len(MAPS)
         terrain = MAPS[index]
         seat = (7 * index + 3 * lap) % 10
         pool = POOLS[options.get("field", "mixed")]

@@ -40,7 +40,9 @@ a successful retry. A changed build needs a new series.
 
 Every ten consecutive fixtures starting at the beginning of a block cover
 ten map scripts and all ten seats. Every hundred cover all map and seat
-combinations. Seat order rotates within the selected field. An announced
+combinations. The map order shifts every twenty fixtures. Over two hundred
+fixtures, each arm runs first once at each combination of map and seat.
+Seat order rotates within the selected field. An announced
 opponent in the public pressure draft replaces the player in that seat,
 even when the field already has raiders. Keep fresh confirmation games
 separate from development and control games.
