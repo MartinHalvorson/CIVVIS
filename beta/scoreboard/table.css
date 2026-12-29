@@ -243,6 +243,15 @@
     .fair-elo-table td.is-value.is-cross::after { top: auto; right: auto; bottom: 6px; left: 2px; font-size: 10px; }
     .fair-elo-table td.is-none::after, .fair-elo-table td.is-sorted.is-none::after { content: none; }
   }
+  /* Standard phones (e.g. 390px): tighten sorted hero numerals slightly so
+     five-character bounds like >=2204 keep breathing room beside neighbours
+     and their cross-table arrow stays clear of the error margin. */
+  @container fair-elo (max-width: 440px) {
+    .fair-elo-table { font-size: 12px; }
+    .fair-elo-table th, .fair-elo-table td { padding: 0 2.5px; }
+    .fair-elo-table td.is-sorted.is-value { font-size: 13.5px; }
+    .fair-elo-table td.is-value.is-cross::after { bottom: 5px; left: 2px; font-size: 9px; }
+  }
   /* The smallest phones. */
   @container fair-elo (max-width: 339px) {
     .fair-elo-table { font-size: 10.5px; }
