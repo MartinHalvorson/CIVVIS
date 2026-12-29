@@ -103,12 +103,33 @@ class OverwriteGuardTests(unittest.TestCase):
             shutil.copy(pathlib.Path(overwrite_guard.__file__), copy)
             result = subprocess.run(
                 [sys.executable, str(copy), "--help"],
-                capture_output=True, text=True, cwd=tmp, check=False,
+                capture_output=True, cwd=tmp, check=False,
             )
         self.assertEqual(
             result.returncode, 0,
             f"the guard cannot run standalone:\n{result.stderr}",
         )
+
+    def test_windows_pipe_preserves_the_verdict(self):
+        """ship captures stdout. On Windows its encoding can be cp1252, which
+        cannot print the merge-base arrow. A traceback also exits with 1,
+        the code ship takes for a real refusal."""
+        head = self.branch_deleting("panel.txt", 0, "Redesign the panel")
+        body_file = self.repo / "body.txt"
+        for body, code, message in (
+            ("", 1, "::error title=overwrite-guard::deletes 30 recent lines from #1109"),
+            ("Supersedes: #1109", 0, "(acknowledged)"),
+        ):
+            with self.subTest(body=body):
+                body_file.write_text(body, encoding="utf-8")
+                result = subprocess.run(
+                    [sys.executable, overwrite_guard.__file__, "--base", self.base,
+                     "--head", head, "--body-file", str(body_file), "--now", str(NOW)],
+                    cwd=self.repo, capture_output=True, encoding="cp1252",
+                    env={**os.environ, "PYTHONIOENCODING": "cp1252:strict"},
+                )
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertIn(message, result.stdout, result.stderr)
 
     def test_deleting_young_work_unacknowledged_fails(self):
         head = self.branch_deleting("panel.txt", 0, "Redesign the panel")

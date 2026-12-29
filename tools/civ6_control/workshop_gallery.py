@@ -357,8 +357,8 @@ def card_three_step_setup() -> str:
           <span class="step-tag">Optional</span>
         </div>
         <div class="step-body">
-          <div class="mock-row is-focus"><span>CIVVIS bonuses</span><span class="select">Lv 4 (Prince) - No bonuses ▾</span></div>
-          <div class="info-box">Keep <b>Match game difficulty</b> or decouple AI cheats independently — from <b>zero-bonus Prince</b> up to <b>Lv 10 (Deity+2)</b>.</div>
+          <div class="mock-row is-focus"><span>CIVVIS bonuses</span><span class="select">Match game difficulty ▾</span></div>
+          <div class="info-box">Defaults to <b>Match game difficulty</b> — or set AI bonuses independently from <b>zero-bonus Prince</b> up to <b>Lv 10 (Deity+2)</b>.</div>
           <div class="check"><span class="box">✓</span><span>CIVVIS competition tactics</span></div>
           <div class="check"><span class="box is-off"></span><span>CIVVIS open playbooks (in Reports)</span></div>
         </div>

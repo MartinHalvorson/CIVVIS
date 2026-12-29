@@ -296,7 +296,7 @@ impl AdvancedAi {
             .chain(avoided)
             .collect();
         let reach = self
-            .builder_reach_safety_on()
+            .builder_reach_safety_on_for(g)
             .then(|| self.builder_reach(g, pid, here, civilian_safety::REACH_SCAN_RADIUS));
         let walk = Self::settle_sooner_walk_flood(g, uid, SEARCH);
         let moves = g.unit_max_moves(uid).max(1.0);

@@ -152,7 +152,7 @@ impl AdvancedAi {
     ///
     /// `false` with the gene off, before anything is read.
     pub(super) fn chop_spares(&self, g: &Game, pos: Pos) -> bool {
-        self.chop_spares_the_worked_tile
+        (self.chop_spares_the_worked_tile || self.large_no_barbarians_planning_game(g))
             && g.map
                 .get(pos)
                 .and_then(|tile| tile.owner_city)
@@ -221,5 +221,46 @@ mod tests {
         opt_in_off_in_both_controllers("chop-spares-the-worked-tile", |ai| {
             ai.chop_spares_the_worked_tile
         });
+    }
+
+    #[test]
+    fn no_barbarians_planning_seat_spares_worked_forest_from_chops() {
+        let mut g = Game::new_full(6, 74, 46, 91_517, 150, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.river_edges = [false; 6];
+            tile.resource = None;
+            tile.improvement = None;
+        }
+        let city = g.found_city_for(0, (10, 10), None);
+        g.cities.get_mut(&city).unwrap().pop = 2;
+        g.players[0].techs.insert(crate::name!("mining"));
+        let wood = (11, 10);
+        g.map.tiles.get_mut(&wood).unwrap().feature = Some(crate::name!("forest"));
+        g.board_written();
+
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
+        assert!(g.barb_pid.is_none());
+        assert!(
+            ai.chop_spares(&g, wood),
+            "large No-Barbarians planning seat spares worked Forest tiles"
+        );
+        assert_eq!(ai.chop_production_payout(&g, 0, wood, "chop_woods"), 0.0);
+
+        let mut with_barbs = g.clone();
+        with_barbs.barb_pid = Some(5);
+        assert!(
+            !ai.chop_spares(&with_barbs, wood),
+            "barbarian-enabled board stays opt-in"
+        );
+        assert!(
+            !AdvancedAi::legacy().chop_spares(&g, wood),
+            "legacy controller remains unchanged"
+        );
     }
 }
