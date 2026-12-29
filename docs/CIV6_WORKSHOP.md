@@ -2016,7 +2016,7 @@ On Prince the stand-in won 27 instead of 39 of 100 and on Deity 45 instead of 47
 open LeapOfFaith decides most games as before (144 of 160, now 147), and the stand-in won 5 instead
 of 3, within chance. The price is variety: such a table has no Culture race.
 
-**With three or four players SwingVote plays for Culture.** The same rule turned round: with few others
+**With two to four players SwingVote plays for Culture.** The same rule turned round: with few others
 there are few to keep their visitors at home, and a Culture Victory comes before the World Congress is
 won. SwingVote won 21 of 240 games as a Diplomat there. Since 2026-12-29 it plans for Culture from its
 first turn with two or three opponents, no teams, Culture Victory and another CIVVIS rival
@@ -2035,7 +2035,20 @@ person, half on Deity and half on Prince:
 | every victory open, 160 maps | 17 -> **23** | 78 -> **75** |
 
 With five players it won no more, and the stand-in did (44 instead of 38 of 80), so larger tables keep
-their Diplomat. All of this is simulated.
+their Diplomat.
+
+Against a single opponent with Religious Victory off the mod always sends SwingVote, and as a Diplomat
+it lost nearly every game. Since the same day it plans for Culture there too. Chosen on 160 maps and
+confirmed on 320 new ones, half on Deity and half on Prince:
+
+| One against one, Religious Victory off | SwingVote wins | The person's stand-in wins |
+|---|---:|---:|
+| Deity, 160 maps | 1 -> **52** | 159 -> **108** |
+| Prince, 160 maps | 1 -> **22** | 159 -> **138** |
+
+With every victory open the mod sends LeapOfFaith to a duel instead, which won 37 of 160 as a crusader.
+Playing for Culture it won 47, within chance, and for Science 11, so it stays a crusader. All of this is
+simulated.
 
 **A city left open is taken, by you or by anyone else.** A rival on Science, Culture or
 Diplomacy builds no army for a war, but it has soldiers, and it uses them on a neighbour's
