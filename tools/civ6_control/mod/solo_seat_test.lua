@@ -826,6 +826,57 @@ do
 	assert(not h.cover and #h.sent == 0 and h.active == 2)
 end
 
+-- The tooltip extension loads several times before the production
+-- panel finishes registering its player-change listener.
+do
+	local playing, changed, calls = {}, {}, {}
+	local hidden, city = true, nil
+	local state = {CivvisSoloMark=function() end}
+	local env = setmetatable({
+		ContextPtr={GetID=function() return "ProductionPanel" end, IsHidden=function() return hidden end},
+		UI={GetHeadSelectedCity=function() return city end},
+		LuaEvents={CivvisSoloPlaying=event(playing)},
+		Events={LocalPlayerChanged=event(changed)},
+		ExposedMembers=state,
+	}, {__index=_G})
+	local name = "ToolTipLoader_CivvisProduction.lua"
+	run(name, {ContextPtr={GetID=function() return "Other" end}})
+	run(name, env); run(name, env)
+	local function refresh(id) calls[#calls + 1] = id end
+	env.OnLocalPlayerChanged = refresh
+	env.Events.LocalPlayerChanged.Add(refresh)
+	env.Events.LocalPlayerChanged.Remove = function(f)
+		assert(f == changed[1]); table.remove(changed, 1)
+	end
+	local pair = {paired=true, seat=3, person=1}
+	state.CivvisSoloHandoff, state.CivvisSoloViewer = pair, 1
+	fire(changed, 3) -- untouched without an active CIVVIS controller
+	fire(playing); fire(playing)
+	assert(#changed == 1)
+	fire(changed, 1) -- no outbound event
+	fire(changed, 3); fire(changed, 1)
+	fire(changed, 3)
+	pair.returned = state.CivvisSoloMark
+	state.CivvisSoloHandoff, state.CivvisSoloViewer = nil, nil
+	state.CivvisSoloOpen = {seat=4, person=1}
+	fire(changed, 1) -- control has already passed to the next rival
+	assert(table.concat(calls, ",") == "3,1", "a hidden panel closed during End Turn")
+	state.CivvisSoloHandoff, state.CivvisSoloViewer = pair, 1
+	fire(changed, 3)
+	state.CivvisSoloMark, state.CivvisSoloHandoff = function() end, nil
+	fire(changed, 1) -- a reload between callbacks
+	state.CivvisSoloHandoff = pair
+	hidden = false
+	fire(changed, 3); fire(changed, 1)
+	hidden, city = true, {}
+	fire(changed, 3); fire(changed, 1)
+	city, state.CivvisSoloViewer = nil, nil
+	fire(changed, 3)
+	state.CivvisSoloViewer, pair.paired = 1, nil
+	fire(changed, 3); fire(changed, 1)
+	assert(table.concat(calls, ",") == "3,1,1,3,1,3,1,3,3,1")
+end
+
 for _, screen in ipairs({"TechTree", "CivicsTree"}) do
 	local playing, changed, builds = {}, {}, {}
 	local capability = screen == "TechTree" and "CAPABILITY_TECH_TREE" or "CAPABILITY_CIVICS_TREE"
