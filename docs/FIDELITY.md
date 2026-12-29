@@ -4409,9 +4409,9 @@ read here. The code is `src/game/barbarians/scout_reports.rs` and `raids.rs`.
 |---|---|
 | It reports land of a full civilization's city that holds an improvement or a district, and the city is what gets raided | the nearest city, Settler or lone unit it saw, and the raid went there |
 | A Settler, a Builder or a soldier is no news, wherever it stands | each was |
-| A civilization it has seen is not reported again, by any camp, for `BARBARIAN_MAX_THROTTLE_PER_RAID` 18 turns less `BARBARIAN_LOWER_THROTTLE_PER_DIFFICULTY` 3 for each level: 9 at Prince, 3 at Emperor, none from Immortal | no pause |
+| A civilization it has seen is not reported again, by any camp, for `BARBARIAN_MAX_THROTTLE_PER_RAID` 18 turns less `BARBARIAN_LOWER_THROTTLE_PER_DIFFICULTY` 3 for each level of that civilization: 9 at Prince, 3 at Emperor, none from Immortal | no pause |
 | Its report waits on the camp's list until the camp can act on it, the last one first | the Scout waited beside its camp |
-| A camp without a Scout raises one on the fifth turn it waits, at any speed, up to two tiles away | a roll of one in five each turn, beside the camp |
+| A camp without a Scout raises one on the fifth turn it waits, at any speed, up to two tiles away; a new camp's first starts up to three away | a roll of one in five each turn, beside the camp |
 
 **The camp.** Its boldness is as the section on raids says. A camp with nobody out
 looks at two lists each turn:
@@ -4440,6 +4440,12 @@ The siege place is a Catapult or its successors for a Melee tribe, heavy cavalry
 a Cavalry one and a ranged ship for a Naval one. Only the Melee tribe has a support
 unit, the Battering Ram. A class the Barbarians have no unit of yet is left out.
 
+The level is that of whoever owns the city: a person's own, a computer player's the
+game's (`Game::barbarian_level_against`). A raid that sets out on the Scout's word at
+once is sized at Prince if a computer player owns the city; one off either list is
+not. A game nobody sits at plays the Barbarians' own level (`barbarian_difficulty`)
+against everybody, because its seats all play Prince, and so does a tournament.
+
 Different Barbarian units one seat has seen, live / simulated: 196 logged games on six-player
 maps, one seat each, against 24 simulated ones on the same setting (144 seats,
 Continents, Online, Deity):
@@ -4454,10 +4460,59 @@ Continents, Online, Deity):
 🟡 A seat still meets more Scouts here than in the game, and fewer city assaults reach
 it. Neither has been explained.
 
-Two things are ours. A party still on the road, or still on its way home, after 15
-turns is given up, because the trees set no limit. And the pause between two reports
-follows the Barbarians' own level (`barbarian_difficulty`, as their party sizes do),
-where the library takes that of the player reported.
+One thing is ours. A party still on the road, or still on its way home, after 15
+turns is given up, because the trees set no limit.
+
+## What a Barbarian camp raises, and when (2026-12-28)
+
+Read in the game's own library (`Barbarian::Instance::OnTurnActivate`,
+`CreateUnits`, `SetWarriorSpawnRate`, `OnUnitDied`; `Barbarian::Manager::DoTurnActivate`,
+`AcquireTechsAndCivics`, `OnCombatOccurred`) and held against 117 logged games. The
+code is `src/game/barbarians/camp_recruits.rs` and `src/game/barbarians.rs`. Reported
+in #12155.
+
+| Rule | The engine before |
+|---|---|
+| A camp has one clock. Its count goes up by one a turn; when it reaches the camp's rate it starts again and the camp raises one unit at most | one clock for spare soldiers and one for a raid, so two soldiers could come on one turn |
+| The unit is somebody the party lacks, melee before ranged before siege before support, the next role if one cannot be raised; failing all, a spare, if the camp has fewer than five | the first role short, or nobody; the spare came besides |
+| A raid sets the rate to two turns and the end of the gathering sets it back. The count stays, so a camp that raised nobody for two turns is ready at once | the raid's first soldier came on the next turn |
+| Of the class it wants it raises the unit of the highest Combat Strength. Ranged Strength is not asked | the best of three draws, by the higher of the two strengths |
+| The guard is the strongest anti-cavalry unit the Barbarians know | the strongest of the world's era |
+| What half the living civilizations know the Barbarians learn at the start of their turn, civics too, and keep | counted again each time, so a death could take it back; no unit that needs a civic (the Privateer) |
+| Boldness moves when a unit dies: -10 for any of the camp's but a Scout, -5 for a Scout, +15 for one it kills. The guard counts as any other | a blow on the guard that killed nobody cost 30; the guard's own kills and death counted for nothing |
+| A world three camps short of its number has none yet: a third of three is rounded down | one |
+
+In the logs, 9,835 units of 117 games: none is weaker than one of its class the same
+game raised before, and 549 are stronger than the last. `BARBARIAN_NUM_RANDOM_UNIT_CHOICES`
+3 and `BARBARIAN_BOLDNESS_PER_CAMP_ATTACK` -30 are shipped, and nothing in the library
+reads either.
+
+🟡 Two of the game's named tribes differ from the rest and here all are alike:
+`BARBARIAN_NAVAL_2` raises only ranged ships, and `BARBARIAN_NAVAL_3` raids from a
+boldness of 100.
+
+## What the guard of a Barbarian camp does (2026-12-28)
+
+`Defend Camps` stands third on the Barbarians' list of tactics, above every ordinary
+attack, and it is the guard's alone (`AI::Tactical::PlotCampDefenseMoves`,
+`ExecuteCampDefense`). CIVVIS had the guard fortify and never strike. The code is
+`src/ai/camp_guard.rs`.
+
+- It minds soldiers the Barbarians see within `BARBARIAN_DEFENSE_ALL_UNITS` 4 tiles of
+  a camp, and those that shoot also up to `BARBARIAN_DEFENSE_RANGED_UNITS` 1 tile
+  beyond their own range (`AI::Targets::PrioritizeUnitsNearCamps`).
+- It weighs up to six places to strike each of them from, no farther than its next
+  turn. A blow is out of the question if what it costs the guard, with what the enemy
+  would do to it there in turn, is all the health the guard has.
+- From the camp itself it takes any blow left.
+- It comes out for a kill it can make this turn, if that is the only enemy in reach.
+- When somebody in reach shoots, it goes for the shooter, or strikes wherever that
+  costs it no more than being struck there would.
+- Of several it takes the one that does the most damage, or the first from the camp.
+  With none it walks back to the camp.
+
+🟡 In the game the guard also joins an ordinary attack that another soldier of the
+Barbarians has opened. Here it does not.
 
 ## How a Barbarian Scout looks for cities (2026-12-25)
 
@@ -4614,7 +4669,7 @@ in "What a Barbarian camp does with a report", with when a raid leaves early.
 | Rule | Shipped source | Where |
 |---|---|---|
 | gather, march, ten turns at the target, go home | `BehaviorTrees.xml`, "Raid City" | `barbarians/raids.rs` |
-| boldness: +2 a turn, -10 a lost raider, -5 a lost Scout, +15 a kill, -30 a blow on the camp; a raid needs 10 | `BARBARIAN_BOLDNESS_*`, `RaidingBoldness` | `barbarians/raids.rs` |
+| boldness: +2 a turn, -10 a lost soldier, -5 a lost Scout, +15 a kill; a raid needs 10 | `BARBARIAN_BOLDNESS_*`, `RaidingBoldness` | `barbarians/raids.rs` |
 | a spare soldier every 10, 15 or 25 turns at Standard speed, up to five | `TurnsToWarriorSpawn` | `barbarians/camp_recruits.rs` |
 | a party asks for no advantage before it attacks, and a city only from Immortal | `Operations.xml`, `Barbarian Raid`, `StrengthAdvantage` -1; "Raid City", `In Difficulty Range` | `ai/unit_turn.rs` |
 
@@ -4672,16 +4727,21 @@ The step between three and four majors is the rule; five sightings in 392 fall
 under it, and a unit first *seen* on a turn can have been raised earlier, which
 only ever moves a sighting up this table. (Sailing, Bronze Working and
 Shipbuilding are theirs from the start: `BarbarianFree`.)
-`Game::barbarian_known_techs` now counts the living majors who know each technology and hands it to the camps at
-`BARBARIAN_TECH_PERCENT`; `barbarian_tribe_pool` reads that set. City-states,
-the Free Cities, the Barbarians and dead majors are not counted.
+`Game::barbarians_learn` counts the living majors who know each technology and
+teaches it to the Barbarians at `BARBARIAN_TECH_PERCENT`, for good;
+`barbarian_tribe_pool` reads what they know. City-states, the Free Cities, the
+Barbarians and dead majors are not counted.
 
 What the old rule cost: a live camp raises Men-at-Arms, Crossbowmen and
 Skirmishers by Online turn 50-74 and Musketmen and Line Infantry by 75-99,
 units of the leaders' own era. Half of a leader's count, in research order,
 is always an era behind that.
 
-### The Deity rung keeps a live Deity field's clock
+### A tournament's Barbarians keep a live Deity field's clock
+
+The game has no such clock, and since 2026-12-28 (#12155) an ordinary game has none
+either: only a measured table does (`Game::fixed_barbarian_level`, which every
+tournament and every `--barbarian-difficulty` sets).
 
 On a live Deity table the three majors who decide that are AIs with Deity's
 bonuses, whatever our seat knows: half the rival majors read on those 90 games

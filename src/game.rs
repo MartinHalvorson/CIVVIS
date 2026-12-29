@@ -10596,8 +10596,11 @@ fn favor_absent_from_save() -> f64 {
 /// to the high band. Until now the barbarian seat read its band from the
 /// *seat's* difficulty, and every native screen ran at the Prince default, so
 /// the setting was not stable for public games. This key is what the
-/// barbarian seat plays by, whatever the majors' rung is; the seat difficulty
-/// still governs the human's camp Gold and the AI handicaps.
+/// barbarian seat plays by, whatever the majors' rung is, in a game nobody sits
+/// at and at a measured table. With a person at the table each civilization is
+/// met at its own level, as in Civilization VI (2026-12-28,
+/// `Game::barbarian_level_against`). The seat difficulty still governs the
+/// human's camp Gold and the AI handicaps.
 pub fn default_barbarian_difficulty() -> String {
     "emperor".to_string()
 }
@@ -10650,10 +10653,13 @@ pub struct GameOptions {
     /// No need to save this list once the world exists.
     pub excluded_natural_wonders: &'static [&'static str],
     pub difficulty: String,
-    /// The difficulty the BARBARIAN seat plays by — its raid band and spawn
-    /// cadence — independent of `difficulty`. See
+    /// The difficulty the BARBARIAN seat plays by — its raid band and the
+    /// pause between reports — independent of `difficulty`, where no
+    /// civilization's own counts. See
     /// [`default_barbarian_difficulty`].
     pub barbarian_difficulty: String,
+    /// The Barbarians of a measured table. See [`Game::fixed_barbarian_level`].
+    pub fixed_barbarian_level: bool,
     pub speed: String,
     pub human_seats: BTreeSet<usize>,
     /// ⭐ MAJOR SEATS THAT PLAY THE RUNG WITHOUT ITS HANDICAP (2026-09-08):
@@ -10906,6 +10912,7 @@ impl GameOptions {
             excluded_natural_wonders: &[],
             difficulty: default_difficulty(),
             barbarian_difficulty: default_barbarian_difficulty(),
+            fixed_barbarian_level: false,
             speed: default_speed(),
             human_seats: BTreeSet::new(),
             handicap_exempt: BTreeSet::new(),
@@ -12249,6 +12256,13 @@ pub struct Game {
     /// spawn cadence, independent of the seat's rung; a save without it
     /// plays Emperor barbarians. See [`default_barbarian_difficulty`].
     pub barbarian_difficulty: String,
+    /// Whether the Barbarians play `barbarian_difficulty` against every
+    /// civilization and know what a field at that rung knows by each turn
+    /// (`DifficultySpec::barb_field_techs`). A tournament sets it, whose seats
+    /// all play Prince where a live table has Deity AIs. In Civilization VI
+    /// each city is met at its owner's level (`Game::barbarian_level_against`)
+    /// and no technology comes by date.
+    pub fixed_barbarian_level: bool,
     /// Key into `rules.speeds`. Scales everything bought with a yield.
     pub speed: String,
     /// Mods this game was created under. A save carries them so a mismatched
@@ -12401,7 +12415,13 @@ pub struct Game {
     /// world a fork has to copy: every record is shared until written.
     pub chronicle: Chronicle,
     pub barb_pid: Option<usize>,
+    /// The camps on the map, each with the turn it was founded. A board laid
+    /// from outside may say anything there: only the places are read.
     pub barb_camps: CowMap<Pos, u32>,
+    /// What the Barbarians have learned from the civilizations, for good
+    /// (`Game::barbarians_learn`).
+    pub barb_techs: CowSet<Name>,
+    pub barb_civics: CowSet<Name>,
     /// The camps of the Naval tribe. A camp's tribe is settled the turn it is
     /// founded (`Game::founding_tribe`).
     pub barb_naval_camps: CowSet<Pos>,
@@ -12427,8 +12447,8 @@ pub struct Game {
     pub barb_report_pause: CowMap<usize, u32>,
     /// How ready each camp is to raid (`BARBARIAN_BOLDNESS_*`).
     pub barb_boldness: CowMap<Pos, i32>,
-    /// The turn each camp next raises a unit of its own accord
-    /// (`BarbarianTribes.TurnsToWarriorSpawn`).
+    /// The turn each camp next raises a soldier: its one clock
+    /// (`barbarians/camp_recruits.rs`).
     pub barb_next_recruit: CowMap<Pos, u32>,
     /// Every plot a camp has been seated on, cleared camps included: a new one
     /// goes as far from all of them as it can.

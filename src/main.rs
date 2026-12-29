@@ -468,7 +468,8 @@ fn game_options(
         std::process::exit(2);
     }
     // The barbarian seat's own rung, Emperor by default whatever the majors
-    // play at; see `default_barbarian_difficulty`.
+    // play at; see `default_barbarian_difficulty`. Named here, it holds against
+    // every seat, with that rung's field clock.
     let barbarian_difficulty = arg_text(
         args,
         "--barbarian-difficulty",
@@ -587,6 +588,7 @@ fn game_options(
         world_age: world_age(args),
         difficulty,
         barbarian_difficulty,
+        fixed_barbarian_level: args.iter().any(|arg| arg == "--barbarian-difficulty"),
         speed,
         human_seats,
         seat_cheat_levels,

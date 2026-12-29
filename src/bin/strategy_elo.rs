@@ -589,6 +589,7 @@ fn table_setup(options: &Options, plan: &Plan) -> GameOptions {
     setup.randomize_civs = true;
     setup.difficulty = plan.rung.clone();
     setup.barbarian_difficulty = TABLE_BARBARIANS.to_string();
+    setup.fixed_barbarian_level = true;
     setup.victory_conditions.diplomatic = options.diplomatic;
     if let Some(named) = options.setup {
         setup.map_script = named.map;

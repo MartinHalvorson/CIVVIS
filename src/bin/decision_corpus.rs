@@ -567,6 +567,7 @@ fn build_deity_world(profile: DeityProfile, seed: u64, cfg: &WorldConfig) -> (Ga
     opts.victory_conditions = victories;
     opts.difficulty = "deity".to_string();
     opts.barbarian_difficulty = "deity".to_string();
+    opts.fixed_barbarian_level = true;
     opts.handicap_exempt = BTreeSet::from([0]);
     if let Some(level) = cfg.seat_cheat_level_override.or(default_seat_cheat_level) {
         if level > 0 {

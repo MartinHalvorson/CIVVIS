@@ -256,9 +256,9 @@ fn the_top_difficulties_also_spawn_barbarians_twice_as_often() {
         game.found_city_for(0, target, None);
         game.barb_camp_targets.insert(camp, target);
         game.open_barbarian_raid(camp);
-        game.barb_camps.insert(camp, game.turn);
+        game.barb_next_recruit.insert(camp, game.turn);
         game.barbarian_phase();
-        game.barb_camps[&camp] - game.turn
+        game.barb_next_recruit[&camp] - game.turn
     };
     for difficulty in ["prince", "deity"] {
         assert_eq!(rearm(difficulty, GameSpeed::Standard), 2, "{difficulty}");
@@ -312,7 +312,7 @@ fn difficulty_scales_one_reported_barbarian_raid_party() {
         game.found_city_for(0, target, None);
         game.barb_camp_targets.insert(camp, target);
         game.open_barbarian_raid(camp);
-        game.barb_camps.insert(camp, game.turn);
+        game.barb_next_recruit.insert(camp, game.turn);
         let wanted = party_size(&game, camp);
         for _ in 0..20 {
             game.barbarian_phase();
@@ -359,57 +359,81 @@ fn barbarians_know_what_half_the_majors_know() {
     assert!(game.rules.units[&musketman].tech.as_deref() == Some("gunpowder"));
 
     // Nobody knows anything: the camps make do with tech-free units.
+    game.barbarians_learn();
     assert!(melee(&game).contains(&crate::name!("warrior")));
     assert!(!melee(&game).contains(&musketman));
     // Shipped `BarbarianFree`: these three are theirs from the start.
-    let free = BTreeSet::from(["bronze_working", "sailing", "shipbuilding"]);
-    assert_eq!(game.barbarian_known_techs(), free);
-    let ships = game.barbarian_tribe_pool(BarbarianTribe::Naval, BarbarianRole::Ranged);
-    assert_eq!(ships, [crate::name!("quadrireme")]);
+    let known = |game: &Game| -> Vec<Name> {
+        let techs = game.rules.techs.iter().map(|(name, _)| *name);
+        techs.filter(|tech| game.barbarians_know(*tech)).collect()
+    };
+    let free = known(&game);
+    assert_eq!(free, ["bronze_working", "sailing", "shipbuilding"]);
+    let ships =
+        |game: &Game| game.barbarian_tribe_pool(BarbarianTribe::Naval, BarbarianRole::Ranged);
+    assert_eq!(ships(&game), [crate::name!("quadrireme")]);
 
     // One major of four is a quarter, however far ahead it is.
     let every_tech: Vec<Name> = game.rules.techs.iter().map(|(name, _)| *name).collect();
     game.players[0].techs.extend(every_tech.iter().copied());
+    game.barbarians_learn();
     assert!(
         !melee(&game).contains(&musketman),
         "the old rule armed the camps from the leader alone"
     );
-    // The second major makes it half.
+    // Minor and barbarian seats are no part of the count.
+    let outsiders: Vec<usize> = (0..game.players.len())
+        .filter(|pid| !game.players[*pid].is_major())
+        .collect();
+    assert!(!outsiders.is_empty());
+    for pid in outsiders {
+        game.players[pid].techs.extend(every_tech.iter().copied());
+    }
+    game.barbarians_learn();
+    assert_eq!(known(&game), free);
+
+    // A dead major is not counted on either side: one of the three left is a
+    // third, one of two is half.
+    game.players[2].alive = false;
+    game.barbarians_learn();
+    assert!(!melee(&game).contains(&musketman), "one of three");
     game.players[1].techs.insert(gunpowder);
-    assert!(melee(&game).contains(&musketman));
-    assert_eq!(game.barbarian_known_techs().len(), free.len() + 1);
+    game.barbarians_learn();
+    assert!(melee(&game).contains(&musketman), "two of three");
+    assert_eq!(known(&game).len(), free.len() + 1);
     for unit in &melee(&game) {
         let spec = &game.rules.units[unit];
         assert!(spec.unique_to.is_none());
         assert!(!matches!(spec.domain.as_deref(), Some("sea") | Some("air")));
     }
 
-    // A dead major is not counted on either side: the knower dies and one
-    // of the three left is a third; the bystander dies instead and one of
-    // two is half.
-    game.players[1].techs.remove(&gunpowder);
-    game.players[2].alive = false;
-    assert!(!melee(&game).contains(&musketman), "one of three");
-    game.players[3].alive = false;
-    assert!(melee(&game).contains(&musketman), "one of two");
-
-    // Minor and barbarian seats are no part of the count.
-    let outsiders: Vec<usize> = (0..game.players.len())
-        .filter(|pid| !game.players[*pid].is_major())
-        .collect();
-    assert!(!outsiders.is_empty());
-    game.players[0].techs.clear();
-    for pid in outsiders {
-        game.players[pid].techs.extend(every_tech.iter().copied());
+    // The Privateer's Mercantilism is learned the same way.
+    let privateer = crate::name!("privateer");
+    assert!(!ships(&game).contains(&privateer));
+    for pid in [0, 1] {
+        let mercantilism = crate::name!("mercantilism");
+        game.players[pid].civics.insert(mercantilism);
     }
-    assert_eq!(game.barbarian_known_techs(), free);
+    game.barbarians_learn();
+    assert!(ships(&game).contains(&privateer));
+
+    // What they know they keep, through the death of one that knew it and
+    // through a save.
+    game.players[1].alive = false;
+    game.players[0].techs.clear();
+    game.barbarians_learn();
+    assert!(melee(&game).contains(&musketman), "nobody alive knows it");
+    let restored: Game = serde_json::from_value(serde_json::to_value(&game).unwrap()).unwrap();
+    assert!(melee(&restored).contains(&musketman));
+    assert!(ships(&restored).contains(&privateer));
 }
 
-/// The barbarian rung brings its field's clock: at the Deity rung the camps
-/// know what half of a live Deity table's AIs know by that turn, whatever the
-/// majors on this board know. No other rung carries a clock.
+/// The Barbarians of a measured table bring their rung's field clock: at Deity
+/// the camps know what half of a live Deity table's AIs know by that turn,
+/// whatever the majors on this board know. No other rung carries a clock, and
+/// an ordinary game has none at any rung.
 #[test]
-fn the_deity_barbarian_rung_keeps_the_live_fields_clock() {
+fn a_measured_tables_barbarians_keep_the_live_fields_clock() {
     use super::barbarians::{BarbarianRole, BarbarianTribe};
     use crate::setup::GameSpeed;
     let mut game = Game::new_full(2, 24, 16, 91_805, 250, 0, true);
@@ -430,6 +454,12 @@ fn the_deity_barbarian_rung_keeps_the_live_fields_clock() {
     let musketman = crate::name!("musketman");
 
     game.set_barbarian_difficulty("deity").unwrap();
+    game.turn = gunpowder;
+    assert!(
+        !melee(&game).contains(&musketman),
+        "an ordinary game's Barbarians learn from its civilizations alone"
+    );
+    game.fixed_barbarian_level = true;
     game.turn = gunpowder - 1;
     assert!(!melee(&game).contains(&musketman));
     assert!(
@@ -467,10 +497,55 @@ fn the_deity_barbarian_rung_keeps_the_live_fields_clock() {
     game.turn = 1;
     assert!(!melee(&game).contains(&musketman));
     game.players[0].techs.insert(crate::name!("gunpowder"));
+    game.barbarians_learn();
     assert!(
         melee(&game).contains(&musketman),
         "one of two majors is half"
     );
+}
+
+/// The strongest by Combat Strength, whatever it shoots with, and never a
+/// draw: the Field Cannon (50) before the Ranger (45), which shoots as hard.
+#[test]
+fn a_camp_raises_the_strongest_unit_it_knows() {
+    use super::barbarians::{BarbarianRole as R, BarbarianTribe as T};
+    let mut game = Game::new_full(2, 40, 26, 4_172, 200, 0, true).with_opening_camps();
+    let camp = *game.barb_camps.keys().next().unwrap();
+    let barbarian = game.barb_pid.unwrap();
+    game.barb_naval_camps.remove(&camp);
+    game.barb_foot_camps.insert(camp);
+    assert_eq!(game.barbarian_camp_tribe(camp), T::Melee);
+    for beside in game.nbrs(camp) {
+        let tile = game.map.tiles.get_mut(&beside).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    let techs = [
+        "iron_working",
+        "apprenticeship",
+        "archery",
+        "machinery",
+        "rifling",
+        "ballistics",
+        "military_tactics",
+    ];
+    for tech in techs {
+        game.barb_techs.insert(Name::new(tech));
+    }
+    for (role, kind) in [(R::Melee, "man_at_arms"), (R::Ranged, "field_cannon")] {
+        for _ in 0..12 {
+            assert!(game.raise_a_soldier(barbarian, camp, role));
+            let soldier = *game.barb_raider_homes.keys().next().unwrap();
+            assert_eq!(game.units[&soldier].kind, kind);
+            game.remove_unit(soldier);
+        }
+    }
+    let guard = game.barb_camp_guards[&camp];
+    game.remove_unit(guard);
+    game.spawn_barbarian_camp_units(camp);
+    let guard = game.barb_camp_guards[&camp];
+    assert_eq!(game.units[&guard].kind, "pikeman");
 }
 
 #[test]
