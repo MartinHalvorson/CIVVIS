@@ -882,11 +882,15 @@
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
     .fine > summary { padding: 9px 0; }
-    .civ-table > summary { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 0; box-sizing: border-box; }
+    .civ-table > summary { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: 6px 4px; box-sizing: border-box; }
     .civ-steps-list a, .res-build { min-height: 36px; box-sizing: border-box; }
     .civ-seg button, .civ-search, .rank-more, .foot-link { min-height: 36px; box-sizing: border-box; }
+    .civ-seg button { min-width: 36px; }
     .civ-play-link { display: inline-flex; align-items: center; min-height: 36px; }
     .civ-heat th button, .civ-heat th.civ-heat-cell button { min-height: 36px; }
+  }
+  @media (pointer: coarse) and (max-width: 639px) {
+    .civ-heat th.civ-heat-cell button { min-width: 36px; box-sizing: border-box; }
   }
 </style>
 </head>
