@@ -492,6 +492,7 @@
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
     .fine > summary, .res-details summary { padding: 7px 0; }
+    .rnd-toc a { display: flex; align-items: center; min-height: 36px; }
     .rnd-civs .scr-all { min-height: 36px; }
   }
 
@@ -1879,7 +1880,7 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              A game counts in the week it began, under the Victories allowed switch, as a day&#8217;s share of the week&#8217;s days on record (the newest week is still being played). A victory gets a panel once a game aimed for it in the last two weeks. Only six-player games under the Rivals switch count. A week of fewer than ten games in all is a faint dot off the line. The Days switch does not change this chart.
+              A game counts in the week it began, under the Victories allowed switch, as a day&#8217;s share of the week&#8217;s days on record (the newest week is still being played). A victory gets a panel once a game aimed for it in the last two weeks. Only six-player games under the Opponents switch count. A week of fewer than ten games in all is a faint dot off the line. The Days switch does not change this chart.
               Testing one AI rule takes about a hundred games with it on and a hundred with it off: at five a day, forty days.
             </p>
             <div class="civ-gap-wide" id="civ-volume-figures"></div>
@@ -1961,7 +1962,7 @@
             <p class="rank-note"><b>On minus off.</b> Computed within each matching setup (target victory and allowed victories), then averaged weighted by game count. A rule built for one victory is evaluated on games aiming for that victory alone. Each row requires at least ten comparable games on each side.</p>
             <p class="rank-note"><b>Invaded</b> by another civilization before turn 100. At Deity such a game is won about a third as often (4% against 12% over 1,781 games to December 22, 2026), so a rule that deters invasions shows up here long before it can in games won.</p>
             <p class="rank-note"><b>The verdict</b> flags a rule as winning more or less (or invaded more or less) once its 95% range clears zero. A test can stop once the rule can no longer be worth +8 percentage points of win rate; until then it estimates how many more games each side needs to rule that out.</p>
-            <p class="rank-note"><b>The table.</b> Each pair is off / on, whatever victory the games aimed for. The Rivals, level and Victories allowed switches change it; Days does not.</p>
+            <p class="rank-note"><b>The table.</b> Each pair is off / on, whatever victory the games aimed for. The Opponents, level and Victories allowed switches change it; Days does not.</p>
             <div class="civ-gap-wide" id="civ-screens-figures"></div>
           </details>
         </section>

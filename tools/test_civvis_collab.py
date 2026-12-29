@@ -8650,6 +8650,9 @@ class RulesPinSettlementTests(unittest.TestCase):
         """`mine` and `theirs` each change the tree on their own branch from
         the same seed; then `task` merges `main`."""
         self.git(root.parent, "init", "--initial-branch=main", str(root))
+        # A detached repack after the merge can still be writing to .git/objects
+        # when TemporaryDirectory removes this fixture.
+        self.git(root, "config", "--local", "maintenance.auto", "false")
         self.git(root, "config", "user.email", "merge@example.invalid")
         self.git(root, "config", "user.name", "Merge Test")
         (root / "crates" / "civvis-rules" / "src" / "rules").mkdir(parents=True)

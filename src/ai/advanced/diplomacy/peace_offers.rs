@@ -157,10 +157,21 @@ impl AdvancedAi {
         }
         // Before the ordinary power threshold, but the other side decides.
         // On large No-Barbarians planning boards, extend the early threatened-
-        // city truce offer to Culture, Religion, and Adaptive peaceful seats too.
+        // city truce offer to Culture, Religion, Adaptive peaceful seats, and
+        // non-Conquest Domination seats (Recovery or answering Science) that
+        // hold no active siege or prey lock against `rival`.
+        let non_conquest_domination = self.active_victory_target(g)
+            == Some(VictoryTarget::Domination)
+            && (self.science_drive.is_some_and(|drive| drive.answering)
+                || plan.strategy == GrandStrategy::Recovery)
+            && plan.target_player != Some(rival)
+            && !siege_grace
+            && !air_front
+            && !at_our_mercy();
         let peaceful_danger_seat = self.victory_target == Some(VictoryTarget::Science)
             || (self.large_no_barbarians_planning_game(g)
-                && self.active_victory_target(g) != Some(VictoryTarget::Domination));
+                && (self.active_victory_target(g) != Some(VictoryTarget::Domination)
+                    || non_conquest_domination));
         if peaceful_danger_seat
             && plan.strategy != GrandStrategy::Conquest
             && plan.threatened_city.is_some()

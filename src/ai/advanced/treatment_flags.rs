@@ -1175,6 +1175,8 @@ impl AdvancedAi {
         /// Take Feudalism earlier on Science seats and time Serfdom for queued Builders.
         /// Opt-in `science-feudalism-for-builders`. See `advanced/science_feudalism.rs`.
         science_feudalism_for_builders => enable_science_feudalism_for_builders, disable_science_feudalism_for_builders;
+        /// Opt-in `spies-take-machiavellianism`. See `policies/deck/spy_time.rs`.
+        spies_take_machiavellianism => enable_spies_take_machiavellianism, disable_spies_take_machiavellianism;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `temple-claim-outranks-builders`: the Mahabodhi Temple's
         /// claim takes a queue held only by a backlog Builder or a bound city's
