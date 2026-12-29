@@ -221,6 +221,8 @@ save that uses it. What to expect:
   whose costs are nearest.
 * **AI difficulty.** Lv 1 to Lv 8 take the place of Civ VI's own bonuses. If another mod
   has replaced those, or the units computer players start with, its rules stay.
+* **Resource icons.** The mod keeps the icons on your map in place while a rival
+  ends its turn. If an interface mod has its own version of them, that one is used.
 * **Giant maps.** The first eleven opponents get the built-in planner, the others the
   mod's simpler scripts. Turns take longer on a larger map.
 * **Better Balanced Game** needs Gathering Storm.

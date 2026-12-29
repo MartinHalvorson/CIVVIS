@@ -43,7 +43,7 @@ PANELS = (f"{install.SOLO_NOTIFICATIONS}.lua", "TechFilterFunctions_Civvis.lua",
           "CityBannerManager_Civvis.lua", "ToolTipLoader_CivvisProduction.lua",
           "ToolTipLoader_CivvisMap.lua", "MapSearchPanel_Civvis.lua")
 #: The map's resource icons have no wildcard import, so this script stands in
-#: front of the game's own (CivvisMapIcons.lua). Without a load order any other
+#: front of the game's own (CivvisMapIcons.lua). It loads first, so any other
 #: mod's replacement wins, and the icons are then drawn as before.
 ICONS = "CivvisMapIcons.lua"
 ICONS_CONTEXT = "WorldViewIconsManager"
@@ -312,6 +312,7 @@ def actions(*, embedded: bool = False) -> str:
     contexts = "".join(f"      <File>{name}.xml</File>\n" for name in names)
     adapter = f'      <File>{ADAPTER}.lua</File>\n      <File>{ICONS}</File>\n' if embedded else ""
     icons = (f'    <ReplaceUIScript id="CivvisSoloIcons">\n      <Properties>\n'
+             f'        <LoadOrder>-100</LoadOrder>\n'
              f'        <LuaContext>{ICONS_CONTEXT}</LuaContext>\n        <LuaReplace>{ICONS}</LuaReplace>\n'
              f'      </Properties>\n    </ReplaceUIScript>\n') if embedded else ""
     return (f'    <ImportFiles id="CivvisSoloBody">\n      <File>{BODY}.lua</File>\n'

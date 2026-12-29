@@ -54,7 +54,7 @@ class RivalsBuild(unittest.TestCase):
         self.assertIsNone(mod.find("Dependencies"))
         # Quick Deals' contexts are replaced only when Quick Deals is in use.
         # Of Civ VI's own, only the map's resource icons are: that script includes
-        # the game's and has no load order, so another mod's version takes its place.
+        # the game's and loads first, so another mod's version takes its place.
         replaces = mod.findall(".//ReplaceUIScript")
         self.assertEqual(
             {(r.get("criteria"), r.findtext("Properties/LuaContext"), r.findtext("Properties/LuaReplace"))
@@ -63,7 +63,7 @@ class RivalsBuild(unittest.TestCase):
             | {(None, "WorldViewIconsManager", "CivvisMapIcons.lua")},
         )
         icons, = (r for r in replaces if r.findtext("Properties/LuaContext") == "WorldViewIconsManager")
-        self.assertIsNone(icons.find("Properties/LoadOrder"))
+        self.assertEqual(icons.findtext("Properties/LoadOrder"), "-100")
         self.assertTrue((self.content / "CivvisMapIcons.lua").read_text().startswith('include("WorldViewIconsManager");\n'))
         qd_criteria = mod.find("./ActionCriteria/Criteria[@id='CivvisQuickDealsActive']")
         self.assertIsNotNone(qd_criteria)
