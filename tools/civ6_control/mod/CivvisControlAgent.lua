@@ -33366,7 +33366,16 @@ end;
 CivvisQueue.partnerState = function(pid, unit, wait)
 	return try(function()
 		if wait.merge then
-			if Game.GetCurrentGameTurn() ~= wait.turn or not CivvisFrames.activeRival(pid) then return "closed"; end
+			if Game.GetCurrentGameTurn() ~= wait.turn then return "closed"; end
+			if wait.live then
+				-- ActionPanel.lua:506,619 checks turn completion and activity.
+				-- The single native seat has no Solo handoff to guard it.
+				if cfg.Hotseat == true or cfg.SoloSeat == true or cfg.CivvisDecides ~= true
+						or cfg.Play == false or Game.GetLocalPlayer() ~= pid
+						or Players[pid]:IsTurnActive() ~= true or UI.HasSentTurnComplete() ~= false then
+					return "closed";
+				end
+			elseif not CivvisFrames.activeRival(pid) then return "closed"; end
 			if unitTypeName(unit) ~= wait.kind or unit:GetX() ~= wait.fromX or unit:GetY() ~= wait.fromY then
 				return "changed";
 			end
@@ -33385,7 +33394,10 @@ CivvisQueue.partnerState = function(pid, unit, wait)
 end;
 
 CivvisQueue.partnerWait = function(pid, turn, row)
-	if cfg.SoloSeat ~= true or cfg.CivvisDecides ~= true or tonumber(row.x) ~= pid then return nil; end
+	if cfg.CivvisDecides ~= true or tonumber(row.x) ~= pid then return nil; end
+	local merge = row.verb == "FORM_CORPS" or row.verb == "FORM_ARMY";
+	local live = cfg.SoloSeat ~= true;
+	if live and (cfg.Hotseat == true or not merge) then return nil; end
 	return try(function()
 		local id = tonumber(row.y);
 		local walk = CivvisQueue.pending[id];
@@ -33400,12 +33412,16 @@ CivvisQueue.partnerWait = function(pid, turn, row)
 		-- Dec 25 campaign T145. One Ironclad requests a Fleet while
 		-- its twin is walking to the adjacent tile. Keep the exact pair
 		-- and the original command. A merge never orders its own walk.
-		if row.verb == "FORM_CORPS" or row.verb == "FORM_ARMY" then
+		-- Live T142, civvis-t12-20261229T030926Z-cont1. The host
+		-- refused a Chariot Corps just before the move to (28,25)
+		-- landed. WorldInput.lua:2881 checks CanStartCommand on
+		-- the current board. Wait for that same accepted move.
+		if merge then
 			local x, y = unit:GetX(), unit:GetY();
 			if kind == "?" or kind ~= unitTypeName(unit)
 					or Map.GetPlotDistance(x, y, partner:GetX(), partner:GetY()) <= 1
 					or Map.GetPlotDistance(x, y, to.x, to.y) ~= 1 then return nil; end
-			wait.merge, wait.turn, wait.fromX, wait.fromY = true, turn, x, y;
+			wait.merge, wait.live, wait.turn, wait.fromX, wait.fromY = true, live, turn, x, y;
 			if CivvisQueue.partnerState(pid, unit, wait) == "wait" then return wait; end
 			return nil;
 		end

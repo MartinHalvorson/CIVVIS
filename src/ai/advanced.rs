@@ -9834,6 +9834,7 @@ mod retainers_leads_an_amenity_crisis;
 mod royal_society_feeds_the_launch;
 /// `russia-settles-the-tundra`: see `advanced/russia_tundra.rs`.
 mod russia_tundra;
+mod spreaders_look_past_the_shore;
 /// `stacked-great-people-step-apart`: see
 /// `advanced/stacked_great_people_step_apart.rs`.
 mod stacked_great_people_step_apart;

@@ -1766,6 +1766,14 @@ and it did not ask. Neither did `faith-war-before-the-flip-2`, `faith-war-at-mat
 left, the game ends 0.9 turns sooner (standard error 0.25), and the strong stand-in won 1 game with
 and without. Of the wars that are left 11 are Siege's, which lives by taking cities.
 
+LeapOfFaith lost its slowest games at sea. On a player's board an unseen tile beyond known water
+is open to ships only, so a Missionary under way had nowhere to look, and with its own continent
+converted the whole corps stood still. Since 2026-12-29 the spreaders make for the edge of the
+water they know, and once the ocean is open half of those that look for a rival sail first
+(`spreaders_look_past_the_shore.rs`). On 640 maps the game ends 0.7 turns sooner (standard error
+0.2): 1.2 on Continents, 0.2 on Pangaea. The strong stand-in won 9 games instead of 10. With the
+whole corps at sea it had won more games than before in a first round, 16 instead of 11 of 640.
+
 The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
 126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as
 fast in Civilization VI itself: in recorded games the leading one held 16 and 19 cities at turn
