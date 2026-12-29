@@ -18,7 +18,7 @@ local function upvalue(fn, key)
     error("missing "..key)
 end
 
-local function game(mode, quick, rules)
+local function game(mode, quick, rules, query)
     local h = {loaded=0, starts={}, inputs={}, log={}, now=0}
     local X = {CivvisSoloPlanner="old", CivvisRivalsTactics={competition=true, quick=true}}
     function X.CivvisSoloClose(seat, why) -- as CivvisSolo.lua has it
@@ -54,6 +54,7 @@ local function game(mode, quick, rules)
         CivvisSoloLive=function() return mode == "app" end,
         CivvisSoloLineup=function() return mode == "scenario" and "firaxis" or mode end,
     }
+    if query then env.DB = {Query=function(sql) return query(h, sql) end} end
     if mode == "no_threads" then env.coroutine = false end
     function env.include(name)
         assert(name == "CivvisPlanner")
@@ -297,11 +298,61 @@ do
     assert(agent.CivvisOrdersReady(1) == 0 and h.live())
 end
 
+-- On macOS the UI clock stood still inside every planner callback. Even
+-- the first batch can contain 120 ms of work before the next frame.
+for _, scale in ipairs({1,3}) do
+    local function time(h, sql)
+        assert(sql:find("julianday('now')",1,true))
+        return {{seconds=1700000000 + ((h.initialized or 0) + (h.ticks or 0))*0.00024}}
+    end
+    local h = game(nil, true, nil, time)
+    h.X.CivvisTimeScale, h.setup = scale, 1771
+    local one, two = h.agent(1), h.agent(2)
+    assert(h.scheduler.start({1,2}))
+    for i=1,6 do h.frame(scale/60) end
+    h.open(1,4)
+    for frame=0,1 do
+        h.response, h.work = "4\t"..frame.."\t0\n", frame == 0 and 37500 or 1
+        one.send("state", {turn=4,frame=frame})
+        repeat
+            local before = (h.initialized or 0) + (h.ticks or 0)
+            h.frame(scale/60)
+            assert(h.live() and h.initialized + (h.ticks or 0) - before <= 96, "long planner callback")
+        until one.CivvisOrdersReady(4,frame)
+        assert(one.CivvisSolo.channel.costly(4) == (frame == 1))
+    end
+    assert(h.initialized == 1771 and h.ticks == 37501 and #h.inputs == 2)
+end
+
+-- Missing, broken, frozen and backwards clocks leave the original caps
+-- and must never turn a valid decision into a failed turn.
+for _, query in ipairs({
+    function() error("clock unavailable") end,
+    function() return {} end,
+    function() return {{seconds="no time"}} end,
+    function() return {{seconds=42}} end,
+    function(h) return {{seconds=1700000000 - (h.ticks or 0)}} end,
+    function(h) if h.ticks then error("lost clock") end; return {{seconds=42}} end,
+}) do
+    local h = game(nil, nil, nil, query)
+    local one = h.agent(1)
+    assert(h.scheduler.start({1}))
+    h.open(1,4)
+    h.response, h.work = "4\t0\t0\n", 1600
+    one.send("state", {turn=4})
+    h.frame()
+    assert(h.live() and h.ticks == 512)
+    repeat h.frame(); assert(h.live()) until one.CivvisOrdersReady(4)
+    assert(h.ticks == 1600 and #h.inputs == 1)
+end
+
 -- In game the clock may advance only between callbacks. Replay the
 -- checkpoint counts of a late Culture turn and its two replans. Model
 -- both render time added to the script and a refresh cap hiding its cost.
-local function pace(fps, perTick, scale, capped, warm, report, loads, shift, pattern)
-    local h = game()
+local function pace(fps, perTick, scale, capped, warm, report, loads, shift, pattern, wall)
+    local h = game(nil, nil, nil, wall and function(mock)
+        return {{seconds=1700000000 + (mock.ticks or 0)*perTick}}
+    end)
     local agent = h.agent(1)
     h.X.CivvisTimeScale = scale
     assert(h.scheduler.start({1}))
@@ -367,6 +418,24 @@ for _, scale in ipairs({1,3}) do
     assert(elapsed < 30 and slice < 0.072)
     elapsed, slice = pace(15,0.00008,scale,false)
     assert(elapsed < 110 and slice < 0.043)
+end
+
+-- A live wall clock also needs to leave enough of each slow frame
+-- for a large decision, even if rendering slows after the idle frames.
+for _, scale in ipairs({1,3}) do
+    local elapsed, slice = pace(60,0.00024,scale,true,60,nil,{24000},nil,nil,true)
+    assert(elapsed < 8 and slice < 0.024)
+    elapsed, slice = pace(15,0.00008,scale,false,60,"late",nil,nil,nil,true)
+    assert(elapsed < 110 and slice < 0.04)
+    elapsed, slice = pace(3,0.00008,scale,false,60,"uneven",{12000,8000,4000},nil,nil,true)
+    assert(elapsed < 35 and slice < 0.04)
+    -- On Huge, seat 4 took 1.3 s of planner time over 39 s, with
+    -- 132 batches at the minimum. Replay the first uneven draws.
+    local draws = {1.75,0.69,0.46,0.48,0.41,0.42,0.50,0.42,0.69,0.36,1.75,1.44}
+    elapsed, slice = pace(10,0.00004,scale,false,60,nil,{34198},nil,draws,true)
+    assert(elapsed < 7 and slice < 0.039, "charged a slow draw to the planner")
+    elapsed, slice = pace(12,0.00008,scale,false,60,"late",nil,nil,nil,true)
+    assert(elapsed < 100 and slice < 0.04)
 end
 
 -- The camera was drawing at 60 Hz before the seat opened. A change
