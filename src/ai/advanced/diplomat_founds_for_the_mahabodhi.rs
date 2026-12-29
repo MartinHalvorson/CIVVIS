@@ -155,8 +155,8 @@ impl AdvancedAi {
 
     /// Whether the host offers the wonder in no city of ours although one
     /// meets its every condition: a rival has it. The city that is building it
-    /// keeps it on its menu while the menus of the others drop it. In five of
-    /// seven live games that missed the wonder the loan ran on for 24 to 40
+    /// keeps it on its menu while the menus of the others drop it. In five of the
+    /// eight live games that missed the wonder the loan ran on for 24 to 40
     /// turns after that.
     fn menu_leaves_the_mahabodhi_out(g: &Game, pid: usize) -> bool {
         if g.players[pid].religion.is_none()
