@@ -1,0 +1,11 @@
+gene     gold-buys-the-idle-trader
+flag     gold_buys_the_idle_trader
+kind     OptIn
+armed in deploy/live-force-on.txt: yes
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: helps: +0.80 points of a seat's win rate with it on (z +10.7), newest 200,000 games
+Deity against RHAI: no effect shown: -0.2 ± 1.6 points of win rate with it on (z +0.2, 4 needed), 6,560 simulated games of 2026-12-26
+
+1 read(s) of the flag:
+    src/ai/advanced/trader_fills_the_idle_route/purchase.rs:37

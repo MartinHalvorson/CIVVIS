@@ -1,0 +1,15 @@
+gene     solvency-first-trade-slot
+flag     solvency_first_trade_slot
+kind     Production
+armed in deploy/live-force-on.txt: no
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: no effect shown: +0.15 points of a seat's win rate with it on (z +2.0), newest 200,000 games
+Deity against RHAI: no effect shown: +0.1 ± 1.6 points of win rate with it on (z -0.1, 4 needed), 6,560 simulated games of 2026-12-26
+
+5 read(s) of the flag:
+    src/ai/advanced.rs:19478
+    src/ai/advanced.rs:21835
+    src/ai/gold_spending.rs:56
+    src/ai/production_choice.rs:405
+    src/ai.rs:6677

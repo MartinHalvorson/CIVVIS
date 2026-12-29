@@ -1,0 +1,14 @@
+gene     stuck-trade-slot-reclaims-the-market
+flag     stuck_trade_slot_reclaims_the_market
+kind     OptIn
+armed in deploy/live-force-on.txt: yes
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: no effect shown: +0.14 points of a seat's win rate with it on (z +1.8), newest 200,000 games
+Deity against RHAI: no effect shown: +1.7 ± 1.5 points of win rate with it on (z +1.2, 4 needed), 6,560 simulated games of 2026-12-26
+module   src/ai/advanced/stuck_trade_slot_reclaims_the_market.rs  (248 lines)
+         `stuck-trade-slot-reclaims-the-market`: while the empire's trade route capacity stands below one slot per [`TRADE_FLOOR_CITIES_PER_DISTRICT`] cities (plus Foreign Trade'…
+
+2 read(s) of the flag:
+    src/ai/advanced/stuck_trade_slot_reclaims_the_market.rs:149
+    src/ai/advanced/stuck_trade_slot_reclaims_the_market.rs:173

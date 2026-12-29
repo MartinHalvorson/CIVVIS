@@ -1,0 +1,14 @@
+gene     trader-braves-the-far-raid
+flag     trader_braves_the_far_raid
+kind     OptIn
+armed in deploy/live-force-on.txt: yes
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: helps: +0.36 points of a seat's win rate with it on (z +4.7), newest 200,000 games
+Deity against RHAI: no effect shown: -2.4 ± 1.5 points of win rate with it on (z -1.2, 4 needed), 6,560 simulated games of 2026-12-26
+module   src/ai/advanced/trader_braves_the_far_raid.rs  (165 lines)
+         `trader-braves-the-far-raid`: the Trader for an empty trade route slot (`trader-fills-the-idle-route`'s claim and `gold-buys-the-idle-trader`'s purchase) reads only the…
+
+2 read(s) of the flag:
+    src/ai/advanced/trader_braves_the_far_raid.rs:75
+    src/ai/advanced/trader_braves_the_far_raid.rs:132

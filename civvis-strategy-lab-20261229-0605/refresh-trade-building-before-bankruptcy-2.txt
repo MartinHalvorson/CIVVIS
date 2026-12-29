@@ -1,0 +1,14 @@
+gene     trade-building-before-bankruptcy-2
+flag     trade_building_before_bankruptcy_2
+kind     OptIn
+armed in deploy/live-force-on.txt: no
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: no effect shown: +0.04 points of a seat's win rate with it on (z +0.5), newest 200,000 games
+Deity against RHAI: not measured: not on the live Diplomatic list that day, or only a real game acts on it
+
+4 read(s) of the flag:
+    src/ai/advanced/higher_level_strategy.rs:22
+    src/ai/advanced/higher_level_strategy.rs:278
+    src/ai/advanced/higher_level_strategy.rs:329
+    src/ai/advanced/higher_level_strategy.rs:541
