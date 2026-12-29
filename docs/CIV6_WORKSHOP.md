@@ -1465,10 +1465,9 @@ Saves are ordinary Single Player saves.
    it takes precedence. Otherwise, the subscription loads its own Lua
    planner. If a controller stops mid-game, the mod's strategy priorities
    take over. Reload the save with the app closed to start the built-in planner.
-2. Just before a rival's turn its seat is marked as a person's, so Civ VI opens the turn
-   and gives no orders of its own. The mark stays until the next player's turn has begun:
-   taken off sooner, Civ VI's own AI played the rival a second time, from its government
-   and policy cards to its units and Governors.
+2. Just before a rival's turn the mod marks its seat as human. Civ VI
+   opens the turn and leaves the orders to the rival. Losing that mark
+   while the turn is active can let Civ VI run its own tactics as well.
 3. The rival's agent (`CivvisSoloBody.lua`, the same agent as in our own games) sends
    what it sees to its planner. The built-in planner receives this in memory.
    Only the app path needs to exchange events and orders with another process.
@@ -1476,7 +1475,12 @@ Saves are ordinary Single Player saves.
    moves. It makes the rival local and returns both the local player and
    the observer to the person in one operation. An extra observer change
    here would make Civ VI process the map twice, especially costly after
-   **Launch Earth Satellite**. The UI handles the two changes in order. It sends
+   **Launch Earth Satellite**. Returning control can also change the
+   rival's seat back to Computer. If its turn is still active, the mod
+   restores the mark after checking for pending deals and conversations.
+   It releases that mark when Civ VI confirms the turn has ended and
+   checks the seat again when the next turn begins.
+   The UI handles the two player changes in order. It sends
    **End Turn** during the first change, when the right rival is local
    and still active. The mod filters rival notifications before the request,
    covers the rival's HUD and yield layers during the switch, and restores
