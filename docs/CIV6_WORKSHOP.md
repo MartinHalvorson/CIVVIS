@@ -1654,23 +1654,35 @@ SwingVote founded one on Deity for its Mahabodhi Temple. It no longer does besid
 plays for Religion. The stand-in hardly attacks, so these games do not show what the settings do
 for a rival's defence.
 
-One of the settings turned the rivals on their own crusade. `faith-war-at-match-point-2` fights
-a religion that is close to winning: no friendship with its founder, and war once its
-Missionaries are about to turn our cities. The rival that plays for Religion got that from the
-other four. Since 2026-12-28 rivals that know their table leave its religion alone and still
-fight the person's. Where Civilization VI plays some of the rivals itself, they fight every
-religion as before. On 160 new maps, half of them on Pangaea, each played with all three, 40
-games to a figure:
+Three of the settings turned the rivals on their own crusade. Each answers a rival's religion,
+and the religion nearest to winning was the one that a rival played for:
+
+- `faith-war-at-match-point-2`: no friendship with its founder, and war once its Missionaries
+  are about to turn our cities.
+- `world-religion-condemns-the-faith-2`: a vote in the World Congress to condemn it, and a hunt
+  for its Missionaries at peace.
+- `faith-strike-wipes-the-spreaders`: a surprise war when several of its Missionaries can be
+  caught at once.
+
+Since 2026-12-28 rivals that know their table leave its religion out of all three and still
+answer the person's (`is_our_tables_faith` in `src/ai/advanced/one_faith_at_the_table.rs`). Where
+Civilization VI plays some of the rivals itself, they answer every religion as before. A new
+setting that acts against "a rival's religion" has to ask the same question.
+
+Sparing it in the first made the game end 4.1 turns sooner on 160 maps (standard error 1.2). The
+other two were found on those maps and confirmed on 160 new ones, half of them on Pangaea, each
+played with all three rows, 40 games to a figure:
 
 | | Deity: strong stand-in wins | Rivals win on turn | Prince: strong stand-in wins | Rivals win on turn |
 |---|---:|---:|---:|---:|
-| Strategies of civvis.ai | 0 of 40 | 83 | 1 of 40 | 103 |
-| Competition tactics, before | 4 of 40 | 98 | 4 of 40 | 111 |
-| **Competition tactics, now** | **0 of 40** | **95** | **2 of 40** | **108** |
+| Strategies of civvis.ai | 1 of 40 | 82 | 0 of 40 | 106 |
+| Competition tactics, the first setting mended | 3 of 40 | 90 | 2 of 40 | 109 |
+| **Competition tactics, all three mended** | **1 of 40** | **86** | **2 of 40** | **102** |
 
-Over all 160 maps the game ends 4.1 turns sooner than before (standard error 1.2) and still 5.5
-later than with the strategies of civvis.ai, most of that on Pangaea. Other settings must cost
-the rest.
+Over those maps the game ends 4.7 turns sooner than with the first alone (standard error 0.8), and
+1.2 later than with the strategies of civvis.ai (standard error 1.2): 3.9 later on Pangaea and 1.4
+sooner on Continents. In Civilization VI the second setting may matter less than here, because the
+game casts the rivals' votes itself.
 
 The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
 126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as
