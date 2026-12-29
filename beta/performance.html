@@ -485,8 +485,8 @@
      time in seconds so the five compare at a glance, the same time in
      minutes where it runs past one, and what the percentile means. Five
      across; three and two on a phone. */
-  /* Four buttons, each with its days: two to a line on a phone. */
-  @media (max-width: 639px) {
+  /* Four buttons, each with its days: two to a line until the row fits. */
+  @media (max-width: 759px) {
     #perf-window { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #perf-window button { padding: 6px 8px; line-height: 1.25; white-space: normal; }
   }
