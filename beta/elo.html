@@ -896,7 +896,7 @@
         const { hardest, lead } = (table.columns || []).find((c) => c.key === column) || {};
         const real = row("agent", (r) => r.id === ours.key), deity = row("level", (r) => "lv" + r.level === theirs.key);
         const known = hardest && "lv" + hardest.level === theirs.key ? hardest.margins[ours.key] : 0;
-        const who = ours.short + ", our best by self-play, ";
+        const who = "On the leaderboard above, " + ours.short + " (our best by self-play) ";
         if (known && real && deity && !real.bound && !deity.bound) {
           const gap = Math.round(real.elo) - Math.round(deity.elo), margin = known;
           say.append(el("b", "", who + "is " + (gap ? count(Math.abs(gap)) + (gap > 0 ? " above " : " below ") : "level with ") + theirs.short + " in Civilization VI itself, " + count(Math.round(real.elo)) + " to " + count(Math.round(deity.elo)) + "."),
