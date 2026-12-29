@@ -1111,12 +1111,12 @@
   .section-title > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; letter-spacing: .05em; }
   /* "Keyboard shortcuts" is the longest, and on a 1280px window it was cut
      off for the sake of a hairline. */
-  #side[data-type-size="compact"] .section-title > :last-child { letter-spacing: .02em; }
+  #side[data-type-size="compact"] .section-title > :last-child { letter-spacing: 0; font-size: 10px; }
   /* Open, it has the arrow back beside it as well: it takes a second line. */
   #side[data-type-size="compact"] .sidebar-section[open] .section-title > :last-child { line-height: 1.2; white-space: normal; }
   #side[data-type-size="compact"] .section-label .rule { display: none; }
-  #side[data-type-size="compact"] .section-label { gap: 5px; }
-  #side[data-type-size="compact"] .section-title { gap: 6px; }
+  #side[data-type-size="compact"] .section-label { gap: 4px; padding-inline: 7px; }
+  #side[data-type-size="compact"] .section-title { gap: 5px; }
   .section-title > .section-icon { flex: 0 0 22px; }
   .section-icon {
     width: 22px; height: 22px; display: grid; place-items: center; border-radius: 7px;
@@ -2381,8 +2381,8 @@
   }
   #ubar > b { color: var(--gold-bright); font: 600 17px Georgia, serif; text-transform: capitalize; }
   #modeline {
-    position: absolute; z-index: 6; left: 16px; bottom: 176px; max-width: 360px;
-    display: none; padding: 8px 12px; border-radius: 999px; color: #1b190f;
+    position: absolute; z-index: 6; left: 16px; bottom: 176px; max-width: min(360px, calc(100% - 32px));
+    display: none; padding: 8px 12px; border-radius: 14px; color: #1b190f;
     background: var(--gold-bright); box-shadow: 0 7px 20px #0007; font-size: var(--type-small); font-weight: 900; letter-spacing: .07em;
   }
   /* Civ 6's notification rail: a column of small chips down the map's inner
@@ -4084,7 +4084,8 @@
   .spec-controls #restart-sim::before { content: "↻"; margin-right: 5px; font-size: var(--type-body); }
   /* A narrow deck leaves this button a word and a glyph's width; the word was
      running out over the button's own edge. */
-  #side[data-type-size="compact"] .spec-controls #restart-sim { padding-inline: 5px; letter-spacing: 0; }
+  #side[data-type-size="compact"] .spec-controls #restart-sim { padding-inline: 4px; font-size: var(--type-secondary); letter-spacing: 0; }
+  #side[data-type-size="compact"] .spec-controls #restart-sim::before { margin-right: 3px; }
   /* Choosing single player turns this one control into the way into that game,
      so it says which game it starts instead of leaving "Restart sim" over a
      single-player subtitle. A start is not a restart: the glyph changes too.
@@ -6791,6 +6792,15 @@
     width: var(--solo-action-width); display: grid; gap: 7px; padding: 10px;
     color: var(--text); border-radius: 14px; border: 1px solid #4d685f;
     background: #0a1512ee; box-shadow: var(--shadow); backdrop-filter: blur(18px);
+  }
+  /* A narrow solo map stage (e.g. a 768px tablet with the command deck open)
+     still shows both the map controls and the action corner; compact both so
+     they keep clear of each other. */
+  @container map-stage (max-width: 620px) {
+    body.civ6-frame #actionpanel { width: clamp(200px, 38cqi, 240px); }
+    body.civ6-frame #zoomctl button { width: 30px; }
+    body.civ6-frame #zoomctl-main > button,
+    body.civ6-frame #spin-wrap { flex: 0 0 30px; width: 30px; }
   }
   .action-head { display: grid; gap: 2px; min-width: 0; }
   .action-head:empty { display: none; }

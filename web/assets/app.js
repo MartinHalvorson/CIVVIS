@@ -39023,7 +39023,8 @@ function bringToFront(id) {
   // Below 720px the command deck floats at z-index 35 over the map; dismiss it
   // (without touching the saved desktop preference) so opening a screen never
   // leaves it hidden behind the drawer.
-  if (window.innerWidth <= 720 && !document.body.classList.contains("sidebar-hidden")) togglePanel(true, false);
+  if (typeof window !== "undefined" && window.innerWidth <= 720 && typeof togglePanel === "function" &&
+      !document.body?.classList?.contains("sidebar-hidden")) togglePanel(true, false);
   screenOrder = screenOrder.filter(other => other !== id && screenIsOpen(other)).concat(id);
   screenOrder.forEach((screen, at) => {
     document.getElementById(screen).style.zIndex = 20 - screenOrder.length + at;
