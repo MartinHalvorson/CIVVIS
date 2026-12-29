@@ -317,8 +317,9 @@ def handoff_options(options: Path, fresh: bool, *, animate: bool = False) -> Non
 
 
 def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: int = 1, trace: bool = False) -> dict:
-    """Every private change must return in the same UI frame, without fading or muting."""
+    """Each rival turn ends without a switch, or with one that returns in the same UI frame, unfaded and unmuted."""
     frames, returns = [], 0
+    quiet = {}
     seen, sampled = {}, set()
     pending = None
     playback = False
@@ -339,6 +340,10 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: 
                     raise ValueError("interrupted handoff frame")
                 sampled.add(int(match[1]))
                 frames.append(float(match[2]))
+                continue
+            if line.startswith("CIVVIS_SOLO close ") and line.rstrip().endswith(" quiet"):
+                seat = int(re.search(r" seat=(\d+) ", line)[1])
+                quiet[seat] = quiet.get(seat, 0) + 1
                 continue
             if not line.startswith("CIVVISLAB handoff "):
                 continue
@@ -371,12 +376,14 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: 
     # A second, protected switch is still an extra map update. Name the
     # seat and count so a retry can be distinguished from a missing turn.
     for seat in expected:
-        count = seen.get(seat, 0)
+        count = seen.get(seat, 0) + quiet.get(seat, 0)
         if count != rounds:
             raise ValueError(f"handoff coverage mismatch for seat {seat} (expected {rounds}, observed {count})")
-    if not seen or seen.keys() != set(expected) or pending is not None or (trace and sampled != seen.keys()):
+    seats = seen.keys() | quiet.keys()
+    if not seats or seats != set(expected) or pending is not None or (trace and sampled != seats):
         raise ValueError("missing handoff coverage")
-    result = dict(seats=sorted(seen), restored=returns, same_frame=True, yields=yields)
+    result = dict(seats=sorted(seats), restored=returns, without_switch=sum(quiet.values()), same_frame=True,
+                  yields=yields)
     if trace:
         if not playback:
             raise ValueError("missing normal movement and combat playback in the handoff trial")
