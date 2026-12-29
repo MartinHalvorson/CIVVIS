@@ -323,3 +323,59 @@ fn builder_window_cannot_take_an_unwanted_protected_policy_slot() {
     assert!(g.has_policy(0, "liberalism"));
     assert!(!g.has_policy(0, "serfdom"));
 }
+
+#[test]
+fn large_nobarb_auto_arms_builder_charge_window_with_barbarian_and_frozen_parity() {
+    let mut g = Game::new_full(6, 74, 46, 910_3448, 250, 0, false);
+    g.barb_pid = None;
+    let pos = g.units[&g.player_unit_ids(0)[0]].pos;
+    let cid = g.found_city_for(0, pos, None);
+    g.turn = 60;
+    g.current = 0;
+    g.players[0].civ = "Rome".to_string();
+    g.players[0].government = Some("chiefdom".to_string());
+    g.players[0].civics.extend([
+        crate::name!("political_philosophy"),
+        crate::name!("feudalism"),
+        crate::name!("the_enlightenment"),
+    ]);
+    g.apply(
+        0,
+        &Action::SlotPolicy {
+            policy: crate::name!("rationalism"),
+        },
+    )
+    .unwrap();
+    let item = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    let cost = g.item_cost_for_city(0, cid, &item);
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.queue = vec![item];
+    city.production = cost - 1.0;
+
+    let ai = AdvancedAi::new();
+    assert!(!ai.builder_charge_window);
+    assert_eq!(
+        ai.builder_charge_window_card(&g, 0),
+        Some("serfdom"),
+        "large No-Barbarians planning seat auto-arms Serfdom for completing Builders"
+    );
+    assert!(ai.builder_window_can_replace(&g, 0, &crate::name!("rationalism")));
+
+    let mut barb_g = g.clone();
+    barb_g.barb_pid = Some(99);
+    assert_eq!(
+        ai.builder_charge_window_card(&barb_g, 0),
+        None,
+        "Barbarian board keeps builder-charge-window opt-in parity"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.builder_charge_window_card(&g, 0),
+        None,
+        "frozen rival keeps builder-charge-window opt-in parity"
+    );
+}
