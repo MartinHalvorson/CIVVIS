@@ -20189,19 +20189,22 @@ impl AdvancedAi {
     /// return the item it would start.  The caller carries that item as a
     /// deferred hint; no authoritative game or controller state is mutated.
     pub fn preview_live_production(&self, g: &Game, pid: usize, city: u32) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, false, None)
+        self.preview_production_on_seat(g, pid, city, None, None)
     }
 
     /// The native host can still need a queue after its planning board has
     /// executed EndTurn. Restore the producing seat on the private preview
     /// itself, without a second clone at the bridge boundary.
+    ///
+    /// `rivals` is one store for all the hints asked of this same board.
     pub fn preview_live_production_after_end_turn(
         &self,
         g: &Game,
         pid: usize,
         city: u32,
+        rivals: &std::sync::Arc<crate::game::ForecastYields>,
     ) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, true, None)
+        self.preview_production_on_seat(g, pid, city, Some(rivals), None)
     }
 
     /// Exclude an authoritative, non-repeatable finishing head from this
@@ -20211,9 +20214,10 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         city: u32,
+        rivals: &std::sync::Arc<crate::game::ForecastYields>,
         finishing_key: &str,
     ) -> Option<Item> {
-        self.preview_production_on_seat(g, pid, city, true, Some(finishing_key))
+        self.preview_production_on_seat(g, pid, city, Some(rivals), Some(finishing_key))
     }
 
     fn clone_for_production_preview(&self) -> Self {
@@ -20230,15 +20234,17 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         city: u32,
-        after_end_turn: bool,
+        rivals: Option<&std::sync::Arc<crate::game::ForecastYields>>,
         finishing_key: Option<&str>,
     ) -> Option<Item> {
         let plan = self.plan.clone()?;
         g.cities.get(&city)?;
         let mut preview = self.clone_for_production_preview();
-        let mut board = if after_end_turn {
+        let after_end_turn = rivals.is_some();
+        let mut board = if let Some(rivals) = rivals {
             let mut board = g.clone_for_live_orders();
             board.current = pid;
+            board.share_rival_yields(rivals);
             board
         } else {
             g.clone()
@@ -20553,11 +20559,10 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         target: Option<u32>,
     ) {
-        // This clone starts with no retained city values. Its finishing
+        // This clone holds nothing of our own cities. Its finishing
         // queue is already cleared. As on the main turn, every Produce
         // invalidates our cities before the next one is priced.
-        board.keep_rival_yields(true);
-        board.keep_own_yields(true);
+        board.keep_yields_for_a_forecast();
         self.produce_through(board, pid, plan, target);
         // Later writers can edit a queue directly on this throwaway board.
         board.keep_own_yields(false);

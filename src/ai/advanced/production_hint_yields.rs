@@ -104,3 +104,27 @@ fn a_district_or_project_keeps_the_rest_of_the_forecast() {
         assert!(!hint.cities[&last].queue.is_empty());
     }
 }
+
+/// The culture floor weighs us against every rival, once a hint. Hints that share what they
+/// find of the rivals name what each names by itself.
+#[test]
+fn hints_that_share_their_rivals_yields_name_the_same_builds() {
+    let (mut game, mut seat) = planning_seat();
+    seat.enable_culture_floor();
+    game.found_city_for(1, (36, 14), None);
+    let shared: std::sync::Arc<crate::game::ForecastYields> = std::sync::Arc::default();
+    let mut named = 0;
+    for id in game.player_city_ids(0) {
+        let alone = std::sync::Arc::default();
+        let hint = seat.preview_live_production_after_end_turn(&game, 0, id, &shared);
+        assert_eq!(
+            hint,
+            seat.preview_live_production_after_end_turn(&game, 0, id, &alone)
+        );
+        named += usize::from(hint.is_some());
+    }
+    assert!(named > 1, "one hint has nobody to share with");
+    for city in game.player_city_ids(1) {
+        assert_eq!(shared.get(city), Some(game.city_yields(city)));
+    }
+}

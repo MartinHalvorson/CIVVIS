@@ -29,6 +29,8 @@ pub(in crate::game) use district_sites::DistrictPlacement;
 /// `game/city/districts.rs`.
 mod districts;
 mod enemy_ground;
+mod forecast_yields;
+pub use forecast_yields::ForecastYields;
 mod founding;
 /// The minimum distance between City Centers depends on land connectivity.
 pub(super) mod founding_range;
@@ -3743,6 +3745,14 @@ impl Game {
                 return yields;
             }
         }
+        let shared = kept.and_then(|_| self.shared_rival_yields(cid));
+        if let (Some(kept), Some(yields)) = (kept, shared.and_then(|shared| shared.get(cid))) {
+            if self.audits_kept_yields() {
+                self.assert_still_derived(cid, yields, "Another forecast found it so.");
+            }
+            kept.borrow_mut().yields.insert(cid, yields);
+            return yields;
+        }
         let mut yields = self.city_yields_modeled(cid);
         if !self.is_arena() && !self.observed_city_yield_adjustments.is_empty() {
             if let Some(adjustment) = self.observed_city_yield_adjustments.get(&cid) {
@@ -3752,6 +3762,9 @@ impl Game {
         self.memo.yields.keep(cid, yields);
         if let Some(kept) = kept {
             kept.borrow_mut().yields.insert(cid, yields);
+        }
+        if let Some(shared) = shared {
+            shared.keep(cid, yields);
         }
         yields
     }
