@@ -561,6 +561,9 @@
     border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  @media (pointer: coarse) {
+    .chr-empty-filter button, .foot-link { min-height: 36px; }
+  }
 </style>
 </head>
 <body>
@@ -672,7 +675,7 @@
          "there is too much text on pages ... should be a more visual
          experience. some text ok. just not too much"). -->
     <p class="intro">
-      Follow CIVVIS from its first lines of code to beating Deity and shipping on the Steam Workshop. Filter by category or keyword.
+      Follow CIVVIS from its first lines of code to beating Deity with zero AI bonuses and shipping on the Steam Workshop.
     </p>
     <span id="intro-read" hidden></span>
 
@@ -718,8 +721,8 @@
         <div class="chr-list-head">
           <h2 class="chr-card-title" id="chr-list-title">Every milestone</h2>
           <div class="chr-seg" id="chr-order" role="group" aria-label="Order of the list">
-            <button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>
-            <button type="button" data-order="newest" aria-pressed="false">Newest first</button>
+            <button type="button" data-order="oldest" aria-pressed="true" title="List milestones chronologically from project start to today">Oldest first</button>
+            <button type="button" data-order="newest" aria-pressed="false" title="List the most recent milestones first">Newest first</button>
           </div>
         </div>
         <div id="chr-months"></div>
@@ -831,7 +834,7 @@
       button.setAttribute("aria-pressed", String(key === state.category));
       if (key !== "all") button.append(swatch(key));
       button.append(el("span", "", name), el("span", "chr-n", String(count)));
-      if (key !== "all") button.title = named.get(key).says;
+      button.title = key === "all" ? "Show milestones across every category" : named.get(key).says;
       cats.append(button);
     };
     pick("all", "All", milestones.length);

@@ -1185,6 +1185,12 @@ class Drawn(unittest.TestCase):
                 ("score", "Expansion throughout.", "Expansion throughout.")):
             self.read(f"""document.querySelector('#int-target button[data-target="{target}"]').click()""")
             self.assertEqual(self.read(said).split("|"), [f"Most of these players are on {told}" for told in (by_turn, through)], target)
+        tips = json.loads(self.read("JSON.stringify(Object.fromEntries([...document.querySelectorAll('#int-target button')].map(b => [b.dataset.target, b.title])))"))
+        for key, name in (("civvis", "JackOfAllTrades"), ("science", "MoonshotMaven"), ("culture", "CultureShock"),
+                          ("diplomatic", "SwingVote"), ("religious", "LeapOfFaith"), ("domination", "SiegeTheDay")):
+            if key in tips:
+                self.assertIn(name, tips[key])
+        self.assertIn('href="../../battle-civvis-ai-in-civ-6/#strategies"', PAGE)
 
     def test_the_phases_of_a_plan_are_told_in_order(self):
         # Religious seats open on Religion, turn to Expansion and come back:

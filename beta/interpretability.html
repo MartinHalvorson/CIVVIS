@@ -731,8 +731,9 @@
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
-    .fine > summary, .res-details summary { padding: 7px 0; }
-    .res-seg button, .int-search { min-height: 36px; box-sizing: border-box; }
+    .fine > summary, .res-details summary { padding: 9px 0; }
+    .res-seg button, .int-search, .int-subject { min-height: 36px; box-sizing: border-box; }
+    .int-more, .int-aim, .foot-link { min-height: 36px; }
     .int-cta { display: inline-flex; align-items: center; min-height: 36px; }
   }
 </style>
@@ -967,7 +968,8 @@
           <p>
             <a href="https://civvis.ai/github/blob/main/data/interpretability/self_play_plans.json" target="_blank" rel="noreferrer">The counts</a> ·
             <a href="https://civvis.ai/github/blob/main/src/ai/advanced/victory_portfolio.rs" target="_blank" rel="noreferrer">How the AI forecasts its victory</a> ·
-            <a href="../win-analytics/">Who wins, how and when: Win Analytics</a>
+            <a href="../win-analytics/">Who wins, how and when: Win Analytics</a> ·
+            <a href="../../battle-civvis-ai-in-civ-6/#strategies">Meet all 8 AI strategies</a>
           </p>
         </div>
       </section>
@@ -1254,6 +1256,17 @@
     const VICTORY = { science: "Science", culture: "Culture", diplomatic: "Diplomatic", religious: "Religious", domination: "Domination", score: "Score" };
     const AIMS = ["civvis", "science", "culture", "diplomatic", "religious", "domination", "score", "production"];
     const AIM = { all: "Every player", civvis: "Its own choice", science: "Science", culture: "Culture", diplomatic: "Diplomatic", religious: "Religious", domination: "Domination", score: "Score", production: "Production" };
+    const AIM_TIPS = {
+      all: "All CIVVIS seats in the batch across every strategy.",
+      civvis: "JackOfAllTrades / ForwardSettle — chooses the most open victory path dynamically.",
+      science: "MoonshotMaven — prioritizes Campuses, industry, and Spaceports.",
+      culture: "CultureShock — builds Theater Squares and Great Works to push Tourism.",
+      diplomatic: "SwingVote — courts city-states, banks Favor, and contests World Congress.",
+      religious: "LeapOfFaith — races for a Great Prophet and sends coordinated Apostle waves.",
+      domination: "SiegeTheDay — builds a combined field army and late air power for capitals.",
+      score: "Pushes empire score (cities, population, districts, wonders) to the turn limit.",
+      production: "HammerTime — builds an Industrial Zone core first, then commits to an open victory.",
+    };
     // The sets of victories a batch's games are dealt, by what is off.
     const RULES = { none: "Every victory", diplomatic: "Diplomatic off", "diplomatic+religious": "Diplomatic and Religious off" };
     const MEASURE = { cities: "Cities", science: "Science a turn", culture: "Culture a turn", military: "Military strength" };
@@ -1289,6 +1302,7 @@
         const button = el("button", "", AIM[a]);
         button.type = "button";
         button.dataset.target = a;
+        if (AIM_TIPS[a]) button.title = AIM_TIPS[a];
         seg.append(button);
       }
       for (const list of ["int-posture-key", "int-through-key"]) {

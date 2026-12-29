@@ -1291,6 +1291,10 @@ class Drawn(unittest.TestCase):
         for card in seen["cards"]:
             self.assertEqual(card["svg"][0], card["svg"][1])
             self.assertLessEqual(card["svg"][0], 390)
+        general_src = (BETA / "general.html").read_text(encoding="utf-8")
+        for control in ('data-view="week"', 'data-view="day"', 'data-view="total"', 'data-range="30"', 'data-range="90"', 'data-range="all"'):
+            self.assertRegex(general_src, rf'{re.escape(control)}[^>]+title="[^"]+"')
+        self.assertGreaterEqual(general_src.count('href="../elo-rankings/">ELO Rankings</a>'), 4)
 
     def test_a_page_without_a_record_says_so_and_draws_nothing(self):
         seen = self.opened("general-bare", 1280, PAGE_READ)

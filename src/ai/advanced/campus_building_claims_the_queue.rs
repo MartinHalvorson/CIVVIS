@@ -148,11 +148,10 @@ impl AdvancedAi {
         {
             return None;
         }
+        let campus_claims_on =
+            self.campus_building_claims_the_queue || self.large_no_barbarians_planning_game(g);
         let science_drive_open = self.science_drive_campus_building_claim_open();
-        if !self.campus_building_claims_the_queue
-            && !self.campus_and_library_armed()
-            && !science_drive_open
-        {
+        if !campus_claims_on && !self.campus_and_library_armed() && !science_drive_open {
             return None;
         }
         let city = g.cities.get(&cid)?;
@@ -185,9 +184,7 @@ impl AdvancedAi {
         // The gene's Library or quick University goes ahead of the Granary
         // too; anything else keeps this claim's own rules.
         let science_first = opens && Self::campus_and_library_building(g, rank, turns);
-        if !science_first
-            && (granary_first || (!self.campus_building_claims_the_queue && !science_drive_open))
-        {
+        if !science_first && (granary_first || (!campus_claims_on && !science_drive_open)) {
             return None;
         }
         Some((item, rank, turns))
@@ -222,11 +219,10 @@ impl AdvancedAi {
         exclude: Option<u32>,
         science_first_only: bool,
     ) -> Option<(u8, f64, u32, Item, Option<String>)> {
+        let campus_claims_on =
+            self.campus_building_claims_the_queue || self.large_no_barbarians_planning_game(g);
         let science_drive_open = self.science_drive_campus_building_claim_open();
-        if !self.campus_building_claims_the_queue
-            && !self.campus_and_library_armed()
-            && !science_drive_open
-        {
+        if !campus_claims_on && !self.campus_and_library_armed() && !science_drive_open {
             return None;
         }
         let at_major_war = g.at_war_with_a_major(pid);
@@ -268,7 +264,8 @@ impl AdvancedAi {
             if self.plays_planning_rules()
                 && (self.pillaged_repair_item(g, pid, cid).is_some()
                     || self.paused_district_finish_item(g, pid, cid).is_some()
-                    || (self.culture_theater_buildings_pass_the_claims
+                    || ((self.culture_theater_buildings_pass_the_claims
+                        || self.large_no_barbarians_planning_game(g))
                         && !self.lane_lost
                         && self.active_victory_target(g) == Some(VictoryTarget::Culture)
                         && self
@@ -303,7 +300,7 @@ impl AdvancedAi {
                 continue;
             }
             let mut passed = None;
-            let base_gene_round = self.campus_building_claims_the_queue && !science_first_only;
+            let base_gene_round = campus_claims_on && !science_first_only;
             match g.cities[&cid].queue.first() {
                 Some(item) => {
                     if *item == building
@@ -366,6 +363,8 @@ impl AdvancedAi {
     /// `campus-and-library-before-the-claims` every city's Library or quick
     /// University besides. Exact no-op with both genes off.
     pub(super) fn claim_campus_building(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        let campus_claims_on =
+            self.campus_building_claims_the_queue || self.large_no_barbarians_planning_game(g);
         let science_drive_open = self.science_drive_campus_building_claim_open();
         let rounds = if self.campus_and_library_armed() || science_drive_open {
             g.player_city_ids(pid).len().max(1)
@@ -375,8 +374,7 @@ impl AdvancedAi {
         for round in 0..rounds {
             // This gene's own claim is the first (or every eligible city on a
             // driving Science seat); the rest are the other gene's.
-            let science_first_only =
-                !science_drive_open && (round > 0 || !self.campus_building_claims_the_queue);
+            let science_first_only = !science_drive_open && (round > 0 || !campus_claims_on);
             if !self.claim_one_campus_building(g, pid, plan, science_first_only) {
                 return;
             }

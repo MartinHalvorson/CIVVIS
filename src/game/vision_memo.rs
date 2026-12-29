@@ -474,8 +474,12 @@ impl Game {
             crate::world::Topology::Rectangle => 1,
             // Below every solid's stamp and above any frequency a globe has.
             crate::world::Topology::Mobius => 1 << 31,
-            crate::world::Topology::Portals { zones, radius } => {
-                (1 << 63) | (u64::from(zones) << 16) | u64::from(radius)
+            crate::world::Topology::Portals {
+                zones,
+                radius,
+                round,
+            } => {
+                (1 << 63) | (u64::from(round) << 32) | (u64::from(zones) << 16) | u64::from(radius)
             }
             crate::world::Topology::Globe(frequency) => 2_u64.wrapping_add(frequency as i64 as u64),
             crate::world::Topology::Solid(solid, frequency) => (solid as u64 + 1)

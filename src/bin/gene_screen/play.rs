@@ -349,6 +349,9 @@ impl Header {
             seat_civ: profile.seat_civ.clone().unwrap_or_default(),
             deployment_genome: draw.deployment_genome,
             seat_genes: SEAT_GENES.get().cloned().unwrap_or_default(),
+            lane_genes: LANE_GENES.get().cloned().unwrap_or_default(),
+            one_of_each_lane: ONE_OF_EACH_LANE.get().is_some(),
+            auto_arms_off: AUTO_ARMS_OFF.get().copied().unwrap_or(0),
             design: "independent".to_string(),
             prior: draw.probabilities.clone(),
             families: draw

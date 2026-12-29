@@ -658,6 +658,12 @@
     .res-rates td small { display: block; font-size: 11.5px; }
     .res-rates .res-wide { display: none; }
   }
+  @media (max-width: 359px) {
+    .res-rates { border-spacing: 1px; }
+    .res-rates th { padding-right: 3px; font-size: 11px; }
+    .res-rates td { padding: 5px 3px; font-size: 12.5px; }
+    .res-rates td small { font-size: 10.5px; }
+  }
   .res-scale-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
   .res-scale-key span { display: inline-flex; align-items: center; gap: 5px; }
   .res-scale-swatch { width: 11px; height: 11px; border-radius: 3px; flex: none; }
@@ -708,8 +714,10 @@
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
-    .fine > summary { padding: 7px 0; }
-    .res-key button { padding-block: 6px; }
+    .fine > summary { padding: 9px 0; }
+    .res-key button, .res-legend button, .res-allowed .res-seg button, .foot-link { min-height: 36px; }
+    #res-level { height: 36px; }
+    .res-level > label { line-height: 36px; }
   }
 </style>
 </head>

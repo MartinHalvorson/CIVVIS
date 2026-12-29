@@ -91,7 +91,7 @@ const PINGALA_LOYALTY_RUNWAY_STANDARD: u32 = 12;
 
 impl AdvancedAi {
     fn culture_seat_titles_pingala_first(&self, g: &Game) -> bool {
-        self.culture_seat_appoints_pingala_first
+        (self.culture_seat_appoints_pingala_first || self.large_no_barbarians_planning_game(g))
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
     }
 
@@ -110,7 +110,7 @@ impl AdvancedAi {
         // `domination-seat-appoints-pingala-first` keeps its Pingala seated
         // the same way. See `advanced/domination_governors.rs`.
         let runway = g.standard_duration(PINGALA_LOYALTY_RUNWAY_STANDARD) as f64;
-        if self.culture_keeps_pingala_home
+        if (self.culture_keeps_pingala_home || self.large_no_barbarians_planning_game(g))
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
         {
             return Some((Self::curator_governor(g), runway));
