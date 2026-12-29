@@ -36,6 +36,37 @@ fn along(game: &Game, origin: Pos, distance: i32) -> Pos {
     hex::canon((origin.0 + distance, origin.1), game.map.width)
 }
 
+#[test]
+fn unit_vision_matches_individual_sources_after_a_late_unit_moves_and_returns() {
+    // Five units use the small path, six open the sparse buckets, and
+    // seventeen put the first and last consecutive ids in the same bucket.
+    for count in [5, 6, 17] {
+        let (mut game, center) = controlled_game(63_108);
+        let positions = game.wdisk(center, 2);
+        let units: Vec<_> = positions
+            .into_iter()
+            .take(count)
+            .map(|pos| game.spawn_unit("warrior", 0, pos))
+            .collect();
+        let last = units[count - 1];
+        let home = game.units[&last].pos;
+        let away = along(&game, center, 8);
+        for (destination, sees_away) in [(home, false), (away, true), (home, false)] {
+            if game.units[&last].pos != destination {
+                game.relocate(last, destination);
+            }
+            let bits = game.player_vision(&mut game.height_field(), 0);
+            let actual: BTreeSet<_> = game.map.tiles.positions(&bits).collect();
+            let expected: BTreeSet<_> = units
+                .iter()
+                .flat_map(|&uid| game.unit_visible_tiles(uid))
+                .collect();
+            assert_eq!(actual.contains(&away), sees_away);
+            assert_eq!(actual, expected, "{count} units at {destination:?}");
+        }
+    }
+}
+
 /// A visibility ray on a cylindrical world already picks the same shortest
 /// path as `Game::wdist`; reuse that winning comparison instead of measuring
 /// all three wrapped images a second time. This exhausts one small world so a
