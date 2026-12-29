@@ -1133,7 +1133,13 @@ impl AdvancedAi {
                 // ended with 6,329 Faith and no way to spend a coin of it.
                 || self.lane_lost)
         {
-            self.culture_spending(g, pid);
+            let reserve = if plan.strategy == GrandStrategy::Recovery && self.plays_planning_rules()
+            {
+                self.recovery_culture_faith_reserve(g, pid)
+            } else {
+                0.0
+            };
+            self.culture_spending_with_reserve(g, pid, reserve);
         }
     }
 

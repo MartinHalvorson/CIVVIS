@@ -68,9 +68,25 @@ const BAND_BANK_STANDARD: f64 = 3_000.0;
 const BAND_BANK_UNDER_FIRE_TURNS: u32 = 4;
 
 impl AdvancedAi {
-    /// Whether the bank is open, so a Naturalist waits for the bands.
+    /// Whether the bank is open, so a Naturalist waits for the bands. Under
+    /// planning rules, surplus Faith above `bank + naturalist_price` may still
+    /// buy a Naturalist for National Parks while leaving the full Rock Band
+    /// bank untouched (critical under BBG 7.5.1 where Space Race lands late).
     pub(super) fn culture_band_bank_holds_naturalists(&self, g: &Game, pid: usize) -> bool {
-        self.culture_band_bank(g, pid) > 0.0
+        let bank = self.culture_band_bank(g, pid);
+        if bank <= 0.0 {
+            return false;
+        }
+        if !self.plays_planning_rules() {
+            return true;
+        }
+        let naturalist_price = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter_map(|cid| g.unit_purchase_cost(pid, cid, "naturalist", "faith"))
+            .min_by(f64::total_cmp)
+            .unwrap_or_else(|| g.naturalist_purchase_cost(pid));
+        g.players[pid].faith + f64::EPSILON < bank + naturalist_price
     }
 
     /// The Faith the Great Person, worship-building and religious-unit passes
@@ -599,5 +615,27 @@ mod tests {
             GrandStrategy::Recovery,
             "artist"
         ));
+    }
+
+    #[test]
+    fn surplus_faith_above_band_bank_unfreezes_naturalist_purchases() {
+        let mut g = board();
+        known(&mut g, "nationalism");
+        let ai = nationalism_seat();
+        let bank = ai.culture_band_bank(&g, 0);
+        let nat_price = g.naturalist_purchase_cost(0);
+        assert!(bank > 0.0 && nat_price > 0.0);
+
+        g.players[0].faith = bank + nat_price - 10.0;
+        assert!(
+            ai.culture_band_bank_holds_naturalists(&g, 0),
+            "Faith that would dip into the Rock Band bank still holds Naturalists"
+        );
+
+        g.players[0].faith = bank + nat_price + 10.0;
+        assert!(
+            !ai.culture_band_bank_holds_naturalists(&g, 0),
+            "surplus Faith above band_bank + naturalist_price buys Naturalists without draining the bank"
+        );
     }
 }
