@@ -1089,7 +1089,7 @@ impl AdvancedAi {
                 || lane.target == Some(VictoryTarget::Domination)
                 // `religion-seat-defends-its-faith`: a Religion seat that
                 // lost the founding race still defends its homeland.
-                || (self.religion_seat_defends_its_faith
+                || (self.religion_seat_defends_its_faith_on(g)
                     && lane.target == Some(VictoryTarget::Religion)))
         {
             // Every other strategy still defends its homeland: a rival's
