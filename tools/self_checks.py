@@ -62,6 +62,8 @@ ROOT = Path(__file__).resolve().parent.parent
 A_SWITCH = re.compile(r'"CIVVIS_([A-Z0-9_]+)_AUDIT"')
 #: The line `civvis simulate` ends with. Nobody has won by the last turn of a game without score.
 A_RESULT = re.compile(r"^(Winner|Draw): ", re.MULTILINE)
+#: How a simulated game says that it stopped without a result.
+NO_RESULT = re.compile(r"^(?:No winner: .*|simultaneous: .*, ABORTED)$", re.MULTILINE)
 A_STOP = re.compile(r"panicked at ([^\n]*?):?\n(.*?)(?:\nnote: |\Z)", re.DOTALL)
 #: Seconds per game for the six-seat field, also the minimum for smaller games.
 BASE_TIMEOUT = 1200
@@ -174,14 +176,12 @@ def with_checks(env: Mapping[str, str], names: Sequence[str]) -> dict[str, str]:
 
 
 def simulation_timeout(options: Sequence[str]) -> int:
-    """Allow for the extra player turns on large Standard maps."""
-    # The 12-player, culture-only game on 20261228051 was still playing
-    # at 20 minutes on a runner. Scale with the seat count up to 40 minutes.
+    """`BASE_TIMEOUT` is six seats' for 250 turns; more of either get more, up to an hour."""
+    # Of the 12-player games at Quick speed 954700019 took 9 minutes with a runner to
+    # itself and over 20 beside three others, and 954590038 took 15 alone.
     flags = dict(zip(options[::2], options[1::2]))
-    if flags["--speed"] != "standard":
-        return BASE_TIMEOUT
-    seats = min(12, max(6, int(flags["--players"])))
-    return BASE_TIMEOUT * seats // 6
+    turns = json.loads((ROOT / "data/speeds.json").read_text(encoding="utf-8"))[flags["--speed"]]["turns"]
+    return max(BASE_TIMEOUT, min(3600, BASE_TIMEOUT * int(flags["--players"]) * turns // (6 * 250)))
 
 
 def play(binary: Path, seed: int, games: int, game: int, names: Sequence[str], kind: str = "games") -> Ended:
@@ -207,7 +207,8 @@ def play(binary: Path, seed: int, games: int, game: int, names: Sequence[str], k
         return Ended(game, "\n".join(["a broken rule", *broken]), seconds, timeout)
     stop = A_STOP.search(done.stderr)
     said = f"{stop[1]}\n{stop[2].strip()}" if stop else done.stderr.strip()[-600:]
-    return Ended(game, said or f"exit {done.returncode}, and no game was written", seconds, timeout)
+    nothing = [f"exit {done.returncode}, and no game was written", *NO_RESULT.findall(done.stdout)]
+    return Ended(game, said or "\n".join(nothing), seconds, timeout)
 
 
 def again(seed: int, games: int, game: int, names: Sequence[str], kind: str = "games") -> str:

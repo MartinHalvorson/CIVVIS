@@ -86,10 +86,11 @@ const SEEK_RADIUS: i32 = 12;
 const SEEK_ROUTE_TRIES: usize = 8;
 
 impl AdvancedAi {
-    /// Whether the gene acts for this seat: on, and
-    /// `religion-seat-charts-the-rivals` acts for it.
+    /// Whether the gene acts for this seat: on (or auto-armed on large
+    /// No-Barbarians planning games), and `religion-seat-charts-the-rivals`
+    /// acts for it.
     fn seeks_the_unseen_rival(&self, g: &Game, pid: usize) -> bool {
-        self.religion_seat_seeks_the_unseen_rival
+        (self.religion_seat_seeks_the_unseen_rival || self.large_no_barbarians_planning_game(g))
             && self.religion_seat_charts_the_rivals_active(g, pid)
     }
 
@@ -249,7 +250,8 @@ impl AdvancedAi {
             position != origin
                 && !g.players[pid].explored.contains(&position)
                 && !Self::religious_tile_in_reach(g, pid, position, &threats)
-                && g.route_step(uid, position, 0).is_some()
+                && g.route_step(uid, position, self.charting_stop_range(g, uid, position))
+                    .is_some()
         };
         let kept = self.rival_seekers.borrow().get(&uid).copied();
         if let Some((goal, lead)) = kept.filter(|(goal, _)| open(*goal)) {
@@ -269,6 +271,10 @@ impl AdvancedAi {
         }
         Self::seeker_border_lead(g, pid, uid, &threats)
             .map(|goal| (goal, true))
+            .or_else(|| {
+                self.far_shore_goal(g, pid, uid, &threats)
+                    .map(|goal| (goal, false))
+            })
             .or_else(|| {
                 self.base
                     .exploration_goal(g, pid, uid, false)
@@ -295,6 +301,7 @@ impl AdvancedAi {
                             .take(SEEK_ROUTE_TRIES)
                             .find(|position| open(*position))
                     })
+                    .or_else(|| self.water_edge_goal(g, pid, uid, &threats))
                     .map(|goal| (goal, false))
             })
     }
@@ -341,7 +348,8 @@ impl AdvancedAi {
             g.wdist(g.units[&uid].pos, goal);
             goal);
         let had_moves = g.units[&uid].moves_left > 0.0;
-        let moved = self.religious_step_toward_range(g, pid, uid, goal, 0);
+        let stop = self.charting_stop_range(g, uid, goal);
+        let moved = self.religious_step_toward_range(g, pid, uid, goal, stop);
         if moved || !had_moves {
             return moved;
         }

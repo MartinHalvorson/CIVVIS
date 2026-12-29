@@ -430,6 +430,7 @@ def from_run(run: int) -> tuple[dict[str, str], dict]:
             raise ValueError("qualification belongs to different planner inputs")
         pages, report = result
         tested.pop("lua_cpu_us", None)
+        tested.pop("lua_wall_us", None)
         if tested != dict(report, planner_size=footprint(pages)):
             raise ValueError("planner cache differs from the qualification report")
         shared = workshop_sources.local()
@@ -489,5 +490,5 @@ if __name__ == "__main__":
     print(f"Planner Lua {size['bytes']:,} bytes in {size['files']} files, largest with CRLF "
           f"{size['largest_crlf']:,} of {size['known_good']:,} known to load", file=sys.stderr)
     if measurements:
-        result["lua_cpu_us"] = measurements
+        result[f"lua_{worker.LUA_CLOCK}_us"] = measurements
     print(json.dumps(result, indent=2))

@@ -423,8 +423,18 @@ class TrialTests(unittest.TestCase):
                        end}
             Automation = {Log=function(line) log=log..line end}
             LuaEvents = {ProductionPanel_Close={Add=function(f) closed=f end}}
+            UIManager = {GetScreenSizeVal=function() return 1920, 1080 end}
+            groups = {}
+            for _,name in ipairs({"HUD", "TopLevelHUD", "PartialScreens", "WorldViewControls"}) do
+                groups["/InGame/"..name] = {
+                    GetAlpha=function() return alpha end,
+                    IsHidden=function(self) return self.hidden == true end,
+                    GetOffsetX=function(self) return self.x or 8 end,
+                    GetOffsetY=function(self) return self.y or -4 end
+                }
+            end
             ContextPtr = {SetUpdate=function(_,f) tick=f end,
-                          LookUpControl=function() return {GetAlpha=function() return alpha end} end}
+                          LookUpControl=function(_,path) return groups[path] end}
         """)
         script = self.root / "controller.lua"
         script.write_text("""ContextPtr:SetUpdate(function(dt)
@@ -454,6 +464,18 @@ class TrialTests(unittest.TestCase):
                 self.assertEqual(lua.globals().log.splitlines(), [
                     "CIVVISLAB frame playback changed", "CIVVISLAB frame playback changed",
                     "CIVVISLAB frame 2 500.000"])
+
+        # The default wait must leave each group on the screen. Moving a
+        # group offscreen does not change its alpha or visibility flag.
+        for group, prop, value in (("HUD", "hidden", "true"), ("HUD", "y", "30000"),
+                                   ("TopLevelHUD", "x", "-1920"), ("PartialScreens", "y", "-1080"),
+                                   ("WorldViewControls", "x", "1920")):
+            with self.subTest(group=group, prop=prop):
+                lua.execute(f'log=""; local g=groups["/InGame/{group}"]; '
+                            f'changePlayback=function() g.{prop}={value} end; tick(1); '
+                            f'changePlayback=function() g.{prop}=nil end; tick(1); tick(1)')
+                self.assertEqual(lua.globals().log.splitlines(), [
+                    "CIVVISLAB frame interrupted", "CIVVISLAB frame interrupted", "CIVVISLAB frame 2 500.000"])
 
         lua.execute('log=""; closed(); ExposedMembers.CivvisSoloOpen=nil; closed(); '
                     'ExposedMembers.CivvisSoloHandoff={}; closed()')
@@ -514,6 +536,9 @@ class TrialTests(unittest.TestCase):
                              dict(seats=[1, 2], restored=2, same_frame=True, yields=enabled))
         log.write_text(good * 2)
         self.assertEqual(w.handoff_report(log, [1, 2], True, rounds=2)["restored"], 4)
+        log.write_text(good * 2 + away + home)
+        with self.assertRaisesRegex(ValueError, "coverage.*seat 1.*expected 2.*observed 3"):
+            w.handoff_report(log, [1, 2], True, rounds=2)
         for missing in (good, good + away + home, good + (away + home) * 2):
             log.write_text(missing)
             with self.assertRaisesRegex(ValueError, "coverage"):

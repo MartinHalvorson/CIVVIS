@@ -447,3 +447,86 @@ fn pillaged_repair_holds_through_advanced_production_on_safe_city() {
     frozen.rival_rules_frozen = true;
     assert!(!frozen.pillaged_repair_holds(&game, 0, capital, &rep));
 }
+
+/// Live Series 4 Game 5 (JackOfAllTrades, Qusqu t138-t152): a healthy,
+/// unbesieged Science-endgame city with residual wall damage from an earlier
+/// nuke/strike must repair its pillaged Spaceport/Campus in 1-3 turns rather
+/// than looping land defenders for 14 turns; if the city takes real HP damage
+/// or a hostile approaches within 2 tiles, defense takes back over.
+#[test]
+fn science_endgame_recovers_pillaged_spaceport_despite_residual_wall_damage() {
+    let (mut game, capital, campus_site) = pillaged_capital();
+    let home = game.cities[&capital].pos;
+    let pad_site = game
+        .wdisk(home, 1)
+        .into_iter()
+        .find(|pos| {
+            *pos != home
+                && *pos != campus_site
+                && game.map.tiles.get(pos).is_some_and(|tile| {
+                    !game.rules.is_water(tile) && tile.owner_city == Some(capital)
+                })
+        })
+        .expect("fixture: second owned land tile beside capital");
+    game.players[0].techs.insert(crate::name!("steel"));
+    game.players[0].techs.insert(crate::name!("rocketry"));
+    game.players[0].techs.insert(crate::name!("composites"));
+    game.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".to_string());
+    game.at_war.insert((0, 1));
+    game.turn = 142;
+
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.hp = CITY_MAX_HP;
+    city.wall_hp = 300; // residual 100 wall HP missing from an earlier strike
+    city.last_attacked = 138;
+    city.districts.insert(crate::name!("spaceport"), pad_site);
+    city.queue = vec![Item::Unit {
+        unit: crate::name!("modern_armor"),
+    }];
+    let pad_tile = game.map.tiles.get_mut(&pad_site).unwrap();
+    pad_tile.district = Some(crate::name!("spaceport"));
+    pad_tile.pillaged = true;
+
+    std::sync::Arc::make_mut(&mut game.observed_city_yield_adjustments)
+        .entry(capital)
+        .or_default()
+        .production = 120.0;
+    game.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_pillaged_districts_repair_first();
+    ai.base.garrison_under_fire = true;
+
+    // 1. Spaceport ranks ahead of Campus and preempts the routine Modern Armor.
+    ai.claim_pillaged_repairs(&mut game, 0);
+    let pad_repair = Item::Repair {
+        repair: crate::name!("district"),
+        pos: pad_site,
+    };
+    assert_eq!(
+        game.cities[&capital].queue.first(),
+        Some(&pad_repair),
+        "Science endgame prioritizes Spaceport repair over routine land defender when walls have residual damage"
+    );
+    assert!(
+        ai.pillaged_repair_holds(&game, 0, capital, &pad_repair),
+        "vital Spaceport repair holds through advanced_production"
+    );
+    assert!(
+        ai.redirect_unsafe_city_queue_for_defense(&mut game, 0, Some(capital))
+            .is_none(),
+        "siege redirect must not overwrite the 1-3 turn Spaceport repair when no enemies threaten"
+    );
+
+    // 2. If city HP drops below 75%, vital repair yields back to defense.
+    game.cities.get_mut(&capital).unwrap().hp = 120;
+    assert!(!ai.science_endgame_vital_repair(&game, 0, capital, &pad_repair));
+    assert!(!ai.pillaged_repair_holds(&game, 0, capital, &pad_repair));
+    game.cities.get_mut(&capital).unwrap().hp = CITY_MAX_HP;
+
+    // 3. If a visible enemy stands adjacent to the city, vital repair yields back to defense.
+    game.spawn_unit("tank", 1, campus_site);
+    assert!(!ai.science_endgame_vital_repair(&game, 0, capital, &pad_repair));
+}

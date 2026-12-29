@@ -1325,6 +1325,14 @@ What the page shows of it:
   the viewer's own browser. It is a tally of the games that browser watched, not a
   rating: it moves no number in `data/strategy_elo.json`.
 
+With **CIVVIS default** selected, your rivals use the site's adaptive AI.
+Player stats shows that label for each rival you meet. Hover over the
+name for the seat's individual nickname. If you use **Watch as**
+after auto-play, the agent you chose keeps your seat and its name appears
+there. A star marks a customized strategy. Hover for the full settings.
+Neither the default nor a takeover receives a rating or an Arena record.
+Hiding Level-Player-Version in Display Settings hides the labels too.
+
 A mirrored game of Civilization VI (`civvis play --mirror`, the page beside a
 validation game) shows the players the host reports. LEVEL-PLAYER-VERSION
 names Firaxis or the installed AI mod at the game's difficulty. When CIVVIS
@@ -1366,9 +1374,11 @@ Quick, 20 on Standard, 30 on Epic and 60 on Marathon. A dash means too
 early, missing figures, an eliminated seat or an unsupported start. Hover
 for details. Each new turn updates a short and a long moving average.
 Gaining ground faster than the benchmark lifts the estimate. A one-turn
-spike has less effect as the game goes on. The browser keeps these averages
-only for the current view. Opening a game partway through, rewinding or
-changing viewpoint starts a fresh estimate from that position.
+spike has less effect as the game goes on. Switching to watch your own
+seat or the whole board keeps the estimates you could already see.
+Newly visible rivals get their first reading from that position. Opening
+a game partway through, rewinding or switching into another player's
+view starts fresh.
 
 ### How the estimate was checked
 

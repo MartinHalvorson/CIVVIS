@@ -5,16 +5,9 @@
 -- The names come from the compiled code, so every line counts. The scripts of the engine's seats (CivvisSolo*) share names
 -- with one another and belong to the app: they have tests of their own. Run from the repository root under Lua 5.1.
 local scripts, count = {}, 0
-if built then -- Python's embedded Lua has no popen
-    for name, text in pairs(built) do
-        if name:match("%.lua$") and not name:match("^CivvisSolo") then scripts[name], count = text, count + 1 end
-    end
-else
-    local file = assert(io.popen([[PYTHONPATH=tools python3 -B -c 'from civ6_control.rivals import files
-for name, text in files().items():
-    if name.endswith(".lua") and "Solo" not in name: print("\x01" + name + "\n" + text)']]))
-    for name, text in file:read("*a"):gmatch("\1(%S+)\n([^\1]*)") do scripts[name], count = text, count + 1 end
-    file:close()
+local payload = built or dofile("tools/civ6_control/mod_test_payload.lua")("rivals")
+for name, text in pairs(payload) do
+    if name:match("%.lua$") and not name:match("^CivvisSolo") then scripts[name], count = text, count + 1 end
 end
 
 local function set(words)
@@ -41,6 +34,9 @@ local quickDealsScreen = set([[AddAIOfferedItemsToDeal AddHumanOfferedItemsToDea
 local techTree = set("BuildTree HasCapability")
 -- ToolTipHelper.lua includes this extension in ProductionPanel.lua (1568,2976).
 local productionPanel = set("OnLocalPlayerChanged")
+-- MapLabelManager.lua:521,643 draws Gathering Storm labels for a revealed plot.
+-- UnitFlagManager.lua:560 handles changes in fog for the same overlay.
+local mapLabels = set("OnPlotVisibilityChanged UnitFlag RevealedState")
 
 -- The names a compiled chunk reads and those it defines: the instructions GETGLOBAL (5) and SETGLOBAL (7) of Lua 5.1.
 local function names(source, label)
@@ -86,6 +82,7 @@ local function unknown(source, label)
     local screen = label:match("^DiplomacyDealView_") and tradeScreen
         or label == "TechFilterFunctions_Civvis.lua" and techTree
         or label == "ToolTipLoader_CivvisProduction.lua" and productionPanel
+        or label == "ToolTipLoader_CivvisMap.lua" and mapLabels
         or (label == "CivvisRivalsQuickDeals.lua" and quickDealsScreen or {})
     for name, line in pairs(reads) do
         if not screen[name] and not writes[name] and not lua[name] and not game[name] then found[#found+1] = name .. " (" .. label .. ":" .. line .. ")" end

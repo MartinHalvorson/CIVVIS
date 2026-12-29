@@ -492,6 +492,10 @@ fn bbg_planning_slots_collectivization_for_domestic_routes_and_raj_for_cs_routes
     .map(Name::new)
     .collect();
 
+    // Even with two Theater Squares built, Science keeps its Economic slots
+    // instead of pushing Sports Media into core_power.
+    crate::game::install_test_district(&mut g, c1, "theater_square");
+    crate::game::install_test_district(&mut g, c2, "theater_square");
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
     assert!(
@@ -513,5 +517,88 @@ fn bbg_planning_slots_collectivization_for_domestic_routes_and_raj_for_cs_routes
             && g.players[0].policies.contains(&crate::name!("rationalism")),
         "Core Science multipliers remain protected: {:?}",
         g.players[0].policies
+    );
+    assert!(
+        !g.players[0]
+            .policies
+            .contains(&crate::name!("sports_media")),
+        "Sports Media stays out of Science core_power even with 2 Theater Squares: {:?}",
+        g.players[0].policies
+    );
+}
+
+#[test]
+fn bbg_tier_three_promotions_unlock_space_initiative_vi_and_water_works_early() {
+    let mut g = Game::new_with(crate::game::GameOptions {
+        base_ruleset: crate::setup::BaseRuleset::Bbg,
+        ..crate::game::GameOptions::new(2, 24, 16, 51_902, 200, 0)
+    });
+    let cid = g.found_city_for(0, (5, 5), None);
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+
+    let mut sequence = |seat: &AdvancedAi, governor: &str| {
+        g.players[0].governor_roster.clear();
+        g.players[0].governor_roster.insert(
+            governor.into(),
+            crate::game::GovernorState {
+                city: Some(cid),
+                assigned_turn: 0,
+                disabled_until: 0,
+                promotions: BTreeSet::new(),
+            },
+        );
+        g.players[0]
+            .counters
+            .insert("district_governor_titles".into(), 6);
+        let mut taken = Vec::new();
+        while let Some(title) =
+            seat.preferred_governor_promotion(&g, 0, GrandStrategy::Science, governor)
+        {
+            let state = g.players[0].governor_roster.get_mut(governor).unwrap();
+            assert!(state.promotions.insert(title.clone()));
+            taken.push(title);
+        }
+        taken
+    };
+
+    assert_eq!(
+        sequence(&ai, "pingala"),
+        [
+            "researcher",
+            "grants",
+            "campus_buildings",
+            "space_initiative",
+            "domestic_trade"
+        ],
+        "BBG Pingala unlocks Space Initiative before Domestic Trade"
+    );
+    assert_eq!(
+        sequence(&ai, "magnus"),
+        [
+            "industrialist",
+            "provision",
+            "surplus_logistics",
+            "vertical_integration",
+            "black_marketeer"
+        ],
+        "BBG Magnus unlocks Vertical Integration before Black Marketeer"
+    );
+    assert_eq!(
+        sequence(&ai, "liang"),
+        [
+            "agriculture",
+            "zoning_commissioner",
+            "water_works",
+            "reinforced_materials",
+            "parks_and_recreation"
+        ],
+        "BBG Liang unlocks Water Works in 3 promotions"
+    );
+    assert_eq!(
+        sequence(&frozen, "pingala")[3],
+        "domestic_trade",
+        "frozen rival keeps historical BBG Pingala order"
     );
 }

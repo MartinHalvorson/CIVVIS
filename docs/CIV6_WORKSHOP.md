@@ -53,9 +53,10 @@ Steam Workshop subscription, with no external app required.
 * The camera follows visible rival movements and combat. It respects your
   off-turn combat camera setting, Quick Movement and Quick Combat. Move the
   map while rivals play and it stops following until you have left the map
-  alone for eight seconds, or closed the city you opened. Attacks on your own
-  units are still shown, as in Civ VI. The mod filters rival notifications
-  during the brief switch at the end of a turn.
+  alone for eight seconds. If you open a city during a rival's turn, the
+  camera waits until you close it. Attacks on your own units are still
+  shown, as in Civ VI. You can keep looking around the map as each rival
+  finishes. The mod filters rival notifications during the brief switch.
 * In Barbarian Clans, anti-cavalry camp defenders stay on guard. The change
   leaves scouts and raiding parties in the field alone.
 
@@ -131,6 +132,9 @@ built-in planner's orders for a rival. Civ VI can decline individual orders.
 **Connected** confirms only that the mod answered a request for priorities.
 The mod plans units, cities and deals on your computer. Large empires
 can take longer to play. You can look around your empire while a rival plans.
+While you pan or zoom, the built-in planner can pause more often so the
+map updates sooner. It resumes its usual pace when the camera stops or
+the game is running slowly.
 The interface and sound normally stay steady as each rival ends its turn.
 If the game refuses to end a turn, you may see a brief pause while CIVVIS
 retries and keeps the rival's information private. For faster planning in
@@ -1513,10 +1517,11 @@ Saves are ordinary Single Player saves.
    covers the rival's HUD and yield layers during the switch, and restores
    them on return. Normally this all happens between draws, without a fade
    or a volume change. The game keeps the player's city banners, technology
-   tree and position in the civics tree. The mod restores an inspected
-   city without moving the camera if the player still owns the city and
-   has no newer selection. It rebuilds the notification list on return
-   only if the player's alerts changed during the switch.
+   tree and position in the civics tree. The mod keeps the camera where
+   you left it, even between tiles. It restores the city you were inspecting
+   if you still own it and have no newer selection. The city panel refreshes
+   without sliding in again. The mod rebuilds the notification list on
+   return only if your alerts changed during the switch.
 5. If a change spans a draw, the mod keeps the view protected. If the
    callback never comes or the turn stays open, it checks for outstanding
    diplomacy and can retry with the rival held local. In that case the
@@ -1753,6 +1758,21 @@ With four civilizations or fewer a rival answers every religion once it has met 
 rule of its own (`table_guards_its_faith.rs`), and that one leaves out the table's religion too. Two
 rounds of 160 maps with four players: the game ends 3.7 and 1.5 turns sooner (standard errors 1.0
 and 0.7), and the strong stand-in won 6 and 8 of 80 games instead of 8 and 11.
+
+Rivals still went to war with their own crusader: 49 times in 320 six-player games. The first
+setting has a second way in, for a religion that is turning our own cities and not yet the world,
+and it did not ask. Neither did `faith-war-before-the-flip-2`, `faith-war-at-match-point` and
+`religious-match-point-defence`. Since 2026-12-29 all four do. On those 320 maps 13 such wars are
+left, the game ends 0.9 turns sooner (standard error 0.25), and the strong stand-in won 1 game with
+and without. Of the wars that are left 11 are Siege's, which lives by taking cities.
+
+LeapOfFaith lost its slowest games at sea. On a player's board an unseen tile beyond known water
+is open to ships only, so a Missionary under way had nowhere to look, and with its own continent
+converted the whole corps stood still. Since 2026-12-29 the spreaders make for the edge of the
+water they know, and once the ocean is open half of those that look for a rival sail first
+(`spreaders_look_past_the_shore.rs`). On 640 maps the game ends 0.7 turns sooner (standard error
+0.2): 1.2 on Continents, 0.2 on Pangaea. The strong stand-in won 9 games instead of 10. With the
+whole corps at sea it had won more games than before in a first round, 16 instead of 11 of 640.
 
 The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
 126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as

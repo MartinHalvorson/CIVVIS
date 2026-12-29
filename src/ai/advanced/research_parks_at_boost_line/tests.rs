@@ -167,6 +167,62 @@ fn never_parks_protected_endgame_tech_or_political_philosophy() {
         crate::name!("political_philosophy"),
         false
     ));
+    assert!(ai.node_is_protected_from_parking(&g, 0, &plan, crate::name!("space_race"), false));
     g.at_war.insert((0, 1));
     assert!(ai.node_is_protected_from_parking(&g, 0, &plan, crate::name!("masonry"), true));
+}
+
+#[test]
+fn large_no_barbarians_planning_game_auto_arms_boost_parking() {
+    let mut g = Game::new_full(6, 74, 46, 366_809, 250, 0, false);
+    g.units.clear();
+    g.barb_camps.clear();
+    g.at_war.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+        tile.owner_city = None;
+    }
+    let cid = g.found_city_for(0, (10, 10), None);
+    g.current = 0;
+    g.turn = 40;
+    g.players[0].civics.extend(
+        ["code_of_laws", "craftsmanship", "foreign_trade"]
+            .into_iter()
+            .map(Name::new),
+    );
+    g.players[0].civic = Some("state_workforce".into());
+    let cost = g.civic_cost("state_workforce");
+    let credit = g.node_boost_credit(0, crate::name!("state_workforce"), false);
+    g.players[0].civic_progress = (cost - credit).max(0.0);
+    let campus = Item::District {
+        district: crate::name!("campus"),
+        pos: (11, 10),
+    };
+    let campus_cost = g.item_cost_for_city(0, cid, &campus);
+    g.cities.get_mut(&cid).unwrap().queue = vec![campus];
+    g.cities.get_mut(&cid).unwrap().production = (campus_cost - 5.0).max(0.0);
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    assert!(
+        ai.parked_research_alternative(&g, 0, &plan, crate::name!("state_workforce"), false)
+            .is_some(),
+        "large No-Barbarians planning game should auto-arm boost-line parking"
+    );
+
+    g.barb_pid = Some(6);
+    assert!(
+        ai.parked_research_alternative(&g, 0, &plan, crate::name!("state_workforce"), false)
+            .is_none(),
+        "games with barbarians remain opt-in only"
+    );
 }
