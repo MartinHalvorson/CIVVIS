@@ -1261,6 +1261,7 @@ impl Game {
                 }
             }
         }
+        self.show_emergency_participants(pid, &mut view);
         self.quote_trade_routes(pid, &mut view);
         view.concert_halls = self.revealed_concert_halls(pid, &view);
         view.spy_menus = self.spy_menus_abroad(pid);
@@ -1299,6 +1300,7 @@ impl Game {
                 resolution.ballots.retain(|seat, _| *seat == pid);
             }
         }
+        let pending_emergencies = self.proposals_shown_to(pid, &mut congress);
         Self {
             rules: self.rules_with_unknown_terrain(),
             vision: self.vision.clone(),
@@ -1486,10 +1488,10 @@ impl Game {
             active_congress_effects: self.active_congress_effects.clone(),
             competition: self.competition.clone(),
             aid_requests: self.aid_requests_shown_to(pid),
-            competition_lockout_until: self.competition_lockout_until.clone(),
+            competition_lockout_until: self.shown_competition_lockouts(),
             native_competitions: self.native_competitions,
             last_special_session: self.last_special_session,
-            pending_emergencies: self.pending_emergencies.clone(),
+            pending_emergencies,
             active_emergencies: self.active_emergencies.clone(),
             occ: pos_map::UnitIndex::default(),
             city_by_pos: pos_map::CityIndex::default(),
@@ -5898,6 +5900,7 @@ mod client_luxuries;
 mod concert_halls;
 mod deal_quotes;
 mod decision_view;
+mod emergency_menu;
 use decision_view::{CachedOwnRedactedAside, CachedStrategicIncome};
 mod own_city_bridge;
 use own_city_bridge::OwnCityBridge;

@@ -72,6 +72,26 @@ class TheSearchCoversWhatItSays(unittest.TestCase):
         slow = civ6_scripts.grep("MakeDeal_ApplyStatement", self.assets, "all", "all", use_ripgrep=False)
         self.assertEqual(sorted(fast), sorted(slow))
 
+    def test_missing_expansion_searches_nothing(self):
+        from unittest.mock import patch
+
+        # Expansion 1 has data, but no UI. With no targets rg could read stdin
+        # or search the entire assets directory, including our control mod.
+        with patch.object(civ6_scripts.shutil, "which", return_value="rg"), \
+                patch.object(civ6_scripts.subprocess, "run") as run:
+            self.assertEqual(civ6_scripts.grep("MakeDeal", self.assets, "ui", "1"), [])
+            run.assert_not_called()
+
+    @unittest.skipIf(shutil.which("rg") is None, "ripgrep not on this PATH")
+    def test_relative_paths_and_utf8_text_survive_both_searches(self):
+        name = "Base/Assets/UI/Test events.LUA"
+        (self.assets / name).write_text("-- hello\nprint('café: EXIT')\n", encoding="utf-8")
+        expected = [name + ":2: print('café: EXIT')"]
+        directories = civ6_scripts.roots(self.assets, "ui", "all")
+        self.assertEqual(civ6_scripts.grep_ripgrep("exit", self.assets, directories, True), expected)
+        self.assertEqual(civ6_scripts.grep("exit", self.assets, "ui", "all",
+                                           ignore_case=True, use_ripgrep=False), expected)
+
     def test_locate_names_every_root_it_will_search(self):
         lines = civ6_scripts.locate(self.assets)
         joined = "\n".join(lines)
@@ -79,6 +99,21 @@ class TheSearchCoversWhatItSays(unittest.TestCase):
         self.assertIn("DLC/Expansion2/UI", joined)
         self.assertIn("database:", joined)
         self.assertEqual(civ6_scripts.locate(None)[0][:35], "no Civilization VI install found (s")
+
+    def test_redirecting_a_match_preserves_the_game_language(self):
+        import os
+        import subprocess
+
+        source = "print('Seat: 座席')"
+        name = "Base/Assets/UI/Labels.lua"
+        (self.assets / name).write_text(source + "\n", encoding="utf-8")
+        env = dict(os.environ, LC_ALL="C", PYTHONCOERCECLOCALE="0")
+        env.pop("PYTHONIOENCODING", None)
+        result = subprocess.run(
+            [sys.executable, "-X", "utf8=0", civ6_scripts.__file__, "--civ6", str(self.assets),
+             "grep", "Seat:", "--where", "ui", "--no-rg"],
+            capture_output=True, check=True, env=env)
+        self.assertEqual(result.stdout.decode("utf-8").splitlines(), [name + ":1: " + source])
 
     def test_the_command_line_exits_by_match_count(self):
         import contextlib

@@ -688,7 +688,7 @@ impl AdvancedAi {
                 // No dry ground it knows of is left: it crosses the water.
                 .or_else(|| self.religion_seat_sea_charting_goal(g, pid, uid, &threats))
         } else {
-            Some(near[uid as usize % near.len()])
+            Some(near[crate::ai::unit_turn::scouting_index(g, pid, uid) % near.len()])
         };
         let mut goals = self.charting_goals.borrow_mut();
         goals.retain(|other, _| g.units.contains_key(other));
