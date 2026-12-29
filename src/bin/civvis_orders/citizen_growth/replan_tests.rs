@@ -134,3 +134,89 @@ fn a_later_release_does_not_by_itself_prove_the_original_change() {
     frames[0].orders.push(repeated);
     missed(&frames);
 }
+
+fn food_board(turn: u32, frame: u32, active: bool) -> StateSnapshot {
+    let mut state = board(turn, frame, false);
+    let city = &mut state.cities[0];
+    city.food_favored = Some(active);
+    city.food_disfavored = Some(false);
+    city.food_focus_managed = Some(active);
+    city.food_focus_release_blocked = Some(false);
+    state
+}
+
+fn food_pair() -> [PendingOrders; 2] {
+    let mut frames = pair();
+    for (i, verb) in ["FAVOR_FOOD", "RELEASE_FOOD"].into_iter().enumerate() {
+        frames[i].orders[0].verb = Some(verb.into());
+        frames[i].before = food_board(180, i as u32, i == 1);
+    }
+    frames
+}
+
+#[test]
+fn a_new_city_favored_food_then_released_it_to_train_a_settler() {
+    let mut frames = food_pair();
+    frames[1].before.cities[0].producing = Some("UNIT_SETTLER".into());
+    let after = food_board(181, 0, false);
+    assert_eq!(
+        judge(&frames, &after),
+        [Verdict::Verified, Verdict::Verified]
+    );
+    let missed = |frames: &[PendingOrders]| {
+        assert_eq!(
+            judge(frames, &after)[0],
+            Verdict::Failed("food_focus_unchanged".into())
+        );
+    };
+    missed(&frames[..1]);
+    frames[1].before.cities[0].food_focus_managed = Some(false);
+    missed(&frames);
+    frames = food_pair();
+    frames[1].before.cities[0].food_focus_release_blocked = None;
+    missed(&frames);
+    frames = food_pair();
+    frames[1].orders[0].verb = Some("RELEASE_PRODUCTION".into());
+    missed(&frames);
+    frames = food_pair();
+    frames[1].before.cities[0].food_disfavored = Some(true);
+    missed(&frames);
+}
+
+#[test]
+fn a_provisional_release_that_would_starve_the_city_is_not_a_strike() {
+    let mut frames = food_pair();
+    frames[0].before = food_board(180, 0, true);
+    frames[0].orders[0].verb = Some("RELEASE_FOOD".into());
+    frames[1].orders.clear();
+    frames[1].before = serde_json::from_value(serde_json::json!({
+        "turn":180, "frame":1, "cities":[{
+            "id":65536, "x":44, "y":29, "pop":10, "food_surplus":-1,
+            "yields":{"food":19,"production":10,"gold":0,"science":0,"culture":0,"faith":0},
+            "food_favored":false, "food_focus_managed":true,
+            "food_disfavored":false, "food_focus_release_blocked":true
+        }]
+    }))
+    .unwrap();
+    let after = food_board(181, 0, true);
+    assert_eq!(judge(&frames, &after), [Verdict::Unverifiable]);
+    let missed = |frames: &[PendingOrders]| {
+        assert_eq!(
+            judge(frames, &after)[0],
+            Verdict::Failed("food_focus_unchanged".into())
+        );
+    };
+    missed(&frames[..1]);
+    frames[1].before.cities[0].x += 1;
+    missed(&frames);
+    frames[1].before.cities[0].x -= 1;
+    frames[1].before.seat.local_player += 1;
+    missed(&frames);
+    frames[1].before.seat.local_player -= 1;
+    frames[1].before.cities[0].food_focus_release_blocked = Some(false);
+    missed(&frames);
+    frames[1].before.cities[0].food_focus_release_blocked = Some(true);
+    // The failed-read sentinel alone must never prove a deficit.
+    frames[1].before.cities[0].yields.as_mut().unwrap().food = 24.0;
+    missed(&frames);
+}
