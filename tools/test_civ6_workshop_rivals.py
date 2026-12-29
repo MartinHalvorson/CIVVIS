@@ -52,14 +52,19 @@ class RivalsBuild(unittest.TestCase):
         self.assertNotEqual(mod.get("id"), workshop.MOD_ID)
         self.assertEqual(mod.findtext("Properties/EnabledByDefault"), "1")
         self.assertIsNone(mod.find("Dependencies"))
-        # Only optional Quick Deals contexts are replaced, and only when Quick Deals is in use.
-        # No stock Civ VI UI screen is ever replaced.
+        # Quick Deals' contexts are replaced only when Quick Deals is in use.
+        # Of Civ VI's own, only the map's resource icons are: that script includes
+        # the game's and has no load order, so another mod's version takes its place.
         replaces = mod.findall(".//ReplaceUIScript")
         self.assertEqual(
             {(r.get("criteria"), r.findtext("Properties/LuaContext"), r.findtext("Properties/LuaReplace"))
              for r in replaces},
-            {("CivvisQuickDealsActive", ctx, rivals.QUICK_DEALS_SCREEN) for ctx in rivals.QUICK_DEALS_CONTEXTS},
+            {("CivvisQuickDealsActive", ctx, rivals.QUICK_DEALS_SCREEN) for ctx in rivals.QUICK_DEALS_CONTEXTS}
+            | {(None, "WorldViewIconsManager", "CivvisMapIcons.lua")},
         )
+        icons, = (r for r in replaces if r.findtext("Properties/LuaContext") == "WorldViewIconsManager")
+        self.assertIsNone(icons.find("Properties/LoadOrder"))
+        self.assertTrue((self.content / "CivvisMapIcons.lua").read_text().startswith('include("WorldViewIconsManager");\n'))
         qd_criteria = mod.find("./ActionCriteria/Criteria[@id='CivvisQuickDealsActive']")
         self.assertIsNotNone(qd_criteria)
         self.assertEqual(qd_criteria.findtext("ModInUse"), install.QUICK_DEALS_MOD_ID)

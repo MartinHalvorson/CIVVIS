@@ -223,8 +223,11 @@ class UploadTest(unittest.TestCase):
         self.with_browser(new)
         self.assertIn("ToolTipLoader_CivvisProduction.lua", up.solo.PANELS)
         self.assertIn("ToolTipLoader_CivvisMap.lua", up.solo.PANELS)
-        for name in (*up.solo.PANELS, "CivvisSoloAdapter.lua", "CivvisSoloBody.lua"):
-            manifest = new["files"][rivals.MANIFEST].replace(f"<File>{name}</File>", "", 1)
+        icons = f"<LuaContext>{up.solo.ICONS_CONTEXT}</LuaContext>"
+        for part in (*(f"<File>{name}</File>" for name in (
+                *up.solo.PANELS, "CivvisMapIcons.lua", "CivvisSoloAdapter.lua", "CivvisSoloBody.lua")), icons):
+            self.assertIn(part, new["files"][rivals.MANIFEST])
+            manifest = new["files"][rivals.MANIFEST].replace(part, "", 1)
             with mock.patch.dict(new["files"], {rivals.MANIFEST: manifest}):
                 self.refused("registration", up.check_handoffs, new)
         lua = str(self.tmp / "Lua runtime" / "lua5.1.exe")

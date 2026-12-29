@@ -9,6 +9,12 @@ local payload = built or dofile("tools/civ6_control/mod_test_payload.lua")("riva
 for name, text in pairs(payload) do
     if name:match("%.lua$") and not name:match("^CivvisSolo") then scripts[name], count = text, count + 1 end
 end
+-- Only the build with the planner packs this one (solo.py, ICONS).
+if not scripts["CivvisMapIcons.lua"] then
+    local file = assert(io.open("tools/civ6_control/mod/CivvisMapIcons.lua"))
+    scripts["CivvisMapIcons.lua"], count = file:read("*a"), count + 1
+    file:close()
+end
 
 local function set(words)
     local names = {}
@@ -43,6 +49,11 @@ local mapSearch = set("UIManager")
 -- Its two optional handlers must exist before a preview can be restored.
 local mapLabels = set([[OnPlotVisibilityChanged UnitFlag RevealedState
     ShowCitizens HideCitizens InterfaceModeTypes UILens]])
+
+-- CivvisMapIcons.lua includes the game's icon manager and wraps its handlers.
+local mapIcons = set([[ClearImprovementRecommendations ClearSettlementRecommendations GetNonEmptyAt OnLocalPlayerChanged
+    OnPlotVisibilityChanged OnResourceChanged OnResourceRemovedFromMap OnResourceVisibilityChanged PlayerVisibilityManager
+    Rebuild UnloadResourceIconAt VisibilityLayerTypes]])
 
 -- The names a compiled chunk reads and those it defines: the instructions GETGLOBAL (5) and SETGLOBAL (7) of Lua 5.1.
 local function names(source, label)
@@ -90,6 +101,7 @@ local function unknown(source, label)
         or label == "MapSearchPanel_Civvis.lua" and mapSearch
         or label == "ToolTipLoader_CivvisProduction.lua" and productionPanel
         or label == "ToolTipLoader_CivvisMap.lua" and mapLabels
+        or label == "CivvisMapIcons.lua" and mapIcons
         or (label == "CivvisRivalsQuickDeals.lua" and quickDealsScreen or {})
     for name, line in pairs(reads) do
         if not screen[name] and not writes[name] and not lua[name] and not game[name] then found[#found+1] = name .. " (" .. label .. ":" .. line .. ")" end

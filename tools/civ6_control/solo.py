@@ -42,6 +42,11 @@ ADAPTER = "CivvisSoloAdapter"
 PANELS = (f"{install.SOLO_NOTIFICATIONS}.lua", "TechFilterFunctions_Civvis.lua",
           "CityBannerManager_Civvis.lua", "ToolTipLoader_CivvisProduction.lua",
           "ToolTipLoader_CivvisMap.lua", "MapSearchPanel_Civvis.lua")
+#: The map's resource icons have no wildcard import, so this script stands in
+#: front of the game's own (CivvisMapIcons.lua). Without a load order any other
+#: mod's replacement wins, and the icons are then drawn as before.
+ICONS = "CivvisMapIcons.lua"
+ICONS_CONTEXT = "WorldViewIconsManager"
 MOD_NAME = "CivvisSinglePlayer"
 MOD_ID = "0f5b8a53-6c1e-4d0b-8a77-52f0c1c5e9d4"
 MANIFEST = f"{MOD_NAME}.modinfo"
@@ -248,6 +253,9 @@ def payload(*, embedded: bool = False) -> dict[str, str]:
         # Each active UI context runs the same adapter with its own globals.
         # A vacant seat never reads it. Leave the companion's files intact.
         files[f"{ADAPTER}.lua"] = adapter
+        # The companion's guard could end this script before the game's own
+        # icons load, so only the Workshop item replaces the context.
+        files[ICONS] = _source(ICONS)
     for seat in SEATS:
         name = install.SOLO_AGENT.format(seat=seat)
         script = workshop.loader(seat, SETTINGS) + live
@@ -302,9 +310,12 @@ def actions(*, embedded: bool = False) -> str:
     names = [install.SOLO_MARK] + [install.SOLO_AGENT.format(seat=seat) for seat in SEATS]
     panels = "".join(f"      <File>{name}</File>\n" for name in PANELS)
     contexts = "".join(f"      <File>{name}.xml</File>\n" for name in names)
-    adapter = f'      <File>{ADAPTER}.lua</File>\n' if embedded else ""
+    adapter = f'      <File>{ADAPTER}.lua</File>\n      <File>{ICONS}</File>\n' if embedded else ""
+    icons = (f'    <ReplaceUIScript id="CivvisSoloIcons">\n      <Properties>\n'
+             f'        <LuaContext>{ICONS_CONTEXT}</LuaContext>\n        <LuaReplace>{ICONS}</LuaReplace>\n'
+             f'      </Properties>\n    </ReplaceUIScript>\n') if embedded else ""
     return (f'    <ImportFiles id="CivvisSoloBody">\n      <File>{BODY}.lua</File>\n'
-            f'{adapter}{panels}    </ImportFiles>\n'
+            f'{adapter}{panels}    </ImportFiles>\n{icons}'
             f'    <UpdateDatabase id="CivvisSoloRest">\n      <Properties><LoadOrder>950</LoadOrder></Properties>\n'
             f'      <File>{install.SOLO_TURNS}.sql</File>\n    </UpdateDatabase>\n'
             f'    <AddGameplayScripts id="CivvisSoloTurns">\n      <File>{install.SOLO_TURNS}.lua</File>\n'
