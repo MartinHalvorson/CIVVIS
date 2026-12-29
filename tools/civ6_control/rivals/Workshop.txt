@@ -1,4 +1,4 @@
-[b]CIVVIS replaces Civ VI’s built-in AI in Single Player.[/b] Rivals plan cities, research technologies, negotiate trades and move units under fog of war.
+[b]CIVVIS replaces Civ VI’s built-in AI in Single Player.[/b] Your opponents plan cities, choose research, negotiate trades and move units under fog of war.
 
 The open-source AI runs offline inside Civ VI without a language model. [b]No external app, separate account or API key required.[/b]
 
@@ -12,21 +12,21 @@ The open-source AI runs offline inside Civ VI without a language model. [b]No ex
 
 [h2]Choose AI[/h2]
 [list]
-[*][b]CIVVIS - civvis.ai lineup[/b] (default) — Rivals keep their [url=https://civvis.ai/charts/elo-rankings/]ranked strategies[/url] on reload.
-[*][b]CIVVIS - Mixed AI Strategies[/b] — Rivals pursue different victories. Try five opponents in Gathering Storm with all victories enabled.
+[*][b]CIVVIS - civvis.ai lineup[/b] (default) — Each opponent keeps its [url=https://civvis.ai/charts/elo-rankings/]ranked strategy[/url] when you reload.
+[*][b]CIVVIS - Mixed AI Strategies[/b] — Give opponents different goals. Try five in Gathering Storm with all victories enabled.
 [*][b]CIVVIS + Firaxis[/b] — Face both AIs with at least two computer opponents.
 [*][b]Firaxis (original AI)[/b] — Turn CIVVIS off for this game.
 [/list]
 For a space race, pick [b]MoonshotMaven[/b].
 
-Enable [b]Show CIVVIS strategies[/b], then hover over a rival’s portrait to see their strategy and bonuses.
+Enable [b]Show CIVVIS strategies[/b], then hover over a leader’s portrait to see their strategy and bonuses.
 
 [h2]Advanced Setup[/h2]
 [list]
 [*][b]CIVVIS bonuses[/b] — Change [b]Match game difficulty[/b] to [b]Lv 4 (Prince) - No bonuses[/b] even on Deity, or raise bonuses to [b]Lv 10 (Deity+2)[/b].
 [*][b]Faster CIVVIS turns[/b] — Skip some planning checks to shorten late-game turns.
-[*][b]CIVVIS competition tactics[/b] — On by default. Rivals with stronger armies may attack sooner. Switch off for simulator settings.
-[*][b]CIVVIS open playbooks[/b] — See rivals’ recent decisions in Reports once you’ve met them.
+[*][b]CIVVIS competition tactics[/b] — On by default. The AI may attack sooner with a stronger army. Switch off for simulator settings.
+[*][b]CIVVIS open playbooks[/b] — In Reports, see recent decisions by leaders you’ve met.
 [/list]
 
 [h2]Compatibility and help[/h2]
@@ -36,13 +36,13 @@ Enable [b]Show CIVVIS strategies[/b], then hover over a rival’s portrait to se
 [*][b]Saves[/b] — Keep CIVVIS enabled. Changing lineups or bonuses requires a new game. Base game files stay untouched.
 [*][b]Hot Seat[/b] — Civ VI handles combat.
 [*][b]LAN and online[/b] — The host enables experimental network play under Choose AI. Everyone needs the same version. CIVVIS sets priorities and Civ VI issues orders.
-[*][b]Between turns[/b] — You can look around while rivals plan. If Civ VI retries the end of a rival’s turn, the interface briefly hides their map and yields.
+[*][b]Between turns[/b] — You can look around while the AI plans. If Civ VI retries the end of a turn, the interface briefly hides other players’ maps and yields.
 [*][b]CIVVIS stopped[/b] — Civ VI takes over unit orders. Reload your save to retry.
 [/list]
 
 [h2]What changed in version 15[/h2]
-Rivals wait longer to propose friendship. Rejected trades no longer leave gifts. The camera follows visible action and pauses when you pan. Barbarian Clans spearmen guard camps.
+The AI waits longer before proposing friendship. Rejected trades no longer leave gifts. The camera follows visible action and pauses when you pan. Barbarian Clans spearmen guard camps.
 
 [url=https://civvis.ai/battle-civvis-ai-in-civ-6/]Setup guide and optional app[/url]  •  [url=https://civvis.ai/]Watch CIVVIS play[/url]  •  [url=https://civvis.ai/charts/win-analytics/]AI win rates[/url]
 
-Public beta. Previously called CIVVIS Rivals. Your subscription and saves carry over.
+Public beta. Your subscription and saves carry over.
