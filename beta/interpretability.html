@@ -494,10 +494,12 @@
   .int-ends { display: flex; justify-content: space-between; margin: 4px 0 0; color: var(--faint); font-size: 11.5px; }
   .int-strip-note { max-width: 900px; margin: 8px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
   .int-strip-note code, .rank-sub code, .rank-note code, .int-kind-sub code { color: var(--text); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .int-steps { columns: 3 260px; column-gap: 22px; margin: 8px 0 0; padding-left: 34px; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .int-steps li { break-inside: avoid; padding: 1px 0; }
-  .int-steps li i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; }
-  .int-steps a { color: var(--text); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; text-decoration: none; overflow-wrap: anywhere; }
+  .int-steps { columns: 3 260px; column-gap: 24px; margin: 8px 0 0; padding: 0; list-style: none; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .int-steps li { display: grid; grid-template-columns: 28px 8px minmax(0, 1fr); gap: 6px; align-items: baseline; break-inside: avoid; padding: 2px 0; }
+  .int-steps li[hidden] { display: none; }
+  .int-steps li::before { content: attr(data-n); text-align: right; color: var(--faint); }
+  .int-steps li i { display: inline-block; width: 8px; height: 8px; margin-top: 4px; border-radius: 2px; align-self: start; }
+  .int-steps a { color: var(--text); font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; text-decoration: none; overflow-wrap: anywhere; }
   .int-steps a:hover, .int-steps a:focus-visible { color: var(--accent); text-decoration: underline; }
   .int-steps a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 
@@ -592,11 +594,12 @@
   }
   @media (max-width: 759px) {
     .int-subject, .int-subject-scale { grid-template-columns: minmax(0, 1fr) auto; }
-    .int-subject { padding-top: 5px; padding-bottom: 3px; }
+    .int-subject { row-gap: 4px; padding-top: 5px; padding-bottom: 5px; }
     .int-subject-track { grid-column: 1 / -1; grid-row: 2; height: 17px; align-self: auto; }
     .int-subject > small, .int-subject-scale > :nth-child(1), .int-subject-scale > :nth-child(n + 3) { display: none; }
     .int-subject-scale > span:nth-child(2) { grid-column: 1 / -1; }
     .int-apart, .int-aparts .int-subject-scale, .int-aparts.is-three .int-apart, .int-aparts.is-three .int-subject-scale { grid-template-columns: minmax(0, 1fr) auto; }
+    .int-apart { row-gap: 6px; padding-top: 8px; padding-bottom: 8px; }
     .int-aparts.is-three .int-apart-figures { font-size: 11.5px; }
   }
   .int-margin { margin-left: 5px; color: var(--faint); font-size: 11.5px; }
@@ -903,7 +906,7 @@
         </details>
         <div class="rank-note">
           <p>
-            <a href="https://civvis.ai/github/blob/main/src/ai/advanced.rs" target="_blank" rel="noreferrer">The turn in the source</a> ·
+            <a href="https://civvis.ai/github/blob/main/src/ai/advanced/empire_turn.rs" target="_blank" rel="noreferrer">The turn in the source</a> ·
             <a href="https://civvis.ai/github/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noreferrer">How the simulator and its agents are laid out</a> ·
             <a href="../../debugger">Watch it decide, turn by turn, in the AI Debugger</a> ·
             <a href="../../battle-civvis-ai-in-civ-6/">Battle this AI in Civ VI (free Steam mod)</a>
@@ -1204,8 +1207,14 @@
         if (stepsBuilt) return;
         stepsBuilt = true;
         const frag = document.createDocumentFragment();
-        steps.forEach((step) => {
-          const item = el("li"), link = el("a", "", step[0]);
+        steps.forEach((step, i) => {
+          const item = el("li"), link = el("a");
+          item.dataset.n = (i + 1) + ".";
+          const parts = String(step[0]).split("_");
+          parts.forEach((part, idx) => {
+            link.append(idx < parts.length - 1 ? part + "_" : part);
+            if (idx < parts.length - 1) link.append(el("wbr"));
+          });
           if (PATH.test(String(step[1]))) { link.href = REPO + "src/ai/" + step[1]; link.target = "_blank"; link.rel = "noreferrer"; }
           item.append(el("i", "k-" + step[2]), link);
           frag.append(item);
