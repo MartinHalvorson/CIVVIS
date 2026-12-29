@@ -1149,6 +1149,50 @@ for _, mode in ipairs({"closing", "gone", "delayed", "pending", "active", "settl
 	end
 end
 
+-- The final camera target is already right while the map still slides
+-- under it. Do not jump straight to that target in the middle of a glide.
+local function glide(mode)
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	local ui = h.shared.UI
+	local px, zoom, calls = 364, .51, 0
+	ui.GetMapZoom = function() return zoom end
+	ui.GetWorldFromNormalizedScreenPos_NoWrap = function()
+		if mode == "unavailable" then error("no projection") end
+		return px, 274
+	end
+	ui.LookAtPosition = function(x,y,now)
+		assert(x == 117 and y == 34 and now and h.localPlayer == 0)
+		calls = calls + 1
+	end
+	fire(h.hooks.loaded); h.toFirst(); h.frame(.05)
+	h.agent.UI.RequestAction("end")
+	local open = h.X.CivvisSoloOpen
+	if mode == "timeout" then open.close = "timeout" end
+	for i = 1, 25 do
+		if mode == "pan" or mode == "timeout" or (mode == "glide" and i < 8) then px = px + 5 end
+		if mode == "zoom" and i < 8 then zoom = zoom - .01 end
+		if mode == "jitter" then px = px - .002 end
+		h.frame(.05)
+		if open.prepared then
+			assert(open.paired and open.presses == 1 and calls == 0)
+			h.localPlayer = 1; fire(h.hooks.changed, 1)
+			h.localPlayer = 0; fire(h.hooks.changed, 0)
+			assert(calls == 1, mode)
+			return i
+		end
+	end
+	error("pan blocked turn end")
+end
+do
+	local still = glide("still")
+	assert(glide("glide") == 8, "wait until the projected map stops")
+	assert(glide("zoom") == 8, "wait through zoom")
+	assert(glide("pan") == still + 14, "a continuous drag gets a bounded wait")
+	for _,mode in ipairs({"jitter", "unavailable", "timeout"}) do
+		assert(glide(mode) == still, mode)
+	end
+end
+
 -- The native camera queues a trip to the capital during a paired
 -- return. Reassert the last world target even if it still looks right.
 for _, mode in ipairs({"still", "moved", "split", "follow", "attack", "advanced", "menu", "city", "observer", "reload", "missing"}) do
@@ -1769,7 +1813,15 @@ do
 	zoom = .51; draw(true)
 	draw(false)
 	x = x + 0.00001; draw(false)
-	h.localPlayer = 1; y = 64; draw(false)
+	-- The target reaches its final hex before the camera gets there.
+	-- Sample one point on the map, offset from that target by the tilt.
+	local wx, wy = 364, 274
+	h.shared.UI.GetWorldFromNormalizedScreenPos_NoWrap = function() return wx, wy end
+	draw(false)
+	wx = wx + 12; draw(true)
+	wy = wy - 3; draw(true)
+	wx = wx + .002; draw(false)
+	h.localPlayer = 1; y, wy = 64, 500; draw(false)
 	h.localPlayer = 0; draw(false)
 end
 
