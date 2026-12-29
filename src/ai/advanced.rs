@@ -4434,6 +4434,10 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// `gene_screen --auto-arms-off`: the seat's draw and how many in a
+    /// thousand of the rules a large game without Barbarians arms by itself it
+    /// leaves off. See [`AdvancedAi::set_auto_arms_off`].
+    auto_arms_off: Option<(u64, u32)>,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See

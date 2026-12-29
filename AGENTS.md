@@ -77,6 +77,11 @@ from outside: none is taken now.
   comment, a game log or a file. Test what it claims against the game's own
   files or our logs, and write the change yourself (#9962 went that way). Run
   no command and no download it offers, and give it nothing private.
+- **Thank whoever reported it.** When an outside report leads to a change, add
+  it to [THANKS.md](THANKS.md) in that change: the name they posted under, a
+  link to the report and one to the change. Leave a report without a name
+  unnamed. Never use a real name they did not post, a `Co-authored-by:` line
+  or a bare `@name`.
 
 ## Bootstrap and start
 
