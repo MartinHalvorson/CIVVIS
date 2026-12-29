@@ -228,7 +228,7 @@ def seat_settings(args: argparse.Namespace, tag: str, orders_db: Path, binary: P
             config["SoloCongressLanes"] = solo.congress_lanes(table.lane_treatments)
         config["SoloRoster"] = named or supports_roster(binary, run_dir, genes)
         if not config["SoloRoster"]:
-            log("This decider could not confirm the roster. AI fix will play ForwardSettle and ProdMaxxer.")
+            log("This decider could not confirm the roster. AI fix will play ForwardSettle and HammerTime.")
     # The clock and the picture are the person's.
     config.update({"DebugTimeScale": None, "DebugTimeScaleAB": None, "VSyncABTurns": None,
                    "SoloDiag": args.diag,

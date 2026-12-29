@@ -607,7 +607,7 @@ that was loaded from a save starts with new agents, because a save carries the
 world and not the agents.
 
 Why: walked on civvis.ai/test on 2026-11-21 (build `2e641775a`, four seats,
-TouristTrap in the seat). A game played from turn 10 to turn 40, walked back
+CultureShock in the seat). A game played from turn 10 to turn 40, walked back
 to turn 10 and played to turn 40 again parted from the first on turn 14. Walked
 back to turn 25 of the second and played on, it parted on turn 26, the very
 next turn. Two walks back to the same turn agreed with each other turn for
@@ -2761,7 +2761,7 @@ strategy again. Like Branch, they leave time as it is. At 12 worlds open the
 best that fit are made and the page says how many were left out; with no
 strategy left without a world, or no room, both wait, and their titles say
 why. On the real engine (civvis.ai/test, 10 strategies rated, 11-26) Branch
-Next Best from A (TouristTrap) on turn 1 made C with JackOfAllTrades, and
+Next Best from A (CultureShock) on turn 1 made C with JackOfAllTrades, and
 Branch 5 Next Best then made ForwardSettle, SiegeTheDay, MoonshotMaven,
 SwingVote and ByTheBook, in that order.
 

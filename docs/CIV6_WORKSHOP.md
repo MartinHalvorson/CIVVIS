@@ -125,7 +125,7 @@ deployment strategies natively. Start a new game to change your lineup.
 | **CIVVIS + Firaxis** | Computer opponents alternate in slot order, beginning with CIVVIS. Use at least two to face both. |
 | **Strongest** | With Science and Culture available, one rival in five aims for Culture and the others for Science. In Single Player with five computer opponents and all victories enabled, one Science rival can pursue Religion. |
 | **JackOfAllTrades** or **ForwardSettle** | Both names use the same adaptive plan, including expansion when another city can pay for itself. |
-| **ProdMaxxer** | Build industry before choosing a victory. |
+| **HammerTime** | Build industry before choosing a victory. |
 | **A named specialist** | Pursue the selected victory while it remains possible. |
 
 ### Choosing an AI difficulty
@@ -318,7 +318,7 @@ The save keeps the draw by slot. A returning civilization gets the same
 strategy even if a Workshop update changes the ratings. **Mixed AI
 Strategies** and earlier saves with their own assignments keep those choices.
 
-Version 10 added **ForwardSettle** and **ProdMaxxer** to the six
+Version 10 added **ForwardSettle** and **HammerTime** to the six
 names in the original version 9 picker. The three comparison players
 ByTheBook, OldGuard and TrainingWheels stay out of the picker.
 
@@ -342,10 +342,10 @@ in production. An empire with at least two cities and a land soldier for
 each can support one Settler plus one per two cities, up to six. Other
 empires plan for one at a time. The planner asks at most one additional
 city per turn, and only when it knows of a reachable site for the new
-Settler. ProdMaxxer can first train a Builder when the estimated return
+Settler. HammerTime can first train a Builder when the estimated return
 covers its cost in 40 Standard-speed turns.
 
-ProdMaxxer favors production, Workshops, Factories and Industrial Zones.
+HammerTime favors production, Workshops, Factories and Industrial Zones.
 Its research targets Construction, Apprenticeship, Education and
 Industrialization. After 48% of the game clock it takes the first open
 race in order of Science, Culture and Diplomacy, with a balanced Score
@@ -354,7 +354,7 @@ plan as the fallback. Shorter turn limits shorten the opening.
 | Playbook | Opening | Later priorities |
 | --- | --- | --- |
 | LeapOfFaith | Astrology, Holy Site, Great Prophet | Temples, Apostles and defending a threatened majority |
-| TouristTrap | Theaters and writers | Museums, Flight, Computers and tourism |
+| CultureShock | Theaters and writers | Museums, Flight, Computers and tourism |
 | MoonshotMaven | First Campus, libraries | Industry, a Spaceport, launch technologies and projects, then lasers in Gathering Storm |
 | SwingVote | Explore, earn envoys and build influence | Favor, competitions and a coastal Statue of Liberty bid in Gathering Storm |
 | SiegeTheDay | Assemble melee and ranged units | Siege support, original capitals and air power |
@@ -1493,7 +1493,7 @@ work without the app.
 **Mixed, Strongest and CIVVIS + Firaxis.** The app keeps each mode's
 assignment rules and honors saved goals when the mod supplies them.
 For each CIVVIS opponent it runs the matching site strategy. For example,
-a Science opponent gets MoonshotMaven and a Culture opponent gets TouristTrap.
+a Science opponent gets MoonshotMaven and a Culture opponent gets CultureShock.
 An adaptive opponent gets JackOfAllTrades. This also works with version 9,
 which sends the game seed and lineup but has no saved-goal handoff.
 Firaxis keeps its own seats.

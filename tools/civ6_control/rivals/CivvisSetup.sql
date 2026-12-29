@@ -70,9 +70,9 @@ INSERT INTO DomainValues (Domain, Value, Name, Description, SortIndex) VALUES
   ('CivvisLineups', 'site',     'CIVVIS - civvis.ai lineup', 'Recommended default. Mixes top-rated CIVVIS strategies (ranked at civvis.ai) so each opponent follows a real plan and keeps it when you reload.', 9),
   ('CivvisLineups', 'jack',     'JackOfAllTrades', 'Every rival weighs its position and chooses its own path.', 20),
   ('CivvisLineups', 'forward',  'ForwardSettle', 'Play the adaptive strategy with expansion wherever a new city can repay its cost.', 21),
-  ('CivvisLineups', 'foundry',  'ProdMaxxer', 'Build industry first, then choose a victory that is still open.', 22),
+  ('CivvisLineups', 'foundry',  'HammerTime', 'Build industry first, then choose a victory that is still open.', 22),
   ('CivvisLineups', 'holy',     'LeapOfFaith', 'Race for a Great Prophet, then spread a religion.', 30),
-  ('CivvisLineups', 'tourist',  'TouristTrap', 'Build a cultural core and turn Great Works into tourism.', 40),
+  ('CivvisLineups', 'tourist',  'CultureShock', 'Build a cultural core and turn Great Works into tourism.', 40),
   ('CivvisLineups', 'moonshot', 'MoonshotMaven', 'Develop Campuses and industry to win the space race.', 50),
   ('CivvisLineups', 'swing',    'SwingVote', 'Earn envoys, accumulate Favor and pursue diplomatic wonders.', 60),
   ('CivvisLineups', 'siege',    'SiegeTheDay', 'Prepare a combined army and threaten original capitals.', 70);
