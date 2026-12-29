@@ -67,8 +67,19 @@ With an older CLI, run the control above before committing to a series.
 | `--draft public_pressure` | After the leader bans, show one opposing raider before picking and seat the pressure player there. |
 | `--refuse luxuries`, `pacts` or `both` | Apply the same refusals to every player. |
 | `--order-limit N` | Submit only the first N orders per major per turn. City-states use ordinary turns. |
+| `--seconds-per-order N` | Give every major the same turn-based order cap. Choose 1–24 whole seconds. Incompatible with `--order-limit`. |
 | `--audit-builders` | Replay committed orders to inspect the charges and jobs of newly acquired Builders. |
 | `--through T` | Review openings at a cutoff without scoring a series win. |
+
+The optional pacing exercise uses Multiplayer Helper’s regular competitive
+base clock. Turns 1–5, 6–10, 11–20, 21–30, 31–50, 51–75, 76–100 and
+101 onward get 30, 35, 45, 65, 70, 75, 80 and 85 seconds respectively.
+Reserve one second for planning and five for overhead, then divide the rest
+by N and round down. With `--seconds-per-order 5`, the first four orders
+fit on turn 5 and the first five on turn 6. Cities, units, wars and measured
+runtime never change the cap. Each submission and focal planning record
+includes `input_limit`. This simulator exercise tests order priorities
+under a fixed schedule. Human input times remain unknown.
 
 ## Read the report
 
@@ -86,7 +97,8 @@ With an older CLI, run the control above before committing to a series.
   turn. Always read the sample sizes. Early finishes reduce later samples.
 * `planning_us` pools calls for the focal seat. It excludes the host,
   interface and other players. Machine load affects it. An order cap tests
-  priorities under truncation. Neither measure reproduces a human timer.
+  priorities under truncation. With `--seconds-per-order` only,
+  `over_one_second` counts calls exceeding the planning allowance.
 * `seconds_per_submission` subtracts planning time from the estimated
   [regular turn clock](CPL_FFA_STRATEGY.md#check-how-much-time-a-plan-would-leave)
   and divides what remains by submitted orders. A timed-out turn gets

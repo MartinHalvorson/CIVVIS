@@ -138,7 +138,12 @@ eliminations in the record even when the last requested snapshot is missing.
   orders including those of city-states. The focal timing report still
   describes planning the whole turn. This tests which actions come first
   under a fixed input budget. It cannot reproduce clicks, lag or elapsed
-  game time. Omit the option for unrestricted practice.
+  game time.
+* Try `--seconds-per-order 3` for a limit that grows with the turn
+  number. It uses only the [base time for a regular turn](CPL_FFA_STRATEGY.md#practice-at-a-fixed-input-rate).
+  Read `input_limit` on each submission and on each measured planning
+  entry. Choose either this option or `--order-limit`. Omit both for
+  unrestricted practice.
 
 ## Review a war after play
 

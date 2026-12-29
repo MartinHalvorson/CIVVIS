@@ -23,8 +23,8 @@ pub(super) fn clock_seconds(g: &Game) -> u64 {
     regular_turn(g.turn, count, cities, units, war)
 }
 
-fn regular_turn(turn: u32, count: usize, cities: usize, units: usize, war: bool) -> u64 {
-    let time = match turn {
+pub(super) fn base_seconds(turn: u32) -> usize {
+    match turn {
         ..=5 => 30,
         6..=10 => 35,
         11..=20 => 45,
@@ -33,7 +33,11 @@ fn regular_turn(turn: u32, count: usize, cities: usize, units: usize, war: bool)
         51..=75 => 75,
         76..=100 => 80,
         _ => 85,
-    };
+    }
+}
+
+fn regular_turn(turn: u32, count: usize, cities: usize, units: usize, war: bool) -> u64 {
+    let time = base_seconds(turn);
     // Each average is rounded down independently before the war factor.
     let seconds = time + 4 * (cities / count.max(1)) + units / count.max(1);
     if war {

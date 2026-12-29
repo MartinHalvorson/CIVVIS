@@ -66,6 +66,43 @@ seconds available per submission before accounting for latency, other
 host time, diplomacy and the number of clicks each order requires.
 Use the actual event clock and an agreed input rate for an exhibition.
 
+### Practice at a fixed input rate
+
+Choose a whole number from 1 to 24 seconds per order. Compare plans
+under the same public schedule, even when one side of a pair has
+more cities or a war starts. Only the turn number changes the cap.
+
+```sh
+target/games/civvis ffa --reference moonshot --candidate ffa \
+    --seconds-per-order 3 --measure-time --seat 4 --map lakes \
+    --seed 503223 > "$private/paced.jsonl"
+```
+
+The simulator takes the base clock shown above and reserves one second
+for planning plus five for other overhead. It divides the remaining
+seconds by the chosen cost, rounding down. It omits the extra seconds
+for cities, units and war. Every major gets the same limit. A dropped
+order uses an input. An unsubmitted order has no effect on the host.
+Unused inputs expire at the end of the turn.
+
+| Turn | Base seconds | Inputs at 3 seconds each |
+| --- | ---: | ---: |
+| 1–5 | 30 | 8 |
+| 6–10 | 35 | 9 |
+| 11–20 | 45 | 13 |
+| 21–30 | 65 | 19 |
+| 31–50 | 70 | 21 |
+| 51–75 | 75 | 23 |
+| 76–100 | 80 | 24 |
+| 101 onward | 85 | 26 |
+
+Verify `settings.seconds_per_order` and compare `input_limit` with
+`submitted` and `committed` for the measured player. Check all ten
+seats in `submissions`. Flag any measured `elapsed_us` over 1,000,000
+for review. The drill never sleeps or changes outcomes to match the
+speed of the machine. The time per order is an assumption. A human
+may need several clicks for one order.
+
 ## Decisions to review
 
 | Situation | What to look for |
