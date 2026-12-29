@@ -144,13 +144,18 @@ FFA trade restrictions. No player can trade Gold, Gold per turn, strategic
 resources, Diplomatic Favor, captured spies or cities, or sign a military
 alliance. Spare luxuries can change hands.
 
+Both arms use the same [generated starts](CPL_FFA_STARTS.md) and
+[capital minimums](CPL_FFA_CAPITALS.md). The generator applies BBM
+Abundant rates before it chooses sites. The host checks that every
+major and city-state begins with a Settler and no cities. The city-states
+claim their land only on their first turn.
+
 For this benchmark we chose ten independent majors, fifteen city-states,
 the simulator's CPL practice rules, Balanced starts, a flat map, zero
 disasters, Online speed, 250 turns and all six victories. Every major
 plays at Prince with zero bonus levels and plans from its own player
 view. The simulator applies simultaneous plans in seat order. It cannot
 test a race to act first, human concessions, real diplomacy, competitive
-timers or the full mod pack's map generation, resource abundance and
-capital yields. These choices do not establish a tournament rulebook.
+timers or the full mod pack's generator on a Firaxis host. These choices do not establish a tournament rulebook.
 Check the organizer's current format and permission before arranging
 any exhibition. Keep automation off the public ladder.

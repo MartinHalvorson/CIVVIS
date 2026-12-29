@@ -79,6 +79,9 @@ fn cloned_openings_replay_and_cutoff_does_not_end_a_match() {
     assert_eq!(b["samples"][1]["turn"], 3);
     assert_eq!(b["settings"]["limit"], 250);
     assert_eq!(b["settings"]["visibility"], "after_upkeep");
+    assert_eq!(b["settings"]["resources"], "bbm_abundant");
+    assert_eq!(b["settings"]["capital_yields"], "maximum");
+    assert_eq!(b["settings"]["minor_start"], "settlers");
     assert_eq!(b["result"]["finished"], false);
     assert!(b["result"]["winner"].is_null());
     assert!(b["result"]["first"].is_null());
@@ -159,6 +162,21 @@ fn all_practice_maps_read_back_their_actual_grid_and_leaders() {
         let settings = parse(&format!("--candidate jack --map {map}")).unwrap();
         let game = settings.opening(18904).unwrap();
         assert_eq!(game.map_script.id(), map);
+        assert!(game.cities.is_empty());
+        let mut broken = game.clone();
+        let minor = broken
+            .players
+            .iter()
+            .find(|p| p.is_city_state())
+            .unwrap()
+            .id;
+        let unit = broken
+            .player_unit_ids(minor)
+            .into_iter()
+            .find(|u| broken.units[u].kind == "settler")
+            .unwrap();
+        broken.units.get_mut(&unit).unwrap().kind = civvis::name!("builder");
+        assert!(settings.check(&broken, 18904).is_err());
         assert!((0..N).all(|i| leader(&game, i).is_some()));
     }
 }

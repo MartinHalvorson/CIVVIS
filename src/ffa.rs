@@ -2,7 +2,7 @@
 //! clone it for both arms and pass no run metadata to any controller.
 use super::sha256::sha256_hex;
 use civvis::ai::{Ai, BasicAi};
-use civvis::game::{DuelTrades, Game, GameOptions, LeaderPool, VictoryConditions};
+use civvis::game::{DuelTrades, Game, LeaderPool, VictoryConditions};
 use civvis::leaders;
 use civvis::setup::{
     BaseRuleset, GameSpeed, MapScript, MapSize, MapTopology, StartPosition, TurnStructure,
@@ -161,35 +161,10 @@ impl Practice {
     }
 
     fn opening(&self, seed: u64) -> Result<Game, String> {
-        let size = MapSize::for_players(N);
-        let mut game = Game::new_with(GameOptions {
-            base_ruleset: BaseRuleset::CplPractice,
-            turn_structure: TurnStructure::Simultaneous,
-            speed: GameSpeed::Online.id().to_owned(),
-            map_script: self.map,
-            map_topology: MapTopology::Flat,
-            start_position: StartPosition::Balanced,
-            world_age: WorldAge::New,
-            disaster_intensity: 0,
-            barbarians: false,
-            randomize_civs: true,
-            civs: self.leaders.clone(),
-            difficulty: "prince".into(),
-            victory_conditions: VICTORIES,
-            seat_cheat_levels: (0..N).map(|i| (i, 0)).collect(),
-            ..GameOptions::new(
-                N,
-                size.width,
-                size.height,
-                seed,
-                GameSpeed::Online.turn_limit(),
-                MINORS,
-            )
-        });
+        let mut game = Game::new_ffa_practice(seed, self.map, &self.leaders)?;
         if let Some(why) = self.refuse {
             game.host_gate = Some(Box::new(why));
         }
-        game.duel_trades = Some(DuelTrades::CplFfa);
         self.check(&game, seed)?;
         Ok(game)
     }
@@ -205,6 +180,17 @@ impl Practice {
             _ => false,
         };
         if g.seed != seed
+            || g.turn != 1
+            || g.current != 0
+            || !g.cities.is_empty()
+            || g.players
+                .iter()
+                .filter(|p| p.is_major() || p.is_city_state())
+                .any(|p| {
+                    !g.player_unit_ids(p.id)
+                        .iter()
+                        .any(|id| g.units[id].kind == "settler")
+                })
             || g.start_era != 0
             || g.barb_pid.is_some()
             || !g.game_modes.is_empty()
@@ -370,6 +356,7 @@ impl Practice {
             "binary_sha256":executable_digest()?,
             "profile":g.base_ruleset.id(),"fingerprint":g.rules.source_fingerprint(),"terms":g.duel_trades,
             "map":g.map_script.id(),"grid":[g.map.width,g.map.height],"start":g.start_position,
+            "resources":"bbm_abundant","capital_yields":"maximum","minor_start":"settlers",
             "world_age":g.world_age,"barbarians":false,"disasters":g.disaster_intensity,
             "speed":g.game_speed.id(),"limit":g.max_turns,"turn_structure":g.turn_structure.id(),
             "majors":N,"minors":MINORS,"teams":false,
