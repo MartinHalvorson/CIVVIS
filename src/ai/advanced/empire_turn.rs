@@ -580,14 +580,11 @@ impl AdvancedAi {
         // here leave the capital's missing defenders' price. See
         // `advanced/watched_capital_keeps_its_defender_gold.rs`.
         self.note_watched_capital_defender_reserve(g, pid);
-        // On large No-Barbarians planning boards during early Expansion (< 6
+        // On large No-Barbarians planning boards during early Expansion (< 5
         // cities), let a Science seat fund its open Trade Route Traders and
-        // worked-tile backlog Builders before spending Gold on Libraries,
-        // matching adaptive `civvis`'s early economy curve.
-        let defer_early_library_buy = self.large_no_barbarians_planning_game(g)
-            && self.active_victory_target(g) == Some(VictoryTarget::Science)
-            && plan.strategy == GrandStrategy::Expansion
-            && g.player_city_ids(pid).len() < 6;
+        // worked-tile backlog Builders before spending Gold on Libraries; from
+        // city 5 onward, Gold Libraries accelerate mid-game Science immediately.
+        let defer_early_library_buy = self.defer_early_science_library_buy(g, pid, plan);
         if !defer_early_library_buy {
             // `science-gold-buys-the-library`: a standing Campus's next
             // building, ahead of the tile, the Trader and the backlog Builder.
@@ -1076,13 +1073,7 @@ impl AdvancedAi {
             self.redirect_repeatable_projects_for_force_gap(g, pid, plan);
             self.redirect_repeatable_projects_for_settlement_gap(g, pid, plan);
         }
-        let science_still_expanding_large_nobarb = self.large_no_barbarians_planning_game(g)
-            && g.player_city_ids(pid).len() < plan.desired_cities
-            && !g.players[pid].techs.contains(&crate::name!("rocketry"));
-        if lane.specialized
-            && lane.target == Some(VictoryTarget::Science)
-            && !science_still_expanding_large_nobarb
-        {
+        if lane.specialized && lane.target == Some(VictoryTarget::Science) {
             // The named research chain owns an idle Campus city before
             // ancillary reservations such as Envoy infrastructure, so a
             // one-off district cannot hide the Library/University debt.
@@ -1626,5 +1617,100 @@ impl AdvancedAi {
             let _ = g.apply(pid, &Action::EndTurn);
         }
         self.battlefront_frame = None;
+    }
+
+    pub(super) fn defer_early_science_library_buy(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> bool {
+        self.large_no_barbarians_planning_game(g)
+            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && plan.strategy == GrandStrategy::Expansion
+            && g.player_city_ids(pid).len() < 5
+    }
+}
+
+#[cfg(test)]
+mod science_research_reservation_tests {
+    use super::*;
+
+    #[test]
+    fn specialized_science_reserves_campus_buildings_on_large_nobarb_below_desired_cities() {
+        let mut g = Game::new_full(6, 74, 46, 914_501, 250, 0, false);
+        g.barb_pid = None;
+        g.game_speed = crate::setup::GameSpeed::Online;
+        g.turn = 110;
+        g.victory_conditions.science = true;
+        g.players[0].techs.insert(crate::name!("writing"));
+        g.players[0].techs.insert(crate::name!("education"));
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.resource = None;
+        }
+        let mut cids = Vec::new();
+        for idx in 0..6 {
+            let cid = g.found_city_for(0, (6 + idx * 6, 12), None);
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.pop = 7;
+            city.queue.clear();
+            cids.push(cid);
+        }
+        crate::game::install_test_district(&mut g, cids[0], "campus");
+        g.cities
+            .get_mut(&cids[0])
+            .unwrap()
+            .buildings
+            .push(crate::name!("library"));
+        g.board_written();
+
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 13,
+            assessed_turn: g.turn,
+        };
+        let lane = Lane {
+            target: Some(VictoryTarget::Science),
+            specialized: true,
+            delegating: false,
+        };
+        let war = WarQueues {
+            confirmed_defense: None,
+            frontier_wall: None,
+            wall_breakers: Vec::new(),
+        };
+        ai.reserve_queues_for_the_plan(&mut g, 0, &plan, lane, &war);
+        assert_eq!(
+            g.cities[&cids[0]].queue.first(),
+            Some(&Item::Building {
+                building: crate::name!("university"),
+            }),
+            "specialized Science must reserve University even below 13 desired_cities pre-Rocketry"
+        );
+
+        // Library Gold deferral holds only below 5 cities during Expansion and
+        // stays off on Barbarian boards and frozen rivals.
+        let exp_plan = StrategicPlan {
+            strategy: GrandStrategy::Expansion,
+            ..plan
+        };
+        assert!(!ai.defer_early_science_library_buy(&g, 0, &exp_plan));
+        for cid in cids.drain(4..) {
+            g.cities.remove(&cid);
+        }
+        assert!(ai.defer_early_science_library_buy(&g, 0, &exp_plan));
+        let mut barb_g = g.clone();
+        barb_g.barb_pid = Some(99);
+        assert!(!ai.defer_early_science_library_buy(&barb_g, 0, &exp_plan));
+        let mut frozen = ai;
+        frozen.set_rival_rules_frozen();
+        assert!(!frozen.defer_early_science_library_buy(&g, 0, &exp_plan));
     }
 }
