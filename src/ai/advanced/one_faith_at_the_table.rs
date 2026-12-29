@@ -73,6 +73,16 @@ impl AdvancedAi {
         majors().count() - people.max(1) <= told
     }
 
+    /// The same, asked of a religion by its name.
+    pub(super) fn our_table_plays_for(&self, g: &Game, faith: &str) -> bool {
+        let founded = |p: &&crate::game::Player| p.religion.as_deref() == Some(faith);
+        self.table_has_one_faith
+            && g.players
+                .iter()
+                .find(founded)
+                .is_some_and(|founder| self.is_our_tables_faith(g, founder.id))
+    }
+
     /// Whether `rival` is the person beside such a table and has founded a
     /// religion. The seats answer it as they do a stronger founder's
     /// ([`AdvancedAi::meets_the_converter_early`]).

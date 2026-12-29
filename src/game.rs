@@ -12377,7 +12377,7 @@ pub struct Game {
     /// A private two-player BBG game may bar both sides from signing
     /// friendship or alliance deals. Distinct from temporary bench settings.
     pub(crate) no_duel_pacts: bool,
-    /// Optional trade item restrictions for private BBG duels.
+    /// Optional Multiplayer Helper terms for a private duel or CPL FFA.
     pub duel_trades: Option<DuelTrades>,
     /// The Mercy Rule threshold this world was set up with, if any. Absent
     /// in saves written before the rule existed, all of which play to the
@@ -15305,11 +15305,14 @@ impl Game {
         spec.strength.max(spec.ranged_strength)
     }
 
-    /// A player's military strength, read the way the live host's World
-    /// Rankings figure is (the `military` this seat's AI is handed for every
-    /// player it has met): each unit's stronger rating (melee or ranged), its
-    /// corps or army bonus, scaled by its health, plus a share of the
-    /// treasury ([`MILITARY_TREASURY_SHARE`]).
+    /// The private simulator profile. A mirrored game has its own host readings.
+    fn simulated_cpl_ffa(&self) -> bool {
+        self.duel_trades == Some(DuelTrades::CplFfa) && self.host_observed.is_empty()
+    }
+
+    /// A player's military strength. The live host's `GetMilitaryStrength`
+    /// includes a share of the treasury ([`MILITARY_TREASURY_SHARE`]). For
+    /// rivals in simulated CPL FFA use the ribbon's army-only figure instead.
     ///
     /// Fitted on live 6-player Deity games, 2026-12-08..15, against our own
     /// seat's host figure on 2,173 turns: the melee-only sum this used to be
@@ -15319,6 +15322,13 @@ impl Game {
     /// Where the host reports a figure (live), the larger of it and this sum
     /// is read, as before.
     pub fn military_power(&self, pid: usize) -> f64 {
+        let ribbon = self.observed_by.is_some_and(|seat| seat != pid) && self.simulated_cpl_ffa();
+        self.military_power_reading(pid, ribbon)
+    }
+
+    /// `DiplomacyRibbon.lua` rounds `GetMilitaryStrengthWithoutTreasury`.
+    /// Round the sum once, including any units outside the observer's sight.
+    fn military_power_reading(&self, pid: usize, ribbon: bool) -> f64 {
         let power_table = UnitPowerTable::get(&self.rules);
         let represented = self.units.with_owner_ids(pid, |uids| {
             let mut sum = 0.0;
@@ -15338,11 +15348,15 @@ impl Game {
             }
             sum
         });
-        let treasury = self
-            .players
-            .get(pid)
-            .map_or(0.0, |player| player.gold.max(0.0) * MILITARY_TREASURY_SHARE);
-        let represented = represented + treasury;
+        let represented = if ribbon {
+            (represented + 0.5).floor()
+        } else {
+            let treasury = self
+                .players
+                .get(pid)
+                .map_or(0.0, |player| player.gold.max(0.0) * MILITARY_TREASURY_SHARE);
+            represented + treasury
+        };
         self.observed_military_power
             .get(&pid)
             .copied()

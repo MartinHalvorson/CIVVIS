@@ -559,6 +559,42 @@ impl AdvancedAi {
         {
             return true;
         }
+        // Under BBG 7.5.1, Collectivization (+4 Food/+4 Prod domestic routes +
+        // +4 Gold all routes in any government) may displace lower-ranked
+        // trade/economic filler, and Raj (+2 all yields +1 Food/Prod on CS
+        // routes) may displace routine diplomatic filler.
+        if g.base_ruleset.uses_bbg()
+            && self.plays_planning_rules()
+            && ranks_after
+            && !deck.leads_out_of_the_drain(current)
+        {
+            if card == "collectivization"
+                && slot == "economic"
+                && matches!(
+                    current,
+                    "ecommerce"
+                        | "market_economy"
+                        | "triangular_trade"
+                        | "caravansaries"
+                        | "urban_planning"
+                )
+            {
+                return true;
+            }
+            if card == "raj"
+                && slot == "diplomatic"
+                && matches!(
+                    current,
+                    "gunboat_diplomacy"
+                        | "cryptography"
+                        | "charismatic_leader"
+                        | "diplomatic_league"
+                        | "containment"
+                )
+            {
+                return true;
+            }
+        }
         // Late core Science multipliers (`five_year_plan`,
         // `rationalism`) may displace a lower-ranked ordinary
         // Economic filler card (such as Ecommerce, Market

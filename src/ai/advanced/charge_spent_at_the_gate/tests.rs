@@ -176,3 +176,81 @@ fn a_flip_already_ordered_is_not_paid_twice() {
     assert!(ai.spends_its_charge_at_the_gate(&mut g, 0, first, true));
     assert!(!spreads(&ai, &g, second));
 }
+
+#[test]
+fn large_no_barbarians_planning_auto_arms_religion_spread_execution() {
+    let mut g = Game::new_full(6, 74, 46, 917_069, 250, 0, false);
+    g.units.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    g.current = 0;
+    g.at_war.clear();
+    g.victory_conditions.religious = true;
+    let home = g.place_city(0, (8, 8), None);
+    g.players[0].techs.insert(crate::name!("astrology"));
+    g.players[0].religion = Some(FAITH.into());
+    g.players[0].religion_beliefs = ["choral_music", "pilgrimage", "holy_order", "mosque"]
+        .map(crate::name::Name::new)
+        .into_iter()
+        .collect();
+    g.cities
+        .get_mut(&home)
+        .unwrap()
+        .pressure
+        .insert(FAITH.into(), 500.0);
+    crate::game::install_test_district(&mut g, home, "holy_site");
+    g.players[0].explored.extend(g.map.tiles.keys().copied());
+    for (id, religion) in [(0, FAITH), (1, "Shinto"), (2, "Shinto")] {
+        Arc::make_mut(&mut g.observed_majority_religion).insert(id, religion.into());
+    }
+    for (owner, pos) in [(1, TARGET), (2, (24, 8))] {
+        g.record_contact(0, owner);
+        let cid = g.place_city(owner, pos, None);
+        Arc::make_mut(&mut g.host_observed).insert(pos);
+        Arc::make_mut(&mut g.observed_city_religion_markers).insert(cid);
+        press(&mut g, cid, 240.0);
+    }
+    let apostle = spreader(&mut g, "apostle", GATE, 3);
+    let ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    assert!(!ai.charge_spent_at_the_gate);
+    assert!(!ai.stalled_spreader_braves_the_march);
+    assert!(!ai.religion_seat_first_shrine);
+
+    // 1. charge-spent-at-the-gate auto-arms on large No-Barbarians boards.
+    assert!(spreads(&ai, &g, apostle));
+
+    // 2. stalled-spreader-braves-the-march auto-arms after 3 consecutive holds.
+    for turn in 40..43 {
+        g.turn = turn;
+        ai.record_spreader_hold(&g, apostle);
+    }
+    assert!(ai.spreader_braves_the_march(&g, apostle));
+
+    // 3. religion-seat-first-shrine auto-arms for the founded Holy Site city.
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Religion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    assert_eq!(
+        ai.first_shrine_choice(&g, 0, &plan),
+        Some((
+            home,
+            Item::Building {
+                building: crate::name!("shrine")
+            }
+        ))
+    );
+
+    // Barbarian-enabled boards stay opt-in only.
+    g.barb_pid = Some(6);
+    assert!(!spreads(&ai, &g, apostle));
+    assert!(!ai.spreader_braves_the_march(&g, apostle));
+    assert_eq!(ai.first_shrine_choice(&g, 0, &plan), None);
+}

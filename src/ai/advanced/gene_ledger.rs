@@ -554,6 +554,31 @@ pub struct GeneLedgerApplied {
     pub forced: Vec<&'static str>,
 }
 
+/// A live seat revisits the same arm on each frame. Only the ordered names
+/// and the compiled registry decide which edits to make. Replay the edits on
+/// the current AI so flags reset or changed during play are still restored.
+#[derive(Default)]
+pub struct LiveLedger {
+    forced_on: Vec<&'static str>,
+    edits: Vec<fn(&mut AdvancedAi)>,
+}
+
+impl LiveLedger {
+    /// Apply the ledger after enabling the live universe. Preserve caller order
+    /// and repeated enables, including the final choice between versions.
+    pub fn apply(&mut self, ai: &mut AdvancedAi, forced_on: &[&'static str]) {
+        if self.edits.is_empty() || self.forced_on != forced_on {
+            self.edits.clear();
+            AdvancedAi::visit_ledger(forced_on, |edit| self.edits.push(edit));
+            self.forced_on.clear();
+            self.forced_on.extend_from_slice(forced_on);
+        }
+        for edit in &self.edits {
+            edit(ai);
+        }
+    }
+}
+
 impl AdvancedAi {
     /// Bring a bundle to the deployment genome. See the module header.
     pub fn apply_gene_ledger(&mut self) -> GeneLedgerApplied {
@@ -566,6 +591,13 @@ impl AdvancedAi {
     /// unrecognized, host-only, or already-deployed tag is ignored here rather
     /// than becoming a back door around the ledger.
     pub fn apply_gene_ledger_with_forced_live(&mut self, forced_on: &[&str]) -> GeneLedgerApplied {
+        Self::visit_ledger(forced_on, |edit| edit(self))
+    }
+
+    fn visit_ledger(
+        forced_on: &[&str],
+        mut edit: impl FnMut(fn(&mut AdvancedAi)),
+    ) -> GeneLedgerApplied {
         let mut applied = GeneLedgerApplied::default();
         let requested = requested_treatment(forced_on);
         // What the bundle had on — every live gene and the production genes —
@@ -579,19 +611,19 @@ impl AdvancedAi {
             if requested(tag) && ledger_held_live_treatment(tag) {
                 applied.forced.push(tag);
             } else if ledger_default_on(tag) == Some(false) {
-                (gene.disable)(self);
+                edit(gene.disable);
                 applied.withheld.push(tag);
             }
         }
         for gene in super::GENES.iter().filter(|gene| gene.opt_in()) {
             if ledger_default_on(gene.tag) == Some(true) {
-                (gene.enable)(self);
+                edit(gene.enable);
                 applied.enabled.push(gene.tag);
             } else if requested(gene.tag) && ledger_held_opt_in(gene.tag) {
                 // The one route an arena-priced gene has to the live board
                 // before the whole-game screen answers. See
                 // `ledger_held_opt_in`.
-                (gene.enable)(self);
+                edit(gene.enable);
                 applied.forced.push(gene.tag);
             }
         }
@@ -612,7 +644,7 @@ impl AdvancedAi {
                 continue;
             }
             if let Some(gene) = super::gene(tag) {
-                (gene.enable)(self);
+                edit(gene.enable);
             }
         }
         applied
@@ -622,6 +654,36 @@ impl AdvancedAi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_live_edits_follow_the_current_arm_and_restore_changed_flags() {
+        let mut ledger = LiveLedger::default();
+        let mut seat = AdvancedAi::new();
+        let alarms =
+            |ai: &AdvancedAi| (ai.conversion_majority_alarm, ai.conversion_majority_alarm_2);
+        let first = "conversion-majority-alarm";
+        let next = "conversion-majority-alarm-2";
+        for forced in [
+            &[][..],
+            &[first, next],
+            &[next, first],
+            &[first, "unknown", first, "counter-in-lane"],
+            &[],
+        ] {
+            for previous in [true, false] {
+                let mut direct = AdvancedAi::new();
+                for ai in [&mut direct, &mut seat] {
+                    ai.enable_live_bridge_universe();
+                    // The previous decision can leave either version selected.
+                    ai.conversion_majority_alarm = previous;
+                    ai.conversion_majority_alarm_2 = !previous;
+                }
+                direct.apply_gene_ledger_with_forced_live(forced);
+                ledger.apply(&mut seat, forced);
+                assert_eq!(alarms(&seat), alarms(&direct), "{forced:?}");
+            }
+        }
+    }
 
     /// The two lookups an agent's seating leans on are read from indexes.
     /// Each must answer what a scan of its list answers, for every tag there

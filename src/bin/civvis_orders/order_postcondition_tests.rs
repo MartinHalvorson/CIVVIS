@@ -1516,6 +1516,61 @@ fn diplomacy_is_verified_by_the_answer_and_the_war_flag() {
 }
 
 #[test]
+fn an_unanswered_single_player_peace_is_pending_only_while_it_is_in_the_outbox() {
+    use serde_json::json;
+
+    let peace = order("peace", Some(1), Some("MAKE_PEACE"), Some((9, 0)));
+    let mut before = frame(180);
+    before.rivals.push(StateRival {
+        player: 1,
+        at_war: true,
+        ..StateRival::default()
+    });
+    let mut after = before.clone();
+    after.turn += 1;
+    let treaty = json!({"type":"AGREEMENT","name":"MAKE_PEACE","duration":0});
+    let sent = json!({"kind":"deal_answer","ctx":"agent","verb":"PEACE","turn":180,
+        "session":"CIVVIS_SOLO_ASK","to":1,"to_kind":"civvis","sent":true,"pending_from_us":true});
+    let offer = json!({"to":1,"to_kind":"civvis","id":670015434,"proposed_turn":180,"pending_turns":1,
+        "give":[treaty,{"type":"GOLD","duration":30,"amount":1}],"get":[treaty]});
+    after.deals = Some(json!({"v":1,"outgoing":[offer]}));
+    let read = |state: &StateSnapshot, sent| check(&peace, &before, state, &[sent]);
+    assert_eq!(read(&after, sent.clone()), Verdict::Unverifiable);
+    let silence = failed("no_peace_response");
+    assert_eq!(check(&peace, &before, &after, &[]), silence);
+    for (key, value) in [
+        ("to", json!(2)),
+        ("turn", json!(179)),
+        ("sent", json!(false)),
+        ("pending_from_us", json!(false)),
+        ("verb", json!("PROPOSE")),
+        ("session", json!("MAKE_DEAL")),
+    ] {
+        let mut other = sent.clone();
+        other[key] = value;
+        assert_eq!(read(&after, other), silence, "{key}");
+    }
+    for (key, value) in [
+        ("to", json!(2)),
+        ("to_kind", json!("person")),
+        ("proposed_turn", json!(179)),
+        ("get", json!([])),
+        ("give", json!([{"type":"AGREEMENT","name":"OPEN_BORDERS"}])),
+    ] {
+        let mut other = after.clone();
+        other.deals.as_mut().unwrap()["outgoing"][0][key] = value;
+        assert_eq!(read(&other, sent.clone()), silence, "{key}");
+    }
+    let no = json!({"kind":"peace_response","turn":181,"target":1,"accepted":false});
+    assert_eq!(
+        check(&peace, &before, &after, &[sent.clone(), no]),
+        failed("peace_declined")
+    );
+    after.rivals[0].at_war = false;
+    assert_eq!(read(&after, sent), Verdict::Verified);
+}
+
+#[test]
 fn peace_needs_enactment_or_a_native_war_to_peace_transition() {
     let peace = order("peace", Some(2), Some("MAKE_PEACE"), None);
     let mut before = frame(80);
@@ -1793,6 +1848,75 @@ fn governors_are_verified_by_the_seat_they_hold() {
         check(&assign, &before, &neutralized, &[]),
         Verdict::Unverifiable
     );
+}
+
+#[test]
+fn moving_amani_between_capitals_needs_the_right_city_owner() {
+    let amani = "GOVERNOR_THE_AMBASSADOR";
+    let assign = order("governor_assign", Some(65_536), Some(amani), Some((5, -1)));
+    let capital = |turn, owner| StateSnapshot {
+        governors: Some(vec![StateGovernor {
+            kind: amani.to_string(),
+            city: 65_536,
+            city_player: owner,
+            ..StateGovernor::default()
+        }]),
+        ..frame(turn)
+    };
+    let before = capital(189, 9);
+    let verify = |owner| check(&assign, &before, &capital(190, owner), &[]);
+    assert_eq!(verify(9), failed("not_assigned"));
+    assert_eq!(verify(-1), Verdict::Unverifiable);
+    assert_eq!(verify(5), Verdict::Verified);
+}
+
+#[test]
+fn a_governor_can_arrive_and_be_replaced_before_the_next_turn() {
+    let cardinal = "GOVERNOR_THE_CARDINAL";
+    let assign = order(
+        "governor_assign",
+        Some(131_073),
+        Some(cardinal),
+        Some((2, -1)),
+    );
+    let mut before = frame(4);
+    before.frame = 1;
+    before.seat.local_player = 2;
+    let mut seated = before.clone();
+    seated.frame = 2;
+    seated.governors = Some(vec![StateGovernor {
+        kind: cardinal.to_string(),
+        city: 131_073,
+        city_player: 2,
+        ..StateGovernor::default()
+    }]);
+    let mut after = seated.clone();
+    after.turn = 5;
+    after.frame = 0;
+    after.governors.as_mut().unwrap()[0].kind = "GOVERNOR_THE_DEFENDER".to_string();
+    let verify = |states| {
+        verify_order_later(
+            &assign,
+            before.turn,
+            &before,
+            &after,
+            &no_tiles(),
+            &[],
+            Later {
+                states,
+                ..Default::default()
+            },
+        )
+    };
+    let mut unrelated = vec![seated.clone(); 6];
+    unrelated[0].frame = 1;
+    unrelated[1].turn += 1;
+    unrelated[2].governors.as_mut().unwrap()[0].city_player = 5;
+    unrelated[3].governors.as_mut().unwrap()[0].city += 1;
+    unrelated[4].governors.as_mut().unwrap()[0].kind = "GOVERNOR_THE_DEFENDER".to_string();
+    unrelated[5].seat.local_player = 1;
+    assert_eq!(verify(&unrelated), failed("not_assigned"));
+    assert_eq!(verify(&[seated]), Verdict::Verified);
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! Import revealed civic-tree prerequisite facts without rerolling or revealing hidden nodes.
 
+use super::foreign_nodes::{self, HostNode};
 use super::{civvis_node, Name, StateSnapshot};
 use crate::game::Game;
 use crate::rules::Rules;
@@ -137,12 +138,57 @@ fn lay(
     Ok(())
 }
 
+/// These rows without the nodes the rules do not know, if there are any
+/// ([`foreign_nodes`]).
+fn bridged(
+    rules: &Rules,
+    rows: &[StateCivicTreeRow],
+    done: &[String],
+) -> Option<Vec<StateCivicTreeRow>> {
+    let nodes: Option<Vec<HostNode>> = (rows.iter())
+        .map(|row| {
+            Some(HostNode {
+                name: row.t.clone(),
+                requires: row.requires.clone()?,
+                can: row.can_progress,
+            })
+        })
+        .collect();
+    let known = |name: &str| civvis_node(&rules.civics, name, "CIVIC_").is_some();
+    let bridged = foreign_nodes::bridged(&nodes?, known, done)?;
+    let row = |node: HostNode| StateCivicTreeRow {
+        t: node.name,
+        requires: Some(node.requires),
+        can_progress: node.can,
+    };
+    Some(bridged.into_iter().map(row).collect())
+}
+
 pub(super) fn apply(game: &mut Game, state: &StateSnapshot, unmapped: &mut Vec<String>) {
-    let rows = state.civic_tree.as_deref().unwrap_or_default();
+    let mut report = |error: String| {
+        let diagnostic = format!("civic_tree:{error}");
+        if !unmapped.contains(&diagnostic) {
+            unmapped.push(diagnostic);
+        }
+    };
+    let mut rows = state.civic_tree.as_deref().unwrap_or_default();
     if recall(game, rows) {
         return;
     }
-    let result = match named(&game.rules, rows) {
+    let mut result = named(&game.rules, rows);
+    let ours = match &result {
+        Err(_) => bridged(&game.rules, rows, &state.civics),
+        Ok(_) => None,
+    };
+    if let (Some(ours), Err(error)) = (&ours, result.as_ref()) {
+        report(error.clone());
+        rows = ours;
+        if recall(game, rows) {
+            return;
+        }
+        result = named(&game.rules, rows);
+    }
+    let result = match result {
         Ok(named) => lay(game, rows, named),
         Err(error) => {
             game.set_host_civic_prerequisites(BTreeMap::new()).unwrap();
@@ -150,10 +196,7 @@ pub(super) fn apply(game: &mut Game, state: &StateSnapshot, unmapped: &mut Vec<S
         }
     };
     if let Err(error) = result {
-        let diagnostic = format!("civic_tree:{error}");
-        if !unmapped.contains(&diagnostic) {
-            unmapped.push(diagnostic);
-        }
+        report(error);
     }
 }
 

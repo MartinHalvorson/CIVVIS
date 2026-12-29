@@ -17,7 +17,7 @@ use crate::name::Name;
 impl AdvancedAi {
     /// Whether this seat's Apostle should take Debater from this menu.
     pub(super) fn religion_seat_takes_debater(&self, g: &Game, menu: &[Name]) -> bool {
-        self.religion_seat_takes_the_debater
+        (self.religion_seat_takes_the_debater || self.large_no_barbarians_planning_game(g))
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)
             && menu.iter().any(|name| *name == crate::name!("debater"))
     }

@@ -92,22 +92,64 @@ assert.ok(rising.value > rising.fast && rising.fast > rising.slow);
 assert.ok(falling.value < falling.fast && falling.fast < falling.slow);
 """)
 
-    def test_spectator_follows_the_acting_seat_without_resetting_the_estimate(self):
+    def check_view(self, test):
         start = APP.index("const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;")
         render = APP[start:APP.index("if (newWorld || viewChanged)", start)]
         self.check("""
 const adoptWorldRules = () => {};
-function frame(turn, acting, score, view_player = null) {
-  const st = {turn, seed:42, game_speed:"online", map:{}, spectate:true,
-              view_player, player:acting, players:[{...player, score}]};
+function show(st, viewChanging = false) {
 """ + render + """
   state = st;
   return gameEloRow(st.players[0])[2];
+}
+""" + test)
+
+    def test_spectator_follows_the_acting_seat_without_resetting_the_estimate(self):
+        self.check_view("""
+function frame(turn, acting, score, view_player = null) {
+  return show({turn, seed:42, game_speed:"online", map:{}, spectate:true,
+               view_player, player:acting, players:[{...player, score}]});
 }
 const first = frame(100, 0, 300);
 assert.equal(frame(100, 1, 2500), first);
 assert.ok(Math.abs(frame(101, 2, 2500) - first) <= 20);
 assert.ok(frame(101, 1, 2500, 1) > first + 100); // actual viewpoint change
+""")
+
+    def test_watch_preserves_visible_estimates_and_respects_fog(self):
+        self.check_view("""
+const playing = {turn:100, seed:42, game_speed:"online", map:{}, spectate:false,
+                 player:0, view_player:0, players:[player]};
+const high = {...player, score:2500};
+const rival = {...high, id:1};
+const current = {...playing, turn:101, players:[high, {...rival, met:false}]};
+const watching = {...current, spectate:true, view_player:null,
+                  players:[{...high, ai_controller:"SiegeTheDay", ai_elo:2200}, rival]};
+function buildHistory() {
+  show(playing);
+  const value = show(current);
+  assert.ok(!gameEloSeats.has(1));
+  return value;
+}
+for (const view_player of [null, 0]) {
+  const previous = buildHistory();
+  const averages = {...gameEloSeats.get(0)};
+  const next = view_player === null ? watching : {...watching, view_player, players:[high]};
+  assert.equal(show(next, true), previous);
+  assert.deepEqual(gameEloSeats.get(0), averages);
+  assert.equal(show(watching, true), previous);
+  const fresh = gameEloTarget(rival, current.turn, gameEloReference(current.turn));
+  assert.equal(gameEloSeats.get(1).value, fresh);
+  assert.ok(Math.abs(show({...watching, turn:102}) - previous) <= 20);
+  assert.ok(show({...watching, turn:102, view_player:1}, true) > previous + 100);
+}
+// Loading the same seed isn't a Watch action. Nor can history cross worlds,
+// rewinds, speed changes or a move to another player's restricted view.
+for (const [changes, switching] of [[{}, false], [{seed:43}, true], [{turn:100}, true],
+                                    [{game_speed:"quick"}, true], [{view_player:1}, true]]) {
+  const previous = buildHistory();
+  assert.ok(show({...watching, ...changes}, switching) > previous + 100);
+}
 """)
 
     def test_layout_and_numeric_sort(self):

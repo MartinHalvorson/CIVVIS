@@ -673,7 +673,7 @@
     gap: 16px; margin-bottom: 26px;
   }
   .games-visual {
-    min-width: 0; margin: 0;
+    display: flex; flex-direction: column; min-width: 0; margin: 0;
     border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel);
     overflow: hidden; box-shadow: var(--shadow-card);
   }
@@ -694,8 +694,19 @@
   a.games-visual-frame:focus-visible img { transform: scale(1.025); transition: transform 180ms ease; }
   a.games-visual-frame:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .games-visual:has(a.games-visual-frame:hover),
-  .games-visual:has(a.games-visual-frame:focus-visible) { border-color: var(--accent); }
-  .games-visual figcaption { padding: 10px 14px 12px; color: var(--text); font-size: 14px; line-height: 1.45; }
+  .games-visual:has(a.games-visual-frame:focus-visible),
+  .games-visual:has(.games-visual-cta:hover),
+  .games-visual:has(.games-visual-cta:focus-visible) { border-color: var(--accent); }
+  .games-visual figcaption {
+    flex: 1; display: flex; flex-direction: column; gap: 7px;
+    padding: 11px 14px 13px; color: var(--text); font-size: 14px; line-height: 1.48;
+  }
+  .games-visual-cta {
+    margin-top: auto; width: fit-content; color: var(--accent);
+    font-size: 13px; font-weight: 700; text-decoration: none;
+  }
+  .games-visual-cta:hover, .games-visual-cta:focus-visible { color: #fff; text-decoration: underline; }
+  .games-visual-cta:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   @media (max-width: 639px) {
     .games-visuals { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   }
@@ -771,7 +782,7 @@
   .watch-go:hover, .watch-go:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
   .watch-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (pointer: coarse) {
-    .home-bench-more a, .watch-tile figcaption a { display: inline-flex; align-items: center; padding: 6px 0; }
+    .home-bench-more a, .games-visual-cta, .watch-tile figcaption a { display: inline-flex; align-items: center; padding: 6px 0; }
     .report-consent { padding: 4px 0; }
   }
 </style>
@@ -920,14 +931,20 @@
         <a class="games-visual-frame" href="../battle-civvis-ai-in-civ-6/" aria-label="Play against CIVVIS AI in Civilization VI">
           <img src="assets/firaxis-civ6.webp" width="900" height="630" loading="lazy" decoding="async" alt="French cities and the Taj Mahal on the coast in Civilization VI">
         </a>
-        <figcaption>We test CIVVIS AI in Civilization VI against the built-in Firaxis AI and other AI mods.</figcaption>
+        <figcaption>
+          <span>We test no-cheat CIVVIS AI in real <cite>Civilization VI</cite> against Prince&#8211;Deity Firaxis AI and popular AI mods.</span>
+          <a class="games-visual-cta" href="../battle-civvis-ai-in-civ-6/">Play CIVVIS in Civ VI (free Steam mod) &#8594;</a>
+        </figcaption>
       </figure>
       <figure class="games-visual is-civvis-view" id="games-visual-civvis">
         <div class="games-visual-name">CIVVIS self-play</div>
         <a class="games-visual-frame" href="../" aria-label="Open the live CIVVIS simulator">
           <img src="assets/civvis-sim.webp" width="900" height="630" loading="lazy" decoding="async" alt="The CIVVIS simulator showing the world map and standings for six players">
         </a>
-        <figcaption>CIVVIS AI plays against itself in the simulator. Each game takes just seconds.</figcaption>
+        <figcaption>
+          <span>CIVVIS AI trains across millions of self-play games in our open-source simulator &#8212; each full match takes just seconds.</span>
+          <a class="games-visual-cta" href="../">Watch live in your browser &#8594;</a>
+        </figcaption>
       </figure>
     </div>
 
@@ -1005,7 +1022,7 @@
       <a class="games-tile is-hotseat-testing" id="games-hotseat-testing" href="../charts/general/#hotseat-testing" title="Total finished automated Hot Seat testing games in Civilization VI. Opens them over time." hidden>
         <span class="games-tile-copy">
           <span class="games-tile-label"><span class="games-swatch" aria-hidden="true"></span>Firaxis Hotseat Testing</span>
-          <span class="games-tile-desc">Unattended Civilization VI Hot Seat games with CIVVIS AI, Firaxis AI, and rival AI mods at one table.</span>
+          <span class="games-tile-desc">Unattended Civilization VI Hot Seat games with CIVVIS AI, Firaxis AI, and other AI mods at one table.</span>
         </span>
         <span class="games-tile-stats">
           <span class="games-tile-value" data-games-total></span>

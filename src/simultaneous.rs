@@ -57,7 +57,7 @@ use std::thread::{self, ScopedJoinHandle};
 
 use crate::action_space::kind_name;
 use crate::ai::{run_game, Ai};
-use crate::game::{Action, Game, PlanningRole, UnitDelta};
+use crate::game::{Action, Game, PlanningRole, UnitDelta, UnitSnapshot};
 use crate::rng::Rng;
 use crate::setup::TurnStructure;
 
@@ -65,6 +65,14 @@ mod identity;
 use identity::Bindings;
 mod moves;
 pub use moves::StepRefusals;
+mod observed;
+pub use observed::{
+    step_observed_cycle, step_observed_cycle_with_limit, step_observed_cycle_with_receipts,
+};
+mod receipts;
+pub use receipts::{OrderOutcome, OrderReceipt};
+mod settlements;
+pub use settlements::remember_refused_settlements;
 
 /// What became of every action the seats planned, over a whole game.
 ///
@@ -114,10 +122,18 @@ impl SimultaneousCensus {
         mut plan: PlannedSeat,
         cycle_start: u32,
         upkeep_start: u32,
+        receipts: &mut [OrderReceipt],
     ) {
         self.unit_conflicts += plan.unit_delta.conflicts_with(&g.units).len() as u64;
         plan.bindings.bind(g, seat, 0, upkeep_start);
-        self.commit_orders(g, seat, &mut plan.actions, plan.bindings, cycle_start);
+        self.commit_orders(
+            g,
+            seat,
+            &mut plan.actions,
+            plan.bindings,
+            cycle_start,
+            receipts,
+        );
     }
 
     fn commit_orders(
@@ -127,11 +143,18 @@ impl SimultaneousCensus {
         actions: &mut [Action],
         mut bindings: Bindings,
         cycle_start: u32,
+        receipts: &mut [OrderReceipt],
     ) {
         let mut failed = BTreeSet::new();
         for (index, action) in actions.iter_mut().enumerate() {
             if g.winner.is_some() {
                 break;
+            }
+            // The order has been attempted. Any early refusal leaves it
+            // dropped. Only a complete binding can supply a bound action.
+            let mut receipt = receipts.get_mut(index);
+            if let Some(row) = &mut receipt {
+                row.outcome = OrderOutcome::Dropped;
             }
             // Keep the refusal counter keyed by the planner's unit number.
             // A replacement id can itself be another unit's planning id.
@@ -148,6 +171,9 @@ impl SimultaneousCensus {
                 self.note_drop(action);
                 continue;
             }
+            if let Some(row) = &mut receipt {
+                row.bound = Some(action.clone());
+            }
             // A priority order names a tile. Between planning and resolution
             // another player can replace the Medic there with an embarked SAM.
             // Check the actual support unit without exposing it to the planner.
@@ -163,6 +189,9 @@ impl SimultaneousCensus {
             match g.apply(seat, action) {
                 Ok(()) => {
                     self.applied += 1;
+                    if let Some(row) = receipt {
+                        row.outcome = OrderOutcome::Committed;
+                    }
                     if before != g.next_id {
                         bindings.bind(g, seat, index + 1, before);
                     }
@@ -252,7 +281,7 @@ pub fn run_structured_jobs<A: Ai + Send>(
             run_game(g, ais);
             None
         }
-        TurnStructure::Simultaneous => Some(run_simultaneous(g, ais, jobs)),
+        TurnStructure::Simultaneous => Some(run_simultaneous_observed(g, ais, jobs, |_| {})),
     }
 }
 
@@ -296,8 +325,17 @@ struct PlannedSeat {
 }
 
 impl PlannedSeat {
-    fn record(mut world: Game, seat: usize, ai: &mut impl Ai) -> Self {
+    fn record(world: Game, seat: usize, ai: &mut impl Ai) -> Self {
         let unit_snapshot = world.units.snapshot();
+        Self::record_with_snapshot(world, seat, ai, unit_snapshot)
+    }
+
+    fn record_with_snapshot(
+        mut world: Game,
+        seat: usize,
+        ai: &mut impl Ai,
+        unit_snapshot: UnitSnapshot,
+    ) -> Self {
         let mark = world.log.len();
         ai.take_turn(&mut world, seat);
         let actions = world
@@ -562,10 +600,6 @@ fn close_seat_turn(g: &mut Game, seat: usize, forced: &mut u64) -> bool {
     false
 }
 
-fn run_simultaneous<A: Ai + Send>(g: &mut Game, ais: &mut [A], jobs: usize) -> SimultaneousCensus {
-    run_simultaneous_with(g, ais, jobs, |_| {})
-}
-
 /// A simultaneous game played the way [`crate::ai::run_game_observed`]
 /// plays a sequential one: `observe` sees the board once at the top of every
 /// game turn, and a game still undecided at the turn limit is closed as a
@@ -611,7 +645,9 @@ fn run_simultaneous_with<A: Ai + Send>(
     if workers == 1 {
         while g.winner.is_none() && g.turn <= g.max_turns {
             look(g);
-            if !step_cycle_with_planner(g, &mut census, |prepared| plan_serially(ais, prepared)) {
+            if !step_cycle_with_planner(g, &mut census, None, |prepared| {
+                plan_serially(ais, prepared)
+            }) {
                 break;
             }
         }
@@ -663,7 +699,7 @@ pub fn step_cycle<A: Ai + Send>(
 ) -> bool {
     let workers = jobs.max(1).min(ais.len().max(1));
     if workers == 1 {
-        step_cycle_with_planner(g, census, |prepared| plan_serially(ais, prepared))
+        step_cycle_with_planner(g, census, None, |prepared| plan_serially(ais, prepared))
     } else {
         // `step_cycle` is the one-cycle API used by the spectator, which
         // intentionally passes one worker. Keep its explicit multi-worker
@@ -671,7 +707,7 @@ pub fn step_cycle<A: Ai + Send>(
         // path that reuses this fleet across every cycle.
         thread::scope(|scope| {
             let planners = SeatPlannerPool::new(scope, ais, workers);
-            step_cycle_with_planner(g, census, |prepared| planners.plan(prepared))
+            step_cycle_with_planner(g, census, None, |prepared| planners.plan(prepared))
         })
     }
 }
@@ -873,7 +909,7 @@ fn step_cycle_pipelined(
         match plan {
             Some(planned) => {
                 consumed.insert(seat);
-                census.commit_plan(g, seat, planned, cycle_start, upkeep_start);
+                census.commit_plan(g, seat, planned, cycle_start, upkeep_start, &mut []);
             }
             None => census.unplanned_seats += 1,
         }
@@ -914,7 +950,12 @@ fn step_cycle_pipelined(
 /// turns prepared private worlds into ordered seat plans. Preparation and
 /// commit deliberately stay here on the simulation thread; only this seam is
 /// concurrent, so worker scheduling cannot affect an action or RNG draw.
-fn step_cycle_with_planner<F>(g: &mut Game, census: &mut SimultaneousCensus, plan: F) -> bool
+fn step_cycle_with_planner<F>(
+    g: &mut Game,
+    census: &mut SimultaneousCensus,
+    mut receipts: Option<&mut Vec<OrderReceipt>>,
+    plan: F,
+) -> bool
 where
     F: FnOnce(Vec<(usize, Game)>) -> Vec<(usize, PlannedSeat)>,
 {
@@ -970,10 +1011,16 @@ where
     // but both return the prepared order. The authoritative world only sees
     // these results below, in turn-cursor order.
     let planned = plan(prepared);
-    let mut plans: BTreeMap<usize, PlannedSeat> = BTreeMap::new();
+    let mut plans = BTreeMap::new();
     for (seat, plan) in planned {
         census.planned += plan.actions.len() as u64;
-        plans.insert(seat, plan);
+        let range = match receipts.as_deref_mut() {
+            Some(log) if g.players[seat].is_major() => {
+                receipts::submit(log, cycle_turn, seat, &plan.actions)
+            }
+            _ => 0..0,
+        };
+        plans.insert(seat, (plan, range));
     }
 
     // ---- Commit: the plans land on the one authoritative world in
@@ -986,8 +1033,12 @@ where
         steps += 1;
         let seat = g.current;
         match plans.remove(&seat) {
-            Some(planned) => {
-                census.commit_plan(g, seat, planned, cycle_start, upkeep_start);
+            Some((planned, range)) => {
+                let rows = match receipts.as_deref_mut() {
+                    Some(log) => &mut log[range],
+                    None => &mut [],
+                };
+                census.commit_plan(g, seat, planned, cycle_start, upkeep_start, rows);
             }
             // The cursor reached a seat the planning pass never saw —
             // one that came alive during this cycle. It takes an empty
@@ -1056,14 +1107,19 @@ mod tests {
         assert!(g.is_embarked(&g.units[&replacement]));
         let mut census = SimultaneousCensus::default();
         let log = g.log.len();
+        let mut rows = Vec::new();
+        receipts::submit(&mut rows, g.turn, 0, std::slice::from_ref(&order));
         census.commit_orders(
             &mut g,
             0,
             &mut [order.clone()],
             Bindings::default(),
             u32::MAX,
+            &mut rows,
         );
         assert_eq!((census.applied, census.dropped), (0, 1));
+        assert_eq!(rows[0].outcome, OrderOutcome::Dropped);
+        assert_eq!(rows[0].bound.as_ref(), Some(&order));
         assert_eq!(g.log.len(), log);
         assert_eq!(g.units[&replacement].hp, 100);
         g.apply(0, &order).unwrap();
@@ -1301,6 +1357,27 @@ mod tests {
             ready,
             "every ready seat needs its own active worker when the budget permits it"
         );
+    }
+
+    /// The nightly's map 20261229152: only the Diplomatic victory was on,
+    /// nobody had won it at the turn limit, and the game had no result.
+    #[test]
+    fn a_game_without_score_is_drawn_at_the_turn_limit() {
+        for (score, jobs) in [(false, 1), (false, 2), (true, 1)] {
+            let mut g = simultaneous_game(33, 2);
+            g.victory_conditions = crate::game::VictoryConditions {
+                science: false,
+                culture: false,
+                religious: false,
+                diplomatic: true,
+                domination: false,
+                score,
+            };
+            let mut ais = BasicAi::fleet(&g);
+            run_structured_jobs(&mut g, &mut ais, jobs).expect("a census");
+            assert_eq!(g.is_draw(), !score);
+            assert_eq!(g.winner.is_some(), score);
+        }
     }
 
     /// A worker failure must reach the caller rather than leaving the main

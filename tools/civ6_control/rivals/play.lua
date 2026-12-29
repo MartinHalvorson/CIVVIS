@@ -342,7 +342,7 @@ local function newPlayer(id, seat)
             end
         end
     end
-    function me:sees(resource) return not resource.PrereqTech or self.techs[tables.Technologies.names[resource.PrereqTech].Index] == true end
+    function me:sees(resource) return (resource.PrereqTech or "") == "" or self.techs[tables.Technologies.names[resource.PrereqTech].Index] == true end
     -- Three luxuries, one of them twice or three times: enough to swap.
     local luxuries = {}
     for one in tables.Resources() do if one.ResourceClassType == "RESOURCECLASS_LUXURY" then luxuries[#luxuries+1] = one.Index end end
@@ -398,8 +398,8 @@ local function newPlayer(id, seat)
     function me:AttachModifierByID(name) assert(tables.Modifiers.names[name], "no modifier " .. tostring(name)) end
 
     local function reached(row)
-        return (not row.PrereqTech or me.techs[tables.Technologies.names[row.PrereqTech].Index] == true)
-            and (not row.PrereqCivic or me.civics[tables.Civics.names[row.PrereqCivic].Index] == true)
+        return ((row.PrereqTech or "") == "" or me.techs[tables.Technologies.names[row.PrereqTech].Index] == true)
+            and ((row.PrereqCivic or "") == "" or me.civics[tables.Civics.names[row.PrereqCivic].Index] == true)
     end
     me.reached = reached
     local function open(kind, done, needs, name, index, call)

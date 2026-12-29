@@ -3020,19 +3020,16 @@ impl Session {
             {
                 continue;
             }
-            // A mirrored game says who is really at each seat: the lane our
-            // decider is playing at ours, Civilization VI's own AI at its
-            // level everywhere else. No name is generated for either, since
-            // nothing in this process is playing them.
+            // The host tells the mirror who plays each seat. Never deal a
+            // site player or generate a nickname for a game played elsewhere.
             if let Some(table) = &self.mirror {
                 let seat = if id == table.seat {
                     let level = crate::strategies::seat_level(&self.game, id);
                     crate::strategies::live_seat_json(table.lane, level, built.as_deref())
                 } else {
-                    crate::strategies::civ6_ai_seat_json(
-                        &self.game.difficulty,
-                        table.rivals_mod.as_deref(),
-                    )
+                    table
+                        .standings
+                        .rival_seat(&self.game, id, table.rivals_mod.as_deref())
                 };
                 if let (Some(player), Value::Object(seat)) = (player.as_object_mut(), seat) {
                     player.extend(seat);
@@ -3041,24 +3038,43 @@ impl Session {
             }
             let strategy = self.ais.get(id).and_then(|ai| ai.strategy_label());
             let generated = generated_ai_name(self.game.seed, id, strategy);
-            // The whole name the page shows, level and maker first; the handle
-            // alone stays in `ai_username`, which records are kept under.
-            let who = self.seated_agent(id).map_or(&*generated, |row| row.handle);
-            player["ai_player"] = json!(crate::strategies::player_name(
-                crate::strategies::seat_level(&self.game, id),
-                &crate::strategies::civvis_name(who, built.as_deref()),
-            ));
-            player["ai_name"] = json!(generated);
-            // A seat a Civ AI Agent holds says which one, and the rating it
-            // sat down with: the handle is what the standings and the record
-            // between games know it by.
-            if let Some(row) = self.seated_agent(id) {
+            // Rated seats have handles for Arena records. A house opponent or
+            // a controller taking over from a person has a display name only.
+            let customized;
+            let who = if let Some(row) = self.seated_agent(id) {
                 if let (Some(player), Value::Object(agent)) =
                     (player.as_object_mut(), crate::strategies::seat_json(row))
                 {
                     player.extend(agent);
                 }
-            }
+                row.handle
+            } else if !self.params.spectate && self.human_players.contains_key(&id) {
+                // Temporary auto-play leaves the person in their seat.
+                generated.as_str()
+            } else if let Some(spec) = self.autoplay_strategy.as_deref().filter(|_| id == 0) {
+                // Watch as keeps the agent picked for auto-play. A debugger
+                // branch can have a long list of changes. Keep it on hover.
+                let cut = spec.find(['@', '+', '!']).unwrap_or(spec.len());
+                let (name, changes) = spec.split_at(cut);
+                let handle = crate::strategies::find(name).map_or(name, |row| row.handle);
+                let label = if changes.is_empty() {
+                    handle
+                } else {
+                    player["ai_strat_label"] = Value::String(format!("{handle}{changes}"));
+                    customized = format!("{handle}*");
+                    customized.as_str()
+                };
+                player["ai_controller"] = json!(label);
+                label
+            } else {
+                player["ai_controller"] = json!("CIVVIS default");
+                "default"
+            };
+            player["ai_player"] = json!(crate::strategies::player_name(
+                crate::strategies::seat_level(&self.game, id),
+                &crate::strategies::civvis_name(who, built.as_deref()),
+            ));
+            player["ai_name"] = json!(generated);
         }
     }
 

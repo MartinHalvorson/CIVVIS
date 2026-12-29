@@ -424,8 +424,17 @@
   /* One row of switches over both charts, which they scope together: what
      a chart counts at each day (the games of the seven days to it, Home's
      figure through time, or that day's alone) and how far back it reads. */
-  .gen-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; }
+  .gen-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
   .gen-seg { display: flex; flex-wrap: wrap; gap: 5px; }
+  .gen-play-cta {
+    margin-left: auto; display: inline-flex; align-items: center; min-height: 36px;
+    color: var(--accent); font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap;
+  }
+  .gen-play-cta:hover, .gen-play-cta:focus-visible { color: #fff; text-decoration: underline; }
+  .gen-play-cta:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  @media (max-width: 759px) {
+    .gen-play-cta { margin-left: 0; }
+  }
   .gen-seg button, .gen-table-toggle {
     display: inline-flex; align-items: center; gap: 7px;
     min-height: 36px; padding: 5px 12px;
@@ -699,6 +708,7 @@
           <button type="button" data-range="90" aria-pressed="false">90 days</button>
           <button type="button" data-range="all" aria-pressed="true">All</button>
         </div>
+        <a class="gen-play-cta" href="../../battle-civvis-ai-in-civ-6/" title="Install CIVVIS AI fix from the Steam Workshop for Civilization VI Single Player">Play this AI in Civ VI &#8594;</a>
       </div>
 
       <!-- 1. CIVVIS self-play games: CIVVIS against itself in the simulator. -->
@@ -786,7 +796,7 @@
           <h2 class="gen-card-title" id="gen-title-hotseat-testing"><span class="gen-swatch" aria-hidden="true"></span>Firaxis Hotseat Testing</h2>
           <button type="button" class="gen-table-toggle" aria-pressed="false" aria-controls="gen-table-hotseat-testing">Table</button>
         </header>
-        <p class="gen-sub">Unattended Civilization VI Hot Seat games with CIVVIS AI, Firaxis AI, and rival AI mods at one table.</p>
+        <p class="gen-sub">Unattended Civilization VI Hot Seat games with CIVVIS AI, Firaxis AI, and other AI mods at one table.</p>
         <ul class="gen-tiles">
           <li class="gen-tile is-week"><p class="gen-tile-label">Last 7 days</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>
           <li class="gen-tile is-prior"><p class="gen-tile-label">The 7 days before</p><p class="gen-tile-value"></p><p class="gen-tile-more"></p></li>

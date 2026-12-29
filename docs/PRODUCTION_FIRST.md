@@ -1,4 +1,4 @@
-# ProdMaxxer: production first, a victory late
+# HammerTime: production first, a victory late
 
 Operator, 2026-12-22: *"add and develop a new civvis ai strategy to our mix for
 maximizing early and middle game production. we should try to grow production
@@ -6,7 +6,7 @@ over the medium to long term as high as possible and really try to produce
 everything fairly efficiently. towards the end of the game we will want to
 focus on specific victory conditions certainly, but prod maxxing earlier on."*
 
-`ProdMaxxer` (`foundry` in `strategies::ROSTER`) is that agent: the deployment
+`HammerTime` (`foundry` in `strategies::ROSTER`) is that agent: the deployment
 genome with the gene `production-first`
 (`src/ai/advanced/production_first.rs`). Until turn 120 of an Online game it
 treats every build as an investment. Then it turns to Science, and invests in
@@ -22,7 +22,7 @@ so its industry only served that race. In 41,718 seats of batch
 about 14%. It won 14.4% of them; seats assigned Science won 14.7% and Domination
 10.8%.
 
-**Since 2026-12-24 the plan is ProdMaxxer's own** (`AdvancedAi::play_industry_first`,
+**Since 2026-12-24 the plan is HammerTime's own** (`AdvancedAi::play_industry_first`,
 `industry_first` on its roster row): it opens on no race, grows its industry, and
 names its victory when the opening closes, Science if the lobby has it, else
 Culture, Diplomacy or Score. In a duel, and with three or four civilizations, it may name
@@ -43,11 +43,11 @@ deployment genome as it was before, without the gene.
 | Research | Once Construction is in: Apprenticeship, Education, Industrialization | |
 | Citizens | Each city's governor leans on Production | +0.4 a point |
 | Victory | On turn 120 a seat with no assigned lane turns to Science, unless it opened on Religion, Culture or Diplomacy (`docs/VICTORY_GENES.md`, section 12) | 48% of the clock |
-| ProdMaxxer's victory with three or four civilizations | Every victory open: Diplomacy, with three up to Emperor and with four at King and Emperor. Culture with four up to Prince. Named on turn 75 beside the industry, which goes on to the end | 30% of the clock |
+| HammerTime's victory with three or four civilizations | Every victory open: Diplomacy, with three up to Emperor and with four at King and Emperor. Culture with four up to Prince. Named on turn 75 beside the industry, which goes on to the end | 30% of the clock |
 
 Builders, research and citizens go back to the shared controller on turn 120.
 Queues go back too in a seat assigned a lane other than Science.
-On a victory it named on turn 75 ProdMaxxer keeps both its queues and its citizens' lean.
+On a victory it named on turn 75 HammerTime keeps both its queues and its citizens' lean.
 
 A seat assigned Diplomacy does not play any of this; see "At Deity" below.
 
@@ -64,7 +64,7 @@ ordinary governor, so soldiers, wonders and projects are chosen as before.
 
 ## In a duel (2026-12-25)
 
-ProdMaxxer won 40 of 221 duels at Prince against the other named agents. It turned to
+HammerTime won 40 of 221 duels at Prince against the other named agents. It turned to
 Science on turn 120, when its rival was close to winning: 70 of its 93 losses with
 Religion closed were to Culture, at a median of turn 150, and 60 of its 88 losses
 with every victory open were to Diplomacy, at turn 182.
@@ -82,7 +82,7 @@ civilizations):
 | Religion closed | 1 of 43 | **28 of 53** | 33 of 53 | 34 of 60 |
 | Both | 9 of 87 | **63 of 108** | 58 of 98 | 60 of 104 |
 
-Only duels against another agent are counted. In the rest ProdMaxxer met itself
+Only duels against another agent are counted. In the rest HammerTime met itself
 playing another of the four ways, so what one won the other lost; there the rule won
 48 of 73 and the old play 9 of 67. The three new ways win alike. The rule is the one
 that leaves the most of the game to industry.
@@ -104,7 +104,7 @@ Above Prince it does this with Religion closed only. There the same four ways wo
 Turn 50 won more there (z +2.4 against turn 75), which is not enough to choose it by.
 
 **Measured again on 2026-12-26**, on main with the bigger World Leader bid of #10525
-(`ac1bc6720`): one ProdMaxxer a duel against the other strategies, the rule and the old
+(`ac1bc6720`): one HammerTime a duel against the other strategies, the rule and the old
 play on the same maps. Duels it won:
 
 | Duels | Number | Science at turn 120 | Turn 75, industry stays | Maps only one way won |
@@ -145,7 +145,7 @@ The agent as it stands against `jack`: six players (three seats each), Online
 speed, every victory open, 96 maps and 192 games, all drawn after every setting
 was fixed.
 
-| Turn | `jack` Production | ProdMaxxer | Difference | Total so far | Science | Cities |
+| Turn | `jack` Production | HammerTime | Difference | Total so far | Science | Cities |
 | --- | --- | --- | --- | --- | --- | --- |
 | 35 | 21.4 | 21.7 | +1% (z 2.5) | +1% | +1% | 0% |
 | 50 | 35.9 | 37.4 | +4% (z 5.5) | +2% | 0% | -3% |
@@ -156,7 +156,7 @@ was fixed.
 | 140 | 283.8 | 364.8 | +29% (z 20.7) | +24% | +27% | -1% |
 | 160 | 347.3 | 453.3 | +31% (z 19.2) | +25% | +47% | 0% |
 
-| Games | ProdMaxxer | `jack` | z over maps |
+| Games | HammerTime | `jack` | z over maps |
 | --- | --- | --- | --- |
 | Six players, 96 maps | **136**, all by Science | 56 (39 Diplomatic, 17 Science) | 6.5 |
 | Duels, 48 maps | **68** (60 Science, 8 Religious) | 28 (14 Religious, 12 Science, 2 Culture) | 5.8 |
@@ -167,8 +167,8 @@ difference to Production at any turn to 100 and 1% at 120 (z -1.7).
 
 **It is not the best agent at a mixed table.** Six different agents, one seat
 each, 24 maps and 144 games, every victory open: `holy` won 44 by Religion,
-`tourist` 43 by Culture, `jack` 16, ProdMaxxer 15, `swing` 13 and `moonshot` 13.
-ProdMaxxer made the most Production by far, 461 a turn at turn 160 to 350 for
+`tourist` 43 by Culture, `jack` 16, HammerTime 15, `swing` 13 and `moonshot` 13.
+HammerTime made the most Production by far, 461 a turn at turn 160 to 350 for
 `jack`, but its Science victory comes about turn 190 and the two leaders finish
 about turn 168. On the same maps, turning to another victory at turn 120 won:
 
@@ -198,7 +198,7 @@ Builders' rule.
 ## With three, four or six civilizations it plays for Diplomacy or Culture (2026-12-27)
 
 Science finishes too late there: in 7,355 seats of the tournament batch
-`20261225T041659Z-cc88` the plan won 10.3%, where an even share is 16.7%. ProdMaxxer now
+`20261225T041659Z-cc88` the plan won 10.3%, where an even share is 16.7%. HammerTime now
 names a victory on turn 75 at these tables and plays for it beside its industry:
 
 - **Diplomacy, where every victory is open:** with three civilizations up to Emperor, with
@@ -211,7 +211,7 @@ turn 75 above Prince (see "Above Prince the opening closes sooner"). Where it pl
 Diplomacy or Culture so, queues go by payback and citizens lean on Production to the end;
 Builders and research go back to the shared controller on turn 120.
 
-**Diplomacy.** One ProdMaxxer a game, both ways on the same maps with every victory open
+**Diplomacy.** One HammerTime a game, both ways on the same maps with every victory open
 (Online speed, random civilizations, mains of 2026-12-26 and 27). Games it won:
 
 | Players | Difficulty | Games | The other way | Won that way | Diplomacy from turn 75 | Maps only one way won | z |
@@ -234,11 +234,11 @@ spare (#10525); before that Diplomacy won it 19 of 96 with three at Prince, and 
 of 88.
 
 **With four at Prince it plays for Culture.** #11085 sends Domination and Science seats that
-give their race up to Diplomacy there, and ProdMaxxer's gain went with it. The two are
+give their race up to Diplomacy there, and HammerTime's gain went with it. The two are
 level now, and Culture keeps the strategies apart. Above Prince #11085 is not in force.
 
 A second seat in that race takes part of the gain, and with four at Prince all of it. With
-one assigned Diplomacy seat among the others ProdMaxxer won 25 of 92 against 6 with three
+one assigned Diplomacy seat among the others HammerTime won 25 of 92 against 6 with three
 at Prince, and 29 of 109 against 7 with four at King. No rival's race can be read off the
 board by turn 75 (`docs/VICTORY_GENES.md`, "With three players a race given up goes to
 Diplomacy").
@@ -247,12 +247,12 @@ Diplomacy").
 Diplomacy seat among the others it won 26 of 93 against 7 for Science, with one 16 of 131
 against 4, and with two 8 of 75 against 7. Five and eight civilizations wait for turn 120.
 These are the tournament's own games, and its readings of the genes stay comparable: in two
-batches of 60,000 seats, leaving ProdMaxxer's seats with every victory open out and counting
+batches of 60,000 seats, leaving HammerTime's seats with every victory open out and counting
 the Diplomacy seats twice moved the win effects of 850 genes by 0.28 and 0.29 of a standard
 error, against 0.23 and 0.22 for as many seats picked at random. None of the 80 and 68 genes
 past two standard errors changed sign.
 
-**Culture.** One ProdMaxxer a game at Prince, both ways on the same maps, on two builds of
+**Culture.** One HammerTime a game at Prince, both ways on the same maps, on two builds of
 2026-12-26: `ba68ab4ad`, and `ac1bc6720` with the bigger World Leader bid of #10525. Games
 it won, both builds together. The row since #11085 is main of 2026-12-27:
 
@@ -267,12 +267,12 @@ it won, both builds together. The row since #11085 is main of 2026-12-27:
 
 Bold is the rule; with three players and Diplomacy open it is Diplomacy, above. There the
 first column has the rule of #10507, by which a seat on Science fights the leader of the
-Culture race; before it ProdMaxxer won 42 of the first 300 maps there and with it 57. With
+Culture race; before it HammerTime won 42 of the first 300 maps there and with it 57. With
 Diplomacy closed that is as good as Culture, so there, and with more than four
 civilizations and Diplomacy closed, the plan still turns to Science on turn 120.
 
 The day before it won more, before main changed how a runaway Culture race is answered
-and how well Science plays. Games with one ProdMaxxer only:
+and how well Science plays. Games with one HammerTime only:
 
 | Players | Science at turn 120 | Culture from turn 75 | Main |
 | --- | ---: | ---: | --- |
@@ -290,8 +290,8 @@ players (`adffb0139`; turn 155 counts only games still going then):
 
 | A seat | Production, turn 119 | Science | Culture | Production, turn 155 | Science | Culture |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| ProdMaxxer, Science at turn 120 | 242 | 110 | 77 | 432 | 331 | 142 |
-| ProdMaxxer, Culture from turn 75 | 223 | 91 | 140 | 320 | 148 | 280 |
+| HammerTime, Science at turn 120 | 242 | 110 | 77 | 432 | 331 | 142 |
+| HammerTime, Culture from turn 75 | 223 | 91 | 140 | 320 | 148 | 280 |
 | Assigned Culture (`tourist`) | 207 | 89 | 155 | 289 | 143 | 296 |
 
 **How the rule was chosen.** Its seats were first dealt four ways. These games include
@@ -321,7 +321,7 @@ players, and other maps than Continents. Two players are a case of their own.
 
 A race is over sooner where rivals have bonuses. In 114 games at King the median Science
 victory came on turn 146 with every victory open and 147 with Diplomacy closed, and in
-113 at Immortal on turns 127 and 130 (six players, the genes as they ship). ProdMaxxer
+113 at Immortal on turns 127 and 130 (six players, the genes as they ship). HammerTime
 turned to Science on turn 120 at every difficulty, made 358 Science a turn on turn 100
 at Immortal where an assigned Science seat made 529, and won 8% of its seats at the two
 levels.
@@ -332,7 +332,7 @@ to the shared controller. Queues go by payback to the end, as after turn 120 bef
 Nothing changes in duels, in team games or on live boards, nor for the
 `production-first` gene.
 
-One ProdMaxxer a game, three ways on the same maps, half of them with Diplomacy closed
+One HammerTime a game, three ways on the same maps, half of them with Diplomacy closed
 (Online speed, Continents, random civilizations). Games it won, and in the last column
 those won when Science was named on turn 75 and the citizens stayed on Production:
 

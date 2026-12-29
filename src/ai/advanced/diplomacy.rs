@@ -99,7 +99,7 @@ impl AdvancedAi {
         target: usize,
         objective: Pos,
     ) -> bool {
-        self.denial_nearest_finish
+        self.denial_nearest_finish_on(g)
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
             && self.urgent_victory_threat(g, target)
             && g.military_power(pid) >= DENIAL_FAR_REACH_RATIO * g.military_power(target).max(1.0)
@@ -980,7 +980,7 @@ impl AdvancedAi {
         }
         // Those who vote for a request compete for its points. War with
         // the one that asks costs a member its score every turn.
-        if is_aid && g.is_at_war(pid, proposal.target) {
+        if g.ffa_must_oppose(proposal) || (is_aid && g.is_at_war(pid, proposal.target)) {
             return Some("B:oppose".to_string());
         }
         // A Religious Emergency is no war and can only gain a member

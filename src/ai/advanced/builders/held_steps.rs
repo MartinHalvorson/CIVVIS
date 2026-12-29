@@ -94,6 +94,31 @@ impl AdvancedAi {
                         .then_some((u.pos, radius))
                 })
                 .collect();
+            let safe_steps = |pos| {
+                let path = g.path_to(uid, pos)?;
+                if path.iter().any(|step| {
+                    let plot = &g.map.tiles[step];
+                    held.contains(step)
+                        || !g.host_observed.contains(step)
+                        || plot.flooded
+                        || plot.submerged
+                        || g.rules.is_water(plot)
+                        || plot
+                            .owner_city
+                            .and_then(|id| g.cities.get(&id))
+                            .is_none_or(|c| c.owner != pid)
+                        || BasicAi::movement_hazard_damage(g, pid, *step) > 0.0
+                        || reach.covers(g, *step)
+                        || war_reach.as_ref().is_some_and(|wr| wr.covers(g, *step))
+                        || Self::barbarian_capture_reaches(g, *step, &threats)
+                        || nearby
+                            .iter()
+                            .any(|&(enemy, radius)| g.wdist(enemy, *step) <= radius)
+                }) {
+                    return None;
+                }
+                Some(path.len())
+            };
             let ranked = self.builder_jobs_ranked(g, pid, uid, strategy, reserved);
             let pick_job = |max_dist: i32, require_worked_or_resource: bool| {
                 ranked.iter().copied().find_map(|pos| {
@@ -109,38 +134,47 @@ impl AdvancedAi {
                     {
                         return None;
                     }
-                    let path = g.path_to(uid, pos)?;
-                    if path.iter().any(|step| {
-                        let plot = &g.map.tiles[step];
-                        held.contains(step)
-                            || !g.host_observed.contains(step)
-                            || plot.flooded
-                            || plot.submerged
-                            || g.rules.is_water(plot)
-                            || plot
-                                .owner_city
-                                .and_then(|id| g.cities.get(&id))
-                                .is_none_or(|c| c.owner != pid)
-                            || BasicAi::movement_hazard_damage(g, pid, *step) > 0.0
-                            || reach.covers(g, *step)
-                            || war_reach.as_ref().is_some_and(|wr| wr.covers(g, *step))
-                            || Self::barbarian_capture_reaches(g, *step, &threats)
-                            || nearby
-                                .iter()
-                                .any(|&(enemy, radius)| g.wdist(enemy, *step) <= radius)
-                    }) {
-                        return None;
-                    }
+                    safe_steps(pos)?;
                     let improvement = self
                         .worthwhile_improvements(g, pid, pos, strategy)
                         .into_iter()
                         .next()?;
-                    Some((pos, improvement))
+                    Some((
+                        pos,
+                        Action::Improve {
+                            unit: uid,
+                            improvement,
+                        },
+                    ))
                 })
             };
-            pick_job(4, true).or_else(|| planning_rules.then(|| pick_job(6, false)).flatten())
+            pick_job(4, true).or_else(|| {
+                if !planning_rules {
+                    return None;
+                }
+                pick_job(6, false).or_else(|| {
+                    // A pillaged plot already has an improvement, so it cannot
+                    // appear in the list of new builds. Try a nearby repair only
+                    // once that list is exhausted. Check every step as above.
+                    g.wdisk(*from, 2)
+                        .into_iter()
+                        .filter(|pos| {
+                            pos != from
+                                && !held.contains(pos)
+                                && !reserved.contains(pos)
+                                && g.host_observed.contains(pos)
+                                && g.repairable_improvement_owner(*pos) == Some(pid)
+                        })
+                        .filter_map(|pos| {
+                            let steps = safe_steps(pos)?;
+                            (steps <= 2).then_some((steps, pos))
+                        })
+                        .min()
+                        .map(|(_, pos)| (pos, Action::RepairImprovement { unit: uid }))
+                })
+            })
         };
-        let Some((pos, improvement)) = choice else {
+        let Some((pos, job)) = choice else {
             return false;
         };
         if !self.base.path_walk_to(g, pid, uid, pos) {
@@ -152,17 +186,12 @@ impl AdvancedAi {
         if g.units
             .get(&uid)
             .is_some_and(|u| u.pos == pos && u.moves_left > 0.0)
-            && g.apply(
-                pid,
-                &Action::Improve {
-                    unit: uid,
-                    improvement,
-                },
-            )
-            .is_ok()
+            && g.apply(pid, &job).is_ok()
         {
             self.builder_targets.remove(&uid);
-            self.note_first_luxury_opened(g, pid, pos, &improvement);
+            if let Action::Improve { improvement, .. } = job {
+                self.note_first_luxury_opened(g, pid, pos, &improvement);
+            }
         }
         true
     }

@@ -31,13 +31,14 @@ pub(super) struct DecisionArm<'a> {
     /// the live ledger here can erase a row's own switches on every turn.
     pub(super) roster_plan: bool,
     pub(super) war_from_plan: bool,
-    pub(super) forced_on: &'a [&'a str],
+    pub(super) forced_on: &'a [&'static str],
     pub(super) withheld: &'a [String],
 }
 
 /// What the decider carries from one turn of a game to the next.
 #[derive(Default)]
 pub(super) struct DecisionMemory {
+    pub(super) ledger: civvis::ai::gene_ledger::LiveLedger,
     /// What each city was last asked to build, by the host's id. It tells our own plan
     /// from a queue the host's ladder filled. See `release_foreign_production`.
     pub(super) ours: BTreeMap<i64, String>,
@@ -92,7 +93,9 @@ fn play_turn<'a>(
     // checked before the first board was read; a registry that has drifted since must
     // not turn a treatment arm into the deployment arm in the middle of a game.
     if !arm.roster_plan {
-        if let Err(why) = configure_live_bridge(ai, arm.forced_on, arm.withheld) {
+        ai.enable_live_bridge_universe();
+        memory.ledger.apply(ai, arm.forced_on);
+        if let Err(why) = withhold_live_treatments(ai, arm.withheld) {
             eprintln!("civvis-orders: {why}");
             std::process::exit(2);
         }

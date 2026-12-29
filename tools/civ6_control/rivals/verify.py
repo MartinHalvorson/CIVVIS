@@ -158,15 +158,16 @@ def _check_cache(cache: Path, payload: dict, *, bench_setup: dict | None = None)
         defaults = bench_setup or {"lineup": install.AI_FIX_DEFAULT, "bonuses": "difficulty"}
         if options.get("CivvisLineup") != defaults["lineup"] or str(options.get("CivvisOpenBook")) != "0":
             raise ValueError("CIVVIS single-player and Hot Seat defaults do not match this build")
-        if str(options.get("CivvisShowStrategies")) != "0" or not db.execute("""
+        if str(options.get("CivvisShowStrategies")) != "1" or not db.execute("""
             SELECT 1 FROM Parameters WHERE ParameterId='CivvisShowStrategies' AND Domain='bool'
               AND GroupId='BasicGameOptions' AND Visible AND NOT ReadOnly
         """).fetchone():
-            raise ValueError("Show CIVVIS strategies must be an unchecked box on the basic Create Game screen")
+            raise ValueError("Show CIVVIS strategies must be checked by default on the basic Create Game screen")
         for param, setting, label, default in (
             ("CivvisQuickTurns", "CIVVIS_QUICK_TURNS", "Faster CIVVIS turns", "0"),
             ("CivvisLiveRules", "CIVVIS_LIVE_RULES", "CIVVIS competition tactics", "1"),
             ("CivvisLastSeen", "CIVVIS_LAST_SEEN", "CIVVIS last sightings", "0"),
+            ("CivvisHideHUD", "CIVVIS_HIDE_HUD", "Hide HUD between turns", "0"),
         ):
             if not db.execute("""
                 SELECT 1 FROM Parameters WHERE ParameterId=? AND Domain='bool'

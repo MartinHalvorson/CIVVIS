@@ -412,6 +412,10 @@ impl AdvancedAi {
             if rival == pid || g.is_at_war(pid, rival) || !g.has_met(pid, rival) {
                 continue;
             }
+            // The faith our own table plays for (`one_faith_at_the_table.rs`).
+            if self.is_our_tables_faith(g, rival) {
+                continue;
+            }
             let Some(faith) = Self::faith_war_faith(g, rival).map(str::to_owned) else {
                 continue;
             };

@@ -46,6 +46,20 @@ function seatPlayerLines(name) {
   return `<span class="diplomacy-player">${playerNameLines(name)}</span>`;
 }
 
+// Keep the strategy under CIV when Player gives way for space.
+// A deliberately hidden Player column hides both. Never infer
+// a controller from a nickname or the changing victory plan (ai_strategy).
+function compactStrategyName(player) {
+  if (!playerHudShedColumns.has("player") || playerHudHiddenColumns.has("player") || player.player_username ||
+      (!metPlayer(player) && !player.mirror_standing)) return "";
+  if (player.ai_controller) return player.ai_controller;
+  const name = player.ai_username;
+  if (!name) return "";
+  if (player.ai_agent) return name;
+  // Mirror handles are one word. "CIVVIS AI fix" only identifies the mod.
+  return /^CIVVIS (\S+)$/.exec(name)?.[1] || "";
+}
+
 // Values move every turn. The headings and the controls between them only
 // change when the visible columns, sort or viewing seat do. Patch that row
 // separately so the HTML parser never has to rebuild it just to compare it.
@@ -265,8 +279,8 @@ function gameEloStep(previous, age, target) {
   return {age, fast, slow, value:Math.max(400, Math.min(2600, previous.value + change))};
 }
 
-// Keep only the current view's visible majors. A rewind or change of world
-// or viewpoint starts afresh, including when the new game reuses seat ids.
+// Keep only visible majors. A rewind, a new world or a switch into another
+// seat's fog starts afresh, even if the same seat ids appear again.
 let gameEloSeats = new Map();
 function updateGameElo(st, reset) {
   const previous = gameEloSeats;

@@ -31,6 +31,8 @@ local info = {
     Beliefs = rows("BeliefType", {{BeliefType = "BELIEF_RELIGIOUS_SETTLEMENTS"}, {BeliefType = "BELIEF_FERTILITY_RITES"}, {BeliefType = "BELIEF_LADY_OF_THE_REEDS_AND_MARSHES"},
         {BeliefType = "BELIEF_GODDESS_OF_THE_HUNT"}, {BeliefType = "BELIEF_GOD_OF_CRAFTSMEN"}, {BeliefType = "BELIEF_DESERT_FOLKLORE"}, {BeliefType = "BELIEF_GOD_OF_THE_FORGE"}}),
 }
+for _, row in ipairs({"RELIGIOUS_SETTLEMENTS", "FERTILITY_RITES", "LADY_OF_THE_REEDS_AND_MARSHES", "GODDESS_OF_THE_HUNT", "GOD_OF_CRAFTSMEN",
+    "DESERT_FOLKLORE", "GOD_OF_THE_FORGE"}) do info.Beliefs["BELIEF_" .. row].BeliefClassType = "BELIEF_CLASS_PANTHEON" end
 local found = part("(local function foundPantheon%(player, lane%).-\nend\n)")
 local function pantheon(faith, land, more)
     more = more or {}
@@ -60,6 +62,10 @@ assert(pantheon(12) == nil and pantheon(24, nil, {speed = 8}) == nil and pantheo
 assert(pantheon(50, nil, {has = 3}) == nil and pantheon(50, nil, {barred = true}) == nil)
 local FREE = {taken = "RELIGIOUS_SETTLEMENTS"}
 assert(pantheon(13, nil, FREE) == "FERTILITY_RITES", "nobody else's")
+-- A mod can keep a stock belief and take it out of the pantheons (Create Pantheon does with all of them).
+info.Beliefs.BELIEF_RELIGIOUS_SETTLEMENTS.BeliefClassType = "BELIEF_CLASS_CP_DISABLED"
+assert(pantheon(13) == "FERTILITY_RITES", "none that a mod has switched off")
+info.Beliefs.BELIEF_RELIGIOUS_SETTLEMENTS.BeliefClassType = "BELIEF_CLASS_PANTHEON"
 local function tiles(count, what) local list = {} for i = 1, count do list[i] = what end return list end
 assert(pantheon(13, tiles(3, {feature = "FEATURE_MARSH"}), FREE) == "LADY_OF_THE_REEDS_AND_MARSHES")
 assert(pantheon(13, tiles(3, {feature = "FEATURE_MARSH", owner = -1}), FREE) == "LADY_OF_THE_REEDS_AND_MARSHES", "nobody's land will be its own")

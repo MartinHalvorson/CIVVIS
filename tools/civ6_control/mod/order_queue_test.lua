@@ -663,13 +663,16 @@ do
 		local name, value = debug.getupvalue(applyOrders, i)
 		if name == "cfg" then cfg = value; break end
 	end
-	local keys, saved = {"SoloSeat", "SoloNamed", "SoloEmbedded", "CivvisDecides", "OrderQueueGraceTicks", "Hotseat"}, {}
+	local keys, saved = {"SoloSeat", "SoloNamed", "SoloEmbedded", "CivvisDecides", "OrderQueueGraceTicks", "Hotseat", "Play"}, {}
 	for _, key in ipairs(keys) do saved[key] = rawget(cfg, key) end
 	local oldSolo, oldEnd = rawget(_G, "CivvisSolo"), UI.HasSentTurnComplete
 	local oldApp, oldTurn = rawget(_G, "ExposedMembers"), Game.GetCurrentGameTurn
 	local oldCommand, params, distance = UnitManager.CanStartCommand, UnitCommandTypes, Map.GetPlotDistance
 	local actor, partner, other = 4521986, 3145740, 1966083
 	local mode, asks
+	local oldLocal, oldActive = Game.GetLocalPlayer, player.IsTurnActive
+	Game.GetLocalPlayer = function() return mode == "other seat" and 1 or PID end
+	player.IsTurnActive = function() return mode ~= "inactive" end
 	UnitCommandTypes = { PARAM_UNIT_PLAYER = "player", PARAM_UNIT_ID = "unit" }
 	CivvisSolo = { seat = PID, channel = { emit = function(_, _, line) LOG[#LOG + 1] = line end },
 		person = function() return mode == "human" and PID or 2 end,
@@ -689,6 +692,9 @@ do
 			and Map.GetPlotDistance(unit:GetX(), unit:GetY(), target.x, target.y) == 1
 	end
 	local positions = {
+		-- Live T142, civvis-t12-20261229T030926Z-cont1. The partner
+		-- reached (28,25) after the host had refused the Corps.
+		{ "UNIT_HEAVY_CHARIOT", 29,24, 29,26, 28,25 },
 		{ "UNIT_SKIRMISHER", 51,13, 53,12, 52,12 },
 		{ "UNIT_IRONCLAD", 21,23, 22,25, 22,24 },
 		{ "UNIT_FIELD_CANNON", 23,6, 24,7, 23,7 },
@@ -696,15 +702,17 @@ do
 		{ "UNIT_CUIRASSIER", 22,5, 21,4, 21,5 },
 		{ "UNIT_CUIRASSIER", 17,13, 19,14, 18,13 },
 	}
-	local function start(case, p, verb)
+	local function start(case, p, verb, live)
 		reset()
 		mode, asks, LOG = case, 0, {}
 		local kind, x, y, px, py, tx, ty = (table.unpack or unpack)(p or positions[1])
-		rawset(cfg, "SoloSeat", case ~= "ordinary")
-		rawset(cfg, "SoloEmbedded", case ~= "app" and case ~= "legacy")
+		live = live or case == "live"
+		rawset(cfg, "SoloSeat", not live and case ~= "ordinary")
+		rawset(cfg, "SoloEmbedded", not live and case ~= "app" and case ~= "legacy")
 		rawset(cfg, "SoloNamed", case == "app")
 		rawset(cfg, "CivvisDecides", true)
-		rawset(cfg, "Hotseat", true)
+		rawset(cfg, "Play", true)
+		rawset(cfg, "Hotseat", not live)
 		rawset(cfg, "OrderQueueGraceTicks", 4)
 		host.units[actor] = { id = actor, kind = kind, x = x, y = y, moves = 4 }
 		host.units[partner] = { id = partner, kind = kind, x = px, y = py, moves = 3 }
@@ -722,7 +730,7 @@ do
 	end
 	local function tick() queue.drain(player, PID, 7) end
 	for i, p in ipairs(positions) do
-		for _, controller in ipairs({"embedded", "app"}) do
+		for _, controller in ipairs({"embedded", "app", "live"}) do
 			start(controller, p)
 			local label = p[1] .. " " .. i .. " " .. controller
 			check(label .. " holds the merge", asks, 0)
@@ -740,6 +748,26 @@ do
 	start("embedded", nil, "FORM_ARMY")
 	host.arrive(partner); tick()
 	check("army after landing", host.commands[1] and host.commands[1].command, "UNITCOMMAND_FORM_ARMY")
+	start("live", nil, "FORM_ARMY")
+	check("live Army waits", asks, 0)
+	host.arrive(partner); tick(); tick()
+	check("live Army once", #host.commands, 1)
+	check("live Army after landing", host.commands[1] and host.commands[1].command, "UNITCOMMAND_FORM_ARMY")
+	for _, case in ipairs({"inactive", "later", "other seat", "ended", "off", "human", "hotseat",
+			"drift", "lost", "timeout", "denied"}) do
+		start("live")
+		mode = case
+		if case ~= "timeout" then host.arrive(partner) end
+		if case == "drift" then host.units[actor].y = 22 end
+		if case == "lost" then host.units[partner].gone = true end
+		if case == "off" then rawset(cfg, "Play", false) end
+		if case == "human" then rawset(cfg, "CivvisDecides", false) end
+		if case == "hotseat" then rawset(cfg, "Hotseat", true) end
+		for _ = 1, 8 do tick() end
+		check("live " .. case .. " checks", asks, case == "denied" and 1 or 0)
+		check("live " .. case .. " no merge", #host.commands, 0)
+		check("live " .. case .. " drains", queue.pendingCount(), 0)
+	end
 	start("present")
 	check("adjacent twins combine immediately", #host.commands, 1)
 	start("denied")
@@ -766,6 +794,11 @@ do
 		check("no merge wait for " .. case, lastEvent("queue_merge_wait"), nil)
 		check("no merge queue for " .. case, queue.pending[actor], nil)
 	end
+	for _, case in ipairs({"foreign", "wrong kind", "far", "refused", "no walk"}) do
+		start(case, nil, nil, true)
+		check("no live merge wait for " .. case, lastEvent("queue_merge_wait"), nil)
+	end
+	Game.GetLocalPlayer, player.IsTurnActive = oldLocal, oldActive
 	for _, key in ipairs(keys) do rawset(cfg, key, saved[key]) end
 	UnitManager.CanStartCommand, UnitCommandTypes, Map.GetPlotDistance = oldCommand, params, distance
 	CivvisSolo, UI.HasSentTurnComplete, ExposedMembers, Game.GetCurrentGameTurn = oldSolo, oldEnd, oldApp, oldTurn

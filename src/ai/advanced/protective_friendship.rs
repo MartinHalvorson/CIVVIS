@@ -94,13 +94,14 @@ impl AdvancedAi {
     /// founded a faith other than ours, and that faith holds a city of ours
     /// or is followed by at least as many cities as any other founded faith
     /// (`Game::cities_following_religion`, the host's World Rankings count).
+    /// The faith our own table plays for is none we must fight.
     pub(super) fn friendship_would_shield_the_converter(
         &self,
         g: &Game,
         pid: usize,
         rival: usize,
     ) -> bool {
-        if !g.victory_conditions.religious {
+        if !g.victory_conditions.religious || self.is_our_tables_faith(g, rival) {
             return false;
         }
         let Some(faith) = g.players.get(rival).and_then(|p| p.religion.as_deref()) else {

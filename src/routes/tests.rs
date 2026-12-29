@@ -51,7 +51,13 @@ fn without_seat_names(players: &Value) -> Value {
     let mut players = players.clone();
     for player in players.as_array_mut().unwrap() {
         let player = player.as_object_mut().unwrap();
-        for key in ["ai_name", "ai_player", "ai_username", "ai_strat_label"] {
+        for key in [
+            "ai_name",
+            "ai_player",
+            "ai_username",
+            "ai_strat_label",
+            "ai_controller",
+        ] {
             player.remove(key);
         }
     }
@@ -65,12 +71,20 @@ fn mirror_load_never_publishes_an_unseated_frame() {
     session.set_view_player(Some(0)).unwrap();
     session.set_spectator_paused(true);
     let expected = session.state();
+    assert_eq!(expected["players"][0]["ai_controller"], "CIVVIS default");
     for _ in 0..3 {
         load_uploaded(&mut session, &json!({"game": game, "mirror_player": 0})).unwrap();
         let frame = session.state();
         assert_eq!(frame["view_player"], 0);
         assert_eq!(frame["spectator_paused"], true);
         assert!(session.params.spectate);
+        // A mirror never inherits a simulator controller, even for the
+        // former human seat. All non-identity data must still match.
+        assert!(frame["players"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p.get("ai_controller").is_none()));
         assert_eq!(
             without_seat_names(&frame["players"]),
             without_seat_names(&expected["players"])
@@ -200,6 +214,67 @@ fn a_mirrored_table_names_civilization_vis_ai_and_the_lane_we_play() {
         let agent = seat["ai_agent"].as_str().expect("a rated agent");
         assert!(crate::strategies::find(agent).is_some());
     }
+}
+
+#[test]
+fn mirrored_rivals_keep_their_assigned_names_without_changing_the_game_or_odds() {
+    let mut setup = params();
+    setup.num_players = 4;
+    let mut session = Session::new(setup);
+    session.game.difficulty = "immortal".to_string();
+    session.game.players[0].met.insert(1);
+    let turn = session.game.turn;
+    let mut game = serde_json::to_value(&session.game).unwrap();
+    game["mirror_standings"] = json!({"turn": turn, "rows": {
+        "0":{"alive":true,"civvis_opening":"tourist"},
+        "1":{"alive":true}, "2":{"alive":true}, "3":{"alive":true}
+    }});
+    let mut frame = |game: &Value, rivals: Option<&str>| {
+        load_uploaded(
+            &mut session,
+            &json!({"game":game,"mirror_player":0,"mirror_strategy":"science","mirror_rivals":rivals}),
+        )
+        .unwrap();
+        session.state()
+    };
+    let workshop = Some("CIVVIS AI fix");
+    let before = frame(&game, workshop);
+    let rows = &mut game["mirror_standings"]["rows"];
+    rows["1"]["civvis_opening"] = json!("forward");
+    rows["2"]["civvis_opening"] = json!("holy");
+    rows["3"]["civvis_opening"] = json!("stock");
+    let named = frame(&game, workshop);
+    let players = &named["players"];
+    assert_eq!(players[0]["ai_username"], "CIVVIS MoonshotMaven");
+    assert_eq!(
+        players[1]["ai_player"],
+        "Lv 7 (Immortal) CIVVIS ForwardSettle"
+    );
+    assert_eq!(players[2]["ai_username"], "CIVVIS LeapOfFaith");
+    assert_eq!(players[3]["ai_username"], "CIVVIS AI fix");
+    assert!(players[2]["ai_agent"].is_null() && players[2]["ai_elo"].is_null());
+    assert_eq!(
+        without_seat_names(players),
+        without_seat_names(&before["players"])
+    );
+    for key in ["map", "cities", "units", "visible"] {
+        assert_eq!(named[key], before[key]);
+    }
+    assert_eq!(frame(&game, None)["players"][1]["ai_username"], "Firaxis");
+    assert_eq!(
+        frame(&game, Some("RHAI"))["players"][2]["ai_username"],
+        "RHAI"
+    );
+    game["mirror_standings"]["rows"]["1"]["hotseat_lane"] = json!("diplomatic");
+    let dev = frame(&game, None);
+    assert_eq!(dev["players"][1]["ai_username"], "CIVVIS SwingVote");
+    assert!(dev["players"][1]["ai_agent"].is_null());
+    game["mirror_standings"]["turn"] = json!(turn + 1);
+    assert_eq!(frame(&game, None)["players"][1]["ai_username"], "Firaxis");
+    assert_eq!(
+        frame(&game, workshop)["players"][1]["ai_username"],
+        "CIVVIS AI fix"
+    );
 }
 
 #[test]

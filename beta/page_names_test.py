@@ -41,7 +41,11 @@ class Named(unittest.TestCase):
                 self.assertGreater(len(meta(page, "description") or ""), 60)
 
     def test_a_shared_link_shows_the_page_s_own_words_and_a_picture(self):
-        for name, page in (("index.html", VIEWER), ("landing.html", PAGES["landing.html"])):
+        for name, page in (
+            ("index.html", VIEWER),
+            ("landing.html", PAGES["landing.html"]),
+            ("battle.html", PAGES["battle.html"]),
+        ):
             with self.subTest(page=name):
                 self.assertEqual(meta(page, "og:title"), html.unescape(re.search(r"<title>(.*?)</title>", page).group(1)))
                 self.assertEqual(meta(page, "og:description"), meta(page, "description"))

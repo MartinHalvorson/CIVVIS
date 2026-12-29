@@ -376,6 +376,10 @@ impl AdvancedAi {
         if rival == pid || g.is_at_war(pid, rival) || !g.has_met(pid, rival) {
             return None;
         }
+        // Never a war on the crusade our own table plays for.
+        if self.is_our_tables_faith(g, rival) {
+            return None;
+        }
         let faith = Self::faith_war_faith(g, rival)?;
         if g.civ_follows_religion(pid, faith) {
             return None;

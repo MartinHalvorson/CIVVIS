@@ -105,11 +105,10 @@ assert(one.fix == nil and one.fix_rest == nil and one.fix_job == nil, "a stock s
 
 -- A lever screen (rivals/levers.py): the levers dealt reach the script that
 -- answers the game, seat by seat, and what was asked for is written down.
-local script = built and built["CivvisTrialLevers.lua"] -- Python's embedded Lua has no popen
+local script = built and built["CivvisTrialLevers.lua"]
 if not script then
-	local file = assert(io.popen("PYTHONPATH=tools python3 -B -c 'from civ6_control.rivals import levers; " ..
-		"print(levers.files(\"test\")[\"CivvisTrialLevers.lua\"])'"))
-	script = file:read("*a"); file:close()
+	local payload = dofile("tools/civ6_control/mod_test_payload.lua")("levers")
+	script = assert(payload["CivvisTrialLevers.lua"])
 end
 local letters = assert(script:match('local letters = "(%a+)"'), "the lever screen's script")
 local stamp = assert(script:match('CivvisAiFixLeversBuild = "(%x+)"'), "and its build")

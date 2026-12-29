@@ -270,3 +270,25 @@ fn religious_match_point_defence_is_a_native_opt_in_off_in_both_controllers() {
         |ai| ai.religious_match_point_defence,
     );
 }
+
+/// Seat 0 sits with three more of ours, one of whom plays for Religion. The
+/// person has `person`'s seat; seat 1 founded the religion.
+fn seat_at_our_table(g: &mut Game, ai: &mut AdvancedAi, person: usize) {
+    g.human_seats = [person].into_iter().collect();
+    ai.table_has_one_faith = true;
+    crate::strategies::sit_at(ai, "siege:me,holy,jack").unwrap();
+    assert_eq!(ai.is_our_tables_faith(g, 1), person != 1);
+}
+
+/// `religious-match-point-defence` reads the religion race itself, past the
+/// exemption in `rival_victory_pressure`.
+#[test]
+fn the_crusade_of_our_own_table_is_not_intercepted() {
+    for (person, war) in [(3, false), (1, true)] {
+        let (mut g, mut ai, _, _, _) = fixture();
+        ai.enable_religious_match_point_defence();
+        seat_at_our_table(&mut g, &mut ai, person);
+        assert_eq!(ai.religious_interception_opening(&mut g, 0), war);
+        assert_eq!(g.is_at_war(0, 1), war, "the person has seat {person}");
+    }
+}

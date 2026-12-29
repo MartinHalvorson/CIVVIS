@@ -64,9 +64,12 @@ def list_pages(lane: pathlib.Path, pages: dict[pathlib.Path, str]) -> int:
 def main(lane: pathlib.Path) -> int:
     pages = {path: path.read_text(encoding="utf-8") for path in sorted(lane.rglob("*.html"))}
     print(f"   {list_pages(lane, pages)} page(s) listed for search engines")
-    # The picture is the one the home page shows, so it is named in one place.
+    # The default picture is the one the home page shows, so pages with their
+    # own custom social preview card (such as battle.html) stay independent.
     home = next((text for text in pages.values()
-                 if "og:image" in text and ADDRESS.search(text)), "")
+                 if "og:image" in text
+                 and (found := ADDRESS.search(text))
+                 and found[1].rstrip("/").endswith("/home")), "")
     picture = "\n".join(PICTURE.findall(home))
     if not picture:
         print("link_preview: no page of this lane names a picture; links stay as they are")

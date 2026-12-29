@@ -87,7 +87,10 @@ impl AdvancedAi {
     /// protect a previously slotted economic card forever; a ready Builder
     /// needs Serfdom now. No speculative Builder queues or paid research delay.
     pub(super) fn builder_charge_window_card(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        if !self.builder_charge_window && !self.culture_times_serfdom(g, pid) {
+        if !self.builder_charge_window
+            && !self.culture_times_serfdom(g, pid)
+            && !self.science_times_serfdom(g, pid)
+        {
             return None;
         }
         if !g.has_policy(pid, "serfdom")
@@ -105,7 +108,7 @@ impl AdvancedAi {
                     return false;
                 }
                 if !self.builder_charge_window {
-                    return Self::culture_builder_due(g, cid, item);
+                    return Self::builder_due_at_policy_change(g, cid, item);
                 }
                 let rate =
                     g.city_production_for_item(cid, item) * g.item_prod_mult(pid, cid, Some(item));
@@ -117,10 +120,13 @@ impl AdvancedAi {
     }
 
     pub(super) fn builder_window_can_replace(&self, g: &Game, pid: usize, current: &Name) -> bool {
-        // The Culture review only borrows a production slot. Its Theater,
-        // science, amenities and Great Person cards keep their priority.
+        // The lane reviews only borrow a production slot. Science can also
+        // give up God King once the pantheon is in hand.
         if !self.builder_charge_window
             && !matches!(current.as_str(), "colonization" | "urban_planning")
+            && !(current == "god_king"
+                && g.players[pid].pantheon.is_some()
+                && self.science_times_serfdom(g, pid))
         {
             return false;
         }
