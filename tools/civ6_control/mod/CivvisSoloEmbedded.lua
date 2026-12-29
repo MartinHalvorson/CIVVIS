@@ -199,7 +199,9 @@ do
 			if not started or not w or stuck > 2 then stop(reason); return; end
 			if pending and pending.owner == w then pending = nil; end
 			w.engine, w.answer, w.events, w.bytes = nil, nil, {}, 0;
-			w.failures = (w.back and now - w.back > 10 and 0 or w.failures) + 1;
+			-- The first turn back is playable. A failure ten turns later
+			-- already has ten turns of recovery behind it.
+			w.failures = (w.back and now - w.back >= 10 and 0 or w.failures) + 1;
 			w.back, w.whole, missed[seat] = now + w.failures ^ 3, true, now;
 			rest();
 			diagnostic(string.format("%s seat=%d turn=%d again=%d", reason, seat, now, w.back), "missed turn");
