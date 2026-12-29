@@ -70,6 +70,7 @@ class WorkshopGalleryTest(unittest.TestCase):
         # Card 2: exact in-game menu labels from CivvisSetup.sql & Workshop.txt.
         setup = cards["02-three-step-setup.jpg"]
         for phrase in (
+            "let Steam finish downloading",
             "Single Player → Create Game",
             "Choose AI",
             "CIVVIS - civvis.ai lineup",
@@ -136,6 +137,8 @@ class WorkshopGalleryTest(unittest.TestCase):
             self.assertIn(label, bonuses)
         for phrase in (
             "Advanced Setup → CIVVIS bonuses",
+            "separately from your game difficulty",
+            "removes built-in Prince AI yields",
             "Match game difficulty",
             "+8%",
             "+40%",
@@ -145,6 +148,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             "civvis.ai/charts/elo-rankings",
         ):
             self.assertIn(phrase, bonuses)
+        self.assertNotIn("hidden Prince AI", bonuses)
 
         # Single naming rule across all cards (matching Workshop.txt: no legacy Rivals wording).
         for filename, html_text in cards.items():
