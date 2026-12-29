@@ -206,7 +206,7 @@ impl AdvancedAi {
                     .all(|city| g.wdist(*city, *site) >= min_rival_tiles)
                     && self.exhaustion_site_unpriceable(g, pid, *site).is_none()
                     && !self.holdable_land_site_rival_sphere_blocks(g, pid, *site)
-                    && !self.crowded_midline_loyalty_refuses(g, pid, &rival_cities, *site)
+                    && !self.crowded_midline_loyalty_refuses(g, pid, rival_cities, *site)
                     && !self.holdable_land_loyalty_refuses(g, pid, *site)
             })
             .collect();
