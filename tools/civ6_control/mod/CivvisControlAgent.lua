@@ -964,6 +964,8 @@ local function emit(kind, payload)
 	-- The person-facing install writes nothing without a live harness.
 	if cfg.RequireHarness == true and not CivvisHarness.live() then return; end
 	payload = payload or {};
+	if cfg.SoloEmbedded == true and CivvisSolo.channel.discards
+			and CivvisSolo.channel.discards(kind, payload) then return; end
 	payload.kind = kind;
 	payload.ctx = "agent";
 	payload.run = cfg.RunTag or "unset";
