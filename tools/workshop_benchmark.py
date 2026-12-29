@@ -18,12 +18,12 @@ import json
 import math
 from pathlib import Path
 from statistics import median
-import subprocess
 import tempfile
 import time
 
 import civ6_embedded_orders as worker
 from civ6_control import solo
+from speed_ab import timed_command
 
 DRIVER = worker.LUA_IO + r"""
 function include(name) dofile(name..".lua") end
@@ -125,8 +125,7 @@ def requests(events, agent, stream):
 def measure(content, stream, stamps, expected):
     stream.seek(0)
     start = time.perf_counter()
-    run = subprocess.run([worker.lua_command(), "-e", DRIVER], cwd=content, stdin=stream,
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    user, run = timed_command([worker.lua_command(), "-e", DRIVER], cwd=content, stdin=stream, text=False)
     wall = time.perf_counter() - start
     if run.returncode:
         raise ValueError(f"Lua planner exited {run.returncode}, check the stage in isolation")
@@ -136,7 +135,7 @@ def measure(content, stream, stamps, expected):
     ticks = 0
     kinds = Counter()
     for i, stamp in enumerate(stamps):
-        cpu, count, size = output.readline().split()
+        elapsed, count, size = output.readline().split()
         data = output.read(int(size))
         answer = worker.lua_reply(data)
         if len(data) != int(size) or (expected is not None and answer != expected[i]):
@@ -144,14 +143,16 @@ def measure(content, stream, stamps, expected):
         kinds.update(worker.order_counts(worker.tsv_orders(answer, stamp)))
         answers.append(answer)
         ticks += int(count)
-        turns[stamp["turn"]] = turns.get(stamp["turn"], 0.0) + float(cpu)
+        turns[stamp["turn"]] = turns.get(stamp["turn"], 0.0) + float(elapsed)
     if output.read() or kinds.keys() <= {"turn_verified", "order_verified", "order_failed", "combat_policy"}:
         raise ValueError("unexpected output or no orders in replay")
     times = list(turns.values())
+    timer = worker.LUA_CLOCK
     return answers, {
-        "load_cpu_s": load, "decision_cpu_s": sum(times), "replay_wall_s": wall,
-        "mean_turn_cpu_s": sum(times) / len(times), "max_turn_cpu_s": max(times),
-        "p95_turn_cpu_s": sorted(times)[math.ceil(0.95 * len(times)) - 1],
+        "replay_wall_s": wall, "replay_user_cpu_s": user,
+        f"load_{timer}_s": load, f"decision_{timer}_s": sum(times),
+        f"mean_turn_{timer}_s": sum(times) / len(times), f"max_turn_{timer}_s": max(times),
+        f"p95_turn_{timer}_s": sorted(times)[math.ceil(0.95 * len(times)) - 1],
         "checkpoints": ticks, "orders": sum(kinds.values()), "by_kind": dict(sorted(kinds.items())),
     }
 
