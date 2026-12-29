@@ -203,6 +203,11 @@ impl AdvancedAi {
                             && !g.is_embarked(unit)
                             && near_home(g, &homes, unit.pos, hunter_reach)
                             && g.wdist(unit.pos, at) <= hunter_reach
+                            // At Gao (civvis-t12-20261229T012213Z t70), pursuit
+                            // took the fortified Chariot from the breached city
+                            // on the second frame. Immediate condemnations
+                            // already ran above.
+                            && !self.guards_breached_centre(g, pid, unit)
                     })
                     .map(|uid| {
                         let unit = &g.units[&uid];
