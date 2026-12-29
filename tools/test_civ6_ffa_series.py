@@ -36,7 +36,10 @@ def sample(plan, i=0):
         row["rules_id"] = series.audit.fingerprint(row["settings"])
         row["swaps"] = 0
         row["separation"] = []
-        row["planning"] = [dict(turn=1, elapsed_us=315, orders=6)]
+        n = min(6, game.get("order-limit", 6))
+        row["planning"] = [dict(turn=1, elapsed_us=315, orders=6, submitted=n, committed=n,
+                                dropped=0, skipped=0, rebound=0, planned_by_kind={"move": 6},
+                                committed_by_kind={"move": n}, changes=[])]
         row["orders"].update(planned=60, applied=60)
         for s in row["samples"]:
             s.update(cities_lost=0, happy=0, friends=0, imports=0)
@@ -151,7 +154,7 @@ class Series(unittest.TestCase):
             row["orders"]["planned"] = 70
             row["submissions"] = [dict(seat=i, planned=6, submitted=3, turn=t) for t in (1, 2) for i in range(10)]
             row["calls_per_seat"] = [2] * 10
-            row["planning"].append(dict(turn=2, orders=6, elapsed_us=190))
+            row["planning"].append(dict(row["planning"][0], turn=2, elapsed_us=190))
         path = series.receipt(self.root, 0)
         path.write_bytes(encode(rows))
         self.assertEqual(1, self.review()["recorded"])
@@ -171,6 +174,28 @@ class Series(unittest.TestCase):
             path.write_bytes(encode(broken))
             with self.assertRaises(ValueError):
                 self.review()
+
+    def test_rebound_dropped_and_skipped_orders_have_distinct_slots(self):
+        rows = sample(self.create())
+        path = series.receipt(self.root, 0)
+        before, after = dict(type="move", unit=2), dict(type="move", unit=12)
+        call = rows[1]["planning"][0]
+        call.update(committed=4, committed_by_kind={"move": 4}, dropped=1, skipped=1, rebound=2, changes=[
+            dict(index=1, outcome="committed", planned=before, bound=after),
+            dict(index=4, outcome="dropped", planned=before, bound=after),
+            dict(index=5, outcome="skipped", planned=before, bound=None)])
+        path.write_bytes(encode(rows))
+        self.assertEqual(2, self.review()["focal_orders"]["candidate"]["rebound"])
+        for change in ({"skipped": 0}, {"submitted": 7}, {"dropped": True}, {"rebound": 3},
+                       {"committed_by_kind": {"produce": 4}}, {"changes": call["changes"][:2]},
+                       {"changes": [call["changes"][0]] + call["changes"]},
+                       {"changes": [dict(call["changes"][0], bound=before)] + call["changes"][1:]}):
+            with self.subTest(change=change):
+                bad = deepcopy(rows)
+                bad[1]["planning"][0].update(change)
+                path.write_bytes(encode(bad))
+                with self.assertRaises(ValueError):
+                    self.review()
 
     def test_unused_plans_are_reported_and_never_hide_an_aborted_game(self):
         rows = sample(self.create())

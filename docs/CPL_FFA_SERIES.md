@@ -68,6 +68,10 @@ confirmation games separate from development and control games.
 * `planning_us` pools calls for the focal seat. It excludes the host,
   interface and other players. Machine load affects it. An order cap tests
   priorities under truncation. Neither measure reproduces a human timer.
+* `focal_orders` counts the measured player. Submitted orders break down
+  into committed, dropped and skipped. The `rebound` count overlaps with
+  those outcomes. It counts orders that needed a change of unit, city or
+  other ID. For the individual orders inspect `planning[].changes`.
 * `orders` counts the whole table. `lost_seats` counts submitted plans that
   never reached the host cursor. A victory can stop a turn early, or a
   seat can be eliminated before it acts. A player appearing during

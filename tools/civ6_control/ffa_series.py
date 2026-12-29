@@ -32,6 +32,7 @@ DRAFTS = ("random", "unrestricted", "two_leader_bans", "two_civilization_bans", 
 VICTORIES = ("culture", "science", "religious", "domination", "diplomatic", "score")
 ARMS = ("reference", "candidate")
 DIAGNOSTICS = ("planned", "applied", *audit.COUNTS)
+FOCAL = ("orders", "submitted", "committed", "dropped", "skipped", "rebound")
 
 
 @lru_cache(maxsize=None)
@@ -128,6 +129,7 @@ def read_pair(data, game, binary_hash):
         for call in row["planning"]:
             require(audit.natural(call["turn"]) and previous < call["turn"] <= result["turn"]
                     and audit.natural(call["elapsed_us"]), "invalid planning time")
+            check_receipts(call, game.get("order-limit"))
             previous = call["turn"]
         require(result["turn"] == 1 or previous > 0, "missing planning trace")
         if result["finished"]:
@@ -145,6 +147,40 @@ def read_pair(data, game, binary_hash):
             return {**record, "planning": calls, "arm": None}
         require(play_only(rows[0]) == play_only(rows[1]), "identical players diverged")
     return arms
+
+
+def check_receipts(call, limit):
+    """Every submitted order has one outcome. ID changes can accompany a drop."""
+    require(all(audit.natural(call[k]) for k in FOCAL)
+            and call["submitted"] == min(call["orders"], limit or call["orders"])
+            and call["submitted"] == call["committed"] + call["dropped"] + call["skipped"],
+            "invalid receipt counts")
+    for name, total in (("planned_by_kind", "orders"), ("committed_by_kind", "committed")):
+        counts = call[name]
+        require(isinstance(counts, dict) and all(audit.identifier(k) and audit.natural(v)
+                                                 for k, v in counts.items())
+                and sum(counts.values()) == call[total], "invalid order kinds")
+    require(all(n <= call["planned_by_kind"].get(k, 0) for k, n in call["committed_by_kind"].items()),
+            "unplanned committed order")
+    previous = -1
+    changes = Counter()
+    require(isinstance(call["changes"], list), "missing receipt detail")
+    for entry in call["changes"]:
+        index, state = entry["index"], entry["outcome"]
+        original, action = entry["planned"], entry["bound"]
+        require(audit.natural(index) and previous < index < call["submitted"]
+                and state in ("committed", "dropped", "skipped") and isinstance(original, dict)
+                and audit.identifier(original.get("type")) and (action is None or
+                    isinstance(action, dict) and original["type"] == action.get("type")),
+                "invalid receipt detail")
+        previous = index
+        rebound = action is not None and action != original
+        require((state != "committed" or rebound) and (state != "skipped" or action is None),
+                "unexpected receipt detail")
+        changes[state] += 1
+        changes["rebound"] += int(rebound)
+    require(all(changes[k] == call[k] for k in ("dropped", "skipped", "rebound")),
+            "missing or extra receipt detail")
 
 
 def check_budget(row, limit):
@@ -224,6 +260,7 @@ def review(root, expected):
     victories = {arm: Counter() for arm in ARMS}
     timing = {arm: [] for arm in ARMS}
     diagnostics = {arm: Counter() for arm in ARMS}
+    focal = {arm: Counter() for arm in ARMS}
     metrics = ("cities", "pop", "raw_prod", "sci", "cul", "happy", "cities_lost")
     samples = {turn: [] for turn in (30, 50, 80, 100)}
     games = record["games"]
@@ -243,6 +280,8 @@ def review(root, expected):
                      for arm, row in arms.items() for entry in row["separation"] if entry["review"])
         for arm, row in arms.items():
             timing[arm].extend(call["elapsed_us"] for call in row["planning"])
+            for call in row["planning"]:
+                focal[arm].update({k: call[k] for k in FOCAL})
             diagnostics[arm].update({k: row["orders"][k] for k in DIAGNOSTICS})
             if row["result"]["finished"]:
                 victories[arm][row["result"]["victory"]] += 1
@@ -252,7 +291,7 @@ def review(root, expected):
     summary = dict(digest=expected, review=flags, planned=len(games), recorded=len(seen), missing=missing,
                    incomplete_attempts=len(list(root.glob("*.partial"))),
                    outcomes=Counter(outcomes), victories=victories, firsts=None,
-                   checkpoints={}, planning_us={}, orders=diagnostics)
+                   checkpoints={}, planning_us={}, orders=diagnostics, focal_orders=focal)
     for arm, calls in timing.items():
         if calls:
             calls.sort()
