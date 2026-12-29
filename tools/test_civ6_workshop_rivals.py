@@ -218,8 +218,24 @@ class RivalsBuild(unittest.TestCase):
             "CIVVIS partial",
             "Connected",
             "CIVVIS stopped",
+            "JackOfAllTrades",
+            "ForwardSettle",
+            "HammerTime",
+            "MoonshotMaven",
+            "CultureShock",
+            "LeapOfFaith",
+            "SwingVote",
+            "SiegeTheDay",
+            "RomanHoliday’s AI Rework / RHAI",
+            "Workshop updates are tested so existing saves keep loading cleanly",
+            "optional desktop app",
         ):
             self.assertIn(essential, options)
+        modinfo = (rivals.SOURCE / rivals.MANIFEST).read_text(encoding="utf-8")
+        self.assertIn("RomanHoliday's AI Rework / RHAI", modinfo)
+        report = (rivals.SOURCE / "CivvisReport.lua").read_text(encoding="utf-8")
+        self.assertIn("Same adaptive planner as JackOfAllTrades; founds new cities wherever another city pays back its cost.", report)
+        self.assertNotIn("Claim contested land early with aggressive Settlers", report)
 
     SETUP_TABLES = """
                 CREATE TABLE Parameters(

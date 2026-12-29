@@ -18,7 +18,7 @@ Built and tested across millions of simulated games and benchmarked live with ze
 [*][b]CIVVIS + Firaxis[/b] — Alternate CIVVIS and stock Firaxis AI on one map (with at least two computer opponents).
 [*][b]Firaxis (original AI)[/b] — Turn CIVVIS off for this game without unsubscribing.
 [/list]
-Or pick one of [url=https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies]8 named playbooks[/url] directly — for example, [b]MoonshotMaven[/b] (Science), [b]CultureShock[/b] (Culture), [b]LeapOfFaith[/b] (Religion) or [b]SiegeTheDay[/b] (Domination).
+Or pick any of the [url=https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies]8 named playbooks[/url] directly: [b]JackOfAllTrades[/b] (Balanced), [b]ForwardSettle[/b] (Expansion), [b]HammerTime[/b] (Industry), [b]MoonshotMaven[/b] (Science), [b]CultureShock[/b] (Culture), [b]LeapOfFaith[/b] (Religion), [b]SwingVote[/b] (Diplomacy), or [b]SiegeTheDay[/b] (Domination).
 
 In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’ve met to see their strategy and bonuses. [b]Show CIVVIS strategies[/b] is on by default. Uncheck it to keep strategies secret.
 
@@ -37,9 +37,9 @@ In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’
 [h2]Compatibility and help[/h2]
 [list]
 [*][b]Rulesets & platforms[/b] — Standard Rules, Rise and Fall, and Gathering Storm on Windows, macOS, and Linux / Steam Deck. Scenarios and the tutorial keep their original AI.
-[*][b]Other mods[/b] — Disable other AI overhauls (RHAI, Real Strategy, AI+). Quick Deals, Detailed Map Tacks and Extended Policy Cards are compatible (CIVVIS prices deals fairly and never sends exploitative free gifts).
-[*][b]Saves[/b] — Keep CIVVIS enabled. Changing lineups or bonuses requires a new game. Base game files stay untouched.
-[*][b]Hot Seat[/b] — Civ VI handles combat.
+[*][b]Other mods[/b] — Disable other AI overhauls (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+). Quick Deals, Detailed Map Tacks and Extended Policy Cards are compatible (CIVVIS prices deals fairly and never sends exploitative free gifts).
+[*][b]Saves[/b] — Keep CIVVIS enabled when reloading a CIVVIS save; Workshop updates are tested so existing saves keep loading cleanly. Changing lineups or bonuses requires a new game. Base game files stay untouched.
+[*][b]Hot Seat[/b] — CIVVIS sets strategy priorities while Civ VI handles unit moves (for full native CIVVIS turns in Hot Seat, use the optional desktop app).
 [*][b]LAN and online[/b] — The host enables experimental network play under Choose AI. Everyone needs the same version. CIVVIS sets priorities and Civ VI issues orders.
 [*][b]Report statuses[/b] — Under [b]Reports → Global[/b], [b]CIVVIS ready[/b] means loaded and waiting for the first AI turn; [b]CIVVIS active[/b] confirms the built-in Single Player engine is issuing orders; [b]CIVVIS partial[/b] means one opponent briefly fell back for a turn while others keep using the built-in engine; [b]Connected[/b] appears in Hot Seat or network play (CIVVIS sets priorities while Civ VI moves units).
 [*][b]Between turns[/b] — You can pan or zoom the map, inspect a city, or select a unit while opponents plan. Check [b]Hide HUD between turns[/b] in Advanced Setup for a steadier wait with less flashing. If Civ VI retries the end of a turn, the interface briefly hides other players’ maps and yields.
