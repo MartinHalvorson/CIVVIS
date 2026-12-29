@@ -216,20 +216,18 @@ impl AdvancedAi {
         // empire-wide power-gap Recovery while the war is cold at home (no
         // threatened city, no recent city attack, and no visible enemy military
         // unit within 10 tiles of any owned city).
-        let large_nobarb = self.large_no_barbarians_planning_game(g);
         let cold_non_domination_war = self.plays_planning_rules()
             && threatened_city.is_none()
             && (matches!(
                 field.active_victory_target,
                 Some(VictoryTarget::Culture | VictoryTarget::Religion)
-            ) || (large_nobarb && field.science_targeted())
-                || (field.active_victory_target.is_none()
-                    && (self.science_drive_active() || g.players[pid].religion.is_some())))
+            ) || (field.active_victory_target.is_none()
+                && (self.science_drive_active() || g.players[pid].religion.is_some())))
             && !self.home_war_contact_within(g, pid, 10, 6);
         let power_gap = my_power * 1.25 < recovery_opponent_power
             && !recovery_is_stale
             && !field.raid_only_war
-            && (!field.science_targeted() || large_nobarb)
+            && !field.science_targeted()
             && !cold_non_domination_war;
         // `recovery-needs-the-deficit`: a threatened city puts a war into
         // Recovery only while the army is short of

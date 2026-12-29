@@ -1594,10 +1594,11 @@ Saves are ordinary Single Player saves.
    Governor title and places an idle Governor. A rival with either ends its
    turn with the switch described next. So does one with a denouncement for
    another rival (only the local player can send it), and the only rival in
-   a duel. If Civ VI moves a Governor who was already placed, that rival
-   uses the switch for the next 2 turns, then 4, 8 and up to 32.
+   a duel. Civ VI also moves a Governor who was already placed now and
+   then. The Governor stays in the new city.
    If the turn is still open after a second, the mod marks the seat again
-   and uses the switch.
+   and uses the switch, and does so for that rival's next 2 turns, then 4,
+   8 and up to 32 if it happens again.
 5. The switch makes the rival local and returns both the local player and
    the observer to the person in one operation. Each change makes Civ VI
    send every tile that player knows, which stops the game for about a

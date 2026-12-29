@@ -451,6 +451,11 @@ impl AdvancedAi {
             // defer the fresh Theater, not the other civilian or army options.
             return -10_000.0;
         }
+        let iz_core_base = if self.large_no_barbarians_planning_game(g) {
+            130.0
+        } else {
+            90.0
+        };
         let balanced_core = if theater_yields {
             0.0
         } else if self.first_district_first {
@@ -463,7 +468,8 @@ impl AdvancedAi {
             // and never wired (`campus_keeps_asking` is a literal).
             let base = match family.as_str() {
                 "campus" | "theater_square" | "commercial_hub" => 130.0,
-                "harbor" | "industrial_zone" => 90.0,
+                "industrial_zone" => iz_core_base,
+                "harbor" => 90.0,
                 _ => 0.0,
             };
             if family == "campus" && city.pop >= 4 {
@@ -475,7 +481,8 @@ impl AdvancedAi {
         } else if !core_capped {
             match family.as_str() {
                 "campus" | "theater_square" | "commercial_hub" => 130.0,
-                "harbor" | "industrial_zone" => 90.0,
+                "industrial_zone" => iz_core_base,
+                "harbor" => 90.0,
                 _ => 0.0,
             }
         } else {
@@ -838,6 +845,11 @@ impl AdvancedAi {
                 TRADE_NETWORK_DISTRICT
             }
             (GrandStrategy::Expansion, "commercial_hub" | "harbor") => 90.0,
+            (GrandStrategy::Expansion, "industrial_zone")
+                if self.large_no_barbarians_planning_game(g) && !core_capped =>
+            {
+                110.0
+            }
             (GrandStrategy::Expansion, "aqueduct" | "neighborhood") => 110.0,
             _ => 0.0,
         } + if self.plays_planning_rules()
