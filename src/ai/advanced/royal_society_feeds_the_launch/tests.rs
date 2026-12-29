@@ -405,3 +405,21 @@ fn planning_royal_society_preempts_routine_workshop_and_buys_two_builders_during
         "planning seat buys two Builders across distinct nearby cities during active launch"
     );
 }
+
+#[test]
+fn large_no_barbarians_planning_game_auto_arms_royal_society_launch() {
+    let mut g = Game::new_full(6, 74, 46, 717_179, 250, 0, false);
+    g.victory_conditions.science = true;
+    g.players[0].techs.insert(crate::name!("chemistry"));
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(
+        ai.royal_society_launch_active(&g, 0),
+        "large No-Barbarians planning game should auto-arm Royal Society launch acceleration"
+    );
+
+    g.barb_pid = Some(6);
+    assert!(
+        !ai.royal_society_launch_active(&g, 0),
+        "games with barbarians remain opt-in only"
+    );
+}

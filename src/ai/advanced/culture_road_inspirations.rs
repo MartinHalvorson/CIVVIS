@@ -93,9 +93,10 @@ const CULTURE_LANE_TECHS: [&str; 3] = ["printing", "radio", "computers"];
 const CORPS_CIVIC: &str = "nationalism";
 
 impl AdvancedAi {
-    /// On, an active Culture target, and the lane still open.
+    /// On (or auto-armed on large No-Barbarians planning games), an active
+    /// Culture target, and the lane still open.
     pub(super) fn culture_road_active(&self, g: &Game) -> bool {
-        self.culture_road_earns_its_inspirations
+        (self.culture_road_earns_its_inspirations || self.large_no_barbarians_planning_game(g))
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
     }
