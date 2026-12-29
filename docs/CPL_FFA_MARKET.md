@@ -17,6 +17,26 @@ friendship and the other four alliance types keep their usual prerequisites.
 The checks described here cover deals. Check the event's lobby settings
 separately.
 
+## Money on the diplomacy ribbon
+
+The reference lobby enables all victories and ribbon yields. A seat sees
+each met major's Gold rounded down to whole coins. A rival's Gold per turn
+is unknown. The field stays at zero and provides no payment quote. The
+acting seat keeps its exact balances.
+The military number uses the simulator's estimate of the army alone,
+rounded once after summing the units. Including a share of the treasury
+would reveal fractional Gold through that number.
+
+Multiplayer Helper [loads the standard ribbon](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/ui/ingame.xml#L57).
+In the installed game, `Base/Assets/UI/DiplomacyRibbon.lua` lines 181–184
+and 243–253 gate the readings by capabilities and contact. Lines 519 and
+533–536 use `Round(GetMilitaryStrengthWithoutTreasury())` and
+`math.floor(GetGoldBalance())`. The income display in
+`DLC/Expansion2/UI/Replacements/DiplomacyDealView.lua` lines 2908–2912
+belongs to the local player. The FFA preset removes the Gold trade
+controls. To check these readings, run
+`python3 tools/civ6_scripts.py grep --where ui 'GetMilitaryStrengthWithoutTreasury|GetGoldBalance|GetGoldYield'`.
+
 ## Quick Deals
 
 The Gathering Storm deal screen lists available luxuries for each party.
