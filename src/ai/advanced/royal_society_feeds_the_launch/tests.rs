@@ -341,3 +341,67 @@ fn support_builder_defers_to_near_done_head_with_frozen_parity() {
         "frozen rival chair preserves pre-fix launch Builder displacement"
     );
 }
+
+#[test]
+fn planning_royal_society_preempts_routine_workshop_and_buys_two_builders_during_launch() {
+    let (mut g, pad_city, plaza_city) = science_launch_board();
+    for tech in ["mining", "apprenticeship", "industrialization"] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    for dx in -1..=1 {
+        for dy in -1..=1 {
+            if let Some(tile) = g.map.tiles.get_mut(&(13 + dx, 6 + dy)) {
+                tile.hills = true;
+                tile.improvement = Some(crate::name!("mine"));
+            }
+        }
+    }
+    g.cities
+        .get_mut(&plaza_city)
+        .unwrap()
+        .districts
+        .insert(crate::name!("industrial_zone"), (12, 6));
+    g.map.tiles.get_mut(&(12, 6)).unwrap().district = Some(crate::name!("industrial_zone"));
+    g.map.tiles.get_mut(&(12, 6)).unwrap().owner_city = Some(plaza_city);
+    g.cities.get_mut(&plaza_city).unwrap().queue = vec![Item::Building {
+        building: crate::name!("workshop"),
+    }];
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 2,
+        assessed_turn: g.turn,
+    };
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_royal_society_feeds_the_launch();
+
+    ai.claim_royal_society_launch(&mut g, 0, &plan);
+    assert_eq!(
+        g.cities[&plaza_city].queue.first(),
+        Some(&Item::Building {
+            building: crate::name!("royal_society")
+        }),
+        "planning seat claims fast Royal Society ahead of routine Workshop in Plaza city"
+    );
+
+    // Once Royal Society stands and Exoplanet is running, surplus Gold buys
+    // up to two Builders across distinct nearby cities in one turn.
+    g.cities
+        .get_mut(&plaza_city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("royal_society"));
+    g.cities.get_mut(&pad_city).unwrap().queue = vec![Item::Project {
+        project: crate::name!("exoplanet_expedition"),
+    }];
+    g.players[0].gold = 3_000.0;
+    g.players[0].gold_per_turn = 120.0;
+    assert!(ai.buy_royal_society_builder(&mut g, 0, &plan));
+    assert_eq!(
+        builders_near_pad(&g, 0, g.cities[&pad_city].pos),
+        2,
+        "planning seat buys two Builders across distinct nearby cities during active launch"
+    );
+}
