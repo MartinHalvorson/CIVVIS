@@ -204,9 +204,13 @@ fn the_turn_limit_uses_the_same_rules_as_the_public_scores() {
         g.players[1].era_score = 100;
         let winner = if rules == Civ6 { 1 } else { 0 };
         assert!(g.score(winner) > g.score(1 - winner));
+        // Stay in the same era through the wrap. An era transition normally
+        // spends both players' Era Score before the victory check.
+        g.max_turns = 3;
         g.turn = g.max_turns;
         g.current = 1;
         g.do_end_turn();
+        assert!(g.players[1].era_score >= 100);
         assert_eq!(g.victory_type.as_deref(), Some("score"));
         assert_eq!(g.winner, Some(winner));
     }
