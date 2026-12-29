@@ -941,7 +941,7 @@ impl Turn<'_> {
     }
 
     /// Make each unit's steps one order to its last hex, where the host can walk the
-    /// whole way, and mend the ends that a unit of ours stands on.
+    /// whole way, and avoid stopping on occupied tiles.
     fn fold_walks(&mut self) -> Walks {
         let (mirror, state) = (self.mirror, self.state);
         // Shorten the raw walk first so the probe and every path consumer
@@ -963,8 +963,8 @@ impl Turn<'_> {
         self.note("wounded_local_routes", local_routes.len());
         let steps = open_walk_steps(&self.orders);
 
-        let held = friendly_held_on_board(&self.orders, mirror);
-        let crossed = cross_friendly_held_steps(&mut self.orders, held);
+        let held = held_on_board(&self.orders, mirror);
+        let crossed = cross_held_steps(&mut self.orders, held);
         self.note("own_line_crossed", crossed);
         let (orders, waiting, folded) = coalesce_unit_paths_except(
             std::mem::take(&mut self.orders),
@@ -977,7 +977,7 @@ impl Turn<'_> {
         self.note("noop_opening_moves_dropped", dropped);
         self.note("coalesced_path_steps", folded);
         if self.ai.own_column_is_not_a_refusal_enabled() && !steps.is_empty() {
-            let held = friendly_held_on_board(&self.orders, mirror);
+            let held = held_on_board(&self.orders, mirror);
             let moved = retarget_friendly_held_walks(&mut self.orders, &steps, held);
             self.note("own_column_retargeted", moved);
         }
