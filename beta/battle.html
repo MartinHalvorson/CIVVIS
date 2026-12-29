@@ -608,11 +608,48 @@
   }
   .bt-proof { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 2px 0 0; }
   .bt-proof-card {
+    display: flex; flex-direction: column; min-width: 0;
     padding: 10px 13px; border: 1px solid rgba(102, 192, 244, 0.22); border-radius: var(--radius-sm);
     background: rgba(16, 22, 31, 0.55); font-size: 13px; line-height: 1.45; color: #afc6d8;
   }
   .bt-proof-card b { color: #fff; }
   .bt-proof-card > b:first-child { display: block; margin-bottom: 2px; font-size: 14.5px; font-weight: 800; }
+  .bt-mini-ui { display: grid; gap: 5px; margin-top: auto; padding-top: 8px; }
+  .bt-mini-alert {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px;
+    padding: 4px 8px; border: 1px solid rgba(102, 192, 244, 0.18); border-radius: 5px;
+    background: rgba(11, 21, 33, 0.86); color: #dceaf7; font-size: 11.5px; line-height: 1.35;
+  }
+  .bt-mini-alert-lead { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+  .bt-mini-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .bt-mini-dot.is-sci { background: #5fa8ff; }
+  .bt-mini-dot.is-rel { background: #e8c97a; }
+  .bt-mini-dot.is-dip { background: #4fd1b5; }
+  .bt-mini-jump { color: #7ac9f7; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+  .bt-mini-hover {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+    padding: 6px 8px; border: 1px solid rgba(215, 182, 106, 0.48); border-radius: 6px;
+    background: rgba(11, 21, 33, 0.9);
+  }
+  .bt-mini-badge {
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px;
+    border: 1.5px solid #e8c97a; border-radius: 5px; background: rgba(31, 53, 78, 0.92);
+    color: #fff; font-size: 11px; font-weight: 700; white-space: nowrap;
+  }
+  .bt-mini-crest {
+    display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
+    background: linear-gradient(135deg, #8b1e2b, #d7b66a); color: #16100a; font-size: 10px; font-weight: 800;
+  }
+  .bt-mini-tip { min-width: 0; font-size: 11.5px; line-height: 1.3; }
+  .bt-mini-tip b { display: block; color: #fff; font-size: 12px; }
+  .bt-mini-tip span { color: #f6e1a2; font-weight: 700; }
+  .bt-mini-elo {
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px;
+    padding: 5px 8px; border: 1px solid rgba(102, 192, 244, 0.22); border-radius: 5px;
+    background: rgba(18, 36, 52, 0.8); font-size: 11.5px; line-height: 1.35;
+  }
+  .bt-mini-elo b { color: #f6e1a2; font-weight: 800; }
+  .bt-mini-elo span { color: #84ddd0; font-weight: 700; }
   .bt-roster {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
     margin: 0 0 8px; padding: 0; list-style: none;
@@ -1140,10 +1177,28 @@
           </div>
         </div>
         <div class="bt-proof">
-          <div class="bt-proof-card"><b>What to expect between turns</b> You can pan or zoom around your empire, inspect a city, or select a unit while opponents plan, and your HUD and audio normally stay steady. Prefer less flashing between turns? Check <b>Hide HUD between turns</b> in Advanced Setup (you can still watch the map, answer leaders, and press Escape).</div>
-          <div class="bt-proof-card"><b>Fair trades &amp; turn speed tips</b> CIVVIS opponents price deals fairly (Quick Deals supported) and never offer exploitative free gifts. Because a full engine runs locally inside Civ VI, try <b>Faster CIVVIS turns</b> in Advanced Setup on large maps.</div>
-          <div class="bt-proof-card"><b>Built-in victory threat alerts</b> Stock Civ VI only warns about Culture Victory. CIVVIS also notifies you when an opponent nears a Religious, Science, or Diplomatic victory — click any alert to jump straight to the decisive city or seen capital.</div>
-          <div class="bt-proof-card"><b>Portrait hover &amp; offline Your Elo</b> Hover any met leader&#8217;s top-right portrait to see their CIVVIS strategy and bonus tier (on by default), or press Escape / open <b>Reports → Global → CIVVIS active</b> for an offline pace estimate.</div>
+          <div class="bt-proof-card"><b>What to expect between turns</b> <span>You can pan or zoom around your empire, inspect a city, or select a unit while opponents plan, and your HUD and audio normally stay steady. Prefer less flashing between turns? Check <b>Hide HUD between turns</b> in Advanced Setup (you can still watch the map, answer leaders, and press Escape).</span></div>
+          <div class="bt-proof-card"><b>Fair trades &amp; turn speed tips</b> <span>CIVVIS opponents price deals fairly (Quick Deals supported, zero exploitative free gifts) and push back against runaway leaders instead of signing free alliances. Because a full engine runs locally inside Civ VI, try <b>Faster CIVVIS turns</b> in Advanced Setup on large maps.</span></div>
+          <div class="bt-proof-card">
+            <b>Built-in victory threat alerts</b>
+            <span>Stock Civ VI only warns about Culture Victory. CIVVIS also notifies you when an opponent nears a Religious, Science, or Diplomatic victory — click any alert to jump to the decisive city or seen capital:</span>
+            <div class="bt-mini-ui" aria-label="Example in-game CIVVIS victory alerts">
+              <div class="bt-mini-alert"><span class="bt-mini-alert-lead"><i class="bt-mini-dot is-sci" aria-hidden="true"></i><span><b>Science:</b> Germany Needs One More Launch</span></span><span class="bt-mini-jump">Click → Capital</span></div>
+              <div class="bt-mini-alert"><span class="bt-mini-alert-lead"><i class="bt-mini-dot is-rel" aria-hidden="true"></i><span><b>Religion:</b> Spain Needs One More City</span></span><span class="bt-mini-jump">Click → City</span></div>
+              <div class="bt-mini-alert"><span class="bt-mini-alert-lead"><i class="bt-mini-dot is-dip" aria-hidden="true"></i><span><b>Diplomacy:</b> Canada Has 16 of 20 Points</span></span><span class="bt-mini-jump">Click → Capital</span></div>
+            </div>
+          </div>
+          <div class="bt-proof-card">
+            <b>Portrait hover &amp; offline Your Elo</b>
+            <span>Hover any met leader&#8217;s top-right portrait to see their strategy and bonus tier (on by default), or press Escape / open <b>Reports → Global → CIVVIS active</b> for an offline pace estimate:</span>
+            <div class="bt-mini-ui" aria-label="Example leader portrait tooltip and offline Your Elo estimate">
+              <div class="bt-mini-hover">
+                <span class="bt-mini-badge"><span class="bt-mini-crest" aria-hidden="true">R</span>Rome</span>
+                <div class="bt-mini-tip"><b>Trajan (Rome)</b><span>Lv 4 (Prince) CIVVIS MoonshotMaven</span></div>
+              </div>
+              <div class="bt-mini-elo"><b>Your Elo · 1580</b><span>Closest to Emperor pace · Offline</span></div>
+            </div>
+          </div>
         </div>
         <p class="bt-check">
           <a href="../charts/elo-rankings/">See live ELO Rankings →</a>
