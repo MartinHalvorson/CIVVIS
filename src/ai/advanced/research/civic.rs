@@ -191,9 +191,12 @@ impl AdvancedAi {
             && culture_lane
             && (culture_plan || holds_through_a_counterplan())
         {
-            return self
-                .culture_civic_goal(g, pid)
-                .filter(|civic| matches!(*civic, "conservation" | "cold_war"));
+            return self.culture_civic_goal(g, pid).filter(|civic| {
+                matches!(*civic, "conservation" | "cold_war")
+                    || (self.plays_planning_rules()
+                        && !Self::rock_bands_unlock_at_cold_war(g)
+                        && matches!(*civic, "capitalism" | "space_race"))
+            });
         }
         None
     }

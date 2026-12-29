@@ -158,6 +158,9 @@ class RivalsBuild(unittest.TestCase):
         for name, text in shipped.items():
             self.assertNotRegex(text, r"CIVVIS Rivals|(?<![A-Za-z])Rivals (?:add|adapt|answer|cannot|leaves|is )|R I V A L S", name)
         self.assertIn(rivals.NAME, rivals.DESCRIPTION)
+        self.assertNotRegex(rivals.DESCRIPTION, r"(?i)\brivals?\b")
+        for note in ("CIVVIS ready", "CIVVIS active", "Built-in victory warnings", "Hide HUD between turns"):
+            self.assertIn(note, rivals.DESCRIPTION)
         self.assertIn(rivals.NAME, rivals.PUBLIC_DESCRIPTION)
         self.assertNotRegex(rivals.PUBLIC_DESCRIPTION, r"(?i)\brivals?\b")
 
@@ -190,6 +193,7 @@ class RivalsBuild(unittest.TestCase):
             "[url=https://civvis.ai/charts/elo-rankings/]",
             "[url=https://civvis.ai/charts/win-analytics/]",
             "CIVVIS - Mixed AI Strategies",
+            "Strongest",
             "CIVVIS + Firaxis",
             "Firaxis (original AI)",
             "CIVVIS bonuses",
@@ -197,6 +201,8 @@ class RivalsBuild(unittest.TestCase):
             "Lv 4 (Prince) - No bonuses",
             "Faster CIVVIS turns",
             "CIVVIS competition tactics",
+            "CIVVIS open playbooks",
+            "CIVVIS last sightings",
             "Hide HUD between turns",
             "Built-in victory warnings",
             "Quick Deals",
@@ -204,6 +210,7 @@ class RivalsBuild(unittest.TestCase):
             "Hot Seat",
             "experimental network play",
             "CIVVIS ready",
+            "CIVVIS partial",
             "Connected",
             "CIVVIS stopped",
         ):
@@ -231,8 +238,13 @@ class RivalsBuild(unittest.TestCase):
         payload = rivals.files()
         mod = ET.fromstring(payload[rivals.MANIFEST])
         directions = mod.findtext("Properties/Description")
+        teaser = mod.findtext("Properties/Teaser")
         self.assertRegex(directions, r"Single Player.*Create Game.*Choose AI")
         self.assertNotIn("\u2192", directions)  # Missing in the Mac game font.
+        self.assertTrue(directions.isascii(), "Keep modinfo Description ASCII-safe for every Civ VI font")
+        self.assertTrue(teaser.isascii(), "Keep modinfo Teaser ASCII-safe for every Civ VI font")
+        for essential in ("not an LLM", "RHAI", "Quick Deals", "CIVVIS ready", "CIVVIS active"):
+            self.assertIn(essential, directions)
         setup, = mod.findall("FrontEndActions/UpdateDatabase/File")
         with closing(sqlite3.connect(":memory:")) as db:
             db.executescript(self.SETUP_TABLES)

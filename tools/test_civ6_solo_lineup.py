@@ -116,6 +116,28 @@ class ChooseAI(unittest.TestCase):
             self.assertEqual(self.goals("strong", seats, seed="2", no_religion=[],
                                         open=[v for v in solo.RACES if v != missing]), original)
 
+    def test_seven_strongest_rivals_rotate_once_and_keep_the_old_deal_when_needed(self):
+        seats = (4, 7, 3, 2, 6, 1, 5)
+        event = dict(seed="2", open=list(solo.RACES), no_religion=[])
+        goals = dict.fromkeys(seats, "science")
+        goals.update({6: "culture", 7: "religious"})
+        self.assertEqual(self.goals("strong", seats, **event), goals)
+        event["no_religion"] = [7]
+        goals.update({7: "science", 1: "religious"})
+        self.assertEqual(self.goals("strong", seats, **event), goals)
+        original = dict.fromkeys(seats, "science")
+        original[4] = "culture"
+        saved = {str(seat): solo.AGENT_FOR_GOAL[goal] for seat, goal in original.items()}
+        self.assertEqual(self.goals("strong", seats, saved_plans=saved, turn=90, **event), original)
+        for key in ("open", "no_religion"):
+            self.assertEqual(self.goals("strong", seats, **{k: v for k, v in event.items() if k != key}),
+                             original)
+        event["no_religion"] = [seat for seat in seats if seat != 6]
+        self.assertEqual(self.goals("strong", seats, **event), original)
+        for missing in ("religious", "diplomatic", "conquest"):
+            self.assertEqual(self.goals("strong", seats, seed="2", no_religion=[],
+                                        open=[v for v in solo.RACES if v != missing]), original)
+
     def test_strongest_preserves_other_tables_and_manual_goals(self):
         full = list(solo.RACES)
         event = dict(seed="1", open=full, no_religion=[])
