@@ -80,6 +80,15 @@ const IDLE_CONQUEST_PERCENT: u32 = 30;
 /// duel has a rule of its own, and larger tables were not measured.
 const CONGRESS_RIVALS: std::ops::RangeInclusive<usize> = 2..=5;
 
+/// Minimum total living majors on a large handicapped No-Barbarians table
+/// where an outgunned zero-capture Domination seat pivots early at turn 75.
+const LARGE_TABLE_CONQUEST_PIVOT_PLAYERS: usize = 8;
+
+/// Military power ratio below the strongest met rival at which an active
+/// defensive war still allows an outgunned zero-capture Domination seat on a
+/// large handicapped No-Barbarians board to pivot to Science at turn 75.
+const LARGE_TABLE_CONQUEST_OUTGUNNED_RATIO: f64 = 0.65;
+
 impl AdvancedAi {
     /// Whether this seat plays by the rules of a live Civilization VI seat. A
     /// live board does, and so does a bench seat told to play as one
@@ -150,6 +159,57 @@ impl AdvancedAi {
         }
         (Self::on_level_terms(g) && Self::congress_decides_a_duel(g, pid))
             .then_some(VictoryTarget::Diplomacy)
+    }
+
+    /// How many rivals a seat may have for a race given up to go to Diplomacy. A
+    /// duel has a rule of its own, and larger tables were not measured.
+    /// (Re-declared below for clarity in `a_race_given_up_goes_to_diplomacy`.)
+    ///
+    /// On an 8+ player No-Barbarians table against rivals with a difficulty
+    /// bonus (e.g. Series 4/5 10p FFA), a Domination seat that reaches turn 75
+    /// Online (`IDLE_CONQUEST_PERCENT`) with zero rival-founded cities, no
+    /// active capital siege or Formal War denouncement, and either at peace or
+    /// heavily outgunned (`< 65%` of the strongest met rival's public military
+    /// power) pivots to Science instead of idling until turn 125.
+    fn hopeless_large_table_conquest_leaves_early(&self, g: &Game, pid: usize) -> bool {
+        if !self.large_no_barbarians_planning_game(g)
+            || Self::on_level_terms(g)
+            || self.forced_target_player.is_some()
+            || !Self::rivals_without_teams(g, pid)
+                .is_some_and(|rivals| rivals + 1 >= LARGE_TABLE_CONQUEST_PIVOT_PLAYERS)
+            || 100 * g.turn < IDLE_CONQUEST_PERCENT * g.game_speed.turn_limit()
+        {
+            return false;
+        }
+        let major = |id: usize| id != pid && g.players.get(id).is_some_and(|p| p.is_major());
+        if g.player_city_ids(pid)
+            .iter()
+            .any(|cid| major(g.cities[cid].original_owner))
+        {
+            return false;
+        }
+        if self.active_capital_siege(g, pid).is_some()
+            || self.active_war_denouncement(g, pid).is_some()
+        {
+            return false;
+        }
+        if !g.at_war_with_a_major(pid) {
+            return true;
+        }
+        let my_power = g.military_power(pid);
+        let strongest_met = g
+            .players
+            .iter()
+            .filter(|other| {
+                other.id != pid
+                    && other.alive
+                    && other.is_major()
+                    && !g.same_team(pid, other.id)
+                    && g.has_met(pid, other.id)
+            })
+            .map(|other| g.military_power(other.id))
+            .fold(0.0, f64::max);
+        strongest_met > 0.0 && my_power < strongest_met * LARGE_TABLE_CONQUEST_OUTGUNNED_RATIO
     }
 
     /// Whether such a seat leaves conquest before the usual clock: it is at
@@ -387,6 +447,7 @@ impl AdvancedAi {
             return;
         }
         if !self.idle_conquest_leaves_early(g, pid)
+            && !self.hopeless_large_table_conquest_leaves_early(g, pid)
             && (g.turn < g.standard_duration(STALLED_CONQUEST_STANDARD)
                 || !self.phase_specialization_active(g)
                 || Self::holds_a_rival_capital(g, pid))
