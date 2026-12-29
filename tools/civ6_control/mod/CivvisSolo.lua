@@ -354,7 +354,10 @@ GameEvents.CivvisSoloPressed.Add(function(pid)
 		open.words = nil;
 		for _, send in ipairs(words) do pcall(send); end
 	end);
-	if not ok and open.borrowed then
+	-- Publish both changes together. The interface can end the turn
+	-- inside LocalPlayerChanged, while it still sees the right player.
+	-- The seat stays marked until PlayerTurnStarted as before.
+	if open.borrowed and (not ok or open.paired) then
 		PlayerManager.SetLocalPlayerAndObserver(open.person);
 		open.borrowed = nil;
 	end

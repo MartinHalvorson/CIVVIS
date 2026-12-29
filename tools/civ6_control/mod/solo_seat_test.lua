@@ -56,7 +56,7 @@ local function game(refuse, set, X0)
 		end
 	end
 	g.hooks, hooks.camera, hooks.layer = hooks, {}, {}
-	hooks.defeat, hooks.restored = {}, {}
+	hooks.defeat, hooks.restored, hooks.changed = {}, {}, {}
 	g.defeated = {}
 	local X = X0 or {}
 	g.X = X
@@ -294,6 +294,7 @@ local function game(refuse, set, X0)
 			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
 		Events = { PlayerTurnActivated = event(hooks.activated),
+			LocalPlayerChanged = set and set.changes and event(hooks.changed),
 			UnitMoveComplete = event(hooks.move), CombatVisBegin = event(hooks.attack), CombatVisEnd = event(hooks.done), PlayerTurnDeactivated = event(hooks.deactivated),
 			PlayerDefeat = event(hooks.defeat), PlayerRestored = event(hooks.restored),
 			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), Camera_Updated = event(hooks.camera), LensLayerOn = event(hooks.layer), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
@@ -382,8 +383,9 @@ end
 
 -- Exercise this on the actual files in the public upload too. A successful
 -- End Turn says nothing about what the person could see or hear meanwhile.
-local function privacy(embedded, yields, volume, quit)
+local function privacy(embedded, yields, volume, quit, changes)
 	local set = embedded and { embedded = true, lineup = "site" } or { app = true, age = 1, lineup = "mixed" }
+	set.changes = changes
 	local h = game(0, set)
 	local on, city, writes, now, original = yields, not yields, 0, {}, {}
 	local shared = h.shared
@@ -426,6 +428,46 @@ local function privacy(embedded, yields, volume, quit)
 	panel.OnNotificationAdded(0, 17)
 	assert(added == 1 and writes == 0 and on == yields)
 	local switch = shared.PlayerManager.SetLocalPlayerAndObserver
+	if changes then
+		-- Gameplay finishes the whole operation before either change is
+		-- published to the UI. Nothing may fade while the request waits.
+		local queued = {}
+		shared.PlayerManager.SetLocalPlayerAndObserver = function(id)
+			queued[#queued + 1] = id
+			switch(id)
+		end
+		h.agent.UI.RequestAction("end")
+		for _ = 1, 12 do
+			h.frame(.05)
+			assert(h.localPlayer == 0 and (h.alpha or .7) == .7 and not h.cover and on == yields and writes == 0)
+			if #queued > 0 then break end
+		end
+		assert(table.concat(queued, ",") == "1,0" and #h.sent == 0 and h.X.CivvisSoloViewer == 0)
+		fire(h.hooks.changed, 0) -- an echo before the first change
+		h.frame(.5); h.frame(.5)
+		assert(h.X.CivvisSoloViewer == 0 and #h.sent == 0 and writes == 0, "slow pending publication")
+		h.processing = true
+		for _, id in ipairs(queued) do
+			h.localPlayer = id
+			-- The panel can run before the controller.
+			panel.OnLocalPlayerChanged(id)
+			panel.OnNotificationAdded(id, 18)
+			if embedded then fire(h.hooks.changed, id) else fire(h.hooks.changed) end
+			if id == 1 then
+				assert(h.alpha == 0 and not on and not city and h.input(nil, 65))
+				assert(added == 1 and restored == 0)
+				fire(h.hooks.changed, id)
+			end
+			exact()
+		end
+		h.processing = nil
+		assert(h.over and #h.sent == 1 and h.sent[1].as == 1 and h.slot[1] == 3)
+		assert(h.X.CivvisSoloViewer == nil and on == yields and city ~= yields and restored == 1 and added == 2)
+		assert(h.alpha == .7 and not h.cover and not h.input(nil, 65) and writes == 0)
+		h.close(1); h.open(2); h.frame(.05)
+		assert(h.slot[1] == 1 and h.localPlayer == 0 and h.observer == 0 and h.alpha == .7 and writes == 0)
+		return
+	end
 	local borrowed = 0
 	shared.PlayerManager.SetLocalPlayerAndObserver = function(id)
 		-- A later frame is too late. Check outside the controller's pcall below.
@@ -489,11 +531,73 @@ local function privacy(embedded, yields, volume, quit)
 end
 for _, embedded in ipairs({true, false}) do
 	for _, initial in ipairs({true, false}) do
+		privacy(embedded, initial, 73, false, true)
 		for _, quit in ipairs({true, false}) do
 			privacy(embedded, initial, 73, quit)
 			privacy(embedded, initial, 0, quit)
 		end
 	end
+end
+-- Lost, rejected, delayed and obsolete callbacks cannot strand a seat
+-- or close the person's turn. A client with no event uses privacy above.
+for _, mode in ipairs({"lost", "refused", "split", "already", "reload", "inactive"}) do
+	local set = { embedded = true, lineup = "site", changes = true }
+	local h = game(mode == "refused" and 1 or 0, set)
+	fire(h.hooks.loaded); h.toFirst()
+	h.agent.UI.RequestAction("end")
+	local open = h.X.CivvisSoloOpen
+	for _ = 1, 12 do h.frame(.05); if open.prepared then break end end
+	assert(open.paired and open.prepared and #h.sent == 0)
+	if mode == "reload" then game(0, set, h.X) end
+	if mode == "inactive" then h.active = 0 end
+	if mode == "already" then h.over = true end
+	fire(h.hooks.changed, 1) -- stale player ID, still local to the person
+	assert(#h.sent == 0)
+	if mode ~= "lost" then
+		h.localPlayer = 1
+		fire(h.hooks.changed, 1)
+		if mode == "split" then
+			h.frame(.05)
+			assert(h.alpha == 0 and h.input(nil, 65) and h.X.CivvisSoloViewer == 0)
+		end
+		h.localPlayer = 0
+		fire(h.hooks.changed, 0)
+	end
+	if mode == "refused" or mode == "lost" then
+		for _ = 1, 20 do h.frame(.1); if h.over then break end end
+		assert(h.over and #h.sent == (mode == "lost" and 1 or 2) and open.borrowed and h.alpha == 0, mode)
+		for _, request in ipairs(h.sent) do assert(request.as == 1) end
+	elseif mode == "split" then
+		assert(#h.sent == 1 and h.over and h.alpha == .7)
+	else
+		assert(#h.sent == 0, mode)
+	end
+end
+
+do
+	local playing, changed, builds = {}, {}, {}
+	local env = setmetatable({
+		ContextPtr = { GetID = function() return "TechTree" end },
+		HasCapability = function(name) return name == "CAPABILITY_TECH_TREE" end,
+		LuaEvents = { CivvisSoloPlaying = event(playing) },
+		Events = { LocalPlayerChanged = event(changed) },
+		ExposedMembers = {},
+	}, {__index=_G})
+	run("TechFilterFunctions_Civvis.lua", env)
+	env.BuildTree = function(id) builds[#builds + 1] = id end
+	env.Events.LocalPlayerChanged.Add(env.BuildTree)
+	env.Events.LocalPlayerChanged.Remove = function(f)
+		assert(f == changed[1]); table.remove(changed, 1)
+	end
+	fire(changed, 4)
+	fire(playing); fire(playing)
+	env.ExposedMembers.CivvisSoloOpen = {paired=true, seat=3, person=1}
+	fire(changed, 3); fire(changed, 1); fire(changed, 5)
+	env.ExposedMembers.CivvisSoloOpen.paired = nil
+	fire(changed, 3)
+	env.ExposedMembers.CivvisSoloOpen = nil
+	fire(changed, 1)
+	assert(table.concat(builds, ",") == "4,5,3,1")
 end
 -- Rival movement, combat during the private handoff, and the next
 -- camera update use the person's sight, even when the rival is local.

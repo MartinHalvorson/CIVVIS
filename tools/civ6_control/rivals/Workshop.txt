@@ -29,7 +29,7 @@ Enable [b]Show CIVVIS strategies[/b] in setup, then hover over a rival’s portr
 [*][b]Rulesets[/b] — Standard Rules, Rise and Fall, and Gathering Storm. Scenarios and the tutorial keep their original AI.
 [*][b]Mods and saves[/b] — Use one AI overhaul at a time (disable RHAI, Real Strategy or AI+). Quick Deals, Detailed Map Tacks and Extended Policy Cards can stay on. Never modifies base game files. Keep CIVVIS enabled for existing saves; start a new game to change lineups or bonuses.
 [*][b]Multiplayer[/b] — In Hot Seat, Civ VI handles combat. In experimental network play, CIVVIS sets priorities and Civ VI moves units. The host opts in under Choose AI. Everyone needs the same version.
-[*][b]Between turns[/b] — The interface briefly hides so you won’t see a rival’s yields. If you see [b]CIVVIS stopped[/b], Civ VI takes over. Reload your save to retry.
+[*][b]Between turns[/b] — You can look around your empire while rivals plan. If Civ VI needs a second try to end a rival’s turn, the interface briefly hides to keep their map and yields private. If you see [b]CIVVIS stopped[/b], Civ VI takes over. Reload your save to retry.
 [/list]
 
 [h2]What changed in version 15[/h2]

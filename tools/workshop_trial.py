@@ -47,6 +47,7 @@ from collections.abc import Iterable
 import contextlib
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import shutil
@@ -189,7 +190,6 @@ do
         local viewer = ExposedMembers.CivvisSoloViewer
         if player == 0 and (viewer ~= nil or not active) then return end
         local hud = ContextPtr:LookUpControl("/InGame/HUD")
-        if player == 0 and hud and hud:GetAlpha() == 0 then return end
         local function layer(name)
             return tostring(UILens.IsLayerOn(UILens.CreateLensLayerHash(name)))
         end
@@ -200,7 +200,7 @@ do
             tostring(hud and hud:GetAlpha()), layer("Yield_Icons"), layer("City_Yields"),
             volume("SFX"), volume("Ambience"), volume("Speech")}, " ")
         if state ~= last then
-            Automation.Log("CIVVISLAB handoff "..state.."\n")
+            Automation.Log("CIVVISLAB handoff "..state.." "..tostring(UI.GetElapsedTime()).."\n")
             last = state
         end
         active = player ~= 0
@@ -231,8 +231,32 @@ local Options = setmetatable({
         return result
     end
 }, {__index=originalOptions})
+-- In the same disposable copy check every controller update. A complete
+-- return in the event log alone cannot catch hiding the HUD in advance.
+local function checkFrame()
+    local open = ExposedMembers.CivvisSoloOpen
+    if not open then return end
+    local hud = ContextPtr:LookUpControl("/InGame/HUD")
+    local icons = UILens.IsLayerOn(UILens.CreateLensLayerHash("Yield_Icons"))
+    local city = UILens.IsLayerOn(UILens.CreateLensLayerHash("City_Yields"))
+    if Game.GetLocalPlayer() ~= 0 or Game.GetLocalObserver() ~= 0 or not hud or hud:GetAlpha() ~= 1
+            or icons ~= UserConfiguration.ShowMapYield() or city then
+        Automation.Log("CIVVISLAB frame interrupted\n")
+    else
+        Automation.Log("CIVVISLAB frame "..open.seat.."\n")
+    end
+end
 """
 SOUND = {"SFX": 73, "Ambience": 42, "Speech": 61}
+
+
+def trace_controller(script: Path) -> None:
+    data = script.read_bytes()
+    update = b"ContextPtr:SetUpdate(function(dt)"
+    if data.count(update) != 1:
+        raise ValueError("cannot trace handoff frames")
+    check = b'\nif not pcall(checkFrame) then Automation.Log("CIVVISLAB frame error\\n") end\n'
+    script.write_bytes(MIXER_TRACE.encode() + data.replace(update, update + check))
 
 
 def handoff_options(options: Path, fresh: bool) -> None:
@@ -247,48 +271,51 @@ def handoff_options(options: Path, fresh: bool) -> None:
 
 
 def handoff_report(records: Path, expected: list[int], yields: bool, *, trace: bool = False) -> dict:
-    """Check visibility and saved preferences, plus native writes on the third run."""
-    mixer = SOUND.copy()
-    switches = 0
-    seen, returns, pending = set(), 0, False
+    """Every private change must return in the same UI frame, without fading or muting."""
+    frames, returns = 0, 0
+    seen, sampled = set(), set()
+    pending = None
     with records.open(encoding="utf-8-sig", errors="replace") as stream:
         for line in stream:
-            if trace and line.startswith("CIVVISLAB mixer "):
-                cmd = re.fullmatch(r"CIVVISLAB mixer Sound (SFX|Ambience|Speech) Volume (\d+) 0 0 (?:nil|true)",
-                                   line.rstrip())
-                if not cmd or int(cmd[2]) not in (0, SOUND[cmd[1]]):
-                    raise ValueError("invalid handoff mixer command")
-                mixer[cmd[1]] = int(cmd[2])
+            if line.startswith("CIVVISLAB mixer "):
+                raise ValueError("handoff changed the mixer")
+            if trace and line.startswith("CIVVISLAB frame "):
+                match = re.fullmatch(r"CIVVISLAB frame (\d+)", line.rstrip())
+                if not match or pending is not None:
+                    raise ValueError("interrupted handoff frame")
+                sampled.add(int(match[1]))
+                frames += 1
                 continue
             if not line.startswith("CIVVISLAB handoff "):
                 continue
             values = line.split()[2:]
-            if len(values) != 9:
+            if len(values) != 10:
                 raise ValueError("incomplete handoff observation")
-            player, setting, viewer, alpha, icons, city, sfx, ambience, speech = values
+            player, setting, viewer, alpha, icons, city, sfx, ambience, speech, stamp = values
+            if not math.isfinite(float(stamp)) or float(stamp) < 0:
+                raise ValueError("invalid handoff timestamp")
             volumes = tuple(map(float, (sfx, ambience, speech)))
             if volumes != tuple(SOUND.values()):
                 raise ValueError("handoff changed saved audio levels")
             if setting != str(yields).lower():
                 raise ValueError("handoff changed the saved map setting")
             if player == "0":
-                if (not pending or viewer != "nil" or not 0 < float(alpha) <= 1
-                        or icons != str(yields).lower() or city != "false" or mixer != SOUND):
+                if (stamp != pending or viewer != "nil" or float(alpha) != 1
+                        or icons != str(yields).lower() or city != "false"):
                     raise ValueError("handoff did not restore the player's UI and sound")
-                pending = False
+                pending = None
                 returns += 1
             else:
-                if (viewer != "0" or float(alpha) != 0 or icons != "false"
-                        or city != "false" or (trace and any(mixer.values()))):
+                if (pending is not None or viewer != "0" or float(alpha) != 0
+                        or icons != "false" or city != "false"):
                     raise ValueError("rival information exposed during a handoff")
-                switches += 1
                 seen.add(int(player))
-                pending = True
-    if not seen or seen != set(expected) or not returns or pending or mixer != SOUND:
+                pending = stamp
+    if not seen or seen != set(expected) or pending is not None or (trace and sampled != seen):
         raise ValueError("missing handoff coverage")
-    result = dict(seats=sorted(seen), restored=returns, yields=yields)
+    result = dict(seats=sorted(seen), restored=returns, same_frame=True, yields=yields)
     if trace:
-        result["quiet_switches"] = switches
+        result.update(checked_frames=frames, mixer_writes=0)
     return result
 
 
@@ -511,7 +538,7 @@ class Trial(lab.Game):
             script = staged / "CivvisSoloMark.lua"
             if script.is_symlink() or not script.resolve().is_relative_to(self.root.resolve()):
                 raise ValueError("expected a private handoff controller")
-            script.write_bytes(MIXER_TRACE.encode() + script.read_bytes())
+            trace_controller(script)
             self.tested["mixer_trace"] = True
         if self.native:
             import workshop_live_replay

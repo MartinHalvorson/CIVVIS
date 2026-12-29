@@ -171,10 +171,10 @@ class UploadTest(unittest.TestCase):
         digest = hashlib.sha256(json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         def game(enabled):
             return dict(tested=dict(package_sha256=digest), seats=[1], reported_applied=2,
-                        handoffs=dict(seats=[1], restored=1, yields=enabled))
+                        handoffs=dict(seats=[1], restored=1, same_frame=True, yields=enabled))
         mixer = game(True)
         mixer["tested"]["mixer_trace"] = True
-        mixer["handoffs"]["quiet_switches"] = 1
+        mixer["handoffs"].update(checked_frames=17, mixer_writes=0)
         data = dict(game(True), resume=game(False), mixer=mixer)
         path = self.stage / "handoffs.json"
         path.write_text(json.dumps(data))
@@ -186,10 +186,17 @@ class UploadTest(unittest.TestCase):
         self.with_browser(new)
         self.refused("handoffs.json", up.upload, self.steam, new, live_copy=self.copy)
         path, data = self.write_trial(new)
+        probe = data["mixer"]
+        def altered(**fields):
+            return dict(data, mixer=dict(probe, handoffs=dict(probe["handoffs"], **fields)))
+
         for changed in [None, {}, dict(data, tested={}), dict(data, resume=None), dict(data, mixer=None),
                         dict(data, mixer=data["resume"]), dict(data, mixer=dict(data["mixer"], tested={})),
                         dict(data, mixer=dict(data["mixer"], handoffs=dict(seats=[1], restored=1, quiet_switches=0))),
                         dict(data, mixer=dict(data["mixer"], handoffs=dict(seats=[1], restored=0, quiet_switches=1))),
+                        altered(checked_frames=0), altered(mixer_writes=1), altered(mixer_writes=False),
+                        altered(same_frame=False), altered(yields=False),
+                        dict(data, handoffs=dict(data["handoffs"], same_frame=False)),
                         dict(data, resume=data["mixer"]),
                         dict(data, seats=[2]), dict(data, resume=dict(data, resume=None)),
                         dict(data, handoffs=dict(seats=[1], restored=0, yields=True))]:
@@ -201,9 +208,10 @@ class UploadTest(unittest.TestCase):
     def test_a_missing_panel_or_failed_handoff_cannot_ship(self) -> None:
         new = self.candidate()
         self.with_browser(new)
-        manifest = new["files"][rivals.MANIFEST].replace("<File>NotificationPanel_Civvis.lua</File>", "", 1)
-        with mock.patch.dict(new["files"], {rivals.MANIFEST: manifest}):
-            self.refused("registration", up.check_handoffs, new)
+        for name in ("NotificationPanel_Civvis.lua", "TechFilterFunctions_Civvis.lua"):
+            manifest = new["files"][rivals.MANIFEST].replace(f"<File>{name}</File>", "", 1)
+            with mock.patch.dict(new["files"], {rivals.MANIFEST: manifest}):
+                self.refused("registration", up.check_handoffs, new)
         for outcome in [FileNotFoundError(), subprocess.TimeoutExpired("lua5.1", 30),
                         subprocess.CalledProcessError(1, "lua5.1", stderr=b"leak"), SimpleNamespace(stdout=b"")]:
             with mock.patch.object(up.subprocess, "run", side_effect=[outcome]) as run:

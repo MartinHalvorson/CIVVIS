@@ -346,25 +346,30 @@ class TrialTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "sound options"):
             w.handoff_options(self.root, True)
 
-    def test_preview_commands_cover_the_switch_without_changing_saved_settings(self):
+    def test_trace_catches_one_muted_bus_or_one_bad_frame(self):
+        script = self.root / "CivvisSoloMark.lua"
+        script.write_bytes(b"ContextPtr:SetUpdate(function(dt)\nend)\n")
+        w.trace_controller(script)
+        self.assertIn(b"pcall(checkFrame)", script.read_bytes())
+        self.assertIn(b"originalOptions.SetAudioOption", script.read_bytes())
+        script.write_bytes(b"unexpected update")
+        with self.assertRaisesRegex(ValueError, "trace"):
+            w.trace_controller(script)
+
         log = self.root / "Automation.log"
-        away = "CIVVISLAB handoff 1 true 0 0 false false 73 42 61\n"
-        home = "CIVVISLAB handoff 0 true nil 1 true false 73 42 61\n"
-
-        def commands(mute):
-            return "".join(f"CIVVISLAB mixer Sound {bus} Volume {0 if mute else level} 0 0 nil\n"
-                           for bus, level in w.SOUND.items())
-
-        start, finish = commands(True), commands(False)
-        good = start + away + finish + home
+        frame = "CIVVISLAB frame 1\n"
+        away = "CIVVISLAB handoff 1 true 0 0 false false 73 42 61 8.123\n"
+        home = "CIVVISLAB handoff 0 true nil 1 true false 73 42 61 8.123\n"
+        good = frame + away + home + frame
         log.write_text(good)
-        self.assertEqual(w.handoff_report(log, [1], True, trace=True)["quiet_switches"], 1)
-        for bad in (away + home, away + start + finish + home, start + finish + away + home,
-                    start + away + home + finish, good.replace("SFX Volume 0", "SFX Volume 73"),
-                    good.replace("Speech Volume 61", "Speech Volume 0"),
-                    good.replace("Ambience Volume 0 0", "Ambience Volume 0 1"),
-                    good.replace("0 nil", "1 nil"), good.replace("nil\n", "false\n"),
-                    good.replace("73 42 61", "0 0 0"), good + start):
+        trace = w.handoff_report(log, [1], True, trace=True)
+        self.assertEqual(trace["checked_frames"], 2)
+        self.assertEqual(trace["mixer_writes"], 0)
+        for bad in (away + home, away + frame + home, good.replace(frame, "CIVVISLAB frame 2\n"),
+                    good + "CIVVISLAB frame error\n", good + "CIVVISLAB frame interrupted\n",
+                    good + "CIVVISLAB mixer Sound SFX Volume 0 0 0 nil\n",
+                    frame + "CIVVISLAB mixer Sound Music Volume 80 1 0 true\n" + away + home,
+                    good.replace("73 42 61", "0 0 0")):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 log.write_text(bad)
                 w.handoff_report(log, [1], True, trace=True)
@@ -376,18 +381,20 @@ class TrialTests(unittest.TestCase):
         w.gate_human(self.root, 4, handoffs=True)
         self.assertIn(w.HANDOFF_OBSERVER, target.read_text(encoding="utf-8"))
         log = self.root / "Automation.log"
-        away = "CIVVISLAB handoff 1 true 0 0 false false 73 42 61\n"
-        home = "CIVVISLAB handoff 0 true nil 0.3 true false 73 42 61\n"
-        good = away + away.replace("1 true", "2 true") + home
+        away = "CIVVISLAB handoff 1 true 0 0 false false 73 42 61 4.5\n"
+        home = "CIVVISLAB handoff 0 true nil 1 true false 73 42 61 4.5\n"
+        good = away + home + (away.replace("1 true", "2 true") + home).replace("4.5", "6.1")
         for enabled in (True, False):
             log.write_text(good if enabled else good.replace("true", "false"))
             self.assertEqual(w.handoff_report(log, [1, 2], enabled),
-                             dict(seats=[1, 2], restored=1, yields=enabled))
+                             dict(seats=[1, 2], restored=2, same_frame=True, yields=enabled))
         for bad in ("", "CIVVISLAB handoff error\n", away + home, good + away,
                     good.replace("true 0 0", "true 0 0.1"), good.replace("false false", "true false"),
                     good.replace("false false", "false true"), good.replace("true 0 0", "true nil 0"),
                     good.replace("73 42 61", "100 100 100"), good.replace("73", "0"),
-                    good.replace("true nil", "false nil"), good.replace("0.3 true", "0.3 false")):
+                    good.replace("true nil", "false nil"), good.replace("nil 1 true", "nil 1 false"),
+                    good.replace("nil 1 true", "nil 0.3 true"), good.replace("4.5", "nan"),
+                    good.replace("4.5", "4.6", 1), good.replace("4.5", ""), away + good, good + home):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 log.write_text(bad)
                 w.handoff_report(log, [1, 2], True)
