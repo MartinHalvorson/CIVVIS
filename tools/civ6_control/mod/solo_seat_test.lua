@@ -471,6 +471,15 @@ local function privacy(embedded, yields, volume, quit, changes)
 		h.frame(.5); h.frame(.5)
 		assert(h.X.CivvisSoloViewer == 0 and #h.sent == 0 and writes == 0, "slow pending publication")
 		local previous = h.X.CivvisSoloOpen
+		if changes == "delayed" then
+			-- On Windows turn 93 the first change arrived with no guard.
+			-- Publish after the callback wait and before the next request.
+			for _ = 1, 3 do h.frame(.04) end
+			assert(previous.presses == 1 and not previous.prepared)
+			assert(h.X.CivvisSoloViewer == 0 and h.X.CivvisSoloHandoff == previous,
+				"lost the guard before the late player change")
+			assert((h.alpha or .7) == .7 and on == yields and writes == 0)
+		end
 		if changes == "late" then
 			-- A queued embassy finished the turn in gameplay. Six updates
 			-- into the next seat the UI finally published the old changes.
@@ -529,6 +538,7 @@ local function privacy(embedded, yields, volume, quit, changes)
 			-- time to publish its visibility events on the NEXT update,
 			-- before the accepted End Turn reached gameplay.
 			h.frame(.007); h.frame(2.7)
+			if changes == "delayed" then h.frame(.09) end
 			assert(previous.presses == 1 and not previous.asked and h.alpha == .7 and #h.sent == 1)
 			h.close(1); h.open(2); h.frame(.05)
 		end
@@ -602,6 +612,7 @@ for _, embedded in ipairs({true, false}) do
 	for _, initial in ipairs({true, false}) do
 		privacy(embedded, initial, 73, false, true)
 		privacy(embedded, initial, 73, false, "late")
+		privacy(embedded, initial, 73, false, "delayed")
 		privacy(embedded, initial, 73, false, "early")
 		privacy(embedded, initial, 73, false, "lasting")
 		for _, quit in ipairs({true, false}) do

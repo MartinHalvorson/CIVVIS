@@ -633,6 +633,8 @@ if canPair then
 			if X.CivvisSoloOpen == open and open.paired and open.presses == 1 and not open.submitted
 					and Players[id]:IsTurnActive() and Players[id]:IsTurnActiveComplete() then
 				open.submitted = true;
+				-- Even a late submission gets the normal wait for acceptance.
+				open.prepared = open.prepared or 0;
 				endTurn();
 			end
 		end
@@ -671,7 +673,11 @@ local function pressing(open, dt)
 			-- deliver the request, so don't queue a second switch.
 			if Game.GetLocalPlayer() == open.seat and open.prepared < LATE then return true; end
 		end
-		open.paired, open.prepared = nil, nil;
+		-- The UI can still publish both changes while finish checks for
+		-- sessions before a retry. Keep the notification and view guards
+		-- until the return or until press takes over with a covered switch.
+		if open.submitted or X.CivvisSoloHandoff ~= open then open.paired = nil; end
+		open.prepared = nil;
 		open.ending = open.submitted and -0.35 or 0;
 	elseif phase == "prepared" and Game.GetLocalPlayer() == open.seat and Players[open.seat]:IsTurnActive() then
 		open.prepared = nil;
