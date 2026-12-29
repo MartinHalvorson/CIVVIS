@@ -329,7 +329,8 @@ impl AdvancedAi {
         let science_culture_defense = self.large_no_barbarians_planning_game(g)
             && family == "theater_square"
             && !Self::city_has_spaceport_commitment(g, cid)
-            && self.culture_defense_urgency(g, pid) > 0.0;
+            && (self.culture_defense_urgency(g, pid) > 0.0
+                || self.culture_floor_shortfall(g, pid) > 0.15);
         if self.victory_target == Some(VictoryTarget::Science)
             && specialization_active
             && matches!(
@@ -711,7 +712,13 @@ impl AdvancedAi {
             }
             // See `tally_culture`: the civic tree pays three a rung.
             (GrandStrategy::Science, "theater_square") if self.tally_culture => 170.0,
-            (GrandStrategy::Science, "theater_square") if science_civic_support => 120.0,
+            (GrandStrategy::Science, "theater_square") if science_civic_support => {
+                if self.large_no_barbarians_planning_game(g) {
+                    240.0
+                } else {
+                    120.0
+                }
+            }
             (GrandStrategy::Science, "industrial_zone") => 150.0,
             (GrandStrategy::Religion, "holy_site") => 210.0,
             // Once a Religion seat has established a core Holy Site base,
