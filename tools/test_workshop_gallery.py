@@ -97,6 +97,8 @@ class WorkshopGalleryTest(unittest.TestCase):
         roster = cards["03-eight-strategies.jpg"]
         for name in sql_strategies:
             self.assertIn(name, roster)
+        self.assertIn("founding new cities wherever another city pays back its cost", roster)
+        self.assertNotIn("aggressive Settlers", roster)
 
         # Card 4: connects real Civ VI verification with live browser simulator.
         proof = cards["04-real-civ6-and-simulator.jpg"]
@@ -114,6 +116,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             "Your Elo",
             "Reports → Global",
             "Quick Deals",
+            "pushes back on runaway leaders",
             "Pan or zoom the map",
             "Faster CIVVIS turns",
             "Hide HUD between turns",

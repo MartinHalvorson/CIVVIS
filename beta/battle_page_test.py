@@ -199,6 +199,9 @@ class SetupPage(unittest.TestCase):
         roster = said(card.split('<ul class="bt-roster">', 1)[1].split("</ul>", 1)[0])
         for handle in deployed:
             self.assertIn(handle, roster)
+        strategies_box = said(card.split('id="strategies"', 1)[1].split("</details>", 1)[0])
+        for former in ("formerly HolyRoller", "TouristTrap", "ProdMaxxer"):
+            self.assertIn(former, strategies_box)
         self.assertIn('href="../charts/elo-rankings/"', card)
         self.assertIn('href="../charts/win-analytics/"', card)
         bonus_sql = (ROOT / "tools" / "civ6_control" / "rivals" / "CivvisBonusOptions.sql").read_text(encoding="utf-8")

@@ -26,7 +26,7 @@ STRATEGIES: tuple[tuple[str, str, str, str], ...] = (
     ("JackOfAllTrades", "Adaptive", "#66c0f4",
      "Reads the map and pivots toward whichever victory path is most open."),
     ("ForwardSettle", "Expansion", "#56d39c",
-     "Claims contested land early with aggressive Settlers, then turns a wide empire into a win."),
+     "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost."),
     ("HammerTime", "Industry", "#f0b756",
      "Builds Mines, Workshops, and Factories first, then channels high Production into an open victory."),
     ("MoonshotMaven", "Science", "#5fa8ff",
@@ -720,7 +720,7 @@ def card_in_game_tools() -> str:
           <span class="panel-tag">Zero Hidden Cheats</span>
         </div>
         <div class="panel-body">
-          <div class="qol"><span class="qol-mark">✓</span><span><b>Fair deal pricing:</b> Quick Deals compatible; rejected trades never leave exploitative free gifts.</span></div>
+          <div class="qol"><span class="qol-mark">✓</span><span><b>Fair deals &amp; diplomacy:</b> Quick Deals compatible; no exploitative free gifts; pushes back on runaway leaders.</span></div>
           <div class="qol"><span class="qol-mark">✓</span><span><b>Inspect freely between turns:</b> Pan or zoom the map, inspect a city, or select a unit while opponents plan.</span></div>
           <div class="qol"><span class="qol-mark">✓</span><span><b>Advanced Setup options:</b> Faster CIVVIS turns · Hide HUD between turns · CIVVIS last sightings.</span></div>
         </div>
