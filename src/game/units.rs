@@ -335,6 +335,7 @@ impl Game {
     }
 
     pub(crate) fn remove_unit(&mut self, uid: u32) {
+        if uid == 23 && self.turn >= 165 { eprintln!("TRACE remove t{} {:?} wet {} terr {:?}\n{}", self.turn, self.units.get(&23).map(|u| (u.owner, u.pos, u.levied_from)), self.units.get(&23).is_some_and(|u| self.rules.is_water(&self.map.tiles[&u.pos])), self.units.get(&23).and_then(|u| self.territory_owner_at(u.pos)), format!("gold {} fallout {} units {:?}", self.players[3].gold, self.fallout_at(self.units[&23].pos), self.units.values().filter(|u| u.owner == 3).map(|u| (u.id, u.kind, u.pos)).collect::<Vec<_>>())); }
         self.remove_unit_recording_lifetime(uid, true);
     }
 
