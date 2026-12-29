@@ -1454,9 +1454,10 @@ end
 -- that had one. So a seat with either ends its turn the old way. A title cannot be set
 -- aside: `ChangeGovernorPoints` ignores a negative number.
 --
--- Now and then it also moves a Governor who is well placed (9 of 87 turns after a load,
--- 3 of the last 43), and one rival's again and again: that Governor never settles. So
--- that rival ends its next 2 turns the old way, 4 after the second time, then 8, up to 32.
+-- Now and then it also moves a Governor who is well placed: MOVESTAT.
+-- Ending that rival's next turns the old way did not prevent it (13 moves in 47 rounds)
+-- and brought the switch back for 27 of 100 turns after turn 80. So the Governor's new
+-- city stands, and the planner goes on from there.
 --
 -- The Governors of Secret Societies never have a city (GovernorSupport.lua:110).
 local homeless = {};
@@ -1465,39 +1466,27 @@ if GameInfo and GameInfo.GovernorsCannotAssign then
 		if row.CannotAssign then homeless[GameInfo.Governors[row.GovernorType].Index] = true; end
 	end
 end
-local function posts(seat)
+local function governed(seat)
 	local governors = Players[seat]:GetGovernors();
-	if governors == nil then return ""; end
-	if governors:GetGovernorPoints() > governors:GetGovernorPointsSpent() then return nil; end
+	if governors == nil then return true; end
+	if governors:GetGovernorPoints() > governors:GetGovernorPointsSpent() then return false; end
 	local _, list = governors:GetGovernorList();
-	local where = {};
 	for _, governor in ipairs(list or {}) do
-		local city = governor:GetAssignedCity();
-		if city ~= nil then where[#where + 1] = governor:GetType() .. "@" .. city:GetOwner() .. ":" .. city:GetID();
-		elseif not homeless[governor:GetType()] then return nil; end
+		if governor:GetAssignedCity() == nil and not homeless[governor:GetType()] then return false; end
 	end
-	table.sort(where);
-	return table.concat(where, " ");
+	return true;
 end
-local wary, strikes, watched = {}, {}, nil;
+-- A rival whose turn the game kept ends its next 2 turns the old way, 4 after the second
+-- time, then 8, up to 32.
+local wary, strikes = {}, {};
 local function beware(open)
 	local seat = open.seat;
 	strikes[seat] = math.min((strikes[seat] or 0) + 1, 5);
 	wary[seat] = open.turn + 1 + 2 ^ strikes[seat];
 end
-local function governed(open)
-	local ok, now = pcall(posts, open.seat);
-	open.posts = ok and now or nil;
-	return open.posts ~= nil and open.turn >= (wary[open.seat] or 0);
-end
-if Events.PlayerTurnDeactivated then
-	Events.PlayerTurnDeactivated.Add(function(pid)
-		local open = watched;
-		if open == nil or open.seat ~= pid then return; end
-		watched = nil;
-		local ok, now = pcall(posts, pid);
-		if ok and now ~= open.posts then beware(open); end
-	end);
+local function trusted(open)
+	local ok, fine = pcall(governed, open.seat);
+	return ok and fine and open.turn >= (wary[open.seat] or 0);
 end
 local function partner(open)
 	local best, rank = nil, 0;
@@ -1521,7 +1510,7 @@ local function quietly(open, dt)
 	local seat = open.seat;
 	if open.quiet == nil then
 		if not canPair or X.CivvisSoloSwitch == true or open.presses or open.borrowed or open.words or open.close ~= "agent"
-				or not Players[seat]:IsTurnActiveComplete() or not governed(open) then return false; end
+				or not Players[seat]:IsTurnActiveComplete() or not trusted(open) then return false; end
 		if UI.IsGameCoreBusy() or UI.IsProcessingMessages() then
 			open.rest = (open.rest or 0) + dt;
 			return open.rest < 0.5;
@@ -1543,7 +1532,7 @@ local function quietly(open, dt)
 		session = DiplomacyManager.FindOpenSessionID(seat, open.partner);
 	end
 	if open.quiet == "settled" and session ~= nil then
-		open.quiet, open.quietFor, watched = "closed", 0, open;
+		open.quiet, open.quietFor = "closed", 0;
 		X.CivvisSoloMark(seat, false);
 		DiplomacyManager.CloseSession(session);
 		return true;
