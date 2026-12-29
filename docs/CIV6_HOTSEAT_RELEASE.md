@@ -64,11 +64,11 @@ copy does not have.
    before starting or loading your game (see
    [Use the desktop app for faster AI turns](https://civvis.ai/battle-civvis-ai-in-civ-6/#full-engine)).
    With the Steam mod enabled, the desktop app honors **Choose AI** and
-   **CIVVIS bonuses** and keeps each rival's strategy on reload. Network games
+   **CIVVIS bonuses** and keeps each opponent's strategy on reload. Network games
    default to Firaxis.
 
-With CIVVIS AI fix enabled, open **Reports → Global → CIVVIS AI fix** after a
-computer opponent takes a turn:
+With CIVVIS AI fix enabled, open **Reports → Global** after a computer opponent
+takes a turn and check the CIVVIS button label:
 - **`CIVVIS active`** — the built-in Single Player CIVVIS engine is issuing orders (v13+, no desktop app needed).
 - **`CIVVIS app`** — the optional desktop app is running the CIVVIS engine natively.
 - **`Connected`** — priority scripts only (Hot Seat, experimental network play, fallback, or version 12 and earlier), with Civ VI moving units.

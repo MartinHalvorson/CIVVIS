@@ -131,7 +131,10 @@ impl AdvancedAi {
             Some(VictoryTarget::Culture) if self.culture_seat_monuments => {
                 Some(MonumentClaimLane::Culture)
             }
-            Some(VictoryTarget::Science) if self.science_seat_monuments => {
+            Some(VictoryTarget::Science)
+                if self.science_seat_monuments
+                    || (self.plays_planning_rules() && self.adaptive_and_diplomat_monuments) =>
+            {
                 Some(MonumentClaimLane::Science)
             }
             _ if self.adaptive_or_diplomat_monument_active(g) => {

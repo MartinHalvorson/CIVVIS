@@ -72,6 +72,19 @@ in Gathering Storm with five computer opponents and all victories enabled. If a 
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead.
 
+If Steam shows **Subscribed** but the version is older than the
+[Workshop change notes](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201),
+close Civ VI and check that Steam is online and signed in on this computer.
+Steam can show an older installed copy while signed out. Let **Downloads**
+finish, then reopen Civ VI and check the version in **Additional Content → Mods**.
+Keep a single copy. Copying another version into Mods can load two controllers.
+
+If Civ VI reports a startup script error, keep the save and its required mods.
+Try a separate new game with just AI fix enabled among your community mods.
+If it starts, restore the other mods in small groups to identify which
+combination needs attention. Restore the original selection before loading
+the save.
+
 The tutorial, the scenarios and the rulesets of other mods keep their own
 opponents. Their screens show none of these choices and the CIVVIS report stays
 away, whatever a saved game says. Up to version 12 CIVVIS played there too: in a
@@ -741,6 +754,15 @@ and checks the size on disk. It reads the entry for this library's
 installed files even if Steam already lists a newer download. A stale
 or unconfirmed installation fails this check. Omit the option to compare
 the local files without contacting Steam.
+
+With Civ VI closed, the following command asks the signed-in Steam client
+to download the item without changing subscriptions. It exits with an error
+if any requested item fails. Check delivery again with `--public-steam`
+afterwards, especially on older Steam libraries that can only poll local state.
+
+```sh
+python3 tools/civ6_control/steam_workshop.py download 3859997201
+```
 
 `installed.exact` compares every filename and SHA-256. A completed upload
 receipt suffices for this check, including version 12. To compare the

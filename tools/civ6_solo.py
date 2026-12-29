@@ -44,8 +44,9 @@ import threading
 import time
 import traceback
 import xml.etree.ElementTree as ET
+from collections import Counter
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -59,7 +60,7 @@ import civ6_hotseat as hotseat  # noqa: E402
 import hotseat_options  # noqa: E402
 import civ6_play as play  # noqa: E402
 import civ6_env as env  # noqa: E402
-from civ6_control import gamelock, install, player_mods, rivals, solo, watch  # noqa: E402
+from civ6_control import gamelock, install, player_mods, rivals, solo, steam_workshop, watch  # noqa: E402
 
 READ_S = 0.02
 #: `Status`, in the run's folder.
@@ -318,19 +319,25 @@ def _needs_helper(item: Path) -> bool:
         # Released builds have different panels, inline or shared seat
         # adapters, and different planner page counts. A reference in
         # either the file list or the actions requires the complete import.
-        for node in info.iter("File"):
-            name = node.text or ""
+        declared = {node.text or "" for node in info.iter("File")}
+        for name in sorted(declared):
             if (name in solo.PANELS or name == f"{solo.ADAPTER}.lua"
                     or re.fullmatch(r"CivvisPlanner[0-9]*\.lua", name)):
                 required[name] = "InGameActions/ImportFiles"
         # Each UI context brings its own same-named Lua script.
         files = set(required) | {name[:-4] + ".lua" for name in required if name.endswith(".xml")}
-        listed = [node.text for node in info.findall("Files/File")]
-        for name in sorted(files):
-            path = item / name
+        # Conditional imports (e.g. Quick Deals) and files added after
+        # this app shipped also need to finish downloading before Play.
+        listed = Counter(node.text for node in info.findall("Files/File"))
+        for name in sorted(files | declared):
+            # Mod paths use either separator on both platforms.
+            relative = PureWindowsPath(name)
+            if not relative.parts or relative.anchor or ".." in relative.parts or ":" in name:
+                raise ValueError(f"Invalid mod file {name!r}")
+            path = item.joinpath(*relative.parts)
             if not path.is_file() or not path.stat().st_size:
                 raise ValueError(f"Missing {name}")
-            if listed.count(name) != 1:
+            if listed[name] != 1:
                 raise ValueError(f"Expected one listing for {name}")
         for name, role in required.items():
             active = [action for action in info.findall(role) for file in action.findall("File")
@@ -363,14 +370,22 @@ def mod_in_place(log) -> tuple[Path, bool]:
     folder Civ VI reads a player's mods from, else a mod of their own in that folder. Never
     both: two copies would each open every rival's turn."""
     own = solo.own_folder()
+    # Steam can keep a DownloadItem cache after an unsubscribe. Civ VI
+    # ignores it. As in rival_mods.own_subscribed, only a definite answer
+    # permits us to put a helper beside the downloaded files.
+    libraries = subscriptions()
+    cached = {root / rivals.PUBLIC_ITEM for root in libraries if (root / rivals.PUBLIC_ITEM).is_dir()}
+    ignore = {own}
+    if cached and steam_workshop.subscribed(int(rivals.PUBLIC_ITEM)) is False:
+        ignore.update(cached)
     # Steam may name the same library by a drive and by its link. Keep
     # the first spelling for the log, and count each real installation once.
     copies: dict[Path, Path] = {}
-    for root in (*subscriptions(), own.parent):
+    for root in (*libraries, own.parent):
         if root.is_dir():
             for name in (rivals.MANIFEST, "CivvisRivals.lua", "CivvisSetup.sql", f"{solo.BODY}.lua"):
                 for path in root.glob(f"*/{name}"):
-                    if path.parent != own:
+                    if path.parent not in ignore:
                         copies.setdefault(path.parent.resolve(), path.parent)
     if len(copies) > 1:
         raise SystemExit("Multiple CIVVIS AI fix copies found. Keep just one in Steam or Mods. "

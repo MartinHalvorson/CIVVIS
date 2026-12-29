@@ -276,6 +276,17 @@ end);
 -- like for any order, `PlayerOperations.EXECUTE_SCRIPT` (BlackDeathScenario_PopupHandler.lua:28),
 -- and the core comes to it once it is done with everything asked before.
 --
+-- DiplomacyStatement is heard by the interface. Remember the request on
+-- the person's own save, once the game core can write player properties.
+GameEvents.CivvisSoloHeard.Add(function(pid, order)
+	if not order or pid ~= person or pid ~= active or GameConfiguration.IsAnyMultiplayer()
+			or not ours(order.Target) or order.Turn ~= Game.GetCurrentGameTurn() then return; end
+	local last = (X.CivvisSoloWooed or {})[order.Target];
+	if last and last.turn == order.Turn and Players[pid].SetProperty then
+		Players[pid]:SetProperty("CivvisSoloFriend1_" .. order.Target, last.turn .. "|" .. last.times);
+	end
+end);
+
 -- A seat declares war, for the reason its agent gave. The shipped scenarios do it this
 -- way (AlexanderScenario.lua:33); the agent has asked the game whether it may.
 GameEvents.CivvisSoloWar.Add(function(pid, order)

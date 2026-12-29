@@ -505,7 +505,28 @@ pub(super) struct DeclarationLedger {
 }
 
 impl DeclarationLedger {
+    const TURN_ANCHOR: &'static str = "\"unit_maintenance_discount\"";
+    const SURPRISE: &'static str = "\"DECLARE_SURPRISE_WAR\"";
+
+    // The anchor dates the next leader screen. A board may also contain
+    // SURPRISE in a menu of possible wars. Read each matching line once,
+    // in journal order, and let the same parser distinguish the two.
+    #[cfg(any(target_arch = "wasm32", test))]
+    fn indexed(&mut self, events: &Path) -> bool {
+        super::host_log::indexed_events(
+            self,
+            events,
+            &[Self::TURN_ANCHOR, Self::SURPRISE],
+            |ledger| &mut ledger.offset,
+            Self::read,
+        )
+    }
+
     pub(super) fn refresh(&mut self, events: &Path) {
+        #[cfg(target_arch = "wasm32")]
+        if self.indexed(events) {
+            return;
+        }
         use std::io::{BufRead, Seek, SeekFrom};
         let Ok((mut file, length)) = super::host_log::open_events(events) else {
             return;
@@ -527,17 +548,16 @@ impl DeclarationLedger {
                 return;
             }
             self.offset += read as u64;
-            if let Some(turn) = Self::state_turn(&line) {
-                self.last_state_turn = turn;
-            } else if let Some(declaration) = self.surprise_declaration(&line) {
-                self.declarations.push(declaration);
-            }
+            self.read(&line);
         }
     }
 
-    fn find(line: &[u8], needle: &[u8]) -> Option<usize> {
-        line.windows(needle.len())
-            .position(|window| window == needle)
+    fn read(&mut self, line: &[u8]) {
+        if let Some(turn) = Self::state_turn(line) {
+            self.last_state_turn = turn;
+        } else if let Some(declaration) = self.surprise_declaration(line) {
+            self.declarations.push(declaration);
+        }
     }
 
     /// The turn of a state row: its top-level `"turn": N` sits right before
@@ -546,7 +566,7 @@ impl DeclarationLedger {
     fn state_turn(line: &[u8]) -> Option<u32> {
         // The Single Player relay writes compact JSON. Skip its boards here
         // too. They can contain an entire menu of *possible* declarations.
-        let at = Self::find(line, b"\"unit_maintenance_discount\"")?;
+        let at = memchr::memmem::find(line, Self::TURN_ANCHOR.as_bytes())?;
         let before = &line[..at];
         let head = before
             .strip_suffix(b", ")
@@ -562,7 +582,7 @@ impl DeclarationLedger {
 
     /// Host ids of the declarer and target and the first defending turn.
     fn surprise_declaration(&self, line: &[u8]) -> Option<(i64, i64, u32)> {
-        Self::find(line, b"\"DECLARE_SURPRISE_WAR\"")?;
+        memchr::memmem::find(line, Self::SURPRISE.as_bytes())?;
         let event: serde_json::Value = serde_json::from_slice(line).ok()?;
         if event.get("statement")?.as_str()? != "DECLARE_SURPRISE_WAR" {
             return None;

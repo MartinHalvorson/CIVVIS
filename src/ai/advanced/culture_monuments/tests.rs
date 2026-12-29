@@ -652,3 +652,25 @@ fn culture_monument_spares_invested_builder_with_frozen_parity() {
         "frozen rival preserves legacy Monument displacement over Builder"
     );
 }
+
+#[test]
+fn planning_science_uses_adaptive_monument_claim_from_three_cities() {
+    let (g, cities, monument) = three_cities();
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_adaptive_and_diplomat_monuments();
+    assert!(!ai.science_seat_monuments);
+    let plan = ai.assess(&g, 0);
+    assert!(
+        ai.culture_monument_item(&g, 0, cities[0], &plan)
+            .is_some_and(|(item, _)| item == monument),
+        "planning Science seat with adaptive-and-diplomat-monuments claims Monuments from 3 cities"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.culture_monument_item(&g, 0, cities[0], &plan),
+        None,
+        "frozen rival chair preserves off behavior without science-seat-monuments"
+    );
+}

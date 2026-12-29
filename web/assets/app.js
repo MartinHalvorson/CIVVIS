@@ -32011,7 +32011,7 @@ function drawUbar() {
     h += `<button title="Keep exploring by itself, turn after turn, until you stop it (E)" onclick='exploreHere()'>🧭 Explore</button>`;
   if (standing)
     h += `<button title="Take this unit off standing orders" onclick='unitOrders.delete(${u.id});drawUbar();drawTurnLoop()'>⏻ ${standing === "goto" || standing === "explore" ? "Halt" : "Wake"}</button>`;
-  h += `<button onclick='sel=null;draw();drawUbar();drawTurnLoop()'>✕</button>`;
+  h += `<button type="button" aria-label="Deselect unit" title="Deselect unit" onclick='sel=null;draw();drawUbar();drawTurnLoop()'>✕</button>`;
   if (standing) {
     const travel = unitTravelOrder(u);
     h += `<div class="small" style="margin-top:6px">${
@@ -32032,8 +32032,8 @@ function prog(v, total, color) {
   return `<div class="bar"><div style="width:${pct}%;background:${color}"></div></div>` +
          `<span class="small">${Math.round(v)}/${Math.round(total)}</span>`;
 }
-function sel1(id, opts, boosted) {
-  return `<select id="${id}"><option value="">— choose —</option>` +
+function sel1(id, opts, boosted, label) {
+  return `<select id="${id}"${label ? ` aria-label="${escapeAttr(label)}"` : ""}><option value="">— choose —</option>` +
     opts.map(o => `<option value="${o}">${o.replaceAll("_"," ")}${boosted.includes(o) ? " ⚡" : ""}</option>`).join("") +
     `</select>`;
 }
@@ -32204,7 +32204,7 @@ function drawResearchSlot(el, kind, name, progress, total, perTurn, boosted) {
       const id = kind === "science" ? "rsel" : "csel";
       const action = kind === "science" ? "research" : "civic";
       const options = legalFor(action).map(a => a[kind === "science" ? "tech" : "civic"]);
-      el.innerHTML = sel1(id, options, boosted);
+      el.innerHTML = sel1(id, options, boosted, kind === "science" ? "Choose technology" : "Choose civic");
       hook(id, v => send(kind === "science" ? {type: "research", tech: v} : {type: "civic", civic: v}));
     }
     return;

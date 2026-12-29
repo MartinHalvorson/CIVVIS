@@ -465,17 +465,17 @@
   .res-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 10px 0 4px; }
   .res-control { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .res-control > span { color: var(--faint); font-size: 12px; }
-  .res-seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; background: rgba(16, 22, 31, 0.55); }
+  .res-seg { display: inline-flex; gap: 1px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; background: var(--border-strong); }
   .res-seg button {
-    min-height: 28px; padding: 0 10px; border: 0; border-left: 1px solid var(--border-strong); white-space: nowrap;
-    background: transparent; color: var(--muted); font: 600 12.5px/1 var(--sans); cursor: pointer;
+    min-height: 28px; padding: 0 10px; border: 0; white-space: nowrap;
+    background: #10161f; color: var(--muted); font: 600 12.5px/1 var(--sans); cursor: pointer;
     transition: background-color 120ms ease, color 120ms ease;
   }
-  .res-seg button:first-child { border-left: 0; }
   .res-seg button[hidden] { display: none; }
   .res-seg button:hover { background: var(--panel-raised); color: #fff; }
   .res-seg button[aria-pressed="true"] { background: linear-gradient(180deg, var(--action-hover) 0%, var(--action-bg) 100%); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14); }
   .res-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  @media (pointer: coarse) { .res-seg button { min-height: 36px; } }
   .res-counted { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .res-counted b { color: #fff; font-weight: 700; }
   .res-counted a { color: var(--accent); }
@@ -488,7 +488,7 @@
   /* Four buttons, each with its days: two to a line on a phone. */
   @media (max-width: 639px) {
     #perf-window { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    #perf-window button { border-left: 0; white-space: normal; }
+    #perf-window button { padding: 6px 8px; line-height: 1.25; white-space: normal; }
   }
   .perf-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
   @media (max-width: 639px) {
@@ -499,7 +499,7 @@
   .perf-tile-label { display: block; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; }
   .perf-tile-value { display: block; color: #fff; font-size: clamp(16px, 2.6vw, 26px); font-weight: 700; line-height: 1.25; white-space: nowrap; }
   .perf-tile-clock { display: block; min-height: 1.45em; color: var(--text); font-size: 12px; }
-  .perf-tile-say { display: block; color: var(--faint); font-size: 11.5px; line-height: 1.35; }
+  .perf-tile-say { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
   .perf-facts { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .perf-facts[hidden] { display: none; }
   /* Computer control, the page's first part: four tiles across, two and
@@ -656,6 +656,13 @@
      cell wraps too. */
   .rank-sub a { color: var(--accent); }
   .rank-table.perf-proc-table th { vertical-align: bottom; white-space: normal; }
+  .rank-table.perf-proc-table th[tabindex] { cursor: pointer; }
+  .rank-table.perf-proc-table th[tabindex]:hover,
+  .rank-table.perf-proc-table th[aria-sort="ascending"],
+  .rank-table.perf-proc-table th[aria-sort="descending"] { color: #fff; }
+  .rank-table.perf-proc-table th[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 3px; color: #fff; }
+  .rank-table.perf-proc-table th[aria-sort="ascending"]::after { content: "\A0\25B4"; color: var(--accent); }
+  .rank-table.perf-proc-table th[aria-sort="descending"]::after { content: "\A0\25BE"; color: var(--accent); }
   .rank-table.perf-proc-table td:first-child { min-width: 180px; max-width: 230px; }
   .perf-proc-table td small { min-width: 100px; white-space: normal; }
   .perf-proc-table td.perf-age { min-width: 120px; max-width: 170px; white-space: normal; }
@@ -2250,9 +2257,10 @@
         }
         let procSort = -1, procDir = -1;
         Array.from(head.children).forEach((th, idx) => {
-          th.style.cursor = "pointer";
-          th.title = "Click to sort by " + th.textContent;
-          th.addEventListener("click", () => {
+          th.tabIndex = 0;
+          th.setAttribute("aria-sort", "none");
+          th.title = "Sort by " + th.textContent;
+          const sortColumn = () => {
             procDir = procSort === idx ? -procDir : (idx === 0 || (idx >= 3 && idx < 3 + played.length) ? 1 : -1);
             procSort = idx;
             Array.from(head.children).forEach((h, j) => h.setAttribute("aria-sort", j === idx ? (procDir > 0 ? "ascending" : "descending") : "none"));
@@ -2264,6 +2272,13 @@
               return an ? procDir * (av - bv) : 0;
             });
             rows.replaceChildren(...procRows.map((r) => r.tr));
+          };
+          th.addEventListener("click", sortColumn);
+          th.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              sortColumn();
+            }
           });
         });
         if (site.name) {

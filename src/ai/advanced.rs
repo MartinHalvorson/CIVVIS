@@ -20269,11 +20269,66 @@ impl AdvancedAi {
     /// target arbitrarily high and the empire builds nothing but units, which
     /// is the failure `civvis-civ6-all-army-no-economy` records. #962's
     /// affordability gate bounds the *purchase* side; this bounds the *want*.
+    /// Whether any owned city was recently attacked (within `attack_turns`) or
+    /// any visible at-war major's military unit stands within `radius` tiles of
+    /// an owned city. Strictly public vision and city combat history.
+    pub(super) fn home_war_contact_within(
+        &self,
+        g: &Game,
+        pid: usize,
+        radius: i32,
+        attack_turns: u32,
+    ) -> bool {
+        let cities = g.player_city_ids(pid);
+        if cities.is_empty() {
+            return false;
+        }
+        if cities.iter().any(|cid| {
+            let city = &g.cities[cid];
+            city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= attack_turns
+        }) {
+            return true;
+        }
+        let visible = g.player_vision_frame(pid);
+        g.units.values().any(|unit| {
+            unit.owner != pid
+                && g.players[unit.owner].alive
+                && g.players[unit.owner].is_major()
+                && g.is_at_war(pid, unit.owner)
+                && g.rules.units[unit.kind].class == "military"
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && cities
+                    .iter()
+                    .any(|cid| g.wdist(unit.pos, g.cities[cid].pos) <= radius)
+        })
+    }
+
+    /// Whether any visible military unit of `rival` stands within `radius`
+    /// tiles of any owned city of `pid`.
+    fn rival_visible_near_home(&self, g: &Game, pid: usize, rival: usize, radius: i32) -> bool {
+        let cities = g.player_city_ids(pid);
+        if cities.is_empty() {
+            return false;
+        }
+        let visible = g.player_vision_frame(pid);
+        g.units.values().any(|unit| {
+            unit.owner == rival
+                && g.rules.units[unit.kind].class == "military"
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && cities
+                    .iter()
+                    .any(|cid| g.wdist(unit.pos, g.cities[cid].pos) <= radius)
+        })
+    }
+
     fn enemy_weighted_army_target(&self, g: &Game, pid: usize, shipped: usize) -> usize {
         // The target below sizes LAND bodies. In a Domination campaign a
         // Caravel on another coast cannot make a nearby field army safe, even
         // though the host includes it in total military power.
-        let ours = if self.active_victory_target(g) == Some(VictoryTarget::Domination) {
+        let domination = self.active_victory_target(g) == Some(VictoryTarget::Domination);
+        let ours = if domination {
             g.land_military_power(pid)
         } else {
             g.military_power(pid)
@@ -20282,20 +20337,39 @@ impl AdvancedAi {
         if !self.army_target_weighs_the_enemy {
             return shipped;
         }
+        let no_front = self.no_front_rivals(g, pid);
+        let planning = self.plays_planning_rules();
         let strongest = g
             .players
             .iter()
             .filter(|player| {
-                player.id != pid && player.alive && player.is_major() && g.is_at_war(pid, player.id)
+                player.id != pid
+                    && player.alive
+                    && player.is_major()
+                    && g.is_at_war(pid, player.id)
+                    && !no_front.contains(&player.id)
+                    && (!planning
+                        || g.cities.with_ids_for_owner(player.id, <[u32]>::is_empty)
+                        || self.rival_reachable_by_land(g, pid, player.id)
+                        || self.rival_visible_near_home(g, pid, player.id, 12))
             })
             // Rival units can be hidden by fog. Keep their reported total
             // as a conservative bound; only our roster can be split by domain.
             .map(|player| g.military_power(player.id))
             .fold(0.0_f64, f64::max);
+        let ceiling = if planning
+            && !domination
+            && self.planned_threatened_city(g, pid).is_none()
+            && !self.home_war_contact_within(g, pid, 10, 6)
+        {
+            1.35
+        } else {
+            WARTIME_ARMY_CEILING
+        };
         let ratio = if strongest <= 0.0 {
             1.0
         } else {
-            (strongest / ours).clamp(1.0, WARTIME_ARMY_CEILING)
+            (strongest / ours).clamp(1.0, ceiling)
         };
         ((shipped as f64) * ratio).ceil() as usize
     }

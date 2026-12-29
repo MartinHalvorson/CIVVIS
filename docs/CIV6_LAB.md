@@ -227,6 +227,15 @@ on the same draft and repeat both games on that roll.
   (`Network.LoadGame`) or host the new game. Nothing is clicked. No window comes to
   the screen and no game takes the focus (`SDL_MAC_BACKGROUND_APP`), so the Mac stays
   usable.
+- For a new single-player game with missing global map options added by a
+  mod, the lab uses Play Now's setup logic before applying the requested
+  settings. It looks up custom map sizes in the front-end configuration
+  when the main menu lacks the player count. Saved games keep their settings.
+- If Civ VI returns to the menu with a load error, the lab ends that job
+  and records the reason in `lab.json` and `Automation.log`. For example,
+  `start failed (SCRIPT_PROCESSING)` means a startup script failed.
+  Check the log for the selected map and active mods before retrying.
+  The error alone cannot identify a damaged download.
 - With the 2K login unreachable, a "Connection Issue" notice stands before the main
   menu. The lab presses that notice's OK. It never answers a legal text or a login.
 - The **copyright notice** is the user's to accept. A home starts with a copy of
