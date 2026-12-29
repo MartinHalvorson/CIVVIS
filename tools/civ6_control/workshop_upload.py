@@ -168,7 +168,6 @@ def check_handoffs(new: dict) -> None:
     registered = {node.text for node in root.findall("Files/File")}
     imports = [("ImportFiles", name) for name in solo.PANELS]
     imports.extend(("ImportFiles", f"{name}.lua") for name in (solo.ADAPTER, solo.BODY))
-    imports.append(("ImportFiles", solo.ICONS))
     for action, name in [*imports, ("AddGameplayScripts", "CivvisSolo.lua"),
                          ("AddUserInterfaces", "CivvisSoloMark.xml")]:
         actions = root.findall(f"InGameActions/{action}")
@@ -176,10 +175,6 @@ def check_handoffs(new: dict) -> None:
                                            for a in actions if not a.get("criteria")),
                 f"missing handoff registration for {name}")
     require("CivvisSoloMark.lua" in registered, "missing handoff controller")
-    require(any(action.findtext("Properties/LuaContext") == solo.ICONS_CONTEXT
-                and action.findtext("Properties/LuaReplace") == solo.ICONS and not action.get("criteria")
-                for action in root.findall("InGameActions/ReplaceUIScript")),
-            f"missing handoff registration for {solo.ICONS_CONTEXT}")
     content = new["stage"] / "content"
     tests = Path(__file__).resolve().parent / "mod"
     lua = lua_command()

@@ -24,9 +24,8 @@ class EmbeddedController(unittest.TestCase):
     def test_package_opts_in_once(self):
         ordinary = solo.payload()
         shared = "CivvisSoloAdapter.lua"
-        self.assertEqual(self.files.keys(), ordinary.keys() | {shared, solo.ICONS})
-        self.assertFalse(ordinary.keys() & {shared, solo.ICONS})
-        self.assertNotIn(solo.ICONS, solo.actions())
+        self.assertEqual(self.files.keys(), ordinary.keys() | {shared})
+        self.assertNotIn(shared, ordinary)
         self.assertEqual(self.files[shared], solo._source(f"{install.SOLO_SEAT}.lua"))
         self.assertEqual(self.files[f"{solo.BODY}.lua"], ordinary[f"{solo.BODY}.lua"])
         marker = 'include("CivvisPlanner")'

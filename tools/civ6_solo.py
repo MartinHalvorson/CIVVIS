@@ -321,7 +321,7 @@ def _needs_helper(item: Path) -> bool:
         # either the file list or the actions requires the complete import.
         declared = {node.text or "" for node in info.iter("File")}
         for name in sorted(declared):
-            if (name in solo.PANELS or name in (f"{solo.ADAPTER}.lua", solo.ICONS)
+            if (name in solo.PANELS or name == f"{solo.ADAPTER}.lua"
                     or re.fullmatch(r"CivvisPlanner[0-9]*\.lua", name)):
                 required[name] = "InGameActions/ImportFiles"
         # Each UI context brings its own same-named Lua script.
