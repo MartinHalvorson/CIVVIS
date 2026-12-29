@@ -2191,7 +2191,7 @@ class Drawn(unittest.TestCase):
             self.assertTrue(text("#civ-left").startswith("1 of the 41 finished games at this level are left out"))
             # Those met, and not every mod that is rated.
             self.assertIn("ELO Rankings rates: One and Two.", text("#civ-modded"))
-            self.assertIn("standard RHAI builds add +1\u2605 extra AI-only bonuses", text("#civ-modded"))
+            self.assertIn("standard RomanHoliday\u2019s AI Rework / RHAI builds add +1\u2605 extra AI-only bonuses", text("#civ-modded"))
             self.assertIn('href="../tournaments/#bench-mods"', PAGE)
             self.assertTrue(self.dev.evaluate("document.documentElement.scrollWidth <= innerWidth"), width)
             # Nothing to pick in self-play, and the pick holds on the way back.
@@ -2522,6 +2522,10 @@ class Drawn(unittest.TestCase):
         rows = "document.querySelectorAll('#civ-cards tbody tr:not(.is-base)').length"
         self.assertEqual(self.dev.evaluate(rows), 25)
         self.assertEqual(self.dev.evaluate("document.querySelector('#civ-cards .rank-more').textContent"), "Show all 32")
+        self.assertIn("Expand the table", self.dev.evaluate("document.querySelector('#civ-cards .rank-more').title"))
+        self.assertIn("Lv 8 Deity", self.dev.evaluate("document.querySelector('#civ-f-games button[data-value=\"8\"]').title"))
+        self.assertIn("Military (red)", self.dev.evaluate("document.querySelector('#civ-cards button[data-slot=\"military\"]').title"))
+        self.assertIn("RomanHoliday&#8217;s AI Rework", PAGE)
         self.dev.evaluate("document.querySelector('#civ-cards .rank-more').click()")
         self.assertEqual(self.dev.evaluate(rows), 32)
         self.assertEqual(self.dev.evaluate("document.querySelector('#civ-cards .rank-more').textContent"), "Show the top 25")

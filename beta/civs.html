@@ -1319,7 +1319,7 @@
         <details class="fine">
           <summary>How it is counted</summary>
           <p class="rank-note"><b>A win.</b> Against the AI, a game counts once, even if it was stopped and resumed. A loss is a rival&#8217;s victory, our elimination, or a game conceded early.</p>
-          <p class="rank-note" id="civ-modded" hidden><b>AI mods</b> are those <a href="../elo-rankings/">ELO Rankings</a> rates: <span id="civ-modded-names"></span>. They are not equally strong (standard RHAI builds add +1&#9733; extra AI-only bonuses; see <a href="../tournaments/#bench-mods">Tournaments</a> for each mod separately), and par does not tell them apart.</p>
+          <p class="rank-note" id="civ-modded" hidden><b>AI mods</b> are those <a href="../elo-rankings/">ELO Rankings</a> rates: <span id="civ-modded-names"></span>. They are not equally strong (standard RomanHoliday&#8217;s AI Rework / RHAI builds add +1&#9733; extra AI-only bonuses; see <a href="../tournaments/#bench-mods">Tournaments</a> for each mod separately), and par does not tell them apart.</p>
           <p class="rank-note"><b>Par.</b> A game&#8217;s par is the win rate of the games begun the same week with the same victories on and the same one aimed for; a column&#8217;s is the mean of its games&#8217;. Weeks differ: CIVVIS won 1 of the 322 Deity games it began in the week of November 9, 2026 and 60 of 422 two weeks later. In self-play one player in six wins, so par is 16.7%.</p>
           <p class="rank-note"><b>A column.</b> Its line is the 95% interval; one that fades out runs past the top of the chart. A figure over fewer than ten games is faint. A column says what went with winning, not what made the win: a game going well also founds more cities and keeps up in science.</p>
           <p class="rank-note"><b>Cities and science.</b> A 2nd or 3rd city is one CIVVIS founded, not captured. Cities at turns 50 and 100 and science at turn 100 are read at the start of that turn, beside the most held by any rival it had met; a game with no record of that turn is left out.</p>
@@ -1679,17 +1679,26 @@
       const ALLOWED = { on: "every victory allowed", off: "Diplomatic victory off", religion_off: "Diplomatic and Religious victories off" };
       const allowed = (r) => pick.diplo === "any" || (r[RULES] === 3 ? "religion_off" : r[DIPLO] === 1 ? "on" : r[DIPLO] === 0 ? "off" : "") === pick.diplo;
       // The game picker: Deity first, down to Prince, then self-play.
+      const LEVEL_TIPS = {
+        8: "Lv 8 Deity \u2014 Civ VI AI gets +3 Settlers, +5 Warriors, +2 Builders, +80% Production/Gold, +32% Science/Culture/Faith, +4 Combat Strength (CIVVIS plays with no extra bonuses)",
+        7: "Lv 7 Immortal \u2014 Civ VI AI gets +2 Settlers, +3 Warriors, +1 Builder, +60% Production/Gold, +24% Science/Culture/Faith, +3 Combat Strength (CIVVIS plays with no extra bonuses)",
+        6: "Lv 6 Emperor \u2014 Civ VI AI gets +2 Settlers, +2 Warriors, +1 Builder, +40% Production/Gold, +16% Science/Culture/Faith, +2 Combat Strength (CIVVIS plays with no extra bonuses)",
+        5: "Lv 5 King \u2014 Civ VI AI gets +1 Settler, +1 Warrior, +20% Production/Gold, +8% Science/Culture/Faith, +1 Combat Strength (CIVVIS plays with no extra bonuses)",
+        4: "Lv 4 Prince \u2014 base Civ VI Prince rules (built-in AI gets +8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP; CIVVIS adds none)",
+      };
       const gamesBox = document.getElementById("civ-f-games");
       for (const lv of levels) {
         const b = el("button", "", "Lv " + lv + (lv === 8 ? " Deity" : ""));
         b.type = "button";
         b.dataset.value = String(lv);
+        if (LEVEL_TIPS[lv]) b.title = LEVEL_TIPS[lv];
         gamesBox.append(b);
       }
       if (SELF) {
         const b = el("button", "", "Self-play");
         b.type = "button";
         b.dataset.value = "self";
+        b.title = "CIVVIS vs. CIVVIS in the fast open-source simulator (Prince rules, zero AI bonuses)";
         gamesBox.append(b);
       }
       const isoDay = (iso) => Date.UTC(...String(iso).split("-").map((v, i) => Number(v) - (i === 1 ? 1 : 0))) / 864e5;
@@ -2319,6 +2328,7 @@
         if (total <= shown && !everything[key]) return null;
         const b = el("button", "rank-more", everything[key] ? "Show " + few : "Show all " + fmt(total));
         b.type = "button";
+        b.title = everything[key] ? "Collapse back to the top rows" : "Expand the table to show all " + fmt(total) + " rows";
         b.addEventListener("click", () => { everything[key] = !everything[key]; redraw(); });
         return b;
       };
@@ -2420,10 +2430,18 @@
           const slotSeg = el("div", "civ-seg");
           slotSeg.setAttribute("role", "group");
           slotSeg.setAttribute("aria-label", "Filter cards by slot type");
+          const SLOT_TIPS = {
+            all: "Show policy cards from every government slot type",
+            military: "Show Military (red) policy cards only",
+            economic: "Show Economic (yellow) policy cards only",
+            diplomatic: "Show Diplomatic (green) policy cards only",
+            wildcard: "Show Wildcard (purple) policy cards only",
+          };
           for (const [id, label] of [["all", "All"], ...Object.entries(SLOTS)]) {
             const b = el("button", "", label);
             b.type = "button";
             b.dataset.slot = id;
+            if (SLOT_TIPS[id]) b.title = SLOT_TIPS[id];
             b.setAttribute("aria-pressed", String(filterState.cardSlot === id));
             b.addEventListener("click", () => { filterState.cardSlot = id; cardsChart(); });
             slotSeg.append(b);
