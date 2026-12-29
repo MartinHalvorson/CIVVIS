@@ -42,7 +42,7 @@ local function game(refuse, set, X0)
 	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, CivvisSoloPact = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {} }
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
-	hooks.CivvisSoloCheckMark = {}
+	hooks.CivvisSoloCheckMark, hooks.CivvisSoloHeard = {}, {}
 	hooks.move, hooks.attack, hooks.done = {}, {}, {}
 	hooks.moved, hooks.playback = {}, {}
 	hooks.coreEnd, hooks.coreDeactivated = {}, {}
@@ -302,6 +302,7 @@ local function game(refuse, set, X0)
 		GetInterfaceMode = function() return "move" end },
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
 			CivvisSoloCheckMark = event(hooks.CivvisSoloCheckMark),
+			CivvisSoloHeard = event(hooks.CivvisSoloHeard),
 			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
 		Events = { PlayerTurnActivated = event(hooks.activated),
@@ -950,6 +951,64 @@ do
 	fire(h.hooks.done); fight(18); fire(h.hooks.camera)
 	assert(h.camera[2]==5, "ignore a battle outside the person's sight")
 	h.shutdown(); h.camera=nil; move(); assert(not h.camera)
+end
+-- Combat is a temporary camera target. A missing end notification on
+-- one seat must not silence the next seat's visible movement.
+do
+	local h = game(0, {embedded=true, lineup="site"})
+	local hidden, style, restore
+	local zoom = .45
+	h.shared.Options = {GetUserOption=function(_, key)
+		if key == "LookAtPlayerOffTurnCombatZoomLevel" then return .77 end
+		return style
+	end}
+	h.shared.UserConfiguration = {IsQuickMovement=function() return false end, IsQuickCombat=function() return false end}
+	h.shared.ComponentType = {UNIT=7}
+	h.shared.PlayersVisibility = {[0]={IsVisible=function() return true end,
+		IsUnitVisible=function(_,unit) return unit.id ~= hidden end}}
+	h.shared.UnitManager.GetUnit=function(_,id)
+		return {id=id, GetX=function() return 8 end, GetY=function() return 3 end}
+	end
+	h.shared.UI.GetMapZoom=function() return zoom end
+	h.shared.UI.SetRestoreMapZoom=function(value) restore = value end
+	h.shared.UI.RestoreMapZoom=function() zoom, restore = restore, nil end
+	fire(h.hooks.loaded); h.toFirst(); h.frame(.01)
+	local function fight(defender)
+		h.camera = nil
+		fire(h.hooks.attack,{{playerID=1,componentType=7,componentID=42},
+			{playerID=defender,componentType=7,componentID=43},x=6,y=4})
+		return h.camera
+	end
+	style = 2
+	assert(fight(2))
+	zoom = h.camera[3] or zoom
+	-- No CombatVisEnd for this first seat. Reserve the next rival
+	-- directly, as the first seat left without its normal End Turn.
+	h.close(1); h.X.CivvisSoloMark(2, true); h.open(2); h.frame(.01)
+	assert(h.X.CivvisSoloOpen and h.X.CivvisSoloOpen.seat == 2)
+	h.camera=nil; fire(h.hooks.move,2,44,8,3)
+	assert(h.camera and h.camera[1]==8, "an old fight blocked movement on the next seat")
+	assert(zoom == .45 and not restore, "an unfinished fight left the camera zoomed")
+	fire(h.hooks.done); h.close(2); h.toFirst(); h.frame(.01)
+	style = 1
+	hidden = 42
+	assert(not fight(2), "a hidden attacker must not direct the camera")
+	fire(h.hooks.done)
+	hidden = 43
+	assert(not fight(2), "a hidden defender must not direct the camera")
+	fire(h.hooks.done)
+	assert(fight(0), "a player still sees an attack against their own unit")
+	fire(h.hooks.done)
+	hidden, style = nil, 2
+	assert(fight(2) and h.camera[3] == .77 and restore == .45, "use off-turn combat zoom and preserve the original")
+	fire(h.hooks.done)
+	h.agent.UI.RequestAction("end")
+	for _=1,12 do h.frame(.1) end
+	assert(h.localPlayer==1 and h.observer==0)
+	assert(fight(2)); fire(h.hooks.camera)
+	assert(h.camera[3] == .77, "the handoff must keep combat zoom until playback ends")
+	fire(h.hooks.done); fire(h.hooks.camera)
+	assert(h.camera[3] == .45, "return to the person's zoom after combat")
 end
 -- The camera leaves a person who looks around alone. The map glides one tile
 -- a frame to where LookAtPlot sent it, unless `now` asks for a jump.
@@ -2300,6 +2359,63 @@ assert(select(2, woo(90)) == "friendship_cooldown" and woo(91))
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); g.deaf = true
 assert(woo(8) and #g.talks == 1 and (g.X.CivvisSoloWooed or {})[1] == nil); g.unheard, g.deaf = nil, nil
 assert(woo(20) and #g.talks == 2 and g.X.CivvisSoloWooed[1].times == 1)
+-- A reload can be the very next turn. Only the saved game properties
+-- survive a fresh session, and only the game thread can write them.
+do
+	local function loadTurn(turn, properties)
+		g = game(0, person)
+		g.turn = turn
+		for id, player in pairs(g.shared.Players) do
+			function player:GetProperty(key) return properties[id .. "/" .. key] end
+			function player:SetProperty(key, value)
+				assert(g.core, "no game writes on the UI thread")
+				properties[id .. "/" .. key] = value
+			end
+		end
+		fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+	end
+	local function anotherAsks(turn)
+		g.turn, g.X.CivvisSoloOpen = turn, { seat = 2, turn = turn }
+		local ok, why = g.other(2).CivvisSolo.befriend(0)
+		g.X.CivvisSoloOpen = nil
+		return ok, why
+	end
+	local save = {}
+	loadTurn(8, save)
+	assert(woo(8) and #g.talks == 1)
+	loadTurn(9, save)
+	assert(select(2, woo(9)) == "friendship_cooldown" and #g.talks == 0, "reload lost the first refusal")
+	assert(select(2, anotherAsks(12)) == "friendship_cooldown", "a different leader waits too")
+	assert(select(2, woo(22)) == "friendship_cooldown" and woo(23) and #g.talks == 1)
+	loadTurn(24, save)
+	assert(select(2, woo(52)) == "friendship_cooldown" and woo(53), "reload lost the second refusal")
+	loadTurn(54, save)
+	g.befriended = { ["1+0"] = 54 }
+	assert(woo(76) and g.X.CivvisSoloWooed[1].times == 1, "accepted friendship resets the count")
+	loadTurn(10, save)
+	assert(woo(10) and g.X.CivvisSoloWooed[1].times == 1, "ignore a date from the future")
+	loadTurn(9, {})
+	assert(woo(9), "no history in an older save")
+	loadTurn(9, {["0/CivvisSoloFriend1_1"] = "8|0", ["0/CivvisSoloFriend1_2"] = "missing",
+		["0/CivvisSoloFriend1_3"] = "8|99", ["3/CivvisSoloFriend1_1"] = "8|1"})
+	assert(woo(9), "malformed data and another player's history do not veto a request")
+	local unheard = {}
+	loadTurn(8, unheard); g.deaf = true
+	assert(woo(8) and #g.talks == 1)
+	loadTurn(9, unheard)
+	assert(woo(9) and g.X.CivvisSoloWooed[1].times == 1, "a suppressed request never starts a wait")
+	-- Saying yes resets one leader's refusal count, but nobody else
+	-- should ask immediately afterwards.
+	loadTurn(8, {})
+	assert(woo(8))
+	g.pacts[1], g.befriended = "1+0", { ["1+0"] = 8 }
+	assert(select(2, woo(9)) == "friendship_not_offered")
+	assert(select(2, anotherAsks(9)) == "friendship_cooldown", "another request just after saying yes")
+	assert(anotherAsks(13), "the next leader can ask after five turns")
+	loadTurn(15, {})
+	g.shared.UI.RequestPlayerOperation = function() error("game shutting down") end
+	assert(woo(15) and not woo(16), "failed persistence does not erase this session's wait")
+end
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 offers(g, 0); g.X.CivvisSoloAsks[3] = { { to = 0, kind = "DECLARE_FRIEND", turn = 7 } }
 theirs(g); assert(#g.deals == 1 and #g.talks == 0 and (g.X.CivvisSoloWooed or {})[3] == nil)

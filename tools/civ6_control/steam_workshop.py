@@ -42,10 +42,12 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import ctypes
 import json
 import os
 import re
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -179,14 +181,63 @@ def ready(state: int) -> bool:
     return bool(state & INSTALLED) and not state & (NEEDS_UPDATE | DOWNLOADING | DOWNLOAD_PENDING)
 
 
+def _offline(lib) -> bool:
+    # Init and GetItemState both work with a signed-out client's cached
+    # subscription. Use the game's own accessor when its SDK exports it.
+    user = getattr(lib, "SteamAPI_SteamUser_v021", None)
+    online = getattr(lib, "SteamAPI_ISteamUser_BLoggedOn", None)
+    if not user or not online:
+        return False
+    user.restype = ctypes.c_void_p
+    online.argtypes, online.restype = [ctypes.c_void_p], ctypes.c_bool
+    handle = user()
+    return bool(handle) and not online(handle)
+
+
+class _Callback(ctypes.Structure):
+    """CallbackMsg_t from steam_api_internal.h."""
+    _fields_ = [("user", ctypes.c_int32), ("kind", ctypes.c_int32),
+                ("data", ctypes.c_void_p), ("size", ctypes.c_int32)]
+
+
+def _download_callbacks(lib, pipe):
+    """Pump this child's Steam pipe. DownloadItemResult_t is a broadcast,
+    not a call result. GetItemState can still describe the previous files.
+    """
+    init, run, get, free = (getattr(lib, "SteamAPI_ManualDispatch_" + name, None)
+                            for name in ("Init", "RunFrame", "GetNextCallback", "FreeLastCallback"))
+    if not all((init, run, get, free)):  # The older Windows SDK predates manual dispatch.
+        return None
+    run.argtypes = free.argtypes = [ctypes.c_int32]
+    init.restype = run.restype = free.restype = None
+    get.argtypes, get.restype = [ctypes.c_int32, ctypes.POINTER(_Callback)], ctypes.c_bool
+    # isteamugc.h: k_iSteamUGCCallbacks + 6. Steam packs callbacks to
+    # four bytes on macOS/Linux and eight on Windows.
+    layout = struct.Struct("<I4xQi4x" if sys.platform == "win32" else "<IQi")
+    init()
+
+    def pump():
+        results = {}
+        msg = _Callback()
+        run(pipe)
+        while get(pipe, ctypes.byref(msg)):
+            try:
+                if msg.kind == 3406 and msg.data and msg.size == layout.size:
+                    app, item, status = layout.unpack(ctypes.string_at(msg.data, msg.size))
+                    if app == int(env.STEAM_APP_ID):
+                        results[item] = status
+            finally:
+                free(pipe)
+        return results
+    return pump
+
+
 def _child(library: str, item_ids: list[int], timeout_s: float, *, state_only: bool = False) -> dict:
     """Run in its own process, from a folder holding `steam_appid.txt`.
 
     One Steam session for every item: `{"items": {id: result}}`, where a result
     is the install folder or an `error`.
     """
-    import ctypes
-
     interface = ugc_interface(Path(library))
     dll_dir = None
     if hasattr(os, "add_dll_directory") and Path(library).parent.is_dir():
@@ -245,6 +296,11 @@ def _child(library: str, item_ids: list[int], timeout_s: float, *, state_only: b
         state_of.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
         if state_only:
             return {"items": {str(item): {"state": state_of(ugc, item)} for item in item_ids}}
+        if _offline(lib):
+            return {"items": {str(item): {"error": f"Steam is offline. Go online and sign in to Steam "
+                                                   f"on this computer, then retry item {item}."}
+                              for item in item_ids}}
+        pump = _download_callbacks(lib, pipe)
         download = lib.SteamAPI_ISteamUGC_DownloadItem
         download.restype = ctypes.c_bool
         download.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_bool]
@@ -259,16 +315,29 @@ def _child(library: str, item_ids: list[int], timeout_s: float, *, state_only: b
             if download(ugc, item_id, True):
                 pending.append(item_id)
             else:
-                results[str(item_id)] = {"error": f"Steam refused to download item {item_id}"}
+                results[str(item_id)] = {"error": f"Steam refused to download item {item_id}. "
+                                                  "Check the item ID and sign in to Steam online."}
         deadline = time.monotonic() + timeout_s
-        if pending:
-            # Give Steam one callback tick after DownloadItem so an outdated
-            # cached item transitions out of plain INSTALLED before we read it.
+        confirmations = {}
+        if pending and not pump:
+            # Compatibility with the game's older Steam library.
             lib.SteamAPI_RunCallbacks()
             time.sleep(0.25)
         while pending and time.monotonic() < deadline:
-            lib.SteamAPI_RunCallbacks()
+            if pump:
+                confirmations.update(pump())
+            else:
+                lib.SteamAPI_RunCallbacks()
             for item_id in list(pending):
+                if pump:
+                    if item_id not in confirmations:
+                        continue
+                    status = confirmations[item_id]
+                    if status != 1:  # k_EResultOK
+                        results[str(item_id)] = {"error": f"Steam failed to download item {item_id} "
+                                                          f"(EResult {status}). Check Steam Downloads."}
+                        pending.remove(item_id)
+                        continue
                 state = state_of(ugc, item_id)
                 if not ready(state):
                     continue
@@ -282,11 +351,13 @@ def _child(library: str, item_ids: list[int], timeout_s: float, *, state_only: b
                         "size": size.value, "time_updated": stamp.value,
                         "state": state, "legacy": bool(state & LEGACY)}
                     pending.remove(item_id)
-            time.sleep(0.25)
+            if pending:
+                time.sleep(0.25)
         for item_id in pending:
+            reason = (f"Steam did not confirm the download of item {item_id}"
+                      if pump and item_id not in confirmations else f"item {item_id} was not installed")
             results[str(item_id)] = {
-                "error": f"item {item_id} was not installed within {timeout_s:.0f}s "
-                         f"(state {state_of(ugc, item_id)})"}
+                "error": f"{reason} within {timeout_s:.0f}s (state {state_of(ugc, item_id)})"}
         return {"items": results}
     finally:
         lib.SteamAPI_Shutdown()
@@ -327,7 +398,7 @@ def _session(item_ids, *, state_only: bool = False, timeout_s: float = SESSION_S
         raise RuntimeError(str(exc)) from exc
     if not library.is_file():
         raise RuntimeError(f"no Steam API library at {library}")
-    ids = [str(int(item)) for item in item_ids]
+    ids = list(dict.fromkeys(str(int(item)) for item in item_ids))
     with lock(), tempfile.TemporaryDirectory(prefix="civvis-workshop-") as tmp:
         if game_pids():
             raise RuntimeError("a Civilization VI game started; the download waits for no game")
@@ -346,10 +417,27 @@ def _session(item_ids, *, state_only: bool = False, timeout_s: float = SESSION_S
     if not lines:
         raise RuntimeError(f"the Steam helper said nothing (exit {done.returncode}): "
                            f"{(done.stderr or '').strip()[-300:]}")
-    result = json.loads(lines[-1])
+    try:
+        result = json.loads(lines[-1])
+    except ValueError as exc:
+        raise RuntimeError("the Steam helper returned invalid JSON") from exc
+    if not isinstance(result, dict) or done.returncode:
+        raise RuntimeError(f"the Steam helper failed (exit {done.returncode})")
     if "error" in result:
         raise RuntimeError(result["error"])
-    return {int(item): value for item, value in result["items"].items()}
+    items = result.get("items")
+    if not isinstance(items, dict):
+        raise RuntimeError("the Steam helper returned no item results")
+    answers = {}
+    for item in ids:
+        answer = items.get(item)
+        if not isinstance(answer, dict):
+            answer = {"error": f"the Steam helper returned no result for item {item}"}
+        elif not state_only and "error" not in answer and (
+                not isinstance(answer.get("folder"), str) or not answer["folder"].strip()):
+            answer = {"error": f"the Steam helper returned no folder for item {item}"}
+        answers[int(item)] = answer
+    return answers
 
 
 def subscribed(item_id: int) -> bool | None:
@@ -410,8 +498,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "details":
         print(json.dumps(details(args.items), indent=1))
         return 0
-    print(json.dumps(download_many(args.items), indent=1))
-    return 0
+    try:
+        downloads = download_many(args.items)
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(json.dumps({"error": str(exc)}, indent=1))
+        return 1
+    print(json.dumps(downloads, indent=1))
+    return int(any(not downloads.get(item, {}).get("folder") or "error" in downloads[item]
+                   for item in args.items))
 
 
 if __name__ == "__main__":
