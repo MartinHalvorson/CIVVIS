@@ -407,6 +407,7 @@ end
                     g.settings = lua.table_from({"WORLD_BUILDER": False, "GAME_START_ERA": numbers[era], "RULESET": rules})
                     params = g.create()
                     self.assertEqual(g.settings.CIVVIS_LINEUP, "site" if local else "firaxis")
+                    self.assertIs(g.settings.CIVVIS_SHOW_STRATEGIES, True if local else None)
                     self.assertEqual(bool(params.CivvisBonuses), local and era in verify.START_ERAS)
                     g.connected = not local
                     for choice in ("site", "mixed", "split"):
@@ -421,10 +422,10 @@ end
                         if local:
                             box = params.CivvisShowStrategies
                             self.assertTrue(box.Visible and box.Enabled)
-                            self.assertIs(box.Value, False)
-                            g.menu.SetParameterValue(g.menu, box, True)
-                            self.assertIs(g.refresh().CivvisShowStrategies.Value, True)
-                            self.assertIs(g.settings.CIVVIS_SHOW_STRATEGIES, True)
+                            self.assertIs(box.Value, True)
+                            g.menu.SetParameterValue(g.menu, box, False)
+                            self.assertIs(g.refresh().CivvisShowStrategies.Value, False)
+                            self.assertIs(g.settings.CIVVIS_SHOW_STRATEGIES, False)
                             self.assertIs(g.settings.CIVVIS_OPEN_BOOK, False)
                         if lobby == "single":
                             g.menu.SetParameterValue(g.menu, check_switches(False, True).CivvisLastSeen, True)

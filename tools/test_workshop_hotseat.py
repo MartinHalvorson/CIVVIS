@@ -139,6 +139,10 @@ function include(name)
 end
 """ + body + r"""
 local p=CivvisPracticePort
+assert(p.discards("builder_naval_land_clear",{}))
+assert(p.discards("order_verified",{order_kind="unit"}))
+assert(not p.discards("order_verified",{order_kind="buy"}))
+assert(not p.discards("orders",{}))
 p.emit("state",{turn=1},"{}")
 assert(calls==1 and p.ready(1,0)==1 and p.rows(1,0)[1].subject==5)
 here=0

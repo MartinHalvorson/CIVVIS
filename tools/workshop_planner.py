@@ -89,7 +89,7 @@ def source_id() -> str:
 # Test driver only. Read framed bytes so embedded tabs, line endings and empty
 # answers cannot be normalized by a shell or a text-mode pipe. The same Lua
 # image is shared between seats but each match gets fresh mutable state.
-DRIVER = r"""
+DRIVER = worker.LUA_IO + r"""
 function include(name) dofile(name..".lua") end
 local function elapsed(start)
     if measure then io.write(math.floor((os.clock()-start)*1000000+0.5),"\n") end
@@ -108,8 +108,8 @@ while true do
         elapsed(start)
         collectgarbage("collect")
     else
-        local request = assert(io.read(tonumber(n)))
-        local expected = assert(io.read(tonumber(k)))
+        local request = readBytes(tonumber(n))
+        local expected = readBytes(tonumber(k))
         start = os.clock()
         local answer = AI:decide(request)
         elapsed(start)
@@ -173,11 +173,13 @@ class _LuaCases(worker.Instance):
             if len(self.genomes) == 1:
                 self.turns.append(header["turn"])
         tag = f"{plan}/{header['format']}/{header['turn']}/{header['frame']}"
-        line = json.dumps(header, separators=(",", ":")).encode() + b"\n"
-        self.stream.write(f"{tag} {len(line) + len(events)} {len(expected)}\n".encode())
+        line = worker.lua_request(json.dumps(header, separators=(",", ":")).encode() + b"\n")
+        events = worker.lua_request(events)
+        reply = worker.lua_request(expected)
+        self.stream.write(f"{tag} {len(line) + len(events)} {len(reply)}\n".encode())
         self.stream.write(line)
         self.stream.write(events)
-        self.stream.write(expected)
+        self.stream.write(reply)
         return expected
 
 
@@ -193,7 +195,7 @@ for name in io.lines() do
     assert(file:close())
 end
 """
-    subprocess.run(["lua5.1", "-e", script], cwd=directory, check=True,
+    subprocess.run([worker.lua_command(), "-e", script], cwd=directory, check=True,
                    input="".join(name + "\n" for name in pages).encode(), timeout=120)
     return compiled
 
@@ -219,7 +221,7 @@ def replay(directory: Path, wasm: Path, recordings: tuple[Path, ...], groups: li
         folder = compiled if compiled is not None and events != recordings[0] else directory
         stream = streams[game]
         stream.seek(0)
-        result = subprocess.run(["lua5.1", "-e", driver], cwd=folder, stdin=stream,
+        result = subprocess.run([worker.lua_command(), "-e", driver], cwd=folder, stdin=stream,
                                 stdout=subprocess.PIPE, check=True, timeout=3600)
         if samples is not None:
             sample = cpu_sample(result.stdout, groups[i], turns[i][events])
@@ -428,6 +430,7 @@ def from_run(run: int) -> tuple[dict[str, str], dict]:
             raise ValueError("qualification belongs to different planner inputs")
         pages, report = result
         tested.pop("lua_cpu_us", None)
+        tested.pop("lua_wall_us", None)
         if tested != dict(report, planner_size=footprint(pages)):
             raise ValueError("planner cache differs from the qualification report")
         shared = workshop_sources.local()
@@ -487,5 +490,5 @@ if __name__ == "__main__":
     print(f"Planner Lua {size['bytes']:,} bytes in {size['files']} files, largest with CRLF "
           f"{size['largest_crlf']:,} of {size['known_good']:,} known to load", file=sys.stderr)
     if measurements:
-        result["lua_cpu_us"] = measurements
+        result[f"lua_{worker.LUA_CLOCK}_us"] = measurements
     print(json.dumps(result, indent=2))

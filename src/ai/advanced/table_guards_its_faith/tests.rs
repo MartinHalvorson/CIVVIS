@@ -240,3 +240,41 @@ fn with_the_gene_a_strangers_faith_is_still_answered() {
         assert!(ai.answers_the_faith_of(&g, 0, 1), "{why}");
     }
 }
+
+#[test]
+fn a_small_table_that_met_the_persons_faith_still_spares_its_own_crusade() {
+    // Seat 1 plays for Religion beside us; the person in seat 3 founded one too,
+    // which is what makes a live seat answer a faith without the gene.
+    let mut g = level_board(4);
+    g.players[3].religion = Some("Islam".into());
+    let mut ai = told(&mut g, "jack:me,holy,tourist", Some(3));
+    ai.disable_faith_war_at_match_point_2();
+    assert!(ai.fights_the_converter());
+    assert!(ai.answers_the_faith_of(&g, 0, 3), "the person's");
+    assert!(!ai.answers_the_faith_of(&g, 0, 1), "our own table's");
+}
+
+#[test]
+fn a_table_reads_no_threat_in_its_own_crusade() {
+    let mut g = level_board(5);
+    // The founder and two others follow the religion: 60% of the civilizations.
+    for pid in 1..4 {
+        let city = g.player_city_ids(pid)[0];
+        let city = g.cities.get_mut(&city).unwrap();
+        city.atheist_pressure = 0.0;
+        city.pressure.insert(THEIRS.into(), 600.0);
+    }
+    let table = "jack:me,holy,tourist,swing";
+    let religion = (GrandStrategy::Religion, 60);
+    let ai = told(&mut g, table, Some(4));
+    assert_ne!(ai.rival_pressure(&g, 1).0, GrandStrategy::Religion);
+    // The person's religion counts, and so does a stranger's.
+    let ai = told(&mut g, table, Some(1));
+    assert_eq!(ai.rival_pressure(&g, 1), religion);
+    let ai = told(&mut g, "jack:me", Some(4));
+    assert_eq!(ai.rival_pressure(&g, 1), religion);
+    // The rival that plays for it goes on reading the race.
+    let mut ai = told(&mut g, "holy:me,jack,tourist,swing", Some(4));
+    ai.victory_target = Some(VictoryTarget::Religion);
+    assert_eq!(ai.rival_pressure(&g, 1), religion);
+}

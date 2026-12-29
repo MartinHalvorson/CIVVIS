@@ -229,8 +229,26 @@ local Options = setmetatable({
         return originalOptions.SetAudioOption(group, bus, ...)
     end
 }, {__index=originalOptions})
+-- The simulated human never opens production. The stock Close()
+-- plays a sound and signals this event even on a hidden panel.
+LuaEvents.ProductionPanel_Close.Add(function()
+    if ExposedMembers.CivvisSoloHandoff or ExposedMembers.CivvisSoloOpen then
+        Automation.Log("CIVVISLAB production closed\n")
+    end
+end)
 -- In the same disposable copy check every controller update. A complete
 -- return in the event log alone cannot catch hiding the HUD in advance.
+-- The trial uses the default wait. Hide HUD between turns moves these
+-- screen-sized groups without fading them (InGame.xml:17,34,47,76).
+local groups = {"HUD", "TopLevelHUD", "PartialScreens", "WorldViewControls"}
+local function checkPlacement()
+    local width, height = UIManager:GetScreenSizeVal()
+    for _, name in ipairs(groups) do
+        local group = ContextPtr:LookUpControl("/InGame/"..name)
+        assert(group and math.abs(group:GetOffsetX()) < width and math.abs(group:GetOffsetY()) < height)
+        if name == "HUD" then assert(group:IsHidden() == false and group:GetAlpha() == 1) end
+    end
+end
 local sawPlayback = false
 local function checkFrame()
     local open = ExposedMembers.CivvisSoloOpen
@@ -245,10 +263,10 @@ local function checkFrame()
         Automation.Log("CIVVISLAB playback normal\n")
         sawPlayback = true
     end
-    local hud = ContextPtr:LookUpControl("/InGame/HUD")
+    checkPlacement()
     local icons = UILens.IsLayerOn(UILens.CreateLensLayerHash("Yield_Icons"))
     local city = UILens.IsLayerOn(UILens.CreateLensLayerHash("City_Yields"))
-    assert(Game.GetLocalPlayer() == 0 and Game.GetLocalObserver() == 0 and hud and hud:GetAlpha() == 1
+    assert(Game.GetLocalPlayer() == 0 and Game.GetLocalObserver() == 0
            and icons == UserConfiguration.ShowMapYield() and not city)
     return open.seat
 end
@@ -305,6 +323,8 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: 
     playback = False
     with records.open(encoding="utf-8-sig", errors="replace") as stream:
         for line in stream:
+            if line.startswith("CIVVISLAB production "):
+                raise ValueError("handoff closed the production panel")
             if line.startswith("CIVVISLAB mixer "):
                 raise ValueError("handoff changed the mixer")
             if trace and line.rstrip() == "CIVVISLAB playback normal":
@@ -347,7 +367,13 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: 
                 pending = stamp
     # The game verifier requires each seat to finish every round. Do not
     # let a missing pair in a later round pass on first-round coverage.
-    if not seen or seen != dict.fromkeys(expected, rounds) or pending is not None or (trace and sampled != seen.keys()):
+    # A second, protected switch is still an extra map update. Name the
+    # seat and count so a retry can be distinguished from a missing turn.
+    for seat in expected:
+        count = seen.get(seat, 0)
+        if count != rounds:
+            raise ValueError(f"handoff coverage mismatch for seat {seat} (expected {rounds}, observed {count})")
+    if not seen or seen.keys() != set(expected) or pending is not None or (trace and sampled != seen.keys()):
         raise ValueError("missing handoff coverage")
     result = dict(seats=sorted(seen), restored=returns, same_frame=True, yields=yields)
     if trace:
@@ -356,7 +382,7 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: 
         # Record long frames for comparisons on the same machine and save.
         # The privacy and continuity checks above apply at any render speed.
         frames.sort()
-        result.update(checked_frames=len(frames), mixer_writes=0, normal_playback=True,
+        result.update(checked_frames=len(frames), mixer_writes=0, production_closes=0, normal_playback=True,
                       frame_ms=dict(p95=frames[math.ceil(.95 * len(frames)) - 1],
                                     p99=frames[math.ceil(.99 * len(frames)) - 1],
                                     maximum=frames[-1], over_100=sum(ms > 100 for ms in frames)))

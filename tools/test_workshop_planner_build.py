@@ -110,39 +110,42 @@ class Replay(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp)
             for name, text in pages.items():
-                (source / name).write_text(text)
+                (source / name).write_bytes(text.encode())
             folder = release._compile_pages(source, pages)
             self.assertCountEqual((p.name for p in folder.iterdir()), pages)
             for name, text in pages.items():
                 self.assertEqual((source / name).read_bytes(), text.encode())
                 self.assertTrue((folder / name).read_bytes().startswith(b"\x1bLua"))
             for directory in (source, folder, folder):
-                reply = subprocess.check_output(["lua5.1", "-e", release.DRIVER], cwd=directory, input=b"")
-                self.assertEqual(reply, b"page 1\n")
+                reply = subprocess.check_output([release.worker.lua_command(), "-e", release.DRIVER],
+                                                cwd=directory, input="", text=True)
+                self.assertEqual(reply, "page 1\n")
             with self.assertRaises(FileExistsError):
                 release._compile_pages(source, pages)
 
     def test_lua_gets_the_genome_and_every_verified_frame_once(self):
         plans = ["workshop:jack", "civvis"]
         expected = bytearray()
-        replies = iter([b'{"id":"jack"}', b"move\n", b"", b'{"id":"live"}', b"buy\n", b"sell\n"])
+        replies = iter([b'{"id":"jack"}', b"move\r\n", b"", b'{"id":"live"}', b"buy\n", b"sell\n"])
 
         def verify(instance, native, events, agents, limit, output):
             self.assertEqual((agents, limit, output), (plans, 0, "tsv"))
             for plan in agents:
                 instance.reset()
                 expected.extend(b"reset 0 0\n")
-                for fmt, turn, frame, data in [("genome", 0, 0, b""), ("tsv", 9, 0, b"first\n"),
-                                                ("tsv", 9, 1, b"more\n")]:
+                for fmt, turn, frame, data, wire in [("genome", 0, 0, b"", b""),
+                                                     ("tsv", 9, 0, b"first\n", b"first\n"),
+                                                     ("tsv", 9, 1, b"more~\x1a\n", b"more~~~z\n")]:
                     header = dict(plan=plan, format=fmt, turn=turn, frame=frame)
                     answer = instance.ask(header, data)
-                    request = json.dumps(header, separators=(",", ":")).encode() + b"\n" + data
+                    request = json.dumps(header, separators=(",", ":")).encode() + b"\n" + wire
+                    answer = answer.replace(b"\r", b"~r")
                     expected.extend(f"{plan}/{fmt}/{turn}/{frame} {len(request)} {len(answer)}\n".encode())
                     expected.extend(request + answer)
             return {p: dict(frames=2, orders=1, replans=1) for p in plans}
 
         def lua(cmd, *, stdin, **kwargs):
-            self.assertEqual(cmd[0], "lua5.1")
+            self.assertEqual(cmd[0], shutil.which("lua5.1") or "lua5.1")
             self.assertEqual(stdin.read(), expected)
             return subprocess.CompletedProcess(cmd, 0, b"3\n1\n2\n7\n9\n2\n3\n4\n5\n")
 

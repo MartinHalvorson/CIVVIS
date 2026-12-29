@@ -1,42 +1,43 @@
-[b]CIVVIS replaces Civ VI’s built-in AI in Single Player.[/b] Your opponents plan cities, choose research, negotiate trades and move units under fog of war.
+[b]CIVVIS replaces Civ VI’s built-in AI in Single Player with a full custom planning engine[/b] — not just priority-weight tweaks. Your opponents plan cities, choose research, negotiate fair trades and move units under full fog of war, with zero hidden cheats.
 
-The open-source AI runs offline inside Civ VI without a language model. [b]No external app, separate account or API key required.[/b]
+Trained across millions of simulated games at [url=https://civvis.ai/]civvis.ai[/url], the open-source AI runs 100% offline inside Civ VI without a language model. [b]No external app, separate account or API key required.[/b]
 
 [h2]Start your first game[/h2]
 [olist]
 [*]Close Civ VI, click [b]Subscribe[/b] and wait for the download.
-[*]Open [b]Single Player → Create Game[/b]. Leave [b]Choose AI[/b] on [b]CIVVIS - civvis.ai lineup[/b] and opponents on [b]Computer[/b]. Pick a difficulty and start.
+[*]Open [b]Single Player → Create Game[/b]. Leave [b]Choose AI[/b] on [b]CIVVIS - civvis.ai lineup[/b] and opponents on [b]Computer[/b]. Pick a difficulty and start (or customize opponent bonuses in Advanced Setup).
 [*]After the first computer turn, open [b]Reports → Global[/b]. Click [b]CIVVIS active[/b] for victory pace, strategy guides and [b]Your Elo[/b], an offline rating estimate.
 [/olist]
 [b]Missing Choose AI?[/b] Enable CIVVIS AI fix under [b]Additional Content → Mods[/b]. In Advanced Setup, look above Game Difficulty.
 
 [h2]Choose AI[/h2]
 [list]
-[*][b]CIVVIS - civvis.ai lineup[/b] (default) — Each opponent keeps its [url=https://civvis.ai/charts/elo-rankings/]ranked strategy[/url] when you reload.
-[*][b]CIVVIS - Mixed AI Strategies[/b] — Give opponents different goals. Try five in Gathering Storm with all victories enabled.
-[*][b]CIVVIS + Firaxis[/b] — Face both AIs with at least two computer opponents.
-[*][b]Firaxis (original AI)[/b] — Turn CIVVIS off for this game.
+[*][b]CIVVIS - civvis.ai lineup[/b] (default) — Mixes top-rated [url=https://civvis.ai/charts/elo-rankings/]ranked strategies[/url]; each opponent keeps its plan when you reload.
+[*][b]CIVVIS - Mixed AI Strategies[/b] — Give opponents different victory goals. Try five in Gathering Storm with all victories enabled.
+[*][b]CIVVIS + Firaxis[/b] — Alternate CIVVIS and stock Firaxis AI on one map (with at least two computer opponents).
+[*][b]Firaxis (original AI)[/b] — Turn CIVVIS off for this game without unsubscribing.
 [/list]
-For a space race, pick [b]MoonshotMaven[/b].
+Or pick one of 8 named playbooks directly — for example, [b]MoonshotMaven[/b] for a space race or [b]SiegeTheDay[/b] for war.
 
-Enable [b]Show CIVVIS strategies[/b], then hover over a leader’s portrait to see their strategy and bonuses.
+In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’ve met to see their strategy and bonuses. [b]Show CIVVIS strategies[/b] is on by default. Uncheck it to keep strategies secret.
 
 [h2]Advanced Setup[/h2]
 [list]
-[*][b]CIVVIS bonuses[/b] — Change [b]Match game difficulty[/b] to [b]Lv 4 (Prince) - No bonuses[/b] even on Deity, or raise bonuses to [b]Lv 10 (Deity+2)[/b].
-[*][b]Faster CIVVIS turns[/b] — Skip some planning checks to shorten late-game turns.
-[*][b]CIVVIS competition tactics[/b] — On by default. The AI may attack sooner with a stronger army. Switch off for simulator settings.
+[*][b]CIVVIS bonuses[/b] — Defaults to [b]Match game difficulty[/b]. Switch to [b]Lv 4 (Prince) - No bonuses[/b] for a fair, zero-cheat match even on Deity, or raise bonuses up to [b]Lv 10 (Deity+2)[/b].
+[*][b]Faster CIVVIS turns[/b] — Skip extra exploration re-checks to shorten late-game turns on large maps (combat still re-plans).
+[*][b]CIVVIS competition tactics[/b] — On by default. Adds competitive economic and military rules (the AI may attack sooner with a stronger army). Switch off for baseline simulator settings.
 [*][b]CIVVIS open playbooks[/b] — In Reports, see recent decisions by leaders you’ve met.
+[*][b]Hide HUD between turns[/b] — Optional steady wait: hides the main interface and yield icons during AI turns to reduce flashing while you still watch the map, answer leaders, or press Escape.
 [/list]
 
 [h2]Compatibility and help[/h2]
 [list]
-[*][b]Rulesets[/b] — Standard Rules, Rise and Fall, and Gathering Storm. Scenarios and the tutorial keep their original AI.
+[*][b]Rulesets & platforms[/b] — Standard Rules, Rise and Fall, and Gathering Storm on Windows, macOS, and Linux / Steam Deck. Scenarios and the tutorial keep their original AI.
 [*][b]Other mods[/b] — Disable other AI overhauls (RHAI, Real Strategy, AI+). Quick Deals, Detailed Map Tacks and Extended Policy Cards are compatible.
 [*][b]Saves[/b] — Keep CIVVIS enabled. Changing lineups or bonuses requires a new game. Base game files stay untouched.
 [*][b]Hot Seat[/b] — Civ VI handles combat.
 [*][b]LAN and online[/b] — The host enables experimental network play under Choose AI. Everyone needs the same version. CIVVIS sets priorities and Civ VI issues orders.
-[*][b]Between turns[/b] — You can look around while the AI plans. If Civ VI retries the end of a turn, the interface briefly hides other players’ maps and yields.
+[*][b]Between turns[/b] — You can pan the map or inspect a city while the AI plans. Check [b]Hide HUD between turns[/b] in Advanced Setup for a steadier wait with less flashing. If Civ VI retries the end of a turn, the interface briefly hides other players’ maps and yields.
 [*][b]CIVVIS stopped[/b] — Civ VI takes over unit orders. Reload your save to retry.
 [/list]
 

@@ -433,6 +433,18 @@ impl AdvancedAi {
                     }
                     continue;
                 }
+                if offensive && ctx.field_active {
+                    if let Some(next) = self.embarked_spreader_detour(g, uid, target, ctx) {
+                        let acted = self.field_march_step(g, pid, uid, next);
+                        if acted && g.units.get(&uid).is_some_and(|unit| unit.pos == next) {
+                            think!(self.journal(), Faith, Decision,
+                                "Spreader {} sails around a guarded landing", uid;
+                                "the direct approach stalled and a safe first step follows a charted route";
+                                next);
+                        }
+                        return acted;
+                    }
+                }
                 break;
             }
             if self.quiet_march_step(g, pid, uid, target, 1) {

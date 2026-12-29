@@ -86,10 +86,11 @@ const SEEK_RADIUS: i32 = 12;
 const SEEK_ROUTE_TRIES: usize = 8;
 
 impl AdvancedAi {
-    /// Whether the gene acts for this seat: on, and
-    /// `religion-seat-charts-the-rivals` acts for it.
+    /// Whether the gene acts for this seat: on (or auto-armed on large
+    /// No-Barbarians planning games), and `religion-seat-charts-the-rivals`
+    /// acts for it.
     fn seeks_the_unseen_rival(&self, g: &Game, pid: usize) -> bool {
-        self.religion_seat_seeks_the_unseen_rival
+        (self.religion_seat_seeks_the_unseen_rival || self.large_no_barbarians_planning_game(g))
             && self.religion_seat_charts_the_rivals_active(g, pid)
     }
 

@@ -66,9 +66,10 @@ const ROAD_TRIGGER_BUILDINGS: [&str; 1] = ["market"];
 const ROAD_GOAL: &str = "cold_war";
 
 impl AdvancedAi {
-    /// On, an active Culture target, and the lane still open.
+    /// On (or auto-armed on large No-Barbarians planning games), an active
+    /// Culture target, and the lane still open.
     pub(super) fn culture_road_triggers_active(&self, g: &Game) -> bool {
-        self.culture_road_builds_its_triggers
+        (self.culture_road_builds_its_triggers || self.large_no_barbarians_planning_game(g))
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
     }
@@ -131,7 +132,7 @@ impl AdvancedAi {
         pos: Pos,
         improvement: &str,
     ) -> f64 {
-        if !self.culture_road_builds_its_triggers {
+        if !self.culture_road_triggers_active(g) {
             return 0.0;
         }
         let Some(pid) = g
@@ -143,9 +144,6 @@ impl AdvancedAi {
         else {
             return 0.0;
         };
-        if !self.culture_road_triggers_active(g) {
-            return 0.0;
-        }
         let mut max_short: Option<i64> = None;
         for (civic, spec) in &g.rules.civics {
             let Some(boost) = spec.boost.as_ref() else {

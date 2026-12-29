@@ -1,20 +1,23 @@
-//! Trade items disabled by two Multiplayer Helper 1.8.0 duel lobbies.
-//! See docs/CPL_DUELS.md for the source settings and scope.
+//! Trade items disabled by Multiplayer Helper 1.8.0 lobby presets.
+//! See docs/CPL_DUELS.md and docs/CPL_FFA_MARKET.md.
 
 use super::{DealItems, Game};
 use serde::{Deserialize, Serialize};
 
-#[cfg(test)]
-mod tests;
+mod barter;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DuelTrades {
     Ppl,
     RoyalRumble,
+    /// Selected explicitly by the private FFA simulator. A CPL practice
+    /// game may also be a team game and does not imply these terms.
+    CplFfa,
 }
 
 impl DuelTrades {
+    /// Choices for the two-player duel controls only.
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "ppl" => Some(Self::Ppl),
@@ -26,7 +29,10 @@ impl DuelTrades {
 
 impl Game {
     pub(super) fn duel_bars_gold(&self) -> bool {
-        self.duel_trades == Some(DuelTrades::RoyalRumble)
+        matches!(
+            self.duel_trades,
+            Some(DuelTrades::RoyalRumble | DuelTrades::CplFfa)
+        )
     }
 
     /// Gold can accompany a diplomatic proposal outside a TradeTerms bundle.
@@ -44,19 +50,28 @@ impl Game {
         let Some(profile) = self.duel_trades else {
             return Ok(());
         };
+        let lobby = match profile {
+            DuelTrades::Ppl => "PPL duel",
+            DuelTrades::RoyalRumble => "Royal Rumble duel",
+            DuelTrades::CplFfa => "CPL FFA",
+        };
         for items in [offer, request] {
             if !items.cities.is_empty() {
-                return Err("this duel excludes cities from deals".into());
+                return Err(format!("{lobby} terms exclude cities"));
+            }
+            if profile == DuelTrades::CplFfa && items.diplomatic_favor != 0.0 {
+                return Err("CPL FFA terms exclude Diplomatic Favor".into());
+            }
+            if matches!(profile, DuelTrades::Ppl | DuelTrades::CplFfa)
+                && !items.captured_spies.is_empty()
+            {
+                return Err(format!("{lobby} terms exclude captured spies"));
             }
             match profile {
-                DuelTrades::Ppl => {
-                    if !items.captured_spies.is_empty() {
-                        return Err("PPL duel terms exclude captured spies".into());
-                    }
-                }
-                DuelTrades::RoyalRumble => {
-                    if items.gold > 0.0 || items.gold_per_turn > 0.0 {
-                        return Err("Royal Rumble duel terms exclude Gold".into());
+                DuelTrades::Ppl => continue,
+                DuelTrades::RoyalRumble | DuelTrades::CplFfa => {
+                    if items.gold != 0.0 || items.gold_per_turn != 0.0 {
+                        return Err(format!("{lobby} terms exclude Gold"));
                     }
                     if items.resources.iter().any(|(resource, &count)| {
                         count > 0
@@ -66,7 +81,7 @@ impl Game {
                                 .get(resource)
                                 .is_some_and(|r| r.class == "strategic")
                     }) {
-                        return Err("Royal Rumble duel terms exclude strategic resources".into());
+                        return Err(format!("{lobby} terms exclude strategic resources"));
                     }
                 }
             }
@@ -74,3 +89,8 @@ impl Game {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod ffa_tests;
+#[cfg(test)]
+mod tests;

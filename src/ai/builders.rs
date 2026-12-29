@@ -204,7 +204,31 @@ impl BasicAi {
         builders: usize,
         military: usize,
     ) -> Option<f64> {
-        if !self.builders_cover_the_worked_backlog || self.minor || self.barb {
+        self.worked_backlog_claim_turns_when_armed(
+            self.builders_cover_the_worked_backlog,
+            g,
+            pid,
+            cid,
+            n_cities,
+            settlers,
+            builders,
+            military,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn worked_backlog_claim_turns_when_armed(
+        &self,
+        armed: bool,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        n_cities: usize,
+        settlers: usize,
+        builders: usize,
+        military: usize,
+    ) -> Option<f64> {
+        if !armed || self.minor || self.barb {
             return None;
         }
         let at_major_war = g.at_war_with_a_major(pid);

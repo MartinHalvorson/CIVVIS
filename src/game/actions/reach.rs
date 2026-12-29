@@ -30,6 +30,10 @@
 //!   and, belt and braces, a city changing hands: either drops
 //!   everything.
 //!
+//! **Envoys, Governors, Alliances and a Religion** reach the cities of others, so any action
+//! after which its seat's are not what they were drops everything. Culture it spent drops the
+//! cities a Trade Route joins to its own (`felt_abroad`).
+//!
 //! The unit roster's epoch, the city roster's generation and the seats' epoch beyond sight tell
 //! the last two, with the garrison plot at both ends. Anything else a step writes (the unit
 //! itself, sight, trails, zone-of-control flags) no city yield reads.
@@ -123,14 +127,16 @@ fn fold_dealings(p: &Player, mut watch: u64) -> u64 {
 impl Game {
     pub fn apply(&mut self, pid: usize, action: &Action) -> Result<(), String> {
         let watch = self.watch(pid, action);
+        let abroad = self.felt_abroad(pid);
+        let steps = matches!(watch, Watch::Step { .. });
         self.query_memo.action_begins(watch.meanwhile());
         let may_earn = self.may_earn_a_boost(pid, action);
         let result = self.take(pid, action);
-        self.stop_watching(pid, watch, result.is_ok());
+        self.stop_watching(pid, watch, abroad, result.is_ok());
         if result.is_ok() {
             self.earn_boosts_at_once(pid, may_earn);
         }
-        if self.query_memo.audits_rival_yields.get() {
+        if self.audits_kept_yields() && !(steps && crate::game::city::audits_every_game()) {
             self.audit_kept_after(action);
         }
         result
@@ -215,6 +221,22 @@ impl Game {
         }
     }
 
+    /// What `pid` has that is felt in the cities of others, whatever it does.
+    ///
+    /// * Its dealings. A unit bought or upgraded can be the one a city-state's quest asks
+    ///   for: its Envoy may make `pid` the Suzerain, whose wars the city-state joins, and
+    ///   those at war with a city-state lose what their own Envoys there pay.
+    /// * The Culture it ever spent, which makes its tourists at home. A new civic takes
+    ///   what waited for one, and a rival that is not culturally dominant over `pid` any
+    ///   more gets 4 Gold less from each Trade Route it sends here.
+    fn felt_abroad(&self, pid: usize) -> (u64, f64) {
+        if !self.query_memo.keeps_rival_yields.get() {
+            return (0, 0.0);
+        }
+        let seat = self.players.get(pid);
+        seat.map_or((0, 0.0), |p| (fold_dealings(p, 0), p.culture_lifetime))
+    }
+
     fn watch_step(&self, units: [Option<u32>; 2]) -> Watch {
         Watch::Step {
             units,
@@ -294,7 +316,7 @@ impl Game {
     }
 
     /// The action is over, `done` or refused: keep what it did not reach.
-    fn stop_watching(&self, pid: usize, watch: Watch, done: bool) {
+    fn stop_watching(&self, pid: usize, watch: Watch, before: (u64, f64), done: bool) {
         let memo = &self.query_memo;
         let epoch_now = self.map.tiles.epoch();
         let reach = match watch {
@@ -364,8 +386,14 @@ impl Game {
                 ActionReach::Board
             }
         };
+        let (dealings, culture) = self.felt_abroad(pid);
+        let reach = if dealings == before.0 {
+            reach
+        } else {
+            ActionReach::Board
+        };
         memo.action_ends(reach);
-        if reach == ActionReach::OwnCities {
+        if reach == ActionReach::OwnCities || culture != before.1 {
             self.forget_route_partners(pid);
         }
     }
