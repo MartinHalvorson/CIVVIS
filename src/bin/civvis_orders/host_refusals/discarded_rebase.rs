@@ -237,7 +237,7 @@ mod tests {
 
     #[test]
     fn require_an_idle_plane_a_confirmed_exit_and_consecutive_boards() {
-        for change in 0..8 {
+        for change in 0..10 {
             let (memory, mut previous, mut now) = berlin();
             match change {
                 0 => now.units[0].x = 49,
@@ -247,6 +247,8 @@ mod tests {
                 4 => now.units[1].activity = Some("operation".into()),
                 5 => now.frame = 2,
                 6 => previous.orders.swap(0, 1),
+                7 => previous.before.seat.local_player += 1,
+                8 => previous.turn -= 1,
                 _ => previous.orders.push(previous.orders[1].clone()),
             }
             let (orders, checks) = next(memory, previous, now, ABANDONED);
