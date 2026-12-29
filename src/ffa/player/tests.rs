@@ -511,6 +511,72 @@ fn watch_the_expiring_pact_without_vacating_another_city() {
         .all(|o| o.reason != "pact_expiring"));
 }
 
+#[test]
+fn a_peace_that_expires_between_openings_covers_the_exposed_town_once() {
+    let mut g = situation();
+    g.players[0].civics.insert(civvis::name!("early_empire"));
+    let home = (2, 10);
+    let reserve = (2, 11);
+    let unit = g.spawn_unit("swordsman", 0, reserve);
+    let rider = g.spawn_unit("horseman", 1, (4, 10));
+    let archer = g.spawn_unit("archer", 1, (4, 9));
+    let id = g.city_at(home).unwrap();
+    g.cities.get_mut(&id).unwrap().hp = 140;
+    g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
+    g.turn = g.peace_available_at(0, 1).unwrap();
+    let war = g.player_decision_view(0);
+    g.apply(0, &Action::offer_peace(1)).unwrap();
+    let deal = g.pending_deals.last().unwrap().id;
+    g.current = 1;
+    g.apply(1, &Action::AcceptDeal { deal }).unwrap();
+    assert_eq!(g.peace_treaty_until(0, 1), Some(g.turn + 1));
+    g.current = 0;
+    g.turn += 1;
+    let mut view = g.player_decision_view(0);
+    assert!(!view.is_at_war(0, 1) && view.peace_treaty_until(0, 1).is_none());
+    assert!(!view.has_open_borders(1, 0));
+    assert!(!view.attack_reach(rider).contains(&home));
+    let clocks = BTreeMap::from([(0, Finish::default()), (1, Finish::default())]);
+    let after_war = || {
+        let mut desk = table::Borders::default();
+        desk.review(&war, 0, &clocks, false, 8);
+        desk
+    };
+    let neutral = |d: &mut table::Borders, v: &Game| {
+        d.review(v, 0, &clocks, false, 8)
+            .1
+            .iter()
+            .all(|o| o.reason != "postwar_guard")
+    };
+    assert!(neutral(&mut table::Borders::default(), &view));
+    let mut alone = g.clone();
+    alone.units.get_mut(&archer).unwrap().hp = 20;
+    assert!(neutral(&mut after_war(), &alone.player_decision_view(0)));
+    let mut escort = g.clone();
+    escort.spawn_unit("settler", 0, reserve);
+    assert!(neutral(&mut after_war(), &escort.player_decision_view(0)));
+    let (mut full, _) = after_war().review(&view, 0, &clocks, false, 0);
+    let elsewhere = Action::Move { unit, to: (2, 12) };
+    assert!(full.refuses(&mut view, 0, &elsewhere).is_none());
+
+    let mut desk = after_war();
+    let (terms, orders) = desk.review(&view, 0, &clocks, false, 8);
+    assert!(!orders
+        .iter()
+        .any(|o| matches!(o.action, Action::DeclareWar { .. })));
+    let guard = orders.iter().find(|o| o.reason == "postwar_guard").unwrap();
+    assert_eq!(guard.action, Action::MoveTo { unit, to: home });
+    terms.apply(&mut view);
+    view.apply(0, &guard.action).unwrap();
+    assert_eq!(view.units[&unit].pos, home);
+    assert!(!view.is_at_war(0, 1));
+    assert!(view.apply(0, &Action::Move { unit, to: reserve }).is_err());
+    table::Terms::restore(&mut view);
+    view.apply(0, &Action::Move { unit, to: reserve }).unwrap();
+    g.turn += 1;
+    assert!(neutral(&mut desk, &g.player_decision_view(0)));
+}
+
 fn district(g: &mut Game, id: u32, pos: civvis::Pos, key: &str) {
     let name = civvis::name::Name::new(key);
     let t = g.map.tiles.get_mut(&pos).unwrap();
