@@ -348,12 +348,28 @@ local function reselect(open)
 		if not pcall(UI.SelectCity, city, false) then X.CivvisSoloReselect = nil; end
 	end
 end
+-- WorldInput.lua:4032-4038 changes the yield option after the hotkey
+-- event. Read it only at the two ends of the person's hidden HUD wait.
+local function yieldOption(person)
+	if not UserConfiguration or not UserConfiguration.ShowMapYield then return; end
+	local ok, on = pcall(function()
+		if Game.GetLocalPlayer() == person then return UserConfiguration.ShowMapYield(); end
+	end);
+	if ok and type(on) == "boolean" then return on; end
+end
 -- A new UI context may load before the old one's shutdown. Retire the
 -- old guard first. Its delayed callbacks must leave the next game alone.
 local function restore(finish)
 	if X.CivvisSoloRestore ~= restore then return; end
 	X.CivvisSoloViewer, X.CivvisSoloHandoff = nil, nil;
 	if finish and waitHUD then
+		-- Keep the actual starting layer (e.g. in a city lens) unless
+		-- the person made a different choice while the HUD was hidden.
+		local icons = yields.Yield_Icons;
+		if icons and hidden[icons] ~= nil and waitHUD.option ~= nil then
+			local on = yieldOption(waitHUD.me);
+			if on ~= nil and on ~= waitHUD.option then hidden[icons] = on; end
+		end
 		for layer, pos in pairs(waitHUD.offsets) do
 			pcall(function() layer:SetOffsetVal(pos[1], pos[2]); end);
 		end
@@ -378,7 +394,7 @@ local function betweenTurns(open, ending)
 		local p = Players[waitHUD.me];
 		if ending or not p or p:IsTurnActive() or not p:IsAlive() or not CivvisSoloLive() then restore(true); end
 	elseif type(open) == "table" and open.person ~= nil and not shows("EndGameMenu") then
-		waitHUD = { me = open.person, offsets = {} };
+		waitHUD = { me = open.person, offsets = {}, option = yieldOption(open.person) };
 		X.CivvisSoloRestore = restore;
 		-- InGame.lua's bulk show after a popup resets SetHide. Move the
 		-- controls and their hit targets together. Leave the map input,
