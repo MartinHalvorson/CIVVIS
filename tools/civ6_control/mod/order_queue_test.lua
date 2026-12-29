@@ -3389,6 +3389,52 @@ do
 			check(mode .. " burst: absolute cap", queue.pending[BEHIND], nil)
 			check(mode .. " burst: no move after timeout", ops(BEHIND), "")
 
+			-- A busy batch on turn 194 made all 18 polls while other
+			-- units were crossing the map. Simulate a third unit landing.
+			local function busy(last)
+				start()
+				for i = 6, 17 do
+					queue.ticks = i
+					if i == last then
+						local walker = AHEAD + 1
+						host.units[walker] = {id = walker, kind = "UNIT_WARRIOR", x = 9, y = 7, moves = 1}
+						queue.watch(walker, {x=9, y=7}, {x=8, y=7}, "MOVE_TO")
+					end
+					tickAt(0)
+				end
+				queue.ticks = 18
+			end
+			busy(17)
+			tickAt(0)
+			check(mode .. " busy: keep the walk while a watched column moves", queue.pending[BEHIND] ~= nil, true)
+			check(mode .. " busy: do not move through the occupied plot", ops(BEHIND), "")
+			host.arrive(AHEAD)
+			queue.ticks = 19
+			tickAt(0.04)
+			check(mode .. " busy: original walk on clearance", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+			host.arrive(BEHIND)
+			tickAt(0.05)
+			check(mode .. " busy: sent once and drained", queue.pendingCount(), 0)
+			check(mode .. " busy: no repeat", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+
+			busy(11)
+			tickAt(0)
+			check(mode .. " busy: earlier traffic has gone quiet", queue.pending[BEHIND], nil)
+			busy(17)
+			queue.pending[AHEAD] = nil
+			tickAt(0.1)
+			check(mode .. " busy: no extension without the leading walk", queue.pending[BEHIND], nil)
+			busy(17)
+			tickAt(1.76)
+			check(mode .. " busy: still respect elapsed time", queue.pending[BEHIND], nil)
+			busy(17)
+			for i = 18, 24 do
+				queue.ticks = i
+				tickAt(0.04)
+			end
+			check(mode .. " busy: capped even if the leader never clears", queue.pending[BEHIND], nil)
+			check(mode .. " busy: no move after timeout", ops(BEHIND), "")
+
 			for _, case in ipairs({"ended", "turn", "wrong id", "lost watch", "same plot", "backwards", "elapsed"}) do
 				start()
 				local oldSent = UI.HasSentTurnComplete
