@@ -1861,6 +1861,42 @@ host.refuse[31] = nil
 LOG = {}
 applyOrders(player, PID, 7, { row(31, "MOVE_TO", 2, 1) })
 check("an accepted order writes no such row", lastEvent("order_refused"), nil)
+
+-- A charge can be refused while the next plan for the unit is current.
+-- The walk owns its destination. The follow-up only needs its source frame.
+do
+	local saved = CivvisFrames.current
+	for _, verb in ipairs({"SPREAD_RELIGION", "REMOVE_HERESY", "RELIGIOUS_HEAL"}) do
+		reset()
+		LOG = {}
+		local kind = verb == "RELIGIOUS_HEAL" and "UNIT_GURU"
+			or verb == "REMOVE_HERESY" and "UNIT_INQUISITOR" or "UNIT_MISSIONARY"
+		host.units[31] = { id = 31, kind = kind, x = 1, y = 1, moves = 4, faith = 3, heals = 2 }
+		host.refuse[31] = { ["UNITOPERATION_" .. verb] = true }
+		local walk, action = row(31, "MOVE_TO", 2, 1), row(31, verb)
+		walk.frame, action.frame, CivvisFrames.current = 0, 0, 0
+		applyOrders(player, PID, 7, {walk, action})
+		check(verb .. " waits for its walk", lastEvent("order_refused"), nil)
+		CivvisFrames.current = 2
+		host.arrive(31)
+		for _ = 1, 4 do queue.drain(player, PID, 7) end
+		local refusal = lastEvent("order_refused") or ""
+		check(verb .. " refused while draining", field(refusal, "verb"), verb)
+		check(verb .. " records the current frame", field(refusal, "frame"), 2)
+		check(verb .. " identifies the original request", field(refusal, "issued_frame"), 0)
+		check(verb .. " has no move target", refusal:find('"issued_want"', 1, true), nil)
+		LOG = {}
+		action.frame = 2
+		applyOrders(player, PID, 7, {action})
+		check(verb .. " also names a direct refusal", field(lastEvent("order_refused"), "issued_frame"), 2)
+		LOG = {}
+		action.frame = nil
+		applyOrders(player, PID, 7, {action})
+		check(verb .. " keeps an unknown frame unknown", field(lastEvent("order_refused"), "issued_frame"), nil)
+	end
+	CivvisFrames.current = saved
+end
+
 -- Bounded per turn (the count is the turn's, so start it afresh here).
 reset()
 LOG = {}
