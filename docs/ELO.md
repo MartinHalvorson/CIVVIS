@@ -1325,6 +1325,14 @@ What the page shows of it:
   the viewer's own browser. It is a tally of the games that browser watched, not a
   rating: it moves no number in `data/strategy_elo.json`.
 
+With **CIVVIS default** selected, your rivals use the site's adaptive AI.
+Player stats shows that label for each rival you meet. Hover over the
+name for the seat's individual nickname. If you use **Watch as**
+after auto-play, the agent you chose keeps your seat and its name appears
+there. A star marks a customized strategy. Hover for the full settings.
+Neither the default nor a takeover receives a rating or an Arena record.
+Hiding Level-Player-Version in Display Settings hides the labels too.
+
 A mirrored game of Civilization VI (`civvis play --mirror`, the page beside a
 validation game) shows the players the host reports. LEVEL-PLAYER-VERSION
 names Firaxis or the installed AI mod at the game's difficulty. When CIVVIS

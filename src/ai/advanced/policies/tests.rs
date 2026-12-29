@@ -492,6 +492,10 @@ fn bbg_planning_slots_collectivization_for_domestic_routes_and_raj_for_cs_routes
     .map(Name::new)
     .collect();
 
+    // Even with two Theater Squares built, Science keeps its Economic slots
+    // instead of pushing Sports Media into core_power.
+    crate::game::install_test_district(&mut g, c1, "theater_square");
+    crate::game::install_test_district(&mut g, c2, "theater_square");
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
     assert!(
@@ -512,6 +516,13 @@ fn bbg_planning_slots_collectivization_for_domestic_routes_and_raj_for_cs_routes
             .contains(&crate::name!("five_year_plan"))
             && g.players[0].policies.contains(&crate::name!("rationalism")),
         "Core Science multipliers remain protected: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        !g.players[0]
+            .policies
+            .contains(&crate::name!("sports_media")),
+        "Sports Media stays out of Science core_power even with 2 Theater Squares: {:?}",
         g.players[0].policies
     );
 }
