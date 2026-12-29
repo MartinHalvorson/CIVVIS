@@ -171,10 +171,10 @@ assert.ok(crossed > 500 && thirds > 10, crossed + " through one gate, " + thirds
 const assert = require("node:assert/strict");
 // Six zones on a seat's own board: it has seen one tile and knows every zone.
 const zones = Array.from({length:6}, (_, i) => {
-  const x = i % 3 * 36 + 18, y = Math.floor(i / 3) * 36 + 18;
+  const x = i % 3 * 30 + 15, y = Math.floor(i / 3) * 36 + 18;
   return {center:[x - (y >> 1), y], radius:15, core:168, gates:[]};
 });
-let state = {map:{zones, width:108, height:72, tiles:[{pos:zones[0].center}]}};
+let state = {map:{zones, width:90, height:72, tiles:[{pos:zones[0].center}]}};
 const opening = fitFullWorldView();
 assert.ok(opening.scale < .25, "this board fits above the floor of the other maps");
 for (const {center:[q, r], core} of zones) for (let turn = 0; turn < 12; turn++) {
