@@ -86,7 +86,7 @@ def study(root, packet):
         require(arm in ARMS and arm not in captures and row["format"] == CAPTURE, "invalid private capture")
         require(receipt["sha256"] not in hashes, "reused capture evidence")
         require(row["start_id"] == packet["opening"]["sha256"] and row["rules_id"] == packet["rules"]["sha256"]
-                and row["settings"] == rules, "capture differs from the save or rules")
+                and fingerprint(row["settings"]) == fingerprint(rules), "capture differs from the save or rules")
         if arm == "reference":
             require(row["pilot"] == "human" and row["agent"] == packet["participant"],
                     "human reference differs from the private receipt")
@@ -149,12 +149,14 @@ def check_pair(arms):
     same = ("format", "map", "seat", "civ", "leader", "leaders", "settings", "start_id", "rules_id")
     if ref["format"] == SIM:
         require(natural(ref["seed"]) and settings["profile"] == "cpl_practice", "invalid simulator setup")
-        require(ref["rules_id"] == fingerprint(settings), "simulator settings digest mismatch")
         require(len({CIVILIZATIONS[k] for k in leaders}) == 10, "duplicate simulator civilization")
         same += ("seed",)
     for row in arms.values():
         require(natural(row["seat"]) and all(row[k] == ref[k] for k in same),
                 "inconsistent board, seat or conditions")
+        if row["format"] == SIM:
+            require(natural(row["seed"]) and row["rules_id"] == fingerprint(row["settings"]),
+                    "simulator settings digest mismatch")
         roster = row["roster"]
         require(isinstance(roster, list) and len(roster) == 10 and all(map(identifier, roster))
                 and roster[seat] == row["agent"]
@@ -187,7 +189,8 @@ def validate_turns(row):
         result = row["result"]
         require(all(natural(row["orders"].get(k, 0)) for k in COUNTS), "invalid order diagnostics")
         require(type(row["orders"]["aborted"]) is bool and type(result["finished"]) is bool
-                and natural(result["turn"]) and result["turn"] >= row["samples"][-1]["turn"], "invalid result")
+                and natural(result["turn"]) and result["turn"] >= max(previous, row["samples"][-1]["turn"]),
+                "invalid result")
         if result["finished"]:
             winner = result["winner"]
             require(natural(winner) and winner < 10 and result["first"] is (winner == row["seat"]),
@@ -268,7 +271,11 @@ def compare(arms):
                for role, row in arms.items()}
     common = sorted(samples["reference"].keys() & samples["candidate"].keys())
     changes = decision_changes(arms["reference"], arms["candidate"], common[-1])
-    left, right = (town_index(arms[arm]) for arm in ("reference", "candidate"))
+    first_choices = {}
+    for change in changes:
+        first_choices.setdefault(change["kind"], change)
+    towns = {arm: town_index(row) for arm, row in arms.items()}
+    left, right = towns["reference"], towns["candidate"]
     first_gap = None
     checkpoints = {}
     for turn in common:
@@ -279,9 +286,7 @@ def compare(arms):
         behind = [k for k, d in delta.items() if d <= -1 and (k in ("cities", "pop") or -10 * d >= ref[k])]
         if behind and first_gap is None:
             prior = [d for d in changes if d["turn"] < turn]
-            first_by_kind = {}
-            for change in prior:
-                first_by_kind.setdefault(change["kind"], change["turn"])
+            first_by_kind = {k: d["turn"] for k, d in first_choices.items() if d["turn"] < turn}
             first_gap = dict(turn=turn, metrics=behind, delta=delta, context_delta=context,
                              first_change_turns=first_by_kind, preceding=prior[-3:], sites=sites)
         if turn not in CHECKPOINTS:
@@ -293,7 +298,7 @@ def compare(arms):
                 k: round(max(0, ref[k] - baseline[k]) - max(0, ref[k] - trial[k]), 5) for k in METRICS}
         checkpoints[turn] = detail
     return dict(first_decision=changes[0] if changes else None, first_gap=first_gap, checkpoints=checkpoints,
-                milestone_changes=milestones(arms, common[-1]),
+                first_by_kind=first_choices, milestone_changes=milestones(arms, common[-1]),
                 missing=[t for t in CHECKPOINTS if t not in checkpoints], last_common_turn=common[-1])
 
 
@@ -347,6 +352,8 @@ def review(kind, arms):
         condition["agents"] = agents
     case = compare(arms)
     case.update(condition=condition, outcome=outcome(arms), clock=clock_check(arms))
+    case["identical_trace"] = all(ref.get(k) == arms["candidate"].get(k)
+                                  for k in ("samples", "decisions", "towns", "milestones"))
     case["order_counts"] = {
         arm: {k: row["orders"].get(k, 0) for k in COUNTS}
         for arm, row in arms.items() if row["format"] == SIM}
@@ -375,6 +382,7 @@ def summarize(cases):
                     k: median(s[k] for s in sites) for k in ("common_production", "unmatched_production")}
     return dict(condition=cases[0]["condition"], pairs=len(cases), outcomes=outcomes, scored=scored,
                 net_firsts=outcomes["gained_first"] - outcomes["lost_first"] if scored else None,
+                identical_traces=sum(c["identical_trace"] for c in valid),
                 checkpoints=windows, first_gap_counts=Counter(k for c in valid if c["first_gap"]
                                                             for k in c["first_gap"]["metrics"]),
                 preceding_change_counts=Counter(k for c in valid if c["first_gap"]

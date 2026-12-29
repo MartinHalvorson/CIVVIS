@@ -32,8 +32,11 @@ outputs so the reported opening digest can be checked by replay.
 2. Inspect `first_decision` and the changes preceding the gap. The tool
    compares actual choices by turn and kind. Different ordering on a
    simultaneous turn has no effect. Observations precede orders, so an
-   order on turn 30 cannot explain a turn 30 gap. A difference is a
-   hypothesis to test. It cannot establish causation.
+   order on turn 30 cannot explain a turn 30 gap. `first_by_kind`
+   also shows each category's earliest differing choices up to the
+   common horizon. Use it to compare Governors, dedications or policies
+   when an earlier research difference obscures them. These observations
+   suggest hypotheses to test and cannot establish causation.
 3. Check `milestone_changes` for exact timing differences such as the
    second settlement, first route or Feudalism. A null turn means that
    event was unobserved by `last_common_turn`. A missing milestone log
@@ -61,6 +64,9 @@ withholds both the result and the pair's summary metrics. A partial run
 can supply opening observations. Check forced orders, dropped actions,
 unplanned seats and eliminations across the entire game in `order_counts`.
 Those counts alone cannot attribute a missed order to the focal player.
+Check `identical_traces` before crediting a variant. Two named agents can
+produce exactly the same recorded decisions, samples, towns and milestones
+throughout the supplied run. This comparison cannot see unlogged actions.
 
 ## Private human exercises
 

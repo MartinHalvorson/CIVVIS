@@ -92,6 +92,8 @@ class Evidence(unittest.TestCase):
         self.assertEqual(case["first_gap"]["metrics"], ["cities", "raw_prod"])
         self.assertEqual(case["first_gap"]["context_delta"], {"settlers": 1})
         self.assertEqual(case["first_gap"]["first_change_turns"], {"produce": 9})
+        self.assertEqual(case["first_by_kind"]["research"]["turn"], 20)
+        self.assertEqual(case["first_by_kind"]["research"]["candidate_only"], ["pottery"])
         self.assertEqual(case["first_gap"]["preceding"], [case["first_decision"]])
         self.assertEqual(case["checkpoints"][30]["delta"]["cities"], -1)
         self.assertEqual(case["checkpoints"][30]["delta"]["sci"], 1.0)
@@ -104,9 +106,14 @@ class Evidence(unittest.TestCase):
         rows = fixture()
         rows[1]["samples"] = rows[0]["samples"]
         rows[1]["decisions"] = rows[0]["decisions"]
-        case = self.analyze(rows)["cases"][0]
+        report = self.analyze(rows)
+        case = report["cases"][0]
         self.assertIsNone(case["first_gap"])
         self.assertIsNone(case["first_decision"])
+        self.assertIs(case["identical_trace"], True)
+        self.assertEqual(report["cohorts"][0]["identical_traces"], 1)
+        rows[1]["milestones"] = {"city2": 10}
+        self.assertIs(self.analyze(rows)["cases"][0]["identical_trace"], False)
 
     def test_observation_precedes_actions_and_exact_ten_percent_is_a_gap(self):
         rows = fixture()
@@ -191,6 +198,7 @@ class Evidence(unittest.TestCase):
         self.assertEqual(first["first_gap_counts"], {"cities": 2, "raw_prod": 2})
         self.assertEqual(first["preceding_change_counts"], {"produce": 2})
         self.assertEqual(first["clock_checks"], {"unmeasured": 2})
+        self.assertEqual(first["identical_traces"], 0)
         self.assertEqual(first["scored"], 2)
         self.assertEqual(first["net_firsts"], 0)
         self.assertEqual(first["checkpoints"][30]["median_delta"]["cities"], 0.0)
@@ -216,6 +224,7 @@ class Evidence(unittest.TestCase):
                      ("rules_id", "a" * 64), ("start_id", "b" * 64), ("leaders", 4, "LEADER_MENELIK"),
                      ("samples", 0, "cities", 1), ("samples", 1, "turn", 1), ("samples", 0, "turn", 2),
                      ("samples", 2, "raw_prod", float("nan")), ("samples", 1, "pop", True),
+                     ("settings", "teams", 0), ("decisions", 3, "turn", 171),
                      ("decisions", 0, "turn", 8), ("decisions", 2, "choice", []),
                      ("result", "winner", 10), ("result", "winner", False), ("result", "first", 1),
                      ("result", "turn", 79), ("result", "first", False), ("result", "finished", False),
