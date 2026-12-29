@@ -20,6 +20,21 @@ use std::cell::RefCell;
 
 mod exploration;
 
+/// Spread scouts across destinations. The gaps between global unit
+/// numbers can include unseen purchases or production by other players.
+/// In FFA practice use only the unit's place among its owner's units.
+pub(super) fn scouting_index(g: &Game, pid: usize, uid: u32) -> usize {
+    if g.duel_trades == Some(crate::game::DuelTrades::CplFfa)
+        && g.host_observed.is_empty()
+        && g.players[pid].is_major()
+    {
+        g.units
+            .with_owner_ids(pid, |ids| ids.partition_point(|&other| other < uid))
+    } else {
+        uid as usize
+    }
+}
+
 struct BoardVillageCache {
     tiles: crate::world::TileGridWeak,
     sites: Vec<(Pos, bool)>,
@@ -3088,7 +3103,7 @@ impl BasicAi {
 
         let start = previous
             .and_then(|target| posts.binary_search(&target).ok().map(|index| index + 1))
-            .unwrap_or(uid as usize % posts.len());
+            .unwrap_or_else(|| scouting_index(g, pid, uid) % posts.len());
         // Trying a bounded number of distributed posts avoids an expensive
         // all-map path search when a unit is isolated on another landmass.
         // If an A* probe exhausts the open set, record the unit's reachable
