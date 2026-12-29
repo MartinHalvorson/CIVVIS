@@ -80,6 +80,10 @@ impl AdvancedAi {
     /// The Spies the network trains to: [`Self::denial_spies_needed`], or
     /// under `space-denial-spies-from-rocketry` our whole Spy capacity, so the
     /// agents are trained before the racer's pads stand.
+    pub(super) fn science_denial_trains_spies_active(&self, g: &Game) -> bool {
+        self.science_denial_trains_spies || self.large_no_barbarians_planning_game(g)
+    }
+
     pub(crate) fn denial_spies_wanted(
         &self,
         g: &Game,
@@ -87,7 +91,7 @@ impl AdvancedAi {
         racers: &BTreeSet<usize>,
     ) -> usize {
         let needed = Self::denial_spies_needed(g, pid, racers);
-        if self.space_denial_spies_from_rocketry {
+        if self.space_denial_spies_from_rocketry || self.large_no_barbarians_planning_game(g) {
             needed.max(g.spy_capacity(pid).max(0) as usize)
         } else {
             needed
@@ -109,7 +113,7 @@ impl AdvancedAi {
         {
             return true;
         }
-        if !self.science_denial_trains_spies
+        if !self.science_denial_trains_spies_active(g)
             || !matches!(item, Item::Unit { unit } if unit == "spy")
             || self.spy_losses_pause_training(g)
         {
@@ -142,7 +146,7 @@ impl AdvancedAi {
     ) {
         // `denial-spies-count-their-losses`: the claim stands down while recent
         // Spies keep dying.
-        if !self.science_denial_trains_spies || self.spy_losses_pause_training(g) {
+        if !self.science_denial_trains_spies_active(g) || self.spy_losses_pause_training(g) {
             return;
         }
         // `denial-spies-fill-every-slot-3`: from the first slot, a stand-in
