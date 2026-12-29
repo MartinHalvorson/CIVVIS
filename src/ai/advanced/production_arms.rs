@@ -812,10 +812,9 @@ impl AdvancedAi {
             // when conquered cities join the empire unlabbed. Below
             // the Encampment, so war infrastructure keeps first
             // claim.
-            (GrandStrategy::Conquest, "campus")
-                if self.air_surge_2 || self.plays_planning_rules() =>
-            {
-                140.0
+            (GrandStrategy::Conquest, "campus") if self.air_surge_2 => 140.0,
+            (GrandStrategy::Conquest, "campus") if self.large_no_barbarians_planning_game(g) => {
+                120.0
             }
             (GrandStrategy::Conquest, "encampment") => 170.0,
             (GrandStrategy::Conquest, "aerodrome") => 280.0,
