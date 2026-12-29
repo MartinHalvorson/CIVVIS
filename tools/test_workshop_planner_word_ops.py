@@ -15,6 +15,22 @@ from test_workshop_planner import (  # noqa: E402
 
 class WordOps(unittest.TestCase):
     @TOOLS
+    def test_only_an_unsigned_byte_can_leave_the_upper_bytes_untouched(self):
+        for op in (0x31, 0x30, 0x33):  # i64.load8_u, load8_s, load16_u
+            module = Builder()
+            requests = []
+            value = get(0) + access(op, 0)
+            for code in (get(1) + value, value + get(1)):
+                root = module.add(ROOT, I64, [], code + b"\x85" + const(I64, 3) + b"\x7e")
+                for x in (0, 0x100, 0x89ABCDEF01234567, 2**64 - 1):
+                    for byte in range(256):
+                        data = struct.pack("<IIQBB", root + 1, REQUEST + 16, x, byte, 0xFF)
+                        requests.append((0, data + bytes(14)))
+            _, pages = compare_pages(finish(module), requests)
+            # Only the unsigned byte can skip a full XOR before the product.
+            self.assertEqual(planner._CALLS["N.bxor("] in "".join(pages.values()), op != 0x31)
+
+    @TOOLS
     def test_masked_xor_keeps_all_bits_of_wide_and_sparse_masks(self):
         module = Builder()
         mask = get(0)
