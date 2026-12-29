@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import zlib
 
+from civ6_embedded_orders import lua_command
 import workshop_sight as sight
 
 
@@ -91,7 +92,7 @@ end
 local plots = {{x=2, y=7, vis=true}, {x=3, y=7}}
 local packet = {turn=8, chunk=1, plots=plots}
 """ + events
-        run = subprocess.run(["lua5.1", "-"], input=program, text=True, capture_output=True, check=True)
+        run = subprocess.run([lua_command(), "-"], input=program, text=True, capture_output=True, check=True)
         return run.stdout.splitlines()
 
     @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")

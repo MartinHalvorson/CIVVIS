@@ -23,6 +23,17 @@ class ModTests(unittest.TestCase):
         self.assertEqual(runner.run([], self.out, 2), 1)
         self.assertIn(b"no mod tests discovered", self.out.getvalue())
 
+    def test_cli_can_limit_the_suite_to_one_interpreter(self):
+        with patch.object(runner, "run", return_value=1) as run:
+            self.assertEqual(runner.main(["--jobs", "1", "a_test.lua", "b_test.lua"], self.out), 1)
+        run.assert_called_once_with([Path("a_test.lua"), Path("b_test.lua")], self.out, 1)
+
+    def test_runs_the_resolved_interpreter_with_lua_directory_separators(self):
+        exe = "C:/Lua tools/lua5.1.exe"
+        with patch.object(shutil, "which", return_value=exe), patch.object(subprocess, "run") as launch:
+            runner.run_test(Path("mod files") / "seat_test.lua")
+        self.assertEqual(launch.call_args.args[0], [exe, "mod files/seat_test.lua"])
+
     def test_two_tests_can_run_together_and_keep_their_output_in_order(self):
         paths = [self.mod / name for name in ("b_test.lua", "a_test.lua")]
         both = threading.Barrier(2, timeout=10)
@@ -46,6 +57,9 @@ class ModTests(unittest.TestCase):
         self.assertEqual(runner.run(sorted(self.mod.glob("*_test.lua")), self.out, 2), 1)
         log = self.out.getvalue()
         self.assertIn(b"\xff\n", log)
-        self.assertIn(b"ran b\n", log)
+        self.assertIn(b"ran b", log.splitlines())
         self.assertIn(b"ran c", log)
-        self.assertTrue(log.endswith(b"finished\n::error title=mod tests failed::a_test.lua c_test.lua\n"))
+        self.assertTrue(log.endswith(b"\n"))
+        self.assertEqual(log.splitlines()[-2:], [
+            b"finished", b"::error title=mod tests failed::a_test.lua c_test.lua",
+        ])

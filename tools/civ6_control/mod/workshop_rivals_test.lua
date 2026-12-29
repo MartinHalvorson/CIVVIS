@@ -1,17 +1,6 @@
 -- Run from the repository root under lua5.1. Exercise the subscriber payload,
 -- including the actual SQL -> game event mapping, without the desktop app.
-local payload = built -- Python's embedded Lua supplies the build and has no popen.
-if not payload then
-    -- Read the four files from one build, as in workshop_names_test.lua.
-    payload = {}
-    local file = assert(io.popen([[PYTHONPATH=tools python3 -B -c 'from civ6_control.rivals import files
-build = files()
-for name in ("CivvisRivals.lua", "CivvisReport.lua", "CivvisPriorities.sql", "CivvisReport.xml"):
-    assert "\x01" not in build[name]
-    print("\x01" + name + "\n" + build[name])']]))
-    for name, text in file:read("*a"):gmatch("\1(%S+)\n([^\1]*)") do payload[name] = text end
-    file:close()
-end
+local payload = built or dofile("tools/civ6_control/mod_test_payload.lua")("rivals")
 local function source(name)
     local text = assert(payload[name], "missing AI fix file: " .. name)
     assert(#text > 500, "empty AI fix build: " .. name)
