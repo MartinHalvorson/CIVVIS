@@ -901,7 +901,7 @@ fn large_nobarb_air_surge_leaves_non_domination_spaceport_city_alone() {
     // Barbarian, frozen rival, and Domination seats keep historical behavior.
     let mut barb_g = g.clone();
     barb_g.barb_pid = Some(99);
-    let mut barb_ai = ai.clone();
+    let barb_ai = ai.clone();
     assert!(barb_ai
         .air_surge_city_production_value(&barb_g, 0, first, &bomber, 2.0)
         .is_some());
