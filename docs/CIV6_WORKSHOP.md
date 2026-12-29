@@ -1498,15 +1498,31 @@ An adaptive opponent gets JackOfAllTrades. This also works with version 9,
 which sends the game seed and lineup but has no saved-goal handoff.
 Firaxis keeps its own seats.
 
-**Strongest in Single Player.** With five computer opponents and all five specialist
-victories open, the full planner gives one rival Culture, one Religion and three Science.
-The game seed sets the Culture seat. The first eligible rival after it in the
-original computer order takes Religion. If none can recruit a Great Prophet, the
-four Science players keep their goals. Reloading after an elimination keeps the
-original deal. The lighter priority scripts use four Science players and one Culture
-player on this table.
+**Strongest in Single Player.** With three or five computer opponents and all
+five specialist victories open, the full planner gives one rival Culture and
+one Religion. The remaining one or three rivals aim for Science. The seed sets
+the Culture seat. The first rival after it in the original computer order who
+can recruit a Great Prophet takes Religion. The search wraps back to the start.
+If nobody else can found, the original Science and Culture rotation applies.
+That rotation also applies to the lighter priority scripts. Saved goals survive
+an update and an elimination.
 
-In 360 paired CIVVIS simulations, an equal opponent won 105 times against the
+With three rivals, the new lineup won 574 of 600 paired CIVVIS simulations,
+up from 335. On 250 maps only the new lineup beat the opponent. On 11 only the
+old one did. The increase was 39.8 percentage points (paired bootstrap 95%
+interval 35.7 to 44.0). Most of the new wins came from Religion, which accounted
+for 400 of 574 victories. The median end turn moved from 155 to 127.
+
+These were fresh Tiny starts with Online speed, all victories enabled, no
+difficulty bonuses and the Workshop's named strategies. The same map,
+civilizations and opposing AI played both lineups. Each of six opposing
+strategies played 50 pairs on Continents and 50 on Pangaea. A separate
+600-pair test using Competition switch settings went from 393 to 582 wins.
+Both tests improved in each block of 150 maps on each map type. The tests
+measure how often a rival beats a simulated opponent. They cannot estimate
+the chance of beating a person in Civilization VI.
+
+With five rivals in 360 paired CIVVIS simulations, an equal opponent won 105 times against the
 old lineup and 68 times against the new one. In 78 pairs it won only against
 the old lineup and in 41 only against the new one. The reduction was 10.3
 percentage points (paired bootstrap 95% interval 4.4 to 16.1). Games ended a

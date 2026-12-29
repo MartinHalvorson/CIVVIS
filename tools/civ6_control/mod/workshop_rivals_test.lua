@@ -217,6 +217,34 @@ do
     local strong, seats = deal(world("strong"), all)
     assert(strong.moonshot == 3 and strong.tourist == 1 and strong.holy == 1)
     assert(seats[1] == "tourist" and seats[2] == "holy")
+    local function three(barred)
+        local row = world("strong")
+        local get = row.env.GameConfiguration.GetValue
+        row.env.GameConfiguration.GetValue = function(key)
+            if key == "GAME_SYNC_RANDOM_SEED" then return 2 end
+            return get(key)
+        end
+        local traits = {}
+        for _, id in ipairs(barred) do
+            traits[#traits + 1] = {LeaderType="L"..id, TraitType="BLOCK"}
+        end
+        row.info.LeaderTraits = rows(traits)
+        row.blocked[1] = {TraitType="BLOCK", GreatPersonClassType="GREAT_PERSON_CLASS_PROPHET"}
+        return row
+    end
+    local trio = {5,1,3}
+    local _, fresh = deal(three({}), trio)
+    assert(fresh[3] == "tourist" and fresh[5] == "holy" and fresh[1] == "moonshot")
+    local _, wrap = deal(three({5}), trio)
+    assert(wrap[3] == "tourist" and wrap[1] == "holy" and wrap[5] == "moonshot")
+    local noFounder = deal(three({1,5}), trio)
+    assert(noFounder.moonshot == 3, "no eligible Science seat leaves the old deal intact")
+    local noRace = three({})
+    noRace.off.VICTORY_DIPLOMATIC = true
+    assert(deal(noRace, trio).moonshot == 3)
+    local old = three({})
+    for _, id in ipairs(trio) do old.players[id].properties.CivvisRivalsMemory1 = "moonshot|moonshot|38|0" end
+    assert(deal(old, trio).moonshot == 3, "an existing deal survives the change")
     local disabled = world("strong")
     disabled.off.VICTORY_DIPLOMATIC = true
     local counts = deal(disabled, all)
