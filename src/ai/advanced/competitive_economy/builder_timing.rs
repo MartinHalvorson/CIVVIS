@@ -1,4 +1,4 @@
-//! Time Serfdom to the Builders already finishing in a Culture empire.
+//! Time Serfdom to the Builders already finishing in a Culture or Science empire.
 
 use super::*;
 use crate::ai::advanced::VictoryTarget;
@@ -23,7 +23,7 @@ impl AdvancedAi {
 
     /// Two Online turns, as in the native Colonization review. A host
     /// menu must supply its own remaining time during a free policy change.
-    pub(super) fn culture_builder_due(g: &Game, cid: u32, item: &Item) -> bool {
+    pub(super) fn builder_due_at_policy_change(g: &Game, cid: u32, item: &Item) -> bool {
         let pid = g.cities[&cid].owner;
         let horizon = g.game_speed.scale(4.0).max(1.0);
         if g.host_buildable.contains_key(&cid) || g.host_policy_change_window(pid).is_some() {

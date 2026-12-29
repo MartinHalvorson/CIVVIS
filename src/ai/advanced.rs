@@ -4616,6 +4616,9 @@ pub struct AdvancedAi {
     builders_work_through_raiders: bool,
     /// Slot Serfdom while a queued Builder is close to completion.
     builder_charge_window: bool,
+    /// Time Feudalism and Serfdom to a Science seat's early Builders.
+    /// See `advanced/science_feudalism.rs`. Off by default.
+    science_feudalism_for_builders: bool,
     /// Opt-in bottleneck reservation; see `higher_level_strategy`.
     builder_workforce_recovery: bool,
     /// Accepted replacement Builder reservation, retained through replanning
@@ -11141,6 +11144,7 @@ mod capital_walls_before_the_surprise;
 /// gene: it changes no decision. See `docs/COMMITMENTS.md`.
 pub mod commitments;
 mod competitive_economy;
+mod science_feudalism;
 mod forward_airfield_project;
 /// `four-faces-bars-the-surprise`: see `advanced/four_faces_bars_the_surprise.rs`.
 mod four_faces_bars_the_surprise;

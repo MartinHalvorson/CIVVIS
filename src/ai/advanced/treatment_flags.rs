@@ -1885,6 +1885,9 @@ impl AdvancedAi {
         /// See `AdvancedAi::expansion_hall_district`.
         expansion_hall_district => enable_expansion_hall_district, disable_expansion_hall_district;
         builder_charge_window => enable_builder_charge_window, disable_builder_charge_window;
+        /// Take Feudalism earlier on Science seats and time Serfdom for queued Builders.
+        /// Opt-in `science-feudalism-for-builders`. See `advanced/science_feudalism.rs`.
+        science_feudalism_for_builders => enable_science_feudalism_for_builders, disable_science_feudalism_for_builders;
         trade_growth_to_district => enable_trade_growth_to_district, disable_trade_growth_to_district;
         /// `builders-work-through-raiders`: the live capture lessons' reach holds
         /// keep Settlers only. See `AdvancedAi::builder_reach_safety_on`.
