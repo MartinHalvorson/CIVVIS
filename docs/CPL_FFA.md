@@ -11,9 +11,10 @@ target/ci/civvis ffa --seed 98201 --seat 4 --map pangaea \
 ```
 
 This runs six games on three boards. The rows alternate between reference
-and candidate. Keep the command, source revision, binary checksum and full
-output together. An error stops the run. Check the exit status and pair count
-before drawing conclusions.
+and candidate. Even seeds play the reference first. Odd seeds play the
+candidate first. Keep the command, source revision and full output together.
+An error stops the run. Check the exit status and pair count before drawing
+conclusions.
 
 ## Choose the field before seeing the starts
 
@@ -49,13 +50,18 @@ limit stays in force. Only a real game ending counts. Check
 eliminations in the record even when the last requested snapshot is missing.
 
 * `start_id` identifies the serialized opening and `rules_id` identifies
-  the settings, including refusals. Match both IDs, the seat, leaders and
-  nine opposing controllers before comparing two runs. Each arm starts
-  with fresh controllers. The recorder runs outside their decision path.
+  the comparison conditions, including refusals and the SHA-256 digest of
+  the executable in `settings.binary_sha256`. Match both IDs, the seat,
+  leaders and nine opposing controllers before comparing two runs. Each
+  arm starts with fresh controllers. The recorder runs outside their
+  decision path.
 * `samples` gives the focal seat at the start of turn one, every tenth turn
   and the requested cutoff. `towns` breaks these readings down by city
-  location. Compare population and production on the same sites ten and
-  twenty turns after settlement. `milestones` gives the first turn the
+  location. `payback` gives towns founded by this seat exactly ten and
+  twenty turns later. A site lost by then contributes zero with `held`
+  false. A city razed in its founding cycle can have no recoverable site.
+  Look for `unknown` in founding decisions and exclude ambiguous sites
+  from location comparisons. `milestones` gives the first turn the
   recorder saw each achievement.
 * `decisions` includes selected orders that took effect, with city locations
   in place of transient city IDs. `swaps` counts direct trades involving
@@ -63,10 +69,12 @@ eliminations in the record even when the last requested snapshot is missing.
   resolution report for the whole table. Positions and logs are for review
   after play. Keep them out of the next game's controller.
 * `--measure-time` adds `planning` entries for each turn taken by the
-  focal seat, with elapsed microseconds and the count of planned orders.
-  Timing excludes world preparation, simultaneous commit, communication
-  and animation. Compare on the same host under similar load. A clock
-  reading is no guarantee that a player acted before an opponent.
+  focal seat. Compare `planned_by_kind` with `committed_by_kind` to
+  identify gaps. These are counts. Equal counts can hide a different
+  target or an order the host supplied. Timing is in microseconds and
+  excludes world preparation, simultaneous commit, communication and
+  animation. Compare on the same host under similar load. A clock reading
+  is no guarantee that a player acted before an opponent.
 
 ## Limits of the exercise
 

@@ -19,6 +19,15 @@ mod watch;
 use refusals::Refusal;
 
 const N: usize = 10;
+const MINORS: usize = 15;
+const VICTORIES: VictoryConditions = VictoryConditions {
+    science: true,
+    culture: true,
+    religious: true,
+    diplomatic: true,
+    domination: true,
+    score: true,
+};
 const FIELD: &str = "tourist,siege,moonshot,holy,jack,holy,moonshot,siege,tourist";
 
 type Seat = &'static PlayerStrategy;
@@ -154,6 +163,7 @@ impl Practice {
             randomize_civs: true,
             civs: self.leaders.clone(),
             difficulty: "prince".into(),
+            victory_conditions: VICTORIES,
             seat_cheat_levels: (0..N).map(|i| (i, 0)).collect(),
             ..GameOptions::new(
                 N,
@@ -161,7 +171,7 @@ impl Practice {
                 size.height,
                 seed,
                 GameSpeed::Online.turn_limit(),
-                size.default_city_states,
+                MINORS,
             )
         });
         if let Some(why) = self.refuse {
@@ -174,6 +184,14 @@ impl Practice {
 
     fn check(&self, g: &Game, seed: u64) -> Result<(), String> {
         let size = MapSize::for_players(N);
+        // An unrelated gate cannot masquerade as an unrestricted game.
+        let gate_matches = match (&g.host_gate, self.refuse) {
+            (None, None) => true,
+            (Some(gate), Some(expected)) => {
+                gate.as_any().downcast_ref::<Refusal>() == Some(&expected)
+            }
+            _ => false,
+        };
         if g.seed != seed
             || g.start_era != 0
             || g.barb_pid.is_some()
@@ -184,7 +202,7 @@ impl Practice {
             || g.leader_pool != LeaderPool::Civ6
             || g.mercy_rule.is_some()
             || g.required_victory_types != 1
-            || g.victory_conditions != VictoryConditions::default()
+            || g.victory_conditions != VICTORIES
             || g.base_ruleset != BaseRuleset::CplPractice
             || g.turn_structure != TurnStructure::Simultaneous
             || g.game_speed != GameSpeed::Online
@@ -194,14 +212,10 @@ impl Practice {
             || (g.map.width, g.map.height) != self.map.grid_dimensions(size.width, size.height)
             || g.difficulty != "prince"
             || g.duel_trades != Some(DuelTrades::CplFfa)
-            || g.players.iter().filter(|p| p.is_city_state()).count() != size.default_city_states
+            || g.players.iter().filter(|p| p.is_city_state()).count() != MINORS
             || g.players.iter().filter(|p| p.is_major()).count() != N
             || g.seat_cheat_levels.len() != N
-            || g.host_gate
-                .as_ref()
-                .and_then(|gate| gate.as_any().downcast_ref::<Refusal>().copied())
-                .map(Refusal::id)
-                != self.refuse.map(Refusal::id)
+            || !gate_matches
         {
             return Err(format!("unexpected free-for-all settings on seed {seed}"));
         }
@@ -232,6 +246,20 @@ impl Practice {
         Ok(())
     }
 
+    fn check_outcome(&self, game: &Game) -> bool {
+        // A Tactics draw or a turn-cap exit without a winner has no place
+        // in this all-victories benchmark.
+        if game.is_finished() {
+            game.winner.is_some_and(|i| i < N)
+                && game
+                    .victory_type
+                    .as_deref()
+                    .is_some_and(|v| VictoryConditions::NAMES.contains(&v))
+        } else {
+            self.through == Some(game.turn) && game.victory_label().is_none()
+        }
+    }
+
     fn play(&self, mut g: Game, arm: &str, focal: Seat) -> Result<Value, String> {
         let mut lineup = self.opponents.clone();
         lineup.insert(self.seat, focal);
@@ -257,6 +285,7 @@ impl Practice {
         // even in a short study. Stopping early cannot award a score win.
         let mut trace = record::Trace::default();
         let mut counts = SimultaneousCensus::default();
+        let mut planning = self.measure.then(Vec::new);
         g.set_fog_memory(true);
         g.set_war_ledger(false);
         while !g.is_finished() && g.turn <= g.max_turns {
@@ -271,15 +300,18 @@ impl Practice {
             if !step_cycle(&mut g, &mut ais, 1, &mut counts) || counts.aborted {
                 return Err(format!("aborted {arm} on seed {}, turn {turn}", g.seed));
             }
+            if let Some(plans) = &mut planning {
+                plans.extend(rx.try_iter().map(|r| r.finish(&g, start, self.seat)));
+            }
             trace.committed(&g, start, next_id, turn, self.seat);
         }
-        if !g.is_finished() && self.through != Some(g.turn) || g.winner.is_some_and(|p| p >= N) {
+        if !self.check_outcome(&g) {
             return Err(format!("invalid {arm} outcome on seed {}", g.seed));
         }
         Ok(json!({
             "arm":arm,"agent":focal.id,"roster":lineup.iter().map(|r|r.id).collect::<Vec<_>>(),
-            "samples":trace.samples,"towns":trace.towns,"milestones":trace.milestones,"decisions":trace.decisions,
-            "orders":counts,"planning":self.measure.then(||rx.try_iter().collect::<Vec<_>>()),"trades":trace.trades,"swaps":trace.swaps,"result":{"finished":g.is_finished(),"turn":if g.is_finished(){g.reported_turn()}else{g.turn},
+            "samples":trace.samples,"towns":trace.towns,"payback":trace.payback,"milestones":trace.milestones,"decisions":trace.decisions,
+            "orders":counts,"planning":planning,"trades":trace.trades,"swaps":trace.swaps,"result":{"finished":g.is_finished(),"turn":if g.is_finished(){g.reported_turn()}else{g.turn},
                 "winner":g.winner,"victory":g.victory_label(),"first":g.winner.map(|pid|pid==self.seat)}
         }))
     }
@@ -289,11 +321,12 @@ impl Practice {
         let mut bytes = Vec::new();
         civvis::protocol::write_save(&g, None, &mut bytes).map_err(|e| e.to_string())?;
         let settings = json!({
+            "binary_sha256":executable_digest()?,
             "profile":g.base_ruleset.id(),"fingerprint":g.rules.source_fingerprint(),"terms":g.duel_trades,
             "map":g.map_script.id(),"grid":[g.map.width,g.map.height],"start":g.start_position,
             "world_age":g.world_age,"barbarians":false,"disasters":g.disaster_intensity,
             "speed":g.game_speed.id(),"limit":g.max_turns,"turn_structure":g.turn_structure.id(),
-            "majors":N,"minors":MapSize::for_players(N).default_city_states,"teams":false,
+            "majors":N,"minors":MINORS,"teams":false,
             "victories":g.victory_conditions,"difficulty":g.difficulty,"bonuses":g.seat_cheat_levels,
             "observation":"player","refuse":self.refuse.map(Refusal::id),
         });
@@ -304,10 +337,17 @@ impl Practice {
             "start_id":sha256_hex(&bytes),"rules_id":sha256_hex(settings.to_string().as_bytes()),
             "settings":settings
         });
-        let mut arms = [
-            self.play(g.clone(), "reference", self.reference)?,
-            self.play(g, "candidate", self.candidate)?,
-        ];
+        // Alternate the order in consecutive pairs to share any warm-up
+        // effect. Always print the reference first for streaming consumers.
+        let mut arms = if seed.is_multiple_of(2) {
+            [
+                self.play(g.clone(), "reference", self.reference)?,
+                self.play(g, "candidate", self.candidate)?,
+            ]
+        } else {
+            let candidate = self.play(g.clone(), "candidate", self.candidate)?;
+            [self.play(g, "reference", self.reference)?, candidate]
+        };
         for arm in &mut arms {
             arm.as_object_mut()
                 .unwrap()
@@ -315,6 +355,22 @@ impl Practice {
         }
         Ok(arms)
     }
+}
+
+// A strategy name can mean different things in two builds. Include the
+// executing binary in the comparison key, once per CLI invocation.
+fn executable_digest() -> Result<&'static str, String> {
+    use std::sync::OnceLock;
+    static DIGEST: OnceLock<Result<String, String>> = OnceLock::new();
+    DIGEST
+        .get_or_init(|| {
+            std::env::current_exe()
+                .and_then(std::fs::read)
+                .map(|bytes| sha256_hex(&bytes))
+                .map_err(|e| format!("cannot stamp practice executable: {e}"))
+        })
+        .as_deref()
+        .map_err(Clone::clone)
 }
 
 pub(super) fn run(args: &[String]) -> Result<(), String> {

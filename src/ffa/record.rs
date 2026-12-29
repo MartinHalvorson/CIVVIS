@@ -11,15 +11,46 @@ pub(super) struct Trace {
     pub samples: Vec<Value>,
     pub decisions: Vec<Value>,
     pub towns: Vec<Value>,
+    pub payback: Vec<Value>,
+    founded: BTreeMap<u32, (u32, civvis::Pos)>,
     pub milestones: BTreeMap<&'static str, u32>,
     pub trades: usize,
     pub swaps: usize,
+    builders: BTreeMap<u32, civvis::Pos>,
+    approaches: BTreeMap<u32, usize>,
 }
 
 impl Trace {
     pub fn observe(&mut self, g: &Game, pid: usize, last: bool) {
+        // A new city at turn 47 needs its first check on 57. The regular
+        // turn-60 sample would give it three extra turns of growth.
+        for (&id, &(founded, pos)) in &self.founded {
+            let age = g.turn.saturating_sub(founded);
+            if !matches!(age, 10 | 20) {
+                continue;
+            }
+            let held = g.cities.get(&id).filter(|c| c.owner == pid);
+            let y = held.map(|c| g.city_yields(c.id)).unwrap_or_default();
+            self.payback.push(json!({
+                "turn":g.turn, "founded":founded,"age":age,"pos":pos,"held":held.is_some(),
+                "pop":held.map_or(0,|c|c.pop),"production":y.production,
+                "sci":y.science,"cul":y.culture,"food":y.food,
+            }));
+        }
         let p = &g.players[pid];
         let ids = g.player_city_ids(pid);
+        self.approaches = g
+            .pending_deals
+            .iter()
+            .filter(|deal| deal.to == pid)
+            .map(|deal| (deal.id, deal.from))
+            .collect();
+        let units = g.player_unit_ids(pid);
+        self.builders = units
+            .iter()
+            .filter(|id| g.units[*id].kind == "builder")
+            .map(|id| (*id, g.units[id].pos))
+            .collect();
         let mut note = |name, done| {
             if done {
                 self.milestones.entry(name).or_insert(g.turn);
@@ -88,7 +119,6 @@ impl Trace {
                 })
             })
             .count();
-        let units = g.player_unit_ids(pid);
         let count = |kind: &str| units.iter().filter(|id| g.units[*id].kind == kind).count();
         let others = |test: &dyn Fn(usize) -> bool| (0..N).filter(|&j| j != pid && test(j)).count();
         let combat = g.combat_ledger(pid);
@@ -134,10 +164,36 @@ impl Trace {
     }
 
     pub fn committed(&mut self, g: &Game, start: usize, next_id: u32, turn: u32, pid: usize) {
-        let mut founded = g.player_city_ids(pid);
-        founded.retain(|&id| id >= next_id && g.cities[&id].original_owner == pid);
-        founded.sort_unstable();
-        let mut sites = founded.iter().map(|id| g.cities[id].pos);
+        // Use the founder, including cities another seat took in this same
+        // cycle. If a city vanished completely we cannot safely assign any
+        // of this cycle's locations by ordinal.
+        let expected = g
+            .log
+            .since(start)
+            .filter(|(seat, a)| *seat == pid && matches!(a, Action::FoundCity { .. }))
+            .count();
+        let mut sites = Vec::new();
+        if expected > 0 {
+            sites.extend(
+                g.cities
+                    .values()
+                    .filter(|c| c.id >= next_id && c.original_owner == pid)
+                    .map(|c| (c.id, c.pos)),
+            );
+            sites.sort_unstable();
+            for &(id, pos) in &sites {
+                self.founded.insert(id, (turn, pos));
+            }
+            if sites.len() != expected {
+                sites.clear();
+            }
+        }
+        let mut sites = sites.into_iter();
+        let sender = |deal: &u32| {
+            self.approaches
+                .get(deal)
+                .map_or_else(|| "unknown".into(), usize::to_string)
+        };
         for (who, action) in g.log.since(start) {
             if let Action::Trade {
                 player,
@@ -157,12 +213,89 @@ impl Trace {
                 continue;
             }
             let (kind, choice) = match action {
-                Action::FoundCity { .. } => ("found_city", json!(sites.next()).to_string()),
+                Action::FoundCity { .. } => (
+                    "found_city",
+                    sites
+                        .next()
+                        .map_or_else(|| "unknown".into(), |(_, pos)| json!(pos).to_string()),
+                ),
+                Action::MoveTo { unit, .. } => {
+                    // A long movement order may have stopped on an
+                    // intermediate tile. Never assume the target was reached.
+                    if self.builders.remove(unit).is_some() {
+                        if let Some(u) = g.units.get(unit) {
+                            self.builders.insert(*unit, u.pos);
+                        }
+                    }
+                    continue;
+                }
+                Action::Move { unit, to } => {
+                    if let Some(pos) = self.builders.get_mut(unit) {
+                        *pos = *to;
+                    }
+                    continue;
+                }
+                Action::Swap { unit, other } => {
+                    // This trace only snapshots builder origins. A swap can
+                    // involve a unit we never recorded.
+                    self.builders.remove(unit);
+                    self.builders.remove(other);
+                    continue;
+                }
+                Action::BuyBuilding {
+                    city,
+                    building,
+                    currency,
+                } => (
+                    "buy_building",
+                    format!("{building}/{currency}@{}", location(g, *city)),
+                ),
+                Action::PatronizeGreatPerson { kind, currency } => {
+                    ("patronize", format!("{kind}/{currency}"))
+                }
+                Action::AssignSpy { city, .. } => ("assign_spy", location(g, *city)),
+                Action::SpyMission {
+                    mission, target, ..
+                } => ("mission", format!("{mission}@{}", json!(target))),
+                Action::AcceptDeal { deal } => ("accept", sender(deal)),
+                Action::RejectDeal { deal } => ("decline", sender(deal)),
+                Action::ProposeDeal {
+                    player,
+                    peace,
+                    friendship,
+                    alliance,
+                    open_borders,
+                    ..
+                } => (
+                    "propose",
+                    format!(
+                        "{player}/{}",
+                        json!([peace, friendship, alliance, open_borders])
+                    ),
+                ),
+                Action::TransferTrader { city, .. } => ("transfer_trader", location(g, *city)),
                 Action::Civic { civic } => ("civic", civic.to_string()),
                 Action::Research { tech } => ("research", tech.to_string()),
                 Action::Government { government } => ("government", government.to_string()),
                 Action::Buy { city, unit, .. } => ("buy", format!("{unit}@{}", location(g, *city))),
-                Action::Improve { improvement, .. } => ("improve", improvement.to_string()),
+                Action::Improve { unit, improvement } => {
+                    let pos = self.builders.get(unit).filter(|&&pos| {
+                        g.map
+                            .get(pos)
+                            .is_some_and(|tile| tile.improvement == Some(*improvement))
+                            && g.units.get(unit).is_none_or(|u| u.pos == pos)
+                    });
+                    (
+                        "improve",
+                        pos.map_or_else(
+                            || improvement.to_string(),
+                            |pos| format!("{improvement}@{}", json!(pos)),
+                        ),
+                    )
+                }
+                Action::ImproveBeside {
+                    improvement, pos, ..
+                } => ("improve", format!("{improvement}@{}", json!(pos))),
                 Action::TradeRoute { city, .. } => ("route", location(g, *city)),
                 Action::DeclareWar { player } | Action::DeclareWarWithCasusBelli { player, .. } => {
                     ("declare_war", player.to_string())

@@ -4,7 +4,7 @@
 use civvis::game::{Action, ActionGate, DealItems, Game};
 use std::any::Any;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Refusal {
     Luxuries,
     Pacts,

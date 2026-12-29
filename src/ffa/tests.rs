@@ -162,6 +162,103 @@ fn measurement_preserves_orders_and_observes_only_taken_turns() {
     for (t, row) in readings.as_array().unwrap().iter().enumerate() {
         assert_eq!(row["turn"], t + 1);
         assert!(row["elapsed_us"].is_u64());
-        assert!(row["orders"].is_u64());
+        for (total, kinds) in [
+            ("orders", "planned_by_kind"),
+            ("committed", "committed_by_kind"),
+        ] {
+            assert_eq!(
+                row[total],
+                row[kinds]
+                    .as_object()
+                    .unwrap()
+                    .values()
+                    .map(|n| n.as_u64().unwrap())
+                    .sum::<u64>()
+            );
+        }
     }
+}
+
+#[test]
+fn unexpected_host_filters_victories_and_results_fail_closed() {
+    let p = parse("--candidate jack --through 1").unwrap();
+    let mut g = p.opening(94).unwrap();
+    g.host_gate = Some(Box::<civvis::host_tactics::Gate>::default());
+    assert!(p.check(&g, 94).is_err());
+    g.host_gate = None;
+    g.victory_conditions.culture = false;
+    assert!(p.check(&g, 94).is_err());
+    g.victory_conditions = VICTORIES;
+    assert!(p.check(&g, 94).is_ok());
+    assert!(p.check_outcome(&g));
+    assert!(!parse("--candidate jack").unwrap().check_outcome(&g));
+    g.victory_type = Some("draw".into());
+    assert!(!p.check_outcome(&g));
+    g.victory_type = Some("culture".into());
+    g.winner = Some(N);
+    assert!(!p.check_outcome(&g));
+    g.winner = Some(0);
+    assert!(p.check_outcome(&g));
+}
+
+#[test]
+fn two_foundings_keep_their_sites_after_capture_and_never_shift_after_removal() {
+    use civvis::game::Action;
+    let mut g = parse("--candidate jack").unwrap().opening(138).unwrap();
+    let sites = [0, 1].map(|pid| g.units[&g.player_unit_ids(pid)[0]].pos);
+    let start = g.log.len();
+    let next = g.next_id;
+    for (unit, pos) in sites.into_iter().enumerate() {
+        let id = g.place_city(0, pos, None);
+        g.log.push(0, Action::FoundCity { unit: unit as u32 });
+        if unit == 0 {
+            g.cities.get_mut(&id).unwrap().owner = 1;
+        }
+    }
+    let mut trace = record::Trace::default();
+    trace.committed(&g, start, next, 1, 0);
+    assert_eq!(trace.decisions.len(), 2);
+    for (decision, site) in trace.decisions.iter().zip(sites) {
+        assert_eq!(decision["choice"], json!(site).to_string());
+    }
+    for turn in [10, 11, 20, 21] {
+        g.turn = turn;
+        trace.observe(&g, 0, false);
+    }
+    assert_eq!(trace.payback.len(), 4);
+    for (age, sites) in [10, 20].into_iter().zip(trace.payback.chunks_exact(2)) {
+        assert!(sites.iter().all(|s| s["age"] == age));
+        assert_eq!(sites[0]["held"], false);
+        assert_eq!(sites[0]["pop"], 0);
+        assert_eq!(sites[1]["held"], true);
+        assert!(sites[1]["pop"].as_i64().unwrap() > 0);
+    }
+    g.log.push(0, Action::FoundCity { unit: 97 });
+    let mut missing = record::Trace::default();
+    missing.committed(&g, start, next, 1, 0);
+    assert_eq!(missing.decisions.len(), 3);
+    assert!(missing.decisions.iter().all(|v| v["choice"] == "unknown"));
+}
+
+#[test]
+fn a_planned_order_can_be_absent_after_simultaneous_resolution() {
+    use civvis::game::Action;
+    struct Plan;
+    impl Ai for Plan {
+        fn take_turn(&mut self, g: &mut Game, pid: usize) {
+            g.log.push(pid, Action::FoundCity { unit: 777 });
+            g.log.push(pid, Action::EndTurn);
+        }
+    }
+    let g = parse("--candidate jack").unwrap().opening(168).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut player = watch::Watch {
+        inner: Box::new(Plan),
+        readings: tx,
+    };
+    player.take_turn(&mut g.clone(), 0);
+    let row = rx.try_recv().unwrap().finish(&g, g.log.len(), 0);
+    assert_eq!(row["planned_by_kind"]["found_city"], 1);
+    assert_eq!(row["orders"], 1);
+    assert_eq!(row["committed"], 0);
 }
