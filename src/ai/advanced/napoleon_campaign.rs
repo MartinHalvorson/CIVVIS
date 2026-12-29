@@ -92,6 +92,10 @@ pub(crate) const EVERY_CHANCE_RATIO: f64 = 1.5;
 /// rules so committed conquerors do not hold declarations all game at
 /// 1.35x-1.49x odds while avoiding outmatched wars against Immortal cheats.
 pub(crate) const DOMINATION_CHANCE_RATIO: f64 = 1.35;
+/// XXXI: staged Domination power ratio once the offensive army already stands
+/// staged on the target city's border, preventing denounced armies from
+/// idling while the target mobilizes.
+pub(crate) const DOMINATION_STAGED_CHANCE_RATIO: f64 = 1.15;
 /// XVIII: our soldiers near the city over the hostile ones.
 pub(crate) const MEET_IT_RATIO: f64 = 1.3;
 /// XVIII: how near the city counts.
@@ -677,7 +681,20 @@ impl AdvancedAi {
             return false;
         }
         let power = g.military_power(pid);
-        let ratio = if self.plays_planning_rules()
+        let staged_domination = self.plays_planning_rules()
+            && self.active_victory_target(g) == Some(super::VictoryTarget::Domination)
+            && self
+                .plan
+                .as_ref()
+                .and_then(|plan| plan.target_city)
+                .and_then(|cid| g.cities.get(&cid))
+                .is_some_and(|city| {
+                    city.owner == target
+                        && self.campaign_staged_for_war(g, pid, target, city.pos, true)
+                });
+        let ratio = if staged_domination {
+            DOMINATION_STAGED_CHANCE_RATIO
+        } else if self.plays_planning_rules()
             && self.active_victory_target(g) == Some(super::VictoryTarget::Domination)
         {
             DOMINATION_CHANCE_RATIO
