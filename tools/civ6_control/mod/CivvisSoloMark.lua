@@ -438,6 +438,9 @@ local thisMark = X.CivvisSoloMark;
 -- instead. Never trust the temporary local player's visibility.
 if cfg.RequireHarness == true then
 	local fighting;
+	-- UnitFlagManager.lua:1730-1733 indexes combat by role. In a Mac
+	-- ranged attack slot 1 held the defender and slot 2 was unused.
+	local combatants = CombatVisType and { CombatVisType.ATTACKER, CombatVisType.DEFENDER };
 	local function follow(owner, x, y, unitID, visible, members)
 		local open = X.CivvisSoloOpen;
 		if not thisMark or X.CivvisSoloMark ~= thisMark or not open or owner ~= open.seat
@@ -448,7 +451,8 @@ if cfg.RequireHarness == true then
 		if not sight or not sight:IsVisible(x, y) then return; end
 		local style = Options.GetUserOption("Gameplay", "LookAtPlayerOffTurnCombat");
 		if style ~= 1 and style ~= 2 then return; end
-		local own = members and members[2] and members[2].playerID == me;
+		local defender = members and members[CombatVisType.DEFENDER];
+		local own = defender and defender.playerID == me;
 		if unitID ~= nil then
 			-- TutorialUIRoot.lua:2469. A visible tile is insufficient for
 			-- stealth units, including submarines. Ignore stale destinations.
@@ -463,8 +467,8 @@ if cfg.RequireHarness == true then
 			-- A visible plot can still hold a hidden submarine. Fights
 			-- against the person are already shown by CameraManager.
 			if not own and ComponentType and ComponentType.UNIT ~= nil then
-				for i = 1, 2 do
-					local member = members[i];
+				for _, role in ipairs(combatants) do
+					local member = members[role];
 					if member and member.componentType == ComponentType.UNIT then
 						local unit = UnitManager.GetUnit(member.playerID, member.componentID);
 						if not unit or not sight:IsUnitVisible(unit) then return; end
@@ -510,8 +514,9 @@ if cfg.RequireHarness == true then
 	end
 	if Events.CombatVisBegin and Events.CombatVisEnd then
 		Events.CombatVisBegin.Add(function(members)
-			if not members or not members[1] then return; end
-			pcall(follow, members[1].playerID, members.x, members.y, nil, nil, members);
+			local attacker = members and CombatVisType and members[CombatVisType.ATTACKER];
+			if not attacker then return; end
+			pcall(follow, attacker.playerID, members.x, members.y, nil, nil, members);
 		end);
 		Events.CombatVisEnd.Add(function()
 			fighting, gaze.battle = nil, nil;
