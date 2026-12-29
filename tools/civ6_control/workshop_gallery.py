@@ -464,11 +464,98 @@ def card_eight_strategies() -> str:
     return _wrap("CIVVIS AI fix — 8 distinct strategies", css, body)
 
 
+def _data_uri(rel_path: str) -> str:
+    raw = (ROOT / rel_path).read_bytes()
+    return "data:image/webp;base64," + base64.b64encode(raw).decode("ascii")
+
+
+def card_real_and_simulator() -> str:
+    css = """
+  .sub { margin-top: 6px; color: #bdd2e6; font-size: 17px; font-weight: 500; }
+  .pair {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px;
+    margin: 14px 0 12px;
+  }
+  .panel {
+    display: flex; flex-direction: column; overflow: hidden;
+    border: 1px solid rgba(215, 182, 106, 0.42); border-radius: 12px;
+    background: linear-gradient(180deg, #102234 0%, #0d1825 100%);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.38);
+  }
+  .panel.is-sim { border-color: rgba(102, 192, 244, 0.46); }
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 16px; border-bottom: 1px solid rgba(215, 182, 106, 0.24);
+    background: linear-gradient(180deg, rgba(215, 182, 106, 0.14), rgba(14, 24, 37, 0.85));
+  }
+  .panel.is-sim .panel-head {
+    border-bottom-color: rgba(102, 192, 244, 0.26);
+    background: linear-gradient(180deg, rgba(102, 192, 244, 0.16), rgba(14, 24, 37, 0.85));
+  }
+  .panel-title { color: #f6e1a2; font-size: 16px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+  .panel.is-sim .panel-title { color: #91d8ff; }
+  .panel-tag {
+    padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 800;
+    background: rgba(14, 26, 40, 0.9); border: 1px solid rgba(215, 182, 106, 0.4); color: #f6e4ac;
+  }
+  .panel.is-sim .panel-tag { border-color: rgba(102, 192, 244, 0.45); color: #bfe6ff; }
+  .shot-wrap {
+    position: relative; height: 350px; overflow: hidden; background: #070d14;
+  }
+  .shot-wrap img {
+    display: block; width: 100%; height: 100%; object-fit: cover; object-position: center top;
+  }
+  .panel-cap {
+    padding: 12px 16px; border-top: 1px solid rgba(102, 192, 244, 0.16);
+    background: rgba(9, 17, 26, 0.9); color: #d6e4f2; font-size: 14.5px; line-height: 1.4;
+  }
+  .panel-cap b { color: #ffffff; }
+"""
+    civ6_img = _data_uri("beta/assets/firaxis-civ6.webp")
+    sim_img = _data_uri("beta/assets/civvis-sim.webp")
+    body = f"""
+  <div style="display:flex; flex-direction:column; flex:1;">
+    <div class="top">
+      <div>
+        <div class="eyebrow">CIVVIS AI fix · Open-Source Simulator &amp; Live Benchmarks</div>
+        <h1>Trained in Our Simulator — Verified in Real Civ VI</h1>
+        <p class="sub">Millions of fast self-play games find winning strategies; real Civilization VI matches prove they work.</p>
+      </div>
+      <div class="brand-pill">CIVVIS<span>.ai</span></div>
+    </div>
+    <div class="pair">
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">1. Verified in Real Civ VI</span>
+          <span class="panel-tag">No-Cheat Benchmarks</span>
+        </div>
+        <div class="shot-wrap"><img src="{civ6_img}" alt="Civilization VI match"></div>
+        <div class="panel-cap"><b>Zero-bonus CIVVIS vs. Firaxis AI (Prince to Deity) &amp; AI mods.</b> Every win rate and Elo rating is published live at <b>civvis.ai/charts/elo-rankings</b>.</div>
+      </div>
+      <div class="panel is-sim">
+        <div class="panel-head">
+          <span class="panel-title">2. Try Live in Browser</span>
+          <span class="panel-tag">Nothing to Install</span>
+        </div>
+        <div class="shot-wrap"><img src="{sim_img}" alt="CIVVIS browser simulator"></div>
+        <div class="panel-cap"><b>Watch 6 AI civs battle in seconds</b>, inspect any strategy’s turn-by-turn decisions, or rewind &amp; branch timelines in the <b>AI Debugger</b> at <b>civvis.ai</b>.</div>
+      </div>
+    </div>
+  </div>
+  <div class="footer">
+    <span><b>100% Free &amp; Open Source (MIT)</b> · No account, subscription, or API key required</span>
+    <span class="url">Watch live simulator &amp; read the code → civvis.ai</span>
+  </div>
+"""
+    return _wrap("CIVVIS AI fix — Real Civ VI and live browser simulator", css, body)
+
+
 def cards_html() -> dict[str, str]:
     return {
         "01-how-civvis-works.jpg": card_how_it_works(),
         "02-three-step-setup.jpg": card_three_step_setup(),
         "03-eight-strategies.jpg": card_eight_strategies(),
+        "04-real-civ6-and-simulator.jpg": card_real_and_simulator(),
     }
 
 
