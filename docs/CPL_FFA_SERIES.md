@@ -48,6 +48,12 @@ opponent in the public pressure draft replaces the player in that seat,
 even when the field already has raiders. Keep fresh confirmation games
 separate from development and control games.
 
+The pressure exercises require a CLI with the `ffa-raid` opponent. The
+practice field requires `ffa` as a player. Builder review requires the
+replay option. Those features are part of the
+[practice players change](https://github.com/MartinHalvorson/CIVVIS/pull/12478).
+With an older CLI, run the control above before committing to a series.
+
 | Option at preparation | Exercise |
 | --- | --- |
 | `--field mixed` | Rotate among three mixes of general and specialist players. This is the default. |
