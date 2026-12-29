@@ -1546,8 +1546,14 @@ has the 1,512 recorded games it was fitted to and how it does on games it never 
   Online speed, after a later start than the Ancient era, or in a team game.
 - **NOW** is the same forecast's chance of winning. On 58 recorded games it was not
   shown, at turns 30 to 150, our seat won 48%. The forecast averaged 50% with a log loss
-  of 0.50, and the odds it replaced 13% with 1.30. **START** is still what the
-  difficulty's bonuses and the number of players say.
+  of 0.50, and the odds it replaced 13% with 1.30.
+- **START** is how often our agent won the recorded games with as many players at that
+  level: 92% at Prince, 58% at Emperor and 22% at Deity with six. For games left out of
+  it the log loss is 0.43. The difficulty's bonuses, which it went by before, said 12%,
+  1% and 0.1%, a log loss of 1.31 over the same games.
+- **NOW** stays at **START** until our seat has met a rival and turn 10 has come. An
+  empire with nothing beside it says little: the forecast's log loss was 1.2 to 1.9 on
+  such boards with six players before turn 100, and START's 0.5 to 0.6.
 
 ### Fitting it again
 
