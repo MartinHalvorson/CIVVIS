@@ -90,6 +90,11 @@ fn cloned_openings_replay_and_cutoff_does_not_end_a_match() {
     assert_eq!(focus["raw_prod"], b["samples"][1]["raw_prod"]);
     assert_eq!(focus["yields"]["culture"], b["samples"][1]["cul"]);
     assert!(focus["yields"]["production"].is_number());
+    assert!(focus["culture_target"].is_number());
+    assert!(focus["space_projects"].is_number());
+    assert!(focus["religious_target"].is_number());
+    assert!(focus["held_capitals"].is_number());
+    assert!(b["separation"].as_array().unwrap().is_empty());
     assert_eq!(b["settings"]["binary_sha256"].as_str().unwrap().len(), 64);
     assert!(b["decisions"]
         .as_array()

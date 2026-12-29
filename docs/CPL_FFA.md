@@ -59,6 +59,25 @@ The simulator can settle a quoted exchange between two computer players
 immediately. Such a swap measures the in-game trade model. Only a
 recorded human response can establish acceptance by a human.
 
+## Combat at the start of a turn
+
+Under the [CPL stacking rule](https://cpl.gg/rules/exploits/), a player in
+active combat must separate units that occupy the same layer first. The
+practice runner applies this to every major before calling its strategy.
+On that player's board it checks land, naval, support and religious units
+within three tiles of a city or Encampment under visible threat. A threat
+here is a hostile military unit within three tiles of the base. A unit
+and its civilian escort use different layers.
+
+The player tries a noncombat move, then making room with an adjacent unit
+and moving into its place. With no exit it tries to disband an eligible
+extra unit in the simulation. If that fails, it withholds other orders.
+The `separation` records compare these opening orders with the host log in
+sequence. A partial submission, unmatched order or blocked group sets
+`review`. Keep the raw result but withhold qualification. The simulator
+cannot establish human click order, exceptions for an opponent attacking
+first, or rulings on stacks created between frames.
+
 ## Read a pair
 
 Add `--through 80` to stop at the start of turn 80. The ordinary turn
@@ -85,7 +104,9 @@ eliminations in the record even when the last requested snapshot is missing.
   `raw_prod` for production before item bonuses and `yields.production`
   for what the cities are building. When two seats fight, compare both
   with the same eight bystanders in the other game. These are private
-  reports outside the controllers' observations.
+  reports outside the controllers' observations. The report also records
+  the tourist target, space projects and travel speed, religion majorities,
+  converted civilizations and capitals held.
 * `decisions` includes selected orders that took effect, with city locations
   in place of transient city IDs. `swaps` counts direct trades involving
   the focal seat with a luxury on each side. `orders` is the simultaneous

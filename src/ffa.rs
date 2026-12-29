@@ -18,6 +18,7 @@ use std::num::NonZeroUsize;
 
 mod record;
 mod refusals;
+mod stacks;
 mod watch;
 use refusals::Refusal;
 
@@ -277,6 +278,8 @@ impl Practice {
         let mut lineup = self.opponents.clone();
         lineup.insert(self.seat, focal);
         let mut ais = Vec::<Box<dyn Ai + Send>>::new();
+        let mut separation = Vec::new();
+        let (reports, check) = std::sync::mpsc::channel();
         let (tx, rx) = std::sync::mpsc::channel();
         for (pid, row) in lineup.iter().enumerate() {
             let mut ai = row.build();
@@ -284,6 +287,10 @@ impl Practice {
             if !ai.uses_player_observation() {
                 return Err(format!("{} requires full-board access", row.id));
             }
+            ai = Box::new(stacks::First {
+                inner: ai,
+                reports: reports.clone(),
+            });
             if self.order_limit.is_some() || (self.measure && pid == self.seat) {
                 ai = Box::new(watch::Watch {
                     inner: ai,
@@ -320,6 +327,11 @@ impl Practice {
             if !ran || counts.aborted {
                 return Err(format!("aborted {arm} on seed {}, turn {turn}", g.seed));
             }
+            separation.extend(
+                check
+                    .try_iter()
+                    .map(|r| r.confirm(&g, start, self.order_limit)),
+            );
             for call in rx.try_iter() {
                 if let (Some(rows), Some(limit)) = (&mut submissions, self.order_limit) {
                     rows.push(call.submission(limit));
@@ -339,7 +351,7 @@ impl Practice {
             .is_finished()
             .then(|| record::field(&g, g.reported_turn()));
         Ok(json!({
-            "submissions":submissions,"field":trace.field,"ending":ending,
+            "separation":separation,"submissions":submissions,"field":trace.field,"ending":ending,
             "arm":arm,"agent":focal.id,"roster":lineup.iter().map(|r|r.id).collect::<Vec<_>>(),
             "samples":trace.samples,"towns":trace.towns,"payback":trace.payback,"milestones":trace.milestones,"decisions":trace.decisions,
             "orders":counts,"planning":planning,"trades":trace.trades,"swaps":trace.swaps,"result":{"finished":g.is_finished(),"turn":if g.is_finished(){g.reported_turn()}else{g.turn},

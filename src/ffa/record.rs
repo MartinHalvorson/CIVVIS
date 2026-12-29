@@ -346,6 +346,7 @@ pub(super) fn field(g: &Game, turn: u32) -> Value {
         let p=&g.players[pid];
         let cities=g.player_city_ids(pid);
         let yields:BTreeMap<_,_>=g.empire_reading(pid).fields().into_iter().collect();
+        let races=g.victory_races(pid,0);
         let wars=(0..N).filter(|&other|pid!=other && g.is_at_war(pid,other)).collect::<Vec<_>>();
         json!({
             "seat":pid,"alive":p.alive,"score":g.score(pid),
@@ -355,6 +356,11 @@ pub(super) fn field(g: &Game, turn: u32) -> Value {
             "techs":p.techs.len(),"civics":p.civics.len(),"age":p.age,"wars":wars,
             "foreign_tourists":g.foreign_tourists(pid),"domestic_tourists":g.domestic_tourists(pid),
             "science_progress":g.science_victory_points(pid),"dvp":p.dvp,
+            "culture_target":races.culture_target,"space_speed":races.exoplanet_speed,
+            "space_projects":races.science_projects,"space_target":races.exoplanet_distance_target,
+            "converted":races.converted_civs,"religious_target":races.religious_target,
+            "majority":g.majority_religion_of(pid),"founded_religion":p.religion,
+            "held_capitals":races.controlled_capitals,"capital_target":races.capital_target,
         })
     }).collect::<Vec<_>>();
     json!({"turn":turn,"seats":seats})
