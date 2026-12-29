@@ -23,6 +23,7 @@ a window with one **Play** button.
 |---|---|---|
 | macOS (Apple silicon) | `civvis-hotseat-macos-arm64.zip` | `CIVVIS.app` |
 | Windows (x86-64) | `civvis-hotseat-windows-x86_64.zip` | `civvis-hotseat\CIVVIS.exe` |
+| Windows (ARM / Snapdragon) | `civvis-hotseat-windows-arm64.zip` | `civvis-hotseat\CIVVIS.exe` |
 
 Inside is the same harness the project plays with (`tools/civ6_hotseat.py`, its
 decision workers `tools/civ6_brain.py` and the `civvis_orders` decider), the
@@ -100,10 +101,10 @@ Each new item still needs a subscribed play test of its own.
 
 ### Download and first run
 
-1. Download `civvis-hotseat-macos-arm64.zip` or `civvis-hotseat-windows-x86_64.zip`
+1. Download `civvis-hotseat-macos-arm64.zip`, `civvis-hotseat-windows-x86_64.zip`, or `civvis-hotseat-windows-arm64.zip`
    from the `hotseat` release:
    `https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip`
-   (and `...-windows-x86_64.zip`).
+   (and `...-windows-x86_64.zip` or `...-windows-arm64.zip`).
 2. Unzip it (macOS does when you double-click the zip). On macOS move
    `CIVVIS.app` to your Applications folder.
 3. Open it. It is not signed (section 3), so the system stops a copy that a
