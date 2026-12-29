@@ -960,6 +960,60 @@ for _, mode in ipairs({"lost", "split", "early", "already", "reload", "inactive"
 	end
 end
 
+-- A Clans save on turn 17 still reported the person's End Turn on
+-- the first local change. Only a flag we saw before the switch can
+-- belong to the person. The rival must also be ready to end normally.
+for _, mode in ipairs({"carried", "new", "auto", "busy", "processing", "blocked", "disabled",
+		"unconfirmed", "deal", "observer", "missing", "error", "other", "clear"}) do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	local ui = h.shared.UI
+	local request, forced = ui.RequestAction
+	ui.RequestAction = function(action, options)
+		forced = options and options.REASON
+		request(action, options)
+	end
+	ui.HasSentTurnComplete = function()
+		if h.localPlayer == 0 then return mode ~= "new" end
+		return h.over or mode ~= "clear"
+	end
+	ui.CanEndTurn = function() return mode ~= "disabled" end
+	h.shared.EndTurnBlockingTypes = {NO_ENDTURN_BLOCKING = 0}
+	h.shared.NotificationManager = {GetFirstEndTurnBlocking = function(id)
+		assert(id == 1 and h.localPlayer == 1)
+		if mode == "error" then error("no notification system") end
+		return mode == "blocked" and 5 or 0
+	end}
+	h.shared.UserConfiguration = {IsAutoEndTurn = function() return mode == "auto" end}
+	if mode == "missing" then ui.CanEndTurn = nil end
+	fire(h.hooks.loaded); h.toFirst()
+	local open = h.X.CivvisSoloOpen
+	if mode == "other" then
+		local after = h.X.CivvisSoloAfter
+		h.X.CivvisSoloAfter = function(id) if id ~= 0 then return after(id) end end
+	end
+	if mode == "deal" then open.words = {function() h.spoken = true end} end
+	h.agent.UI.RequestAction("end")
+	h.frame(.01)
+	if mode ~= "unconfirmed" then h.human[2] = true end
+	for _ = 1, 22 do h.frame(.01); if open.prepared then break end end
+	assert(open.prepared and open.paired and open.presses == 1 and #h.sent == 0, mode)
+	assert((open.markConfirmed == true) == (mode ~= "unconfirmed"), mode)
+	if mode == "deal" then assert(h.spoken) end
+	h.localPlayer, h.observer = 1, mode == "observer" and 0 or 1
+	if mode == "busy" then h.busy = .2 end
+	h.processing = mode == "processing"
+	fire(h.hooks.changed, 1); fire(h.hooks.changed, 1)
+	h.localPlayer, h.observer = 0, 0
+	fire(h.hooks.changed, 0)
+	if mode == "carried" or mode == "clear" then
+		assert(#h.sent == 1 and h.sent[1].as == 1 and h.over, mode)
+		assert((forced == "UserForced") == (mode == "clear"), mode)
+	else
+		assert(#h.sent == 0, mode)
+	end
+	assert(h.alpha == .7 and not h.cover and h.X.CivvisSoloHandoff == nil, mode)
+end
+
 -- A rejected request can still have a complete, protected round trip.
 -- Give it one quiet retry. A second refusal or a missing return must
 -- still use the covered path, even if stale events arrive later.
