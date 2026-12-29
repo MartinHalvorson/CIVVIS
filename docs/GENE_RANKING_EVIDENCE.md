@@ -200,6 +200,7 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `priced-tile-purchase` | +0 | 16.67% | 16.66% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `envoy-infrastructure` | -1 | 16.66% | 16.68% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `recon-flight` | -1 | 16.66% | 16.67% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
+| `racer-chart-buys-the-passage` | -2 | 16.64% | 16.73% | `2026-12-29-standard-continuous-60000-total-seats-20261229T134354Z-886d.json` |
 | `housing-cards` | -4 | 16.62% | 16.71% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
 | `enhancer-for-the-corps` | -5 | 16.62% | 16.71% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `housing-research` | -5 | 16.61% | 16.72% | `2026-08-24-standard-continuous-38160-total-seats.json` |

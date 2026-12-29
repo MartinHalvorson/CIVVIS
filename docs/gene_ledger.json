@@ -322,7 +322,6 @@
       "prophet-race-takes-a-district-slot",
       "quest-camp-errand",
       "racer-blocker-declares",
-      "racer-chart-buys-the-passage",
       "racer-keeps-the-spies",
       "racer-seat-statue-civic-first",
       "racer-spies-search-for-the-pad",
@@ -689,7 +688,6 @@
       "prophet-race-takes-a-district-slot",
       "quest-camp-errand",
       "racer-blocker-declares",
-      "racer-chart-buys-the-passage",
       "racer-keeps-the-spies",
       "racer-spies-search-for-the-pad",
       "racer-spies-steal-while-they-wait",
@@ -3613,11 +3611,6 @@
         -12,
         -6
       ],
-      "racer-chart-buys-the-passage": [
-        -2,
-        -14,
-        3
-      ],
       "racer-keeps-the-spies": [
         -10,
         -6,
@@ -5652,7 +5645,6 @@
       "quest-trade-route": "off",
       "queue-production-cards": "off",
       "racer-blocker-declares": "off",
-      "racer-chart-buys-the-passage": "off",
       "racer-keeps-the-spies": "off",
       "racer-names-the-likely-winner": "off",
       "racer-seat-claims-the-competition": "off",
@@ -6292,7 +6284,6 @@
       "prophet-race-takes-a-district-slot",
       "quest-camp-errand",
       "racer-blocker-declares",
-      "racer-chart-buys-the-passage",
       "racer-keeps-the-spies",
       "racer-seat-statue-civic-first",
       "racer-spies-search-for-the-pad",
@@ -7098,7 +7089,7 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "The immutable 20261229T134354Z-886d continuous result was built from clean d5e22e69097bc324ae0858d2e2756dcbd5ee3ac8. #12701 removed camps-close-the-age-3, raiders-holding-a-settler-are-hunted and siege-rally-holds, which it prices: they were on by default and read only inside objective-board, which is off, so no default or live seat plays differently. Their rows are history."
+      "unverified": "The immutable 20261229T134354Z-886d continuous result was built from clean d5e22e69097bc324ae0858d2e2756dcbd5ee3ac8. #12701 removed camps-close-the-age-3, raiders-holding-a-settler-are-hunted, siege-rally-holds and racer-chart-buys-the-passage, which it prices: they were on by default and read only inside objective-board or passage-waits-past-the-opening, which are off, so no default or live seat plays differently. Their rows are history."
     },
     {
       "path": "docs/gene_screens/2026-12-29-standard-continuous-60000-total-seats-20261229T093326Z-9a15.json",
@@ -7146,7 +7137,7 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "The immutable 20261229T093326Z-9a15 continuous result was built from clean b94b073d2a461ec68a31d6959841e6bb0b0d75a8. #12701 removed camps-close-the-age-3, raiders-holding-a-settler-are-hunted and siege-rally-holds, which it prices: they were on by default and read only inside objective-board, which is off, so no default or live seat plays differently. Their rows are history."
+      "unverified": "The immutable 20261229T093326Z-9a15 continuous result was built from clean b94b073d2a461ec68a31d6959841e6bb0b0d75a8. #12701 removed camps-close-the-age-3, raiders-holding-a-settler-are-hunted, siege-rally-holds and racer-chart-buys-the-passage, which it prices: they were on by default and read only inside objective-board or passage-waits-past-the-opening, which are off, so no default or live seat plays differently. Their rows are history."
     },
     {
       "path": "docs/gene_screens/2026-12-29-standard-continuous-60000-total-seats-20261229T053157Z-4a07.json",
@@ -7194,14 +7185,14 @@
         "complete_seats": 60000,
         "partial": false
       },
-      "unverified": "The immutable 20261229T053157Z-4a07 continuous result was built from clean bc2381f995f10afcfc753baec3d9b898098b4bf7. #12701 removed camps-close-the-age-3, raiders-holding-a-settler-are-hunted and siege-rally-holds, which it prices: they were on by default and read only inside objective-board, which is off, so no default or live seat plays differently. Their rows are history."
+      "unverified": "The immutable 20261229T053157Z-4a07 continuous result was built from clean bc2381f995f10afcfc753baec3d9b898098b4bf7. #12701 removed camps-close-the-age-3, raiders-holding-a-settler-are-hunted, siege-rally-holds and racer-chart-buys-the-passage, which it prices: they were on by default and read only inside objective-board or passage-waits-past-the-opening, which are off, so no default or live seat plays differently. Their rows are history."
     }
   ],
   "counts": {
     "helps": 14,
     "hurts": 0,
     "unresolved": 36,
-    "default_on": 459
+    "default_on": 458
   },
   "genes": [
     {
