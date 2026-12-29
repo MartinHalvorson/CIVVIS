@@ -1470,6 +1470,7 @@ do
 		local function clear() cleared=cleared+1 end
 		local env = setmetatable({
 			Controls=controls, ContextPtr={LookUpControl=lookup}, ExposedMembers=state,
+			UIManager={GetPopupStack=function() return mode == "popup" and { "new" } or {} end},
 			Game={GetLocalPlayer=function() return id end, GetLocalObserver=function() return observer end},
 			Events={GameCoreEventPublishComplete=event(published)}, LuaEvents={CivvisSoloPlaying=event(playing)},
 			OnLocalPlayerChanged=function(to, from)
@@ -1532,7 +1533,7 @@ do
 	for _,name in ipairs({"MapSearch","Lens","MapOptions","MapPinList"}) do minimap(name,"paired") end
 	for _,mode in ipairs({"unfocused","filter","inactive","missing","blocked","unpaired","unconfirmed","reload",
 			"observer","covered","other","no viewer","split","stale event","earlier return","abandoned",
-			"replaced","unselected"}) do minimap("MapSearch",mode) end
+			"replaced","unselected","popup"}) do minimap("MapSearch",mode) end
 end
 
 -- MapLabelManager builds labels while the temporary rival is local.

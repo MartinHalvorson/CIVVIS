@@ -63,6 +63,8 @@ local function restore(old)
 	if not open.paired or mark ~= ExposedMembers.CivvisSoloMark or open.returned ~= mark
 			or Game.GetLocalPlayer() ~= open.person or Game.GetLocalObserver() ~= open.person
 			or old.button:IsHidden() or menu() then return false; end
+	local popups = UIManager and UIManager.GetPopupStack and UIManager:GetPopupStack();
+	if popups and #popups > 0 then return false; end
 	for _, name in ipairs({ "TopOptionsMenu", "DiplomacyActionView", "DiplomacyDealView", "EndGameMenu" }) do
 		local screen = ContextPtr:LookUpControl("/InGame/" .. name);
 		if screen and not screen:IsHidden() then return false; end
