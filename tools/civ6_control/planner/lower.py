@@ -1045,6 +1045,14 @@ class Function:
                 one, other = (a, b) if a.top <= 1 else (b, a)
                 done(f"({other.lo}%2*{one.lo})", top=1)
                 return
+            # A variable table mask can be on either side of the AND.
+            # Only move a register ahead of the XOR, never a load.
+            for mask, value in ((a, b), (b, a)):
+                if value.lo.startswith("N.bxor(") and (pair := re.fullmatch(_XOR, value.lo)):
+                    if re.fullmatch(r"[vstw]\d+", mask.lo):
+                        done(f"N.masked_xor({mask.lo},{pair[1]},{pair[2]})",
+                             top=min(a.top, b.top), zeros=max(a.zeros, b.zeros))
+                        return
             done(f"N.band({a.lo},{b.lo})", top=min(a.top, b.top), zeros=max(a.zeros, b.zeros))
             return
         if op == "or":

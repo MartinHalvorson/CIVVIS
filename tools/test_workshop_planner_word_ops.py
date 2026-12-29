@@ -15,6 +15,27 @@ from test_workshop_planner import (  # noqa: E402
 
 class WordOps(unittest.TestCase):
     @TOOLS
+    def test_masked_xor_keeps_all_bits_of_wide_and_sparse_masks(self):
+        module = Builder()
+        mask = get(0)
+        lo = get(1) + b"\xa7"
+        hi = get(1) + const(I64, 32) + b"\x88\xa7"
+        xor = hi + lo + b"\x73"
+        roots = [module.add(ROOT, I64, [], code + b"\xad") for code in (
+            mask + xor + b"\x71",
+            xor + mask + b"\x71",
+            mask + xor + b"\x71\x45",
+            mask + hi + lo + b"\x72\x71",  # OR instead of XOR
+        )]
+        requests = questions(roots, 573, 64)
+        for root in roots:
+            for m in (*range(256), 256, 511, 0x80000000, 0x55555555, 0xFFFFFFFF):
+                for words in (0, 0xFF000000, 0xFFFFFFFE00000001, 0x89ABCD76FEDCBA98):
+                    requests.append((0, struct.pack("<IIQ", root + 1, m, words) + bytes(16)))
+        _, pages = compare_pages(finish(module), requests)
+        self.assertEqual("".join(pages.values()).count(planner._CALLS["N.masked_xor("]), 3)
+
+    @TOOLS
     def test_signed_halves_keep_the_sign_bit_and_round_down(self):
         module = Builder()
         x, y = get(0), get(1)
