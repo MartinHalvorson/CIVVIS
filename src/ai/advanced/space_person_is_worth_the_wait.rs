@@ -90,7 +90,7 @@ impl AdvancedAi {
     /// on. Updates the across-frame memory of space people seen leaving the
     /// offer, so it takes `&mut self`. Empty when off. See the module.
     pub fn space_person_waits(&mut self, g: &Game, pid: usize) -> Vec<SpacePersonWait> {
-        if !self.space_person_is_worth_the_wait {
+        if !(self.space_person_is_worth_the_wait || self.large_no_barbarians_planning_game(g)) {
             return Vec::new();
         }
         self.note_space_person_offers(g, pid);
@@ -144,7 +144,7 @@ impl AdvancedAi {
         pid: usize,
         kind: &str,
     ) -> Option<&'a str> {
-        if !self.space_person_is_worth_the_wait
+        if !(self.space_person_is_worth_the_wait || self.large_no_barbarians_planning_game(g))
             || !matches!(kind, "engineer" | "scientist")
             || self.raced_target() != Some(VictoryTarget::Science)
         {
