@@ -1,6 +1,5 @@
 """The heap is binary. Any byte can precede a digit in a Lua string."""
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -9,6 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from civ6_control import planner  # noqa: E402
+from test_workshop_planner import LUA  # noqa: E402
 
 
 class Literals(unittest.TestCase):
@@ -27,7 +27,7 @@ class Literals(unittest.TestCase):
             self.assertIsNotNone(planner._RUN.fullmatch(block), block)
             self.assertEqual(len(planner._literal(planner._PACK[block])), 2)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_compare_the_escaped_length_when_binary_data_gets_longer(self):
         # Every high byte here takes four source bytes in a decimal escape.
         # A pair is longer before quoting but shorter in the script.
@@ -36,7 +36,7 @@ class Literals(unittest.TestCase):
         self.assertIn("M.packed{4,", script)
         self.assertLess(len(script), len(planner._quoted(data)))
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_markers_next_to_digits_and_across_piece_boundaries(self):
         blocks = b"".join(bytes((b, 0)) for b in range(1, 128)) + bytes(range(256))
         for marker in planner._PREFIXES:
@@ -44,7 +44,7 @@ class Literals(unittest.TestCase):
                     bytes([marker]) * 8190 + b"9" + blocks + b"~#|!%" + bytes(20))
             self.round_trip(data)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_rules_text_shares_codes_with_binary_data(self):
         field = b'"construction_cost":null'
         data = (field + b"\0" * 8 + b"granary") * 720 + planner._PREFIXES * 16
@@ -68,13 +68,13 @@ class Literals(unittest.TestCase):
         self.assertEqual(planner._literal(b'"\\\n5'), r'\"\\\n5')
         self.assertEqual(planner._literal(bytes(8192)), r"\0" * 8192)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_all_byte_pairs_and_a_digit_on_the_next_line(self):
         # Start the pairs just after a boundary. None straddles two strings.
         data = b"x" * 8191 + b"\0" + b"90" + b"".join(bytes((a, b)) for a in range(256) for b in range(256))
         self.round_trip(data)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_runs_tildes_and_plain_slices_in_one_image(self):
         # Every run, followed by text that looks exactly like its encoding.
         # A tilde at a page boundary cannot consume the next page's first byte.
@@ -86,7 +86,7 @@ class Literals(unittest.TestCase):
         self.assertIn('M.init(8196,"9999', script)
         self.assertLess(len(script), len(data))
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_quote_each_plain_or_packed_string_for_its_own_contents(self):
         text = b"""{"description":"it's a \\"tile\\"","id":"3"}"""
         data = text.ljust(8192, b'x') + b"'" * 8192 + bytes(90) + text
@@ -96,7 +96,7 @@ class Literals(unittest.TestCase):
         self.assertIn("M.packed{16388,'", script)
         self.assertNotIn(r'\"description\"', script)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_stop_at_a_missing_page_before_decoding_the_next(self):
         from unittest.mock import patch
         from test_workshop_planner import Builder, finish
@@ -135,7 +135,7 @@ assert(not memory.packed)
         with tempfile.TemporaryDirectory() as tmp:
             for name, text in pages.items():
                 (Path(tmp) / name).write_text(text)
-            subprocess.run(["lua5.1", "-"], cwd=tmp, input=code.encode(), check=True)
+            subprocess.run([LUA, "-"], cwd=tmp, input=code.encode(), check=True)
 
     def round_trip(self, data: bytes) -> str:
         from test_workshop_planner import lua_bytes

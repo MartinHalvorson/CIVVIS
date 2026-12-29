@@ -794,7 +794,7 @@ impl AdvancedAi {
         // strike 25, Iron Working + Machinery = 2-3t of Science) and 20/57
         // filmed seats hitting Industrial without Machinery: when
         // `standing_archers_machinery` is already active (which gates on
-        // `plays_planning_rules()`, >= 3 Archers or >= 2 with Engineering,
+        // `plays_planning_rules()`, >= 3 Archers or 2 with Machinery ready,
         // city strike < 40, Apprenticeship/Engineering/war, and an active
         // threat) and Machinery is a short detour, take it ahead of long
         // multi-tech `air_surge` and `Industrialization` chains instead of
@@ -1426,8 +1426,19 @@ impl AdvancedAi {
             return None;
         }
         let archers = Self::archers_for_crossbows(g, pid);
-        let one_step = player.techs.contains(&crate::name!("engineering"));
-        if archers < 3 && !(archers >= 2 && one_step) {
+        if archers < 2 {
+            return None;
+        }
+        // Engineering alone still left Iron Working in the way at t70 of
+        // civvis-20261224T012700Z. Count one step only when the seat could
+        // pick Machinery itself, including on a host with a different tree.
+        let one_step = g
+            .rules
+            .techs
+            .get(machinery.as_str())
+            .is_some_and(|spec| spec.requires.iter().all(|tech| player.techs.contains(tech)))
+            && Self::host_offers_research(g, pid, machinery);
+        if archers == 2 && !one_step {
             return None;
         }
         // If our cities already carry Crossbowman-or-better ranged strike, do

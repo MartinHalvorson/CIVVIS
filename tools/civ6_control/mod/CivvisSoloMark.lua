@@ -476,10 +476,21 @@ local function updateView(open, dt)
 end
 if cfg.RequireHarness == true then
 	if Events.Camera_Updated then Events.Camera_Updated.Add(keepMap); end
+	-- MinimapPanel.lua:242,525 asks PlotInfo to show yields twice
+	-- on a return. LensLayerOn can arrive a draw later, after the
+	-- icons have already flashed. Keep the saved setting untouched.
+	if LuaEvents and LuaEvents.PlotInfo_ShowYieldIcons then
+		LuaEvents.PlotInfo_ShowYieldIcons.Add(function()
+			if waitHUD and X.CivvisSoloRestore == restore then pcall(hideYield, "Yield_Icons"); end
+		end);
+	end
 	if Events.LensLayerOn then
 		Events.LensLayerOn.Add(function(layer)
 			-- A minimap or lens refresh can happen between frames.
-			if X.CivvisSoloRestore == restore and (X.CivvisSoloViewer or heldIcon(layer)) and hidden[layer] ~= nil then
+			if X.CivvisSoloRestore ~= restore or hidden[layer] == nil then return; end
+			if waitHUD and layer == yields.Yield_Icons then
+				pcall(hideYield, "Yield_Icons"); -- already hidden on a late notification
+			elseif X.CivvisSoloViewer or heldIcon(layer) then
 				pcall(UILens.ToggleLayerOff, layer);
 			end
 		end);
@@ -680,10 +691,23 @@ local function leaving(open)
 		or UI.HasSentTurnComplete() or not Players[open.seat]:IsTurnActive()
 		or UI.IsProcessingMessages() or UI.IsGameCoreBusy()));
 end
-local function endTurn()
-	-- A turn the game auto-completed already has its message.
+-- On Clans t17 the person's sent flag survived the change to the first
+-- rival. It cleared on the return, half a second before the next switch.
+-- Never override a flag first seen on the rival, auto-end or a deal.
+local function readyToEnd(open)
+	return Game.GetLocalObserver() == open.seat and not UI.IsProcessingMessages() and not UI.IsGameCoreBusy()
+		and UserConfiguration.IsAutoEndTurn() == false and UI.CanEndTurn() == true
+		and EndTurnBlockingTypes.NO_ENDTURN_BLOCKING ~= nil
+		and NotificationManager.GetFirstEndTurnBlocking(open.seat) == EndTurnBlockingTypes.NO_ENDTURN_BLOCKING;
+end
+local function endTurn(open)
 	if not UI.HasSentTurnComplete() then
 		UI.RequestAction(ActionTypes.ACTION_ENDTURN, { REASON = "UserForced" });
+	elseif open and open.personSent and open.presses == 1 then
+		-- Use the normal, unforced button (ActionPanel.lua:571). If any
+		-- of its checks are unavailable keep the usual wait for a return.
+		local ok, ready = pcall(readyToEnd, open);
+		if ok and ready then UI.RequestAction(ActionTypes.ACTION_ENDTURN); end
 	end
 end
 -- Gameplay cannot target End Turn at another seat. During this UI
@@ -759,7 +783,7 @@ if canPair then
 				open.submitted = true;
 				-- Even a late submission gets the normal wait for acceptance.
 				open.prepared = open.prepared or 0;
-				endTurn();
+				endTurn(open);
 			end
 		end
 	end);
@@ -778,6 +802,9 @@ local function press(open, waking)
 			and Players[open.seat]:IsTurnActive() and Players[open.seat]:IsTurnActiveComplete();
 		if canPair and (not open.presses or retry) and not open.borrowed and Game.GetLocalPlayer() == open.person then
 			if view then endView(); end
+			open.personSent = not open.presses and open.markConfirmed and open.close == "agent" and not open.words
+				and UI.HasSentTurnComplete() == true and Game.GetLocalObserver and Game.GetLocalObserver() == open.person
+				and X.CivvisSoloAfter(open.person) == open.seat;
 			open.pairPress = (open.presses or 0) + 1;
 			open.submitted, open.returned, open.waits = nil, nil, nil;
 			pcall(inspect, open);

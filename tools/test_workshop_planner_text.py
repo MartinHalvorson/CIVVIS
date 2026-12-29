@@ -1,6 +1,5 @@
 """The text loops written by hand for Lua find what a plain reading finds."""
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import unittest
@@ -290,18 +289,18 @@ class Text(unittest.TestCase):
             first = "ordinary" if name in planner.WRAPPED else "m,"
             self.assertIn(f"function X.{name}({first}", source)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_every_hit_is_the_first_one_and_every_link_the_last(self):
         self.run_lua(CHECK)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_a_skipped_value_ends_where_the_grammar_says(self):
         self.run_lua(SKIP)
 
     def run_lua(self, check):
         program = SETUP + "".join((SOURCE / name).read_text(encoding="utf-8")
                                   for name in ("Memory.lua", "Natives.lua")) + check
-        run = subprocess.run(["lua5.1", "-"], input=program.encode(), capture_output=True)
+        run = subprocess.run([bench.LUA, "-"], input=program.encode(), capture_output=True)
         self.assertEqual(run.returncode, 0, run.stderr.decode(errors="replace"))
 
 

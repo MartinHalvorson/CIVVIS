@@ -58,7 +58,7 @@ local function game(refuse, set, X0)
 			queue = {}
 		end
 	end
-	g.hooks, hooks.camera, hooks.layer = hooks, {}, {}
+	g.hooks, hooks.camera, hooks.layer, hooks.icons = hooks, {}, {}, {}
 	hooks.defeat, hooks.restored, hooks.changed, hooks.published = {}, {}, {}, {}
 	g.defeated = {}
 	local X = X0 or {}
@@ -326,7 +326,8 @@ local function game(refuse, set, X0)
 		Controls = { TurnWait = { SetHide = function(_, hide) g.cover = not hide end },
 			NoticeText = { SetText = function(_, text) g.text = text end },
 			Notice = { SetHide = function(_, hide) g.notice = not hide and g.text or nil end } },
-		LuaEvents = { CivvisControlPeek = setmetatable({ Add = function(f) hooks.peek[#hooks.peek + 1] = f end },
+		LuaEvents = { PlotInfo_ShowYieldIcons = event(hooks.icons),
+			CivvisControlPeek = setmetatable({ Add = function(f) hooks.peek[#hooks.peek + 1] = f end },
 			{ __call = function() fire(hooks.peek) end }), CivvisControlPulse = function() end },
 	}
 	g.shared = shared
@@ -634,7 +635,7 @@ for _, embedded in ipairs({true, false}) do
 end
 -- A single wait can span several switches, an empty gap between seats
 -- and the turn of an ordinary Firaxis player. No flash in any of them.
-for _, case in ipairs({"normal", "app", "reload", "quit", "defeat", "ending", "no begin", "off", "zero", "old"}) do
+for _, case in ipairs({"normal", "delayed", "app", "reload", "quit", "defeat", "ending", "no begin", "off", "zero", "old"}) do
 	local set = case == "app" and {app=true, age=1, lineup="mixed"} or {embedded=true, lineup="site"}
 	set.changes, set.hideHUD = true, ({app=1, off=false, zero=0})[case]
 	if set.hideHUD == nil and case ~= "old" then set.hideHUD = true end
@@ -674,8 +675,17 @@ for _, case in ipairs({"normal", "app", "reload", "quit", "defeat", "ending", "n
 		h.localPlayer=1; fire(h.hooks.changed,1); h.frame(.06)
 		assert(h.input(nil,65) and not h.input(nil,27) and h.cover and not on.Yield_Icons)
 		h.localPlayer=0; fire(h.hooks.changed,0); check(1,1)
-		h.close(1); h.X.CivvisSoloRelease(); h.frame(.15); check(1,1)
-		on.City_Yields=true; fire(h.hooks.layer, "City_Yields"); check(1,2)
+		-- MinimapPanel reapplies the user's setting after the
+		-- return. LensLayerOn can arrive a full update later.
+		if case == "delayed" then
+			on.Yield_Icons = true; fire(h.hooks.icons); check(1,2)
+			h.frame(.01); fire(h.hooks.layer, "Yield_Icons"); check(1,2)
+		end
+		h.close(1); h.X.CivvisSoloRelease(); h.frame(.15)
+		if case ~= "delayed" then
+			check(1,1)
+			on.City_Yields=true; fire(h.hooks.layer, "City_Yields")
+		end
 		h.open(2); h.frame(.5); check(1,2)
 		if case == "quit" then h.shutdown()
 		elseif case == "reload" then game(0, set, h.X); check(2,3); h.shutdown()
@@ -689,9 +699,9 @@ for _, case in ipairs({"normal", "app", "reload", "quit", "defeat", "ending", "n
 			else h.open(0); check(2,3) end
 			h.frame(.05)
 		end
-		check(2,3)
+		fire(h.hooks.icons); check(2,3)
 		assert(not h.X.CivvisSoloRestore)
-	else check(0,0) end
+	else fire(h.hooks.icons); check(0,0) end
 end
 -- MinimapPanel plays a sound on each change. An independent map layer
 -- left on between turns used to give two sounds per opponent. Cover it
@@ -948,6 +958,60 @@ for _, mode in ipairs({"lost", "split", "early", "already", "reload", "inactive"
 	else
 		assert(#h.sent == 0, mode)
 	end
+end
+
+-- A Clans save on turn 17 still reported the person's End Turn on
+-- the first local change. Only a flag we saw before the switch can
+-- belong to the person. The rival must also be ready to end normally.
+for _, mode in ipairs({"carried", "new", "auto", "busy", "processing", "blocked", "disabled",
+		"unconfirmed", "deal", "observer", "missing", "error", "other", "clear"}) do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	local ui = h.shared.UI
+	local request, forced = ui.RequestAction
+	ui.RequestAction = function(action, options)
+		forced = options and options.REASON
+		request(action, options)
+	end
+	ui.HasSentTurnComplete = function()
+		if h.localPlayer == 0 then return mode ~= "new" end
+		return h.over or mode ~= "clear"
+	end
+	ui.CanEndTurn = function() return mode ~= "disabled" end
+	h.shared.EndTurnBlockingTypes = {NO_ENDTURN_BLOCKING = 0}
+	h.shared.NotificationManager = {GetFirstEndTurnBlocking = function(id)
+		assert(id == 1 and h.localPlayer == 1)
+		if mode == "error" then error("no notification system") end
+		return mode == "blocked" and 5 or 0
+	end}
+	h.shared.UserConfiguration = {IsAutoEndTurn = function() return mode == "auto" end}
+	if mode == "missing" then ui.CanEndTurn = nil end
+	fire(h.hooks.loaded); h.toFirst()
+	local open = h.X.CivvisSoloOpen
+	if mode == "other" then
+		local after = h.X.CivvisSoloAfter
+		h.X.CivvisSoloAfter = function(id) if id ~= 0 then return after(id) end end
+	end
+	if mode == "deal" then open.words = {function() h.spoken = true end} end
+	h.agent.UI.RequestAction("end")
+	h.frame(.01)
+	if mode ~= "unconfirmed" then h.human[2] = true end
+	for _ = 1, 22 do h.frame(.01); if open.prepared then break end end
+	assert(open.prepared and open.paired and open.presses == 1 and #h.sent == 0, mode)
+	assert((open.markConfirmed == true) == (mode ~= "unconfirmed"), mode)
+	if mode == "deal" then assert(h.spoken) end
+	h.localPlayer, h.observer = 1, mode == "observer" and 0 or 1
+	if mode == "busy" then h.busy = .2 end
+	h.processing = mode == "processing"
+	fire(h.hooks.changed, 1); fire(h.hooks.changed, 1)
+	h.localPlayer, h.observer = 0, 0
+	fire(h.hooks.changed, 0)
+	if mode == "carried" or mode == "clear" then
+		assert(#h.sent == 1 and h.sent[1].as == 1 and h.over, mode)
+		assert((forced == "UserForced") == (mode == "clear"), mode)
+	else
+		assert(#h.sent == 0, mode)
+	end
+	assert(h.alpha == .7 and not h.cover and h.X.CivvisSoloHandoff == nil, mode)
 end
 
 -- A rejected request can still have a complete, protected round trip.
