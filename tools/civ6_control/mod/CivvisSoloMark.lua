@@ -1460,7 +1460,7 @@ end
 --
 -- The Governors of Secret Societies never have a city (GovernorSupport.lua:110).
 local homeless = {};
-if GameInfo.GovernorsCannotAssign then
+if GameInfo and GameInfo.GovernorsCannotAssign then
 	for row in GameInfo.GovernorsCannotAssign() do
 		if row.CannotAssign then homeless[GameInfo.Governors[row.GovernorType].Index] = true; end
 	end
