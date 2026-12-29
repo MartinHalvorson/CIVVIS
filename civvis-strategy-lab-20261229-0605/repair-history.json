@@ -1,0 +1,1194 @@
+{
+ "agg": {
+  "unknown": {
+   "games": 11,
+   "cycles": 194,
+   "moves": 5067,
+   "streaks": 65,
+   "repair orders verified": 65,
+   "repair orders failed": 9,
+   "long": 19,
+   "long_adjacent_3": 6
+  },
+  "before": {
+   "games": 21,
+   "cycles": 432,
+   "moves": 8054,
+   "streaks": 66,
+   "repair orders verified": 50,
+   "repair orders failed": 12,
+   "long": 16,
+   "long_adjacent_3": 4
+  },
+  "since": {
+   "games": 8,
+   "cycles": 133,
+   "moves": 2647,
+   "streaks": 27,
+   "repair orders verified": 48,
+   "repair orders failed": 12,
+   "long": 9,
+   "long_adjacent_3": 3
+  }
+ },
+ "long": [
+  {
+   "pos": [
+    50,
+    7
+   ],
+   "resource": "RESOURCE_FURS",
+   "start": 58,
+   "end": 65,
+   "days": 8,
+   "days_with": 8,
+   "adjacent": 1,
+   "seen": 2,
+   "era": "unknown",
+   "tag": "civvis-20261223T052403Z",
+   "lane": "religious",
+   "revisions": [
+    "a0be00e941fedeec11955dd12d5329f65ec9d30a"
+   ]
+  },
+  {
+   "pos": [
+    53,
+    9
+   ],
+   "resource": "RESOURCE_OLIVES",
+   "start": 61,
+   "end": 65,
+   "days": 5,
+   "days_with": 5,
+   "adjacent": 0,
+   "seen": 3,
+   "era": "unknown",
+   "tag": "civvis-20261223T052403Z",
+   "lane": "religious",
+   "revisions": [
+    "a0be00e941fedeec11955dd12d5329f65ec9d30a"
+   ]
+  },
+  {
+   "pos": [
+    51,
+    37
+   ],
+   "resource": "RESOURCE_HORSES",
+   "start": 103,
+   "end": 109,
+   "days": 7,
+   "days_with": 7,
+   "adjacent": 4,
+   "seen": 3,
+   "era": "unknown",
+   "tag": "civvis-20261223T073909Z",
+   "lane": "religious",
+   "revisions": [
+    "4672b6c4322eccd5d7f30ecb739cfa441b9ba7db"
+   ]
+  },
+  {
+   "pos": [
+    66,
+    34
+   ],
+   "resource": "RESOURCE_COTTON",
+   "start": 66,
+   "end": 74,
+   "days": 9,
+   "days_with": 9,
+   "adjacent": 0,
+   "seen": 2,
+   "era": "unknown",
+   "tag": "civvis-20261223T084202Z",
+   "lane": "religious",
+   "revisions": [
+    "75e27cc68d30382606b56f17e2b5f19f7c658db4"
+   ]
+  },
+  {
+   "pos": [
+    66,
+    34
+   ],
+   "resource": "RESOURCE_COTTON",
+   "start": 90,
+   "end": 94,
+   "days": 5,
+   "days_with": 5,
+   "adjacent": 1,
+   "seen": 1,
+   "era": "unknown",
+   "tag": "civvis-20261223T084202Z",
+   "lane": "religious",
+   "revisions": [
+    "75e27cc68d30382606b56f17e2b5f19f7c658db4"
+   ]
+  },
+  {
+   "pos": [
+    66,
+    34
+   ],
+   "resource": "RESOURCE_COTTON",
+   "start": 124,
+   "end": 128,
+   "days": 5,
+   "days_with": 5,
+   "adjacent": 0,
+   "seen": 2,
+   "era": "unknown",
+   "tag": "civvis-20261223T084202Z",
+   "lane": "religious",
+   "revisions": [
+    "75e27cc68d30382606b56f17e2b5f19f7c658db4"
+   ]
+  },
+  {
+   "pos": [
+    60,
+    36
+   ],
+   "resource": "RESOURCE_JADE",
+   "start": 68,
+   "end": 74,
+   "days": 7,
+   "days_with": 7,
+   "adjacent": 0,
+   "seen": 2,
+   "era": "unknown",
+   "tag": "civvis-20261223T084202Z",
+   "lane": "religious",
+   "revisions": [
+    "75e27cc68d30382606b56f17e2b5f19f7c658db4"
+   ]
+  },
+  {
+   "pos": [
+    68,
+    30
+   ],
+   "resource": "RESOURCE_PEARLS",
+   "start": 123,
+   "end": 128,
+   "days": 6,
+   "days_with": 6,
+   "adjacent": 2,
+   "seen": 2,
+   "era": "unknown",
+   "tag": "civvis-20261223T084202Z",
+   "lane": "religious",
+   "revisions": [
+    "75e27cc68d30382606b56f17e2b5f19f7c658db4"
+   ]
+  },
+  {
+   "pos": [
+    65,
+    28
+   ],
+   "resource": "RESOURCE_COTTON",
+   "start": 123,
+   "end": 128,
+   "days": 6,
+   "days_with": 6,
+   "adjacent": 0,
+   "seen": 3,
+   "era": "unknown",
+   "tag": "civvis-20261223T084202Z",
+   "lane": "religious",
+   "revisions": [
+    "75e27cc68d30382606b56f17e2b5f19f7c658db4"
+   ]
+  },
+  {
+   "pos": [
+    25,
+    34
+   ],
+   "resource": "RESOURCE_HORSES",
+   "start": 87,
+   "end": 103,
+   "days": 17,
+   "days_with": 17,
+   "adjacent": 4,
+   "seen": 6,
+   "era": "unknown",
+   "tag": "civvis-20261223T093630Z",
+   "lane": "religious",
+   "revisions": [
+    "3145b5a1865bb94c463d7822e974ca5a3131b66c"
+   ]
+  },
+  {
+   "pos": [
+    12,
+    34
+   ],
+   "resource": "RESOURCE_HORSES",
+   "start": 98,
+   "end": 104,
+   "days": 7,
+   "days_with": 7,
+   "adjacent": 3,
+   "seen": 3,
+   "era": "unknown",
+   "tag": "civvis-20261223T093630Z",
+   "lane": "religious",
+   "revisions": [
+    "3145b5a1865bb94c463d7822e974ca5a3131b66c"
+   ]
+  },
+  {
+   "pos": [
+    27,
+    35
+   ],
+   "resource": "RESOURCE_IRON",
+   "start": 110,
+   "end": 166,
+   "days": 57,
+   "days_with": 37,
+   "adjacent": 17,
+   "seen": 16,
+   "era": "unknown",
+   "tag": "civvis-20261223T093630Z",
+   "lane": "religious",
+   "revisions": [
+    "3145b5a1865bb94c463d7822e974ca5a3131b66c"
+   ]
+  },
+  {
+   "pos": [
+    16,
+    10
+   ],
+   "resource": "RESOURCE_AMBER",
+   "start": 30,
+   "end": 45,
+   "days": 16,
+   "days_with": 8,
+   "adjacent": 2,
+   "seen": 5,
+   "era": "unknown",
+   "tag": "civvis-20261223T152003Z",
+   "lane": "science",
+   "revisions": [
+    "a0be00e941fedeec11955dd12d5329f65ec9d30a"
+   ]
+  },
+  {
+   "pos": [
+    29,
+    37
+   ],
+   "resource": "RESOURCE_GYPSUM",
+   "start": 84,
+   "end": 88,
+   "days": 5,
+   "days_with": 5,
+   "adjacent": 0,
+   "seen": 2,
+   "era": "unknown",
+   "tag": "civvis-20261224T003101Z",
+   "lane": "religious",
+   "revisions": [
+    "1c136bffbebb1c8730fda0e2528dba570a16cb82"
+   ]
+  },
+  {
+   "pos": [
+    29,
+    37
+   ],
+   "resource": "RESOURCE_GYPSUM",
+   "start": 104,
+   "end": 112,
+   "days": 9,
+   "days_with": 7,
+   "adjacent": 3,
+   "seen": 3,
+   "era": "unknown",
+   "tag": "civvis-20261224T003101Z",
+   "lane": "religious",
+   "revisions": [
+    "1c136bffbebb1c8730fda0e2528dba570a16cb82"
+   ]
+  },
+  {
+   "pos": [
+    16,
+    6
+   ],
+   "resource": "RESOURCE_SILVER",
+   "start": 77,
+   "end": 81,
+   "days": 5,
+   "days_with": 5,
+   "adjacent": 0,
+   "seen": 1,
+   "era": "unknown",
+   "tag": "civvis-20261224T005956Z",
+   "lane": "religious",
+   "revisions": [
+    "1c136bffbebb1c8730fda0e2528dba570a16cb82"
+   ]
+  },
+  {
+   "pos": [
+    16,
+    6
+   ],
+   "resource": "RESOURCE_SILVER",
+   "start": 96,
+   "end": 103,
+   "days": 8,
+   "days_with": 8,
+   "adjacent": 0,
+   "seen": 2,
+   "era": "unknown",
+   "tag": "civvis-20261224T005956Z",
+   "lane": "religious",
+   "revisions": [
+    "1c136bffbebb1c8730fda0e2528dba570a16cb82"
+   ]
+  },
+  {
+   "pos": [
+    15,
+    8
+   ],
+   "resource": "RESOURCE_IRON",
+   "start": 82,
+   "end": 113,
+   "days": 32,
+   "days_with": 19,
+   "adjacent": 9,
+   "seen": 10,
+   "era": "unknown",
+   "tag": "civvis-20261224T014001Z",
+   "lane": "religious",
+   "revisions": [
+    "1c136bffbebb1c8730fda0e2528dba570a16cb82"
+   ]
+  },
+  {
+   "pos": [
+    26,
+    9
+   ],
+   "resource": "RESOURCE_SUGAR",
+   "start": 131,
+   "end": 139,
+   "days": 9,
+   "days_with": 5,
+   "adjacent": 0,
+   "seen": 3,
+   "era": "unknown",
+   "tag": "civvis-20261224T014001Z",
+   "lane": "religious",
+   "revisions": [
+    "1c136bffbebb1c8730fda0e2528dba570a16cb82"
+   ]
+  },
+  {
+   "pos": [
+    56,
+    36
+   ],
+   "resource": "RESOURCE_SUGAR",
+   "start": 98,
+   "end": 102,
+   "days": 5,
+   "days_with": 5,
+   "adjacent": 3,
+   "seen": 2,
+   "era": "before",
+   "tag": "civvis-t11-20261228T005633Z",
+   "lane": "diplomatic",
+   "revisions": [
+    "4114766a61ca3b97575730f7e1e59d9b90312734"
+   ]
+  },
+  {
+   "pos": [
+    59,
+    36
+   ],
+   "resource": "RESOURCE_SUGAR",
+   "start": 98,
+   "end": 106,
+   "days": 9,
+   "days_with": 9,
+   "adjacent": 0,
+   "seen": 3,
+   "era": "before",
+   "tag": "civvis-t11-20261228T005633Z",
+   "lane": "diplomatic",
+   "revisions": [
+    "4114766a61ca3b97575730f7e1e59d9b90312734"
+   ]
+  },
+  {
+   "pos": [
+    65,
+    8
+   ],
+   "resource": "RESOURCE_IRON",
+   "start": 41,
+   "end": 96,
+   "days": 56,
+   "days_with": 56,
+   "adjacent": 0,
+   "seen": 20,
+   "era": "since",
+   "tag": "civvis-t11-20261228T041544Z",
+   "lane": "diplomatic",
+   "revisions": [
+    "df8fdb0a055ab08f836f587701c6799465a8406f"
+   ]
+  },
+  {
+   "pos": [
+    65,
+    8
+   ],
+   "resource": "RESOURCE_IRON",
+   "start": 152,
+   "end": 158,
+   "days": 7,
+   "days_with": 7,
+   "adjacent": 3,
+   "seen": 3,
+   "era": "since",
+   "tag": "civvis-t11-20261228T041544Z",
+   "lane": "diplomatic",
+   "revisions": [
+    "df8fdb0a055ab08f836f587701c6799465a8406f"
+   ]
+  },
+  {
+   "pos": [
+    19,
+    19
+   ],
+   "resource": "RESOURCE_IRON",
+   "start": 148,
+   "end": 153,
+   "days": 6,
+   "days_with": 6,
+   "adjacent": 2,
+   "seen": 3,
+   "era": "since",
+   "tag": "civvis-t11-20261229T042750Z",
+   "lane": "science",
+   "revisions": [
+    "6fc4db26282eb13d3a711cf30079bfa31a91e309"
+   ]
+  },
+  {
+   "pos": [
+    16,
+    8
+   ],
+   "resource": "RESOURCE_HORSES",
+   "start": 143,
+   "end": 149,
+   "days": 7,
+   "days_with": 5,
+   "adjacent": 1,
+   "seen": 4,
+   "era": "since",
+   "tag": "civvis-t11-20261229T042750Z",
+   "lane": "science",
+   "revisions": [
+    "6fc4db26282eb13d3a711cf30079bfa31a91e309"
+   ]
+  },
+  {
+   "pos": [
+    16,
+    18
+   ],
+   "resource": "RESOURCE_NITER",
+   "start": 152,
+   "end": 166,
+   "days": 15,
+   "days_with": 12,
+   "adjacent": 0,
+   "seen": 5,
+   "era": "since",
+   "tag": "civvis-t11-20261229T042750Z",
+   "lane": "science",
+   "revisions": [
+    "6fc4db26282eb13d3a711cf30079bfa31a91e309"
+   ]
+  },
+  {
+   "pos": [
+    18,
+    17
+   ],
+   "resource": "RESOURCE_TEA",
+   "start": 160,
+   "end": 169,
+   "days": 10,
+   "days_with": 9,
+   "adjacent": 3,
+   "seen": 3,
+   "era": "since",
+   "tag": "civvis-t11-20261229T042750Z",
+   "lane": "science",
+   "revisions": [
+    "6fc4db26282eb13d3a711cf30079bfa31a91e309"
+   ]
+  },
+  {
+   "pos": [
+    55,
+    33
+   ],
+   "resource": "RESOURCE_NITER",
+   "start": 120,
+   "end": 124,
+   "days": 5,
+   "days_with": 5,
+   "adjacent": 3,
+   "seen": 2,
+   "era": "since",
+   "tag": "civvis-t11-20261229T051458Z",
+   "lane": "diplomatic",
+   "revisions": [
+    "626c9eb8fd5d226c4445d960e7ef43f668bec619"
+   ]
+  },
+  {
+   "pos": [
+    61,
+    23
+   ],
+   "resource": "RESOURCE_COCOA",
+   "start": 64,
+   "end": 82,
+   "days": 19,
+   "days_with": 18,
+   "adjacent": 1,
+   "seen": 5,
+   "era": "before",
+   "tag": "civvis-t12-20261224T191127Z",
+   "lane": "diplomatic",
+   "revisions": [
+    "c40f02db993c5d72820c6ce2c0c64be9849b9672"
+   ]
+  },
+  {
+   "pos": [
+    64,
+    31
+   ],
+   "resource": "RESOURCE_SUGAR",
+   "start": 32,
+   "end": 43,
+   "days": 12,
+   "days_with": 7,
+   "adjacent": 1,
+   "seen": 3,
+   "era": "before",
+   "tag": "civvis-t12-20261224T192803Z",
+   "lane": "diplomatic",
+   "revisions": [
+    "cfacf61c99bd62abd7c164fb2d7a26fa4cf950d1"
+   ]
+  },
+  {
+   "pos": [
+    64,
+    31
+   ],
+   "resource": "RESOURCE_SUGAR",
+   "start": 46,
+   "end": 82,
+   "days": 37,
+   "days_with": 36,
+   "adjacent": 3,
+   "seen": 9,
+   "era": "before",
+   "tag": "civvis-t12-20261224T192803Z",
+   "lane": "diplomatic",
+   "revisions": [
+    "cfacf61c99bd62abd7c164fb2d7a26fa4cf950d1"
+   ]
+  },
+  {
+   "pos": [
+    64,
+    31
+   ],
+   "resource": "RESOURCE_SUGAR",
+   "start": 137,
+   "end": 144,
+   "days": 8,
+   "days_with": 8,
+   "adjacent": 1,
+   "seen": 2,
+   "era": "before",
+   "tag": "civvis-t12-20261224T192803Z",
+   "lane": "diplomatic",
+   "revisions": [
+    "cfacf61c99bd62abd7c164fb2d7a26fa4cf950d1"
+   ]
+  },
+  {
+   "pos": [
+    64,
+    29
+   ],
+   "resource": "RESOURCE_SUGAR",
+   "start": 53,
+   "end": 82,
+   "days": 30,
+   "days_with": 30,
+   "adjacent": 2,
+   "seen": 8,
+   "era": "before",
+   "tag": "civvis-t12-20261224T192803Z",
+   "lane": "diplomatic",
+   "revisions": [
+    "cfacf61c99bd62abd7c164fb2d7a26fa4cf950d1"
+   ]
+  },
+  {
+   "pos": [
+    65,
+    29
+   ],
+   "resource": "RESOURCE_SUGAR",
+   "start": 53,
+   "end": 82,
+   "days": 30,
+   "days_with": 29,
+   "adjacent": 2,
+   "seen": 8,
+   "era": "before",
+   "tag": "civvis-t12-20261224T192803Z",
+   "lane": "diplomatic",
+   "revisions": [
+    "cfacf61c99bd62abd7c164fb2d7a26fa4cf950d1"
+   ]
+  },
+  {
+   "pos": [
+    65,
+    29
+   ],
+   "resource": "RESOURCE_SUGAR",
+   "start": 137,
+   "end": 142,
+   "days": 6,
+   "days_with": 6,
+   "adjacent": 0,
+   "seen": 1,
+   "era": "before",
+   "tag": "civvis-t12-20261224T192803Z",
+   "lane": "diplomatic",
+   "revisions": [
+    "cfacf61c99bd62abd7c164fb2d7a26fa4cf950d1"
+   ]
+  },
+  {
+   "pos": [
+    55,
+    34
+   ],
+   "resource": "RESOURCE_SALT",
+   "start": 140,
+   "end": 145,
+   "days": 6,
+   "days_with": 6,
+   "adjacent": 1,
+   "seen": 2,
+   "era": "before",
+   "tag": "civvis-t12-20261224T192803Z",
+   "lane": "diplomatic",
+   "revisions": [
+    "cfacf61c99bd62abd7c164fb2d7a26fa4cf950d1"
+   ]
+  },
+  {
+   "pos": [
+    15,
+    14
+   ],
+   "resource": "RESOURCE_IRON",
+   "start": 39,
+   "end": 136,
+   "days": 98,
+   "days_with": 94,
+   "adjacent": 25,
+   "seen": 30,
+   "era": "before",
+   "tag": "civvis-t12-20261224T195337Z",
+   "lane": "diplomatic",
+   "revisions": [
+    "afbcab01ffd6de64645b8e26399bc5c3bd693cea"
+   ]
+  },
+  {
+   "pos": [
+    22,
+    35
+   ],
+   "resource": "RESOURCE_IRON",
+   "start": 142,
+   "end": 164,
+   "days": 23,
+   "days_with": 20,
+   "adjacent": 0,
+   "seen": 11,
+   "era": "before",
+   "tag": "civvis-t12-20261224T205307Z",
+   "lane": "science",
+   "revisions": [
+    "c9a4c6dda0275d4d7caca913face2f8a0c2140be"
+   ]
+  },
+  {
+   "pos": [
+    27,
+    36
+   ],
+   "resource": "RESOURCE_HORSES",
+   "start": 143,
+   "end": 162,
+   "days": 20,
+   "days_with": 17,
+   "adjacent": 13,
+   "seen": 9,
+   "era": "before",
+   "tag": "civvis-t12-20261224T205307Z",
+   "lane": "science",
+   "revisions": [
+    "c9a4c6dda0275d4d7caca913face2f8a0c2140be"
+   ]
+  },
+  {
+   "pos": [
+    28,
+    35
+   ],
+   "resource": "RESOURCE_COAL",
+   "start": 159,
+   "end": 165,
+   "days": 7,
+   "days_with": 5,
+   "adjacent": 0,
+   "seen": 3,
+   "era": "before",
+   "tag": "civvis-t12-20261224T205307Z",
+   "lane": "science",
+   "revisions": [
+    "c9a4c6dda0275d4d7caca913face2f8a0c2140be"
+   ]
+  },
+  {
+   "pos": [
+    47,
+    37
+   ],
+   "resource": "RESOURCE_HORSES",
+   "start": 57,
+   "end": 68,
+   "days": 12,
+   "days_with": 9,
+   "adjacent": 0,
+   "seen": 6,
+   "era": "before",
+   "tag": "civvis-t12-20261228T020543Z",
+   "lane": "diplomatic",
+   "revisions": [
+    "fead2e6cb92eecf03229485ff6a06a41e58fb902"
+   ]
+  },
+  {
+   "pos": [
+    50,
+    8
+   ],
+   "resource": "RESOURCE_SILVER",
+   "start": 68,
+   "end": 76,
+   "days": 9,
+   "days_with": 8,
+   "adjacent": 2,
+   "seen": 3,
+   "era": "before",
+   "tag": "civvis-t12-20261228T031417Z",
+   "lane": "diplomatic",
+   "revisions": [
+    "54748211253d9c99d04b5c31676f84b98cb9a365"
+   ]
+  },
+  {
+   "pos": [
+    51,
+    24
+   ],
+   "resource": "RESOURCE_SUGAR",
+   "start": 82,
+   "end": 87,
+   "days": 6,
+   "days_with": 6,
+   "adjacent": 0,
+   "seen": 2,
+   "era": "since",
+   "tag": "civvis-t12-20261229T002614Z",
+   "lane": "religious",
+   "revisions": [
+    "f80e532c81624088bb6f9645158d5ef827234a74"
+   ]
+  },
+  {
+   "pos": [
+    9,
+    10
+   ],
+   "resource": "RESOURCE_JADE",
+   "start": 55,
+   "end": 60,
+   "days": 6,
+   "days_with": 6,
+   "adjacent": 0,
+   "seen": 2,
+   "era": "since",
+   "tag": "civvis-t12-20261229T012213Z",
+   "lane": "science",
+   "revisions": [
+    "8635842d08e2b3fb5d7d3470ccd962681251e69f"
+   ]
+  }
+ ],
+ "obs": [
+  {
+   "tag": "civvis-20261223T052403Z",
+   "lane": "religious",
+   "era": "unknown",
+   "revisions": [
+    "a0be00e941fedeec11955dd12d5329f65ec9d30a"
+   ]
+  },
+  {
+   "tag": "civvis-20261223T070733Z",
+   "lane": "religious",
+   "era": "unknown",
+   "revisions": [
+    "837fc5579351228c8f5c5ff1489c7893ad96cefd"
+   ]
+  },
+  {
+   "tag": "civvis-20261223T073909Z",
+   "lane": "religious",
+   "era": "unknown",
+   "revisions": [
+    "4672b6c4322eccd5d7f30ecb739cfa441b9ba7db"
+   ]
+  },
+  {
+   "tag": "civvis-20261223T084202Z",
+   "lane": "religious",
+   "era": "unknown",
+   "revisions": [
+    "75e27cc68d30382606b56f17e2b5f19f7c658db4"
+   ]
+  },
+  {
+   "tag": "civvis-20261223T093630Z",
+   "lane": "religious",
+   "era": "unknown",
+   "revisions": [
+    "3145b5a1865bb94c463d7822e974ca5a3131b66c"
+   ]
+  },
+  {
+   "tag": "civvis-20261223T152003Z",
+   "lane": "science",
+   "era": "unknown",
+   "revisions": [
+    "a0be00e941fedeec11955dd12d5329f65ec9d30a"
+   ]
+  },
+  {
+   "tag": "civvis-20261223T170821Z",
+   "lane": "diplomatic",
+   "era": "before",
+   "revisions": [
+    "d9775fde428fc30d33dbc97745869822c8cc7c2c"
+   ]
+  },
+  {
+   "tag": "civvis-20261224T003101Z",
+   "lane": "religious",
+   "era": "unknown",
+   "revisions": [
+    "1c136bffbebb1c8730fda0e2528dba570a16cb82"
+   ]
+  },
+  {
+   "tag": "civvis-20261224T005956Z",
+   "lane": "religious",
+   "era": "unknown",
+   "revisions": [
+    "1c136bffbebb1c8730fda0e2528dba570a16cb82"
+   ]
+  },
+  {
+   "tag": "civvis-20261224T012700Z",
+   "lane": "diplomatic",
+   "era": "before",
+   "revisions": [
+    "d3a31a2fbcad233bacd45a84cbf6a8c6216734c8"
+   ]
+  },
+  {
+   "tag": "civvis-20261224T014001Z",
+   "lane": "religious",
+   "era": "unknown",
+   "revisions": [
+    "1c136bffbebb1c8730fda0e2528dba570a16cb82"
+   ]
+  },
+  {
+   "tag": "civvis-20261224T022943Z",
+   "lane": "religious",
+   "era": "unknown",
+   "revisions": [
+    "1c136bffbebb1c8730fda0e2528dba570a16cb82"
+   ]
+  },
+  {
+   "tag": "civvis-20261224T030320Z",
+   "lane": "religious",
+   "era": "unknown",
+   "revisions": [
+    "1c136bffbebb1c8730fda0e2528dba570a16cb82"
+   ]
+  },
+  {
+   "tag": "civvis-t11-20261228T005633Z",
+   "lane": "diplomatic",
+   "era": "before",
+   "revisions": [
+    "4114766a61ca3b97575730f7e1e59d9b90312734"
+   ]
+  },
+  {
+   "tag": "civvis-t11-20261228T011145Z",
+   "lane": "diplomatic",
+   "era": "before",
+   "revisions": [
+    "4114766a61ca3b97575730f7e1e59d9b90312734"
+   ]
+  },
+  {
+   "tag": "civvis-t11-20261228T041544Z",
+   "lane": "diplomatic",
+   "era": "since",
+   "revisions": [
+    "df8fdb0a055ab08f836f587701c6799465a8406f"
+   ]
+  },
+  {
+   "tag": "civvis-t11-20261229T042750Z",
+   "lane": "science",
+   "era": "since",
+   "revisions": [
+    "6fc4db26282eb13d3a711cf30079bfa31a91e309"
+   ]
+  },
+  {
+   "tag": "civvis-t11-20261229T051458Z",
+   "lane": "diplomatic",
+   "era": "since",
+   "revisions": [
+    "626c9eb8fd5d226c4445d960e7ef43f668bec619"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261224T191127Z",
+   "lane": "diplomatic",
+   "era": "before",
+   "revisions": [
+    "c40f02db993c5d72820c6ce2c0c64be9849b9672"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261224T192803Z",
+   "lane": "diplomatic",
+   "era": "before",
+   "revisions": [
+    "cfacf61c99bd62abd7c164fb2d7a26fa4cf950d1"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261224T194046Z",
+   "lane": "diplomatic",
+   "era": "before",
+   "revisions": [
+    "a281e9ad6029a9b8ea761f63a075d603d93b5e3a"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261224T195337Z",
+   "lane": "diplomatic",
+   "era": "before",
+   "revisions": [
+    "afbcab01ffd6de64645b8e26399bc5c3bd693cea"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261224T200507Z",
+   "lane": "diplomatic",
+   "era": "before",
+   "revisions": [
+    "7c1829d523df6ebc407db14b2b22ac60e7d7d9c6"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261224T201046Z",
+   "lane": "diplomatic",
+   "era": "before",
+   "revisions": [
+    "7c1829d523df6ebc407db14b2b22ac60e7d7d9c6"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261224T202542Z",
+   "lane": "science",
+   "era": "before",
+   "revisions": [
+    "074f6173d8fd47884b2859560dc1f5dd4ceb5ce3"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261224T203545Z",
+   "lane": "science",
+   "era": "before",
+   "revisions": [
+    "51ae01497894aba12d111b33b091f78cc0dba9f9"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261224T204824Z",
+   "lane": "science",
+   "era": "before",
+   "revisions": [
+    "7899b43b2b99412055f163b4dfec02808cfc423a"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261224T205307Z",
+   "lane": "science",
+   "era": "before",
+   "revisions": [
+    "c9a4c6dda0275d4d7caca913face2f8a0c2140be"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261228T013647Z",
+   "lane": "diplomatic",
+   "era": "before",
+   "revisions": [
+    "0a5470cc11b52db0b1fd8e0441fde47412b717a3"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261228T015046Z",
+   "lane": "diplomatic",
+   "era": "before",
+   "revisions": [
+    "6b9962fd95602dbbed105ab2e14085272b0e1c94"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261228T020543Z",
+   "lane": "diplomatic",
+   "era": "before",
+   "revisions": [
+    "fead2e6cb92eecf03229485ff6a06a41e58fb902"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261228T022501Z",
+   "lane": "diplomatic",
+   "era": "before",
+   "revisions": [
+    "69619661f0fc726b54188239d9922ce8f94b9a6b"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261228T024416Z",
+   "lane": "diplomatic",
+   "era": "before",
+   "revisions": [
+    "cc48197cc5bd8dc8cafdc1f3601a8ed0a3f01972"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261228T030424Z",
+   "lane": "diplomatic",
+   "era": "before",
+   "revisions": [
+    "54748211253d9c99d04b5c31676f84b98cb9a365"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261228T031417Z",
+   "lane": "diplomatic",
+   "era": "before",
+   "revisions": [
+    "54748211253d9c99d04b5c31676f84b98cb9a365"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261228T052321Z",
+   "lane": "diplomatic",
+   "era": "since",
+   "revisions": [
+    "10308dab33c17e21bccf237e826670e079f219f6"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261228T195514Z",
+   "lane": "diplomatic",
+   "era": "since",
+   "revisions": [
+    "817db0accc526d998168ddf1a69b813958179228"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261229T002614Z",
+   "lane": "religious",
+   "era": "since",
+   "revisions": [
+    "f80e532c81624088bb6f9645158d5ef827234a74"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261229T012213Z",
+   "lane": "science",
+   "era": "since",
+   "revisions": [
+    "8635842d08e2b3fb5d7d3470ccd962681251e69f"
+   ]
+  },
+  {
+   "tag": "civvis-t12-20261229T014207Z",
+   "lane": "culture",
+   "era": "since",
+   "revisions": [
+    "d3253e675cec61bf4d0ee214bd959ac9ae13c086"
+   ]
+  }
+ ]
+}

@@ -1,8 +1,0 @@
-science 7 turns 559 city turns 3650 unhappy/happy/ecstatic/housing/food/overincl/fullw 15.7 5.0 1.6 41.7 8.5 2.8 11.8 multi, free 28 7
-{'retainers': '102/391', 'liberalism': '32/155', 'natural_philosophy': '401/438', 'feudal_contract': '37/231', 'serfdom': '57/292', 'public_works': '9/44', 'rationalism': '47/155', 'conscription': '336/548', 'urban_planning': '389/404'}
-religious 11 turns 965 city turns 6510 unhappy/happy/ecstatic/housing/food/overincl/fullw 12.6 2.5 0.0 37.7 13.0 2.4 16.1 multi, free 3 1
-{'retainers': '118/651', 'liberalism': '30/55', 'natural_philosophy': '264/759', 'feudal_contract': '84/484', 'serfdom': '97/329', 'public_works': '36/180', 'rationalism': '0/55', 'conscription': '416/964', 'urban_planning': '589/910'}
-diplomatic 21 turns 1736 city turns 10016 unhappy/happy/ecstatic/housing/food/overincl/fullw 16.1 9.7 2.1 50.6 6.6 0.9 14.7 multi, free 55 15
-{'retainers': '264/1154', 'liberalism': '39/222', 'natural_philosophy': '821/1292', 'feudal_contract': '111/817', 'serfdom': '175/640', 'public_works': '90/329', 'rationalism': '84/222', 'conscription': '1155/1711', 'urban_planning': '1375/1514'}
-all 40 turns 3351 city turns 20588 unhappy/happy/ecstatic/housing/food/overincl/fullw 15.3 6.4 1.3 45.0 8.9 1.7 14.5 multi, free 86 23
-{'retainers': '505/2269', 'liberalism': '110/442', 'natural_philosophy': '1520/2569', 'feudal_contract': '253/1591', 'serfdom': '329/1309', 'public_works': '139/569', 'rationalism': '131/442', 'conscription': '1964/3314', 'urban_planning': '2415/2909'}
