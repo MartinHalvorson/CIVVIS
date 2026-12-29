@@ -11773,10 +11773,16 @@ local function exportState(player, pid, turn, frame, eventKind)
 	-- are. Keep the two channels separate so a full HUD never turns into a
 	-- fog-of-war leak.
 	-- BEGIN public totals
-	local wonderBuildingIndices = {};
-	for building in GameInfo.Buildings() do
-		if building.IsWonder then
-			wonderBuildingIndices[#wonderBuildingIndices + 1] = building.Index;
+	-- Only the spectator consumes this empire total (obs/player_rows.rs).
+	-- Embedded games omit mirror_standings and still export actual buildings
+	-- and available Wonders through the city and production records.
+	local wonderBuildingIndices;
+	if cfg.SoloEmbedded ~= true then
+		wonderBuildingIndices = {};
+		for building in GameInfo.Buildings() do
+			if building.IsWonder then
+				wonderBuildingIndices[#wonderBuildingIndices + 1] = building.Index;
+			end
 		end
 	end
 	local function publicSuzerainCounts()
@@ -11809,7 +11815,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		local stats = {
 			city_count = -1, population = -1,
 			food = isOwn and -1 or nil, production = isOwn and -1 or nil,
-			wonder_count = -1,
+			wonder_count = wonderBuildingIndices and -1 or nil,
 			suzerain_count = suzerainCounts ~= nil and (suzerainCounts[subjectId] or 0) or -1,
 			nuclear_devices = isOwn and -1 or nil, thermonuclear_devices = isOwn and -1 or nil,
 			unit_count = isOwn and -1 or nil, military_unit_count = isOwn and -1 or nil,
@@ -11818,14 +11824,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 			local subjectsCities = subject:GetCities();
 			if subjectsCities == nil then return nil; end
 			local tally = {
-				city_count = 0, population = 0, food = 0, production = 0, wonder_count = 0,
+				city_count = 0, population = 0, food = 0, production = 0,
+				wonder_count = wonderBuildingIndices and 0 or nil,
 			};
 			for _, city in subjectsCities:Members() do
 				local population = city:GetPopulation();
-				local buildings = city:GetBuildings();
-				if type(population) ~= "number" or buildings == nil then
-					return nil;
-				end
+				if type(population) ~= "number" then return nil; end
 				if isOwn then
 					local food = city:GetYield(YieldTypes.FOOD);
 					local production = city:GetYield(YieldTypes.PRODUCTION);
@@ -11837,10 +11841,14 @@ local function exportState(player, pid, turn, frame, eventKind)
 				end
 				tally.city_count = tally.city_count + 1;
 				tally.population = tally.population + population;
-				for _, buildingIndex in ipairs(wonderBuildingIndices) do
-					local built = buildings:HasBuilding(buildingIndex);
-					if built == nil then return nil; end
-					if built then tally.wonder_count = tally.wonder_count + 1; end
+				if wonderBuildingIndices then
+					local buildings = city:GetBuildings();
+					if buildings == nil then return nil; end
+					for _, buildingIndex in ipairs(wonderBuildingIndices) do
+						local built = buildings:HasBuilding(buildingIndex);
+						if built == nil then return nil; end
+						if built then tally.wonder_count = tally.wonder_count + 1; end
+					end
 				end
 			end
 			return tally;
