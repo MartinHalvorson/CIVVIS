@@ -21600,16 +21600,11 @@ impl AdvancedAi {
         // to hold the line while exploration finds a routeable objective.
         let active_major_war = g.at_war_with_a_major(pid);
         // Expansion pays back only if the home empire survives to use the new
-        // city. In live run `civvis-20260815T064852Z`, Recovery was already
-        // losing cities and power at t113, yet an empty Ostia began a Settler
-        // instead of using that turn of production to hold the named bastion.
-        // This is intentionally narrower than Recovery itself: global
-        // outmatching without a local threat can still expand, and historical
-        // controllers retain their source-compatible expansion policy.
-        let threatened_recovery_holds_settlers = self.plan_city_target
-            && plan.strategy == GrandStrategy::Recovery
-            && plan.threatened_city.is_some()
-            && active_major_war;
+        // city. This is intentionally narrower than Recovery itself: global
+        // outmatching without a local threat can still expand. See
+        // `recovery_holds_settlers` (`advanced/post_peace_defense_hold.rs`).
+        let threatened_recovery_holds_settlers =
+            active_major_war && self.recovery_holds_settlers(g, plan);
         let offensive_conquest = plan.strategy == GrandStrategy::Conquest
             && (plan.target_city.is_some() || plan.threatened_city.is_some() || active_major_war);
         let desired_military = match plan.strategy {
