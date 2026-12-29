@@ -456,9 +456,9 @@
      the notes. A list too narrow for two columns (a phone, a list in the
      right-hand column, or one tournament in the row of them) stands the two
      parts one under the other. */
-  .tour-split { display: grid; gap: 8px 0; }
+  .tour-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 0; }
   .tour-ident, .tour-body { min-width: 0; }
-  .tour-body { display: grid; gap: 8px; align-content: start; }
+  .tour-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; }
   /* The third is the list's own, gutter and all, so the two parts line up
      from one list to the next. */
   @container tour (min-width: 640px) {
@@ -499,6 +499,7 @@
     .tour-head { display: block; }
     .tour-figure { margin-top: 6px; text-align: left; }
   }
+  @media (max-width: 600px) { .tour-rate { white-space: normal; } }
 
   /* A square per game, in the order played: a win in gold, a loss in slate,
      a game still to be played as an outline. Hovering a square names the
@@ -877,6 +878,9 @@
   }
   @container tour (max-width: 400px) {
     .tour-bench tr > :nth-last-child(n + 3):not(:nth-child(-n + 2)) { display: none; }
+  }
+  @container tour (max-width: 240px) {
+    .tour-bench tr > :nth-last-child(n + 2):not(:nth-child(-n + 2)) { display: none; }
   }
   .tour-bench { border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .tour-bench th, .tour-bench td { padding: 3px 6px 3px 0; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; }
