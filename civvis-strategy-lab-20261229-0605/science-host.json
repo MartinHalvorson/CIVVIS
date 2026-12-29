@@ -1,0 +1,1280 @@
+{
+ "civvis-20261223T152003Z": {
+  "30": {
+   "n": 0,
+   "city": 3,
+   "techs": 5,
+   "highest": null,
+   "gap": null,
+   "science": 6.20312,
+   "highest_sci": null,
+   "delta": null
+  },
+  "50": {
+   "n": 1,
+   "city": 5,
+   "techs": 10,
+   "highest": 23,
+   "gap": -13,
+   "science": 14,
+   "highest_sci": 120.895,
+   "delta": -106.895
+  },
+  "60": {
+   "n": 1,
+   "city": 5,
+   "techs": 12,
+   "highest": 27,
+   "gap": -15,
+   "science": 18.625,
+   "highest_sci": 146.734,
+   "delta": -128.109
+  },
+  "80": {
+   "n": 2,
+   "city": 7,
+   "techs": 18,
+   "highest": 35,
+   "gap": -17,
+   "science": 40.6484,
+   "highest_sci": 179.91,
+   "delta": -139.2616
+  },
+  "100": {
+   "n": 2,
+   "city": 8,
+   "techs": 28,
+   "highest": 44,
+   "gap": -16,
+   "science": 56.6992,
+   "highest_sci": 373.637,
+   "delta": -316.9378
+  },
+  "125": {
+   "n": 4,
+   "city": 9,
+   "techs": 34,
+   "highest": 59,
+   "gap": -25,
+   "science": 93.5,
+   "highest_sci": 410.645,
+   "delta": -317.145
+  },
+  "150": {
+   "n": 5,
+   "city": 10,
+   "techs": 43,
+   "highest": 73,
+   "gap": -30,
+   "science": 132.605,
+   "highest_sci": 745.77,
+   "delta": -613.165
+  }
+ },
+ "civvis-t11-20261229T042750Z": {
+  "30": {
+   "n": 2,
+   "city": 2,
+   "techs": 7,
+   "highest": 11,
+   "gap": -4,
+   "science": 6.35156,
+   "highest_sci": 53.3477,
+   "delta": -46.996140000000004
+  },
+  "50": {
+   "n": 2,
+   "city": 5,
+   "techs": 13,
+   "highest": 25,
+   "gap": -12,
+   "science": 23.5,
+   "highest_sci": 136.82,
+   "delta": -113.32
+  },
+  "60": {
+   "n": 2,
+   "city": 5,
+   "techs": 17,
+   "highest": 32,
+   "gap": -15,
+   "science": 34.7969,
+   "highest_sci": 140.223,
+   "delta": -105.42610000000002
+  },
+  "80": {
+   "n": 2,
+   "city": 6,
+   "techs": 23,
+   "highest": 42,
+   "gap": -19,
+   "science": 46.5547,
+   "highest_sci": 212.234,
+   "delta": -165.6793
+  },
+  "100": {
+   "n": 3,
+   "city": 8,
+   "techs": 30,
+   "highest": 47,
+   "gap": -17,
+   "science": 79.9062,
+   "highest_sci": 234.324,
+   "delta": -154.4178
+  },
+  "125": {
+   "n": 5,
+   "city": 9,
+   "techs": 43,
+   "highest": 58,
+   "gap": -15,
+   "science": 172.422,
+   "highest_sci": 318.902,
+   "delta": -146.48
+  },
+  "150": {
+   "n": 5,
+   "city": 9,
+   "techs": 55,
+   "highest": 69,
+   "gap": -14,
+   "science": 400.602,
+   "highest_sci": 521.77,
+   "delta": -121.168
+  }
+ },
+ "civvis-t12-20261224T202542Z": {
+  "30": {
+   "n": 0,
+   "city": 3,
+   "techs": 5,
+   "highest": null,
+   "gap": null,
+   "science": 6.30078,
+   "highest_sci": null,
+   "delta": null
+  },
+  "50": {
+   "n": 1,
+   "city": 4,
+   "techs": 11,
+   "highest": 21,
+   "gap": -10,
+   "science": 15.3984,
+   "highest_sci": 68.7656,
+   "delta": -53.367200000000004
+  },
+  "60": {
+   "n": 1,
+   "city": 6,
+   "techs": 13,
+   "highest": 27,
+   "gap": -14,
+   "science": 36.4219,
+   "highest_sci": 99.8945,
+   "delta": -63.47259999999999
+  },
+  "80": {
+   "n": 4,
+   "city": 8,
+   "techs": 19,
+   "highest": 38,
+   "gap": -19,
+   "science": 76.6719,
+   "highest_sci": 182.309,
+   "delta": -105.6371
+  },
+  "100": {
+   "n": 5,
+   "city": 11,
+   "techs": 32,
+   "highest": 47,
+   "gap": -15,
+   "science": 106.273,
+   "highest_sci": 232.051,
+   "delta": -125.77799999999999
+  },
+  "125": {
+   "n": 5,
+   "city": 11,
+   "techs": 42,
+   "highest": 59,
+   "gap": -17,
+   "science": 191.426,
+   "highest_sci": 486.129,
+   "delta": -294.70300000000003
+  }
+ },
+ "civvis-t12-20261224T203545Z": {
+  "30": {
+   "n": 1,
+   "city": 2,
+   "techs": 5,
+   "highest": 8,
+   "gap": -3,
+   "science": 4.85156,
+   "highest_sci": 28.8398,
+   "delta": -23.98824
+  },
+  "50": {
+   "n": 1,
+   "city": 4,
+   "techs": 9,
+   "highest": 22,
+   "gap": -13,
+   "science": 15.957,
+   "highest_sci": 63.3867,
+   "delta": -47.4297
+  },
+  "60": {
+   "n": 1,
+   "city": 4,
+   "techs": 11,
+   "highest": 26,
+   "gap": -15,
+   "science": 16.0039,
+   "highest_sci": 93.25,
+   "delta": -77.2461
+  },
+  "80": {
+   "n": 3,
+   "city": 7,
+   "techs": 18,
+   "highest": 38,
+   "gap": -20,
+   "science": 40.8008,
+   "highest_sci": 177.777,
+   "delta": -136.97619999999998
+  },
+  "100": {
+   "n": 3,
+   "city": 7,
+   "techs": 24,
+   "highest": 48,
+   "gap": -24,
+   "science": 56.6719,
+   "highest_sci": 225.703,
+   "delta": -169.0311
+  },
+  "125": {
+   "n": 5,
+   "city": 9,
+   "techs": 34,
+   "highest": 62,
+   "gap": -28,
+   "science": 109.473,
+   "highest_sci": 557.938,
+   "delta": -448.465
+  },
+  "150": {
+   "n": 5,
+   "city": 11,
+   "techs": 42,
+   "highest": 73,
+   "gap": -31,
+   "science": 260.008,
+   "highest_sci": 445.941,
+   "delta": -185.933
+  }
+ },
+ "civvis-t12-20261224T204824Z": {
+  "30": {
+   "n": 2,
+   "city": 2,
+   "techs": 8,
+   "highest": 8,
+   "gap": 0,
+   "science": 5.90234,
+   "highest_sci": 19.0898,
+   "delta": -13.187460000000002
+  },
+  "50": {
+   "n": 2,
+   "city": 2,
+   "techs": 11,
+   "highest": 17,
+   "gap": -6,
+   "science": 9.25,
+   "highest_sci": 74.1602,
+   "delta": -64.9102
+  },
+  "60": {
+   "n": 2,
+   "city": 1,
+   "techs": 14,
+   "highest": 26,
+   "gap": -12,
+   "science": 7.5,
+   "highest_sci": 140.547,
+   "delta": -133.047
+  }
+ },
+ "civvis-t12-20261224T205307Z": {
+  "30": {
+   "n": 1,
+   "city": 2,
+   "techs": 6,
+   "highest": 8,
+   "gap": -2,
+   "science": 4.40234,
+   "highest_sci": 15.3906,
+   "delta": -10.98826
+  },
+  "50": {
+   "n": 2,
+   "city": 4,
+   "techs": 9,
+   "highest": 19,
+   "gap": -10,
+   "science": 14,
+   "highest_sci": 55.582,
+   "delta": -41.582
+  },
+  "60": {
+   "n": 2,
+   "city": 4,
+   "techs": 12,
+   "highest": 22,
+   "gap": -10,
+   "science": 26.25,
+   "highest_sci": 75.4023,
+   "delta": -49.1523
+  },
+  "80": {
+   "n": 3,
+   "city": 6,
+   "techs": 17,
+   "highest": 32,
+   "gap": -15,
+   "science": 60.6484,
+   "highest_sci": 106.832,
+   "delta": -46.18359999999999
+  },
+  "100": {
+   "n": 5,
+   "city": 7,
+   "techs": 27,
+   "highest": 47,
+   "gap": -20,
+   "science": 81.5234,
+   "highest_sci": 281.523,
+   "delta": -199.99960000000004
+  },
+  "125": {
+   "n": 5,
+   "city": 7,
+   "techs": 42,
+   "highest": 59,
+   "gap": -17,
+   "science": 99.0234,
+   "highest_sci": 399.715,
+   "delta": -300.6916
+  },
+  "150": {
+   "n": 5,
+   "city": 6,
+   "techs": 47,
+   "highest": 71,
+   "gap": -24,
+   "science": 53.2227,
+   "highest_sci": 468.945,
+   "delta": -415.7223
+  }
+ },
+ "civvis-t12-20261229T012213Z": {
+  "30": {
+   "n": 0,
+   "city": 2,
+   "techs": 6,
+   "highest": null,
+   "gap": null,
+   "science": 4.85156,
+   "highest_sci": null,
+   "delta": null
+  },
+  "50": {
+   "n": 1,
+   "city": 3,
+   "techs": 10,
+   "highest": 13,
+   "gap": -3,
+   "science": 9.5,
+   "highest_sci": 37.0469,
+   "delta": -27.5469
+  },
+  "60": {
+   "n": 1,
+   "city": 4,
+   "techs": 13,
+   "highest": 16,
+   "gap": -3,
+   "science": 16,
+   "highest_sci": 48.4414,
+   "delta": -32.4414
+  },
+  "80": {
+   "n": 2,
+   "city": 3,
+   "techs": 20,
+   "highest": 32,
+   "gap": -12,
+   "science": 21.5234,
+   "highest_sci": 76.3398,
+   "delta": -54.8164
+  },
+  "100": {
+   "n": 2,
+   "city": 4,
+   "techs": 26,
+   "highest": 37,
+   "gap": -11,
+   "science": 43.293,
+   "highest_sci": 121.969,
+   "delta": -78.67599999999999
+  },
+  "125": {
+   "n": 5,
+   "city": 6,
+   "techs": 31,
+   "highest": 59,
+   "gap": -28,
+   "science": 67.2227,
+   "highest_sci": 506.379,
+   "delta": -439.1563
+  },
+  "150": {
+   "n": 5,
+   "city": 5,
+   "techs": 37,
+   "highest": 68,
+   "gap": -31,
+   "science": 46.375,
+   "highest_sci": 379.012,
+   "delta": -332.637
+  }
+ },
+ "civvis-t11-20261216T030430Z": {
+  "30": {
+   "n": 2,
+   "city": 2,
+   "techs": 7,
+   "highest": 9,
+   "gap": -2,
+   "science": 9.30078,
+   "highest_sci": 16.043,
+   "delta": -6.74222
+  },
+  "50": {
+   "n": 3,
+   "city": 4,
+   "techs": 13,
+   "highest": 19,
+   "gap": -6,
+   "science": 17.75,
+   "highest_sci": 67.6953,
+   "delta": -49.9453
+  },
+  "60": {
+   "n": 3,
+   "city": 3,
+   "techs": 16,
+   "highest": 27,
+   "gap": -11,
+   "science": 17,
+   "highest_sci": 80.6719,
+   "delta": -63.671899999999994
+  },
+  "80": {
+   "n": 3,
+   "city": 3,
+   "techs": 19,
+   "highest": 37,
+   "gap": -18,
+   "science": 25,
+   "highest_sci": 132.438,
+   "delta": -107.43799999999999
+  },
+  "100": {
+   "n": 3,
+   "city": 3,
+   "techs": 26,
+   "highest": 43,
+   "gap": -17,
+   "science": 43.375,
+   "highest_sci": 197.992,
+   "delta": -154.617
+  },
+  "125": {
+   "n": 4,
+   "city": 5,
+   "techs": 34,
+   "highest": 53,
+   "gap": -19,
+   "science": 94.3242,
+   "highest_sci": 234.82,
+   "delta": -140.49579999999997
+  }
+ },
+ "civvis-t11-20261216T051158Z": {
+  "30": {
+   "n": 2,
+   "city": 2,
+   "techs": 5,
+   "highest": 10,
+   "gap": -5,
+   "science": 5.85156,
+   "highest_sci": 22.6914,
+   "delta": -16.839840000000002
+  },
+  "50": {
+   "n": 3,
+   "city": 4,
+   "techs": 10,
+   "highest": 20,
+   "gap": -10,
+   "science": 11.3516,
+   "highest_sci": 79.5078,
+   "delta": -68.1562
+  },
+  "60": {
+   "n": 3,
+   "city": 5,
+   "techs": 13,
+   "highest": 25,
+   "gap": -12,
+   "science": 14.8555,
+   "highest_sci": 88.1406,
+   "delta": -73.2851
+  },
+  "80": {
+   "n": 3,
+   "city": 4,
+   "techs": 19,
+   "highest": 33,
+   "gap": -14,
+   "science": 24.5234,
+   "highest_sci": 164.48,
+   "delta": -139.95659999999998
+  },
+  "100": {
+   "n": 3,
+   "city": 6,
+   "techs": 25,
+   "highest": 44,
+   "gap": -19,
+   "science": 58.1484,
+   "highest_sci": 206.062,
+   "delta": -147.9136
+  },
+  "125": {
+   "n": 3,
+   "city": 6,
+   "techs": 34,
+   "highest": 53,
+   "gap": -19,
+   "science": 68.25,
+   "highest_sci": 339.484,
+   "delta": -271.234
+  },
+  "150": {
+   "n": 5,
+   "city": 4,
+   "techs": 37,
+   "highest": 68,
+   "gap": -31,
+   "science": 25.3477,
+   "highest_sci": 736.016,
+   "delta": -710.6682999999999
+  }
+ },
+ "civvis-t11-20261216T071536Z": {
+  "30": {
+   "n": 1,
+   "city": 3,
+   "techs": 6,
+   "highest": 8,
+   "gap": -2,
+   "science": 6.75781,
+   "highest_sci": 15.2656,
+   "delta": -8.50779
+  },
+  "50": {
+   "n": 1,
+   "city": 4,
+   "techs": 10,
+   "highest": 15,
+   "gap": -5,
+   "science": 9.48047,
+   "highest_sci": 46.4141,
+   "delta": -36.933629999999994
+  },
+  "60": {
+   "n": 1,
+   "city": 3,
+   "techs": 11,
+   "highest": 20,
+   "gap": -9,
+   "science": 7.65625,
+   "highest_sci": 57.4648,
+   "delta": -49.80855
+  },
+  "80": {
+   "n": 1,
+   "city": 5,
+   "techs": 18,
+   "highest": 31,
+   "gap": -13,
+   "science": 16.7266,
+   "highest_sci": 99.4609,
+   "delta": -82.73429999999999
+  },
+  "100": {
+   "n": 3,
+   "city": 6,
+   "techs": 24,
+   "highest": 43,
+   "gap": -19,
+   "science": 32.3984,
+   "highest_sci": 186.938,
+   "delta": -154.53959999999998
+  },
+  "125": {
+   "n": 5,
+   "city": 7,
+   "techs": 30,
+   "highest": 52,
+   "gap": -22,
+   "science": 46.0273,
+   "highest_sci": 318.461,
+   "delta": -272.43370000000004
+  },
+  "150": {
+   "n": 5,
+   "city": 7,
+   "techs": 39,
+   "highest": 63,
+   "gap": -24,
+   "science": 183.148,
+   "highest_sci": 395.039,
+   "delta": -211.891
+  }
+ },
+ "civvis-t11-20261216T081546Z": {
+  "30": {
+   "n": 1,
+   "city": 3,
+   "techs": 6,
+   "highest": 7,
+   "gap": -1,
+   "science": 5.69531,
+   "highest_sci": 23.2188,
+   "delta": -17.523490000000002
+  },
+  "50": {
+   "n": 1,
+   "city": 4,
+   "techs": 11,
+   "highest": 21,
+   "gap": -10,
+   "science": 17.2422,
+   "highest_sci": 67.8633,
+   "delta": -50.6211
+  },
+  "60": {
+   "n": 2,
+   "city": 6,
+   "techs": 16,
+   "highest": 28,
+   "gap": -12,
+   "science": 30.6484,
+   "highest_sci": 85.5898,
+   "delta": -54.9414
+  },
+  "80": {
+   "n": 2,
+   "city": 7,
+   "techs": 23,
+   "highest": 39,
+   "gap": -16,
+   "science": 86.0234,
+   "highest_sci": 182.09,
+   "delta": -96.06660000000001
+  },
+  "100": {
+   "n": 2,
+   "city": 7,
+   "techs": 32,
+   "highest": 48,
+   "gap": -16,
+   "science": 123.699,
+   "highest_sci": 221.355,
+   "delta": -97.65599999999999
+  },
+  "125": {
+   "n": 4,
+   "city": 8,
+   "techs": 40,
+   "highest": 57,
+   "gap": -17,
+   "science": 212.746,
+   "highest_sci": 328.711,
+   "delta": -115.965
+  },
+  "150": {
+   "n": 5,
+   "city": 8,
+   "techs": 56,
+   "highest": 65,
+   "gap": -9,
+   "science": 333.801,
+   "highest_sci": 364.391,
+   "delta": -30.590000000000032
+  }
+ },
+ "civvis-t11-20261216T105335Z": {
+  "30": {
+   "n": 2,
+   "city": 3,
+   "techs": 5,
+   "highest": 9,
+   "gap": -4,
+   "science": 5.29688,
+   "highest_sci": 60.8633,
+   "delta": -55.56642
+  },
+  "50": {
+   "n": 3,
+   "city": 4,
+   "techs": 10,
+   "highest": 24,
+   "gap": -14,
+   "science": 8.57031,
+   "highest_sci": 90.3164,
+   "delta": -81.74609000000001
+  },
+  "60": {
+   "n": 3,
+   "city": 4,
+   "techs": 12,
+   "highest": 30,
+   "gap": -18,
+   "science": 10.5,
+   "highest_sci": 122.816,
+   "delta": -112.316
+  },
+  "80": {
+   "n": 3,
+   "city": 2,
+   "techs": 16,
+   "highest": 40,
+   "gap": -24,
+   "science": 7.125,
+   "highest_sci": 144.738,
+   "delta": -137.613
+  },
+  "100": {
+   "n": 4,
+   "city": 2,
+   "techs": 20,
+   "highest": 47,
+   "gap": -27,
+   "science": 21.0469,
+   "highest_sci": 234.281,
+   "delta": -213.2341
+  },
+  "125": {
+   "n": 4,
+   "city": 5,
+   "techs": 25,
+   "highest": 57,
+   "gap": -32,
+   "science": 32.5469,
+   "highest_sci": 241.742,
+   "delta": -209.1951
+  },
+  "150": {
+   "n": 5,
+   "city": 6,
+   "techs": 30,
+   "highest": 64,
+   "gap": -34,
+   "science": 46.7969,
+   "highest_sci": 238.488,
+   "delta": -191.6911
+  }
+ },
+ "civvis-t11-20261216T114458Z": {
+  "30": {
+   "n": 0,
+   "city": 3,
+   "techs": 5,
+   "highest": null,
+   "gap": null,
+   "science": 6.25391,
+   "highest_sci": null,
+   "delta": null
+  },
+  "50": {
+   "n": 1,
+   "city": 3,
+   "techs": 10,
+   "highest": 18,
+   "gap": -8,
+   "science": 13.8984,
+   "highest_sci": 48.2188,
+   "delta": -34.3204
+  },
+  "60": {
+   "n": 1,
+   "city": 4,
+   "techs": 13,
+   "highest": 21,
+   "gap": -8,
+   "science": 21.3984,
+   "highest_sci": 64.168,
+   "delta": -42.76960000000001
+  },
+  "80": {
+   "n": 1,
+   "city": 4,
+   "techs": 20,
+   "highest": 31,
+   "gap": -11,
+   "science": 26.125,
+   "highest_sci": 88.2422,
+   "delta": -62.1172
+  },
+  "100": {
+   "n": 1,
+   "city": 6,
+   "techs": 26,
+   "highest": 37,
+   "gap": -11,
+   "science": 45.457,
+   "highest_sci": 126.691,
+   "delta": -81.23400000000001
+  },
+  "125": {
+   "n": 3,
+   "city": 10,
+   "techs": 35,
+   "highest": 64,
+   "gap": -29,
+   "science": 82.1602,
+   "highest_sci": 255.406,
+   "delta": -173.2458
+  },
+  "150": {
+   "n": 5,
+   "city": 11,
+   "techs": 41,
+   "highest": 71,
+   "gap": -30,
+   "science": 160.105,
+   "highest_sci": 358.879,
+   "delta": -198.77400000000003
+  }
+ },
+ "civvis-t11-20261216T121042Z": {
+  "30": {
+   "n": 1,
+   "city": 3,
+   "techs": 6,
+   "highest": 7,
+   "gap": -1,
+   "science": 6.5,
+   "highest_sci": 17.8438,
+   "delta": -11.343800000000002
+  },
+  "50": {
+   "n": 1,
+   "city": 4,
+   "techs": 12,
+   "highest": 17,
+   "gap": -5,
+   "science": 15,
+   "highest_sci": 55.9375,
+   "delta": -40.9375
+  },
+  "60": {
+   "n": 2,
+   "city": 4,
+   "techs": 15,
+   "highest": 30,
+   "gap": -15,
+   "science": 15.7578,
+   "highest_sci": 101.488,
+   "delta": -85.7302
+  },
+  "80": {
+   "n": 2,
+   "city": 6,
+   "techs": 21,
+   "highest": 36,
+   "gap": -15,
+   "science": 22.3594,
+   "highest_sci": 112.242,
+   "delta": -89.8826
+  },
+  "100": {
+   "n": 3,
+   "city": 7,
+   "techs": 25,
+   "highest": 44,
+   "gap": -19,
+   "science": 40.4102,
+   "highest_sci": 156.938,
+   "delta": -116.52779999999998
+  },
+  "125": {
+   "n": 4,
+   "city": 6,
+   "techs": 32,
+   "highest": 54,
+   "gap": -22,
+   "science": 77.5,
+   "highest_sci": 239.617,
+   "delta": -162.117
+  },
+  "150": {
+   "n": 5,
+   "city": 6,
+   "techs": 38,
+   "highest": 66,
+   "gap": -28,
+   "science": 83.9531,
+   "highest_sci": 362.289,
+   "delta": -278.3359
+  }
+ },
+ "civvis-t11-20261222T204318Z": {
+  "30": {
+   "n": 1,
+   "city": 3,
+   "techs": 5,
+   "highest": 5,
+   "gap": 0,
+   "science": 6.25,
+   "highest_sci": 18.8711,
+   "delta": -12.621099999999998
+  },
+  "50": {
+   "n": 2,
+   "city": 5,
+   "techs": 10,
+   "highest": 24,
+   "gap": -14,
+   "science": 13.9062,
+   "highest_sci": 90.6406,
+   "delta": -76.73440000000001
+  },
+  "60": {
+   "n": 2,
+   "city": 6,
+   "techs": 14,
+   "highest": 29,
+   "gap": -15,
+   "science": 18,
+   "highest_sci": 136.957,
+   "delta": -118.957
+  },
+  "80": {
+   "n": 3,
+   "city": 6,
+   "techs": 19,
+   "highest": 37,
+   "gap": -18,
+   "science": 15.1055,
+   "highest_sci": 181.398,
+   "delta": -166.2925
+  },
+  "100": {
+   "n": 3,
+   "city": 6,
+   "techs": 23,
+   "highest": 43,
+   "gap": -20,
+   "science": 41.1992,
+   "highest_sci": 237.008,
+   "delta": -195.80880000000002
+  },
+  "125": {
+   "n": 4,
+   "city": 7,
+   "techs": 31,
+   "highest": 54,
+   "gap": -23,
+   "science": 79.75,
+   "highest_sci": 319.59,
+   "delta": -239.83999999999997
+  },
+  "150": {
+   "n": 5,
+   "city": 7,
+   "techs": 39,
+   "highest": 71,
+   "gap": -32,
+   "science": 115.676,
+   "highest_sci": 595.57,
+   "delta": -479.89400000000006
+  }
+ },
+ "civvis-t11-20261222T205532Z": {
+  "30": {
+   "n": 0,
+   "city": 3,
+   "techs": 5,
+   "highest": null,
+   "gap": null,
+   "science": 5.30469,
+   "highest_sci": null,
+   "delta": null
+  },
+  "50": {
+   "n": 1,
+   "city": 4,
+   "techs": 10,
+   "highest": 16,
+   "gap": -6,
+   "science": 13.7969,
+   "highest_sci": 85.3164,
+   "delta": -71.5195
+  },
+  "60": {
+   "n": 2,
+   "city": 4,
+   "techs": 14,
+   "highest": 21,
+   "gap": -7,
+   "science": 16.375,
+   "highest_sci": 85.8398,
+   "delta": -69.4648
+  },
+  "80": {
+   "n": 2,
+   "city": 7,
+   "techs": 21,
+   "highest": 35,
+   "gap": -14,
+   "science": 39.7539,
+   "highest_sci": 99.3672,
+   "delta": -59.613299999999995
+  },
+  "100": {
+   "n": 3,
+   "city": 9,
+   "techs": 28,
+   "highest": 44,
+   "gap": -16,
+   "science": 71.3984,
+   "highest_sci": 164.066,
+   "delta": -92.66760000000001
+  },
+  "125": {
+   "n": 5,
+   "city": 9,
+   "techs": 38,
+   "highest": 52,
+   "gap": -14,
+   "science": 178.18,
+   "highest_sci": 307.562,
+   "delta": -129.382
+  },
+  "150": {
+   "n": 5,
+   "city": 10,
+   "techs": 49,
+   "highest": 63,
+   "gap": -14,
+   "science": 180.516,
+   "highest_sci": 282.445,
+   "delta": -101.929
+  }
+ },
+ "civvis-t12-20261220T083418Z": {
+  "30": {
+   "n": 0,
+   "city": 2,
+   "techs": 6,
+   "highest": null,
+   "gap": null,
+   "science": 5,
+   "highest_sci": null,
+   "delta": null
+  },
+  "50": {
+   "n": 2,
+   "city": 5,
+   "techs": 13,
+   "highest": 14,
+   "gap": -1,
+   "science": 26,
+   "highest_sci": 40.4453,
+   "delta": -14.445300000000003
+  },
+  "60": {
+   "n": 2,
+   "city": 5,
+   "techs": 15,
+   "highest": 20,
+   "gap": -5,
+   "science": 30.9062,
+   "highest_sci": 41.5195,
+   "delta": -10.613300000000002
+  },
+  "80": {
+   "n": 3,
+   "city": 6,
+   "techs": 24,
+   "highest": 31,
+   "gap": -7,
+   "science": 53.7344,
+   "highest_sci": 71.4375,
+   "delta": -17.7031
+  },
+  "100": {
+   "n": 4,
+   "city": 4,
+   "techs": 27,
+   "highest": 42,
+   "gap": -15,
+   "science": 26.6055,
+   "highest_sci": 212.582,
+   "delta": -185.9765
+  },
+  "125": {
+   "n": 5,
+   "city": 3,
+   "techs": 30,
+   "highest": 55,
+   "gap": -25,
+   "science": 19.9219,
+   "highest_sci": 356.527,
+   "delta": -336.6051
+  }
+ },
+ "civvis-t12-20261220T105534Z": {
+  "30": {
+   "n": 2,
+   "city": 3,
+   "techs": 7,
+   "highest": 17,
+   "gap": -10,
+   "science": 8,
+   "highest_sci": 37.5391,
+   "delta": -29.539099999999998
+  },
+  "50": {
+   "n": 2,
+   "city": 2,
+   "techs": 12,
+   "highest": 31,
+   "gap": -19,
+   "science": 5.95312,
+   "highest_sci": 76.6797,
+   "delta": -70.72658
+  },
+  "60": {
+   "n": 3,
+   "city": 2,
+   "techs": 14,
+   "highest": 34,
+   "gap": -20,
+   "science": 11.9023,
+   "highest_sci": 100.449,
+   "delta": -88.5467
+  },
+  "80": {
+   "n": 3,
+   "city": 1,
+   "techs": 18,
+   "highest": 40,
+   "gap": -22,
+   "science": 33,
+   "highest_sci": 151.867,
+   "delta": -118.86699999999999
+  },
+  "100": {
+   "n": 3,
+   "city": 1,
+   "techs": 25,
+   "highest": 50,
+   "gap": -25,
+   "science": 52,
+   "highest_sci": 169.957,
+   "delta": -117.957
+  }
+ },
+ "civvis-t12-20261220T135642Z": {
+  "30": {
+   "n": 1,
+   "city": 3,
+   "techs": 5,
+   "highest": 9,
+   "gap": -4,
+   "science": 4.85156,
+   "highest_sci": 28.5156,
+   "delta": -23.66404
+  },
+  "50": {
+   "n": 2,
+   "city": 4,
+   "techs": 8,
+   "highest": 20,
+   "gap": -12,
+   "science": 7.25,
+   "highest_sci": 63.5078,
+   "delta": -56.2578
+  },
+  "60": {
+   "n": 2,
+   "city": 5,
+   "techs": 10,
+   "highest": 25,
+   "gap": -15,
+   "science": 12.3047,
+   "highest_sci": 67.3867,
+   "delta": -55.08200000000001
+  },
+  "80": {
+   "n": 2,
+   "city": 6,
+   "techs": 14,
+   "highest": 33,
+   "gap": -19,
+   "science": 27.2031,
+   "highest_sci": 102.953,
+   "delta": -75.7499
+  },
+  "100": {
+   "n": 4,
+   "city": 8,
+   "techs": 24,
+   "highest": 39,
+   "gap": -15,
+   "science": 64.0469,
+   "highest_sci": 167.234,
+   "delta": -103.18710000000002
+  },
+  "125": {
+   "n": 5,
+   "city": 10,
+   "techs": 35,
+   "highest": 55,
+   "gap": -20,
+   "science": 109.855,
+   "highest_sci": 459.746,
+   "delta": -349.89099999999996
+  },
+  "150": {
+   "n": 5,
+   "city": 11,
+   "techs": 43,
+   "highest": 73,
+   "gap": -30,
+   "science": 202.375,
+   "highest_sci": 609.75,
+   "delta": -407.375
+  }
+ }
+}

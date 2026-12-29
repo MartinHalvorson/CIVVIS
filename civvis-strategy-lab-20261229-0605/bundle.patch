@@ -1,0 +1,975 @@
+diff --git a/src/ai/advanced/competitive_economy.rs b/src/ai/advanced/competitive_economy.rs
+index 393d9cd425..e34a470ad3 100644
+--- a/src/ai/advanced/competitive_economy.rs
++++ b/src/ai/advanced/competitive_economy.rs
+@@ -9,6 +9,18 @@ use crate::rules::Yields;
+ mod builder_timing;
+ 
+ impl AdvancedAi {
++    /// Match the city's placement gate. Pillaged districts and unfinished
++    /// foundations occupy slots even when they produce nothing.
++    pub(super) fn occupied_specialty_slots(g: &Game, city: &crate::game::City) -> usize {
++        g.city_specialty_district_count(city)
++            + city
++                .owned_tiles
++                .iter()
++                .filter_map(|pos| g.map.get(*pos)?.district_foundation.as_ref())
++                .filter(|foundation| g.rules.districts[foundation.district].specialty)
++                .count()
++    }
++
+     /// Food has a concrete extra payoff when the next citizen releases a
+     /// specialty district slot. Score turns saved inside a bounded investment
+     /// window, using the actual origin (including the host's pair yields).
+@@ -28,11 +40,8 @@ impl AdvancedAi {
+             return 0.0;
+         };
+         // The first three extra slots are the economic development window.
+-        // A spare existing slot, housing or unhappiness bottleneck means food
+-        // cannot deliver the hypothesized district acceleration now.
+         if city.owner != pid
+             || !matches!(city.pop, 3 | 6 | 9)
+-            || g.city_specialty_district_count(city) < g.city_specialty_district_capacity(city)
+             || g.city_housing_headroom(city) < 2.0
+             || g.city_amenity_surplus(city) < 0
+             || city.loyalty < 76.0
+@@ -40,6 +49,17 @@ impl AdvancedAi {
+         {
+             return 0.0;
+         }
++        let capacity = g.city_specialty_district_capacity(city);
++        let opens_slot = if self.rival_rules_frozen {
++            // The five calibrated RHAI rivals retain their old food valuation.
++            g.city_specialty_district_count(city) >= capacity
++        } else {
++            // After a population loss the next slot may already be occupied.
++            Self::occupied_specialty_slots(g, city) == capacity
++        };
++        if !opens_slot {
++            return 0.0;
++        }
+         let horizon = g.game_speed.scale(20.0);
+         if g.max_turns > 0 && g.max_turns.saturating_sub(g.turn) as f64 <= horizon {
+             return 0.0;
+diff --git a/src/ai/advanced/competitive_economy/tests.rs b/src/ai/advanced/competitive_economy/tests.rs
+index cd8e879afc..e60fd62179 100644
+--- a/src/ai/advanced/competitive_economy/tests.rs
++++ b/src/ai/advanced/competitive_economy/tests.rs
+@@ -128,6 +128,90 @@ fn growth_premium_requires_a_reachable_useful_slot_and_solvent_origin() {
+     assert_eq!(premium(&distant), 0.0);
+ }
+ 
++#[test]
++fn growth_counts_specialty_foundations_and_respects_the_host_limit() {
++    let (mut g, origin, _) = board();
++    let ai = growth_ai();
++    let premium = |seat: &AdvancedAi, g: &Game| {
++        seat.trade_growth_to_district_premium(
++            g,
++            0,
++            Some(origin),
++            Yields {
++                food: 3.0,
++                ..Yields::default()
++            },
++        )
++    };
++    let city = &g.cities[&origin];
++    let site = *city.owned_tiles.iter().find(|&&p| p != city.pos).unwrap();
++    Arc::make_mut(&mut g.host_district_capacity).insert(origin, 2);
++    assert_eq!(premium(&ai, &g), 0.0);
++    let foundation = |district| crate::world::DistrictFoundation {
++        district,
++        cost: 80.0,
++    };
++    g.map.tiles.get_mut(&site).unwrap().district_foundation =
++        Some(foundation(crate::name!("aqueduct")));
++    assert_eq!(premium(&ai, &g), 0.0);
++    g.map.tiles.get_mut(&site).unwrap().district_foundation =
++        Some(foundation(crate::name!("commercial_hub")));
++    assert!(premium(&ai, &g) > 0.0);
++    let mut rival = growth_ai();
++    rival.set_rival_rules_frozen();
++    assert_eq!(premium(&rival, &g), 0.0);
++    Arc::make_mut(&mut g.host_district_capacity).insert(origin, 1);
++    assert_eq!(premium(&ai, &g), 0.0);
++    assert!(premium(&rival, &g) > 0.0);
++}
++
++#[test]
++fn growing_back_to_seven_does_not_release_an_already_occupied_slot() {
++    let (mut g, origin, _) = board();
++    let cost = g.growth_cost(6);
++    let city = g.cities.get_mut(&origin).unwrap();
++    city.pop = 6;
++    city.food = cost - 18.0;
++    let mut sites = city.owned_tiles.iter().copied().filter(|p| *p != city.pos);
++    let hub = sites.next().unwrap();
++    let zone = sites.next().unwrap();
++    city.districts.insert(crate::name!("commercial_hub"), hub);
++    g.map.tiles.get_mut(&hub).unwrap().pillaged = true;
++    Arc::make_mut(&mut g.observed_city_amenity_adjustments).insert(origin, 3);
++    Arc::make_mut(&mut g.observed_city_housing_adjustments).insert(origin, 10.0);
++    Arc::make_mut(&mut g.observed_city_yield_adjustments).remove(&origin);
++    g.board_written();
++    let food = g.city_yields(origin).food;
++    Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
++        origin,
++        Yields {
++            food: 13.0 - food,
++            ..Yields::default()
++        },
++    );
++    g.board_written();
++    let ai = growth_ai();
++    let route = Yields {
++        food: 3.0,
++        ..Yields::default()
++    };
++    let premium = |g: &Game| ai.trade_growth_to_district_premium(g, 0, Some(origin), route);
++    assert_eq!(g.city_specialty_district_capacity(&g.cities[&origin]), 2);
++    assert!(premium(&g) > 0.0);
++    // A city that lost a citizen after placing its Industrial Zone still
++    // needs a fourth slot to start another specialty district.
++    g.cities
++        .get_mut(&origin)
++        .unwrap()
++        .districts
++        .insert(crate::name!("industrial_zone"), zone);
++    g.board_written();
++    assert_eq!(premium(&g), 0.0);
++    let mut rival = growth_ai();
++    rival.set_rival_rules_frozen();
++    assert!(rival.trade_growth_to_district_premium(&g, 0, Some(origin), route) > 0.0);
++}
++
+ fn builder_board() -> (Game, u32) {
+     let (mut g, cid, _) = board();
+     g.players[0].civ = "Rome".to_string();
+diff --git a/src/ai/advanced/culture_faith_sources.rs b/src/ai/advanced/culture_faith_sources.rs
+index 859db77131..a56d585a40 100644
+--- a/src/ai/advanced/culture_faith_sources.rs
++++ b/src/ai/advanced/culture_faith_sources.rs
+@@ -257,19 +257,8 @@ impl AdvancedAi {
+     /// specialty districts standing and the foundations laid
+     /// (`Game::city_accepts_new_district_site`'s count).
+     fn culture_faith_free_slots(g: &Game, city: &crate::game::City) -> usize {
+-        let used = city
+-            .districts
+-            .keys()
+-            .filter(|name| g.rules.districts[*name].specialty)
+-            .count()
+-            + city
+-                .owned_tiles
+-                .iter()
+-                .filter_map(|pos| g.map.get(*pos)?.district_foundation.as_ref())
+-                .filter(|foundation| g.rules.districts[foundation.district].specialty)
+-                .count();
+         g.city_specialty_district_capacity(city)
+-            .saturating_sub(used)
++            .saturating_sub(Self::occupied_specialty_slots(g, city))
+     }
+ 
+     /// `culture-faith-site-per-theater-3`: whether `cid` keeps its last free
+diff --git a/src/ai/advanced/domination_modernization/tests.rs b/src/ai/advanced/domination_modernization/tests.rs
+index ec986c427b..b7a54be897 100644
+--- a/src/ai/advanced/domination_modernization/tests.rs
++++ b/src/ai/advanced/domination_modernization/tests.rs
+@@ -614,8 +614,7 @@ fn force_modernization_recognizes_halved_resource_bill_on_culture_lane() {
+     );
+ }
+ 
+-#[test]
+-fn standing_archers_unlock_machinery_after_apprenticeship_when_threatened() {
++fn two_archers_with_a_stronger_neighbor() -> Game {
+     let (mut g, _, _, _) = fixture();
+     g.players[0].techs.clear();
+     g.players[0].techs.extend(
+@@ -650,8 +649,6 @@ fn standing_archers_unlock_machinery_after_apprenticeship_when_threatened() {
+         city.buildings.push(crate::name!("library"));
+         city.buildings.push(crate::name!("university"));
+     }
+-    // Add a third Archer so the standing force reaches the Machinery Eureka bar.
+-    g.spawn_test_unit("archer", 0, (4, 6));
+     g.players[0].met.insert(1);
+     g.players[1].met.insert(0);
+     g.at_war.clear();
+@@ -659,6 +656,52 @@ fn standing_archers_unlock_machinery_after_apprenticeship_when_threatened() {
+     for dy in 0..4 {
+         g.spawn_test_unit("knight", 1, (14, 4 + dy));
+     }
++    g
++}
++
++#[test]
++fn two_archers_wait_until_machinery_itself_is_available() {
++    let mut g = two_archers_with_a_stronger_neighbor();
++    let ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
++    let goal = |g: &Game| ai.standing_archers_machinery_goal(g, 0);
++    assert_eq!(goal(&g), Some("machinery"));
++    for missing in [crate::name!("iron_working"), crate::name!("engineering")] {
++        g.players[0].techs.remove(&missing);
++        assert_eq!(goal(&g), None);
++        g.players[0].techs.insert(missing);
++    }
++    // A negative host answer overrides even a complete local tree.
++    let machinery = crate::name!("machinery");
++    std::sync::Arc::make_mut(&mut g.host_research_eligibility)
++        .entry(0)
++        .or_default()
++        .insert(machinery, false);
++    assert_eq!(goal(&g), None);
++    std::sync::Arc::make_mut(&mut g.host_research_eligibility)
++        .get_mut(&0)
++        .unwrap()
++        .insert(machinery, true);
++    assert_eq!(goal(&g), Some("machinery"));
++}
++
++#[test]
++fn three_archers_keep_apprenticeship_first_unless_machinery_is_ready() {
++    let mut g = two_archers_with_a_stronger_neighbor();
++    g.spawn_test_unit("archer", 0, (4, 6));
++    let ai = AdvancedAi::targeting(VictoryTarget::Science);
++    g.players[0].techs.remove(&crate::name!("apprenticeship"));
++    assert_eq!(ai.standing_archers_machinery_goal(&g, 0), Some("machinery"));
++    g.players[0].techs.remove(&crate::name!("iron_working"));
++    assert_eq!(ai.standing_archers_machinery_goal(&g, 0), None);
++    // Once the mine production is in, a multi-step upgrade is still valid.
++    g.players[0].techs.insert(crate::name!("apprenticeship"));
++    assert_eq!(ai.standing_archers_machinery_goal(&g, 0), Some("machinery"));
++}
++
++#[test]
++fn standing_archers_unlock_machinery_after_apprenticeship_when_threatened() {
++    let mut g = two_archers_with_a_stronger_neighbor();
++    g.spawn_test_unit("archer", 0, (4, 6));
+ 
+     let sci = AdvancedAi::targeting(VictoryTarget::Science);
+     assert_eq!(
+diff --git a/src/ai/advanced/research/technology.rs b/src/ai/advanced/research/technology.rs
+index d07db7cc09..1573834b07 100644
+--- a/src/ai/advanced/research/technology.rs
++++ b/src/ai/advanced/research/technology.rs
+@@ -757,7 +757,7 @@ impl AdvancedAi {
+         // strike 25, Iron Working + Machinery = 2-3t of Science) and 20/57
+         // filmed seats hitting Industrial without Machinery: when
+         // `standing_archers_machinery` is already active (which gates on
+-        // `plays_planning_rules()`, >= 3 Archers or >= 2 with Engineering,
++        // `plays_planning_rules()`, >= 3 Archers or 2 with Machinery ready,
+         // city strike < 40, Apprenticeship/Engineering/war, and an active
+         // threat) and Machinery is a short detour, take it ahead of long
+         // multi-tech `air_surge` and `Industrialization` chains instead of
+@@ -1389,8 +1389,19 @@ impl AdvancedAi {
+             return None;
+         }
+         let archers = Self::archers_for_crossbows(g, pid);
+-        let one_step = player.techs.contains(&crate::name!("engineering"));
+-        if archers < 3 && !(archers >= 2 && one_step) {
++        if archers < 2 {
++            return None;
++        }
++        // Engineering alone still left Iron Working in the way at t70 of
++        // civvis-20261224T012700Z. Count one step only when the seat could
++        // pick Machinery itself, including on a host with a different tree.
++        let one_step = g
++            .rules
++            .techs
++            .get(machinery.as_str())
++            .is_some_and(|spec| spec.requires.iter().all(|tech| player.techs.contains(tech)))
++            && Self::host_offers_research(g, pid, machinery);
++        if archers == 2 && !one_step {
+             return None;
+         }
+         // If our cities already carry Crossbowman-or-better ranged strike, do
+diff --git a/src/ai/advanced/builders/native_strategic_repair.rs b/src/ai/advanced/builders/native_strategic_repair.rs
+index 2686565afd..ad17f91e5e 100644
+--- a/src/ai/advanced/builders/native_strategic_repair.rs
++++ b/src/ai/advanced/builders/native_strategic_repair.rs
+@@ -7,6 +7,27 @@ const WALK_STEPS: usize = 4;
+ const WALK_TURNS: u32 = 1;
+ 
+ impl AdvancedAi {
++    /// Both repair delegates have already checked the route for danger. When
++    /// the Builder cannot pay for the next step today, keep its assignment
++    /// and stop the movement loop. Otherwise a lower priority errand can
++    /// walk it back out of reach on the same turn. Recheck safety tomorrow.
++    fn advance_repair_job(&mut self, g: &mut Game, pid: usize, uid: u32, pos: Pos) -> Option<()> {
++        if g.units.get(&uid)?.pos == pos {
++            g.apply(pid, &Action::RepairImprovement { unit: uid })
++                .ok()?;
++            self.builder_targets.remove(&uid);
++        } else {
++            let step = g.route_step(uid, pos, 0)?;
++            if !self.base.waits_for_tomorrow(g, uid, step)
++                && !self.base.path_move(g, pid, uid, step)
++            {
++                return None;
++            }
++            self.builder_targets.insert(uid, pos);
++        }
++        Some(())
++    }
++
+     fn native_war_has_low_army_supply(g: &Game, pid: usize, resource: Name) -> bool {
+         let Some(stock) = g.players[pid].strategic_resources.get(&resource).copied() else {
+             return false;
+@@ -195,24 +216,11 @@ impl AdvancedAi {
+                 (nearest == uid).then_some((turns, steps, pos, resource))
+             })
+             .min()?;
+-        let acted = if current == pos {
+-            g.apply(pid, &Action::RepairImprovement { unit: uid })
+-                .is_ok()
+-        } else {
+-            g.route_step(uid, pos, 0)
+-                .is_some_and(|step| self.base.path_move(g, pid, uid, step))
+-        };
+-        if acted {
+-            if current == pos {
+-                self.builder_targets.remove(&uid);
+-            } else {
+-                self.builder_targets.insert(uid, pos);
+-            }
+-            crate::think!(self.journal(), Expansion, Decision,
+-                "Builder takes the army's {resource} repair job";
+-                "the native income is zero, the remaining stock buys at most one quoted replacement and the damaged improvement is safely reachable"; pos);
+-        }
+-        acted.then_some(true)
++        self.advance_repair_job(g, pid, uid, pos)?;
++        crate::think!(self.journal(), Expansion, Decision,
++            "Builder takes the army's {resource} repair job";
++            "the native income is zero, the remaining stock buys at most one quoted replacement and the damaged improvement is safely reachable"; pos);
++        Some(true)
+     }
+ 
+     /// Nearest safe Builder within `PLANNING_REPAIR_DISTANCE` tiles and
+@@ -339,24 +347,21 @@ impl AdvancedAi {
+                 (nearest == uid).then_some((priority, turns, steps, pos, resource))
+             })
+             .min()?;
+-        let acted = if current == pos {
+-            g.apply(pid, &Action::RepairImprovement { unit: uid })
+-                .is_ok()
+-        } else {
+-            g.route_step(uid, pos, 0)
+-                .is_some_and(|step| self.base.path_move(g, pid, uid, step))
+-        };
+-        if acted {
+-            if current == pos {
+-                self.builder_targets.remove(&uid);
+-            } else {
+-                self.builder_targets.insert(uid, pos);
+-            }
++        self.advance_repair_job(g, pid, uid, pos)?;
++        if current == pos {
+             crate::think!(self.journal(), Expansion, Decision,
+                 "Builder repairs pillaged {resource} improvement at zero charge cost";
+                 "planning-strategic-repair: restores strategic or needed luxury supply before spending Builder charges elsewhere"; pos);
++        } else if self.base.is_waiting(g, uid) {
++            crate::think!(self.journal(), Expansion, Decision,
++                "Builder waits to continue the {resource} repair";
++                "the next step costs more Movement than the Builder has left"; pos);
++        } else {
++            crate::think!(self.journal(), Expansion, Decision,
++                "Builder moves toward the pillaged {resource} improvement";
++                "the Builder can restore the supply without spending a charge"; pos);
+         }
+-        acted.then_some(true)
++        Some(true)
+     }
+ }
+ 
+diff --git a/src/ai/advanced/builders/native_strategic_repair/tests.rs b/src/ai/advanced/builders/native_strategic_repair/tests.rs
+index 93b9af537d..1c66892a29 100644
+--- a/src/ai/advanced/builders/native_strategic_repair/tests.rs
++++ b/src/ai/advanced/builders/native_strategic_repair/tests.rs
+@@ -78,6 +78,66 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, Pos) {
+     )
+ }
+ 
++#[test]
++fn a_builder_short_of_movement_stays_next_to_the_mine_then_repairs_it() {
++    for step in [
++        AdvancedAi::planning_strategic_repair_step,
++        AdvancedAi::native_war_strategic_repair_step,
++    ] {
++        let (mut g, mut ai, worker, _, mine) = fixture();
++        g.map.tiles.get_mut(&mine).unwrap().hills = true;
++        assert_eq!(step(&mut ai, &mut g, 0, worker), Some(true));
++        let foot = g.units[&worker].pos;
++        assert_eq!(g.wdist(foot, mine), 1);
++        g.units.get_mut(&worker).unwrap().moves_left = 1.0;
++        assert!(g.step_movement_shortfall(worker, mine).is_some());
++
++        assert_eq!(step(&mut ai, &mut g, 0, worker), Some(true));
++        assert!(ai.base.is_waiting(&g, worker));
++        assert_eq!(ai.builder_targets.get(&worker), Some(&mine));
++        assert_eq!(g.units[&worker].pos, foot);
++        assert!(g.map.tiles[&mine].pillaged);
++
++        g.turn += 1;
++        g.units.get_mut(&worker).unwrap().moves_left = 2.0;
++        assert!(!ai.base.is_waiting(&g, worker));
++        assert_eq!(step(&mut ai, &mut g, 0, worker), Some(true));
++        assert_eq!(g.units[&worker].pos, mine);
++        assert!(g.map.tiles[&mine].pillaged);
++        g.turn += 1;
++        g.units.get_mut(&worker).unwrap().moves_left = 2.0;
++        assert_eq!(step(&mut ai, &mut g, 0, worker), Some(true));
++        assert!(!g.map.tiles[&mine].pillaged);
++        assert_eq!(g.units[&worker].charges, 1);
++        assert!(!ai.builder_targets.contains_key(&worker));
++    }
++}
++
++#[test]
++fn waiting_for_a_repair_does_not_override_a_new_threat() {
++    let (mut g, mut ai, worker, _, mine) = fixture();
++    g.map.tiles.get_mut(&mine).unwrap().hills = true;
++    assert_eq!(
++        ai.planning_strategic_repair_step(&mut g, 0, worker),
++        Some(true)
++    );
++    g.units.get_mut(&worker).unwrap().moves_left = 1.0;
++    assert_eq!(
++        ai.planning_strategic_repair_step(&mut g, 0, worker),
++        Some(true)
++    );
++    assert!(ai.base.is_waiting(&g, worker));
++    let foot = g.units[&worker].pos;
++
++    g.turn += 1;
++    g.units.get_mut(&worker).unwrap().moves_left = 2.0;
++    g.spawn_test_unit("warrior", 1, (10, 7));
++    assert_eq!(ai.planning_strategic_repair_step(&mut g, 0, worker), None);
++    assert!(!ai.base.is_waiting(&g, worker));
++    assert_eq!(g.units[&worker].pos, foot);
++    assert!(g.map.tiles[&mine].pillaged);
++}
++
+ #[test]
+ fn one_nearby_builder_repairs_the_mine_without_spending_its_last_charge() {
+     let (mut g, mut ai, worker, _, mine) = fixture();
+diff --git a/src/ai/advanced/air_surge/heretic_hunt.rs b/src/ai/advanced/air_surge/heretic_hunt.rs
+index 9d7b303317..4195b4b2c5 100644
+--- a/src/ai/advanced/air_surge/heretic_hunt.rs
++++ b/src/ai/advanced/air_surge/heretic_hunt.rs
+@@ -203,6 +203,11 @@ impl AdvancedAi {
+                             && !g.is_embarked(unit)
+                             && near_home(g, &homes, unit.pos, hunter_reach)
+                             && g.wdist(unit.pos, at) <= hunter_reach
++                            // At Gao (civvis-t12-20261229T012213Z t70), pursuit
++                            // took the fortified Chariot from the breached city
++                            // on the second frame. Immediate condemnations
++                            // already ran above.
++                            && !self.guards_breached_centre(g, pid, unit)
+                     })
+                     .map(|uid| {
+                         let unit = &g.units[&uid];
+diff --git a/src/ai/advanced/air_surge/heretic_hunt/tests.rs b/src/ai/advanced/air_surge/heretic_hunt/tests.rs
+index d0a03fd5df..4a5133440e 100644
+--- a/src/ai/advanced/air_surge/heretic_hunt/tests.rs
++++ b/src/ai/advanced/air_surge/heretic_hunt/tests.rs
+@@ -83,3 +83,83 @@ fn no_hunt_at_peace_far_from_home_out_of_reach_or_off_the_lane() {
+         assert!(g.units.contains_key(&target), "{case}");
+     }
+ }
++
++fn city_and_spreader(at: Pos) -> (Game, AdvancedAi, u32, u32) {
++    let (mut g, mut ai) = fixture();
++    ai.victory_target = Some(VictoryTarget::Science);
++    ai.enable_faith_war_at_match_point_2();
++    ai.enable_defend_force_holds_the_city_2();
++    g.players[1].religion = Some("catholicism".into());
++    let home = g.city_at((10, 12)).unwrap();
++    let city = g.cities.get_mut(&home).unwrap();
++    city.hp = 42;
++    city.pressure.insert("catholicism".into(), 100.0);
++    let guard = g.spawn_test_unit("warrior", 0, (10, 12));
++    let target = spreader(&mut g, "missionary", at);
++    assert!(ai.faith_war_v2_pursues(&g, 0, 1));
++    (g, ai, guard, target)
++}
++
++#[test]
++fn pursuit_leaves_the_threatened_centre_to_the_hold_and_can_use_another_soldier() {
++    for spare in [false, true] {
++        let (mut g, mut ai, guard, target) = city_and_spreader((15, 12));
++        g.spawn_test_unit("warrior", 1, (8, 12));
++        let other = spare.then(|| g.spawn_test_unit("warrior", 0, (10, 13)));
++        ai.preview_hold_members(&g, 0);
++        assert!(ai.defend_hold_member_v2(guard));
++        let hunters = ai.plan_heretic_hunt(&mut g, 0, &BTreeSet::new());
++        assert_eq!(g.units[&guard].pos, (10, 12));
++        assert_eq!(hunters, other.into_iter().collect());
++        assert!(g.units.contains_key(&target));
++    }
++}
++
++#[test]
++fn a_garrison_outside_the_breach_can_still_pursue() {
++    for case in ["quiet", "healthy", "walled", "off", "frozen"] {
++        let (mut g, mut ai, guard, _) = city_and_spreader((15, 12));
++        if case != "quiet" {
++            g.spawn_test_unit("warrior", 1, (8, 12));
++        }
++        let home = g.city_at((10, 12)).unwrap();
++        match case {
++            "healthy" => g.cities.get_mut(&home).unwrap().hp = 200,
++            "walled" => g.cities.get_mut(&home).unwrap().wall_hp = 100,
++            "off" => ai.disable_defend_force_holds_the_city_2(),
++            "frozen" => ai.set_rival_rules_frozen(),
++            _ => {}
++        }
++        ai.preview_hold_members(&g, 0);
++        let hunters = ai.plan_heretic_hunt(&mut g, 0, &BTreeSet::new());
++        assert!(hunters.contains(&guard), "{case}");
++        assert_ne!(g.units[&guard].pos, (10, 12), "{case}");
++    }
++}
++
++#[test]
++fn the_last_frames_battle_order_does_not_release_the_garrison_for_pursuit() {
++    let (mut g, mut ai, guard, _) = city_and_spreader((15, 12));
++    g.spawn_test_unit("warrior", 1, (9, 12));
++    ai.preview_hold_members(&g, 0);
++    assert!(ai.defend_hold_member_v2(guard));
++    // At Gao the first frame fortified the defender. The second preview
++    // still saw that order, so the soldier was absent from the new list.
++    ai.battle_planner_ordered.insert(guard);
++    ai.preview_hold_members(&g, 0);
++    assert!(!ai.defend_hold_member_v2(guard));
++    let hunters = ai.plan_heretic_hunt(&mut g, 0, &BTreeSet::new());
++    assert!(!hunters.contains(&guard));
++    assert_eq!(g.units[&guard].pos, (10, 12));
++}
++
++#[test]
++fn the_guard_can_still_condemn_immediately() {
++    let (mut g, mut ai, guard, target) = city_and_spreader((11, 12));
++    g.spawn_test_unit("warrior", 1, (8, 12));
++    ai.preview_hold_members(&g, 0);
++    assert!(ai.defend_hold_member_v2(guard));
++    let hunters = ai.plan_heretic_hunt(&mut g, 0, &BTreeSet::new());
++    assert!(hunters.contains(&guard));
++    assert!(!g.units.contains_key(&target));
++}
+diff --git a/src/ai/advanced/defend_force_holds_the_city.rs b/src/ai/advanced/defend_force_holds_the_city.rs
+index 1765a6a4b2..e3f36e5b28 100644
+--- a/src/ai/advanced/defend_force_holds_the_city.rs
++++ b/src/ai/advanced/defend_force_holds_the_city.rs
+@@ -1842,6 +1842,27 @@ impl AdvancedAi {
+         self.defend_force_holds_the_city_2 && self.defend_hold_members.contains(&uid)
+     }
+ 
++    /// A replan can leave a soldier already at its post out of the preview
++    /// of available defenders. Check the actual centre before lending it to
++    /// a chase. Use the hold's breach thresholds for both health and walls.
++    pub(super) fn guards_breached_centre(
++        &self,
++        g: &Game,
++        pid: usize,
++        unit: &crate::game::Unit,
++    ) -> bool {
++        self.plays_planning_rules()
++            && self.defend_hold_on()
++            && g.city_at(unit.pos).is_some_and(|cid| {
++                let city = &g.cities[&cid];
++                city.owner == pid
++                    && city.hp <= BREACH_RELIEF_UNWALLED_HP
++                    && city.wall_hp <= BREACH_RELIEF_WALL_HP
++            })
++            && Self::centre_soldier(g, pid, unit.id)
++            && self.capturer_within(g, pid, unit.pos, CENTRE_THREAT_REACH)
++    }
++
+     fn hold_the_cities_v2(&mut self, g: &mut Game, pid: usize, claimed: &BTreeSet<u32>) {
+         let mut taken: BTreeSet<u32> = BTreeSet::new();
+         for (cid, at) in self.held_cities_v2(g, pid) {
+diff --git a/src/ai/advanced/battle_planner.rs b/src/ai/advanced/battle_planner.rs
+index e829c9c119..e40d06e9f9 100644
+--- a/src/ai/advanced/battle_planner.rs
++++ b/src/ai/advanced/battle_planner.rs
+@@ -4531,7 +4531,7 @@ impl AdvancedAi {
+     }
+ 
+     /// Versions two and three lay out the positions plan.
+-    fn positions_plan_on(&self) -> bool {
++    pub(super) fn positions_plan_on(&self) -> bool {
+         self.battle_planner_2 || self.battle_planner_3
+     }
+ 
+@@ -4665,7 +4665,7 @@ impl AdvancedAi {
+     /// is off — so a melee capture is threatened on the next turn. When
+     /// `defend-force-holds-the-city-2` is on, broken-wall cities (`wall_hp == 0`)
+     /// stay owned by that hold system instead.
+-    fn wall_breach_imminent(&self, g: &Game, city: &crate::game::City) -> bool {
++    pub(super) fn wall_breach_imminent(&self, g: &Game, city: &crate::game::City) -> bool {
+         let max_wall_hp = g.city_max_wall_hp(city).max(city.wall_hp);
+         if max_wall_hp <= 0 {
+             return false;
+diff --git a/src/ai/advanced/stacked_shooter_steps_out.rs b/src/ai/advanced/stacked_shooter_steps_out.rs
+index 93bb633ec6..f040021bc1 100644
+--- a/src/ai/advanced/stacked_shooter_steps_out.rs
++++ b/src/ai/advanced/stacked_shooter_steps_out.rs
+@@ -52,6 +52,8 @@
+ //!    while the city stands, the operator's "archer in city is solid".
+ //!    A breached native Deity duel capital about to fall instead keeps its
+ //!    materially stronger melee garrison before tactical passes can move it.
++//!    In larger native games, a city within reach of a capturer also keeps
++//!    that garrison if its walls are failing under the positions plan.
+ //! 2. **Who steps out.** Every other soldier on the centre that is no guard
+ //!    and still has movement steps once onto a passable tile beside the
+ //!    centre, dry land for a land unit and water for a ship, that holds no
+@@ -316,8 +318,15 @@ impl AdvancedAi {
+         };
+         let multiplayer_breach = self.plays_planning_rules()
+             && majors >= 3
+-            && ((has_walls_record && city.wall_hp <= NEAR_BREACH_WALL_HP)
+-                || (!has_walls_record && city.hp <= UNWALLED_BREACH_GARRISON_HP));
++            && if has_walls_record {
++                // At Lixus (civvis-20261223T170821Z t74) the Horseman stepped
++                // out at 115 HP and 38 wall HP. The city went from 48 to 38
++                // defence before the positions plan could see the breach.
++                city.wall_hp <= NEAR_BREACH_WALL_HP
++                    || (self.positions_plan_on() && self.wall_breach_imminent(g, city))
++            } else {
++                city.hp <= UNWALLED_BREACH_GARRISON_HP
++            };
+         if !duel_breach && !multiplayer_breach {
+             return None;
+         }
+diff --git a/src/ai/advanced/stacked_shooter_steps_out/breached_capital_tests.rs b/src/ai/advanced/stacked_shooter_steps_out/breached_capital_tests.rs
+index 172d47b76e..37b5a7f80e 100644
+--- a/src/ai/advanced/stacked_shooter_steps_out/breached_capital_tests.rs
++++ b/src/ai/advanced/stacked_shooter_steps_out/breached_capital_tests.rs
+@@ -239,3 +239,58 @@ fn multiplayer_near_breach_keeps_stronger_garrison_and_preserves_parity() {
+     );
+     assert_eq!(legacy_g.units[&archer].pos, HOME);
+ }
++
++#[test]
++fn the_positions_plan_and_the_garrison_agree_before_the_defender_steps_out() {
++    for (health, walls, max, hold) in [
++        (115, 38, 100, true), // Lixus
++        (96, 32, 100, true),  // Ziz
++        (150, 50, 200, true),
++        (151, 38, 100, false),
++        (115, 41, 100, false),
++    ] {
++        let (mut g, mut ai, city, guard, archer) = multiplayer_breach();
++        ai.enable_battle_planner_3();
++        Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(city, max);
++        let centre = g.cities.get_mut(&city).unwrap();
++        centre.hp = health;
++        centre.wall_hp = walls;
++        let before = g.city_strength(city);
++        let (moved, held) = ai.unstack_city_centres(&mut g, 0);
++        assert_eq!(moved, 1);
++        assert_eq!(held.contains(&guard), hold, "{health} HP, {walls}/{max}");
++        assert_eq!(g.units[&guard].pos == HOME, hold);
++        assert_eq!(g.units[&archer].pos != HOME, hold);
++        if hold {
++            assert_eq!(g.city_strength(city), before);
++        }
++    }
++}
++
++#[test]
++fn the_extra_breach_check_needs_the_live_plan_and_a_visible_taker() {
++    for case in ["plan off", "hidden", "ranged", "frozen", "simulation"] {
++        let (mut g, mut ai, city, guard, archer) = multiplayer_breach();
++        ai.enable_battle_planner_3();
++        let centre = g.cities.get_mut(&city).unwrap();
++        centre.hp = 115;
++        centre.wall_hp = 38;
++        match case {
++            "plan off" => ai.disable_battle_planner_3(),
++            "hidden" => {
++                Arc::make_mut(&mut g.host_observed).remove(&TAKER);
++            }
++            "ranged" => {
++                let uid = g.unit_ids_at(TAKER)[0];
++                g.remove_unit(uid);
++                g.spawn_test_unit("archer", 3, TAKER);
++            }
++            "frozen" => ai.set_rival_rules_frozen(),
++            "simulation" => g.host_observed = Arc::default(),
++            _ => unreachable!(),
++        }
++        let (_, held) = ai.unstack_city_centres(&mut g, 0);
++        assert!(!held.contains(&guard), "{case}");
++        assert_eq!(g.units[&archer].pos, HOME, "{case}");
++    }
++}
+diff --git a/src/ai/advanced/gold_buys_the_production_tile.rs b/src/ai/advanced/gold_buys_the_production_tile.rs
+index cb629328e9..258e768b42 100644
+--- a/src/ai/advanced/gold_buys_the_production_tile.rs
++++ b/src/ai/advanced/gold_buys_the_production_tile.rs
+@@ -36,6 +36,11 @@
+ //! the citizen would leave, too. In 20261214T073309Z turn 19, the apparent
+ //! upgrade would replace 2 Food and 3 Gold. It went unworked for ten turns.
+ //! Keep richer tiles and visible resources eligible.
++//!
++//! A second check asks if the city already has room for two citizens on
++//! equally productive land. At Chengdu on turn 29 of 20261229T042750Z,
++//! three unused 2 Food, 2 Production plots were already inside the border.
++//! A fourth cost 45 Gold and went unworked for the following ten turns.
+ 
+ use super::*;
+ 
+@@ -51,17 +56,80 @@ const PRODUCTION_TILE_ATTACK_MEMORY: u32 = 4;
+ /// One candidate: (production, food, cheaper-first price, city, tile).
+ type Candidate = (i64, i64, i64, u32, Pos);
+ 
+-/// An observed city may keep the citizen on the better Food tile. Only
+-/// screen the bare minimum purchase. A richer tile or a resource can pay
+-/// for the land even if the governor waits to assign a worker.
++/// Leave a spare for growth. If the host has already left two such plots
++/// idle, a third is unlikely to change the governor's assignment. At least
++/// one must be out of reach of every other city that could take it over.
++fn has_spare_production_tiles(g: &Game, cid: u32, worked: &[Pos], offer: Yields) -> bool {
++    use crate::game::CITY_WORK_RANGE;
++
++    let city = &g.cities[&cid];
++    let mut first = None;
++    let mut exclusive = false;
++    for &pos in &city.owned_tiles {
++        if pos == city.pos
++            || Some(pos) == first
++            || !g.host_observed.contains(&pos)
++            || worked.contains(&pos)
++            || g.wdist_capped(city.pos, pos, CITY_WORK_RANGE) > CITY_WORK_RANGE
++        {
++            continue;
++        }
++        let tile = &g.map.tiles[&pos];
++        if tile.owner_city != Some(cid)
++            || tile.district.is_some()
++            || tile.wonder.is_some()
++            || tile.is_a_building_site()
++            || tile.pillaged
++            || tile.improvement.is_some_and(|imp| {
++                imp == "national_park"
++                    || g.rules
++                        .improvements
++                        .get(imp)
++                        .is_none_or(|spec| spec.effects.get("unworkable").is_some_and(|&v| v > 0.0))
++            })
++            || tile.flooded
++            || tile.submerged
++            || g.rules.is_water(tile)
++            || !g.rules.is_passable(tile)
++            || g.unit_ids_at(pos)
++                .iter()
++                .any(|id| g.units[id].owner != city.owner)
++        {
++            continue;
++        }
++        let idle = g.workable_tile_yields(pos);
++        if idle.food < offer.food
++            || idle.production < offer.production
++            || idle.gold < offer.gold
++            || idle.science < offer.science
++            || idle.culture < offer.culture
++            || idle.faith < offer.faith
++        {
++            continue;
++        }
++        exclusive = exclusive
++            || !g.cities.values().any(|other| {
++                other.owner == city.owner
++                    && other.pos != city.pos
++                    && g.wdist_capped(other.pos, pos, CITY_WORK_RANGE) <= CITY_WORK_RANGE
++            });
++        if exclusive && first.is_some() {
++            return true;
++        }
++        first.get_or_insert(pos);
++    }
++    false
++}
++
++/// An observed city may keep the citizen on the better Food tile. A
++/// richer tile or a resource can pay for the land even if the governor
++/// waits to assign a worker.
+ fn plain_tile_lacks_upgrade(g: &Game, pid: usize, cid: u32, pos: Pos) -> bool {
+     let Some(worked) = g.observed_city_worked_tiles.get(&cid) else {
+         return false;
+     };
+     let tile = g.workable_tile_yields(pos);
+-    if tile.food >= 2.0
+-        || tile.production > PRODUCTION_TILE_MIN_PRODUCTION
+-        || tile.gold > 0.0
++    if tile.gold > 0.0
+         || tile.science > 0.0
+         || tile.culture > 0.0
+         || tile.faith > 0.0
+@@ -72,6 +140,19 @@ fn plain_tile_lacks_upgrade(g: &Game, pid: usize, cid: u32, pos: Pos) -> bool {
+     {
+         return false;
+     }
++    // The common 1/2, 2/2 and 1/3 plots. Keep exceptional yields and
++    // purchases outside the host's sight on their existing path.
++    if tile.food >= 1.0
++        && tile.production >= PRODUCTION_TILE_MIN_PRODUCTION
++        && tile.food + tile.production <= 4.0
++        && g.host_observed.contains(&pos)
++        && has_spare_production_tiles(g, cid, worked, tile)
++    {
++        return true;
++    }
++    if tile.food >= 2.0 || tile.production > PRODUCTION_TILE_MIN_PRODUCTION {
++        return false;
++    }
+     // With less than one Housing left, growth runs at a quarter rate
+     // or slower. Trading Food for Production can be worth it there.
+     if g.city_housing_headroom(&g.cities[&cid]) < 1.0 {
+diff --git a/src/ai/advanced/gold_buys_the_production_tile/tests.rs b/src/ai/advanced/gold_buys_the_production_tile/tests.rs
+index 1ec5b8722b..f5b06dda04 100644
+--- a/src/ai/advanced/gold_buys_the_production_tile/tests.rs
++++ b/src/ai/advanced/gold_buys_the_production_tile/tests.rs
+@@ -82,6 +82,142 @@ fn observed_hill_choice() -> (Game, u32, Pos, Pos) {
+     (game, city, hill, first)
+ }
+ 
++/// An offer and two unused plots each pay 2 Food and 2 Production.
++/// The city also works a 2/2 and a poorer job that qualifies the offer.
++fn two_spare_hills() -> (Game, u32, Pos, [Pos; 2]) {
++    let (mut game, city, offer, _) = observed_hill_choice();
++    let centre = game.cities[&city].pos;
++    let worked = &game.observed_city_worked_tiles[&city];
++    let mut free = game
++        .nbrs(centre)
++        .into_iter()
++        .filter(|p| game.map.tiles[p].owner_city == Some(city) && !worked.contains(p));
++    let spare = [free.next().unwrap(), free.next().unwrap()];
++    for pos in [offer, spare[0], spare[1]] {
++        let tile = game.map.tiles.get_mut(&pos).unwrap();
++        tile.terrain = crate::name!("grassland");
++        tile.hills = true;
++        tile.feature = Some(crate::name!("forest"));
++        Arc::make_mut(&mut game.host_observed).insert(pos);
++    }
++    (game, city, offer, spare)
++}
++
++#[test]
++fn the_next_two_citizens_already_have_the_offered_job() {
++    let (mut game, city, offer, spare) = two_spare_hills();
++    let ai = armed();
++    let plan = ai.assess(&game, 0);
++    assert!(!ai.production_tile_purchase(&mut game, 0, &plan));
++    assert_eq!(game.players[0].gold, 500.0);
++    // One matching spare leaves room to buy another. The occupied 2/2
++    // cannot be counted again.
++    game.map.tiles.get_mut(&spare[0]).unwrap().feature = None;
++    assert!(ai.production_tile_purchase(&mut game, 0, &plan));
++    assert_eq!(game.map.tiles[&offer].owner_city, Some(city));
++}
++
++#[test]
++fn more_production_with_less_food_cannot_replace_the_offered_job() {
++    let (mut game, _, offer, spare) = two_spare_hills();
++    Arc::make_mut(&mut game.observed_tile_yield_adjustments).insert(
++        spare[1],
++        Yields {
++            food: -1.0,
++            production: 1.0,
++            ..Yields::default()
++        },
++    );
++    let ai = armed();
++    let plan = ai.assess(&game, 0);
++    assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, offer);
++}
++
++#[test]
++fn two_shared_plots_leave_the_purchase_open() {
++    let (mut game, city, offer, spare) = two_spare_hills();
++    let mut neighbor = game.cities[&city].clone();
++    neighbor.id = 999;
++    let centre = neighbor.pos;
++    neighbor.pos = game
++        .wdisk(centre, 4)
++        .into_iter()
++        .find(|&p| game.wdist(p, centre) == 4 && spare.iter().all(|&s| game.wdist(p, s) <= 3))
++        .unwrap();
++    neighbor.owned_tiles.clear();
++    game.cities.insert(neighbor.id, neighbor);
++    assert!(!plain_tile_lacks_upgrade(&game, 0, city, offer));
++    game.cities.remove(&999);
++    assert!(plain_tile_lacks_upgrade(&game, 0, city, offer));
++}
++
++#[test]
++fn the_city_can_still_buy_the_mix_of_food_and_production_it_lacks() {
++    let (mut game, city, offer, spare) = two_spare_hills();
++    let ai = armed();
++    let plan = ai.assess(&game, 0);
++    let extra = game
++        .wdisk(game.cities[&city].pos, 3)
++        .into_iter()
++        .find(|&p| p != offer && game.plot_purchase_cost(0, city, p).is_some())
++        .unwrap();
++    Arc::make_mut(&mut game.host_observed).insert(extra);
++    let alternative = game.map.tiles.get_mut(&extra).unwrap();
++    alternative.terrain = crate::name!("plains");
++    alternative.hills = true;
++    alternative.feature = Some(crate::name!("forest"));
++    assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, extra);
++    for pos in spare {
++        game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("plains");
++    }
++    assert_eq!(ai.production_tile_choice(&game, 0, &plan).unwrap().2, offer);
++}
++
++#[test]
++fn only_visible_available_land_in_the_same_city_counts() {
++    let (game, city, offer, [spare, _]) = two_spare_hills();
++    assert!(plain_tile_lacks_upgrade(&game, 0, city, offer));
++    let mut unknown = game.clone();
++    Arc::make_mut(&mut unknown.host_observed).remove(&spare);
++    assert!(!plain_tile_lacks_upgrade(&unknown, 0, city, offer));
++    let mut other = game.clone();
++    other.map.tiles.get_mut(&spare).unwrap().owner_city = None;
++    assert!(!plain_tile_lacks_upgrade(&other, 0, city, offer));
++    let mut built = game.clone();
++    built.map.tiles.get_mut(&spare).unwrap().district = Some(crate::name!("campus"));
++    assert!(!plain_tile_lacks_upgrade(&built, 0, city, offer));
++    let mut ordinary = game;
++    Arc::make_mut(&mut ordinary.observed_city_worked_tiles).clear();
++    assert!(!plain_tile_lacks_upgrade(&ordinary, 0, city, offer));
++}
++
++#[test]
++fn an_idle_mine_counts_until_pillaged() {
++    let (mut game, city, offer, [spare, _]) = two_spare_hills();
++    let tile = game.map.tiles.get_mut(&spare).unwrap();
++    tile.feature = None;
++    tile.improvement = Some(crate::name!("mine"));
++    assert!(plain_tile_lacks_upgrade(&game, 0, city, offer));
++    game.map.tiles.get_mut(&spare).unwrap().pillaged = true;
++    assert!(!plain_tile_lacks_upgrade(&game, 0, city, offer));
++}
++
++#[test]
++fn a_resource_or_an_extra_yield_is_more_than_a_duplicate() {
++    let (mut game, city, offer, _) = two_spare_hills();
++    Arc::make_mut(&mut game.observed_tile_yield_adjustments).insert(
++        offer,
++        Yields {
++            gold: 1.0,
++            ..Yields::default()
++        },
++    );
++    assert!(!plain_tile_lacks_upgrade(&game, 0, city, offer));
++    Arc::make_mut(&mut game.observed_tile_yield_adjustments).clear();
++    game.map.tiles.get_mut(&offer).unwrap().resource = Some(crate::name!("deer"));
++    assert!(!plain_tile_lacks_upgrade(&game, 0, city, offer));
++}
++
+ #[test]
+ fn the_city_keeps_its_gold_when_the_only_production_gain_costs_as_much_food() {
+     let (mut game, city, hill, _) = observed_hill_choice();

@@ -1,0 +1,723 @@
+[
+ {
+  "game": "civvis-20261224T012700Z",
+  "group": "study",
+  "lane": "diplomatic",
+  "t": 43,
+  "city": "Tyre",
+  "n": 4,
+  "quote": 1,
+  "work": 89,
+  "new": true,
+  "nextunit": true,
+  "old": [
+   "POLICY_CARAVANSARIES",
+   "POLICY_URBAN_PLANNING",
+   "POLICY_CHARISMATIC_LEADER",
+   "POLICY_DIPLOMATIC_LEAGUE"
+  ],
+  "deck": [
+   "POLICY_COLONIZATION",
+   "POLICY_URBAN_PLANNING",
+   "POLICY_CHARISMATIC_LEADER",
+   "POLICY_DIPLOMATIC_LEAGUE"
+  ],
+  "options": [
+   "POLICY_AGOGE",
+   "POLICY_CARAVANSARIES",
+   "POLICY_CHARISMATIC_LEADER",
+   "POLICY_COLONIZATION",
+   "POLICY_CONSCRIPTION",
+   "POLICY_CORVEE",
+   "POLICY_DIPLOMATIC_LEAGUE",
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING",
+   "POLICY_ILKUM",
+   "POLICY_INQUISITION",
+   "POLICY_INSPIRATION",
+   "POLICY_INSULAE",
+   "POLICY_ISOLATIONISM",
+   "POLICY_LAND_SURVEYORS",
+   "POLICY_LIMITANEI",
+   "POLICY_MARITIME_INDUSTRIES",
+   "POLICY_MONASTICISM",
+   "POLICY_REVELATION",
+   "POLICY_SURVEY",
+   "POLICY_TWILIGHT_VALOR",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "proposed": [
+   [
+    "POLICY_CHARISMATIC_LEADER",
+    "POLICY_COLONIZATION",
+    "POLICY_REVELATION",
+    "POLICY_URBAN_PLANNING"
+   ]
+  ],
+  "held": [
+   43,
+   44,
+   45,
+   46,
+   47,
+   48,
+   49
+  ],
+  "idle": [],
+  "cities": 0
+ },
+ {
+  "game": "civvis-t12-20261224T192803Z",
+  "group": "study",
+  "lane": "diplomatic",
+  "t": 24,
+  "city": "Qusqu",
+  "n": 3,
+  "quote": 1,
+  "work": 65,
+  "new": false,
+  "nextunit": true,
+  "old": [
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING"
+  ],
+  "deck": [
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING"
+  ],
+  "options": [
+   "POLICY_CARAVANSARIES",
+   "POLICY_COLONIZATION",
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING",
+   "POLICY_LAND_SURVEYORS",
+   "POLICY_LIMITANEI",
+   "POLICY_MARITIME_INDUSTRIES",
+   "POLICY_SURVEY",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "proposed": [
+   [
+    "POLICY_COLONIZATION",
+    "POLICY_DISCIPLINE"
+   ]
+  ],
+  "held": [
+   25,
+   26,
+   27,
+   28,
+   29,
+   30
+  ],
+  "idle": [
+   25,
+   30
+  ],
+  "cities": 6
+ },
+ {
+  "game": "civvis-t12-20261224T195337Z",
+  "group": "study",
+  "lane": "diplomatic",
+  "t": 57,
+  "city": "Tenochtitlan",
+  "n": 4,
+  "quote": 1,
+  "work": 74,
+  "new": true,
+  "nextunit": true,
+  "old": [
+   "POLICY_CONSCRIPTION",
+   "POLICY_DISCIPLINE",
+   "POLICY_URBAN_PLANNING",
+   "POLICY_CHARISMATIC_LEADER"
+  ],
+  "deck": [
+   "POLICY_AGOGE",
+   "POLICY_CONSCRIPTION",
+   "POLICY_COLONIZATION",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "options": [
+   "POLICY_AGOGE",
+   "POLICY_CARAVANSARIES",
+   "POLICY_CHARISMATIC_LEADER",
+   "POLICY_COLONIZATION",
+   "POLICY_CONSCRIPTION",
+   "POLICY_CORVEE",
+   "POLICY_DIPLOMATIC_LEAGUE",
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING",
+   "POLICY_ILKUM",
+   "POLICY_INQUISITION",
+   "POLICY_INSPIRATION",
+   "POLICY_INSULAE",
+   "POLICY_ISOLATIONISM",
+   "POLICY_LAND_SURVEYORS",
+   "POLICY_LIMITANEI",
+   "POLICY_MARITIME_INDUSTRIES",
+   "POLICY_MONASTICISM",
+   "POLICY_SURVEY",
+   "POLICY_TWILIGHT_VALOR",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "proposed": [
+   [
+    "POLICY_AGOGE",
+    "POLICY_COLONIZATION",
+    "POLICY_CONSCRIPTION",
+    "POLICY_URBAN_PLANNING"
+   ]
+  ],
+  "held": [
+   57,
+   58,
+   59,
+   60,
+   61,
+   62,
+   63
+  ],
+  "idle": [
+   62,
+   63
+  ],
+  "cities": 0
+ },
+ {
+  "game": "civvis-t12-20261228T030424Z",
+  "group": "study",
+  "lane": "diplomatic",
+  "t": 45,
+  "city": "Ottawa",
+  "n": 3,
+  "quote": 1,
+  "work": 64,
+  "new": false,
+  "nextunit": true,
+  "old": [
+   "POLICY_CONSCRIPTION",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "deck": [
+   "POLICY_CONSCRIPTION",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "options": [
+   "POLICY_AGOGE",
+   "POLICY_CARAVANSARIES",
+   "POLICY_CHARISMATIC_LEADER",
+   "POLICY_COLONIZATION",
+   "POLICY_CONSCRIPTION",
+   "POLICY_CORVEE",
+   "POLICY_DIPLOMATIC_LEAGUE",
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING",
+   "POLICY_ILKUM",
+   "POLICY_INQUISITION",
+   "POLICY_ISOLATIONISM",
+   "POLICY_LAND_SURVEYORS",
+   "POLICY_LIMITANEI",
+   "POLICY_MARITIME_INDUSTRIES",
+   "POLICY_MONASTICISM",
+   "POLICY_SURVEY",
+   "POLICY_TWILIGHT_VALOR",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "proposed": [
+   [
+    "POLICY_AGOGE",
+    "POLICY_COLONIZATION",
+    "POLICY_URBAN_PLANNING"
+   ],
+   [
+    "POLICY_AGOGE",
+    "POLICY_COLONIZATION",
+    "POLICY_CONSCRIPTION",
+    "POLICY_DISCIPLINE"
+   ]
+  ],
+  "held": [
+   46,
+   47,
+   48
+  ],
+  "idle": [],
+  "cities": 0
+ },
+ {
+  "game": "civvis-t12-20261228T031417Z",
+  "group": "study",
+  "lane": "diplomatic",
+  "t": 45,
+  "city": "Toronto",
+  "n": 3,
+  "quote": 1,
+  "work": 67,
+  "new": false,
+  "nextunit": true,
+  "old": [
+   "POLICY_CONSCRIPTION",
+   "POLICY_DISCIPLINE",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "deck": [
+   "POLICY_CONSCRIPTION",
+   "POLICY_DISCIPLINE",
+   "POLICY_URBAN_PLANNING",
+   "POLICY_INQUISITION"
+  ],
+  "options": [
+   "POLICY_AGOGE",
+   "POLICY_CARAVANSARIES",
+   "POLICY_CHARISMATIC_LEADER",
+   "POLICY_COLONIZATION",
+   "POLICY_CONSCRIPTION",
+   "POLICY_CORVEE",
+   "POLICY_DIPLOMATIC_LEAGUE",
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING",
+   "POLICY_ILKUM",
+   "POLICY_INQUISITION",
+   "POLICY_INSPIRATION",
+   "POLICY_ISOLATIONISM",
+   "POLICY_LAND_SURVEYORS",
+   "POLICY_LIMITANEI",
+   "POLICY_MARITIME_INDUSTRIES",
+   "POLICY_MONASTICISM",
+   "POLICY_SURVEY",
+   "POLICY_TWILIGHT_VALOR",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "proposed": [
+   [
+    "POLICY_COLONIZATION",
+    "POLICY_CONSCRIPTION",
+    "POLICY_DISCIPLINE",
+    "POLICY_URBAN_PLANNING"
+   ]
+  ],
+  "held": [],
+  "idle": [],
+  "cities": 0
+ },
+ {
+  "game": "civvis-t12-20261228T195514Z",
+  "group": "study",
+  "lane": "diplomatic",
+  "t": 49,
+  "city": "St. Petersburg",
+  "n": 5,
+  "quote": 1,
+  "work": 93,
+  "new": true,
+  "nextunit": true,
+  "old": [
+   "POLICY_CONSCRIPTION",
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "deck": [
+   "POLICY_CONSCRIPTION",
+   "POLICY_DISCIPLINE",
+   "POLICY_COLONIZATION",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "options": [
+   "POLICY_AGOGE",
+   "POLICY_CARAVANSARIES",
+   "POLICY_CHARISMATIC_LEADER",
+   "POLICY_COLONIZATION",
+   "POLICY_CONSCRIPTION",
+   "POLICY_CORVEE",
+   "POLICY_DIPLOMATIC_LEAGUE",
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING",
+   "POLICY_ILKUM",
+   "POLICY_INSPIRATION",
+   "POLICY_LAND_SURVEYORS",
+   "POLICY_LIMITANEI",
+   "POLICY_LITERARY_TRADITION",
+   "POLICY_MARITIME_INDUSTRIES",
+   "POLICY_SURVEY",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "proposed": [
+   [
+    "POLICY_COLONIZATION",
+    "POLICY_CONSCRIPTION",
+    "POLICY_DISCIPLINE",
+    "POLICY_URBAN_PLANNING"
+   ]
+  ],
+  "held": [
+   49,
+   50,
+   51
+  ],
+  "idle": [
+   50,
+   51
+  ],
+  "cities": 0
+ },
+ {
+  "game": "civvis-t11-20261216T044030Z",
+  "group": "holdout",
+  "lane": "civvis",
+  "t": 27,
+  "city": "Nidaros",
+  "n": 3,
+  "quote": 1,
+  "work": 65,
+  "new": false,
+  "nextunit": true,
+  "old": [
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING"
+  ],
+  "deck": [
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING"
+  ],
+  "options": [
+   "POLICY_CARAVANSARIES",
+   "POLICY_COLONIZATION",
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING",
+   "POLICY_LAND_SURVEYORS",
+   "POLICY_LIMITANEI",
+   "POLICY_MARITIME_INDUSTRIES",
+   "POLICY_SURVEY",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "proposed": [
+   [
+    "POLICY_COLONIZATION",
+    "POLICY_DISCIPLINE"
+   ]
+  ],
+  "held": [
+   28,
+   29,
+   30,
+   31
+  ],
+  "idle": [
+   28,
+   29,
+   30,
+   31
+  ],
+  "cities": 12
+ },
+ {
+  "game": "civvis-t12-20261216T184711Z",
+  "group": "holdout",
+  "lane": "religious",
+  "t": 50,
+  "city": "Mikisiw-Wac\u00eehk",
+  "n": 3,
+  "quote": 1,
+  "work": 67,
+  "new": false,
+  "nextunit": true,
+  "old": [
+   "POLICY_AGOGE",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "deck": [
+   "POLICY_URBAN_PLANNING"
+  ],
+  "options": [
+   "POLICY_AGOGE",
+   "POLICY_CARAVANSARIES",
+   "POLICY_CHARISMATIC_LEADER",
+   "POLICY_COLONIZATION",
+   "POLICY_CONSCRIPTION",
+   "POLICY_CORVEE",
+   "POLICY_DIPLOMATIC_LEAGUE",
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING",
+   "POLICY_ILKUM",
+   "POLICY_LAND_SURVEYORS",
+   "POLICY_LIMITANEI",
+   "POLICY_MARITIME_INDUSTRIES",
+   "POLICY_SURVEY",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "proposed": [
+   [
+    "POLICY_AGOGE",
+    "POLICY_GOD_KING",
+    "POLICY_URBAN_PLANNING"
+   ],
+   [
+    "POLICY_CHARISMATIC_LEADER",
+    "POLICY_COLONIZATION",
+    "POLICY_GOD_KING",
+    "POLICY_URBAN_PLANNING"
+   ]
+  ],
+  "held": [
+   51,
+   52,
+   53,
+   54,
+   55
+  ],
+  "idle": [
+   51,
+   52,
+   53,
+   54,
+   55
+  ],
+  "cities": 0
+ },
+ {
+  "game": "civvis-t12-20261216T213656Z",
+  "group": "holdout",
+  "lane": "civvis",
+  "t": 53,
+  "city": "Pokrovka",
+  "n": 4,
+  "quote": 1,
+  "work": 83,
+  "new": false,
+  "nextunit": true,
+  "old": [
+   "POLICY_CONSCRIPTION",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "deck": [
+   "POLICY_URBAN_PLANNING"
+  ],
+  "options": [
+   "POLICY_AGOGE",
+   "POLICY_CARAVANSARIES",
+   "POLICY_CHARISMATIC_LEADER",
+   "POLICY_COLONIZATION",
+   "POLICY_CONSCRIPTION",
+   "POLICY_CORVEE",
+   "POLICY_DIPLOMATIC_LEAGUE",
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING",
+   "POLICY_ILKUM",
+   "POLICY_LAND_SURVEYORS",
+   "POLICY_LIMITANEI",
+   "POLICY_MARITIME_INDUSTRIES",
+   "POLICY_SURVEY",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "proposed": [
+   [
+    "POLICY_AGOGE",
+    "POLICY_COLONIZATION",
+    "POLICY_URBAN_PLANNING"
+   ],
+   [
+    "POLICY_CHARISMATIC_LEADER",
+    "POLICY_COLONIZATION",
+    "POLICY_GOD_KING",
+    "POLICY_URBAN_PLANNING"
+   ]
+  ],
+  "held": [
+   54,
+   55,
+   56,
+   57,
+   58,
+   59,
+   60,
+   61,
+   62,
+   63,
+   64,
+   65,
+   66,
+   67,
+   68,
+   69
+  ],
+  "idle": [
+   67
+  ],
+  "cities": 0
+ },
+ {
+  "game": "civvis-t12-20261220T183325Z",
+  "group": "holdout",
+  "lane": "religious",
+  "t": 33,
+  "city": "Paris",
+  "n": 2,
+  "quote": 1,
+  "work": 49,
+  "new": true,
+  "nextunit": true,
+  "old": [
+   "POLICY_AGOGE",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "deck": [
+   "POLICY_CONSCRIPTION",
+   "POLICY_COLONIZATION"
+  ],
+  "options": [
+   "POLICY_AGOGE",
+   "POLICY_CARAVANSARIES",
+   "POLICY_COLONIZATION",
+   "POLICY_CONSCRIPTION",
+   "POLICY_CORVEE",
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING",
+   "POLICY_ILKUM",
+   "POLICY_INQUISITION",
+   "POLICY_ISOLATIONISM",
+   "POLICY_LAND_SURVEYORS",
+   "POLICY_LIMITANEI",
+   "POLICY_MARITIME_INDUSTRIES",
+   "POLICY_MONASTICISM",
+   "POLICY_SURVEY",
+   "POLICY_TWILIGHT_VALOR",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "proposed": [
+   [
+    "POLICY_COLONIZATION",
+    "POLICY_CONSCRIPTION"
+   ]
+  ],
+  "held": [
+   33,
+   34,
+   35,
+   36,
+   37,
+   38,
+   39,
+   40,
+   41,
+   42
+  ],
+  "idle": [
+   34,
+   35,
+   36,
+   37,
+   38
+  ],
+  "cities": 12
+ },
+ {
+  "game": "civvis-t12-20261220T190321Z",
+  "group": "holdout",
+  "lane": "religious",
+  "t": 21,
+  "city": "Wak Kab\u2019nal",
+  "n": 2,
+  "quote": 1,
+  "work": 49,
+  "new": true,
+  "nextunit": true,
+  "old": [
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING"
+  ],
+  "deck": [
+   "POLICY_DISCIPLINE",
+   "POLICY_COLONIZATION"
+  ],
+  "options": [
+   "POLICY_CARAVANSARIES",
+   "POLICY_COLONIZATION",
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING",
+   "POLICY_LAND_SURVEYORS",
+   "POLICY_LIMITANEI",
+   "POLICY_MARITIME_INDUSTRIES",
+   "POLICY_SURVEY",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "proposed": [
+   [
+    "POLICY_COLONIZATION",
+    "POLICY_DISCIPLINE"
+   ]
+  ],
+  "held": [
+   21,
+   22,
+   23
+  ],
+  "idle": [
+   22,
+   23
+  ],
+  "cities": 4
+ },
+ {
+  "game": "civvis-t12-20261222T133547Z",
+  "group": "holdout",
+  "lane": "religious",
+  "t": 47,
+  "city": "Madrid",
+  "n": 2,
+  "quote": 1,
+  "work": 61,
+  "new": false,
+  "nextunit": true,
+  "old": [
+   "POLICY_AGOGE",
+   "POLICY_GOD_KING"
+  ],
+  "deck": [
+   "POLICY_GOD_KING"
+  ],
+  "options": [
+   "POLICY_AGOGE",
+   "POLICY_CARAVANSARIES",
+   "POLICY_CHARISMATIC_LEADER",
+   "POLICY_COLONIZATION",
+   "POLICY_CONSCRIPTION",
+   "POLICY_CORVEE",
+   "POLICY_DIPLOMATIC_LEAGUE",
+   "POLICY_DISCIPLINE",
+   "POLICY_GOD_KING",
+   "POLICY_ILKUM",
+   "POLICY_LAND_SURVEYORS",
+   "POLICY_LIMITANEI",
+   "POLICY_MARITIME_INDUSTRIES",
+   "POLICY_SURVEY",
+   "POLICY_URBAN_PLANNING"
+  ],
+  "proposed": [
+   [
+    "POLICY_AGOGE",
+    "POLICY_COLONIZATION",
+    "POLICY_GOD_KING"
+   ],
+   [
+    "POLICY_CHARISMATIC_LEADER",
+    "POLICY_COLONIZATION",
+    "POLICY_GOD_KING",
+    "POLICY_URBAN_PLANNING"
+   ]
+  ],
+  "held": [
+   48,
+   49,
+   50
+  ],
+  "idle": [
+   48,
+   49,
+   50
+  ],
+  "cities": 0
+ }
+]

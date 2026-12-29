@@ -3,13 +3,10 @@ from pathlib import Path
 import json,os,subprocess,sys,statistics as st,hashlib,math,time,collections as C
 from pairs import LAB,load_rows,digest,compare
 import deity_gene_screen as ds
-label,arm_name=sys.argv[1:3]; shape=arm_name
-base,cand=[Path(s).resolve() for s in sys.argv[3:5]]
-assert label=='transfer'and shape in ('science','unassisted')
-total=48
-start={'science':1870600000,'unassisted':1870700000}[shape]
-legacy=json.loads((LAB/('guard-'+shape)/'manifest.json').read_text())
-assert digest(base) in legacy['arms'].values()
+label,arm_name=sys.argv[1:3]; shape='whole' if label=='slot' and arm_name=='verify' else arm_name; base,cand=[Path(s).resolve() for s in sys.argv[3:5]]
+assert label=='bundle' and shape in ['whole','science','unassisted']
+total=64 if shape=='whole' else 48
+start={'whole':1870800000,'unassisted':1870900000,'science':1871000000}[shape]
 profile='rhai-5-live-'+('science' if shape=='unassisted' else shape)
 settings=ds.profile_cli_args(ds.PROFILES[profile],turns=None,difficulty=None,target_mix=None,extra_args=())
 if shape=='unassisted':
@@ -18,14 +15,16 @@ if shape=='unassisted':
 tags,name=ds.baseline_genome('live' if shape=='whole' else 'live-science')
 assert 'trade-growth-to-district' in tags and '--turns' in settings
 assert ('--seat-cheat-level' in settings)==(shape=='science')
-d=LAB/'prototypes'/(label+'-'+arm_name);d.mkdir(exist_ok=True,parents=True)
+d=LAB/(label+'-'+arm_name);d.mkdir(exist_ok=True)
 def set_once(p,s):
  if p.exists():assert p.read_text()==s,(p,'frozen input changed')
  else:p.write_text(s)
 gen=d/'genome.txt';set_once(gen,'\n'.join(sorted(tags))+'\n')
 meta=dict(n=total,start=start,profile=profile,options=list(settings),baseline=name,genome_sha256=digest(gen),arms={str(p):digest(p) for p in [base,cand]},block=16,source_revision=(LAB/('source-'+label+'-before.txt')).read_text().strip())
-assert len(set(meta['arms'].values()))==2 and meta['genome_sha256']==legacy['genome_sha256'] and meta['options']==legacy['options']
-meta.update(patch=digest(LAB/'magnus-probe.patch'))
+assert len(set(meta['arms'].values()))==2
+meta['patch']=digest(LAB/'bundle.patch')
+assert meta['patch']=='50e5b86fb6d0b199e7dcb5e233a266933f3d8b7770780314e22e39db257d67da'
+assert digest(base)=='4222b8ea4192789aa78a9f76f662fe912462b126b9843d53e5910917ca293ba2'
 set_once(d/'manifest.json',json.dumps(meta,sort_keys=True,indent=1)+'\n')
 rows=[];proof=[];changes=[];t0=time.monotonic()
 for i in range(0,total,16):
@@ -56,12 +55,11 @@ for i in range(0,total,16):
   rows.append((x,y));delta=sorted(k for k in x.keys()|y.keys() if k not in ['cpu_secs','secs','game'] and (k not in x or k not in y or x[k]!=y[k]))
   if delta:changes.append(s)
   paths=[Path(str(journals[j])+'.journal.'+str(s)+'.txt') for j in [0,1]]
-  clean=[v for v in paths[1].read_text().splitlines(keepends=True) if "magnus-departure-observation: route applied" not in v]
-  journals_equal=paths[0].read_text().splitlines(keepends=True)==clean;first=None
+  journals_equal=digest(paths[0])==digest(paths[1]);first=None
   if not journals_equal:
    from itertools import zip_longest
    with paths[0].open() as la,paths[1].open() as lb:
-    for left,right in zip_longest(la,clean):
+    for left,right in zip_longest(la,lb):
      if left!=right:
       first=[left,right];break
   proof.append(dict(seed=s,civ=x['civ'],seat=x['seat'],lane=x['player_target'],win=[x['win'],y['win']],length=[x['turn'],y['turn']],changes=delta,journals_equal=journals_equal,first_difference=first))
