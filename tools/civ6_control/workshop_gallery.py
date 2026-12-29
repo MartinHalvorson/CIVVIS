@@ -391,7 +391,7 @@ def card_three_step_setup() -> str:
     </div>
   </div>
   <div class="footer">
-    <span><b>Optional:</b> Faster CIVVIS turns toggle in Advanced Setup for large late-game maps</span>
+    <span><b>Optional:</b> Faster CIVVIS turns · Hide HUD between turns (Advanced Setup)</span>
     <span class="url">Full setup guide &amp; FAQ → civvis.ai/battle-civvis-ai-in-civ-6</span>
   </div>
 """
