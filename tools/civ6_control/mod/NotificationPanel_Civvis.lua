@@ -23,15 +23,34 @@ local function borrowed(id)
 	local viewer = ExposedMembers and ExposedMembers.CivvisSoloViewer;
 	return viewer ~= nil and id ~= viewer;
 end
-local changed = OnLocalPlayerChanged;
-local added = OnNotificationAdded;
-if changed then
-	function OnLocalPlayerChanged(...)
-		if not borrowed(Game.GetLocalPlayer()) then return changed(...); end
+local wrappedChanged, wrappedAdded;
+local function wrapHandlers()
+	if type(OnLocalPlayerChanged) == "function" and OnLocalPlayerChanged ~= wrappedChanged then
+		local prevChanged = OnLocalPlayerChanged;
+		wrappedChanged = function(...)
+			if not borrowed(Game.GetLocalPlayer()) then return prevChanged(...); end
+		end;
+		OnLocalPlayerChanged = wrappedChanged;
+	end
+	if type(OnNotificationAdded) == "function" and OnNotificationAdded ~= wrappedAdded then
+		local prevAdded = OnNotificationAdded;
+		wrappedAdded = function(id, ...)
+			if not borrowed(id) then return prevAdded(id, ...); end
+		end;
+		OnNotificationAdded = wrappedAdded;
 	end
 end
-if added then
-	function OnNotificationAdded(id, ...)
-		if not borrowed(id) then return added(id, ...); end
+wrapHandlers();
+-- NotificationPanel.lua:1896 wildcard-includes every NotificationPanel_*.lua
+-- before OnInit() runs LateInitialize(). A mod that sorts alphabetically after
+-- Civvis (such as NotificationPanel_CQUI.lua) redefines OnNotificationAdded
+-- after our top-level wrap; re-wrapping at the start of LateInitialize keeps
+-- borrowed(id) outermost in every load order before Events.NotificationAdded
+-- binds the final handler.
+local baseLateInit = LateInitialize;
+if type(baseLateInit) == "function" then
+	function LateInitialize(...)
+		wrapHandlers();
+		return baseLateInit(...);
 	end
 end
