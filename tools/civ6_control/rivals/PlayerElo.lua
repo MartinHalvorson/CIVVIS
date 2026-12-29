@@ -7,6 +7,9 @@ if not localGame then return end
 local resultAge = 20
 local ladder = {[4]=1000, [5]=1386, [6]=1662, [7]=1866, [8]=1944}
 
+-- Closed off, as one script has room for so many names.
+local rounded, figures, playsLike, reading, games
+do
 -- BEGIN fitted by tools/game_elo/civ6.py
 local model = {
     games = "1,512",
@@ -36,7 +39,7 @@ local model = {
 local perLogit = 400 / math.log(10)
 
 -- To the nearest ten. An empire that comes to nothing says no more than 400.
-local function rounded(rating)
+function rounded(rating)
     return 10 * math.floor(math.max(rating, 400) / 10 + 0.5)
 end
 
@@ -45,7 +48,7 @@ end
 local launches = {"PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_REACTOR",
     "PROJECT_LAUNCH_MARS_HABITATION", "PROJECT_LAUNCH_MARS_HYDROPONICS", "PROJECT_LAUNCH_MARS_BASE",
     "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"}
-local function figures(player, own)
+function figures(player, own)
     local stats, treasury = read(player, "GetStats"), read(player, "GetTreasury")
     local cities, production = 0, 0
     for _, city in player:GetCities():Members() do
@@ -88,7 +91,7 @@ local function atTurn(rows, turn)
 end
 
 -- The rating of those who hold such an empire by this turn.
-local function playsLike(seat, turn)
+function playsLike(seat, turn)
     local row = atTurn(model.play, turn)
     local rating = ladder[4] + row[1]
     for i = 1, #model.floors do rating = rating + row[i+1] * seat[i] end
@@ -158,7 +161,7 @@ end
 -- `seats` has the player first. `result` is nil while the game goes on, else
 -- true for a win. A board nobody can be compared on leaves the rating the
 -- player's own empire suggests.
-local function reading(seats, turn, result)
+function reading(seats, turn, result)
     local me, level, faced, best = seats[1], 0, 0, 0
     for i = 2, #seats do
         best = math.max(best, seats[i].elo)
@@ -199,6 +202,9 @@ local function reading(seats, turn, result)
     end
     local change, win, loss = moved(best - own, unpack(sum))
     return own + change, own + win, own + loss, own
+end
+
+games = model.games
 end
 
 -- For the table on the page: Online turn, median Firaxis score / Science /
@@ -361,7 +367,7 @@ function elo.page(id, winner, defeated)
         page.tip = "How strongly you are playing this game. It starts from the empire you built, then moves with your chance of winning and how many rivals you are ahead of."
             .. "[NEWLINE]A win ends above where you started and a loss does not. Beating stronger opponents is worth more."
             .. "[NEWLINE]Fitted to recorded games of CIVVIS against Firaxis AI. Early readings can be hundreds of points off. Stays offline and is never uploaded."
-        page.caption = model.games .. " recorded games    /    Prince 1000    /    Deity 1944"
+        page.caption = games .. " recorded games    /    Prince 1000    /    Deity 1944"
     end
     if not page.you and not finished then return end
     local seats, scale, met = seated(player, winner, told)
