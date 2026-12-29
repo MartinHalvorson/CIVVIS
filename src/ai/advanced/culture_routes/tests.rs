@@ -100,3 +100,45 @@ fn every_rival_covered_leaves_the_trader_to_its_usual_route() {
         None
     );
 }
+
+#[test]
+fn large_no_barbarians_planning_auto_arms_culture_routes() {
+    let mut g = Game::new_full(6, 74, 46, 79_002, 200, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    g.current = 0;
+    let origin = g.found_city_for(0, (10, 10), None);
+    let connected = g.found_city_for(1, (16, 10), None);
+    let unconnected = g.found_city_for(2, (16, 14), None);
+    g.record_contact(0, 1);
+    g.record_contact(0, 2);
+    g.routes.push(crate::game::TradeRoute {
+        origin,
+        dest: connected,
+        owner: 0,
+        ends: 30,
+    });
+    Arc::make_mut(&mut g.observed_tourism_per_turn).insert(0, 60.0);
+    assert!(g.can_establish_trade_route(0, origin, unconnected));
+
+    let ai = culture_seat(false);
+    assert!(!ai.culture_routes_reach_every_rival);
+    assert_eq!(
+        ai.culture_route_claim(&g, 0, origin, GrandStrategy::Expansion)
+            .map(|(_, city)| city),
+        Some(unconnected)
+    );
+
+    // Barbarian-enabled board stays opt-in.
+    g.barb_pid = Some(5);
+    assert_eq!(
+        ai.culture_route_claim(&g, 0, origin, GrandStrategy::Expansion),
+        None
+    );
+}
