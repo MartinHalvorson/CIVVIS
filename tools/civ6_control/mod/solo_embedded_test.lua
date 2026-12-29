@@ -108,6 +108,34 @@ local function game(mode, quick, rules, query)
     return h
 end
 
+-- A discarded event must skip the agent's encoder too. Retain the receipts
+-- for barter, unknown orders and failures as well as the dispatch counters.
+do
+    local h = game()
+    local agent = h.agent(1)
+    assert(h.scheduler.start({1}))
+    h.open(1, 7)
+    h.response = "7\t0\t0\n"
+    agent.send("seat", {local_player=1})
+    local clock = 0
+    agent.Automation.GetTime = function() clock = clock + 1 return 3 end
+    for _, kind in ipairs({"builder_naval_land_clear", "actions", "deal_probe", "tiles_delta"}) do
+        agent.send(kind, {turn=7, reason="diagnostic"})
+    end
+    agent.send("order_verified", {turn=6, order_kind="unit", verb="MOVE_TO"})
+    assert(clock == 0, "an unread event reached the wire encoder")
+    agent.send("order_verified", {turn=6, order_kind="buy", verb="LUXURY_ANY;GOLD=3"})
+    agent.send("order_verified", {turn=6, verb="unknown"})
+    agent.send("order_failed", {turn=6, order_kind="unit", reason="did_not_move"})
+    agent.send("state", {turn=7})
+    h.frame()
+    local input = h.inputs[1].input
+    for _, word in ipairs({"LUXURY_ANY", "unknown", "did_not_move"}) do
+        assert(input:find(word, 1, true), word)
+    end
+    assert(not input:find("diagnostic") and not input:find("MOVE_TO"))
+end
+
 -- A strike reserve explicitly released for a fresh plan is neither
 -- an accepted host request nor a refusal. Its count resets next turn.
 do
@@ -847,9 +875,27 @@ for _, failure in ipairs({"error", "duplicate", "stale", "bad row", "truncated",
         assert(h.live() and h.scheduler.rests(1))
         h.turn(nil, 39)
         assert(not h.scheduler.rests(1))
-        -- Ten good turns, and it is back at once after the next failure.
-        trouble(50)
-        h.turn(nil, 51)
+        local function play(first, last)
+            for turn = first, last do
+                h.turn(nil, turn)
+                h.open(1, turn)
+                board(turn)
+                h.frame()
+                assert(agent.CivvisOrdersReady(turn) == 1)
+                agent.send("orders", {turn=turn, frame=0, source="civvis"})
+            end
+        end
+        -- Turn 39 itself is the first good turn. Ten reset the delay.
+        play(39, 48)
+        trouble(49)
+        h.turn(nil, 50)
+        assert(h.live() and not h.scheduler.rests(1), "ten good turns")
+        -- Nine good turns still count the next failure as the second.
+        play(50, 58)
+        trouble(59)
+        h.turn(nil, 66)
+        assert(h.scheduler.rests(1), "only nine good turns")
+        h.turn(nil, 67)
         assert(h.live() and not h.scheduler.rests(1))
     end
     assert(not table.concat(h.log):match("Dido") and not table.concat(h.log):match("private"))

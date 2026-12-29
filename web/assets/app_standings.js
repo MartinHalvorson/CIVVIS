@@ -46,6 +46,18 @@ function seatPlayerLines(name) {
   return `<span class="diplomacy-player">${playerNameLines(name)}</span>`;
 }
 
+// When the table runs out of room for Player, keep the strategy under CIV.
+// A roster seat has a handle. The live mirror prefixes its handle with CIVVIS
+// and also names the Firaxis and mod opponents, which have no CIVVIS strategy.
+// The changing victory plan (ai_strategy) is a different fact.
+function compactStrategyName(player) {
+  const name = player.ai_username;
+  if (!name || player.player_username || (!metPlayer(player) && !player.mirror_standing)) return "";
+  if (player.ai_agent) return name;
+  // Mirror handles are one word. "CIVVIS AI fix" only identifies the mod.
+  return /^CIVVIS (\S+)$/.exec(name)?.[1] || "";
+}
+
 // Values move every turn. The headings and the controls between them only
 // change when the visible columns, sort or viewing seat do. Patch that row
 // separately so the HTML parser never has to rebuild it just to compare it.

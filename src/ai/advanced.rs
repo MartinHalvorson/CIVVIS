@@ -13540,7 +13540,11 @@ impl AdvancedAi {
             0
         };
 
-        let religion = if enabled.religious && player.religion.is_some() {
+        // A seat that leaves Religion to another of its table has nothing to stop
+        // there (`one_faith_at_the_table.rs`).
+        let spared = self.victory_target != Some(VictoryTarget::Religion)
+            && self.is_our_tables_faith(g, pid);
+        let religion = if enabled.religious && player.religion.is_some() && !spared {
             let (converted, living_religious_rivals) = self.religious_conversion_tally(g, pid);
             // `conversion_majority_alarm` reads the same condition without the
             // five-step staircase, and can only raise the number.

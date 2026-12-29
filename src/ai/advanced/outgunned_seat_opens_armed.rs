@@ -154,17 +154,77 @@ impl AdvancedAi {
         })
     }
 
+    /// Strict approach trigger for preemptive opening Archer queue claims under
+    /// No Barbarians: either we are already at war with a major rival, or a
+    /// met non-friendly Emperor+ major holding at least twice our public
+    /// military power has at least two visible land soldiers marching within
+    /// 7 tiles of one of our cities. Merely exploring a peaceful neighbor's
+    /// city 10 tiles away does not hijack turns 20-60 Monument/Campus/Builder
+    /// queues for four Archers.
+    pub(super) fn no_barbarians_under_approach_for_archers(&self, g: &Game, pid: usize) -> bool {
+        if !self.plays_planning_rules() || g.barb_pid.is_some() {
+            return false;
+        }
+        let added = g.difficulty_spec().ai_strength_not_the_rungs;
+        let ours_cs = g.handicap_combat_strength(pid) + added;
+        let outgunned_rung = g.players.iter().any(|rival| {
+            rival.id != pid
+                && rival.alive
+                && rival.is_major()
+                && g.handicap_combat_strength(rival.id) - ours_cs >= OUTGUNNED_NO_BARBS_BY
+        });
+        if !outgunned_rung {
+            return false;
+        }
+        if g.at_war_with_a_major(pid) {
+            return true;
+        }
+        let own_cities: Vec<crate::Pos> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .map(|cid| g.cities[&cid].pos)
+            .collect();
+        if own_cities.is_empty() {
+            return false;
+        }
+        let ours = g.military_power(pid).max(1.0);
+        let visible = g.player_vision_frame(pid);
+        g.players.iter().any(|rival| {
+            if rival.id == pid
+                || !rival.alive
+                || !rival.is_major()
+                || !g.has_met(pid, rival.id)
+                || g.are_friends(pid, rival.id)
+                || g.are_allied(pid, rival.id)
+                || g.military_power(rival.id) < 2.0 * ours
+            {
+                return false;
+            }
+            let approaching_soldiers = g
+                .units
+                .values()
+                .filter(|unit| {
+                    unit.owner == rival.id
+                        && g.rules.units[unit.kind].is_land_soldier()
+                        && g.sees(&visible, unit.pos)
+                        && g.unit_visible_to(unit.id, pid)
+                        && own_cities.iter().any(|own| g.wdist(*own, unit.pos) <= 7)
+                })
+                .take(2)
+                .count();
+            approaching_soldiers >= 2
+        })
+    }
+
     /// Whether the opening Archer screen should arm: at Deity (`>= 4` CS) under
-    /// `outgunned-seat-opens-armed`, or on planning rules under No Barbarians
-    /// at Emperor+ (`>= 2` CS) when at war with a major or facing a met
-    /// non-friendly 2x neighbor within 10 tiles (matching `early_archers.rs`,
-    /// so peaceful No-Barbarians openings do not sit on a single Warrior while
-    /// a stronger rival marches in).
+    /// `outgunned-seat-opens-armed`, or at Emperor+ (`>= 2` CS) under No
+    /// Barbarians when `outgunned-seat-opens-armed` is on and we are either at
+    /// war with a major or facing an approaching 2x column within 7 tiles.
     pub(super) fn outgunned_for_opening_archers(&self, g: &Game, pid: usize) -> bool {
         if self.outgunned_by_the_difficulty(g, pid) {
             return true;
         }
-        self.no_barbarians_threatened_for_archery(g, pid)
+        self.outgunned_seat_opens_armed && self.no_barbarians_under_approach_for_archers(g, pid)
     }
 
     /// The government `strategic_government` should pursue given `choice`:
@@ -462,14 +522,34 @@ mod no_barbarians_and_bbg_tests {
 
         let mut no_barbs = founded_game("immortal", false, BaseRuleset::Bbg);
         meet_stronger_rival(&mut no_barbs);
+        let cap_pos = no_barbs.cities[&no_barbs.player_city_ids(0)[0]].pos;
+        // Merely exploring a distant rival city without visible approaching
+        // soldiers must not hijack peacetime opening queues.
         ai.claim_opening_archer(&mut no_barbs, 0);
         let city = no_barbs.player_city_ids(0)[0];
+        assert_ne!(
+            no_barbs.cities[&city].queue.first(),
+            Some(&Item::Unit {
+                unit: crate::name!("archer")
+            }),
+            "merely exploring a peaceful rival city must not trigger peacetime 4-Archer preemption"
+        );
+        // Once two visible hostile soldiers march within 7 tiles (inside vision
+        // of our capital), the opening Archer screen arms immediately.
+        let mut placed = 0;
+        for pos in no_barbs.nbrs(cap_pos) {
+            if !no_barbs.rules.is_water(&no_barbs.map.tiles[&pos]) && placed < 2 {
+                no_barbs.spawn_test_unit("swordsman", 1, pos);
+                placed += 1;
+            }
+        }
+        ai.claim_opening_archer(&mut no_barbs, 0);
         assert_eq!(
             no_barbs.cities[&city].queue.first(),
             Some(&Item::Unit {
                 unit: crate::name!("archer")
             }),
-            "with Barbarians disabled and a met 2x Immortal rival, arm the opening Archer screen"
+            "with Barbarians disabled and >= 2 visible 2x Immortal soldiers approaching, arm the opening Archer screen"
         );
     }
 
@@ -497,13 +577,32 @@ mod no_barbarians_and_bbg_tests {
     }
 
     #[test]
-    fn planning_no_barbarians_arms_at_emperor_without_opt_in_and_spares_prophet_race() {
+    fn planning_no_barbarians_requires_opt_in_and_approach_and_spares_prophet_race() {
         let mut ai = AdvancedAi::new();
         ai.victory_planning = true;
 
-        // King (+1 CS) stays below OUTGUNNED_NO_BARBS_BY even with a stronger neighbor.
+        // Without the opt-in gene, even an Emperor No-Barbarians war leaves
+        // `claim_opening_archer` inactive so peaceful/default openings keep
+        // their economic snowball.
+        let mut default_emp = founded_game("emperor", false, BaseRuleset::Bbg);
+        meet_stronger_rival(&mut default_emp);
+        default_emp.at_war.insert((0, 1));
+        ai.claim_opening_archer(&mut default_emp, 0);
+        let dcity = default_emp.player_city_ids(0)[0];
+        assert_ne!(
+            default_emp.cities[&dcity].queue.first(),
+            Some(&Item::Unit {
+                unit: crate::name!("archer")
+            }),
+            "without outgunned-seat-opens-armed, default openings stay untouched"
+        );
+
+        ai.enable_outgunned_seat_opens_armed();
+
+        // King (+1 CS) stays below OUTGUNNED_NO_BARBS_BY even at war.
         let mut king = founded_game("king", false, BaseRuleset::Bbg);
         meet_stronger_rival(&mut king);
+        king.at_war.insert((0, 1));
         ai.claim_opening_archer(&mut king, 0);
         let kcity = king.player_city_ids(0)[0];
         assert_ne!(
@@ -514,10 +613,10 @@ mod no_barbarians_and_bbg_tests {
             "King No-Barbarians must not arm the opening Archer override"
         );
 
-        // Emperor (+2 CS) under No Barbarians arms on planning rules even when
-        // `outgunned_seat_opens_armed` is off.
+        // Emperor (+2 CS) under No Barbarians arms when at war with a major.
         let mut emperor = founded_game("emperor", false, BaseRuleset::Bbg);
         meet_stronger_rival(&mut emperor);
+        emperor.at_war.insert((0, 1));
         ai.claim_opening_archer(&mut emperor, 0);
         let ecity = emperor.player_city_ids(0)[0];
         assert_eq!(
@@ -525,17 +624,26 @@ mod no_barbarians_and_bbg_tests {
             Some(&Item::Unit {
                 unit: crate::name!("archer")
             }),
-            "Emperor No-Barbarians with a local 2x rival arms planning Archers without the opt-in gene"
+            "Emperor No-Barbarians arms under active war when the opt-in gene is enabled"
         );
 
-        // Peaceful Religion seat chasing its Prophet preserves its Holy Site queue;
-        // once at war with a major, Archers still take the queue.
-        let rel = AdvancedAi::targeting(super::super::VictoryTarget::Religion);
+        // Peaceful Religion seat chasing its Prophet preserves its Holy Site queue
+        // even under an approaching column; once at war, Archers take the queue.
+        let mut rel = AdvancedAi::targeting(super::super::VictoryTarget::Religion);
+        rel.enable_outgunned_seat_opens_armed();
         let mut rel_g = founded_game("immortal", false, BaseRuleset::Bbg);
         meet_stronger_rival(&mut rel_g);
         let rcity = rel_g.player_city_ids(0)[0];
+        let cap_pos = rel_g.cities[&rcity].pos;
+        let mut placed = 0;
+        for pos in rel_g.nbrs(cap_pos) {
+            if !rel_g.rules.is_water(&rel_g.map.tiles[&pos]) && placed < 2 {
+                rel_g.spawn_test_unit("swordsman", 1, pos);
+                placed += 1;
+            }
+        }
         let site = rel_g
-            .nbrs(rel_g.cities[&rcity].pos)
+            .nbrs(cap_pos)
             .into_iter()
             .find(|p| !rel_g.rules.is_water(&rel_g.map.tiles[p]))
             .unwrap();

@@ -21,6 +21,7 @@ do
 	end
 
 	-- Standard planner event list and TSV decoder
+	port.discards = discards;
 	local function receive(kind, payload, line)
 		if stopped or kind == "await" or payload.terminal_snapshot then return; end
 		if kind == "agent_error" then fail(); return; end

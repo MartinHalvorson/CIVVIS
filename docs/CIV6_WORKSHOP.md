@@ -98,13 +98,17 @@ army can go to war earlier. Uncheck **CIVVIS competition tactics**
 in **Single Player → Advanced Setup** for the civvis.ai settings.
 **Faster CIVVIS turns** works independently.
 
-In Single Player or Hot Seat, check **Show CIVVIS strategies** below
-**Choose AI** to identify opponents as you meet them. Hover over a leader
-portrait at the top right. Below the usual name you’ll see a line like
+New Single Player and Hot Seat games have **Show CIVVIS strategies** on
+by default. After you meet a CIVVIS opponent, hover over their leader portrait
+at the top right. Below the usual name you’ll see a line like
 **Lv 8 (Deity) CIVVIS LeapOfFaith 20261224**. The date identifies the mod
-build. The name identifies the assigned strategy even if the rival changes
-its immediate goal. **CIVVIS open playbooks** controls recent decisions
-separately. Leave the box unchecked for the usual tooltips.
+build. The name identifies the assigned strategy even if the opponent
+changes their immediate goal.
+
+To hide the names, uncheck **Show CIVVIS strategies** below **Choose AI**
+before starting. On older builds you may need to check the box to see them.
+Existing saves keep their setting. **CIVVIS open playbooks** controls recent
+decisions separately and starts off.
 
 In Single Player, **CIVVIS active** under **Reports → Global** confirms that the game received the
 built-in planner's orders for a rival. Civ VI can decline individual orders.
@@ -1714,6 +1718,13 @@ Over those maps the game ends 4.7 turns sooner than with the first alone (standa
 1.2 later than with the strategies of civvis.ai (standard error 1.2): 3.9 later on Pangaea and 1.4
 sooner on Continents. In Civilization VI the second setting may matter less than here, because the
 game casts the rivals' votes itself.
+
+Since 2026-12-29 they leave it out in two more places. `friendship-spares-the-converter` no longer
+refuses its founder a friendship, and the reading of how close a rival is to winning
+(`rival_victory_pressure`), which trades, alliances and war plans ask, passes over that race. On
+480 further maps this made the game end 1.3 turns sooner (standard error 0.4), and the strong
+stand-in won 14 of 240 games instead of 19. On the 160 of them that the strategies of civvis.ai
+played as well, the two were level: 0.2 turns sooner with competition tactics (standard error 1.2).
 
 The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
 126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as

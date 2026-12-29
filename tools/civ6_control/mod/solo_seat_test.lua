@@ -930,6 +930,73 @@ for _, mode in ipairs({"refused", "twice", "missing", "observer", "early"}) do
 	for _, request in ipairs(h.sent) do assert(request.as == 1) end
 end
 
+-- On Huge t213 the paired operation sent a diplomatic message. Three
+-- draws passed before the UI heard either change. End Turn was already
+-- unavailable. A 433 ms draw covered the person after the return, and
+-- the turn finished without a second press. Replay those actual deltas.
+for _, mode in ipairs({"closing", "gone", "delayed", "pending", "active", "settling", "stuck", "processing", "late return"}) do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	local writes, spoken = 0, 0
+	h.shared.Options = {
+		GetAudioOption = function() return 70 end,
+		SetAudioOption = function() writes = writes + 1 end,
+	}
+	fire(h.hooks.loaded); h.toFirst()
+	local open = h.X.CivvisSoloOpen
+	open.words = {function() spoken = spoken + 1 end}
+	h.agent.UI.RequestAction("end")
+	for _ = 1, 12 do h.frame(.05); if open.prepared then break end end
+	assert(open.paired and open.prepared and spoken == 1)
+	for _, dt in ipairs({.114, .164, .116}) do h.frame(dt) end
+	if mode == "late return" then
+		-- The Windows trace outlasted the callback wait. Publish the
+		-- diplomatic return after it, before press takes over.
+		h.frame(.05); h.frame(.05)
+		assert(not open.prepared and open.paired and h.X.CivvisSoloHandoff == open)
+	end
+	h.changing = true
+	h.localPlayer = 1
+	fire(h.hooks.changed, 1)
+	h.localPlayer = 0
+	fire(h.hooks.changed, 0)
+	assert(open.returned == h.X.CivvisSoloMark and not open.submitted and #h.sent == 0)
+	if mode == "gone" then h.close(1) end
+	h.frame(.119)
+	if mode == "delayed" or mode == "pending" then h.close(1) end
+	if mode == "active" or mode == "late return" then h.changing = false end
+	h.frame(.433)
+	assert(writes == 0 and h.alpha == .7 and not h.cover and open.presses == 1, mode)
+	if mode == "settling" or mode == "stuck" or mode == "processing" then
+		if mode == "processing" then h.processing, h.changing = true, false end
+		for _ = 1, 9 do h.frame(.12) end
+		assert(open.presses == 1 and h.alpha == .7 and writes == 0, mode)
+		h.processing = false
+	end
+	if mode == "stuck" then
+		-- The game may need a held switch to complete the change.
+		for _ = 1, 60 do h.frame(.1); if open.borrowed then break end end
+		assert(open.borrowed and h.alpha == 0 and writes >= 3)
+	elseif mode == "active" or mode == "settling" or mode == "processing" or mode == "late return" then
+		h.changing = false
+		-- An incomplete change can recover. Give it its normal quiet retry.
+		for _ = 1, 15 do h.frame(.1); if open.presses == 2 then break end end
+		assert(open.paired and open.presses == 2 and writes == 0 and spoken == 1)
+		h.localPlayer = 1; fire(h.hooks.changed, 1)
+		h.localPlayer = 0; fire(h.hooks.changed, 0)
+		assert(h.over and #h.sent == 1 and h.sent[1].as == 1)
+	else
+		if mode == "closing" then h.close(1) end
+		for _ = 1, 10 do h.frame(.15) end
+		assert(h.X.CivvisSoloOpen == open and h.slot[1] == 3, mode)
+		if mode == "pending" then
+			-- A lost activation still has a bounded cleanup path.
+			for _ = 1, 80 do h.frame(.1) end
+		else h.open(2) end
+		assert(h.X.CivvisSoloOpen ~= open and h.slot[1] ~= 3, mode)
+		assert(writes == 0 and h.alpha == .7 and open.presses == 1 and #h.sent == 0, mode)
+	end
+end
+
 -- Inspecting a city while waiting should survive the stock UI's
 -- DeselectAllCities on both changes. Re-read the city on the return.
 for _, mode in ipairs({"own", "changed", "closed", "foreign", "lost", "captured", "unit", "city", "menu", "talk", "lens"}) do
