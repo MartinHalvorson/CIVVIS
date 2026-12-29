@@ -571,3 +571,77 @@ fn idle_trader_transfers_to_spaceport_and_key_wonder_cities_while_legacy_stays_p
         None
     );
 }
+
+#[test]
+fn planning_science_and_adaptive_drivers_patronize_scientists_and_space_specialists() {
+    let (mut g, origin, _, _) = board();
+    let campus = g.cities[&origin]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| *pos != g.cities[&origin].pos && g.map.tiles[pos].district.is_none())
+        .unwrap();
+    g.map.tiles.get_mut(&campus).unwrap().district = Some(crate::name!("campus"));
+    g.cities
+        .get_mut(&origin)
+        .unwrap()
+        .districts
+        .insert(crate::name!("campus"), campus);
+    g.world_era = 5;
+    g.players[0].gold = 0.0;
+    g.players[0].gpp.insert("scientist".into(), 0.0);
+    let sci_price = g
+        .great_person_patronage_price(0, "scientist", "faith")
+        .unwrap();
+    g.players[0].faith = (sci_price + 200.0).max(1_800.0);
+
+    // Planning Science seat spends Faith on Great Scientists in the Space Race
+    // even with `idle-faith-patronage` disabled (`--deployment-genome`).
+    let ai = AdvancedAi::targeting(crate::ai::VictoryTarget::Science);
+    assert!(!ai.idle_faith_patronage);
+    let mut g_sci = g.clone();
+    ai.advanced_great_people(&mut g_sci, 0, GrandStrategy::Expansion);
+    assert_eq!(
+        g_sci.players[0]
+            .gp_claimed
+            .get("scientist")
+            .copied()
+            .unwrap_or(0),
+        1,
+        "planning Science seat should patronize Scientist with Faith in Industrial+/Rocketry"
+    );
+
+    // Adaptive `civvis` seat actively driving Science also patronizes even
+    // when it founded a religion and sits on >= 1,500 overflow Faith.
+    let mut g_adapt = g.clone();
+    g_adapt.players[0].religion = Some("Test Faith".into());
+    g_adapt.players[0].faith = (sci_price + 700.0).max(2_200.0);
+    let mut adaptive = AdvancedAi::new();
+    adaptive.enable_science_victory_drive();
+    adaptive.maintain_science_drive(&g_adapt, 0);
+    assert!(adaptive.science_drive_active());
+    adaptive.advanced_great_people(&mut g_adapt, 0, GrandStrategy::Expansion);
+    assert_eq!(
+        g_adapt.players[0]
+            .gp_claimed
+            .get("scientist")
+            .copied()
+            .unwrap_or(0),
+        1,
+        "adaptive Science driver should spend overflow Faith on Great Scientists"
+    );
+
+    // Legacy controller without `idle-faith-patronage` stays unchanged.
+    let legacy = AdvancedAi::legacy();
+    let mut g_legacy = g.clone();
+    legacy.advanced_great_people(&mut g_legacy, 0, GrandStrategy::Expansion);
+    assert_eq!(
+        g_legacy.players[0]
+            .gp_claimed
+            .get("scientist")
+            .copied()
+            .unwrap_or(0),
+        0,
+        "legacy controller without idle-faith-patronage stays quiet"
+    );
+}
