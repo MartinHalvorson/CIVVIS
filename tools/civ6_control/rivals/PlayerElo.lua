@@ -3,15 +3,19 @@
 -- docs/CIV6_WORKSHOP.md for the recorded games it was fitted to.
 if not localGame then return end
 
+-- Closed off, as one script has room for so many names: `elo.page` and who sits
+-- where are all that the rest of it needs. Long tables are made in functions of
+-- their own for the same reason.
+local appSeat, opponentLevel, person
+do
 -- Few rivals have met the recorder before turn 20.
 local resultAge = 20
 local ladder = {[4]=1000, [5]=1386, [6]=1662, [7]=1866, [8]=1944}
 
--- Closed off, as one script has room for so many names.
 local rounded, figures, playsLike, reading, games
 do
 -- BEGIN fitted by tools/game_elo/civ6.py
-local model = {
+local model = (function() return {
     games = "1,512",
     -- score, military, cities, techs, production, gold, science, culture, diplomacy; then the way to a Culture and to a Science win
     floors = {25, 40, 0.75, 5, 8, 10, 5, 5, 1}, halfWay = 80,
@@ -33,7 +37,7 @@ local model = {
         {-6146.3, 0, 0, 0, 1281.2, 214.7, 78.5, 0, 65.9, 7.7},
         {-8254.2, 0, 53.3, 0, 1905, 0, 53.3, 0, 94.8, 0},
         {-7951.2, 0, 407.2, 0, 1164.2, 0, 0, 0, 0, 206}},
-}
+} end)()
 -- END fitted
 
 local perLogit = 400 / math.log(10)
@@ -209,7 +213,7 @@ end
 
 -- For the table on the page: Online turn, median Firaxis score / Science /
 -- Culture at Prince, then Deity.
-local benchmarks = {
+local benchmarks = (function() return {
     {10, 16, 3.2, 2.4, 31, 5.5, 5.9},
     {15, 23, 3.8, 4.2, 50, 8.0, 9.8},
     {20, 32, 4.3, 4.5, 70, 10.1, 11.4},
@@ -229,7 +233,7 @@ local benchmarks = {
     {160, 597.5, 106.1, 104.1, 1009, 274.9, 383.3},
     {170, 639, 112.1, 114.4, 1101.5, 307.7, 460},
     {180, 691, 125.8, 136, 1172.5, 345.3, 520.6},
-}
+} end)()
 local function referenceAt(age)
     -- Beyond the sample, extend the last 30 turns' trend.
     local a, b = benchmarks[#benchmarks-3], benchmarks[#benchmarks]
@@ -272,7 +276,7 @@ end
 
 local nativeLevels = {DIFFICULTY_SETTLER=1, DIFFICULTY_CHIEFTAIN=2, DIFFICULTY_WARLORD=3,
     DIFFICULTY_PRINCE=4, DIFFICULTY_KING=5, DIFFICULTY_EMPEROR=6, DIFFICULTY_IMMORTAL=7, DIFFICULTY_DEITY=8}
-local function opponentLevel(player)
+function opponentLevel(player)
     -- Applied bonuses survive reloads and supersede the original lobby row.
     local n = tonumber((read(player, "GetProperty", nil, "CivvisHandicapDifficulty")))
     if n then return n end
@@ -290,12 +294,12 @@ end
 
 -- The companion can temporarily mark a computer as human and make it
 -- local to finish its turn. The open turn remembers the person.
-local function appSeat(id)
+function appSeat(id)
     local seats = not GameConfiguration.IsAnyMultiplayer() and ExposedMembers and ExposedMembers.CivvisSoloSeats
     return type(seats) == "table" and seats[id] == true
 end
 
-local function person()
+function person()
     local open = not GameConfiguration.IsAnyMultiplayer() and ExposedMembers and ExposedMembers.CivvisSoloOpen
     return type(open) == "table" and open.person or Game.GetLocalPlayer()
 end
@@ -408,6 +412,7 @@ function elo.page(id, winner, defeated)
         or "A win makes it " .. rounded(win) .. ", a loss from here " .. rounded(loss) .. "."
     page[3] = comparison(page.rating) .. " " .. stakes .. " " .. strongest(page)
     return page
+end
 end
 
 -- InGameTopOptionsMenu.lua raises this when the player pauses, including

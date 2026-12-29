@@ -377,7 +377,7 @@ def as_lua(model: dict) -> str:
     """The model as `PlayerElo.lua` holds it, between its two marks."""
     row = lambda values: "{" + ", ".join(f"{value:g}" for value in values) + "}"
     halves = lambda name: ",\n        ".join(map(row, np.reshape(model[name], (2, -1))))
-    lines = ["local model = {", f'    games = "{model["games"]:,}",',
+    lines = ["local model = (function() return {", f'    games = "{model["games"]:,}",',
              f"    -- {', '.join(model['floors'])}; then the way to a Culture and to a Science win",
              f"    floors = {row(model['floors'].values())}, halfWay = {model['half_way']:g},",
              f"    winGain = {model['win_gain']:g}, placeGain = {model['place_gain']:g}, placeScale = {model['place_scale']:g},"
@@ -386,7 +386,7 @@ def as_lua(model: dict) -> str:
              "    -- In the opening, then at the end.",
              f"    win = {{{halves('win')}}},", f"    order = {{{halves('order')}}},",
              f"    knots = {row(model['knots'])},", f"    unsure = {row(model['unsure'])},",
-             "    play = {" + ",\n        ".join(map(row, model["play"])) + "},", "}"]
+             "    play = {" + ",\n        ".join(map(row, model["play"])) + "},", "} end)()"]
     return "\n".join(lines) + "\n"
 
 
