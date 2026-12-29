@@ -595,6 +595,9 @@ struct FreshRedactedViewTiles {
 
 type CachedAmenitySnapshot = (Vec<(u32, i64)>, BTreeMap<u32, i64>);
 type ViewModeledSweep = (Vec<(u32, crate::rules::Yields)>, Vec<(usize, (f64, f64))>);
+static PROBED: std::sync::Mutex<std::collections::BTreeMap<(usize, u64), String>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
 #[derive(Clone, Copy)]
 struct OwnerRatesStamp {
     stamp: u64,
@@ -2851,6 +2854,63 @@ impl Game {
             per_city,
             amenities,
         });
+        drop(cache_guard);
+        self.probe_note("own", pid, stamps.stamp);
+    }
+
+    fn probe_note(&self, site: &str, owner: usize, stamp: u64) {
+        if !public_rate_audit_enabled() || !(110..=135).contains(&self.turn) || owner != 0 {
+            return;
+        }
+        let said = format!(
+            "{site} t{} by {}\n{}",
+            self.turn,
+            self.current,
+            self.probe_text(owner)
+        );
+        PROBED
+            .lock()
+            .unwrap()
+            .entry((owner, stamp))
+            .or_insert(said);
+    }
+
+    fn probe_text(&self, owner: usize) -> String {
+        let mut out = String::new();
+        let minors: Vec<_> = self
+            .players
+            .iter()
+            .filter(|p| p.is_city_state())
+            .map(|p| {
+                (
+                    p.id,
+                    p.civ.clone(),
+                    p.alive,
+                    self.suzerain_of(p.id),
+                    self.is_at_war(owner, p.id),
+                )
+            })
+            .collect();
+        out += &format!(
+            "MINORS {minors:?}\nWARS {:?}\nCIVICS {} TECHS {} FAVOR {} COUNTERS {:?}\n",
+            self.at_war,
+            self.players[owner].civics.len(),
+            self.players[owner].techs.len(),
+            self.players[owner].diplomatic_favor,
+            self.players[owner].counters,
+        );
+        for cid in self.player_city_ids(owner) {
+            let c = &self.cities[&cid];
+            let y = self.city_yields(cid);
+            let l = self.city_yield_ledger(cid);
+            out += &format!(
+                "CITY {cid} {} pop {} loyalty {:?} culture {} works {:?} amenities {} pillaged {:?} queue {:?} CENTER {:?} TILES {:?} SPEC {:?} DIST {:?}\n",
+                c.name, c.pop, c.loyalty, y.culture, self.housed_great_works(owner).get(&cid),
+                self.city_amenity_surplus(c), c.pillaged_buildings, c.queue, l.center, l.tiles,
+                l.specialists, l.districts,
+            );
+        }
+        out
     }
 
     fn probe_stale_rates(&self, other: usize) {
@@ -2884,7 +2944,21 @@ impl Game {
                 );
             }
         }
-        panic!("{out}");
+        let stamp = self.query_memo.public_city_rates.borrow().entries[other]
+            .as_ref()
+            .unwrap()
+            .stamps
+            .stamp;
+        let then = PROBED.lock().unwrap().get(&(other, stamp)).cloned();
+        let then = then.unwrap_or_else(|| "never noted".to_string());
+        let now = self.probe_text(other);
+        out += &format!("\nKEPT AT {}", then.lines().next().unwrap_or(""));
+        for (a, b) in then.lines().skip(1).zip(now.lines()) {
+            if a != b {
+                out += &format!("\nTHEN {a}\nNOW  {b}");
+            }
+        }
+        panic!("t{} by {} {out}", self.turn, self.current);
     }
 
     fn public_science_and_culture_cached(
@@ -3037,6 +3111,8 @@ impl Game {
                         per_city,
                         amenities,
                     });
+                    drop(cache_guard);
+                    self.probe_note("partial", other, stamps.stamp);
                     if public_rate_audit_enabled() {
                         let fresh = self.public_science_and_culture(other);
                         assert_eq!(
@@ -3113,6 +3189,8 @@ impl Game {
             per_city,
             amenities,
         });
+        drop(cache_guard);
+        self.probe_note("full", other, stamps.stamp);
         (science, culture)
     }
 
