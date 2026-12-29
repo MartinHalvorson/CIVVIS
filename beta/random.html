@@ -1415,7 +1415,7 @@
               <b>The games.</b> Six players on Continents at Online speed, 250 turns, at Lv 4 to Lv 8, against Civilization VI&#8217;s own AI or an AI mod on <a href="../elo-rankings/">ELO Rankings</a>. A week of under 30 is read with the one before it.
             </p>
             <p class="rank-note">
-              <b>The same games.</b> Each week had its own mix of levels, mods and victories to aim for, so its plain win rate cannot be set beside another week&#8217;s. A model works out from every game what each of those is worth; what is left is the week&#8217;s strength. The figure is the share that strength would win of one fixed list, Deity games against Civilization VI&#8217;s own AI. It takes a gain to be worth the same at every level.
+              <b>The same games.</b> Each week had its own mix of difficulty levels, AI mods, and target victories, so raw win rates are not directly comparable. A regression model adjusts for those differences to isolate each week&#8217;s underlying strength, then projects what share of a fixed benchmark — Deity games against Civilization VI&#8217;s own AI — that strength would win (assuming strength gains translate evenly across difficulty levels).
             </p>
             <p class="rank-note">
               <b>At turn 100</b> each figure is the average over the games that got that far, won or lost, scored the same way with the civ we played counted too.
@@ -1457,8 +1457,8 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              A rule adds a thing when its amount stands three standard errors above no change, and adds none under two. Cities, districts and Production are one player&#8217;s at turn 100, science at the end of its game. <span id="civ-adding-over"></span>
-              Points are of the win rate, where 16.7% is an even share; a rule wins more or fewer when its 95% range is clear of no change. One rule can add several things, and win by more than any of them.
+              A rule counts as adding a metric when its effect is at least three standard errors above zero (and neutral below two). Cities, districts, and Production are measured per player at turn 100; science is measured at game end. <span id="civ-adding-over"></span>
+              Points are percentage points of win rate, where 16.7% is an even share; a rule wins more or fewer once its 95% range clears zero. One rule can raise several metrics and win by more than any single one explains.
             </p>
           </details>
         </section>
@@ -1680,8 +1680,8 @@
             <p class="rank-note"><b>A mark.</b> Cities, districts, science and Faith are as they stood at turn 100; no invasion is no rival&#8217;s attack on us by then. Games aiming for a Science or Religious victory count, if they reached turn 100.</p>
             <p class="rank-note"><b>How they were picked.</b> On the Deity games to December 23, 2026. There, among games of the same week, victories allowed and victory aimed for, those with three or four won 23 points more (19 to 28). They also sort the games at Lv 5 to 7, which had no part in picking them.</p>
             <p class="rank-note"><b>Which tell most.</b> With as many of the other marks, districts and science or Faith still went with about 15 points more; cities and no invasion with under 5, so they tell mostly through the other two.</p>
-            <p class="rank-note"><b>What they are for.</b> One mark more goes with about 8 points, so their weekly mean shows a change that works through them in about an eighth of the games the win rate needs.</p>
-            <p class="rank-note"><b>What they cannot say.</b> The marks tell a win, not what made it. The Days switch does not change this chart.</p>
+            <p class="rank-note"><b>What they are for.</b> Each extra mark correlates with about 8 percentage points of win rate, so tracking their weekly average detects changes in roughly one-eighth as many games as raw win rate needs.</p>
+            <p class="rank-note"><b>What they cannot say.</b> The marks correlate with winning; they do not prove what caused it. The Days switch does not change this chart.</p>
             <div class="civ-gap-wide" id="civ-marks-figures"></div>
           </details>
         </section>
@@ -1768,7 +1768,7 @@
             <summary>How it is counted</summary>
             <p class="rank-note"><b>The games</b> aim for Science, which take most of our Diplomatic victories. On a line, a week of under ten joins the week before it; the table has every week apart. The Victories allowed and Days switches do not change this chart.</p>
             <p class="rank-note"><b>The Statue of Liberty</b> pays four of the twenty Diplomatic Victory points. Ours to build, started and built are each the first turn that shows it, as a share of the games that have it on record. CIVVIS finishes it only as the winning move, or as a rival is about to win, so its wins are read by where it stood at turn 150.</p>
-            <p class="rank-note"><b>Points short.</b> Twenty less our points at the end of a game we lost. A World Congress session, every 20 turns, gave us two at the median (1,746 sessions of 260 Deity games, November 16 to December 24, 2026).</p>
+            <p class="rank-note"><b>Points short.</b> How many Diplomatic Victory points below 20 CIVVIS finished in lost games. A World Congress session, every 20 turns, gave us two at the median (1,746 sessions across 260 Deity games, November 16 to December 24, 2026).</p>
             <p class="rank-note"><b>The Diplomatic race.</b> Our points against the most any rival we had met held, and our Diplomatic Favor a turn, at the start of turn 150 or of the next two; a game that ended sooner is left out. Its wins are split between the games aiming for Science and all the others.</p>
             <div class="civ-gap-wide" id="civ-statue-figures"></div>
           </details>
@@ -1797,7 +1797,7 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note"><b>A Spaceport</b> stands from the first turn that shows one of ours finished; its turn is the median of the games that built one.</p>
-            <p class="rank-note"><b>Our launch.</b> The turn the Exoplanet Expedition, the last of the four stages, first showed, the median of the games that launched it, on a scale from turn 150. Stages done, in the table, is the mean at the game&#8217;s end.</p>
+            <p class="rank-note"><b>Our launch.</b> Median turn the Exoplanet Expedition (the fourth and final space stage) launched, plotted on an axis starting at turn 150. &#8220;Stages done&#8221; in the table is the mean completed by game end.</p>
             <p class="rank-note"><b>Turns after it.</b> The winning flights are those no rival beat, so they are the quick ones.</p>
             <p class="rank-note"><b>Flight, in the table.</b> The most light years a turn an Expedition flew, ours and any rival&#8217;s, the medians: one without help, and more for each laser station. A rival that wins soon after our launch leaves ours slow.</p>
             <p class="rank-note"><b>Offworld Mission.</b> The technology both laser stations need, whose prerequisites the game draws at random and hides. Its turn is the median of the games that learned it.</p>
@@ -1950,9 +1950,9 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note"><b>The test.</b> Chance decides whether a game plays with the rule on or off, so both sides run through the same days and versions of CIVVIS. A game can count in several rows.</p>
-            <p class="rank-note"><b>On less off.</b> Worked out for each victory aimed for under each set of allowed victories, then averaged by games. A rule made for one victory is read on the games aiming for it alone. A row needs ten games on each side that can be set against each other.</p>
-            <p class="rank-note"><b>Invaded</b> by another civilization before turn 100. At Deity such a game is won about a third as often (4% against 12% over 1,781 games to December 22, 2026), so a rule that keeps rivals off shows here long before it can in games won.</p>
-            <p class="rank-note"><b>The verdict</b> is won more or less, or invaded less or more, once a range is clear of zero. A test can stop once the rule cannot be worth 8 more games won in a hundred; until then it says about how many more games each side needs to rule that out.</p>
+            <p class="rank-note"><b>On minus off.</b> Computed within each matching setup (target victory and allowed victories), then averaged weighted by game count. A rule built for one victory is evaluated on games aiming for that victory alone. Each row requires at least ten comparable games on each side.</p>
+            <p class="rank-note"><b>Invaded</b> by another civilization before turn 100. At Deity such a game is won about a third as often (4% against 12% over 1,781 games to December 22, 2026), so a rule that deters invasions shows up here long before it can in games won.</p>
+            <p class="rank-note"><b>The verdict</b> flags a rule as winning more or less (or invaded more or less) once its 95% range clears zero. A test can stop once the rule can no longer be worth +8 percentage points of win rate; until then it estimates how many more games each side needs to rule that out.</p>
             <p class="rank-note"><b>The table.</b> Each pair is off / on, whatever victory the games aimed for. The Rivals, level and Victories allowed switches change it; Days does not.</p>
             <div class="civ-gap-wide" id="civ-screens-figures"></div>
           </details>
