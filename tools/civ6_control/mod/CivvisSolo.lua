@@ -142,7 +142,7 @@ X.CivvisSoloRelease = function(expected)
 	-- deactivation still uses the ordinary release on the next turn.
 	if not open.unmarked or Players[open.seat]:IsHuman() then X.CivvisSoloMark(open.seat, false); end
 	say("close", "human=" .. tostring(Players[open.seat]:IsHuman()) .. " seat=" .. open.seat .. " turn=" .. open.turn .. " why=" .. tostring(open.close)
-		.. " presses=" .. tostring(open.presses or 0));
+		.. " presses=" .. tostring(open.presses or 0) .. (open.quiet == "closed" and " quiet" or ""));
 	clear(open.seat);
 end
 
