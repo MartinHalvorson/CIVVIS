@@ -1,5 +1,9 @@
 # Replay a private Premier opening
 
+For independent seats, use [the FFA opening review](CPL_FFA_OPENINGS.md).
+It compares paired traces after play. The board importer below requires
+the eight-seat Premier layout.
+
 A [private 4v4 game](CPL_MATCHES.md) can supply its draft, the actual Better
 Balanced Maps grid, eight leaders and twelve city-states to a paired
 [simulator scrimmage](CPL_SCRIMMAGE.md). This lets two groups of CIVVIS
