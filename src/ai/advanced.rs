@@ -12486,17 +12486,39 @@ impl AdvancedAi {
     /// District projects cost the same, so the default governor took the first
     /// by name, `campus_research_grants`, for every goal. A Festival pays
     /// Culture and Great Writers, Artists and Musicians; Prayers pay the Faith
-    /// that buys Apostles. For Science the name already picks the right one,
-    /// and no district project earns Diplomatic points.
-    fn goal_project(&self, g: &Game) -> Option<&'static str> {
+    /// that buys Apostles. For Science the name already picks the right one on
+    /// smaller boards, while on large No-Barbarians planning boards we also
+    /// lend `campus_research_grants` explicitly for Science and Science-bound
+    /// adaptive seats so delegated fallback Wonder filtering and ISS/World
+    /// Games gates recognize the Science goal.
+    fn goal_project(&self, g: &Game, pid: usize) -> Option<&'static str> {
         if self.lane_lost {
             return None;
         }
-        match self.active_victory_target(g)? {
-            VictoryTarget::Culture => Some("theater_square_festival"),
-            VictoryTarget::Religion => Some("holy_site_prayers"),
+        match self.active_victory_target(g) {
+            Some(VictoryTarget::Culture) => Some("theater_square_festival"),
+            Some(VictoryTarget::Religion) => Some("holy_site_prayers"),
+            Some(VictoryTarget::Science) if self.large_no_barbarians_planning_game(g) => {
+                Some("campus_research_grants")
+            }
+            None if self.large_no_barbarians_planning_game(g)
+                && g.victory_conditions.science
+                && (self.science_drive_active()
+                    || self
+                        .plan
+                        .as_ref()
+                        .is_some_and(|plan| plan.strategy == GrandStrategy::Science)
+                    || (g.world_era >= 3 && g.players[pid].religion.is_none())) =>
+            {
+                Some("campus_research_grants")
+            }
             _ => None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn goal_project_for_test(&self, g: &Game, pid: usize) -> Option<&'static str> {
+        self.goal_project(g, pid)
     }
 
     /// An assigned victory can be off in the lobby. Checking only the
@@ -14111,7 +14133,7 @@ impl AdvancedAi {
         self.base.dig_museums_wanted = self.dig_museums_wanted(g, pid);
         // What an idle city runs. Lent the same way; see `goal_project`.
         let restore_goal_project = self.base.goal_project;
-        self.base.goal_project = self.goal_project(g);
+        self.base.goal_project = self.goal_project(g, pid);
         // The delegated governor's own Gold pass keeps the upgrade bills
         // `purchase_upkeep_floor` holds back. Lent for the call.
         let restore_reserve_floor = self.base.reserve_floor;

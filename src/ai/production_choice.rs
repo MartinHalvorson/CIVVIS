@@ -873,6 +873,87 @@ impl BasicAi {
         }
     }
 
+    /// Delegated-seat fallback Wonder selection when an explicit goal project
+    /// is active: skips dead religion-founding wonders (e.g. Stonehenge once we
+    /// already founded a religion or all Prophets are claimed), dead Statue of
+    /// Liberty when Diplomatic Victory is off, and (for Science-goal seats)
+    /// off-lane fallback Wonders with no Science, Production, Policy-slot,
+    /// Suzerain, Builder/Engineer, or major-Amenity payoff so idle cities fall
+    /// through to `campus_research_grants` instead of burning hundreds of
+    /// Production on off-lane Wonders.
+    pub(super) fn fallback_wonder_for_goal(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        goal_project: Option<&'static str>,
+    ) -> Option<Item> {
+        let Some(goal) = goal_project else {
+            return Self::fallback_wonder(g, pid, cid);
+        };
+        let host_refused_a_wonder_here = g
+            .blocked_wonders
+            .get(&cid)
+            .is_some_and(|wonders| !wonders.is_empty());
+        if host_refused_a_wonder_here {
+            return None;
+        }
+        let prophets_closed =
+            g.players[pid].religion.is_some() || g.religions_founded() >= g.max_religions();
+        let science_goal = goal == "campus_research_grants";
+        Self::available_wonders(g, pid, cid)
+            .into_iter()
+            .filter(|item| {
+                let Item::Wonder { wonder, .. } = item else {
+                    return false;
+                };
+                let Some(spec) = g.rules.wonders.get(wonder) else {
+                    return false;
+                };
+                if prophets_closed
+                    && spec
+                        .effects
+                        .get("religion_founding_site")
+                        .is_some_and(|v| *v > 0.0)
+                {
+                    return false;
+                }
+                if !g.victory_conditions.diplomatic && *wonder == "statue_of_liberty" {
+                    return false;
+                }
+                if !science_goal {
+                    return true;
+                }
+                spec.yields.science > 0.0
+                    || spec.amenity >= 2.0
+                    || spec.effects.iter().any(|(k, v)| {
+                        *v > 0.0
+                            && matches!(
+                                k.as_str(),
+                                "city_science_pct"
+                                    | "empire_science_pct"
+                                    | "city_production_pct"
+                                    | "empire_production_pct"
+                                    | "city_mine_quarry_production"
+                                    | "space_race_production"
+                                    | "space_race_production_pct"
+                                    | "free_random_techs"
+                                    | "suzerain_type_city_bonus_pct"
+                                    | "suzerain_type_empire_bonus_pct"
+                                    | "wildcard_policy_slots"
+                                    | "economic_policy_slots"
+                                    | "great_engineer_charges"
+                                    | "builder_charges"
+                                    | "free_builder"
+                            )
+                    })
+            })
+            .min_by(|left, right| {
+                g.item_cost_for_city(pid, cid, left)
+                    .total_cmp(&g.item_cost_for_city(pid, cid, right))
+                    .then_with(|| format!("{left:?}").cmp(&format!("{right:?}")))
+            })
+    }
+
     /// See `campus_before_harbor`: this city's first Campus at its best site,
     /// when the empire can build one here, the city holds none and none is
     /// already queued in it, and the city would finish it within
