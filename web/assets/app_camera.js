@@ -568,17 +568,16 @@ function fitFullWorldView(preservePresentation = false) {
 function wholeBoardShot() {
   // Fit in the frame the map is actually seen in (single pass, zero temp arrays).
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  const take = (q, r) => {
+  const take = (q, r, reach = 0) => {
     const cx = wrapX(S * SQ3 * (q + r / 2)), cy = wrapY(S * 1.5 * r);
     const rx = COSR * cx - SINR * cy, ry = SINR * cx + COSR * cy;
-    if (rx < minX) minX = rx; if (rx > maxX) maxX = rx;
-    if (ry < minY) minY = ry; if (ry > maxY) maxY = ry;
+    if (rx - reach < minX) minX = rx - reach; if (rx + reach > maxX) maxX = rx + reach;
+    if (ry - reach < minY) minY = ry - reach; if (ry + reach > maxY) maxY = ry + reach;
   };
   // The zones of Portals are public, like its gates: all of them, whatever
   // part of them a seat has seen.
   if (state.map.zones) {
-    for (const {center:[q, r], radius} of state.map.zones)
-      for (const [dq, dr] of DIRS) take(q + dq * radius, r + dr * radius);
+    for (const {center:[q, r], core} of state.map.zones) take(q, r, S * SQ3 * Math.sqrt(core));
   } else for (const tile of state.map.tiles) take(tile.pos[0], tile.pos[1]);
   const halfWidth = S * SQ3 / 2, halfHeight = S;
   minX -= halfWidth; maxX += halfWidth;

@@ -105,14 +105,16 @@ const assert = require("node:assert/strict");
 const DIRS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
 // The engine's layout (`zones` in crates/civvis-world/src/world/portals.rs).
 function layout(count, radius) {
-  const ring = []; let at = [DIRS[4][0] * radius, DIRS[4][1] * radius];
-  for (const [q, r] of DIRS) for (let i = 0; i < radius; i++) { ring.push(at); at = [at[0] + q, at[1] + r]; }
+  const core = Math.floor(3 * radius * radius / 4), crow = (q, r) => q*q + q*r + r*r, ring = [];
+  for (let q = -radius; q <= radius; q++) for (let r = -radius; r <= radius; r++)
+    if (crow(q, r) <= core && DIRS.some(([a, b]) => crow(q + a, r + b) > core)) ring.push([q, r]);
+  ring.sort(([a, b], [c, d]) => Math.atan2(b * SQ3 / 2, a + b / 2) - Math.atan2(d * SQ3 / 2, c + d / 2));
   const across = Math.ceil(Math.sqrt(count)), pitch = 2 * radius + 6, exits = count - 1;
   const lanes = Math.min(5, Math.floor(ring.length / exits));
   return Array.from({length:count}, (_, zone) => {
     const x = zone % across * pitch + pitch / 2, y = Math.floor(zone / across) * pitch + pitch / 2;
     const center = [x - (y >> 1), y];
-    return {center, radius, gates:Array.from({length:exits}, (_, i) => {
+    return {center, radius, core, gates:Array.from({length:exits}, (_, i) => {
       const mid = Math.floor((i * ring.length + (exits >> 1)) / exits);
       return {to:(zone + i + 1) % count + 1, tiles:Array.from({length:lanes}, (_, lane) => {
         const [q, r] = ring[(mid + ring.length + lane - (lanes >> 1)) % ring.length];
@@ -127,7 +129,7 @@ for (const [count, radius] of [[2, 9], [3, 8], [6, 13], [12, 11]]) {
   const zones = layout(count, radius), board = new Map(), link = new Map();
   zones.forEach((zone, i) => {
     for (let q = -radius; q <= radius; q++) for (let r = -radius; r <= radius; r++)
-      if (Math.abs(q + r) <= radius) { const p = [zone.center[0] + q, zone.center[1] + r]; board.set(key(p), {p, i}); }
+      if (q*q + q*r + r*r <= zone.core) { const p = [zone.center[0] + q, zone.center[1] + r]; board.set(key(p), {p, i}); }
     for (const gate of zone.gates) {
       const back = zones[gate.to - 1].gates.find(g => g.to === i + 1);
       gate.tiles.forEach((tile, lane) => link.set(key(tile), back.tiles[lane]));
@@ -169,14 +171,15 @@ const assert = require("node:assert/strict");
 // Six zones on a seat's own board: it has seen one tile and knows every zone.
 const zones = Array.from({length:6}, (_, i) => {
   const x = i % 3 * 36 + 18, y = Math.floor(i / 3) * 36 + 18;
-  return {center:[x - (y >> 1), y], radius:15, gates:[]};
+  return {center:[x - (y >> 1), y], radius:15, core:168, gates:[]};
 });
 let state = {map:{zones, tiles:[{pos:zones[0].center}]}};
 const opening = fitFullWorldView();
 assert.ok(opening.scale < .25, "this board fits above the floor of the other maps");
-for (const {center:[q, r], radius} of zones) for (const [dq, dr] of DIRS) {
-  const x = MAPW / 2 + (S * SQ3 * (q + dq * radius + (r + dr * radius) / 2) - cam.x) * cam.scale;
-  const y = MAPH / 2 + (S * 1.5 * (r + dr * radius) - cam.y) * cam.scale * .8;
+for (const {center:[q, r], core} of zones) for (let turn = 0; turn < 12; turn++) {
+  const reach = S * SQ3 * Math.sqrt(core), angle = turn * Math.PI / 6;
+  const x = MAPW / 2 + (S * SQ3 * (q + r / 2) + reach * Math.cos(angle) - cam.x) * cam.scale;
+  const y = MAPH / 2 + (S * 1.5 * r + reach * Math.sin(angle) - cam.y) * cam.scale * .8;
   assert.ok(x > 0 && x < MAPW && y > 0 && y < MAPH, "a zone is outside the opening shot");
 }
 const settle = () => {
