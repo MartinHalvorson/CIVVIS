@@ -41,6 +41,26 @@ Steam Workshop subscription, with no external app required.
 | **Eight distinct AI strategies** | **Trained in our simulator, verified in real Civ VI** |
 | ![Eight distinct strategies](workshop_gallery/03-eight-strategies.jpg) | ![Real Civ VI and live browser simulator](workshop_gallery/04-real-civ6-and-simulator.jpg) |
 
+### Version 16 in Single Player
+
+* The interface, map view and sound stay steady as each rival ends its turn.
+  You can pan, zoom, inspect a city or select a unit while rivals plan.
+  **Hide HUD between turns** in Advanced Setup hides the interface once for
+  the whole wait instead.
+* Rivals check more of their orders against what Civ VI did. They try
+  another way after a refused move, build, promotion or policy card, and
+  wait for a walk, attack or new city to finish before they plan on.
+* In games without teams and with at least three players, rivals stop making
+  friendships and alliances with a person who runs away with the game. They
+  can go to war over that person's Culture lead. While another rival can
+  still win by Religion, they leave this to the crusade.
+* New local games show the strategy names of the rivals you have met.
+  HolyRoller is now **LeapOfFaith**, TouristTrap is **CultureShock** and
+  ProdMaxxer is **HammerTime**. Saves keep the strategies they started with.
+* **Strongest** gives one of three, five or seven rivals the Religious race.
+* The pause menu shows an early Elo estimate from Online turn 10 or Standard
+  turn 20.
+
 ### Version 15 in Single Player
 
 * Rivals wait for a Friendly opinion and eight turns of contact at Standard
@@ -649,7 +669,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 15. Rivals wait before proposing friendship. Improve trade offers, visible combat and movement, and Barbarian Clans camp defense."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 16. The interface and sound stay steady while opponents play. Opponents follow through on more orders and answer a player who runs away with the game. New names: LeapOfFaith, CultureShock and HammerTime. Saves carry over."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
@@ -1017,11 +1037,10 @@ and verify the first steps, links, formatting and version against Change Notes.
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
    from the revision that built the item.
 
-   Steam published **version 14** on [December 28, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
-   Build `6c4a905a8b7b` uses the version 13 planners and the [interface changes](https://civvis.ai/github/pull/11995).
-   The downloaded copy matched all 93 files, totaling 48,224,674 bytes
-   under Steam manifest `9033319153903239538`. Use the preserved release
-   package for comparison.
+   Steam published **version 15** on [December 29, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
+   The downloaded copy of build `b3e587603b17` holds 91 files, totaling
+   45,062,702 bytes under Steam manifest `3361409268980664492`. Use the
+   preserved release package for comparison.
 
    To check just the files after the build artifacts expire, run this from
    the subscription directory (`steamapps/workshop/content/289070/3859997201`).
@@ -1038,11 +1057,14 @@ and verify the first steps, links, formatting and version against Change Notes.
            raise SystemExit(f"Unexpected entry: {path.name}")
        files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
    encoded = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
-   if hashlib.sha256(encoded).hexdigest() != "03db4f25968ceac29a756fc9b37d087cec23c0e6984edc37c09c71e95820951c":
-       raise SystemExit("Files differ from the published version 14")
-   print("Verified all 93 files of version 14 (6c4a905a8b7b)")
+   if hashlib.sha256(encoded).hexdigest() != "030d84297a21563f737aedcff67f86db3755d3dce35292915a3a996b6737f50f":
+       raise SystemExit("Files differ from the published version 15")
+   print("Verified all 91 files of version 15 (b3e587603b17)")
    PYTHON
    ```
+
+   For **version 14** (build `6c4a905a8b7b`), use digest
+   `03db4f25968ceac29a756fc9b37d087cec23c0e6984edc37c09c71e95820951c`.
 
    For **version 13** (build `6cbb43d68859`), use digest
    `2cb08d8ee966de3e04021eb6470ceedccf87894ea4666e2fa6e08034a63dbeba`.

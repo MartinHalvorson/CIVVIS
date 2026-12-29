@@ -46,8 +46,8 @@ In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’
 [*][b]CIVVIS stopped[/b] — Civ VI takes over unit orders. Reload your save to retry.
 [/list]
 
-[h2]What changed in version 15[/h2]
-The AI waits longer before proposing friendship. Rejected trades no longer leave gifts. The camera follows visible action and pauses when you pan. Barbarian Clans spearmen guard camps.
+[h2]What changed in version 16[/h2]
+The interface and sound stay steady while opponents play, and you can pan the map or inspect a city as you wait. Opponents follow through on more of their orders. They stop befriending a player who runs away with the game, and may go to war over a Culture lead. Strategy names show by default in new local games, and three have new names: LeapOfFaith (was HolyRoller), CultureShock (was TouristTrap) and HammerTime (was ProdMaxxer). Existing saves keep their opponents and settings.
 
 [url=https://civvis.ai/battle-civvis-ai-in-civ-6/]Setup guide and optional app[/url]  •  [url=https://civvis.ai/battle-civvis-ai-in-civ-6/#faq]FAQ[/url]  •  [url=https://civvis.ai/]Watch CIVVIS play[/url]  •  [url=https://civvis.ai/charts/elo-rankings/]Live Elo leaderboard[/url]  •  [url=https://civvis.ai/charts/win-analytics/]AI win rates[/url]
 
