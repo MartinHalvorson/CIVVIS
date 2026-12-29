@@ -118,8 +118,7 @@ impl AdvancedAi {
         spec: &crate::rules::WonderSpec,
         lane: GrandStrategy,
         equivalent: &mut crate::rules::Yields,
-        direct: &mut f64,
-    ) {
+    ) -> f64 {
         if !matches!(
             lane,
             GrandStrategy::Science
@@ -127,15 +126,17 @@ impl AdvancedAi {
                 | GrandStrategy::Religion
                 | GrandStrategy::Diplomacy
         ) {
-            return;
+            return 0.0;
         }
-        Self::add_kilwa_wonder_value(g, pid, cid, spec, lane, equivalent, direct);
-        Self::add_mausoleum_wonder_value(g, cid, spec, lane, equivalent, direct);
-        Self::add_pyramids_and_oracle_value(g, pid, cid, spec, lane, direct);
-        Self::add_policy_slot_and_governor_wonder_value(g, pid, spec, equivalent, direct);
+        let mut direct = 0.0;
+        Self::add_kilwa_wonder_value(g, pid, cid, spec, lane, equivalent, &mut direct);
+        Self::add_mausoleum_wonder_value(g, cid, spec, lane, equivalent, &mut direct);
+        Self::add_pyramids_and_oracle_value(g, pid, cid, spec, lane, &mut direct);
+        Self::add_policy_slot_and_governor_wonder_value(g, pid, spec, equivalent, &mut direct);
         if self.plays_planning_rules() {
             Self::add_bbg_empire_wonder_yields(g, pid, spec, lane, equivalent);
         }
+        direct
     }
 
     /// BBG-specific empire wonder payloads (`mods/better-balanced-game/wonders.json`):

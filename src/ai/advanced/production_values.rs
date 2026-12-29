@@ -311,15 +311,8 @@ impl AdvancedAi {
             GrandStrategy::Expansion | GrandStrategy::Recovery => {}
         }
 
-        self.add_cross_lane_strategic_wonder_effects(
-            g,
-            pid,
-            cid,
-            spec,
-            lane,
-            &mut equivalent,
-            &mut direct,
-        );
+        direct +=
+            self.add_cross_lane_strategic_wonder_effects(g, pid, cid, spec, lane, &mut equivalent);
 
         self.yield_value(equivalent, lane) * 45.0 + direct
     }
