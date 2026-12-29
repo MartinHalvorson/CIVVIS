@@ -1357,7 +1357,10 @@ ContextPtr:SetUpdate(function(dt)
 	end
 	-- Civ VI stands still behind the end of the game, in the middle of the winner's turn,
 	-- until the person leaves or plays on (single-20261224T124449Z t140).
-	if shows("EndGameMenu") then return; end
+	if shows("EndGameMenu") then
+		if cfg.SoloEmbedded == true then CivvisEmbedded.finishFrame(); end
+		return;
+	end
 	if open.sweep and not open.close and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then
 		if not pcall(open.sweep) then open.sweep = nil; end
 	end
@@ -1382,6 +1385,9 @@ ContextPtr:SetUpdate(function(dt)
 		pulsed = 0;
 		pcall(function() LuaEvents.CivvisControlPulse("TopPanel"); end);
 	end
+	-- A board delivered by a poll above already gets a draw
+	-- before the planner runs. Only a later delivery needs to wait.
+	if cfg.SoloEmbedded == true then CivvisEmbedded.finishFrame(); end
 	-- A seat whose controller stopped (no engine, an error) must not hold the
 	-- person's game: past the limit its turn is closed for it.
 	if seat ~= open.seat then since, seat = clock(), open.seat; return; end
