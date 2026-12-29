@@ -34,6 +34,9 @@ local quickDealsScreen = set([[AddAIOfferedItemsToDeal AddHumanOfferedItemsToDea
 local techTree = set("BuildTree HasCapability")
 -- ToolTipHelper.lua includes this extension in ProductionPanel.lua (1568,2976).
 local productionPanel = set("OnLocalPlayerChanged")
+-- MapSearchPanel.lua:1289 runs the extension in the UI, where a pending
+-- popup takes precedence over a text field (TunerUtilities.lua:187).
+local mapSearch = set("UIManager")
 -- MapLabelManager.lua:521,643 draws Gathering Storm labels for a revealed plot.
 -- UnitFlagManager.lua:560 handles changes in fog for the same overlay.
 -- Simple UI Adjustments uses the same extension in PlotInfo_Citizens.lua.
@@ -84,6 +87,7 @@ local function unknown(source, label)
     local found = {}
     local screen = label:match("^DiplomacyDealView_") and tradeScreen
         or label == "TechFilterFunctions_Civvis.lua" and techTree
+        or label == "MapSearchPanel_Civvis.lua" and mapSearch
         or label == "ToolTipLoader_CivvisProduction.lua" and productionPanel
         or label == "ToolTipLoader_CivvisMap.lua" and mapLabels
         or (label == "CivvisRivalsQuickDeals.lua" and quickDealsScreen or {})
@@ -96,6 +100,8 @@ end
 
 -- The check sees what it is meant to see, also in a function nobody calls.
 assert(unknown("local a = 1\nlocal function idle() return weight(a) end\nkept = 2\nreturn kept, Game", "x") == "weight (x:2)")
+assert(unknown("return UIManager:GetPopupStack()", "MapSearchPanel_Civvis.lua") == "")
+assert(unknown("return UIManager:GetPopupStack()", "x") == "UIManager (x:1)")
 
 assert(count >= 2 and scripts["CivvisRivals.lua"] and scripts["CivvisReport.lua"], "expected the scripts of the item")
 -- Its script asks Observe.lua only who plays for whom. The look at the board, which needs the table of victories, is there

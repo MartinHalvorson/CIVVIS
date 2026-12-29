@@ -1432,6 +1432,110 @@ for _, kind in ipairs({"City", "Unit"}) do
 	assert(calls == expected, "do not skip other " .. kind .. " panel animations")
 end
 
+-- The stock minimap closes its menu on each local player change. A
+-- search publishes close/open events too. Don't discard its results
+-- or the text being typed just because a rival ended its turn.
+do
+	local function minimap(name, mode)
+		local playing, published, state = {}, {}, {CivvisSoloMark={}}
+		local id, observer = 0, 0
+		local panel, button = {hidden=false}, {selected=mode ~= "unselected"}
+		local changed, claims, focus, cleared = 0, 0, false, 0
+		local search = name == "MapSearch"
+		local controls = {}
+		for _,box in ipairs({"MapSearchBox", "MapSearchFilterBox"}) do
+			controls[box] = {
+				HasFocus=function() return focus == box end,
+				TakeFocus=function() focus=box; claims=claims+1 end,
+			}
+		end
+		local target = search and mode ~= "unfocused" and (mode == "filter" and "MapSearchFilterBox" or "MapSearchBox")
+		focus = target
+		function button:IsSelected() return self.selected end
+		function button:SetSelected(set) self.selected = set end
+		function button:IsHidden() return mode == "blocked" end
+		function panel:IsHidden() return self.hidden end
+		local covered, other
+		local function visible() return {IsHidden=function() return false end} end
+		local function lookup(_, path)
+			local root = "/InGame/MinimapPanel/"
+			if path == root .. name .. "Panel" then
+				if mode == "replaced" then error("control unavailable") end
+				return panel
+			end
+			if path == root .. name .. "Button" and mode ~= "missing" then return button end
+			if other and path == root .. "LensPanel" then return visible() end
+			if covered and path == "/InGame/DiplomacyActionView" then return visible() end
+		end
+		local function clear() cleared=cleared+1 end
+		local env = setmetatable({
+			Controls=controls, ContextPtr={LookUpControl=lookup}, ExposedMembers=state,
+			UIManager={GetPopupStack=function() return mode == "popup" and { "new" } or {} end},
+			Game={GetLocalPlayer=function() return id end, GetLocalObserver=function() return observer end},
+			Events={GameCoreEventPublishComplete=event(published)}, LuaEvents={CivvisSoloPlaying=event(playing)},
+			OnLocalPlayerChanged=function(to, from)
+				assert(from ~= nil and to ~= nil)
+				changed=changed+1; clear()
+			end,
+			OnMapSearchPanelClosed=clear, OnMapSearchPanelOpened=clear,
+		}, {__index=_G})
+		run("MapSearchPanel_Civvis.lua", env)
+		function panel:SetHide(hide)
+			if self.hidden == hide then return end
+			self.hidden = hide
+			if hide then focus = false end
+			if search then
+				if hide then env.OnMapSearchPanelClosed() else env.OnMapSearchPanelOpened() end
+			end
+		end
+		local function switch(to)
+			local from = id
+			id, observer = to, to
+			env.OnLocalPlayerChanged(mode == "stale event" and from or id, from)
+			panel:SetHide(true)
+			button:SetSelected(false)
+		end
+		if mode ~= "inactive" then fire(playing); fire(playing) end
+		local open = {person=0, seat=1, paired=mode ~= "unpaired"}
+		state.CivvisSoloHandoff, state.CivvisSoloViewer = open, 0
+		if mode == "no viewer" then state.CivvisSoloViewer=nil end
+		switch(1)
+		assert(panel.hidden and not button.selected and not focus)
+		if mode == "split" then fire(published) end
+		if mode == "reload" then state.CivvisSoloMark={} end
+		covered, other = mode == "covered", mode == "other"
+		if mode == "earlier return" then
+			state.CivvisSoloHandoff, state.CivvisSoloViewer = nil, nil
+			open.returned = state.CivvisSoloMark
+		end
+		if mode == "abandoned" then open.paired = nil end
+		switch(0)
+		state.CivvisSoloHandoff, state.CivvisSoloViewer = nil, nil
+		if mode == "observer" then observer=1 end
+		if mode ~= "unconfirmed" then open.returned=state.CivvisSoloMark end
+		fire(published)
+		local keep = mode == "paired" or mode == "filter" or mode == "unfocused" or mode == "earlier return"
+		assert(panel.hidden ~= keep and button.selected == keep, name.." "..mode)
+		assert(claims == (keep and target and 1 or 0))
+		if keep and search then
+			assert(cleared == 0 and changed == 0 and focus == target)
+			panel:SetHide(true)
+			assert(cleared == 1, "the person's own close still clears results")
+			panel:SetHide(false)
+			assert(cleared == 2, "the person's own next search is fresh")
+		else
+			assert(cleared > 0, name.." "..mode)
+		end
+		local last = changed
+		switch(1); fire(published)
+		assert(panel.hidden and changed == last+1)
+	end
+	for _,name in ipairs({"MapSearch","Lens","MapOptions","MapPinList"}) do minimap(name,"paired") end
+	for _,mode in ipairs({"unfocused","filter","inactive","missing","blocked","unpaired","unconfirmed","reload",
+			"observer","covered","other","no viewer","split","stale event","earlier return","abandoned",
+			"replaced","unselected","popup"}) do minimap("MapSearch",mode) end
+end
+
 -- MapLabelManager builds labels while the temporary rival is local.
 -- A satellite can reveal the full map here. Pass through every plot
 -- update for the person, including a return in the same publication.
