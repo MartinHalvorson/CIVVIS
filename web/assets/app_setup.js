@@ -7384,7 +7384,7 @@ const NOTE_HELD = {"queue finishes within one turn": "the city finishes this fir
   "early settler floor": "more early Settlers come first", "military queue protected during a major war": "soldiers come first in a major war"};
 const NOTE_PHRASES = [
   [/\bcity: (\d+)\b/, (words, id) => { const city = state?.cities?.find(city => city.id === +id); return city ? `city: ${city.name}` : words; }],
-  [/^the host's rows put (.+) at (\d+) of this unit's charges within the eligible campaigns$/, "cheapest city to convert next: $1, for $2 of this unit's charges"],
+  [/^the host's rows put (.+) at (\d+) of this unit's charges within the eligible campaigns$/, "cheapest city to convert next: $1, for $2 of this unit’s charges"],
   [/^No Settler: the walker would take no free seat from (.+)$/i, "No Settler: no good site is within reach of $1"],
   [/\bno site the walker would accept lies within reach\b/, "no good site lies within reach"],
   [/^(\d+) cities and (\d+) walking against (?:a (?:target|floor) of )?(\d+)(?: planned)?\b/, (_, cities, walking, wanted) => noteSites(cities, walking, wanted)],
@@ -7458,10 +7458,10 @@ const NOTE_PHRASES = [
   [/ -> /g, " to "],
   [/\bthe city is below settler_min_pop\b/i, "the city is too small for one"],
   [/\bpast settler_stop_turn\b/i, "it is too late in the game for another"],
-  [/\bafter a host queue release\b/, "after the game cleared the city's build list"],
+  [/\bafter a host queue release\b/, "after the game cleared the city’s build list"],
   [/\bunquoted host turn\(s\) left\b/, "with no word yet on the turns left"],
   [/^the religion lane still needs a religion\b/, "a Religious victory still needs a religion"],
-  [/\bahead of the lane's portfolio\b/, "ahead of the plan's other cards"],
+  [/\bahead of the lane's portfolio\b/, "ahead of the plan’s other cards"],
   [/\bthe assigned lane\b/, "the victory it was told to aim for"],
   [/\bTrade \{ player: (\d+), offer: .*? \} \}/, (_, id) => `a deal with ${state?.players?.[id]?.civ || `player ${id}`}`],
   [/^Settler HELD short of /, "Settler held up short of "],
@@ -7578,8 +7578,8 @@ function emergencyRow(emergency, seat) {
     (member ? ` · ${seatOwn(seat)} score ${compactStat(emergency.contributions?.[seat] ?? 0)}` : "");
   // Canada's ability doubles what a member earns, not what a target does.
   const words = `Its members win ${emergencyGoal(emergency)}.` + (member
-    ? ` Score 1 a turn for each ${religious ? "religious unit in that city's land"
-      : `military unit in ${target}'s land, 5 for each attack on its cities and 5 for each of its units killed`}.` +
+    ? ` Score 1 a turn for each ${religious ? "religious unit in that city’s land"
+      : `military unit in ${target}’s land, 5 for each attack on its cities and 5 for each of its units killed`}.` +
       ` If they win, any score above 0 earns ${state.players[seat]?.civ === "Canada" ? 200 : 100} Favor.`
     : seat === emergency.target ? ` If they do not, ${SPEC ? `${target} earns` : "you earn"} 200 Favor.` : "");
   return `<div class="row"><span class="muted">${REQUEST_NAMES[emergency.kind] || titleCase(emergency.kind)}</span>` +
@@ -7597,7 +7597,7 @@ function sessionWords(request) {
 const COMPETITION_SCORES = {
   EMERGENCY_WORLDS_FAIR: ["1 for each Great Person point earned", 1],
   EMERGENCY_WORLD_GAMES: ["50 for each Train Athletes project, and each turn 1 for every Stadium and Aquatics Center", 1],
-  EMERGENCY_CLIMATE_ACCORDS: ["each turn, how far CO₂ output is below the biggest polluter's; 100 for each power plant decommissioned", 2],
+  EMERGENCY_CLIMATE_ACCORDS: ["each turn, how far CO₂ output is below the biggest polluter’s; 100 for each power plant decommissioned", 2],
   EMERGENCY_SPACE_STATION: ["30 for each Train Astronauts project, and each turn 5 for every Spaceport and 1 for every Campus", 1],
   EMERGENCY_SEND_AID: ["200 for each Send Aid project, 1 for each Gold given; war with whoever asked, or more CO₂ than average, costs points", 2],
   EMERGENCY_SEND_MILITARY_AID: ["200 for each Send Aid project, 1 for each Gold given; war with whoever asked costs points", 2],
