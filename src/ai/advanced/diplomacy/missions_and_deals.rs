@@ -375,7 +375,7 @@ fn acute_recovery_peace_accepts_modest_non_city_tribute_with_frozen_parity() {
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
     let (worth, accept) = ai.deal_response(&g, 0, &deal, &plan);
     assert!(
-        worth < 0.0 && worth >= -180.0,
+        (-180.0..0.0).contains(&worth),
         "fixture: modest negative peace worth ({worth})"
     );
     assert!(
