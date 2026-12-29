@@ -13178,10 +13178,8 @@ fn player_stats_name_unrated_controllers_only_when_they_hold_the_seat() {
             "CIVVIS default"
         };
         assert_eq!(p["ai_controller"], expected);
-        assert!(p["ai_player"]
-            .as_str()
-            .unwrap()
-            .contains(p["ai_name"].as_str().unwrap()));
+        assert!(p["ai_player"].as_str().unwrap().contains(expected));
+        assert_ne!(p["ai_name"], expected);
         for key in ["player_username", "ai_username", "ai_agent", "ai_elo"] {
             assert!(p.get(key).is_none(), "{key} on seat {seat}");
         }
@@ -13190,8 +13188,14 @@ fn player_stats_name_unrated_controllers_only_when_they_hold_the_seat() {
     session
         .seat_strategy_at(0, "jack@science+no-city-limit")
         .unwrap();
+    let custom = &session.state()["players"][0];
+    assert_eq!(custom["ai_controller"], "JackOfAllTrades*");
+    assert!(custom["ai_player"]
+        .as_str()
+        .unwrap()
+        .contains("JackOfAllTrades*"));
     assert_eq!(
-        session.state()["players"][0]["ai_controller"],
+        custom["ai_strat_label"],
         "JackOfAllTrades@science+no-city-limit"
     );
     session.seat_rivals("holy").unwrap();

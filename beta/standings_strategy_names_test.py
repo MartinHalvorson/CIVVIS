@@ -1,4 +1,4 @@
-"""The CIV cell identifies the controller when Player does not."""
+"""Each visible CIVVIS controller appears once, in Player or under CIV."""
 
 import pathlib
 import shutil
@@ -67,27 +67,27 @@ playerHudShedColumns.clear();
 assert.equal(playerHudColumnFloor(civ, style), 110);
 assert.doesNotMatch(render(agent), /MoonshotMaven/);
 
-// The house fleet has a nickname in Player even on a wide screen.
+// Keep the nickname in the tooltip. The displayed name identifies the AI.
 const house = {id:2, civ:"Rome", ai_name:"HorizonBuilder", ai_controller:"CIVVIS default",
-  ai_player:"Lv 4 (Prince) CIVVIS HorizonBuilder 20261229"};
-const takeover = {...house, ai_controller:"SiegeTheDay"};
+  ai_player:"Lv 4 (Prince) CIVVIS default 20261229"};
+const takeover = {...house, ai_controller:"SiegeTheDay", ai_player:"Lv 4 (Prince) CIVVIS SiegeTheDay 20261229"};
 playerHudColumnMinPx.clear();
 state.players = [house];
-for (const narrow of [false, true]) {
-  if (narrow) playerHudShedColumns.add("player");
-  assert.match(render(house), /class="civ-strategy-name">CIVVIS default</);
-  assert.ok(render(house).includes(house.ai_player));
-  assert.match(render(takeover), /class="civ-strategy-name">SiegeTheDay</);
-  assert.match(render(takeover), /aria-label="[^"]*SiegeTheDay/);
-  assert.ok(playerHudColumnFloor(civ, style) > 68);
-  assert.doesNotMatch(render({...house, met:false}), /civ-strategy-name/);
-  assert.doesNotMatch(render({...takeover, player_username:"Player"}), /civ-strategy-name/);
-  playerHudHiddenColumns.add("player");
-  for (const p of [house, takeover, agent]) assert.doesNotMatch(render(p), /civ-strategy-name/);
-  assert.equal(playerHudColumnFloor(civ, style), 68);
-  playerHudHiddenColumns.clear();
-}
-const custom = {...house, ai_controller:"JackOfAllTrades@science+no-city-limit"};
+for (const p of [house, takeover]) assert.doesNotMatch(render(p), /civ-strategy-name/);
+playerHudShedColumns.add("player");
+assert.match(render(house), /class="civ-strategy-name">CIVVIS default</);
+assert.ok(render(house).includes(house.ai_player) && render(house).includes(house.ai_name));
+assert.match(render(takeover), /class="civ-strategy-name">SiegeTheDay</);
+assert.match(render(takeover), /aria-label="[^"]*SiegeTheDay/);
+assert.ok(playerHudColumnFloor(civ, style) > 68);
+assert.doesNotMatch(render({...house, met:false}), /civ-strategy-name/);
+assert.doesNotMatch(render({...takeover, player_username:"Player"}), /civ-strategy-name/);
+playerHudHiddenColumns.add("player");
+for (const p of [house, takeover, agent]) assert.doesNotMatch(render(p), /civ-strategy-name/);
+assert.equal(playerHudColumnFloor(civ, style), 68);
+playerHudHiddenColumns.clear();
+const custom = {...house, ai_controller:"JackOfAllTrades*", ai_player:"Lv 4 (Prince) CIVVIS JackOfAllTrades*",
+  ai_strat_label:"JackOfAllTrades@science+no-city-limit"};
 const altered = render(custom);
 assert.match(altered, /class="civ-strategy-name">JackOfAllTrades[*]</);
 assert.ok(altered.includes("JackOfAllTrades@science+no-city-limit"));
