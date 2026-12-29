@@ -230,7 +230,7 @@ def card_how_it_works() -> str:
     </table>
   </div>
   <div class="footer">
-    <span><b>Rulesets:</b> Standard Rules · Rise &amp; Fall · Gathering Storm · <b>Never modifies base files</b></span>
+    <span><b>Windows · macOS · Linux / Steam Deck</b> · Standard Rules, Rise &amp; Fall &amp; Gathering Storm</span>
     <span class="url">Watch live AI games &amp; Elo rankings → civvis.ai</span>
   </div>
 """
@@ -385,7 +385,7 @@ def card_three_step_setup() -> str:
       </div>
     </div>
     <div class="help-bar">
-      <b>Can’t find Choose AI?</b> Enable <b>CIVVIS AI fix</b> under <b>Additional Content → Mods</b>. Works with Quick Deals, Detailed Map Tacks &amp; Extended Policy Cards. Unsubscribing never alters base game files.
+      <b>Can’t find Choose AI?</b> Enable <b>CIVVIS AI fix</b> in <b>Additional Content → Mods</b> and disable other AI overhauls (RHAI, Real Strategy, AI+). Compatible with Quick Deals &amp; Detailed Map Tacks; unsubscribing never alters base files.
     </div>
   </div>
   <div class="footer">

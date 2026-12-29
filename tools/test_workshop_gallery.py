@@ -60,6 +60,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             "Zero hidden cheats",
             "RHAI",
             "CIVVIS AI fix",
+            "Windows · macOS · Linux / Steam Deck",
         ):
             self.assertIn(phrase, how)
 
@@ -75,6 +76,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             "Reports → Global",
             "CIVVIS active",
             "Additional Content → Mods",
+            "RHAI, Real Strategy, AI+",
         ):
             self.assertIn(phrase, setup)
 
