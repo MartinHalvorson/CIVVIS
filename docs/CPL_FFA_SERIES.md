@@ -93,6 +93,13 @@ separate from development and control games.
   seat can be eliminated before it acts. A player appearing during
   resolution increments `unplanned_seats`. Inspect both counts alongside
   applied orders and drops. An aborted game cannot enter the results.
+* Inspect `forced_resolutions` for a city decision completed by the host
+  after the submitted orders ran out. Counts cover the entire table.
+  An extra answer has no player receipt. Check this especially when
+  measuring limited inputs. The primary comparison retains every pair.
+  On a scored series with such answers, `without_forced` also counts
+  outcomes on the remaining pairs. Selection by what happened during
+  play makes this a diagnostic only.
 * Review exits with a nonzero status for missing pairs or invalid evidence.
   Missing pairs and unresolved unit separation keep `firsts` null. The
   `review` list records any fixture, arm, seat and turn with unconfirmed

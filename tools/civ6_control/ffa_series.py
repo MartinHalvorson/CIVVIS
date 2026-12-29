@@ -316,6 +316,7 @@ def review(root, expected):
     seen = set()
     outcomes = []
     flags = []
+    resolutions = []
     victories = {arm: Counter() for arm in ARMS}
     winners = {arm: Counter() for arm in ARMS}
     focal_victories = {arm: Counter() for arm in ARMS}
@@ -338,6 +339,12 @@ def review(root, expected):
         require(opening not in seen, "repeated opening")
         seen.add(opening)
         outcomes.append(audit.outcome(arms))
+        forced = {arm: row["orders"]["forced"] for arm, row in arms.items()}
+        if any(forced.values()):
+            # A mandatory city decision can be filled in by the host
+            # even after a player's entire budget was consumed. There is
+            # no player receipt to count for that extra action.
+            resolutions.append(dict(fixture=i, **forced))
         flags.extend(dict(fixture=i, arm=arm, seat=entry["seat"], turn=entry["turn"])
                      for arm, row in arms.items() for entry in row["separation"] if entry["review"])
         for arm, row in arms.items():
@@ -359,6 +366,7 @@ def review(root, expected):
             samples[t].append({k: after[t][k] - before[t][k] for k in metrics})
     summary = dict(digest=expected, review=flags, planned=len(games), recorded=len(seen), missing=missing,
                    incomplete_attempts=len(list(root.glob("*.partial"))),
+                   forced_resolutions=resolutions, without_forced=None,
                    outcomes=Counter(outcomes), victories=victories, firsts=None,
                    winners=winners, focal_victories=focal_victories,
                    checkpoints={}, planning_us={}, orders=diagnostics, focal_orders=focal,
@@ -376,6 +384,11 @@ def review(root, expected):
     # Do not turn a development cutoff or a selected subset into a series result.
     if not missing and not flags and record["options"]["through"] is None:
         summary["firsts"] = paired(outcomes)
+        if resolutions:
+            # Never replace the full comparison with a postgame subset.
+            omit = {row["fixture"] for row in resolutions}
+            rest = Counter(outcome for i, outcome in enumerate(outcomes) if i not in omit)
+            summary["without_forced"] = dict(pairs=sum(rest.values()), outcomes=rest)
     return summary
 
 

@@ -298,6 +298,21 @@ class Series(unittest.TestCase):
             self.assertEqual(2, run.call_count)
             self.assertEqual(1, self.review()["incomplete_attempts"])
 
+    def test_mandatory_answers_are_visible_without_changing_the_primary_comparison(self):
+        plan = self.create(pairs=3)
+        for i in range(3):
+            rows = sample(plan, i)
+            if i == 1:
+                rows[0]["orders"]["forced"] = 2
+                rows[1]["orders"]["forced"] = 1
+            series.receipt(self.root, i).write_bytes(encode(rows))
+            result = self.review()
+            if i < 2:
+                self.assertIsNone(result["without_forced"])
+        self.assertEqual([dict(fixture=1, reference=2, candidate=1)], result["forced_resolutions"])
+        self.assertEqual(3, result["firsts"]["candidate_first"])
+        self.assertEqual(dict(pairs=2, outcomes=dict(gained_first=2)), result["without_forced"])
+
     def test_unconfirmed_separation_withholds_the_whole_series(self):
         plan = self.create()
         rows = sample(plan)
