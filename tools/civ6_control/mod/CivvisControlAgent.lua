@@ -3254,6 +3254,48 @@ function CivvisK.mirrorCities(subject, row)
 	end
 end
 
+-- These names belong only to the observer's standings. Never ask the
+-- gameplay script to deal a seat, or send its current plan to a decider.
+function CivvisK.mirrorStrategy(id, player, row)
+	if cfg.Hotseat then
+		-- Dev Playtesting has the launcher's full assignment. A seat's own
+		-- context has only its own VictoryLane, even at a mixed table.
+		if cfg.HotseatPersonBoard and cfg.HotseatSeat == nil then
+			for _, seat in ipairs(cfg.HotseatSeats or {}) do
+				if tonumber(seat) == id then
+					row.hotseat_lane = (cfg.HotseatSeatLanes or {})[tostring(id)] or cfg.VictoryLane;
+					return;
+				end
+			end
+		end
+		return;
+	end
+	-- Only unattended games supply AiFixSeats. A trial and the published
+	-- mod can share a game, with separate properties and disjoint seats.
+	if not cfg.AiFixSeats or cfg.AiFixSeats == "" then return; end
+	local function listed(seats)
+		return seats and ("," .. seats .. ","):find("," .. id .. ",", 1, true);
+	end
+	local asked = listed(cfg.AiFixSeats);
+	if not asked and not (cfg.AiFixTrial and listed(cfg.AiFixRest)) then return; end
+	if player:IsHuman() then return; end
+	local prefix = cfg.AiFixTrial and asked and "CivvisTrialRivals" or "CivvisRivals";
+	-- Same identity as rivals/StrategyNames.lua. The site draw survives
+	-- reloads. The first field of Memory1 is the opening, the second can
+	-- change, and ForwardSettle shares JackOfAllTrades' opening.
+	local lineup = try(function() return GameConfiguration.GetValue("CIVVIS_LINEUP"); end, nil);
+	if lineup == "site" or not lineup then
+		local deal = try(function() return Game:GetProperty(prefix .. "Site1"); end, nil);
+		if type(deal) == "string" then
+			row.civvis_opening = ("," .. deal .. ","):match("," .. id .. "=(%a+),");
+			if row.civvis_opening then return; end
+		end
+	end
+	local memory = player:GetProperty(prefix .. "Memory1");
+	local opening = type(memory) == "string" and memory:match("^(%a+)|");
+	if opening then row.civvis_opening = lineup == "forward" and "forward" or opening; end
+end
+
 function CivvisK.mirrorStandings(pid, alive, stats, rivals, publicEmpireStats, suzerains)
 	local public = { [pid] = stats };
 	for _, rival in ipairs(rivals) do public[rival.player] = rival.public_stats; end
@@ -3293,6 +3335,7 @@ function CivvisK.mirrorStandings(pid, alive, stats, rivals, publicEmpireStats, s
 		local roster = id == pid and totals or try(function() return CivvisK.unitTotals(player); end, nil);
 		if roster then row.unit_count, row.military_unit_count = roster.unit_count, roster.military_unit_count; end
 		pcall(CivvisK.mirrorCities, player, row);
+		if id ~= pid then pcall(CivvisK.mirrorStrategy, id, player, row); end
 		rows[#rows + 1] = row;
 	end
 	for _, id in ipairs(alive) do pcall(record, id, Players[id]); end

@@ -3020,19 +3020,16 @@ impl Session {
             {
                 continue;
             }
-            // A mirrored game says who is really at each seat: the lane our
-            // decider is playing at ours, Civilization VI's own AI at its
-            // level everywhere else. No name is generated for either, since
-            // nothing in this process is playing them.
+            // The host tells the mirror who plays each seat. Never deal a
+            // site player or generate a nickname for a game played elsewhere.
             if let Some(table) = &self.mirror {
                 let seat = if id == table.seat {
                     let level = crate::strategies::seat_level(&self.game, id);
                     crate::strategies::live_seat_json(table.lane, level, built.as_deref())
                 } else {
-                    crate::strategies::civ6_ai_seat_json(
-                        &self.game.difficulty,
-                        table.rivals_mod.as_deref(),
-                    )
+                    table
+                        .standings
+                        .rival_seat(&self.game, id, table.rivals_mod.as_deref())
                 };
                 if let (Some(player), Value::Object(seat)) = (player.as_object_mut(), seat) {
                     player.extend(seat);
