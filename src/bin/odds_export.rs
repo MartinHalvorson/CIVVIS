@@ -169,8 +169,15 @@ fn victories(named: &str) -> VictoryConditions {
     let on = |lane: &str| named.is_empty() || named.split(',').any(|word| word == lane);
     for word in named.split(',').filter(|word| !word.is_empty()) {
         assert!(
-            ["science", "culture", "religious", "diplomatic", "domination", "score"]
-                .contains(&word),
+            [
+                "science",
+                "culture",
+                "religious",
+                "diplomatic",
+                "domination",
+                "score"
+            ]
+            .contains(&word),
             "unknown victory {word}"
         );
     }
@@ -292,7 +299,6 @@ fn main() {
     let jobs: usize = number(&args, "--jobs", "4");
     let first_seed: u64 = number(&args, "--start-seed", "940000");
     let players: usize = number(&args, "--players", "4");
-    let turns: u32 = number(&args, "--turns", "220");
     let controller = option(&args, "--controller", "basic");
     let roster = controller == "roster";
     // A table of agents is the size's own world unless told otherwise.
@@ -306,6 +312,8 @@ fn main() {
     };
     let width: i32 = number(&args, "--width", &own(size.width, "32"));
     let height: i32 = number(&args, "--height", &own(size.height, "22"));
+    // The Elo tables' length of game.
+    let turns: u32 = number(&args, "--turns", &own(250, "220"));
     let city_states: usize = number(
         &args,
         "--city-states",
@@ -329,7 +337,10 @@ fn main() {
     // How many seats of each table the site's house rivals take: the fleet that
     // plays against a person, which nothing rates.
     let house: usize = number(&args, "--house", "0");
-    assert!(house == 0 || roster && house < players, "--house wants a roster table");
+    assert!(
+        house == 0 || roster && house < players,
+        "--house wants a roster table"
+    );
     let open = victories(&option(&args, "--victories", ""));
     let difficulty = option(&args, "--difficulty", "prince");
     let speed = option(&args, "--speed", "online");
