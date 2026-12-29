@@ -144,3 +144,40 @@ fn with_the_ocean_open_it_leaves_the_last_fog_of_its_own_shore() {
         Some(ashore)
     );
 }
+
+#[test]
+fn half_of_the_searchers_stay_on_their_own_shore() {
+    let (mut g, corps, start) = at_sea(3, true);
+    let ai = crusader();
+    let (uid, others) = (corps[0], &corps[1..]);
+    for pos in g.wdisk(start, 1) {
+        g.map.tiles.get_mut(&pos).unwrap().terrain = "plains".into();
+    }
+    let unseen = g.map.tiles.values().filter(|tile| tile.assumed_navigable);
+    let unseen: Vec<Pos> = unseen.map(|tile| tile.pos).take(2).collect();
+    let (sea, ashore) = (unseen[0], unseen[1]);
+    let tile = g.map.tiles.get_mut(&ashore).unwrap();
+    (tile.assumed_navigable, tile.assumed_traversable) = (false, true);
+    let look = |first: Pos, second: Pos| {
+        let mut goals = ai.charting_goals.borrow_mut();
+        goals.insert(others[0], first);
+        goals.insert(others[1], second);
+        drop(goals);
+        ai.looks_past_the_shore(&g, 0, uid)
+    };
+    assert!(look(ashore, ashore), "nobody looks there yet");
+    assert!(look(sea, ashore), "half do");
+    assert!(!look(sea, sea), "enough do");
+    // The goal of a unit that is gone does not count.
+    let gone = others[1];
+    g.remove_unit(gone);
+    ai.charting_goals.borrow_mut().insert(others[0], ashore);
+    assert!(ai.looks_past_the_shore(&g, 0, uid));
+    ai.charting_goals.borrow_mut().insert(others[0], sea);
+    assert!(!ai.looks_past_the_shore(&g, 0, uid));
+    // One already at sea goes on.
+    let tile = g.units[&uid].pos;
+    g.map.tiles.get_mut(&tile).unwrap().terrain = "ocean".into();
+    assert!(g.is_embarked(&g.units[&uid]));
+    assert!(ai.looks_past_the_shore(&g, 0, uid));
+}

@@ -22,7 +22,9 @@
 //! had converted everybody it knew by turn 53 and had Cartography by turn 60,
 //! and first saw the last rival at turn 84: the corps combed the fog of its own
 //! shore. So once the ocean is open and no city of a rival it still needs is
-//! known, the spreaders look over the water first and drop the goals ashore.
+//! known, half of the spreaders that look for one look over the water first and
+//! drop their goals ashore. With all of them at sea a rival that lives further
+//! along the same land was found later.
 
 use super::*;
 
@@ -84,9 +86,29 @@ impl AdvancedAi {
             .find(|goal| g.route_step(uid, *goal, 1).is_some())
     }
 
-    /// Whether the seat's spreaders may cross the ocean, and so look there first.
-    pub(super) fn looks_past_the_shore(&self, g: &Game, pid: usize) -> bool {
-        self.plays_planning_rules() && BasicAi::naval_recon_can_cross_ocean(g, pid)
+    /// Whether `uid` looks past the shore first: the ocean is open to the seat,
+    /// and it is at sea already or no more than half of the others look there.
+    pub(super) fn looks_past_the_shore(&self, g: &Game, pid: usize, uid: u32) -> bool {
+        if !self.plays_planning_rules() || !BasicAi::naval_recon_can_cross_ocean(g, pid) {
+            return false;
+        }
+        if g.is_embarked(&g.units[&uid]) {
+            return true;
+        }
+        // Of the others that are still under way: a dead unit's goal and one that
+        // has been seen stay listed for a while.
+        let goals = self.charting_goals.borrow();
+        let (mut sailing, mut all) = (0, 0);
+        for (other, goal) in goals.iter() {
+            let Some(tile) = g.map.get(*goal).filter(|tile| g.rules.is_unknown(tile)) else {
+                continue;
+            };
+            if *other != uid && g.units.contains_key(other) {
+                all += 1;
+                sailing += usize::from(tile.assumed_navigable);
+            }
+        }
+        2 * sailing <= all
     }
 
     /// [`Self::water_edge_goal`] for a unit that may cross the ocean, which looks
@@ -98,7 +120,7 @@ impl AdvancedAi {
         uid: u32,
         threats: &[BarbarianCaptureThreat],
     ) -> Option<Pos> {
-        self.looks_past_the_shore(g, pid)
+        self.looks_past_the_shore(g, pid, uid)
             .then(|| self.water_edge_goal(g, pid, uid, threats))
             .flatten()
     }

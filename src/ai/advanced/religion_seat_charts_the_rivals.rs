@@ -654,7 +654,7 @@ impl AdvancedAi {
         // still serves an unconverted under-charted rival (so flipping a rival
         // releases spreaders immediately instead of walking into its backfield).
         let kept = self.charting_goals.borrow().get(&uid).copied();
-        let sails = all_anchors.is_empty() && self.looks_past_the_shore(g, pid);
+        let sails = all_anchors.is_empty() && self.looks_past_the_shore(g, pid, uid);
         if let Some(goal) = kept.filter(|goal| {
             open(*goal)
                 && (!sails || g.map.get(*goal).is_some_and(|tile| tile.assumed_navigable))
