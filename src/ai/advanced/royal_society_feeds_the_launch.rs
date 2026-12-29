@@ -399,6 +399,7 @@ impl AdvancedAi {
                         | "foreign_ministry"
                         | "audience_chamber"
                         | "ancestral_hall"
+                        | "warlords_throne"
                 )
         ) && g.cities.get(&cid).is_some_and(|city| {
             city.owner == pid
@@ -467,13 +468,28 @@ impl AdvancedAi {
             }) {
                 return;
             }
-            for building_name in [
-                "royal_society",
-                "intelligence_agency",
-                "foreign_ministry",
-                "audience_chamber",
-                "ancestral_hall",
-            ] {
+            let bbg_dom_throne = self.plays_planning_rules()
+                && g.base_ruleset.uses_bbg()
+                && self.active_victory_target(g) == Some(VictoryTarget::Domination);
+            let plaza_steps: &[&str] = if bbg_dom_throne {
+                &[
+                    "royal_society",
+                    "intelligence_agency",
+                    "foreign_ministry",
+                    "warlords_throne",
+                    "audience_chamber",
+                    "ancestral_hall",
+                ]
+            } else {
+                &[
+                    "royal_society",
+                    "intelligence_agency",
+                    "foreign_ministry",
+                    "audience_chamber",
+                    "ancestral_hall",
+                ]
+            };
+            for &building_name in plaza_steps {
                 let item = Item::Building {
                     building: Name::new(building_name),
                 };
