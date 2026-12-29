@@ -321,6 +321,10 @@ class RivalsBuild(unittest.TestCase):
                 AND SupportsLANMultiplayer AND SupportsInternetMultiplayer AND SupportsPlayByCloud""")
             offered = dict(db.execute("SELECT Value, Name FROM DomainValues WHERE Domain=? ORDER BY SortIndex", level[:1]))
             self.assertEqual((level[1], list(offered)), ("difficulty", ["difficulty", *rivals.BONUS_LEVELS]))
+            # The Mods screen must distinguish the default from the no-bonus
+            # choice. The picker also has a second Prince option with bonuses.
+            for label in (dict(modes)[choice[3]], offered[level[1]], offered["fair4"]):
+                self.assertIn(label, directions)
             self.assertEqual(offered.pop("ai4"), "Prince with Firaxis bonuses")
             names = list(ai_bonuses.PICKER_NAMES)
             names[3] = "Lv 4 (Prince) - No bonuses"
