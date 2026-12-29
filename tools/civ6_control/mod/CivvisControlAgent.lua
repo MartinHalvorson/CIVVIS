@@ -32081,6 +32081,7 @@ CivvisQueue.reset = function(turn)
 		CivvisQueue.report(q.turn, "turn_over");
 	end
 	q.pending = {}; q.order = {}; q.count = 0; q.watching = 0; q.turn = turn; q.ticks = 0;
+	q.lastWalkTick = nil;
 	q.warRequests = {};
 	q.departing = {};
 	q.reciprocal = nil;
@@ -32399,7 +32400,8 @@ end;
 -- In civvis-t12-20261224T191127Z t75 and t107 even a second from the
 -- first poll dropped an Archer's walk and shot. The plots cleared 0.431
 -- and 0.556 s later. Allow a further 0.75 s for a submitted departure,
--- still inside the same absolute 18-callback cap on the entire column.
+-- usually inside the 18-callback cap. See movingColumn for an active
+-- Single Player batch that is still landing walks at that point.
 --
 -- The host calls are the ones already made here: `UnitManager.GetMoveToPathEx`
 -- (Base/Assets/UI/WorldInput.lua:961) through `capToTurn`, and the unit and
@@ -32610,6 +32612,17 @@ CivvisQueue.departureInFlight = function(pid, turn, dependency)
 		local unit = liveUnit(pid, id);
 		return unit ~= nil and unit:GetX() == dependency.x and unit:GetY() == dependency.y;
 	end, false);
+end;
+
+-- Turn 194: a Guru's destination cleared in the same second as poll 18.
+-- Only a confirmed walk off its origin in the last six polls of this
+-- batch can buy more time for a watched leader. Keep the time bound
+-- and stop at 24 polls even if the rest of the army keeps moving.
+CivvisQueue.movingColumn = function(wait)
+	local q = CivvisQueue;
+	local ticks = q.MOVE_DEPARTURE_TICKS;
+	return cfg.SoloSeat == true and wait < 4 * ticks and q.lastWalkTick ~= nil
+		and q.ticks >= q.lastWalkTick and q.ticks - q.lastWalkTick < ticks;
 end;
 
 -- ★★★ A QUEUED FIRST ORDER DOES NOT WAIT ON AN OPERATION THE QUEUE
@@ -34220,20 +34233,23 @@ CivvisQueue.drain = function(player, pid, turn)
 								entry.departure_clock = CivvisClock.now();
 							end
 						end
-						local expired = (entry.departure_ticks or 0) >= CivvisQueue.MOVE_DEPARTURE_TICKS;
-						if expired and ahead == "leaving" and entry.departure_clock ~= nil then
-							-- No clock can shorten the first six callbacks. For one
-							-- unchanged timestamp require the live walk as well.
+						local expired = (entry.departure_ticks or 0) >= q.MOVE_DEPARTURE_TICKS;
+						local limit = entry.wait >= 3 * q.MOVE_DEPARTURE_TICKS;
+						if (expired or limit) and ahead == "leaving" and entry.departure_clock ~= nil then
+							-- Require a live walk for an unchanged clock and for
+							-- any extension of the column's total wait.
 							local now = CivvisClock.now();
-							if now ~= nil and now - entry.departure_clock < CivvisQueue.MOVE_DEPARTURE_SECONDS
-									and (now > entry.departure_clock or (now == entry.departure_clock
-										and CivvisQueue.departureInFlight(pid, turn, entry.departure_wait))) then
+							if now ~= nil and now >= entry.departure_clock
+									and now - entry.departure_clock < q.MOVE_DEPARTURE_SECONDS
+									and (not limit or q.movingColumn(entry.wait))
+									and ((not limit and now > entry.departure_clock)
+										or q.departureInFlight(pid, turn, entry.departure_wait)) then
 								expired = false;
+								limit = false;
 								entry.departure_grace = true;
 							end
 						end
-						-- Keep the absolute bound for a column or a dependency cycle.
-						if ahead == "stuck" or expired or entry.wait >= 3 * CivvisQueue.MOVE_DEPARTURE_TICKS then
+						if ahead == "stuck" or expired or limit then
 							emit("queue_move_departure_abandoned", {
 								turn = turn, unit = subject, waited = entry.wait, verb = entry.departure_wait.verb,
 								counted = entry.departure_ticks or 0, ahead = ahead,
@@ -34283,6 +34299,9 @@ CivvisQueue.drain = function(player, pid, turn)
 					-- Keep watching the accepted leg or its fallback.
 				elseif ready and CivvisQueue.dropWatch(subject, entry) then
 					-- The opening walk has landed; nothing follows it.
+					if moved_from_origin and ux >= 0 and uy >= 0 and entry.opening_verb == "MOVE_TO" then
+						q.lastWalkTick = q.ticks;
+					end
 				elseif ready and entry.expect ~= nil and not arrived and not spent
 						and entry.wait < grace and not cannot_land and not stalled
 						and not entry.noop_no_path
@@ -38611,6 +38630,7 @@ local function applyOrders(player, pid, turn, rows)
 	CivvisQueue.plotClaims = nil;
 	-- See `moveDepartureState`: whose move the host accepted in this batch.
 	CivvisQueue.departing = {};
+	CivvisQueue.lastWalkTick = nil;
 	local reciprocalFirsts = queueOn and CivvisQueue.reciprocalFirsts(rows, pid) or nil;
 	-- See `CivvisTrade.concertWaits`: a deal ask goes out after the frame's unit
 	-- orders, so a concert in the same frame plays before its leader screen.
