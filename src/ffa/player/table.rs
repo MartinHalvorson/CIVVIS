@@ -405,14 +405,23 @@ impl Borders {
                 }
                 continue;
             }
-            self.fronts.remove(&j);
-            if guard.is_none()
-                && !fighting
-                && contact
+            // A one-turn peace can expire before the next opening. Only
+            // reconsider a front on the first neutral observation.
+            let just_ended = self.fronts.remove(&j).is_some();
+            if guard.is_none() && !fighting {
+                let expiry = contact
                     .expires
-                    .is_some_and(|t| t >= v.turn && t <= v.turn + 2)
-            {
-                guard = cover(v, pid, j);
+                    .is_some_and(|t| t >= v.turn && t <= v.turn + 2);
+                if expiry {
+                    guard = cover(v, pid, j, false);
+                } else if just_ended
+                    && !raid
+                    && !v.are_friends(pid, j)
+                    && !v.are_allied(pid, j)
+                    && v.peace_treaty_until(pid, j).is_none()
+                {
+                    guard = cover(v, pid, j, true);
+                }
             }
             // The training seat must earn its declaration on the border.
             if raid && v.turn <= 65
@@ -480,6 +489,17 @@ impl Borders {
             }
         }
         if let Some(guard) = guard {
+            // Keep the ordinary walk from undoing a new garrison this turn.
+            // A strike or a full queue must never reserve an unused soldier.
+            if orders.len() < remaining {
+                if let Order {
+                    action: Action::MoveTo { unit, to },
+                    reason: "postwar_guard",
+                } = &guard
+                {
+                    terms.waiting.insert(*unit, Some(*to));
+                }
+            }
             orders.push(guard);
         }
         let pressure = if raid && !fighting && (22..=65).contains(&v.turn) {
