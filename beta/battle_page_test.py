@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import ast
 import html
+import json
 import pathlib
 import re
 import sys
@@ -255,6 +256,23 @@ class SetupPage(unittest.TestCase):
         hero = PAGE[PAGE.index('<div class="bt-hero">'):PAGE.index('<section id="steam-workshop"')]
         for href in ('href="#steam-workshop"', 'href="#strategies"', 'href="#bonus-levels"', 'href="#ai-compare"', 'href="#desktop-app"'):
             self.assertIn(href, hero)
+
+    def test_structured_search_metadata_is_valid_json_ld(self):
+        match = re.search(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', PAGE, re.S)
+        self.assertIsNotNone(match, "missing JSON-LD block")
+        doc = json.loads(match.group(1))
+        self.assertEqual(doc["@context"], "https://schema.org")
+        by_type = {node["@type"]: node for node in doc["@graph"]}
+        app = by_type["SoftwareApplication"]
+        self.assertEqual(app["name"], "CIVVIS AI fix")
+        self.assertTrue(app["isAccessibleForFree"])
+        self.assertEqual(app["url"], URL)
+        self.assertEqual(app["downloadUrl"], "https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201")
+        faq = by_type["FAQPage"]["mainEntity"]
+        self.assertGreaterEqual(len(faq), 5)
+        joined = " ".join(q["name"] + " " + q["acceptedAnswer"]["text"] for q in faq)
+        for fact in ("deterministic", "fog of war", "Standard Rules", "Quick Deals", "RomanHoliday", "optional desktop app"):
+            self.assertIn(fact, joined)
 
     def test_windows_and_mac_are_tabs_at_the_top(self):
         main = PAGE[PAGE.index('<main class="shell" id="bt-setup">'):]
