@@ -2967,21 +2967,25 @@ impl Session {
                 .and_then(|table| table.get(&pid).copied())
                 .unwrap_or_else(|| crate::odds::PriorRating::from(1500.0f64))
         });
-        let forecast = crate::game_elo::table(
-            g,
-            |pid| self.measured_elo(pid),
-            |pid| {
-                let clocks = clocks.get(&pid).into_iter().flatten();
-                clocks
-                    .filter_map(|clock| Some((clock.target.as_str(), clock.finish_turn?)))
-                    .collect()
-            },
-        );
+        // Civilization VI's own board is another game, which the forecast was not
+        // fitted to: its odds are the table's, and the page times it against that
+        // game's own pace.
         if self.mirror.is_some() {
-            // Another game's board, which the forecast was not fitted to: the
-            // page times it against that game's own pace.
             o["game_elo_by_pace"] = json!(true);
         }
+        let forecast = self.mirror.is_none().then(|| {
+            crate::game_elo::table(
+                g,
+                |pid| self.measured_elo(pid),
+                |pid| {
+                    let clocks = clocks.get(&pid).into_iter().flatten();
+                    clocks
+                        .filter_map(|clock| Some((clock.target.as_str(), clock.finish_turn?)))
+                        .collect()
+                },
+            )
+        });
+        let forecast = forecast.flatten();
         let all_rated = odds.keys().all(|pid| self.measured_elo(*pid).is_some());
         let Some(players) = o["players"].as_array_mut() else {
             return;

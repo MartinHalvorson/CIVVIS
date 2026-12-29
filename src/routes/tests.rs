@@ -44,9 +44,10 @@ fn params() -> Params {
     }
 }
 
-/// The players of a frame without who is said to be playing them. A mirrored
-/// frame names its seats for the Civilization VI game it repaints, which is
-/// the one thing it does not share with the board it was rebuilt from.
+/// The players of a frame without who is said to be playing them, or how well.
+/// A mirrored frame names its seats for the Civilization VI game it repaints and
+/// reads no forecast fitted to games played here, which is all it does not share
+/// with the board it was rebuilt from.
 fn without_seat_names(players: &Value) -> Value {
     let mut players = players.clone();
     for player in players.as_array_mut().unwrap() {
@@ -57,6 +58,9 @@ fn without_seat_names(players: &Value) -> Value {
             "ai_username",
             "ai_strat_label",
             "ai_controller",
+            "game_elo",
+            "odds_now",
+            "odds_standing_elo",
         ] {
             player.remove(key);
         }
@@ -84,7 +88,8 @@ fn mirror_load_never_publishes_an_unseated_frame() {
             .as_array()
             .unwrap()
             .iter()
-            .all(|p| p.get("ai_controller").is_none()));
+            .all(|p| p.get("ai_controller").is_none() && p.get("game_elo").is_none()));
+        assert_eq!(frame["game_elo_by_pace"], true);
         assert_eq!(
             without_seat_names(&frame["players"]),
             without_seat_names(&expected["players"])
