@@ -13,8 +13,19 @@ do
         start[#start+1] = a
         start[#start+1] = s
     end
-    function M.new()
-        local m = { size=initial, limit=initial*65536, fuel=1024 }
+    -- The first decision also has to allocate the seat's entire memory.
+    -- Use the same interruptible fill as the running engine for gaps in
+    -- the image. Keep the direct loop for callers without a scheduler.
+    local function zero(m,first,stop)
+        if stop<=first then return end
+        if m.yield then
+            M.fill(m,4*first,0,4*(stop-first))
+        else
+            for i=first,stop-1 do m[i]=0 end
+        end
+    end
+    function M.new(tick)
+        local m = { size=initial, limit=initial*65536, fuel=1024, yield=tick }
         -- A complete word can go straight into the array. Fill the gap
         -- before it, including the destination for a partial write that
         -- needs to read its neighbors. Segments may overlap or go back.
@@ -30,11 +41,15 @@ do
                 need = floor((stop+3)/4)
                 done = need
             end
-            for i=filled,need-1 do m[i]=0 end
+            zero(m,filled,need)
             M.write(m,a,s)
+            -- M.write charges only complete 4 KiB groups. Thousands
+            -- of short segments can otherwise run without a checkpoint.
+            if tick then M.step(m,floor((#s%4096+3)/4)) end
             if done>filled then filled = done end
         end
-        for i=filled,initial*16384-1 do m[i]=0 end
+        zero(m,filled,initial*16384)
+        m.yield,m.fuel = nil,1024
         return m
     end
 
