@@ -21572,17 +21572,45 @@ impl AdvancedAi {
                 // are mirrored units and the map is empty, so this valuation
                 // used to re-price a Spy the host would refuse.
                 let active = g.spy_agents(pid);
+                let cap = g.spy_capacity(pid).max(0) as usize;
                 let strategic = match plan.strategy {
                     GrandStrategy::Science | GrandStrategy::Culture => 850.0,
                     GrandStrategy::Diplomacy | GrandStrategy::Conquest => 1_050.0,
                     GrandStrategy::Recovery => 650.0,
                     _ => 500.0,
                 };
-                // `denial-spies-count-their-losses`: no new Spy while recent
-                // ones keep dying. See `advanced/denial_spies_count_their_losses.rs`.
-                if active < g.spy_capacity(pid).max(0) as usize
-                    && !self.spy_losses_pause_training(g)
-                {
+                if self.plays_planning_rules() {
+                    let queued_elsewhere = g
+                        .player_city_ids(pid)
+                        .into_iter()
+                        .filter(|&other| {
+                            other != cid
+                                && g.cities[&other].queue.iter().any(
+                                    |queued| matches!(queued, Item::Unit { unit } if unit == "spy"),
+                                )
+                        })
+                        .count();
+                    if active + queued_elsewhere >= cap || self.spy_losses_pause_training(g) {
+                        -10_000.0
+                    } else if self.denial_spy_racers(g, pid).is_empty() {
+                        // Without an active rival space racer, keep at most one
+                        // speculative Spy training at a time, never in a
+                        // threatened city or during wartime Recovery, and score
+                        // it below core victory/economy infrastructure.
+                        if plan.strategy == GrandStrategy::Recovery
+                            || threatened
+                            || queued_elsewhere >= 1
+                        {
+                            -10_000.0
+                        } else {
+                            550.0 + strategic * 0.4 + active as f64 * 45.0
+                        }
+                    } else {
+                        1_500.0 + strategic + active as f64 * 90.0
+                    }
+                } else if active < cap && !self.spy_losses_pause_training(g) {
+                    // `denial-spies-count-their-losses`: no new Spy while recent
+                    // ones keep dying. See `advanced/denial_spies_count_their_losses.rs`.
                     1_500.0 + strategic + active as f64 * 90.0
                 } else {
                     -10_000.0
@@ -21666,11 +21694,23 @@ impl AdvancedAi {
                     desired_military
                 };
                 let current = if naval { counts.naval } else { land_military };
+                let outgunned_major_war = !naval
+                    && spec.domain.as_deref() != Some("air")
+                    && self.plays_planning_rules()
+                    && g.players.iter().any(|rival| {
+                        rival.id != pid
+                            && rival.alive
+                            && rival.is_major()
+                            && g.is_at_war(pid, rival.id)
+                            && g.military_power(rival.id) > g.military_power(pid) * 1.25
+                    });
                 let ceiling_buffer = if naval
                     && self.plays_planning_rules()
                     && g.map_script == crate::setup::MapScript::Pangaea
                 {
                     0
+                } else if outgunned_major_war {
+                    4
                 } else if naval || offensive_conquest {
                     2
                 } else if plan.strategy == GrandStrategy::Conquest {
@@ -21758,12 +21798,23 @@ impl AdvancedAi {
                     } else {
                         land_military >= desired_military
                     };
-                    let ceiling_buffer =
-                        if plan.strategy == GrandStrategy::Conquest && !offensive_conquest {
-                            0
-                        } else {
-                            2
-                        };
+                    let outgunned_major_war = !naval
+                        && !aircraft
+                        && self.plays_planning_rules()
+                        && g.players.iter().any(|rival| {
+                            rival.id != pid
+                                && rival.alive
+                                && rival.is_major()
+                                && g.is_at_war(pid, rival.id)
+                                && g.military_power(rival.id) > g.military_power(pid) * 1.25
+                        });
+                    let ceiling_buffer = if outgunned_major_war {
+                        4
+                    } else if plan.strategy == GrandStrategy::Conquest && !offensive_conquest {
+                        0
+                    } else {
+                        2
+                    };
                     let domain_ceiling = if naval {
                         desired_naval.saturating_add(
                             if self.plays_planning_rules()

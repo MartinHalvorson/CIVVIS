@@ -22607,3 +22607,120 @@ fn culture_seat_skips_faith_patronage_for_great_general() {
         "Culture seat must not spend Faith patronizing a Great General"
     );
 }
+
+#[test]
+fn planning_spy_scoring_avoids_parallel_flood_and_recovery_displacement_with_frozen_parity() {
+    let mut g = Game::new_full(2, 28, 18, 66_401, 250, 0, false);
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+    }
+    let c1 = g.found_city_for(0, (6, 6), None);
+    let c2 = g.found_city_for(0, (12, 6), None);
+    g.found_city_for(1, (14, 12), None);
+    g.record_contact(0, 1);
+    g.players[0]
+        .civics
+        .insert(crate::name!("diplomatic_service"));
+    g.players[0].civics.insert(crate::name!("nationalism"));
+    g.board_written();
+    assert!(g.spy_capacity(0) >= 2, "fixture: at least 2 Spy slots");
+
+    let spy = Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let counts = ai.counts(&g, 0);
+    let rec_plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    assert!(
+        ai.production_value(&g, 0, c1, &spy, &rec_plan, &counts) < -5_000.0,
+        "planning seat vetoes speculative Spy during wartime Recovery when no space racer exists"
+    );
+
+    let sci_plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    assert!(
+        ai.production_value(&g, 0, c1, &spy, &sci_plan, &counts) > 0.0,
+        "planning seat still allows one peacetime speculative Spy"
+    );
+    g.cities.get_mut(&c1).unwrap().queue = vec![spy.clone()];
+    g.board_written();
+    let counts = ai.counts(&g, 0);
+    assert!(
+        ai.production_value(&g, 0, c2, &spy, &sci_plan, &counts) < -5_000.0,
+        "planning seat blocks a second parallel speculative Spy in another city"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.production_value(&g, 0, c2, &spy, &rec_plan, &counts) > 0.0,
+        "frozen rival preserves legacy parallel/Recovery Spy valuation"
+    );
+}
+
+#[test]
+fn outgunned_major_war_lifts_land_military_production_ceiling_with_frozen_parity() {
+    let mut g = Game::new_full(2, 28, 18, 66_402, 250, 0, false);
+    g.turn = 130;
+    let cap = g.found_city_for(0, (6, 6), None);
+    let cap_pos = g.cities[&cap].pos;
+    let rival_cap = g.found_city_for(1, (20, 12), None);
+    let rival_pos = g.cities[&rival_cap].pos;
+    g.record_contact(0, 1);
+    g.at_war.insert((0, 1));
+    g.players[0].techs.insert(crate::name!("horseback_riding"));
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("horses"), 40.0);
+    // Give player 0 three weak Warriors (hits base Science ceiling 1 + 2 = 3),
+    // while player 1 fields a much stronger army of Knights.
+    for _ in 0..3 {
+        g.spawn_test_unit("warrior", 0, cap_pos);
+    }
+    for _ in 0..6 {
+        g.spawn_test_unit("knight", 1, rival_pos);
+    }
+    g.board_written();
+
+    let horseman = Item::Unit {
+        unit: crate::name!("horseman"),
+    };
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    let counts = ai.counts(&g, 0);
+    assert!(
+        ai.production_value(&g, 0, cap, &horseman, &plan, &counts) > 0.0,
+        "planning seat lifts land military ceiling when outgunned >1.25x in an active major war"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.production_value(&g, 0, cap, &horseman, &plan, &counts),
+        -2_000.0,
+        "frozen rival preserves legacy -2000 military ceiling"
+    );
+}
