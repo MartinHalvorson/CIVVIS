@@ -1206,6 +1206,11 @@ LIVE_FORCE_FILE = DEPLOY_DIR / "live-force-on.txt"
 #: Genes armed for a person's hotseat game on top of the ladder's list
 #: (`hotseat_treatments`): read only here, never by the ladder.
 HOTSEAT_FORCE_FILE = DEPLOY_DIR / "hotseat-force-on.txt"
+#: Live genes no seat of a large free-for-all plays (`withheld_treatments`).
+LARGE_TABLE_OFF_FILE = DEPLOY_DIR / "large-table-force-off.txt"
+#: The fewest players of the table `LARGE_TABLE_OFF_FILE` was measured at: ten,
+#: on a Large map. Six-player tables, the ladder's, keep the whole list.
+LARGE_TABLE_PLAYERS = 8
 #: The lane gene lists (`tools/lane_force.py`): a seat whose agent's lane has a
 #: file here (`science.txt` for `moonshot`) plays its genes on top of the rest.
 LANE_FORCE_DIR = DEPLOY_DIR / "lane-force-on"
@@ -1267,6 +1272,15 @@ def hotseat_treatments(path: Path | None = None) -> list[str]:
     except OSError:
         return []
     return force_tags("\n".join(line.split("#", 1)[0] for line in text.splitlines()))
+
+
+def withheld_treatments(args: argparse.Namespace, path: Path | None = None) -> list[str]:
+    """The live genes the seats of this game leave off: those of
+    `deploy/large-table-force-off.txt` at a free-for-all of `LARGE_TABLE_PLAYERS`
+    or more, else none. The ladder's list is tuned on six-player games."""
+    if not getattr(args, "free_for_all", False) or (args.players or 0) < LARGE_TABLE_PLAYERS:
+        return []
+    return hotseat_treatments(LARGE_TABLE_OFF_FILE if path is None else path)
 
 
 def genome_forced(stderr: str) -> list[str] | None:
@@ -1448,6 +1462,11 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
         if extra:
             wanted = wanted + extra
             source = f"{source} + deploy/hotseat-force-on.txt ({len(extra)})"
+        withheld = [tag for tag in withheld_treatments(args) if tag in wanted]
+        if withheld:
+            wanted = [tag for tag in wanted if tag not in withheld]
+            extra = [tag for tag in extra if tag not in withheld]
+            source = f"{source} - deploy/large-table-force-off.txt ({len(withheld)})"
         cache_key = _genome_probe_key(binary, wanted)
         if cache_key is not None:
             cached = _read_genome_cache(cache_path, cache_key)

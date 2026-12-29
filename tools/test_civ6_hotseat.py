@@ -1278,6 +1278,49 @@ class LiveGenomeTest(unittest.TestCase):
         self.assertEqual([tag for tag in tags if tag in ladder], [], "none the ladder's list already arms")
         self.assertFalse({"founding-voyage", "founding-voyage-2"} <= set(tags), "one founding-voyage only")
 
+    def test_a_large_free_for_all_leaves_the_withheld_genes_off(self) -> None:
+        # deploy/large-table-force-off.txt: measured at ten players on a Large map,
+        # so a six-player table and a team game keep the ladder's whole list.
+        with tempfile.TemporaryDirectory() as tmp:
+            off, top = Path(tmp) / "off.txt", Path(tmp) / "top.txt"
+            off.write_text("# a note\nmonument-first  # why\ntaken-settler-is-retaken\nnot-armed-anyway\n")
+            top.write_text("taken-settler-is-retaken\nscience-seat-writes-first\n")
+            run_dir, lines = Path(tmp), []
+
+            def run(command, **_):
+                return argparse.Namespace(returncode=0, stderr="", stdout="")
+
+            def armed(**game):
+                args = game_args(genome="live", **game)
+                with patch.object(hotseat, "LARGE_TABLE_OFF_FILE", off), \
+                        patch.object(hotseat, "HOTSEAT_FORCE_FILE", top), \
+                        patch.object(hotseat, "live_treatments",
+                                     return_value=(["recon-replacement", "monument-first"],
+                                                   "deploy/live-force-on.txt")), \
+                        patch.object(hotseat.subprocess, "run", side_effect=run):
+                    return args, hotseat.live_genome(args, Path("/bin/civvis_orders"), run_dir, lines.append)
+
+            args, record = armed(players=10, free_for_all=True)
+            self.assertEqual(args.treatments, ["recon-replacement", "science-seat-writes-first"])
+            self.assertEqual(record["hotseat"], ["science-seat-writes-first"])
+            self.assertEqual(record["source"], "deploy/live-force-on.txt + deploy/hotseat-force-on.txt (2)"
+                                               " - deploy/large-table-force-off.txt (2)")
+            whole = ["recon-replacement", "monument-first", "taken-settler-is-retaken",
+                     "science-seat-writes-first"]
+            for game in (dict(players=6, free_for_all=True), dict(players=10, free_for_all=False),
+                         dict(players=10)):
+                args, record = armed(**game)
+                self.assertEqual(args.treatments, whole, game)
+                self.assertNotIn("large-table", record["source"])
+
+    def test_the_shipped_withheld_list_names_genes_some_list_arms(self) -> None:
+        # A misspelt tag withholds nothing and says nothing.
+        withheld = hotseat.hotseat_treatments(hotseat.LARGE_TABLE_OFF_FILE)
+        self.assertTrue(withheld, hotseat.LARGE_TABLE_OFF_FILE)
+        armed = {*hotseat.force_tags(hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8")),
+                 *hotseat.hotseat_treatments()}
+        self.assertEqual([tag for tag in withheld if tag not in armed], [])
+
     def test_live_is_the_default_and_stock_is_asked_for(self) -> None:
         for flags, want in (([], "live"), (["--genome", "stock"], "stock")):
             with patch.object(hotseat, "run", side_effect=lambda a: 0) as run, \
