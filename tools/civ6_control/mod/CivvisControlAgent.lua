@@ -665,13 +665,16 @@ CivvisPolicy = {
 	-- a change, and Conscription or Levee en Masse paid nothing after each.
 	full_deck = nil,
 };
--- A civic can also replace a policy in place. Only refresh a different
--- card when the game confirms the old one is obsolete. Moving cards
--- between slots, or a partial application, is not such a transition.
-CivvisPolicy.carried = function(pid, culture, government, current)
+-- The slot count can change without a new government. The upkeep
+-- discount fell from 2 to 0 with the ninth slot in t12-20261215T034837Z
+-- t199, and went back to 2 after a full confirmation. A civic can also
+-- replace an obsolete policy in place. An ordinary swap needs no refresh.
+CivvisPolicy.carried = function(pid, culture, government, current, slots)
 	local last = CivvisPolicy.full_deck;
 	if last == nil or last.pid ~= pid or government == nil then return false; end
 	if last.government ~= nil and last.government ~= government then return true; end
+	if not slots then return false; end
+	if last.slots ~= slots then return true; end
 	for _, name in ipairs(last.names) do
 		local card = GameInfo.Policies[name];
 		if card and not current[card.Index] then
@@ -697,9 +700,9 @@ CivvisPolicy.observe = function(pid, culture, names, turn)
 			if not card or card.Index == nil then return; end
 			current[card.Index] = true;
 		end
-		if CivvisPolicy.carried(pid, culture, government, current) then return; end
+		if CivvisPolicy.carried(pid, culture, government, current, #names) then return; end
 	end
-	CivvisPolicy.full_deck = { pid = pid, government = government, names = names, turn = turn };
+	CivvisPolicy.full_deck = { pid = pid, government = government, names = names, slots = #names, turn = turn };
 end;
 -- Match GovernmentScreen_Expansion2.lua:IsPolicyAvailable. Unlocked is not
 -- sufficient: government exclusives and Congress bans can still reject a card.
@@ -24738,7 +24741,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			return true;
 		end
 		local government = try(function() return culture:GetCurrentGovernment(); end);
-		local carriedOver = CivvisPolicy.carried(pid, culture, government, currentSet);
+		local carriedOver = CivvisPolicy.carried(pid, culture, government, currentSet, #desired == slots and slots);
 		local function request(clearList, addList, mode, repaired)
 			local layout = {};
 			for i = 0, slots - 1 do
@@ -24765,7 +24768,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			CivvisPolicy.sent_signature = signature;
 			CivvisPolicy.sent_turn = turn;
 			if mode == "full" then
-				CivvisPolicy.full_deck = { pid = pid, government = government, names = desiredNames, turn = turn };
+				CivvisPolicy.full_deck = {
+					pid = pid, government = government, names = desiredNames, slots = slots, turn = turn,
+				};
 			end
 			CivvisPolicy.pending = { turn = turn, mode = mode, desired = desiredNames };
 			return true, mode == "full" and "policy_deck" or "policy_deck_repair";
@@ -40706,7 +40711,7 @@ CivvisPolicy.refreshHeld = function(turn)
 		if not card or not card.PolicyType then return false; end
 		names[i + 1], current[index] = card.PolicyType, true;
 	end
-	if not CivvisPolicy.carried(pid, culture, government, current) then return false; end
+	if not CivvisPolicy.carried(pid, culture, government, current, slots) then return false; end
 	local ok, reason = applyOrder(player, pid,
 		{ kind = "policy_deck", verb = table.concat(names, ","), confirmHeld = true }, turn);
 	return ok and reason == "policy_deck";

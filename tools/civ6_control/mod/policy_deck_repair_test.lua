@@ -100,6 +100,7 @@ local slotRows = {
 	[6] = { GovernmentSlotType = "SLOT_ECONOMIC" },
 	[7] = { GovernmentSlotType = "SLOT_DIPLOMATIC" },
 	[8] = { GovernmentSlotType = "SLOT_WILDCARD" },
+	[9] = { GovernmentSlotType = "SLOT_WILDCARD" },
 }
 GameInfo = setmetatable({ Policies = policyRows, GovernmentSlots = slotRows,
 	Governments = {
@@ -149,7 +150,7 @@ function culture:RequestChangeGovernment(hash)
 	if host.governmentSync then host.government = hash - 200 end
 	return true
 end
-function culture:GetNumPolicySlots() return 8 end
+function culture:GetNumPolicySlots() return host.capacity or 8 end
 function culture:GetSlotType(i) return host.slotTypes and host.slotTypes[i + 1] or i + 1 end
 function culture:GetSlotPolicy(i) return host.slots[i + 1] or -1 end
 function culture:IsPolicyUnlocked() return true end
@@ -164,7 +165,7 @@ function culture:RequestPolicyChanges(clearList, addList)
 	for slot, hash in pairs(addList) do
 		-- This is the host behavior under test: the call succeeds, but the newly
 		-- unlocked New Deal is not applied and the old card remains in slot 4.
-		if hash ~= policyRows.POLICY_NEW_DEAL.Hash then
+		if host.honour or hash ~= policyRows.POLICY_NEW_DEAL.Hash then
 			for _, row in pairs(policyRows) do
 				if type(row) == "table" and row.Hash == hash then
 					host.slots[slot + 1] = row.Index
@@ -464,5 +465,23 @@ assert(not CivvisPolicy.settleDeck(314, 46.4))
 host.turn = 315
 observe(315)
 assert(not CivvisPolicy.settleDeck(315, 47) and #host.calls == before + 1)
+
+-- The same government can gain or lose a slot. The host may already
+-- have filled it before the planner sees the hand. The retained cards
+-- can lose their effects here too (civvis-t12-20261215T034837Z t199).
+before = #host.calls
+host.turn, host.capacity, host.honour = 316, 9, true
+assert(not CivvisPolicy.settleDeck(316, 48) and #host.calls == before, "never clear an incomplete deck")
+host.slots[9] = 5
+observe(316)
+assert(CivvisPolicy.settleDeck(316, 49) and #host.calls == before + 1, "confirm after a new slot")
+assert(#host.calls[#host.calls].clear == 9 and host.calls[#host.calls].add[8] == 105)
+assert(not CivvisPolicy.settleDeck(316, 49.4))
+host.turn, host.capacity, host.slots[9] = 317, 8, nil
+observe(317)
+ok, reason = applyOrder(player, 0, changed, 317)
+assert(ok and reason == "policy_deck" and #host.calls == before + 2)
+assert(#host.calls[#host.calls].clear == 8 and host.calls[#host.calls].add[8] == nil)
+assert(not CivvisPolicy.settleDeck(317, 50))
 
 realPrint("ok   policy repairs, native locks and government and civic transitions preserve slot ordering")
