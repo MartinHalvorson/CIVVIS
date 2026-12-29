@@ -15096,6 +15096,25 @@ impl AdvancedAi {
     /// and retains the historical class-level policy.
     fn science_live_great_person_affinity(g: &Game, pid: usize, kind: &str) -> Option<f64> {
         let individual = g.live_great_person_offer_individual(pid, kind)?;
+        if g.base_ruleset.uses_bbg() {
+            match (kind, individual) {
+                // BBG Ibn Khaldun grants +4% all yields per Happiness tier in
+                // EVERY city empire-wide.
+                ("scientist", "ibn_khaldun") => return Some(3.2),
+                // BBG Dmitri Mendeleev grants +50% Production toward Research
+                // Labs empire-wide.
+                ("scientist", "dmitri_mendeleev") => return Some(3.1),
+                // BBG Margaret Mead grants +2,000 Science and +2,000 Culture.
+                ("scientist", "margaret_mead") => return Some(2.8),
+                // BBG Sudirman grants +2 Aluminum/turn (fueling Lagrange Laser
+                // Stations) plus a promoted Fighter.
+                ("general", "sudirman") => return Some(2.6),
+                // BBG Mimar Sinan has 2 charges of +1 Amenity and +1 Housing
+                // per Industrial Zone instead of Stock's culture bomb.
+                ("engineer", "mimar_sinan") => return Some(1.6),
+                _ => {}
+            }
+        }
         Some(match (kind, individual) {
             // Direct late-game Space Race production. These are the rare
             // named Engineer/Scientist races worth disrupting a mature city's
@@ -15879,6 +15898,7 @@ impl AdvancedAi {
             && self.science_drive_active();
         let science_seat = strategy == GrandStrategy::Science
             || self.active_victory_target(g) == Some(VictoryTarget::Science)
+            || (self.plays_planning_rules() && self.raced_target() == Some(VictoryTarget::Science))
             || adaptive_science_driver;
         let culture_seat = strategy == GrandStrategy::Culture
             || self.active_victory_target(g) == Some(VictoryTarget::Culture);
@@ -15974,7 +15994,7 @@ impl AdvancedAi {
         // an explicit `(kind, currency)` tie-break below.
         for kind in g.great_person_classes() {
             let kind = kind.as_str();
-            let Some((_, person)) = g.current_great_person(kind) else {
+            let Some((person_id, person)) = g.current_great_person(kind) else {
                 continue;
             };
             // The local named roster is only a fallback model. When the
@@ -16088,7 +16108,38 @@ impl AdvancedAi {
                 (_, "prophet") if g.players[pid].religion.is_some() => -1_000.0,
                 _ => 100.0,
             };
-            let is_space_gp = matches!(kind, "scientist" | "engineer")
+            let live_individual = g.live_great_person_offer_individual(pid, kind);
+            let bbg_science_gp = self.plays_planning_rules()
+                && g.base_ruleset.uses_bbg()
+                && (matches!(
+                    (kind, person_id),
+                    (
+                        "scientist",
+                        "ibn_khaldun" | "dmitri_mendeleev" | "margaret_mead"
+                    ) | ("general", "sudirman")
+                ) || matches!(
+                    (kind, live_individual),
+                    (
+                        "scientist",
+                        Some("ibn_khaldun" | "dmitri_mendeleev" | "margaret_mead")
+                    ) | ("general", Some("sudirman"))
+                ));
+            let is_bbg_culture_gp = self.plays_planning_rules()
+                && g.base_ruleset.uses_bbg()
+                && culture_seat
+                && (person
+                    .effects
+                    .get("campus_tourism")
+                    .is_some_and(|v| *v > 0.0)
+                    || person
+                        .effects
+                        .get("industrial_zone_tourism")
+                        .is_some_and(|v| *v > 0.0)
+                    || matches!(
+                        (kind, live_individual),
+                        ("merchant", Some("jamsetji_tata" | "masaru_ibuka"))
+                    ));
+            let is_space_gp = (matches!(kind, "scientist" | "engineer")
                 && (person
                     .effects
                     .get("space_race_production")
@@ -16097,7 +16148,8 @@ impl AdvancedAi {
                         .effects
                         .get("space_race_production_pct")
                         .is_some_and(|v| *v > 0.0)
-                    || live_science_affinity.is_some_and(|v| v >= 3.0));
+                    || live_science_affinity.is_some_and(|v| v >= 3.0)))
+                || bbg_science_gp;
             let affinity = if science_seat {
                 live_science_affinity
                     .map(|value| value * 200.0)
@@ -16105,7 +16157,9 @@ impl AdvancedAi {
             } else {
                 class_affinity
             };
-            let affinity = if self.plays_planning_rules() && science_seat && is_space_gp {
+            let affinity = if self.plays_planning_rules()
+                && ((science_seat && is_space_gp) || is_bbg_culture_gp)
+            {
                 affinity.max(850.0)
             } else {
                 affinity
@@ -16126,6 +16180,7 @@ impl AdvancedAi {
                 // See `advanced/culture_band_bank.rs`
                 // (`culture-bank-opens-at-nationalism`).
                 if currency == "faith"
+                    && !is_bbg_culture_gp
                     && self.culture_bank_bars_faith_great_person(g, pid, strategy, kind)
                 {
                     continue;
@@ -16159,7 +16214,8 @@ impl AdvancedAi {
                             && deep_surplus_faith_patronage
                             && matches!(kind, "scientist" | "engineer" | "merchant"))
                         || science_overflow_spend))
-                    || (self.plays_planning_rules() && science_seat && is_space_gp)
+                    || (self.plays_planning_rules()
+                        && ((science_seat && is_space_gp) || is_bbg_culture_gp))
                 {
                     1.0
                 } else {
@@ -16210,6 +16266,7 @@ impl AdvancedAi {
                         "writer" | "artist" | "musician" | "general" | "admiral"
                     )
                     && !live_science_affinity.is_some_and(|affinity| affinity >= 1.0)
+                    && !bbg_science_gp
                 {
                     continue;
                 }
@@ -16218,14 +16275,16 @@ impl AdvancedAi {
                 // Industrial Era arrives, keep Faith exclusively for National
                 // Parks, Rock Bands, and Cultural creators (Writers, Artists,
                 // Musicians) rather than burning it on Merchants/Engineers/
-                // Scientists.
+                // Scientists — except BBG's +50 Tourism Merchants (Jamsetji
+                // Tata, Masaru Ibuka).
                 let culture_midgame_non_creator = self.active_victory_target(g)
                     == Some(VictoryTarget::Culture)
                     && (g.players[pid]
                         .civics
                         .contains(&crate::name!("conservation"))
                         || g.world_era >= 4)
-                    && !matches!(kind, "writer" | "artist" | "musician");
+                    && !matches!(kind, "writer" | "artist" | "musician")
+                    && !is_bbg_culture_gp;
                 if self.plays_planning_rules()
                     && culture_seat
                     && currency == "faith"
