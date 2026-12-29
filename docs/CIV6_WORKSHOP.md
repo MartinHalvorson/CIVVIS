@@ -1722,6 +1722,11 @@ refuses its founder a friendship, and the reading of how close a rival is to win
 stand-in won 14 of 240 games instead of 19. On the 160 of them that the strategies of civvis.ai
 played as well, the two were level: 0.2 turns sooner with competition tactics (standard error 1.2).
 
+With four civilizations or fewer a rival answers every religion once it has met the person's, by a
+rule of its own (`table_guards_its_faith.rs`), and that one leaves out the table's religion too. Two
+rounds of 160 maps with four players: the game ends 3.7 and 1.5 turns sooner (standard errors 1.0
+and 0.7), and the strong stand-in won 6 and 8 of 80 games instead of 8 and 11.
+
 The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
 126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as
 fast in Civilization VI itself: in recorded games the leading one held 16 and 19 cities at turn
