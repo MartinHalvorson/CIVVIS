@@ -677,12 +677,24 @@ impl AdvancedAi {
                 return None;
             }
             let explored = &g.players[pid].explored;
+            let large_map_fallback = self.plays_planning_rules() && g.map.width >= 80;
+            let radius = if large_map_fallback {
+                MISSIONARY_EXPEDITION_RADIUS
+            } else {
+                MISSIONARY_EXPLORE_RADIUS
+            };
             let held = entry.goal.filter(|goal| {
                 !explored.contains(goal)
-                    && g.wdist(current, *goal) <= MISSIONARY_EXPLORE_RADIUS
+                    && g.wdist(current, *goal) <= radius
                     && !Self::religious_tile_in_reach(g, pid, *goal, &threats)
             });
-            let Some(goal) = held.or_else(|| Self::missionary_frontier_goal(g, pid, uid, &threats))
+            let Some(goal) = held
+                .or_else(|| Self::missionary_frontier_goal(g, pid, uid, &threats))
+                .or_else(|| {
+                    large_map_fallback
+                        .then(|| Self::missionary_expedition_goal(g, pid, uid, &threats))
+                        .flatten()
+                })
             else {
                 entry.goal = None;
                 return None;
@@ -731,5 +743,66 @@ impl AdvancedAi {
             .iter()
             .filter_map(|(uid, entry)| map.get(uid).map(|new| (*new, entry.clone())))
             .collect();
+    }
+}
+
+#[cfg(test)]
+mod large_map_tests {
+    use super::*;
+
+    #[test]
+    fn large_map_planning_v1_missionary_falls_back_beyond_ten_tiles_with_frozen_parity() {
+        let mut g = crate::game::Game::new_full(2, 84, 30, 51_209, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.resource = None;
+        }
+        let origin = (10, 15);
+        let cap = g.found_city_for(0, (4, 15), None);
+        g.cities
+            .get_mut(&cap)
+            .unwrap()
+            .pressure
+            .insert("buddhism".to_string(), 400.0);
+        g.players[0].religion = Some("buddhism".to_string());
+        // Reveal everything within 14 tiles of origin so the 10-tile v1 disk
+        // has zero fog, while leaving distant fog 20 tiles away.
+        let explored: Vec<Pos> = g
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .filter(|pos| g.wdist(origin, *pos) <= 14)
+            .collect();
+        g.players[0].explored.clear();
+        g.players[0].explored.extend(explored);
+        let missionary = g.spawn_test_unit("missionary", 0, origin);
+        g.units.get_mut(&missionary).unwrap().charges = 1;
+        g.units.get_mut(&missionary).unwrap().religion = Some("buddhism".to_string());
+        g.board_written();
+
+        let mut ai = AdvancedAi::targeting(crate::ai::advanced::VictoryTarget::Religion);
+        ai.enable_missionary_last_charge_explores();
+
+        let mut live = g.clone();
+        assert_eq!(
+            ai.last_charge_missionary_explores(&mut live, 0, missionary, "buddhism", &[]),
+            Some(true),
+            "planning seat on Large map falls back to expedition radius when 10-tile disk is clear"
+        );
+
+        let mut frozen = ai;
+        frozen.set_rival_rules_frozen();
+        let mut frozen_g = g;
+        assert_eq!(
+            frozen.last_charge_missionary_explores(&mut frozen_g, 0, missionary, "buddhism", &[]),
+            None,
+            "frozen rival preserves legacy 10-tile v1 cap"
+        );
     }
 }
