@@ -22724,3 +22724,99 @@ fn outgunned_major_war_lifts_land_military_production_ceiling_with_frozen_parity
         "frozen rival preserves legacy -2000 military ceiling"
     );
 }
+
+#[test]
+fn culture_seat_with_conservation_holds_faith_from_non_creators_with_frozen_parity() {
+    let mut g = Game::new_full(2, 24, 16, 44_912, 250, 0, false);
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+    }
+    let cap = g.found_city_for(0, (6, 6), None);
+    let hub_pos = g.nbrs(g.cities[&cap].pos)[0];
+    g.map.tiles.get_mut(&hub_pos).unwrap().owner_city = Some(cap);
+    g.map.tiles.get_mut(&hub_pos).unwrap().district = Some(crate::name!("commercial_hub"));
+    g.cities
+        .get_mut(&cap)
+        .unwrap()
+        .districts
+        .insert(crate::name!("commercial_hub"), hub_pos);
+    g.players[0].civics.insert(crate::name!("conservation"));
+    g.players[0].faith = 1_500.0;
+    g.players[0].live_great_person_offers = Some(BTreeSet::from(["merchant".to_string()]));
+    g.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_idle_faith_patronage();
+    let mut live_g = g.clone();
+    ai.advanced_great_people(&mut live_g, 0, GrandStrategy::Expansion);
+    assert!(
+        (live_g.players[0].faith - 1_500.0).abs() < 1e-6,
+        "planning Culture seat with Conservation keeps Faith for Naturalists/Rock Bands instead of buying a Merchant"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    frozen.advanced_great_people(&mut g, 0, GrandStrategy::Expansion);
+    assert!(
+        g.players[0].faith < 1_500.0,
+        "frozen rival preserves legacy Faith patronage for Merchant"
+    );
+}
+
+#[test]
+fn pangaea_planning_seat_skips_pre_cartography_idle_sea_scout_with_frozen_parity() {
+    let mut options = crate::game::GameOptions::new(2, 60, 38, 44_913, 250, 0);
+    options.map_script = crate::setup::MapScript::Pangaea;
+    let mut g = Game::new_with(options);
+    // Find a coastal land tile with an open-water neighbor and a second land
+    // tile far enough away for a second city.
+    let coastal = g
+        .map
+        .tiles
+        .iter()
+        .find(|(&pos, tile)| {
+            !g.rules.is_water(tile)
+                && g.rules.is_passable(tile)
+                && g.nbrs(pos)
+                    .iter()
+                    .any(|n| g.map.get(*n).is_some_and(|t| g.rules.is_water(t)))
+        })
+        .map(|(&pos, _)| pos)
+        .expect("fixture: coastal tile");
+    let second = g
+        .map
+        .tiles
+        .iter()
+        .find(|(&pos, tile)| {
+            !g.rules.is_water(tile)
+                && g.rules.is_passable(tile)
+                && (5..=10).contains(&g.wdist(pos, coastal))
+        })
+        .map(|(&pos, _)| pos)
+        .expect("fixture: second city tile");
+    let cap = g.found_city_for(0, coastal, None);
+    let c2 = g.found_city_for(0, second, None);
+    g.players[0].techs.insert(crate::name!("sailing"));
+    g.cities.get_mut(&cap).unwrap().queue.clear();
+    g.cities.get_mut(&c2).unwrap().queue.clear();
+    g.turn = 45;
+    g.board_written();
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    let mut live_g = g.clone();
+    ai.reserve_idle_naval_recon(&mut live_g, 0, &plan);
+    assert!(
+        live_g.cities[&cap].queue.is_empty(),
+        "planning seat on Pangaea skips pre-Cartography idle Galley sea scout"
+    );
+}
