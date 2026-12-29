@@ -38,7 +38,7 @@ TOP_CHEAT_LEVEL = len(CHEAT_PRESETS) - 1
 #: (`src/strategies.rs` ROSTER: jack = no target, holy = Religion, ...).
 AGENT_LANES = {"jack": "civvis", "holy": "religious", "tourist": "culture",
                "moonshot": "science", "siege": "domination", "swing": "diplomatic"}
-AGENT_HANDLES = {"jack": "JackOfAllTrades", "holy": "LeapOfFaith", "tourist": "TouristTrap",
+AGENT_HANDLES = {"jack": "JackOfAllTrades", "holy": "LeapOfFaith", "tourist": "CultureShock",
                  "moonshot": "MoonshotMaven", "siege": "SiegeTheDay", "swing": "SwingVote"}
 
 #: `--cover-sound`: what is heard while the cover is up (CivvisHotseatCover.lua,
@@ -245,7 +245,7 @@ def _manual_lobby_options(ap: argparse.ArgumentParser) -> None:
                     help="with --front-lobby: the rows CIVVIS takes, as seat numbers 1-5 "
                          "(the second row is 1), comma separated; the rows left out stay Civ "
                          "VI's own AI. `--front-seats 1,2,4 --agents holy,siege,jack,tourist` "
-                         "seats LeapOfFaith, SiegeTheDay and TouristTrap and leaves row 4 to "
+                         "seats LeapOfFaith, SiegeTheDay and CultureShock and leaves row 4 to "
                          "Civ VI (--agents names all five rows in order)")
 
 

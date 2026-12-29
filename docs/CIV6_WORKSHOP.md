@@ -125,7 +125,7 @@ deployment strategies natively. Start a new game to change your lineup.
 | **CIVVIS + Firaxis** | Computer opponents alternate in slot order, beginning with CIVVIS. Use at least two to face both. |
 | **Strongest** | With Science and Culture available, one rival in five aims for Culture and the others for Science. In Single Player with five computer opponents and all victories enabled, one Science rival can pursue Religion. |
 | **JackOfAllTrades** or **ForwardSettle** | Both names use the same adaptive plan, including expansion when another city can pay for itself. |
-| **ProdMaxxer** | Build industry before choosing a victory. |
+| **HammerTime** | Build industry before choosing a victory. |
 | **A named specialist** | Pursue the selected victory while it remains possible. |
 
 ### Choosing an AI difficulty
@@ -318,7 +318,7 @@ The save keeps the draw by slot. A returning civilization gets the same
 strategy even if a Workshop update changes the ratings. **Mixed AI
 Strategies** and earlier saves with their own assignments keep those choices.
 
-Version 10 added **ForwardSettle** and **ProdMaxxer** to the six
+Version 10 added **ForwardSettle** and **HammerTime** to the six
 names in the original version 9 picker. The three comparison players
 ByTheBook, OldGuard and TrainingWheels stay out of the picker.
 
@@ -342,10 +342,10 @@ in production. An empire with at least two cities and a land soldier for
 each can support one Settler plus one per two cities, up to six. Other
 empires plan for one at a time. The planner asks at most one additional
 city per turn, and only when it knows of a reachable site for the new
-Settler. ProdMaxxer can first train a Builder when the estimated return
+Settler. HammerTime can first train a Builder when the estimated return
 covers its cost in 40 Standard-speed turns.
 
-ProdMaxxer favors production, Workshops, Factories and Industrial Zones.
+HammerTime favors production, Workshops, Factories and Industrial Zones.
 Its research targets Construction, Apprenticeship, Education and
 Industrialization. After 48% of the game clock it takes the first open
 race in order of Science, Culture and Diplomacy, with a balanced Score
@@ -354,7 +354,7 @@ plan as the fallback. Shorter turn limits shorten the opening.
 | Playbook | Opening | Later priorities |
 | --- | --- | --- |
 | LeapOfFaith | Astrology, Holy Site, Great Prophet | Temples, Apostles and defending a threatened majority |
-| TouristTrap | Theaters and writers | Museums, Flight, Computers and tourism |
+| CultureShock | Theaters and writers | Museums, Flight, Computers and tourism |
 | MoonshotMaven | First Campus, libraries | Industry, a Spaceport, launch technologies and projects, then lasers in Gathering Storm |
 | SwingVote | Explore, earn envoys and build influence | Favor, competitions and a coastal Statue of Liberty bid in Gathering Storm |
 | SiegeTheDay | Assemble melee and ranged units | Siege support, original capitals and air power |
@@ -1498,20 +1498,36 @@ work without the app.
 **Mixed, Strongest and CIVVIS + Firaxis.** The app keeps each mode's
 assignment rules and honors saved goals when the mod supplies them.
 For each CIVVIS opponent it runs the matching site strategy. For example,
-a Science opponent gets MoonshotMaven and a Culture opponent gets TouristTrap.
+a Science opponent gets MoonshotMaven and a Culture opponent gets CultureShock.
 An adaptive opponent gets JackOfAllTrades. This also works with version 9,
 which sends the game seed and lineup but has no saved-goal handoff.
 Firaxis keeps its own seats.
 
-**Strongest in Single Player.** With five computer opponents and all five specialist
-victories open, the full planner gives one rival Culture, one Religion and three Science.
-The game seed sets the Culture seat. The first eligible rival after it in the
-original computer order takes Religion. If none can recruit a Great Prophet, the
-four Science players keep their goals. Reloading after an elimination keeps the
-original deal. The lighter priority scripts use four Science players and one Culture
-player on this table.
+**Strongest in Single Player.** With three or five computer opponents and all
+five specialist victories open, the full planner gives one rival Culture and
+one Religion. The remaining one or three rivals aim for Science. The seed sets
+the Culture seat. The first rival after it in the original computer order who
+can recruit a Great Prophet takes Religion. The search wraps back to the start.
+If nobody else can found, the original Science and Culture rotation applies.
+That rotation also applies to the lighter priority scripts. Saved goals survive
+an update and an elimination.
 
-In 360 paired CIVVIS simulations, an equal opponent won 105 times against the
+With three rivals, the new lineup won 574 of 600 paired CIVVIS simulations,
+up from 335. On 250 maps only the new lineup beat the opponent. On 11 only the
+old one did. The increase was 39.8 percentage points (paired bootstrap 95%
+interval 35.7 to 44.0). Most of the new wins came from Religion, which accounted
+for 400 of 574 victories. The median end turn moved from 155 to 127.
+
+These were fresh Tiny starts with Online speed, all victories enabled, no
+difficulty bonuses and the Workshop's named strategies. The same map,
+civilizations and opposing AI played both lineups. Each of six opposing
+strategies played 50 pairs on Continents and 50 on Pangaea. A separate
+600-pair test using Competition switch settings went from 393 to 582 wins.
+Both tests improved in each block of 150 maps on each map type. The tests
+measure how often a rival beats a simulated opponent. They cannot estimate
+the chance of beating a person in Civilization VI.
+
+With five rivals in 360 paired CIVVIS simulations, an equal opponent won 105 times against the
 old lineup and 68 times against the new one. In 78 pairs it won only against
 the old lineup and in 41 only against the new one. The reduction was 10.3
 percentage points (paired bootstrap 95% interval 4.4 to 16.1). Games ended a
@@ -1637,6 +1653,24 @@ rounds of games on other maps, 160 a level and round, counted as above:
 SwingVote founded one on Deity for its Mahabodhi Temple. It no longer does beside a rival that
 plays for Religion. The stand-in hardly attacks, so these games do not show what the settings do
 for a rival's defence.
+
+One of the settings turned the rivals on their own crusade. `faith-war-at-match-point-2` fights
+a religion that is close to winning: no friendship with its founder, and war once its
+Missionaries are about to turn our cities. The rival that plays for Religion got that from the
+other four. Since 2026-12-28 rivals that know their table leave its religion alone and still
+fight the person's. Where Civilization VI plays some of the rivals itself, they fight every
+religion as before. On 160 new maps, half of them on Pangaea, each played with all three, 40
+games to a figure:
+
+| | Deity: strong stand-in wins | Rivals win on turn | Prince: strong stand-in wins | Rivals win on turn |
+|---|---:|---:|---:|---:|
+| Strategies of civvis.ai | 0 of 40 | 83 | 1 of 40 | 103 |
+| Competition tactics, before | 4 of 40 | 98 | 4 of 40 | 111 |
+| **Competition tactics, now** | **0 of 40** | **95** | **2 of 40** | **108** |
+
+Over all 160 maps the game ends 4.1 turns sooner than before (standard error 1.2) and still 5.5
+later than with the strategies of civvis.ai, most of that on Pangaea. Other settings must cost
+the rest.
 
 The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
 126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as

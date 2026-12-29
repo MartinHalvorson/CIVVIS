@@ -5,11 +5,11 @@
 //! another is on the way to ([`free_the_slot`]). The gene's reasoning lives in
 //! `src/ai/advanced/stacked_great_people_step_apart.rs`.
 //!
-//! Only the state export is read: each person's `can_activate`, the host's
-//! own `activation_plots` with their `slot_open`, and our cities' district
-//! tiles. A person the stock pass already ordered is never touched.
+//! Read each person's `can_activate`, the host's own `activation_plots`
+//! with their `slot_open`, and the ground under our cities' districts.
+//! A person the stock pass already ordered is never touched.
 
-use civvis::mirror::{StateGreatPerson, StateSnapshot, StateUnit};
+use civvis::mirror::{Snapshot, StateGreatPerson, StateSnapshot, StateUnit};
 
 use super::Order;
 
@@ -64,6 +64,7 @@ fn offset_distance(a: (i32, i32), b: (i32, i32)) -> i32 {
 /// the nearest unoccupied land district tile of ours within [`STEP`].
 fn step_to(
     state: &StateSnapshot,
+    board: &Snapshot,
     unit: &StateUnit,
     person: &StateGreatPerson,
     tile: (i32, i32),
@@ -89,6 +90,12 @@ fn step_to(
         .filter(|&pos| pos != tile && pos != (unit.x, unit.y) && !occupied(pos))
         .map(|pos| (offset_distance(pos, tile), pos))
         .filter(|&(distance, _)| distance <= STEP)
+        // Pasargadae's nearest empty district was Machu Picchu. A Prophet
+        // sent to clear the Palace for a Musician tried the mountain three
+        // turns running. Trust the host over the district's generic name.
+        .filter(|&(_, pos)| {
+            !(board.is_current(pos) && board.plot(pos).is_some_and(|plot| plot.vis && plot.i))
+        })
         .min_by_key(|&(distance, (x, y))| (distance, y, x))
         .map(|(_, pos)| pos)
 }
@@ -96,7 +103,11 @@ fn step_to(
 /// Adds a `MOVE_TO` for every unordered Great Person sharing a tile with a
 /// stalled one that could fill the slot there, keeping exactly one behind;
 /// returns how many people were sent off.
-pub(super) fn step_apart(state: &StateSnapshot, orders: &mut Vec<Order>) -> usize {
+pub(super) fn step_apart(
+    state: &StateSnapshot,
+    board: &Snapshot,
+    orders: &mut Vec<Order>,
+) -> usize {
     let ordered = |id: i64| {
         orders
             .iter()
@@ -133,7 +144,7 @@ pub(super) fn step_apart(state: &StateSnapshot, orders: &mut Vec<Order>) -> usiz
             if unit.id == keeper || ordered(unit.id) {
                 continue;
             }
-            if let Some(pos) = step_to(state, unit, person, tile, &taken) {
+            if let Some(pos) = step_to(state, board, unit, person, tile, &taken) {
                 taken.insert(pos);
                 added.push(Order {
                     kind: "unit",
@@ -165,7 +176,11 @@ fn may_serve_here(person: &StateGreatPerson) -> bool {
 /// Two of our Great People cannot share a tile, so
 /// `defer_great_person_plot_conflicts` drops the second one's move every
 /// turn, and the first has no reason to leave.
-pub(super) fn free_the_slot(state: &StateSnapshot, orders: &mut Vec<Order>) -> usize {
+pub(super) fn free_the_slot(
+    state: &StateSnapshot,
+    board: &Snapshot,
+    orders: &mut Vec<Order>,
+) -> usize {
     let people: Vec<(&StateUnit, &StateGreatPerson)> = state
         .units
         .iter()
@@ -209,7 +224,7 @@ pub(super) fn free_the_slot(state: &StateSnapshot, orders: &mut Vec<Order>) -> u
         {
             continue;
         }
-        if let Some(pos) = step_to(state, unit, person, tile, &taken) {
+        if let Some(pos) = step_to(state, board, unit, person, tile, &taken) {
             taken.insert(pos);
             added.push(Order {
                 kind: "unit",

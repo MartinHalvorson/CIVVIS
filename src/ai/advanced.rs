@@ -9011,6 +9011,9 @@ pub struct AdvancedAi {
     /// starts on the Settler's first turn. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
+    /// Time Feudalism and Serfdom to a Science seat's early Builders.
+    /// See `advanced/science_feudalism.rs`. Off by default.
+    science_feudalism_for_builders: bool,
     // ---- append: t-z ------------------------------------------------
     /// `temple-claim-outranks-builders`: the Mahabodhi Temple's claim takes a
     /// queue held only by a backlog Builder or a bound city's Granary. See
@@ -11164,6 +11167,7 @@ mod research;
 /// asks for a Research Alliance, ranked by science, and feeds its level with
 /// routes. Opt-in gene `research-alliance-first`.
 mod research_alliance;
+mod science_feudalism;
 /// `solvent-or-hold` and `bankruptcy-exits-the-drain`: the bankruptcy spiral's
 /// two opt-in genes. See `advanced/solvency.rs`.
 mod solvency;
@@ -20302,7 +20306,13 @@ impl AdvancedAi {
 
     /// Whether any visible military unit of `rival` stands within `radius`
     /// tiles of any owned city of `pid`.
-    fn rival_visible_near_home(&self, g: &Game, pid: usize, rival: usize, radius: i32) -> bool {
+    pub(super) fn rival_visible_near_home(
+        &self,
+        g: &Game,
+        pid: usize,
+        rival: usize,
+        radius: i32,
+    ) -> bool {
         let cities = g.player_city_ids(pid);
         if cities.is_empty() {
             return false;
@@ -20333,8 +20343,14 @@ impl AdvancedAi {
         if !self.army_target_weighs_the_enemy {
             return shipped;
         }
-        let no_front = self.no_front_rivals(g, pid);
         let planning = self.plays_planning_rules();
+        // Never scale past the shipped floor while the treasury is already
+        // running a Gold deficit: forcing 25-32 units on a large empire causes
+        // bankruptcy disbanding and starves unit upgrades.
+        if planning && g.players[pid].gold_per_turn < 0.0 {
+            return shipped;
+        }
+        let no_front = self.no_front_rivals(g, pid);
         let strongest = g
             .players
             .iter()
@@ -20353,21 +20369,22 @@ impl AdvancedAi {
             // as a conservative bound; only our roster can be split by domain.
             .map(|player| g.military_power(player.id))
             .fold(0.0_f64, f64::max);
-        let ceiling = if planning
+        let cold_non_domination = planning
             && !domination
             && self.planned_threatened_city(g, pid).is_none()
-            && !self.home_war_contact_within(g, pid, 10, 6)
-        {
-            1.35
-        } else {
-            WARTIME_ARMY_CEILING
-        };
-        let ratio = if strongest <= 0.0 {
-            1.0
-        } else {
-            (strongest / ours).clamp(1.0, ceiling)
-        };
-        ((shipped as f64) * ratio).ceil() as usize
+            && !self.home_war_contact_within(g, pid, 10, 6);
+        if cold_non_domination || strongest <= 0.0 {
+            return shipped;
+        }
+        let ratio = (strongest / ours).clamp(1.0, WARTIME_ARMY_CEILING);
+        let scaled = ((shipped as f64) * ratio).ceil() as usize;
+        if planning && !domination {
+            let cities = g.player_city_ids(pid).len();
+            if cities >= 4 {
+                return scaled.min(shipped.max(cities.saturating_mul(2).saturating_add(2)));
+            }
+        }
+        scaled
     }
 
     /// A production item as an operator would say it: "trebuchet", "walls",

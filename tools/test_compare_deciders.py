@@ -47,7 +47,7 @@ class CompareDecidersTest(unittest.TestCase):
         same = self.decider("same", 'echo "turn $4 sales=1"')
         status, said = self.compare(same, same, "--reach", "sales=")
         self.assertEqual(status, 0, said)
-        self.assertIn("10 decisions of 1 recorded games: 0 differ", said)
+        self.assertIn("10 decisions of 1 recorded games: 0 differ", said.splitlines())
         self.assertIn("sales=: in 10 replies", said)
 
     def test_one_changed_reply_fails_and_is_shown(self):
@@ -99,6 +99,32 @@ class CompareDecidersTest(unittest.TestCase):
         status, said = self.compare(self.decider("old", "echo reply"), self.decider("new", "exit 3"))
         self.assertEqual(status, 1, said)
         self.assertIn("(exit 0, 3)", said)
+
+    def test_matching_partial_replays_do_not_pass(self):
+        for reply in (
+            'while read turn; do echo "$turn"; [ "$turn" = 80 ] && exit 0; done',
+            'while read turn; do echo "$turn"; done; echo extra',
+            'while read turn; do echo "$turn"; done; exit 3',
+            'while read turn; do [ "$turn" = 80 ] && echo " " || echo "$turn"; done',
+            """while read turn; do
+                if [ "$turn" = 80 ]; then
+                    echo '{"orders":[],"note":"no revealed terrain or no state yet"}'
+                else
+                    echo "$turn"
+                fi
+            done""",
+        ):
+            with self.subTest(reply=reply):
+                same = self.decider("same", reply)
+                status, said = self.compare(same, same, "--whole-games", "--victory", "science")
+                self.assertEqual(status, 2, said)
+                self.assertIn("INCOMPLETE long", said)
+
+    def test_a_missing_reply_cannot_be_offset_by_an_extra_reply(self):
+        same = self.decider("same", 'case "$*" in *"--victory science"*) echo a; echo b;; esac')
+        status, said = self.compare(same, same)
+        self.assertEqual(status, 2, said)
+        self.assertIn("INCOMPLETE long", said)
 
     def test_no_reply_and_no_reach_prove_nothing(self):
         silent = self.decider("silent", "exit 2")

@@ -181,10 +181,12 @@ function culture:RequestPolicyChanges(clearList, addList)
 end
 
 local player = { GetCulture = function() return culture end }
-local chunk, err = loadfile(here .. "/CivvisControlAgent.lua")
+local staged = arg[1] == "--staged" and assert(arg[2])
+local agent = staged and staged .. "/CivvisSoloBody.lua" or here .. "/CivvisControlAgent.lua"
+local chunk, err = loadfile(agent)
 assert(chunk, "could not load agent: " .. tostring(err))
 local ran, runtimeErr = pcall(chunk)
-assert(ran, "CivvisControlAgent.lua raised at chunk load: " .. tostring(runtimeErr))
+assert(ran, agent .. " raised at chunk load: " .. tostring(runtimeErr))
 
 local applyOrder = rawget(_G, "CivvisApplyOrder")
 assert(type(applyOrder) == "function", "CivvisApplyOrder was not exported")
@@ -484,4 +486,5 @@ assert(ok and reason == "policy_deck" and #host.calls == before + 2)
 assert(#host.calls[#host.calls].clear == 8 and host.calls[#host.calls].add[8] == nil)
 assert(not CivvisPolicy.settleDeck(317, 50))
 
-realPrint("ok   policy repairs, native locks and government and civic transitions preserve slot ordering")
+realPrint(staged and "policy_deck_repair_test: packaged policies ok"
+	or "ok   policy repairs, native locks and government and civic transitions preserve slot ordering")

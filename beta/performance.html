@@ -485,8 +485,8 @@
      time in seconds so the five compare at a glance, the same time in
      minutes where it runs past one, and what the percentile means. Five
      across; three and two on a phone. */
-  /* Four buttons, each with its days: two to a line on a phone. */
-  @media (max-width: 639px) {
+  /* Four buttons, each with its days: two to a line until the row fits. */
+  @media (max-width: 759px) {
     #perf-window { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #perf-window button { padding: 6px 8px; line-height: 1.25; white-space: normal; }
   }
@@ -656,6 +656,13 @@
      cell wraps too. */
   .rank-sub a { color: var(--accent); }
   .rank-table.perf-proc-table th { vertical-align: bottom; white-space: normal; }
+  .rank-table.perf-proc-table th[tabindex] { cursor: pointer; }
+  .rank-table.perf-proc-table th[tabindex]:hover,
+  .rank-table.perf-proc-table th[aria-sort="ascending"],
+  .rank-table.perf-proc-table th[aria-sort="descending"] { color: #fff; }
+  .rank-table.perf-proc-table th[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 3px; color: #fff; }
+  .rank-table.perf-proc-table th[aria-sort="ascending"]::after { content: "\A0\25B4"; color: var(--accent); }
+  .rank-table.perf-proc-table th[aria-sort="descending"]::after { content: "\A0\25BE"; color: var(--accent); }
   .rank-table.perf-proc-table td:first-child { min-width: 180px; max-width: 230px; }
   .perf-proc-table td small { min-width: 100px; white-space: normal; }
   .perf-proc-table td.perf-age { min-width: 120px; max-width: 170px; white-space: normal; }
@@ -784,7 +791,7 @@
   .speed-claim span { color: var(--faint); }
   .speed-aim { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; margin: 0 0 0 auto; font-size: 12.5px; line-height: 1.4; }
   .speed-aim a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
-  .speed-aim a.is-quiet { color: var(--muted); font-weight: 500; }
+  .speed-aim a.is-quiet { color: var(--muted); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: rgba(154, 173, 194, 0.5); }
   .speed-aim a:hover, .speed-aim a:focus-visible { color: #fff; text-decoration: underline; }
   .speed-aim a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   @media (max-width: 979px) {
@@ -1143,6 +1150,7 @@
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
     .fine > summary, .res-details summary { padding: 7px 0; }
+    .speed-aim a { display: inline-flex; align-items: center; min-height: 36px; }
   }
 </style>
 </head>
@@ -2250,9 +2258,10 @@
         }
         let procSort = -1, procDir = -1;
         Array.from(head.children).forEach((th, idx) => {
-          th.style.cursor = "pointer";
-          th.title = "Click to sort by " + th.textContent;
-          th.addEventListener("click", () => {
+          th.tabIndex = 0;
+          th.setAttribute("aria-sort", "none");
+          th.title = "Sort by " + th.textContent;
+          const sortColumn = () => {
             procDir = procSort === idx ? -procDir : (idx === 0 || (idx >= 3 && idx < 3 + played.length) ? 1 : -1);
             procSort = idx;
             Array.from(head.children).forEach((h, j) => h.setAttribute("aria-sort", j === idx ? (procDir > 0 ? "ascending" : "descending") : "none"));
@@ -2264,6 +2273,13 @@
               return an ? procDir * (av - bv) : 0;
             });
             rows.replaceChildren(...procRows.map((r) => r.tr));
+          };
+          th.addEventListener("click", sortColumn);
+          th.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              sortColumn();
+            }
           });
         });
         if (site.name) {

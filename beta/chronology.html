@@ -789,6 +789,8 @@
       if (!named.has(figure.category)) continue;
       const tile = el("li", "chr-tile");
       tile.tabIndex = 0;
+      tile.setAttribute("role", "button");
+      tile.setAttribute("aria-pressed", String(state.category === figure.category));
       tile.dataset.category = figure.category;
       const label = el("p", "chr-tile-label");
       label.append(swatch(figure.category), el("span", "", figure.label));
@@ -813,7 +815,11 @@
       for (const other of cats.querySelectorAll("button[data-category]")) {
         other.setAttribute("aria-pressed", String(other.dataset.category === state.category));
       }
-      for (const t of tileNodes) t.classList.toggle("is-picked", state.category === t.dataset.category);
+      for (const t of tileNodes) {
+        const picked = state.category === t.dataset.category;
+        t.classList.toggle("is-picked", picked);
+        t.setAttribute("aria-pressed", String(picked));
+      }
     };
     const pick = (key, name, count) => {
       const button = el("button");

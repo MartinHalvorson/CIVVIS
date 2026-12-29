@@ -867,7 +867,7 @@ class Scoreboard(unittest.TestCase):
     Dev+HolyRoller")."""
 
     NAMES = {"holy": {"name": "LeapOfFaith", "tilt": "Religion"}, "siege": {"name": "SiegeTheDay", "tilt": "Domination"},
-             "tourist": {"name": "TouristTrap", "tilt": "Culture"}}
+             "tourist": {"name": "CultureShock", "tilt": "Culture"}}
     games = staticmethod(Verified.games)
 
     @staticmethod
@@ -1027,6 +1027,13 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual(later["rhai-5-fair"]["bound"], "")
         self.assertNotIn("matchup", later["rhai-5-fair"])
         self.assertGreater(later["rhai-5-fair"]["elo"], later["rhai-fair"]["elo"])
+
+    def test_older_tournament_handles_match_the_current_roster(self):
+        roster = elo_page.ranks.roster(ROOT)
+        for old, key in (("ProdMaxxer", "foundry"), ("TouristTrap", "tourist"), ("HolyRoller", "holy")):
+            current = roster[key]["name"]
+            self.assertEqual(elo_page.tournament_handle(old), current)
+            self.assertEqual(elo_page.tournament_handle(current), current)
 
     def test_a_table_of_two_of_ours_and_four_ais_is_read_from_who_sat_and_who_won(self):
         spec = {"start": "civvis-t13-", "prefix": "civvis-t13-", "indefinite": True, "by_player": True,
@@ -1236,7 +1243,7 @@ class Scoreboard(unittest.TestCase):
             ("centaur", "dev-54-holy", 0))}, {
             ("agent", "holy", 0): ("Lv 4 (Prince) CIVVIS LeapOfFaith", {"elo": "20261201"}),
             ("agent", "siege", 1): ("Lv 5 (King) CIVVIS SiegeTheDay", {"elo": "20261201"}),
-            ("agent", "tourist", 0): ("Lv 4 (Prince) CIVVIS TouristTrap", {}),
+            ("agent", "tourist", 0): ("Lv 4 (Prince) CIVVIS CultureShock", {}),
             ("mod", "rhai-5", 1): ("Lv 4 (Prince) RHAI v5.222 Beta", {}),
             ("person", "dev", 0): ("Lv 4 (Prince) Human Dev", {}),
             ("centaur", "dev-54-holy", 0): ("Lv 4 (Prince) Centaur dev-54-leapoffaith", {"elo": "20261201"})})
@@ -1434,11 +1441,11 @@ class Testable(unittest.TestCase):
     in the simulator alone, and no Elo table lists one."""
 
     #: The roster on 2026-12-23: the six a Civilization VI seat is rated as,
-    #: and the five of the simulator alone. ProdMaxxer joined after the last
+    #: and the five of the simulator alone. HammerTime joined after the last
     #: rating run, so the published fits do not have to know it yet.
     SEATED = {"moonshot", "tourist", "holy", "swing", "siege", "jack"}
     SIMULATOR = {"forward": "ForwardSettle", "stock": "ByTheBook", "oldguard": "OldGuard", "wheels": "TrainingWheels",
-                 "foundry": "ProdMaxxer"}
+                 "foundry": "HammerTime"}
     UNRATED = set()
 
     def test_the_testable_strategies_are_the_ones_a_civilization_vi_seat_is_rated_as(self):

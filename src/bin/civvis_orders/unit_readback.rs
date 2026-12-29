@@ -157,10 +157,7 @@ impl<'a> UnitReadback<'a> {
 
             "FORTIFY" => self.fortify(),
             "UPGRADE" => self.upgrade(),
-            "PROMOTE" => self.still_ours(|unit| {
-                let mut held = unit.promotions.iter().flatten();
-                Verdict::of(held.any(|have| have == self.arg), "not_promoted")
-            }),
+            "PROMOTE" => self.promotion(),
             "DELETE" => Verdict::of(self.now.is_none(), "still_exists"),
             // Corps and Armies are single units, so their tier proves them and the number of
             // members does not. A missing tier proves nothing.
@@ -689,6 +686,47 @@ impl<'a> UnitReadback<'a> {
             }
         }
         self.still_ours(|unit| Verdict::of(unit.formation_count <= 1, "still_in_formation"))
+    }
+
+    fn promotion(&self) -> Verdict {
+        let all = self.all;
+        let refused = |frame: u32| {
+            self.events("order_refused").any(|event| {
+                event["ctx"] == "agent"
+                    && event["verb"] == all.verb()
+                    && event["frame"].as_u64() == Some(u64::from(frame))
+            })
+        };
+        if refused(all.before.frame) {
+            return Verdict::failed("promotion_refused");
+        }
+        let held = |unit: &StateUnit| {
+            unit.promotions
+                .iter()
+                .flatten()
+                .any(|name| name == self.arg)
+        };
+        self.still_ours(|unit| {
+            if !held(unit) {
+                return Verdict::failed("not_promoted");
+            }
+            // A promotion can still be available on the next look before the
+            // host applies it. One new badge proves at most one request.
+            let mut possible = all.later.frames.iter().flat_map(|frame| {
+                frame.orders.iter().filter(move |order| {
+                    order.kind == "unit"
+                        && order.subject == all.order.subject
+                        && order.verb == all.order.verb
+                        && !refused(frame.frame)
+                        && !own_unit(&frame.before, self.id).is_some_and(held)
+                })
+            });
+            if self.was.is_some_and(held) || possible.nth(1).is_some() {
+                Verdict::Unverifiable
+            } else {
+                Verdict::Verified
+            }
+        })
     }
 
     fn fortify(&self) -> Verdict {

@@ -136,6 +136,76 @@ fn failed(why: &str) -> Verdict {
 }
 
 #[test]
+fn one_alpine_promotion_cannot_verify_both_a_request_and_its_refused_repeat() {
+    let verb = "PROMOTE:PROMOTION_ALPINE";
+    let request = order("unit", Some(327684), Some(verb), None);
+    let mut ranger = unit(327684, "UNIT_RANGER", 38, 14);
+    ranger.promotions = Some(Vec::new());
+    let frames = [1, 2].map(|look| PendingOrders {
+        turn: 7,
+        frame: look,
+        before: StateSnapshot {
+            turn: 7,
+            frame: look,
+            units: vec![ranger.clone()],
+            ..Default::default()
+        },
+        orders: vec![request.clone()],
+    });
+    ranger.promotions = Some(vec!["PROMOTION_ALPINE".into()]);
+    let mut after = frame(8);
+    after.units.push(ranger);
+    let judge = |evidence: &[serde_json::Value]| {
+        let answer = HostAnswer {
+            after: &after,
+            tiles: &no_tiles(),
+            evidence,
+            states: &[],
+            arrivals: &host_move_postconditions::ArrivalLog::default(),
+        };
+        judge_turn(&frames, &answer)
+            .into_iter()
+            .flatten()
+            .map(|check| check.verdict)
+            .collect::<Vec<_>>()
+    };
+    let mut refusal = serde_json::json!({
+        "kind": "order_refused", "ctx": "agent", "turn": 7, "frame": 2, "unit": 327684,
+        "verb": verb, "why": "cannot_promote_PROMOTION_ALPINE"
+    });
+    let refused = failed("promotion_refused");
+    assert_eq!(
+        judge(std::slice::from_ref(&refusal)),
+        [Verdict::Verified, refused.clone()]
+    );
+    refusal["frame"] = 1.into();
+    assert_eq!(
+        judge(std::slice::from_ref(&refusal)),
+        [refused, Verdict::Verified]
+    );
+    // An unrelated refusal cannot decide which duplicate took effect.
+    for (key, value) in [
+        ("turn", 6.into()),
+        ("ctx", "other".into()),
+        ("unit", 327685.into()),
+        ("verb", "PROMOTE:PROMOTION_RANGER".into()),
+        ("frame", 0.into()),
+    ] {
+        let mut other = refusal.clone();
+        other[key] = value;
+        assert_eq!(
+            judge(&[other]),
+            [Verdict::Unverifiable, Verdict::Unverifiable]
+        );
+    }
+    assert_eq!(
+        check(&request, &frames[0].before, &after, &[]),
+        Verdict::Verified
+    );
+    assert_eq!(check(&request, &after, &after, &[]), Verdict::Unverifiable);
+}
+
+#[test]
 fn a_repaired_wall_proves_the_one_turn_project_ran() {
     let repair = order(
         "produce",

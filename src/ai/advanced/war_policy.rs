@@ -449,9 +449,28 @@ impl AdvancedAi {
         {
             let ours = g.military_power(pid);
             let theirs = g.military_power(other);
-            if theirs > 0.0 && ours < theirs * 0.33 {
+            let peaceful_lane = matches!(
+                self.active_victory_target(g),
+                Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion)
+            );
+            let ratio_floor = if peaceful_lane && !self.culture_leader_war_is_kept(g, pid, other) {
+                0.62
+            } else {
+                0.33
+            };
+            if theirs > 0.0 && ours < theirs * ratio_floor {
                 return Some(format!(
                     "{no_siege} and our army ({ours:.0}) is heavily outgunned by {} ({theirs:.0})",
+                    g.players[other].civ
+                ));
+            }
+            if peaceful_lane
+                && tide <= 0
+                && !self.culture_leader_war_is_kept(g, pid, other)
+                && !self.home_war_contact_within(g, pid, 10, 6)
+            {
+                return Some(format!(
+                    "{no_siege} and our peaceful lane has no front to fight against {}",
                     g.players[other].civ
                 ));
             }

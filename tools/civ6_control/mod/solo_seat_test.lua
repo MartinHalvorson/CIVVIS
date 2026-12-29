@@ -7,10 +7,12 @@ local here = arg[0]:match("(.*)/[^/]*$") or "."
 local function read(path)
 	local f = assert(io.open(path)); local text = f:read("*a"); f:close(); return text
 end
-local staged = arg[1] == "--handoff" and assert(arg[2]) or nil
+local packageRoot = arg[1] == "--handoff" and assert(arg[2]) or nil
+local stagedHandoff = packageRoot ~= nil
+local agents = { ["CivvisSoloSeat.lua"] = "CivvisSoloAdapter.lua", ["CivvisControlAgent.lua"] = "CivvisSoloBody.lua" }
 local function run(name, env, before)
-	if staged and name ~= "CivvisSoloSeat.lua" then
-		local chunk = assert(loadfile(staged .. "/" .. name))
+	if packageRoot and (stagedHandoff or agents[name]) then
+		local chunk = assert(loadfile(packageRoot .. "/" .. (agents[name] or name)))
 		setfenv(chunk, env); chunk(); return
 	end
 	-- The Workshop build puts its loader first. Use the same heartbeat
@@ -110,7 +112,7 @@ local function game(refuse, set, X0)
 		DB = { Query = function(sql)
 			-- Exercise the shipped loader with a live companion as well as
 			-- the no-settings path that selects the embedded planner.
-			if staged and set and set.app then
+			if stagedHandoff and set and set.app then
 				if sql:find(" AS civvisboot", 1, true) then g.boot = sql:match("'(.-)'"); return {} end
 				if g.boot then
 					if sql == "PRAGMA database_list" then return {{name="main"}, {name="civvisboot", file=g.boot}} end
@@ -1113,7 +1115,11 @@ do
 	assert(h.localPlayer==1 and not moved(14,9)); fire(h.hooks.camera)
 	assert(at[1]==33 and at[2]==20, "the handoff keeps the person's place")
 end
-if staged then print("solo_seat_test: packaged handoffs ok"); return end
+-- The remaining fixtures use desktop, missing-app and scripted seats
+-- that the Workshop loader does not create. Let the source harness set
+-- those up, but keep running the packaged adapter and agent for their
+-- orders, including requests to the person and withdrawn trades.
+stagedHandoff = false
 
 -- The seat is marked just before its own turn, and only a seat of ours. Through the
 -- person's turn it stays the computer player they can trade with and save.
@@ -2393,7 +2399,7 @@ local function woo(turn)
 	local ok, why = g.agent.CivvisSolo.befriend(0); g.X.CivvisSoloOpen = nil; g.open(0); return ok, why
 end
 g.met = 4
-assert(select(2, woo(8)) == "friendship_not_ready" and #g.talks == 0)
+assert(select(2, woo(8)) == "friendship_not_ready" and #g.talks == 0, "friendship after only four turns of contact")
 g.met, g.mood = 0, 2
 assert(not woo(8) and #g.talks == 0, "Neutral is not Friendly")
 g.mood = 1
@@ -3385,4 +3391,4 @@ do
 		and laid2[3].sub == 1 and laid2[3].value == 131072, "5-arg CEDE_OCCUPIED item preserved between rivals")
 end
 
-print("solo_seat_test: ok")
+print(packageRoot and "solo_seat_test: packaged handoffs ok" or "solo_seat_test: ok")

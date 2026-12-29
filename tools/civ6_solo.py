@@ -44,8 +44,9 @@ import threading
 import time
 import traceback
 import xml.etree.ElementTree as ET
+from collections import Counter
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -227,7 +228,7 @@ def seat_settings(args: argparse.Namespace, tag: str, orders_db: Path, binary: P
             config["SoloCongressLanes"] = solo.congress_lanes(table.lane_treatments)
         config["SoloRoster"] = named or supports_roster(binary, run_dir, genes)
         if not config["SoloRoster"]:
-            log("This decider could not confirm the roster. AI fix will play ForwardSettle and ProdMaxxer.")
+            log("This decider could not confirm the roster. AI fix will play ForwardSettle and HammerTime.")
     # The clock and the picture are the person's.
     config.update({"DebugTimeScale": None, "DebugTimeScaleAB": None, "VSyncABTurns": None,
                    "SoloDiag": args.diag,
@@ -318,19 +319,25 @@ def _needs_helper(item: Path) -> bool:
         # Released builds have different panels, inline or shared seat
         # adapters, and different planner page counts. A reference in
         # either the file list or the actions requires the complete import.
-        for node in info.iter("File"):
-            name = node.text or ""
+        declared = {node.text or "" for node in info.iter("File")}
+        for name in sorted(declared):
             if (name in solo.PANELS or name == f"{solo.ADAPTER}.lua"
                     or re.fullmatch(r"CivvisPlanner[0-9]*\.lua", name)):
                 required[name] = "InGameActions/ImportFiles"
         # Each UI context brings its own same-named Lua script.
         files = set(required) | {name[:-4] + ".lua" for name in required if name.endswith(".xml")}
-        listed = [node.text for node in info.findall("Files/File")]
-        for name in sorted(files):
-            path = item / name
+        # Conditional imports (e.g. Quick Deals) and files added after
+        # this app shipped also need to finish downloading before Play.
+        listed = Counter(node.text for node in info.findall("Files/File"))
+        for name in sorted(files | declared):
+            # Mod paths use either separator on both platforms.
+            relative = PureWindowsPath(name)
+            if not relative.parts or relative.anchor or ".." in relative.parts or ":" in name:
+                raise ValueError(f"Invalid mod file {name!r}")
+            path = item.joinpath(*relative.parts)
             if not path.is_file() or not path.stat().st_size:
                 raise ValueError(f"Missing {name}")
-            if listed.count(name) != 1:
+            if listed[name] != 1:
                 raise ValueError(f"Expected one listing for {name}")
         for name, role in required.items():
             active = [action for action in info.findall(role) for file in action.findall("File")
@@ -573,19 +580,21 @@ class Table:
             except (TypeError, ValueError):
                 seed = 0
             rivals = sorted(seats)
-            goals = {seat: "culture" if (i + seed) % 5 == 0 else "science"
-                     for i, seat in enumerate(rivals)}
-            # With the full engine, five rivals and every race open, a founder
-            # beat a fourth Science seat on 360 paired maps (CIV6_WORKSHOP.md).
-            # Older seat scripts can omit both the races and Prophet exclusions.
+            # Mirror engineGoals in CivvisRivals.lua. Older scripts can omit
+            # the open races or the seats that cannot earn a Great Prophet.
+            n = len(rivals)
+            period, founder = 5, None
             barred = event.get("no_religion")
-            if len(rivals) == 5 and "open" in event and enabled == set(RACES.values()) and isinstance(barred, list):
-                culture = (-seed) % 5
-                for offset in range(1, 5):
-                    seat = rivals[(culture + offset) % 5]
+            if n in (3, 5) and "open" in event and enabled == set(RACES.values()) and isinstance(barred, list):
+                for offset in range(1, n):
+                    seat = rivals[(offset - seed) % n]
                     if seat not in barred:
-                        goals[seat] = "religious"
+                        period, founder = n, seat
                         break
+            goals = {seat: "culture" if (i + seed) % period == 0 else "science"
+                     for i, seat in enumerate(rivals)}
+            if founder is not None:
+                goals[founder] = "religious"
             return goals
         return share_out(seats, event)
 
