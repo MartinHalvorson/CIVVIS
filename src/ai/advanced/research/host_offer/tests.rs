@@ -143,7 +143,7 @@ fn a_fixed_technology_the_host_does_not_have_is_not_ordered() {
 #[test]
 fn a_technology_the_shuffle_hides_is_not_ordered() {
     let mut g = Game::new(2, 24, 16, 21, 250, 0);
-    let [mining, masonry, sailing] = ["mining", "masonry", "sailing"].map(|name| Name::new(name));
+    let [mining, masonry, sailing] = ["mining", "masonry", "sailing"].map(Name::new);
     g.players[0].techs.insert(mining);
     let shown = BTreeMap::from([(mining, vec![])]);
     g.set_host_research_prerequisites(shown).unwrap();
@@ -161,7 +161,7 @@ fn a_technology_the_shuffle_hides_is_not_ordered() {
 fn a_repeatable_technology_the_host_did_not_list_stays_on_offer() {
     let mut g = Game::new(2, 24, 16, 21, 250, 0);
     let [last, before] = [crate::name!("writing"), crate::name!("pottery")];
-    g.edit_rules().techs.get_mut(&last).unwrap().repeatable = true;
+    g.edit_rules().techs.get_mut(last).unwrap().repeatable = true;
     g.set_host_research_prerequisites(BTreeMap::from([(before, vec![])]))
         .unwrap();
     let answers = BTreeMap::from([(before, false)]);
