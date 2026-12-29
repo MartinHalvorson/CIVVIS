@@ -122,6 +122,7 @@ def read_pair(data, game, binary_hash):
     arms = dict(zip(ARMS, rows))
     audit.check_pair(arms)
     require(("ages" in rows[0]) == ("ages" in rows[1]), "different opening records")
+    require(("market" in rows[0]) == ("market" in rows[1]), "different market records")
     for arm, row in arms.items():
         require(row["format"] == audit.SIM and row["agent"] == game[arm], "wrong player")
         require(all(row[k] == game[k] for k in ("seed", "seat", "map")), "unexpected fixture")
@@ -158,6 +159,8 @@ def read_pair(data, game, binary_hash):
             check_receipts(call, game.get("order-limit"))
             previous = call["turn"]
         check_reviews(row)
+        if "market" in row:
+            check_market(row)
         if "ages" in row or "pacts" in row:
             check_openings(row, game["refuse"])
         if game.get("audit-builders"):
@@ -180,6 +183,41 @@ def read_pair(data, game, binary_hash):
             return {**record, "planning": calls, "arm": None}
         require(play_only(rows[0]) == play_only(rows[1]), "identical players diverged")
     return arms
+
+
+def check_market(row):
+    """Cross-check the all-seat observer against the focal plan and the game log."""
+    kinds = {"proposal": "propose_deal", "peace_terms": "peace_terms",
+             "swap": "trade", "other_trade": "trade"}
+    require(isinstance(row["market"], list), "missing market counts")
+    expected = Counter()
+    for call in row["planning"]:
+        for kind in set(kinds.values()):
+            expected[kind, "committed"] += call["committed_by_kind"].get(kind, 0)
+        for change in call["changes"]:
+            kind = change["planned"]["type"]
+            if kind in kinds.values() and change["outcome"] != "committed":
+                expected[kind, change["outcome"]] += 1
+    seen = set()
+    trades = swaps = 0
+    for item in row["market"]:
+        key = item["kind"], item["direction"]
+        require(key not in seen and key[0] in kinds and key[1] in ("outgoing", "incoming", "others")
+                and all(audit.natural(item[k]) for k in ("committed", "dropped", "skipped"))
+                and item["committed"] + item["dropped"] + item["skipped"] > 0,
+                "invalid market entry")
+        seen.add(key)
+        if key[1] == "outgoing":
+            for state in ("committed", "dropped", "skipped"):
+                expected[kinds[key[0]], state] -= item[state]
+        if key[1] != "others" and kinds[key[0]] == "trade":
+            trades += item["committed"]
+            if key[0] == "swap":
+                swaps += item["committed"]
+    require(not any(expected.values()), "market counts disagree with focal receipts")
+    require(audit.natural(row["trades"]) and audit.natural(row["swaps"])
+            and trades == row["trades"] and swaps == row["swaps"],
+            "market counts disagree with settled trades")
 
 
 def check_openings(row, refuse):
@@ -418,6 +456,8 @@ def review(root, expected):
     diagnostics = {arm: Counter() for arm in ARMS}
     focal = {arm: Counter() for arm in ARMS}
     decisions = {arm: {} for arm in ARMS}
+    market = {arm: {} for arm in ARMS}
+    market_rows = 0
     builders = {arm: Counter() for arm in ARMS}
     metrics = ("cities", "pop", "raw_prod", "sci", "cul", "happy", "cities_lost")
     samples = {turn: [] for turn in (30, 50, 80, 100)}
@@ -443,6 +483,11 @@ def review(root, expected):
         flags.extend(dict(fixture=i, arm=arm, seat=entry["seat"], turn=entry["turn"])
                      for arm, row in arms.items() for entry in row["separation"] if entry["review"])
         for arm, row in arms.items():
+            market_rows += int("market" in row)
+            for item in row.get("market", []):
+                group = market[arm].setdefault(item["direction"], {})
+                group.setdefault(item["kind"], Counter()).update({
+                    k: item[k] for k in ("committed", "dropped", "skipped")})
             for unit in row.get("builders") or ():
                 policy = (unit["before"] or "neither") if unit["before"] == unit["after"] else "changed"
                 builders[arm].update({policy: 1, "units": 1, "charges": unit["charges"], "jobs": len(unit["jobs"])})
@@ -465,7 +510,9 @@ def review(root, expected):
         before, after = ({s["turn"]: s for s in arms[a]["samples"]} for a in ARMS)
         for t in samples.keys() & before.keys() & after.keys():
             samples[t].append({k: after[t][k] - before[t][k] for k in metrics})
+    require(market_rows in (0, 2 * len(seen)), "inconsistent market coverage")
     summary = dict(digest=expected, review=flags, planned=len(games), recorded=len(seen), missing=missing,
+                   market=market if market_rows else None,
                    incomplete_attempts=len(list(root.glob("*.partial"))),
                    forced_resolutions=resolutions, without_forced=None,
                    outcomes=Counter(outcomes), victories=victories, firsts=None,
@@ -486,7 +533,7 @@ def review(root, expected):
                 k: dict(mean=mean(r[k] for r in changes), median=median(r[k] for r in changes))
                 for k in metrics})
     # Do not turn a development cutoff or a selected subset into a series result.
-    if not missing and not flags and record["options"]["through"] is None:
+    if not missing and not flags and not summary["incomplete_attempts"] and record["options"]["through"] is None:
         summary["firsts"] = paired(outcomes)
         if resolutions:
             # Never replace the full comparison with a postgame subset.
@@ -573,7 +620,7 @@ def main(argv=None):
             return 0
         report = (play if command == "play" else review)(**options)
         print(json.dumps(report, indent=2, sort_keys=True, allow_nan=False))
-        return int(bool(report["missing"] or report["review"]))
+        return int(bool(report["missing"] or report["review"] or report["incomplete_attempts"]))
     except (OSError, ValueError, TypeError, AttributeError, KeyError, IndexError, OverflowError) as error:
         parser.error(str(error))
 

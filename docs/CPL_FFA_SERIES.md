@@ -33,8 +33,9 @@ The runner uses one job unless given `--jobs N`. Repeat the same play
 command to resume with that build. Completed pairs are checked and skipped.
 Each pair gets one numbered JSON Lines file, readable by the
 [opening reviewer](CPL_FFA_OPENINGS.md). Interrupted attempts and failures
-leave a `.partial` file and any stderr. Inspect and report them, even after
-a successful retry. A changed build needs a new series.
+leave a `.partial` file and any stderr. Inspect and report them. After a
+successful retry the raw outcomes remain available, but the incomplete
+attempt keeps the overall verdict open. A changed build needs a new series.
 
 ## Conditions to compare separately
 
@@ -110,6 +111,11 @@ separate from development and control games.
   for agreements forbidden between checkpoints and inconsistent spending
   of dedication choices. Use the last observation per world era and the
   actual expiration turns for the measured seat.
+* `market` groups submitted offers by intended direction, kind and outcome
+  when the executable records them. The reviewer checks the measured seat's
+  outbound offers against its receipts, and compares committed trades in
+  both directions with the totals on the host. Proposals are separate.
+  A proposal can remain unanswered.
 * Inspect `forced_resolutions` for a city decision completed by the host
   after the submitted orders ran out. Counts cover the entire table.
   An extra answer has no player receipt. Check this especially when
@@ -118,9 +124,10 @@ separate from development and control games.
   outcomes on the remaining pairs. Selection by what happened during
   play makes this a diagnostic only.
 * Review exits with a nonzero status for missing pairs or invalid evidence.
-  Missing pairs and unresolved unit separation keep `firsts` null. The
-  `review` list records any fixture, arm, seat and turn with unconfirmed
-  opening moves in active combat. Check `incomplete_attempts` separately.
+  Missing pairs, incomplete attempts and unresolved unit separation keep
+  `firsts` null. The `review` list records any fixture, arm, seat and turn
+  with unconfirmed opening moves in active combat. Check
+  `incomplete_attempts` separately.
 
 Only the reviewer reads the full postgame records. Keep the plan, private
 game data and seeds away from the players.

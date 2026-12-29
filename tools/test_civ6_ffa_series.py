@@ -390,10 +390,44 @@ class Series(unittest.TestCase):
             self.assertFalse(series.receipt(self.root, 0).exists())
             for _ in range(2):
                 with redirect_stdout(io.StringIO()) as out:
-                    self.assertEqual(0, series.main(args))
-                self.assertEqual(1, json.loads(out.getvalue())["firsts"]["gained"])
+                    self.assertEqual(1, series.main(args))
+                summary = json.loads(out.getvalue())
+                self.assertIsNone(summary["firsts"])
+                self.assertEqual(1, summary["outcomes"]["gained_first"])
             self.assertEqual(2, run.call_count)
             self.assertEqual(1, self.review()["incomplete_attempts"])
+
+    def test_only_completed_trades_balance_with_the_measured_seat_in_both_directions(self):
+        plan = self.create()
+        pair = sample(plan)
+        incoming = dict(kind="swap", direction="incoming", committed=1, dropped=1, skipped=0)
+        for row in pair:
+            row.update(trades=3, swaps=1, market=[
+                incoming, dict(incoming, direction="others", committed=9),
+                dict(incoming, direction="outgoing", kind="other_trade", committed=2, dropped=0),
+                dict(incoming, direction="outgoing", kind="proposal", committed=0, skipped=1)])
+            c = row["planning"][0]
+            c.update(planned_by_kind=dict(trade=2, propose_deal=2, move=2),
+                     committed_by_kind=dict(trade=2, move=2), dropped=1, skipped=1, committed=4,
+                     changes=[dict(index=i, planned=dict(type="propose_deal"), bound=None, outcome=state)
+                              for i, state in [(1, "dropped"), (3, "skipped")]])
+        path = series.receipt(self.root, 0)
+        path.write_bytes(encode(pair))
+        report = self.review()
+        self.assertEqual(1, report["market"]["candidate"]["incoming"]["swap"]["committed"])
+        self.assertEqual(1, report["market"]["reference"]["outgoing"]["proposal"]["skipped"])
+        for key, value in [("trades", 4), ("swaps", 0), ("market", []),
+                           ("market", [*pair[0]["market"], incoming])]:
+            with self.subTest(key=key):
+                invalid = deepcopy(pair)
+                invalid[0][key] = value
+                path.write_bytes(encode(invalid))
+                with self.assertRaisesRegex(ValueError, "market"):
+                    self.review()
+        del pair[0]["market"]
+        path.write_bytes(encode(pair))
+        with self.assertRaisesRegex(ValueError, "different market"):
+            self.review()
 
     def test_builder_replay_tracks_the_birth_window_and_subsequent_jobs_separately(self):
         plan = self.create(audit_builders=True)
