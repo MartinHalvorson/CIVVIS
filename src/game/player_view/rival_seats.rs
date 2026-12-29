@@ -7,6 +7,9 @@
 
 use super::*;
 
+#[cfg(test)]
+mod ffa_tests;
+
 /// What a rival's shown seat depends on.
 #[derive(Clone, Copy, PartialEq)]
 struct SeatStamp {
@@ -15,6 +18,7 @@ struct SeatStamp {
     /// Whether it goes by its own name; see [`RivalReader::is_named`].
     named: bool,
     falls_are_public: bool,
+    ffa_ribbon: bool,
     seat_epoch: u64,
     met_minors_hash: u64,
     cities_gen: u64,
@@ -47,10 +51,9 @@ struct PublicStats {
 struct MilitaryReading {
     rules_ptr: usize,
     seat_epoch: u64,
-    /// The rival's Gold at the time: the figure folds in a share of the treasury
-    /// (`MILITARY_TREASURY_SHARE`), and no unit or seat epoch moves when only Gold
-    /// does.
-    gold_bits: u64,
+    /// Only the reading that includes the treasury depends on the rival's
+    /// exact balance. Keep its cache separate from the FFA ribbon.
+    gold_bits: Option<u64>,
     vision_epoch: u64,
     observer: usize,
     foreign_epoch: u64,
@@ -90,6 +93,7 @@ pub(super) struct RivalReader<'a> {
     /// Whether the public numbers follow from the board alone. Where the host has
     /// reported some, a stamp does not cover them.
     keeps_stats: bool,
+    ffa_ribbon: bool,
 }
 
 impl<'a> RivalReader<'a> {
@@ -109,6 +113,7 @@ impl<'a> RivalReader<'a> {
             players_epoch: game.players.epoch_beyond_sight(),
             vision_epoch: game.units.vision_epoch(),
             foreign_epoch: game.units.foreign_epoch_for(pid),
+            ffa_ribbon: game.simulated_cpl_ffa(),
             keeps_stats: !game.is_arena()
                 && game.observed_military_power.is_empty()
                 && game.observed_score.is_empty()
@@ -173,6 +178,7 @@ impl<'a> RivalReader<'a> {
             known,
             named: self.is_named(other, known),
             falls_are_public: self.game.plays_to_the_last_civ(),
+            ffa_ribbon: self.ffa_ribbon,
             seat_epoch: self.game.players.seat_epoch(other).unwrap_or(0),
             met_minors_hash: if governs || (known && !source.envoys.is_empty()) {
                 self.met_minors_hash
@@ -278,8 +284,19 @@ impl<'a> RivalReader<'a> {
         shown.borders_enforced = Some(game.enforces_borders(other));
         // The city-state panel shows an active levy (`HasLevyActive`).
         shown.levy_contract = source.levy_contract;
-        shown.gold = source.gold;
-        shown.gold_per_turn = source.gold_per_turn;
+        // DiplomacyRibbon.lua shows whole Gold for met leaders. In MPH's
+        // FFA preset the deal panel offers no Gold-per-turn control.
+        if self.ffa_ribbon {
+            shown.gold = if source.is_major() {
+                source.gold.floor()
+            } else {
+                0.0
+            };
+            shown.gold_per_turn = 0.0;
+        } else {
+            shown.gold = source.gold;
+            shown.gold_per_turn = source.gold_per_turn;
+        }
         copy_if_changed(&mut shown.age, &source.age);
         copy_if_changed(&mut shown.pantheon, &source.pantheon);
         copy_if_changed(&mut shown.borrowed_beliefs, &source.borrowed_beliefs);
@@ -371,14 +388,15 @@ impl<'a> RivalReader<'a> {
 
     /// The military power of `other`, and the rest of its public numbers.
     fn public_stats(&self, other: usize) -> (f64, PublicStats) {
+        let read_power = || self.game.military_power_reading(other, self.ffa_ribbon);
         if !self.keeps_stats {
-            return (self.game.military_power(other), self.read_stats(other));
+            return (read_power(), self.read_stats(other));
         }
         let stamp = self.stats_stamp(other);
         let mut military = MilitaryReading {
             rules_ptr: self.rules_ptr,
             seat_epoch: stamp.seat_epoch,
-            gold_bits: self.game.players[other].gold.to_bits(),
+            gold_bits: (!self.ffa_ribbon).then(|| self.game.players[other].gold.to_bits()),
             vision_epoch: self.vision_epoch,
             observer: self.pid,
             foreign_epoch: self.foreign_epoch,
@@ -397,13 +415,13 @@ impl<'a> RivalReader<'a> {
         };
         if public_rate_audit_enabled() {
             if let Some(power) = kept_power {
-                assert_eq!(power.to_bits(), self.game.military_power(other).to_bits());
+                assert_eq!(power.to_bits(), read_power().to_bits());
             }
             if let Some(stats) = kept_stats {
                 assert_eq!(stats, self.read_stats(other));
             }
         }
-        military.power = kept_power.unwrap_or_else(|| self.game.military_power(other));
+        military.power = kept_power.unwrap_or_else(read_power);
         let power = military.power;
         if let Some(stats) = kept_stats {
             if kept_power.is_none() {
