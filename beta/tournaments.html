@@ -2452,7 +2452,7 @@
             const cell = el("div", "sp-lane"), track = el("div", "sp-lane-track");
             cell.append(track);
             td.append(cell);
-            let tipText = num(wins) + " wins by " + num(seats) + " players";
+            let tipText = num(wins) + (wins === 1 ? " win" : " wins") + " by " + num(seats) + (seats === 1 ? " player" : " players");
             // Marked when an even share is outside the family-wise Wilson
             // interval across all active cells, while the tooltip reports the
             // cell's 95% interval.
