@@ -30,11 +30,16 @@ if (panel == "CityPanel" or panel == "UnitPanel") and not CivvisSelectionListeni
 		if installed or not event then return; end
 		event.Add(function(owner, id, _, _, _, selected)
 			local open = ExposedMembers.CivvisSoloReselect;
-			-- A notification for the previous unit can come first.
-			if selected and open and (not unit or open.inspectedUnit == id) then
+			if not selected or not open then return; end
+			if unit then
+				-- An older selection and even a second copy of this
+				-- one can be queued before the first draw. The next
+				-- update retires the marker before a later click.
+				if id ~= open.inspectedUnit then return; end
+			else
 				ExposedMembers.CivvisSoloReselect = nil;
-				pcall(finish, open, owner, id);
 			end
+			pcall(finish, open, owner, id);
 		end);
 		installed = true;
 	end);

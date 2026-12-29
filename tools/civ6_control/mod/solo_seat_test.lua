@@ -1345,8 +1345,20 @@ for _, kind in ipairs({"City", "Unit"}) do
 	-- On the second handoff the game reported the previous unit
 	-- before delivering the event for the actual head selection.
 	if unit then pick(7) end
-	pick(8); pick(8)
-	assert(calls == 2 and not state.CivvisSoloReselect)
+	pick(8)
+	assert(calls == 2)
+	if unit then
+		-- On seat ten Civ VI sent the matching deselect/select pair
+		-- twice before the first draw. The second restarted the slide.
+		fire(changed, 0, 8, 0, 0, 0, false); pick(8)
+		assert(calls == 4, "a second same-frame notification restarted the unit panel")
+		state.CivvisSoloReselect = nil -- the next update, tested above
+	else
+		assert(not state.CivvisSoloReselect)
+	end
+	local expected = calls
+	pick(8)
+	assert(calls == expected, "a later click should animate")
 	if not unit then
 		restoring(); pick(9); pick(8)
 		restoring(); production = true; pick(8); production = false
@@ -1357,7 +1369,7 @@ for _, kind in ipairs({"City", "Unit"}) do
 	restoring(); state.CivvisSoloMark = function() end; pick(8)
 	restoring(); state.CivvisSoloReselect.paired = nil; pick(8)
 	restoring(); env.Controls[panel.."Slide"] = nil; pick(8)
-	assert(calls == 2, "do not skip other " .. kind .. " panel animations")
+	assert(calls == expected, "do not skip other " .. kind .. " panel animations")
 end
 
 -- The tooltip extension loads several times before the production
