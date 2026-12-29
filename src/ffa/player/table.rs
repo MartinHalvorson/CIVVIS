@@ -445,7 +445,10 @@ impl Borders {
         let mut orders = terms.replies(v, pid, &talks, &mut exits);
         exits.retain(|j| !terms.defer_peace.contains(j));
         if let Some(plan) = strike {
-            if orders.len() + plan.len() <= remaining {
+            // Count the mandatory disposition as well as the declaration
+            // and attack. The regular planner must make that choice within
+            // the limit. Do not rely on the host to keep a city for free.
+            if orders.len() + plan.len() < remaining {
                 orders.extend(plan);
                 return (terms, orders);
             }

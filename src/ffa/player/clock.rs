@@ -96,7 +96,8 @@ fn civilians(g: &Game, pid: usize, orders: &mut [Action]) {
         })
         .collect();
     orders.sort_by_cached_key(|a| match a {
-        Action::Research { .. } | Action::Civic { .. } => 1,
+        Action::Research { .. } if g.players[pid].research.is_none() => 1,
+        Action::Civic { .. } if g.players[pid].civic.is_none() => 1,
         Action::Move { unit, .. }
         | Action::MoveTo { unit, .. }
         | Action::FoundCity { unit }
@@ -242,6 +243,38 @@ mod tests {
         g.players[0].research = Some("mining".into());
         bring_forward(&g, 0, &mut orders, 2);
         assert_eq!(orders[2], next);
+    }
+
+    #[test]
+    fn a_switch_does_not_jump_ahead_of_an_existing_plan_in_either_pass() {
+        let mut g = situation();
+        let a = g.spawn_unit("warrior", 0, (2, 10));
+        let b = g.spawn_unit("warrior", 0, (4, 11));
+        g.players[0].research = Some("mining".into());
+        g.players[0].civic = Some("foreign_trade".into());
+        let plan = [
+            Action::Move {
+                unit: a,
+                to: (3, 10),
+            },
+            Action::Move {
+                unit: b,
+                to: (4, 10),
+            },
+            Action::Research {
+                tech: civvis::name!("pottery"),
+            },
+            Action::Civic {
+                civic: civvis::name!("craftsmanship"),
+            },
+        ];
+        assert!(join(&g, 0, &plan).is_none());
+        for left in [1, 2] {
+            let mut work = plan.clone();
+            bring_forward(&g, 0, &mut work, left);
+            civilians(&g, 0, &mut work);
+            assert_eq!(work, plan);
+        }
     }
 
     #[test]

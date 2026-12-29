@@ -586,6 +586,47 @@ fn an_adjacent_capture_requires_support_a_free_border_and_time_to_spare() {
     assert!(terms
         .refuses(&mut g, 0, &Action::DeclareWar { player: 1 })
         .is_some());
+    for limit in [2, 3] {
+        use civvis::ai::BasicAi;
+        use civvis::simultaneous::{
+            step_observed_cycle_with_receipts, OrderOutcome, SimultaneousCensus,
+        };
+        let mut host = g.clone();
+        host.set_fog_memory(true);
+        let mut seats = vec![build("ffa", None, Some(limit)).unwrap()];
+        seats.resize_with(host.players.len(), || Box::new(BasicAi::new()));
+        let mut counts = SimultaneousCensus::default();
+        let mut receipts = vec![];
+        assert!(step_observed_cycle_with_receipts(
+            &mut host,
+            &mut seats,
+            &mut counts,
+            std::num::NonZeroUsize::new(limit),
+            &mut receipts,
+        ));
+        let ours = receipts.iter().filter(|r| r.seat == 0).collect::<Vec<_>>();
+        assert!(!counts.aborted);
+        assert_eq!(counts.forced, 0, "{ours:?}");
+        assert!(ours.len() <= limit);
+        if limit == 2 {
+            assert!(!host.is_at_war(0, 1));
+            assert_eq!(host.cities[&id].owner, 1);
+            assert!(!ours
+                .iter()
+                .any(|r| matches!(r.planned, Action::DeclareWar { .. })));
+        } else {
+            assert_eq!(ours.len(), 3, "{ours:?}");
+            assert!(
+                ours.iter().all(|r| r.outcome == OrderOutcome::Committed),
+                "{ours:?}"
+            );
+            assert_eq!(ours[0].planned, Action::DeclareWar { player: 1 });
+            assert!(matches!(ours[1].planned, Action::Attack { target, .. } if target == site));
+            assert_eq!(ours[2].planned, Action::KeepCity { city: id });
+            assert_eq!(host.cities[&id].owner, 0);
+            assert_eq!(host.cities[&id].captured_from, None);
+        }
+    }
     let plan = order(&g, &table);
     assert_eq!(
         plan.iter().map(|o| o.reason).collect::<Vec<_>>(),
