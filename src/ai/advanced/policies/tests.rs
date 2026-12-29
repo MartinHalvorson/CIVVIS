@@ -602,3 +602,119 @@ fn bbg_tier_three_promotions_unlock_space_initiative_vi_and_water_works_early() 
         "frozen rival keeps historical BBG Pingala order"
     );
 }
+
+#[test]
+fn large_no_barbarians_culture_defense_slots_spare_culture_cards_behind_science_core() {
+    let make_board = |barb: bool| {
+        let mut options = crate::game::GameOptions::new(6, 76, 48, 132_089, 250, 1);
+        options.barbarians = barb;
+        let mut g = Game::new_with(options);
+        for other in 1..6 {
+            g.record_contact(0, other);
+        }
+        let c1 = g.found_city_for(0, (10, 10), None);
+        let c2 = g.found_city_for(0, (16, 10), None);
+        for cid in [c1, c2] {
+            crate::game::install_test_district(&mut g, cid, "campus");
+            crate::game::install_test_district(&mut g, cid, "theater_square");
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.pop = 15;
+            city.buildings.push(crate::name!("university"));
+            city.buildings.push(crate::name!("amphitheater"));
+        }
+        let cs_pid = g
+            .players
+            .iter()
+            .find(|p| p.is_city_state())
+            .map(|p| p.id)
+            .expect("one city-state");
+        g.record_contact(0, cs_pid);
+        g.players[0].envoys.retain(|&(m, _)| m != cs_pid);
+        g.players[0].envoys.push((cs_pid, 6));
+        g.turn = 120;
+        g.world_era = 5;
+        g.players[0].gold = 500.0;
+        g.players[0].gold_per_turn = 50.0;
+        g.players[0].government = Some("democracy".into());
+        g.players[0].civics.extend(
+            [
+                "ideology",
+                "suffrage",
+                "the_enlightenment",
+                "opera_ballet",
+                "social_media",
+                "globalization",
+                "professional_sports",
+            ]
+            .into_iter()
+            .map(Name::new),
+        );
+        g.players[0].policies = [
+            "levee_en_masse",
+            "five_year_plan",
+            "rationalism",
+            "ecommerce",
+            "international_space_agency",
+            "cryptography",
+            "new_deal",
+            "market_economy",
+        ]
+        .into_iter()
+        .map(Name::new)
+        .collect();
+        // Player 0 holds the Domestic Tourist bar (100) while rival 1 is at 60%.
+        let stats = std::sync::Arc::make_mut(&mut g.observed_public_empire_stats);
+        stats.entry(0).or_default().domestic_tourists = Some(100);
+        stats.entry(1).or_default().foreign_tourists = Some(60);
+        g.board_written();
+        g
+    };
+
+    let mut g = make_board(false);
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("collective_activism")),
+        "spare Diplomatic slot should take Collective Activism under Culture urgency: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        g.players[0].policies.contains(&crate::name!("grand_opera")),
+        "spare Economic/Wildcard slot should take Grand Opera under Culture urgency: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("international_space_agency"))
+            && g.players[0].policies.contains(&crate::name!("rationalism")),
+        "Science core cards must stay protected: {:?}",
+        g.players[0].policies
+    );
+
+    // Parity: Barbarian-active boards and frozen rivals do not pull these cards
+    // into a Science deck.
+    let mut with_barbs = make_board(true);
+    ai.strategic_policies(&mut with_barbs, 0, GrandStrategy::Science);
+    assert!(
+        !with_barbs.players[0]
+            .policies
+            .contains(&crate::name!("collective_activism")),
+        "Barbarian-active board keeps stock Science deck: {:?}",
+        with_barbs.players[0].policies
+    );
+
+    let mut g_frozen = make_board(false);
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    frozen.strategic_policies(&mut g_frozen, 0, GrandStrategy::Science);
+    assert!(
+        !g_frozen.players[0]
+            .policies
+            .contains(&crate::name!("collective_activism")),
+        "frozen rival keeps stock Science deck: {:?}",
+        g_frozen.players[0].policies
+    );
+}
