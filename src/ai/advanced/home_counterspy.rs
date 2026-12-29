@@ -248,7 +248,8 @@ impl AdvancedAi {
             || !(self.racer_keeps_the_spies
                 || self.science_denial_every_pad
                 || self.science_threat_denial
-                || self.denial_spies_fill_every_slot_3)
+                || self.denial_spies_fill_every_slot_3
+                || self.large_no_barbarians_planning_game(g))
         {
             return 0;
         }
