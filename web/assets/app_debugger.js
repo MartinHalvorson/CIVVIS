@@ -6220,6 +6220,8 @@ const STRANGE_STYLE = `
   #strange-hud .strange-card { border: 1px solid #35504a; border-radius: 12px; background: #07110fd9; }
   #strange-hud .strange-title {
     position: absolute; left: 14px; top: 12px; box-sizing: border-box; width: var(--strange-card); padding: 10px 12px 10px;
+    max-height: calc(var(--strange-line) - 68px - var(--strange-send-lift, 0px));
+    overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   }
   /* The title a size up again and plainer to read (operator 2026-11-27:
      "Make the title line a bit bigger. and more readable"; 2026-11-26: "title
@@ -6366,7 +6368,7 @@ const STRANGE_STYLE = `
      lighter?", \`strangeTier\`): the first two bold and bright, the next four
      as they are, the rest faint. */
   #strange-hud .strange-versus .strange-world-row[data-tier="1"] > * { font-weight: 700; color: #f6f1e2; }
-  #strange-hud .strange-versus .strange-world-row[data-tier="3"] > * { opacity: .5; }
+  #strange-hud .strange-versus .strange-world-row[data-tier="3"] > * { opacity: .62; }
   /* A game that is over (operator 2026-12-10: "we should fix the values
      and gray out the box ... but just denoting wining and losing strats in
      the list better"): its row is grey whatever its place, on a faint green
@@ -6429,7 +6431,7 @@ const STRANGE_STYLE = `
   #strange-hud .strange-outcome [data-outcome="won"] { color: ${STRANGE_GOLD}; }
   #strange-hud .strange-outcome [data-outcome="lost"] { color: #ff8a80; }
   #strange-hud .strange-outcome[data-tier="1"] > span { font-weight: 700; }
-  #strange-hud .strange-outcome[data-tier="3"] > * { opacity: .5; }
+  #strange-hud .strange-outcome[data-tier="3"] > * { opacity: .62; }
   /* All 14,000,605 (operator 2026-11-26: "add a button to the left side top
      half but the bottom of it"): at the foot of the tree on the left, where
      the worlds' numbers stand on the right, and over the turn written on the
@@ -6621,7 +6623,7 @@ const STRANGE_STYLE = `
      buttons (-10, -1, +1, +10) would crush to ellipses on one row; split
      into two balanced rows (Era jumps over turn steps) so every label stays
      readable. */
-  @media (max-width: 960px) {
+  @media (max-width: 960px), (pointer: coarse) and (max-width: 1120px) {
     #strange-hud .strange-steps { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; }
     #strange-hud .strange-steps [data-strange="first"],
     #strange-hud .strange-steps [data-strange="era-back"],
@@ -6708,7 +6710,7 @@ const STRANGE_STYLE = `
   #strange-hud .strange-ended button[aria-pressed="true"][data-how="over"] { background: #c9d2cd; }
   @media (max-height: 640px) { #strange-hud .strange-title > span, #strange-hud .strange-title .strange-say { display: none; } }
   @media (pointer: coarse) {
-    #strange-hud .strange-versus .strange-sort { min-height: 36px; display: inline-flex; align-items: center; justify-content: flex-end; }
+    #strange-hud .strange-versus .strange-sort { min-width: 36px; min-height: 36px; display: inline-flex; align-items: center; justify-content: flex-end; }
     #strange-hud .strange-versus .strange-sort[data-sort-key="player"] { justify-content: flex-start; }
     #strange-hud .strange-scale { height: 18px; min-height: 18px; }
     #strange-hud .strange-scale::after { content: ""; position: absolute; inset: -10px -4px; }
@@ -9551,7 +9553,9 @@ function strangeCards() {
   const box = name => hud.querySelector(name).getBoundingClientRect();
   // Batch all geometry reads before mutating CSS custom properties so we do
   // not trigger an extra synchronous reflow mid-measurement.
-  const title = box(".strange-title"), versus = box(".strange-versus"), column = box(".strange-right");
+  const titleEl = hud.querySelector(".strange-title");
+  const title = titleEl.getBoundingClientRect(), versus = box(".strange-versus"), column = box(".strange-right");
+  const titleNaturalBottom = Math.max(title.bottom, title.top + titleEl.scrollHeight + 2);
   const turn = box(".strange-turn"), foot = box(".strange-send");
   const omenEl = hud.querySelector(".strange-omen");
   const omenBox = omenEl && !omenEl.hidden ? omenEl.getBoundingClientRect() : null;
@@ -9568,7 +9572,7 @@ function strangeCards() {
   const liftPx = `${lift}px`;
   const liftChanged = hud.style.getPropertyValue("--strange-send-lift") !== liftPx;
   if (liftChanged) hud.style.setProperty("--strange-send-lift", liftPx);
-  strange.floor = Math.ceil(Math.max(title.bottom + 46, title.bottom + 10 + foot.height + 12 + lift, versus.bottom + 170));
+  strange.floor = Math.ceil(Math.max(titleNaturalBottom + 46, titleNaturalBottom + 10 + foot.height + 12 + lift, versus.bottom + 170));
   strange.cards = [{left: title.left, right: title.right, top: title.top, bottom: title.bottom, side: -1},
     {left: column.left, right: column.right, top: column.top, bottom: column.bottom, side: 1},
     {left: versus.left, right: versus.right, top: versus.top, bottom: versus.bottom, side: 1}];
@@ -11860,7 +11864,7 @@ const MONEYBALL_STYLE = `
      window's right. */
   #moneyball {
     position: fixed; z-index: 9000; top: 0; right: 0; bottom: 0; left: var(--mb-left, 0px);
-    display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 16px; overflow: auto;
+    display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 16px; overflow: auto; overscroll-behavior: contain;
     background: radial-gradient(120% 90% at 50% 0%, #143525 0%, #0b1a13 55%, #08110d 100%);
     color: #e9f1e6; font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
   }
@@ -11885,13 +11889,14 @@ const MONEYBALL_STYLE = `
     outline: 2px solid #8fe07a; outline-offset: 2px;
   }
   .mb-tools button[aria-pressed="true"] { background: #236f3b; border-color: #8fe07a; }
-  .mb-rows { position: relative; }
+  .mb-rows { position: relative; z-index: 10; }
   .mb-rows summary { list-style: none; }
   .mb-rows summary::-webkit-details-marker { display: none; }
   .mb-rows[open] .mb-row-list { display: grid; }
   .mb-row-list {
-    display: none; position: absolute; z-index: 2; right: 0; top: calc(100% + 4px); grid-template-columns: repeat(2, max-content); gap: 4px 14px;
+    display: none; position: absolute; z-index: 10; right: 0; top: calc(100% + 4px); grid-template-columns: repeat(2, max-content); gap: 4px 14px;
     padding: 8px 10px; background: #0d2017; border: 1px solid #2f6a43; border-radius: 6px; box-shadow: 0 8px 24px #000a;
+    overscroll-behavior: contain; scrollbar-width: thin;
   }
   .mb-row-list label { color: #e9f1e6; }
   .mb-how { margin: 0; color: #e8f4e2; font-size: 14px; }
@@ -11937,7 +11942,7 @@ const MONEYBALL_STYLE = `
     .mb-row-list { max-width: calc(100vw - 24px); }
     .mb-table th, .mb-table td { padding: 5px 6px; }
   }
-  @media (max-width: 420px) {
+  @media (max-width: 300px) {
     .mb-row-list { grid-template-columns: max-content; }
   }
   @media (pointer: coarse) {
@@ -12198,14 +12203,31 @@ function moneyballMount() {
   columns.addEventListener("change", () => { moneyball.set.columns = Number(columns.value); again(); });
   const list = board.querySelector("#mb-row-list");
   const rowsDetails = board.querySelector(".mb-rows");
-  rowsDetails.addEventListener("toggle", () => {
+  const fitRowList = () => {
     if (!rowsDetails.open) return;
     list.style.right = "";
+    list.style.maxHeight = "";
+    list.style.overflowY = "";
     const box = list.getBoundingClientRect();
     if (box.left < 8) {
       const nudge = Math.min(Math.ceil(8 - box.left), Math.max(0, Math.floor(innerWidth - 8 - box.right)));
       if (nudge > 0) list.style.right = `${-nudge}px`;
     }
+    const available = Math.max(120, Math.floor(innerHeight - box.top - 12));
+    if (list.scrollHeight > available) {
+      list.style.maxHeight = `${available}px`;
+      list.style.overflowY = "auto";
+    }
+  };
+  rowsDetails.addEventListener("toggle", fitRowList);
+  window.addEventListener("resize", fitRowList);
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !rowsDetails.open) return;
+    rowsDetails.open = false;
+    rowsDetails.querySelector("summary")?.focus();
+  });
+  document.addEventListener("click", event => {
+    if (rowsDetails.open && !rowsDetails.contains(event.target)) rowsDetails.open = false;
   });
   for (const [key, name, , , what] of MONEYBALL_ROWS) {
     const label = document.createElement("label");
