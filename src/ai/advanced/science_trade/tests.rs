@@ -645,3 +645,104 @@ fn planning_science_and_adaptive_drivers_patronize_scientists_and_space_speciali
         "legacy controller without idle-faith-patronage stays quiet"
     );
 }
+
+#[test]
+fn planning_science_patronizes_medieval_scientist_and_deep_surplus_creator_above_reserve() {
+    let (mut g, origin, _, _) = board();
+    let campus = g.cities[&origin]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| *pos != g.cities[&origin].pos && g.map.tiles[pos].district.is_none())
+        .unwrap();
+    g.map.tiles.get_mut(&campus).unwrap().district = Some(crate::name!("campus"));
+    g.cities
+        .get_mut(&origin)
+        .unwrap()
+        .districts
+        .insert(crate::name!("campus"), campus);
+    g.players[0].gold = 0.0;
+    g.players[0].gpp.insert("scientist".into(), 0.0);
+
+    // Medieval Era (world_era = 2) planning Science seat spends idle Faith
+    // on a Great Scientist instead of waiting until Industrial Era.
+    let mut g_med = g.clone();
+    g_med.world_era = 2;
+    let sci_price = g_med
+        .great_person_patronage_price(0, "scientist", "faith")
+        .unwrap();
+    g_med.players[0].faith = (sci_price + 200.0).max(700.0);
+    let ai = AdvancedAi::targeting(crate::ai::VictoryTarget::Science);
+    ai.advanced_great_people(&mut g_med, 0, GrandStrategy::Science);
+    assert_eq!(
+        g_med.players[0]
+            .gp_claimed
+            .get("scientist")
+            .copied()
+            .unwrap_or(0),
+        1,
+        "Medieval planning Science seat patronizes Scientist with Faith"
+    );
+
+    // Deep-surplus Faith (>= 2,500) with open writing slots and only a Writer
+    // offered converts overflow Faith into Culture while keeping >= 1,000 Faith.
+    let mut g_writer = g;
+    g_writer.world_era = 5;
+    let ts = g_writer.cities[&origin]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| {
+            *pos != g_writer.cities[&origin].pos && g_writer.map.tiles[pos].district.is_none()
+        })
+        .unwrap();
+    g_writer.map.tiles.get_mut(&ts).unwrap().district = Some(crate::name!("theater_square"));
+    g_writer
+        .cities
+        .get_mut(&origin)
+        .unwrap()
+        .districts
+        .insert(crate::name!("theater_square"), ts);
+    g_writer
+        .cities
+        .get_mut(&origin)
+        .unwrap()
+        .buildings
+        .push(crate::name!("amphitheater"));
+    g_writer.players[0].live_great_person_offers =
+        Some(["writer".to_string()].into_iter().collect());
+    let writer_price = g_writer
+        .great_person_patronage_price(0, "writer", "faith")
+        .unwrap();
+
+    // Below 2,500 Faith, hold Faith for Space Race Scientists/Engineers.
+    let mut g_hold = g_writer.clone();
+    g_hold.players[0].faith = (writer_price + 1_100.0).min(2_400.0);
+    ai.advanced_great_people(&mut g_hold, 0, GrandStrategy::Science);
+    assert_eq!(
+        g_hold.players[0]
+            .gp_claimed
+            .get("writer")
+            .copied()
+            .unwrap_or(0),
+        0,
+        "below 2,500 Faith, Science seat holds Faith for Scientists/Engineers"
+    );
+
+    // Above 2,500 Faith and >= price + 1,000 reserve, patronize the houseable Writer.
+    g_writer.players[0].faith = (writer_price + 1_200.0).max(2_800.0);
+    ai.advanced_great_people(&mut g_writer, 0, GrandStrategy::Science);
+    assert_eq!(
+        g_writer.players[0]
+            .gp_claimed
+            .get("writer")
+            .copied()
+            .unwrap_or(0),
+        1,
+        "deep-surplus Science seat patronizes houseable Great Writer above 1,000 Faith reserve"
+    );
+    assert!(
+        g_writer.players[0].faith >= 1_000.0,
+        "at least 1,000 Faith reserve remains for Space Race Scientists/Engineers"
+    );
+}
