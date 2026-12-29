@@ -170,27 +170,27 @@ checked the download. It never edits your subscription.
 AI fix is made to share a game with other mods. Keep it enabled while continuing a
 save that uses it. What to expect:
 
-* **One AI overhaul at a time.** Civ VI's own AI lists have no effect on a rival the
-  built-in planner plays, so another AI mod still shapes city-states and **Firaxis
-  (original AI)** opponents only. RomanHoliday's AI Rework 5 can also give orders from
-  its own scripts, to our rivals too.
+* **One AI overhaul at a time.** The built-in planner does not read Civ VI's own AI
+  lists, so another AI mod shapes city-states and **Firaxis (original AI)** opponents
+  only. RomanHoliday's AI Rework 5 can also give orders from its own scripts, to
+  CIVVIS opponents too.
 * **New units, buildings, districts, Wonders and policies.** The planner knows Gathering
-  Storm and Better Balanced Game. It leaves things it does not know alone, and
-  plays on with the rest. You and city-states can use them.
-* **Changed technology and civic trees.** The planner reads what each rival can research
-  from your game. It follows the tree around technologies and civics it does not know, and
-  passes over those a mod has removed.
-* **Changed game speeds.** A speed from another mod is planned as the shipped speed
+  Storm and Better Balanced Game. It leaves other additions alone and plays on. You and
+  city-states can use them.
+* **Changed technology and civic trees**, Tech and Civic Shuffle included. The planner
+  asks your game what each opponent can research. It finds its way around technologies
+  and civics it does not know, and passes over those a mod has removed.
+* **Changed game speeds.** A speed from another mod is planned as the standard one
   whose costs are nearest.
-* **AI difficulty.** Lv 1 to Lv 8 replace Civ VI's own bonuses. If another mod has
-  replaced those, or the units computer players start with, its rules stay as they are.
-* **More than eleven rivals.** The first eleven get the built-in planner. The mod's
-  simpler scripts lead the others.
+* **AI difficulty.** Lv 1 to Lv 8 take the place of Civ VI's own bonuses. If another mod
+  has replaced those, or the units computer players start with, its rules stay.
+* **Giant maps.** The first eleven opponents get the built-in planner, the others the
+  mod's simpler scripts. Turns take longer on a larger map.
 * **Better Balanced Game** needs Gathering Storm.
 
 If a game with other mods goes wrong, switch the others off under **Additional
-Content → Mods**, add them back a few at a time, and tell us the pair that clashes on the
-Workshop page.
+Content → Mods**, add them back a few at a time, and tell us on the Workshop page
+which one clashes.
 
 ### Multiplayer
 
