@@ -275,8 +275,22 @@ impl AdvancedAi {
         // not while `denial-war-needs-the-lane-edge` would refuse that war.
         // `score-seat-keeps-friends`: not on a Score seat, whose denial wars
         // have taken no city; the friendship is worth more there.
+        // On large No-Barbarians planning boards, peaceful seats that cannot
+        // clear the `1.2x` launcher-war power bar keep offering protective
+        // friendships past the 45% race ceiling against non-Culture, non-urgent
+        // rivals so un-friended 10-player fields do not dogpile our endgame
+        // leader (Spies remain legal against Declared Friends, and Culture /
+        // Religion threat guards still apply below).
+        let unactionable_large_nobarb_racer = self.large_no_barbarians_planning_game(g)
+            && keeps_the_peace
+            && !self.urgent_victory_threat(g, other)
+            && self.rival_pressure(g, other).0 != GrandStrategy::Culture
+            && g.military_power(pid)
+                < super::launcher_war_every_lane::LANE_LAUNCHER_EDGE
+                    * self.steady_rival_power(g, other).max(1.0);
         if self.friendship_ends_at_the_race
             && !self.score_keeps_friends_on(g)
+            && !unactionable_large_nobarb_racer
             && self.friend_is_racing(g, other)
         {
             return Some(if self.score_keeps_friends_on(g) {
@@ -380,8 +394,10 @@ impl AdvancedAi {
         } else {
             BTreeSet::new()
         };
+        let fast_cadence =
+            keeps_friends || (self.large_no_barbarians_planning_game(g) && keeps_the_peace);
         if !asks
-            || (!keeps_friends
+            || (!fast_cadence
                 && g.turn % FRIENDSHIP_CADENCE != pid as u32 % FRIENDSHIP_CADENCE
                 && lapsed.is_empty()
                 // `friendship-asks-the-neutral`: the reading lasts one turn,
