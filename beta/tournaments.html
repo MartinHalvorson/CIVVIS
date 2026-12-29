@@ -870,6 +870,10 @@
   }
   .tour-bench { border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .tour-bench th, .tour-bench td { padding: 3px 6px 3px 0; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; }
+  @container bench (max-width: 519px) {
+    .tour-bench th, .tour-bench td { padding-right: 5px; }
+  }
+  .tour-bench tr > :last-child { padding-right: 0; }
   .tour-bench thead th { border-top: 0; color: var(--faint); font-size: 11.5px; font-weight: 500; }
   .tour-bench tbody th { color: var(--text); font-weight: 600; }
   .tour-bench td { color: var(--muted); }
