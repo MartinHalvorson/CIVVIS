@@ -12,6 +12,11 @@ local function enabledVictories()
         local key = victories[lane]
         enabled[lane] = GameInfo.Victories[key] ~= nil and Game.IsVictoryEnabled(key)
     end
+    local trad = GameInfo.Victories.VICTORY_TRADITIONAL_DOMINATION
+    if not enabled.siege and type(trad) == "table" and trad.VictoryType == "VICTORY_TRADITIONAL_DOMINATION"
+        and Game.IsVictoryEnabled("VICTORY_TRADITIONAL_DOMINATION") then
+        enabled.siege = true
+    end
     return enabled
 end
 

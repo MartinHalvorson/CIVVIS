@@ -146,8 +146,9 @@ function elo.page(id, winner, defeated)
     if not player or not player:IsHuman() or not player:IsMajor() or appSeat(id) then return end
     if finals[id] then return finals[id] end
     local turn = Game.GetCurrentGameTurn()
-    local speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
-    local factor = (speed and speed.CostMultiplier or 100) / 50
+    local speed = GameInfo.GameSpeeds and GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
+    local mult = speed and tonumber(speed.CostMultiplier)
+    local factor = (mult and mult > 0 and mult or 100) / 50
     local start = GameConfiguration.GetStartTurn()
     local age = (turn - start + 1) / factor
     winner = winner or (Game.GetWinningTeam and Game.GetWinningTeam())

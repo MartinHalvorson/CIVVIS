@@ -164,6 +164,19 @@ local function turn(now, has, options)
     end
     for _, name in ipairs(GOVERNS) do governments[#governments+1] = {PrereqCivic = "CIVIC_" .. name,
         Tier = "Tier" .. tiers[name], Index = #governments} governments[name] = #governments - 1 end
+    if options.tier5 then
+        governments[#governments+1] = {PrereqCivic = "CIVIC_SYNTHETIC_TECHNOCRACY", Tier = "Tier5", Index = #governments}
+        governments.TIER5 = #governments - 1
+    end
+    if options.statueCivic ~= nil or options.statueTech ~= nil then
+        h.info.Buildings.BUILDING_STATUE_LIBERTY = {Index = 2, Hash = 202,
+            PrereqCivic = options.statueCivic, PrereqTech = options.statueTech}
+    end
+    if options.capability ~= nil then
+        h.env.GameCapabilities = {HasCapability = function(cap)
+            return cap == "CAPABILITY_TREE_RANDOMIZER" and options.capability == true
+        end}
+    end
     h.info.Civics = setmetatable({}, {__index = rows, __call = function()
         local i = 0
         return function() repeat i = i + 1 until rows[i] or i > #specs return rows[i] end
@@ -330,9 +343,17 @@ takes("TOTALITARIANISM", communist, "MILITARY_TRADITION", {off = {"VICTORY_TECHN
 takes("COLD_WAR", communist, "COLD_WAR", {without = {SYNTHETIC_TECHNOCRACY = true, DIGITAL_DEMOCRACY = true}})
 takes("TOTALITARIANISM", communist, "MILITARY_TRADITION", {without = {SYNTHETIC_TECHNOCRACY = true, DIGITAL_DEMOCRACY = true}})
 
--- The Tech and Civic Shuffle mode draws another tree.
+-- The Tech and Civic Shuffle mode draws another tree (both config flag and GameCapabilities).
 for _, on in ipairs({true, 1, "1"}) do takes("TOTALITARIANISM", modern, "TOTALITARIANISM", {shuffled = on == true and 1 or on}) end
 for _, off in ipairs({false, 0, "0"}) do takes("TOTALITARIANISM", modern, "CLASS_STRUGGLE", {shuffled = off}) end
+takes("TOTALITARIANISM", modern, "TOTALITARIANISM", {capability = true})
+takes("TOTALITARIANISM", modern, "CLASS_STRUGGLE", {capability = false})
+-- Modded Tier 5 governments still count as modern in the UI helper.
+takes("DIGITAL_DEMOCRACY", done, "MILITARY_TRADITION", {tier5 = true, under = "TIER5"})
+-- Modded Statue of Liberty prerequisites follow live PrereqCivic / PrereqTech instead of hardcoded Civil Engineering.
+local renaissance = known("DIVINE_RIGHT", "MERCANTILISM")
+takes("OPERA_BALLET", renaissance, "COLONIALISM", {mode = "swing", harbor = true, statueCivic = "CIVIC_COLONIALISM"})
+takes("OPERA_BALLET", renaissance, "OPERA_BALLET", {mode = "swing", harbor = true, statueTech = "TECH_FLIGHT"})
 -- Never the player's own seat or a city-state.
 for _, seat in ipairs({0, 6}) do takes("TOTALITARIANISM", modern, "TOTALITARIANISM", {seat = seat}) end
 -- Whatever is missing, nothing is ordered and nothing breaks.
