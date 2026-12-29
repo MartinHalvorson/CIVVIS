@@ -275,8 +275,10 @@ fn a_planned_kill_does_not_clear_the_builders_job_before_the_host_confirms_it() 
         "in a simulated game the kill is final"
     );
 
-    let mut state = StateSnapshot::default();
-    state.turn = game.turn;
+    let mut state = StateSnapshot {
+        turn: game.turn,
+        ..StateSnapshot::default()
+    };
     state.seat.players = 2;
     ai.observe_confirmed_host_deaths(&game, &state);
     assert!(
