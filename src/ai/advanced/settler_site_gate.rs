@@ -179,7 +179,7 @@ impl AdvancedAi {
                 continue;
             }
             if self.exhaustion_site_unpriceable(g, pid, pos).is_some()
-                || self.holdable_land_site_rival_sphere_blocks(g, pid, pos)
+                || Self::inside_rival_sphere(g, pid, pos)
             {
                 continue;
             }
@@ -199,7 +199,7 @@ impl AdvancedAi {
         if seats.is_empty()
             && !blocked_unchecked.into_iter().any(|pos| {
                 self.exhaustion_site_unpriceable(g, pid, pos).is_none()
-                    && !self.holdable_land_site_rival_sphere_blocks(g, pid, pos)
+                    && !Self::inside_rival_sphere(g, pid, pos)
             })
         {
             return Err(SettlerSiteGateHold::NoSite);
@@ -250,7 +250,7 @@ impl AdvancedAi {
                 continue;
             }
             if self.exhaustion_site_unpriceable(g, pid, site).is_none()
-                && !self.holdable_land_site_rival_sphere_blocks(g, pid, site)
+                && !Self::inside_rival_sphere(g, pid, site)
             {
                 accepted.push((site, worth));
             }

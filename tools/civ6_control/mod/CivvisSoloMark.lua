@@ -214,6 +214,7 @@ local LENS_LAYERS = {
 	"Power_Lens",
 };
 local yields, hidden = {}, {};
+local ICONS = {"Yield_Icons", "City_Yields"};
 -- Hide the HUD across the whole wait when requested. Each individual
 -- handoff still owns its input, audio, notification and privacy guard.
 local hideHUD, waitHUD = false, nil;
@@ -226,11 +227,15 @@ end
 -- can update on publication, and yields can update even earlier.
 local PAINT = { "Hex_Coloring_Continent", "Hex_Coloring_Appeal_Level",
 	"Hex_Coloring_Owning_Civ", "Hex_Coloring_Government" };
-local function hideYield(name, paint)
+local function readYield(name)
 	local layer = yields[name] or UILens.CreateLensLayerHash(name);
 	if layer == nil then return; end
 	yields[name] = layer;
-	local on = UILens.IsLayerOn(layer);
+	return layer, UILens.IsLayerOn(layer);
+end
+local function hideYield(name, paint)
+	local layer, on = readYield(name);
+	if layer == nil then return; end
 	if hidden[layer] == nil then hidden[layer] = on; end
 	if on and not (paint and paint[layer]) then UILens.ToggleLayerOff(layer); end
 end
@@ -278,6 +283,15 @@ end
 -- Remember only an id while the person can still change their mind.
 local function inspect(open)
 	open.inspected, open.inspectedUnit, open.paint = nil, nil, nil;
+	-- A lens callback can see the rival's ID and already changed layers
+	-- before LocalPlayerChanged. Sample the person's actual layers here.
+	if not waitHUD and UILens then
+		open.mapYields = open.mapYields or {};
+		for _, name in ipairs(ICONS) do
+			local layer, on = readYield(name);
+			if layer then open.mapYields[layer] = on; end
+		end
+	end
 	local city = UI.GetHeadSelectedCity and UI.GetHeadSelectedCity();
 	if city and city:GetOwner() == open.person and UI.GetInterfaceMode() == InterfaceModeTypes.SELECTION then
 		open.inspected = city:GetID();
@@ -522,13 +536,35 @@ local function updateView(open, dt)
 end
 if cfg.RequireHarness == true then
 	if Events.Camera_Updated then Events.Camera_Updated.Add(keepMap); end
+	local function earlyYield(layer, off)
+		local open = X.CivvisSoloHandoff;
+		if X.CivvisSoloRestore ~= restore or view or waitHUD or not open or not open.paired
+				or not open.mapYields or open.mapYields[layer] == nil then return false; end
+		local id = Game.GetLocalPlayer();
+		-- A hotkey (WorldInput.lua:4032-4038) or a city preview can
+		-- change the person's map between the last update and the switch.
+		if id == open.person then
+			local ok, on = pcall(UILens.IsLayerOn, layer);
+			if ok then open.mapYields[layer] = on; end
+		end
+		if id ~= open.seat or off then return false; end
+		for key, on in pairs(open.mapYields) do hidden[key] = on; end
+		beginView(open, true, open.paint);
+		return true;
+	end
+	if Events.LensLayerOff then
+		Events.LensLayerOff.Add(function(layer) earlyYield(layer, true); end);
+	end
+	if LuaEvents and LuaEvents.PlotInfo_HideYieldIcons then
+		LuaEvents.PlotInfo_HideYieldIcons.Add(function() earlyYield(yields.Yield_Icons, true); end);
+	end
 	-- MinimapPanel.lua:242,525 can reapply the person's yield option
-	-- during a switch. LensLayerOn may arrive a draw later. A paired
-	-- switch arms the viewer before it covers the map, so wait for
-	-- the cover unless the person hid the HUD for the whole wait.
+	-- during a switch. LensLayerOn may arrive a draw later. Leave
+	-- the person's map alone while the switch is merely queued.
 	if LuaEvents and LuaEvents.PlotInfo_ShowYieldIcons then
 		LuaEvents.PlotInfo_ShowYieldIcons.Add(function()
-			if X.CivvisSoloRestore == restore and (waitHUD or (view and X.CivvisSoloViewer ~= nil)) then
+			if X.CivvisSoloRestore ~= restore or earlyYield(yields.Yield_Icons) then return; end
+			if waitHUD or (view and X.CivvisSoloViewer ~= nil) then
 				pcall(hideYield, "Yield_Icons");
 			end
 		end);
@@ -536,10 +572,11 @@ if cfg.RequireHarness == true then
 	if Events.LensLayerOn then
 		Events.LensLayerOn.Add(function(layer)
 			-- A minimap or lens refresh can happen between frames.
-			if X.CivvisSoloRestore ~= restore or hidden[layer] == nil then return; end
+			if X.CivvisSoloRestore ~= restore or earlyYield(layer) or hidden[layer] == nil then return; end
 			if not X.CivvisSoloViewer and not heldIcon(layer) then return; end
-			if layer == yields.Yield_Icons then
-				pcall(hideYield, "Yield_Icons"); -- already hidden on a late notification
+			if layer == yields.Yield_Icons or layer == yields.City_Yields then
+				-- A late notification may refer to an already hidden layer.
+				pcall(hideYield, layer == yields.Yield_Icons and "Yield_Icons" or "City_Yields");
 			else
 				pcall(UILens.ToggleLayerOff, layer);
 			end

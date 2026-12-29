@@ -138,6 +138,7 @@
 //! Stock reference agent that pins the Elo scale never plays it.
 //!
 //! Off (the registry default) nothing here runs.
+use super::holdable_land_keeps_settling::HOLDABLE_LAND_RIVAL_CITY_TILES;
 use super::settler_admission_journal::SETTLER_ADMISSION_JOURNAL_STRIDE;
 use super::*;
 use crate::shared_sort::SharedSort;
@@ -445,7 +446,6 @@ impl AdvancedAi {
         }
         let mut sites: Vec<(Pos, f64)> = worth_at.into_iter().collect();
         sites.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-        let min_rival_tiles = self.holdable_land_rival_city_tiles(g);
         let mut seats: Vec<(Pos, f64)> = Vec::new();
         for (site, worth) in sites {
             if seats.len() >= NO_CITY_LIMIT_SEATS_COUNTED + unseated {
@@ -460,10 +460,9 @@ impl AdvancedAi {
             }
             if rival_cities
                 .iter()
-                .any(|city| g.wdist(*city, site) < min_rival_tiles)
+                .any(|city| g.wdist(*city, site) < HOLDABLE_LAND_RIVAL_CITY_TILES)
                 || self.exhaustion_site_unpriceable(g, pid, site).is_some()
-                || self.holdable_land_site_rival_sphere_blocks(g, pid, site)
-                || self.crowded_midline_loyalty_refuses(g, pid, &rival_cities, site)
+                || Self::inside_rival_sphere(g, pid, site)
                 || self.holdable_land_loyalty_refuses(g, pid, site)
             {
                 continue;
