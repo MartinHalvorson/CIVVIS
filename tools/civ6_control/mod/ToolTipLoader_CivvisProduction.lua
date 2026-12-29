@@ -6,8 +6,8 @@ if not ContextPtr or ContextPtr:GetID() ~= "ProductionPanel" or CivvisProduction
 CivvisProductionListening = true;
 local installed = false;
 LuaEvents.CivvisSoloPlaying.Add(function()
+	if installed or type(OnLocalPlayerChanged) ~= "function" then return; end
 	local refresh = OnLocalPlayerChanged;
-	if installed or type(refresh) ~= "function" then return; end
 	local held;
 	local function changed(id, ...)
 		local open = ExposedMembers.CivvisSoloHandoff or ExposedMembers.CivvisSoloOpen;
