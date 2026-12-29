@@ -98,6 +98,10 @@ class EveryPublishedPageSharesOneVisualFoundation(unittest.TestCase):
             self.assertIn('<meta name="theme-color" content="#07110f">', html, name)
             self.assertIn(":focus-visible", style, name)
             self.assertIn("@media (prefers-reduced-motion: reduce)", style, name)
+        not_found = (BETA / "404.html").read_text(encoding="utf-8")
+        for href in ('/battle-civvis-ai-in-civ-6/', '/home/', '/', '/debugger', '/charts/elo-rankings/', '/charts/general/', '/download/'):
+            self.assertIn(f'href="{href}"', not_found)
+        self.assertIn('document.querySelectorAll("nav a")', not_found)
 
     def test_static_pages_stay_self_contained_and_lightweight(self):
         for name in [*HEADED_SOURCES, *STANDALONE_SOURCES]:
