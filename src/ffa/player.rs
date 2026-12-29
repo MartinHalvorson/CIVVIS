@@ -108,6 +108,12 @@ impl Player {
         let clocks = self.trends.read(v, pid);
         let (terms, mut orders) = self.borders.review(v, pid, &clocks, self.raid, budget);
         if !self.raid {
+            if self.ai.victory_target() == Some(civvis::ai::VictoryTarget::Science)
+                && self.ai.forced_target_player().is_none()
+                && races::stay_with_industry(v, pid, &clocks)
+            {
+                self.ai.play_industry_first();
+            }
             let finishing = clocks
                 .iter()
                 .filter_map(|(&i, f)| f.closing.then_some(i))

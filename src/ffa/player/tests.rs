@@ -578,6 +578,48 @@ fn dedication_is_a_choice_on_the_real_menu_and_spent_once() {
 }
 
 #[test]
+fn keep_science_only_at_the_fork_with_time_and_no_cultural_base() {
+    let mut g = situation();
+    let research = g.city_at((7, 13)).unwrap();
+    district(&mut g, research, (7, 14), "campus");
+    g.cities
+        .get_mut(&research)
+        .unwrap()
+        .buildings
+        .extend([civvis::name!("library"), civvis::name!("university")]);
+    let mut table = BTreeMap::from([(0, Finish::default()), (1, Finish::default())]);
+    let keep =
+        |g: &Game, table: &_| races::stay_with_industry(&g.player_decision_view(0), 0, table);
+    assert!(!keep(&g, &table));
+    g.turn = 75;
+    let us = g.player_decision_view(0).empire_reading(0);
+    assert!(
+        us.culture < 1.2 * us.science,
+        "{} / {}",
+        us.culture,
+        us.science
+    );
+    assert!(keep(&g, &table));
+    table.get_mut(&1).unwrap().soon = true;
+    assert!(!keep(&g, &table));
+    table.get_mut(&1).unwrap().soon = false;
+    table.get_mut(&0).unwrap().closing = true;
+    assert!(!keep(&g, &table));
+    table.get_mut(&0).unwrap().closing = false;
+    let mut threatened = g.clone();
+    threatened.at_war.insert((0, 1));
+    assert!(!keep(&threatened, &table));
+    let mut late = g.clone();
+    late.turn += 1;
+    assert!(!keep(&late, &table));
+    for (home, pos) in [((2, 10), (2, 11)), ((2, 16), (2, 17))] {
+        let city = g.city_at(home).unwrap();
+        district(&mut g, city, pos, "theater_square");
+    }
+    assert!(!keep(&g, &table));
+}
+
+#[test]
 fn protect_domestic_tourists_in_a_race_but_keep_cash_for_an_attack() {
     let mut g = situation();
     let mut table = BTreeMap::from([(0, Finish::default()), (1, Finish::default())]);
@@ -589,6 +631,11 @@ fn protect_domestic_tourists_in_a_race_but_keep_cash_for_an_attack() {
     g.players[0].gold_per_turn = 10.;
     assert!(races::respond(&g.player_decision_view(0), 0, &table).is_none());
     table.get_mut(&1).unwrap().tourism = true;
+    let view = g.player_decision_view(0);
+    let reach = view.domestic_tourists(0) + (view.empire_reading(0).culture / 10.).ceil() as i64;
+    table.get_mut(&1).unwrap().domestic_bar = reach + 1;
+    assert!(races::respond(&view, 0, &table).is_none());
+    table.get_mut(&1).unwrap().domestic_bar = reach;
     let buy = races::respond(&g.player_decision_view(0), 0, &table).expect("defensive monument");
     assert_eq!(buy.reason, "defend_tourism");
     let mut fighting = g.clone();
@@ -622,6 +669,28 @@ fn space_plan_uses_a_real_port_and_will_not_duplicate_a_project() {
         matches!(g.cities[&city].queue.first(), Some(civvis::game::Item::Project{project}) if project=="launch_earth_satellite")
     );
     assert!(races::respond(&g.player_decision_view(0), 0, &table).is_none());
+}
+
+#[test]
+fn an_idle_port_leaves_laser_power_and_materials_to_the_parallel_planner() {
+    let mut g = situation();
+    let city = g.city_at((2, 10)).unwrap();
+    district(&mut g, city, (3, 10), "spaceport");
+    g.players[0].techs = g.rules.techs.keys().copied().collect();
+    for key in g.rules.space_race() {
+        g.players[0].science_projects.insert(key.to_string());
+    }
+    let view = g.player_decision_view(0);
+    let table = races::Trends::default().read(&view, 0);
+    assert!(table[&0].space);
+    assert!(view.can_produce(
+        0,
+        city,
+        &civvis::game::Item::Project {
+            project: civvis::name!("terrestrial_laser_station")
+        }
+    ));
+    assert!(races::respond(&view, 0, &table).is_none());
 }
 
 #[test]

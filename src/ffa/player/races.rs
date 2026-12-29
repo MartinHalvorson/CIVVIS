@@ -10,6 +10,7 @@ pub(super) struct Trends(BTreeMap<usize, VecDeque<(u32, i64)>>);
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Finish {
     pub tourism: bool,
+    pub domestic_bar: i64,
     pub space: bool,
     pub converts: bool,
     pub soon: bool,
@@ -76,6 +77,7 @@ fn forecast(v: &Game, r: &VictoryRaces, estimate: Option<u32>) -> Finish {
         || enabled.diplomatic && r.diplomatic >= 95.;
     Finish {
         tourism,
+        domestic_bar: r.culture_target.saturating_sub(1),
         space,
         converts,
         soon,
@@ -83,9 +85,44 @@ fn forecast(v: &Game, r: &VictoryRaces, estimate: Option<u32>) -> Finish {
     }
 }
 
-fn protect_culture(v: &Game, pid: usize) -> Option<Order> {
+/// Moonshot can leave for Culture at 30% of the Online clock. Ten
+/// players make an outright lead unlikely. Keep the Science target
+/// and the industrial plan when we have no comparable cultural base.
+/// Decide once. The ordinary responses to other players' wins stay on.
+pub(super) fn stay_with_industry(v: &Game, pid: usize, table: &BTreeMap<usize, Finish>) -> bool {
+    if v.turn != 75
+        || !v.effective_victory_conditions().science
+        || v.at_war_with_a_major(pid)
+        || table.values().any(|f| f.soon)
+        || table.get(&pid).is_none_or(|f| f.closing)
+    {
+        return false;
+    }
+    let us = v.empire_reading(pid);
+    us.culture < 1.2 * us.science
+        && v.player_city_ids(pid)
+            .iter()
+            .filter(|id| v.city_has_district_family(&v.cities[id], civvis::name!("theater_square")))
+            .take(2)
+            .count()
+            < 2
+}
+
+fn protect_culture(v: &Game, pid: usize, table: &BTreeMap<usize, Finish>) -> Option<Order> {
     let p = &v.players[pid];
     if p.gold < 130. || p.gold_per_turn < 0. {
+        return None;
+    }
+    // A visitor must beat the single largest domestic pool. Even a free
+    // monument cannot raise the bar while another defender is far ahead.
+    // Give ourselves ten turns at today's rate, ignoring losses abroad
+    // and further growth of the leader. The model grants one per 100.
+    let reach = v.domestic_tourists(pid)
+        + (v.empire_reading(pid).culture.max(0.) * 10. / 100.).ceil() as i64;
+    if !table
+        .iter()
+        .any(|(&i, f)| i != pid && f.tourism && f.domestic_bar <= reach)
+    {
         return None;
     }
     let mut best = 0.;
@@ -124,13 +161,10 @@ fn protect_culture(v: &Game, pid: usize) -> Option<Order> {
 
 fn launch(v: &Game, pid: usize) -> Option<Order> {
     let cities = v.player_city_ids(pid);
-    for key in v
-        .rules
-        .space_race()
-        .iter()
-        .copied()
-        .chain(["terrestrial_laser_station", "lagrange_laser_station"])
-    {
+    // Give only the serial launches an early order. Let the regular
+    // planner coordinate laser stations across ports, available Power,
+    // aluminum, existing investment and urgent repairs.
+    for &key in v.rules.space_race() {
         let item = Item::Project {
             project: civvis::name::Name::new(key),
         };
@@ -139,17 +173,14 @@ fn launch(v: &Game, pid: usize) -> Option<Order> {
         {
             continue;
         }
+        let rate = |city| v.city_yields(city).production * v.item_prod_mult(pid, city, Some(&item));
         let fastest = cities
             .iter()
             .filter(|&&city| {
                 let c = &v.cities[&city];
                 c.queue.is_empty() && c.hp >= 180 && v.can_produce(pid, city, &item)
             })
-            .max_by(|&&a, &&b| {
-                v.city_yields(a)
-                    .production
-                    .total_cmp(&v.city_yields(b).production)
-            });
+            .max_by(|&&a, &&b| rate(a).total_cmp(&rate(b)));
         if let Some(&city) = fastest {
             return Some(Order::new(Action::Produce { city, item }, "finish_space"));
         }
@@ -291,7 +322,7 @@ pub(super) fn respond(v: &Game, pid: usize, table: &BTreeMap<usize, Finish>) -> 
         }
     }
     if rival(|f| f.tourism) && !v.at_war_with_a_major(pid) {
-        if let Some(defense) = protect_culture(v, pid) {
+        if let Some(defense) = protect_culture(v, pid, table) {
             return Some(defense);
         }
     }
