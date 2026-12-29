@@ -1,0 +1,16 @@
+gene     adaptive-and-diplomat-monuments
+flag     adaptive_and_diplomat_monuments
+kind     OptIn
+armed in deploy/live-force-on.txt: yes
+armed for a lane (deploy/lane-force-on/): diplomatic (deploy/lane-force-on/diplomatic.txt)
+ledger default: not ranked
+self-play: no effect shown: +0.07 points of a seat's win rate with it on (z +1.0), newest 200,000 games
+Deity against RHAI: no effect shown: +1.0 ± 1.5 points of win rate with it on (z +0.1, 4 needed), 6,560 simulated games of 2026-12-26
+module   src/ai/advanced/adaptive_and_diplomat_monuments.rs  (92 lines)
+         `adaptive-and-diplomat-monuments`: extends the locally-held three-city Monument claim to adaptive (`civvis`) and Diplomatic seats, and stops an adaptive seat from buildi…
+
+4 read(s) of the flag:
+    src/ai/advanced/adaptive_and_diplomat_monuments.rs:42
+    src/ai/advanced/adaptive_and_diplomat_monuments.rs:60
+    src/ai/advanced/culture_monuments.rs:126
+    src/ai/advanced/culture_monuments.rs:136

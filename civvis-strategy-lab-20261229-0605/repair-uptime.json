@@ -1,0 +1,552 @@
+[
+ {
+  "label": "repair-whole",
+  "seed": 1864500001,
+  "t": 99,
+  "rec": [
+   "00111111111111111111",
+   "00111111111111111111"
+  ],
+  "resource": "dyes",
+  "extra": false
+ },
+ {
+  "label": "repair-whole",
+  "seed": 1864500009,
+  "t": 109,
+  "rec": [
+   "01111111111111111111",
+   "01111111111111111111"
+  ],
+  "resource": "turtles",
+  "extra": false
+ },
+ {
+  "label": "repair-whole",
+  "seed": 1864500027,
+  "t": 165,
+  "rec": [
+   "00000",
+   "00111"
+  ],
+  "resource": "amber",
+  "extra": false
+ },
+ {
+  "label": "repair-whole",
+  "seed": 1864500044,
+  "t": 148,
+  "rec": [
+   "001",
+   "011"
+  ],
+  "resource": "sugar",
+  "extra": false
+ },
+ {
+  "label": "repair-whole",
+  "seed": 1864500045,
+  "t": 152,
+  "rec": [
+   "000111111",
+   "000111111"
+  ],
+  "resource": "iron",
+  "extra": false
+ },
+ {
+  "label": "repair-whole",
+  "seed": 1864500053,
+  "t": 140,
+  "rec": [
+   "01111111111",
+   "01111111111"
+  ],
+  "resource": "dyes",
+  "extra": false
+ },
+ {
+  "label": "repair-whole",
+  "seed": 1864500055,
+  "t": 102,
+  "rec": [
+   "00000000000000011111",
+   "00000000000000011111"
+  ],
+  "resource": "citrus",
+  "extra": false
+ },
+ {
+  "label": "repair-whole",
+  "seed": 1864500057,
+  "t": 120,
+  "rec": [
+   "00011111111111111111",
+   "00111111111111111111"
+  ],
+  "resource": "pearls",
+  "extra": false
+ },
+ {
+  "label": "repair-whole",
+  "seed": 1864500061,
+  "t": 81,
+  "rec": [
+   "00000000011111111111",
+   "00000000011111111111"
+  ],
+  "resource": "diamonds",
+  "extra": false
+ },
+ {
+  "label": "repair-whole",
+  "seed": 1864500065,
+  "t": 120,
+  "rec": [
+   "00011111111111111111",
+   "00011111111111111111"
+  ],
+  "resource": "iron",
+  "extra": false
+ },
+ {
+  "label": "repair-whole",
+  "seed": 1864500084,
+  "t": 146,
+  "rec": [
+   "00000000000000000000",
+   "00000000000000000000"
+  ],
+  "resource": "cotton",
+  "extra": false
+ },
+ {
+  "label": "repair-whole",
+  "seed": 1864500098,
+  "t": 107,
+  "rec": [
+   "0111110000000",
+   "0111110000000"
+  ],
+  "resource": "horses",
+  "extra": false
+ },
+ {
+  "label": "repair-whole",
+  "seed": 1864500109,
+  "t": 151,
+  "rec": [
+   "",
+   ""
+  ],
+  "resource": "furs",
+  "extra": true
+ },
+ {
+  "label": "repair-whole",
+  "seed": 1864500120,
+  "t": 127,
+  "rec": [
+   "011111111111111110",
+   "01111111111111111000"
+  ],
+  "resource": "cotton",
+  "extra": true
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600001,
+  "t": 136,
+  "rec": [
+   "0011110000000",
+   "0011110000000"
+  ],
+  "resource": "amber",
+  "extra": false
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600004,
+  "t": 96,
+  "rec": [
+   "00111111111111111111",
+   "00111111111111111111"
+  ],
+  "resource": "whales",
+  "extra": false
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600008,
+  "t": 108,
+  "rec": [
+   "00011111111111111111",
+   "00111111111111111111"
+  ],
+  "resource": "pearls",
+  "extra": false
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600009,
+  "t": 75,
+  "rec": [
+   "00000011100000",
+   "00111111100000"
+  ],
+  "resource": "silk",
+  "extra": false
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600010,
+  "t": 148,
+  "rec": [
+   "000000000",
+   "000000000"
+  ],
+  "resource": "iron",
+  "extra": false
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600018,
+  "t": 105,
+  "rec": [
+   "00111111111111111110",
+   "00111111111111111110"
+  ],
+  "resource": "iron",
+  "extra": false
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600019,
+  "t": 76,
+  "rec": [
+   "01111111111111111111",
+   "01111111111111111111"
+  ],
+  "resource": "coal",
+  "extra": false
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600021,
+  "t": 185,
+  "rec": [
+   "0",
+   "0"
+  ],
+  "resource": "cotton",
+  "extra": false
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600024,
+  "t": 84,
+  "rec": [
+   "00111111111111111111",
+   "00111111111111111111"
+  ],
+  "resource": "truffles",
+  "extra": false
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600031,
+  "t": 127,
+  "rec": [
+   "00000000000000000000",
+   "00000000000000000111"
+  ],
+  "resource": "tobacco",
+  "extra": false
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600035,
+  "t": 81,
+  "rec": [
+   "00111111111111111111",
+   "00111111111111111111"
+  ],
+  "resource": "coal",
+  "extra": true
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600038,
+  "t": 162,
+  "rec": [
+   "000000000000",
+   "000000000000"
+  ],
+  "resource": "coal",
+  "extra": true
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600042,
+  "t": 147,
+  "rec": [
+   "0000001111111",
+   "00000000111111"
+  ],
+  "resource": "coal",
+  "extra": true
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600045,
+  "t": 152,
+  "rec": [
+   "00000000000000000",
+   "00000000000000000"
+  ],
+  "resource": "coffee",
+  "extra": true
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600051,
+  "t": 142,
+  "rec": [
+   "00001111111111111111",
+   "00000000001111111111"
+  ],
+  "resource": "coal",
+  "extra": true
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600052,
+  "t": 20,
+  "rec": [
+   "00000000000000000",
+   "00111100000000000"
+  ],
+  "resource": "gypsum",
+  "extra": true
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600068,
+  "t": 69,
+  "rec": [
+   "00111111111111111111",
+   "00111111111111111111"
+  ],
+  "resource": "iron",
+  "extra": true
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600081,
+  "t": 159,
+  "rec": [
+   "000",
+   "000"
+  ],
+  "resource": "oil",
+  "extra": true
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600083,
+  "t": 102,
+  "rec": [
+   "00000000000000000000",
+   "00000000000000000000"
+  ],
+  "resource": "incense",
+  "extra": true
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600098,
+  "t": 126,
+  "rec": [
+   "0011111111111111111",
+   "0011111111111111111"
+  ],
+  "resource": "niter",
+  "extra": true
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600100,
+  "t": 112,
+  "rec": [
+   "",
+   ""
+  ],
+  "resource": "tobacco",
+  "extra": true
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600114,
+  "t": 140,
+  "rec": [
+   "00000000000000011111",
+   "00000001111111111111"
+  ],
+  "resource": "coal",
+  "extra": true
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600115,
+  "t": 87,
+  "rec": [
+   "00011111111111111111",
+   "00011111111111111111"
+  ],
+  "resource": "tobacco",
+  "extra": true
+ },
+ {
+  "label": "repair-science",
+  "seed": 1864600126,
+  "t": 144,
+  "rec": [
+   "00111111111111",
+   "001111111111111"
+  ],
+  "resource": "olives",
+  "extra": true
+ },
+ {
+  "label": "repair-unassisted",
+  "seed": 1864700006,
+  "t": 154,
+  "rec": [
+   "00111111111111111111",
+   "00111111111111111111"
+  ],
+  "resource": "iron",
+  "extra": false
+ },
+ {
+  "label": "repair-unassisted",
+  "seed": 1864700019,
+  "t": 99,
+  "rec": [
+   "00111111111111111111",
+   "00111111111111111111"
+  ],
+  "resource": "amber",
+  "extra": false
+ },
+ {
+  "label": "repair-unassisted",
+  "seed": 1864700020,
+  "t": 101,
+  "rec": [
+   "00000001",
+   "00011111"
+  ],
+  "resource": "iron",
+  "extra": false
+ },
+ {
+  "label": "repair-unassisted",
+  "seed": 1864700024,
+  "t": 125,
+  "rec": [
+   "00111111111111111111",
+   "00111111111111111111"
+  ],
+  "resource": "pearls",
+  "extra": false
+ },
+ {
+  "label": "repair-unassisted",
+  "seed": 1864700029,
+  "t": 107,
+  "rec": [
+   "00000011111111111111",
+   "00111111111111111111"
+  ],
+  "resource": "amber",
+  "extra": false
+ },
+ {
+  "label": "repair-unassisted",
+  "seed": 1864700030,
+  "t": 49,
+  "rec": [
+   "00011111111111111111",
+   "00011111111111111111"
+  ],
+  "resource": "sugar",
+  "extra": false
+ },
+ {
+  "label": "repair-unassisted",
+  "seed": 1864700035,
+  "t": 112,
+  "rec": [
+   "00111111111111111111",
+   "00111111111111111111"
+  ],
+  "resource": "horses",
+  "extra": false
+ },
+ {
+  "label": "repair-unassisted",
+  "seed": 1864700036,
+  "t": 133,
+  "rec": [
+   "00011111111111111111",
+   "00011111111111111111"
+  ],
+  "resource": "iron",
+  "extra": false
+ },
+ {
+  "label": "repair-unassisted",
+  "seed": 1864700044,
+  "t": 134,
+  "rec": [
+   "",
+   ""
+  ],
+  "resource": "pearls",
+  "extra": false
+ },
+ {
+  "label": "repair-unassisted",
+  "seed": 1864700048,
+  "t": 176,
+  "rec": [
+   "00111111111111111111",
+   "00111111111111111111"
+  ],
+  "resource": "wine",
+  "extra": false
+ },
+ {
+  "label": "repair-unassisted",
+  "seed": 1864700049,
+  "t": 142,
+  "rec": [
+   "00000000011111111111",
+   "00000000011111111111"
+  ],
+  "resource": "dyes",
+  "extra": false
+ },
+ {
+  "label": "repair-unassisted",
+  "seed": 1864700051,
+  "t": 113,
+  "rec": [
+   "00111111111111111111",
+   "00111111111111111111"
+  ],
+  "resource": "amber",
+  "extra": true
+ }
+]

@@ -1,0 +1,24 @@
+{
+ "games": 64,
+ "opportunities": 13,
+ "sample": [
+  {
+   "seed": 1864700051,
+   "why": "observed",
+   "point": [
+    10,
+    7
+   ],
+   "resource": "amber",
+   "t": 113,
+   "elapsed": [
+    3,
+    3
+   ],
+   "builders": [
+    [],
+    []
+   ]
+  }
+ ]
+}

@@ -1,0 +1,5 @@
+### When a scientific city-state is available
+
+Herson's midgame example has no scientific city-state to lean on. On turn 100 in the recordings, two of six surviving Science seats in the recent sample, and four of twelve in the earlier one, had a Library and could send to a scientific city-state. In all six cases the seat already had at least three envoys at one. Map the host IDs to the roster first. The host ID for Mitla is still `PALENQUE`.
+
+Across these 19 Science openings through turn 125, on only six first observations of a turn could the available envoys cross a scientific tier for which the seat already had the matching building. Check the thresholds of one, three and six against Libraries, Universities and Labs. Only two of these turns had verified placements elsewhere with none to a scientific city-state. In both, the visible suzerain changed to the seat on the next turn. Two envoys went to Rapa Nui in China on turn 84 and two to Vilnius on turn 125 of `civvis-20261223T152003Z`. They won control of a cultural city-state. These records offer little support for changing the allocation.
