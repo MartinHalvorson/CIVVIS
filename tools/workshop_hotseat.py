@@ -161,7 +161,8 @@ def instrument(body: str, module: str, first: int) -> str:
     port = once(port, "MODULE_SHA", module)
     port = once(port, "FIRST_TURN", str(first))
     body = replay.cities.instrument(replay.memory.instrument(body))
-    if body.count("CivvisSolo.channel.") != 6:
+    calls = re.findall(r"CivvisSolo\.channel\.(\w+)", body)
+    if sorted(calls) != ["closing", "costly", "discards", "emit", "ready", "rows", "whole"]:
         raise ValueError("unexpected seat adapter")
     body = body.replace("CivvisSolo.channel.", "CivvisPracticePort.")
     start = "local cfg=CivvisControlConfig or{};"
