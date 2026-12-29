@@ -221,3 +221,31 @@ fn a_lone_soldier_holds_the_only_city_until_a_second_unit_exists() {
     assert_eq!(on_to, off_to, "with a second unit, nothing changes");
     assert_eq!(gene_lines(&on), 0);
 }
+
+#[test]
+fn probe_which_rule_keeps_it_home() {
+    let (off, on): (&[&str], &[&str]) = (&["luxury-buy-asks", "racer-spies-search-for-the-pad", "statue-city-starts-the-routes", "science-denounce-names-the-leader", "air-fire-counts-on-the-city", "city-campaign-2", "nearly-built-keeps-its-queue", "religion-seat-second-city-first", "adaptive-and-diplomat-monuments", "diplo-wonder-takes-the-chops", "stacked-soldiers-step-apart", "boost-first-research", "trade-growth-to-district", "immortal-skips-the-prophet-race", "band-bank-bars-people-under-fire"], &["guns-stay-out-of-reach-3", "come-ashore", "staged-siege-keeps-its-breakers", "luxury-asks-twice-a-week", "falling-city-calls-the-takers", "launcher-war-serves-every-lane", "culture-core-ends-expansion", "domination-specializes-earlier", "settler-pump-leans-on-production", "research-parks-at-boost-line", "safe-capital-yields-the-falling-city", "declaration-needs-a-capture", "campaign-weighs-the-tourism-leader", "besieged-capital-holds-the-chest", "tribute-warms-the-neighbour"]);
+    let ends = |change: &dyn Fn(&mut AdvancedAi)| {
+        let mut g = world();
+        spawn(&mut g, "settler", start());
+        let warrior = spawn(&mut g, "warrior", at(14, 12));
+        let mut ai = seat(false);
+        change(&mut ai);
+        let first = warrior_turn(&mut ai, &mut g, warrior);
+        let mut g = world();
+        g.found_city_for(0, start(), None);
+        let warrior = spawn(&mut g, "warrior", at(12, 12));
+        let mut ai = seat(false);
+        change(&mut ai);
+        let second = warrior_turn(&mut ai, &mut g, warrior);
+        (first, second)
+    };
+    println!("PROBE start {:?} as it is {:?}", start(), ends(&|_| ()));
+    let set = |ai: &mut AdvancedAi, tag: &str, to: bool| {
+        let row = crate::ai::gene(tag).unwrap();
+        if to { (row.enable)(ai) } else { (row.disable)(ai) }
+    };
+    println!("PROBE all {:?}", ends(&|ai| { off.iter().for_each(|t| set(ai, t, false)); on.iter().for_each(|t| set(ai, t, true)); }));
+    for tag in off { println!("PROBE without {tag} {:?}", ends(&|ai| set(ai, tag, false))); }
+    for tag in on { println!("PROBE with {tag} {:?}", ends(&|ai| set(ai, tag, true))); }
+}
