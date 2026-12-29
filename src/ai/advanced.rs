@@ -17366,17 +17366,22 @@ impl AdvancedAi {
                 return;
             }
         }
+        let park_sites = g.national_park_sites(pid).len();
+        let max_naturalists = if self.plays_planning_rules() && culture_target && park_sites >= 2 {
+            2
+        } else {
+            1
+        };
         let active_naturalists = g
             .units
             .values()
             .filter(|unit| unit.owner == pid && unit.kind == "naturalist")
             .count();
-        if active_naturalists == 0
-            && !g.national_park_sites(pid).is_empty()
+        if active_naturalists < max_naturalists
+            && park_sites > 0
             // See `advanced/culture_band_bank.rs`.
             && !self.culture_band_bank_holds_naturalists(g, pid)
         {
-            let faith_budget = g.players[pid].faith;
             let naturalist_reserve = reserve
                 + if self.plays_planning_rules() {
                     self.culture_band_bank(g, pid)
@@ -17384,34 +17389,43 @@ impl AdvancedAi {
                     0.0
                 };
             let use_engine_price = self.engine_faith_price && self.plays_planning_rules();
-            if use_engine_price
-                || faith_budget + f64::EPSILON
-                    >= g.naturalist_purchase_cost(pid) + naturalist_reserve
-            {
-                for city in g.player_city_ids(pid) {
-                    if use_engine_price {
-                        let Some(price) = g.unit_purchase_cost(pid, city, "naturalist", "faith")
-                        else {
-                            continue;
-                        };
-                        if faith_budget + f64::EPSILON < price + naturalist_reserve {
-                            continue;
-                        }
-                    }
-                    if g.apply(
-                        pid,
-                        &Action::Buy {
-                            city,
-                            unit: crate::name!("naturalist"),
-                            formation: 0,
-                            currency: "faith".to_string(),
-                        },
-                    )
-                    .is_ok()
-                    {
-                        return;
+            let mut bought_naturalists = 0usize;
+            let max_buys = max_naturalists - active_naturalists;
+            for city in g.player_city_ids(pid) {
+                if bought_naturalists >= max_buys {
+                    break;
+                }
+                let faith_budget = g.players[pid].faith;
+                if !use_engine_price
+                    && faith_budget + f64::EPSILON
+                        < g.naturalist_purchase_cost(pid) + naturalist_reserve
+                {
+                    break;
+                }
+                if use_engine_price {
+                    let Some(price) = g.unit_purchase_cost(pid, city, "naturalist", "faith") else {
+                        continue;
+                    };
+                    if faith_budget + f64::EPSILON < price + naturalist_reserve {
+                        continue;
                     }
                 }
+                if g.apply(
+                    pid,
+                    &Action::Buy {
+                        city,
+                        unit: crate::name!("naturalist"),
+                        formation: 0,
+                        currency: "faith".to_string(),
+                    },
+                )
+                .is_ok()
+                {
+                    bought_naturalists += 1;
+                }
+            }
+            if bought_naturalists > 0 {
+                return;
             }
         }
         if !(culture_target && has_rock_bands) {
