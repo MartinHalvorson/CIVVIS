@@ -248,9 +248,40 @@ impl AdvancedAi {
     /// Whether the post-peace defense hold pauses new Settlers right now:
     /// active hold window while army lags neighbors and we already hold at
     /// least [`POST_PEACE_SETTLER_MIN_CITIES`] (`3`) cities.
+    ///
+    /// On large No-Barbarians planning boards, release the Settler pause once
+    /// every city already has walls (or Steel Urban Defenses) and our land
+    /// soldiers cover every city: the defensive hardening that justifies the
+    /// pause is already complete, so walled empires do not lose ten turns of
+    /// mid-game expansion after every peace treaty with a handicapped rival.
     pub(crate) fn post_peace_holds_extra_settlers(&self, g: &Game, pid: usize) -> bool {
-        g.player_city_ids(pid).len() >= POST_PEACE_SETTLER_MIN_CITIES
-            && self.post_peace_defense_hold_threat(g, pid).is_some()
+        let cities = g.player_city_ids(pid);
+        if cities.len() < POST_PEACE_SETTLER_MIN_CITIES
+            || self.post_peace_defense_hold_threat(g, pid).is_none()
+        {
+            return false;
+        }
+        if self.large_no_barbarians_planning_game(g) {
+            let all_walled = cities
+                .iter()
+                .all(|cid| g.city_max_wall_hp(&g.cities[cid]) > 0);
+            if all_walled {
+                let land_soldiers = g
+                    .player_unit_ids(pid)
+                    .into_iter()
+                    .filter(|uid| {
+                        g.rules
+                            .units
+                            .get(g.units[uid].kind)
+                            .is_some_and(crate::rules::UnitSpec::is_land_soldier)
+                    })
+                    .count();
+                if land_soldiers >= cities.len() {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     /// Whether `item` is a land defender queued during an active 10-turn
