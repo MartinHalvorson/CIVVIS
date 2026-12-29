@@ -1532,9 +1532,10 @@ Saves are ordinary Single Player saves.
    update. The local player never changes, so nothing is redrawn or hidden.
    While the mark is off, Civ VI's own AI has the seat. It spends a spare
    Governor title and places an idle Governor. A rival with either ends its
-   turn with the switch described next. So does one whose Governors Civ VI
-   moved in the last ten turns, one with a denouncement for another rival
-   (only the local player can send it), and the only rival in a duel.
+   turn with the switch described next. So does one with a denouncement for
+   another rival (only the local player can send it), and the only rival in
+   a duel. If Civ VI moves a Governor who was already placed, that rival
+   uses the switch for the next 2 turns, then 4, 8 and up to 32.
    If the turn is still open after a second, the mod marks the seat again
    and uses the switch.
 5. The switch makes the rival local and returns both the local player and

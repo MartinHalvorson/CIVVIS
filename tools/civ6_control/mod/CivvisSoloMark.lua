@@ -1454,8 +1454,9 @@ end
 -- that had one. So a seat with either ends its turn the old way. A title cannot be set
 -- aside: `ChangeGovernorPoints` ignores a negative number.
 --
--- Now and then it moves a Governor who is well placed (4 of 63 turns), and the same
--- rival's again soon after. That rival ends its next ten turns the old way.
+-- Now and then it also moves a Governor who is well placed (9 of 87 turns after a load,
+-- 3 of the last 43), and one rival's again and again: that Governor never settles. So
+-- that rival ends its next 2 turns the old way, 4 after the second time, then 8, up to 32.
 local function posts(seat)
 	local governors = Players[seat]:GetGovernors();
 	if governors == nil then return ""; end
@@ -1470,7 +1471,7 @@ local function posts(seat)
 	table.sort(where);
 	return table.concat(where, " ");
 end
-local wary, watched = {}, nil;
+local wary, strikes, watched = {}, {}, nil;
 local function governed(open)
 	local ok, now = pcall(posts, open.seat);
 	open.posts = ok and now or nil;
@@ -1482,7 +1483,10 @@ if Events.PlayerTurnDeactivated then
 		if open == nil or open.seat ~= pid then return; end
 		watched = nil;
 		local ok, now = pcall(posts, pid);
-		if ok and now ~= open.posts then wary[pid] = open.turn + 11; end
+		if ok and now ~= open.posts then
+			strikes[pid] = math.min((strikes[pid] or 0) + 1, 5);
+			wary[pid] = open.turn + 1 + 2 ^ strikes[pid];
+		end
 	end);
 end
 local function partner(open)

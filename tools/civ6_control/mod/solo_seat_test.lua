@@ -953,7 +953,8 @@ for _, embedded in ipairs({true, false}) do
 			assert(h.slot[2] == 3 and h.localPlayer == 0 and h.observer ~= 1, "the seat after it is ready")
 			h.close(1); h.open(2)
 			assert(h.slot[1] == 1 and h.X.CivvisSoloOpen ~= open)
-			-- A rival whose Governor Civ VI moved meanwhile ends its next ten turns the old way.
+			-- A rival whose Governor Civ VI moved meanwhile ends its next turns the old way,
+			-- twice as many each time.
 			if mode == "quiet" then
 				local function again(turn, moved)
 					h.turn, h.localPlayer = turn, 0
@@ -971,7 +972,8 @@ for _, embedded in ipairs({true, false}) do
 					h.close(1); h.open(2)
 					return now.presses == nil
 				end
-				assert(again(6, true) and not again(7) and not again(16) and again(17) and again(18))
+				assert(again(6, true) and not again(7) and not again(8) and again(9))
+				assert(again(10, true) and not again(11) and not again(14) and again(15))
 			end
 		else
 			assert(open.paired and open.presses == 1 and switches == 2 and h.slot[1] == 3, "End Turn as before: " .. mode)
