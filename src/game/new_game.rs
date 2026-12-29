@@ -106,7 +106,13 @@ impl Game {
         let leaders = options.leaders_by_name();
         let (options, rules, majors, city_states) = options.roster_and_rules();
         let mut rng = Rng::new(options.seed);
-        let (map, mut starts) = options.generate_the_world(&rules, &majors, &city_states, &mut rng);
+        let resources = if trade_profile == Some(DuelTrades::CplFfa) {
+            mapgen::ResourceProfile::CplFfa
+        } else {
+            mapgen::ResourceProfile::Standard
+        };
+        let (map, mut starts) =
+            options.generate_the_world(&rules, &majors, &city_states, resources, &mut rng);
         // After the world, deliberately: a ruleset with nothing on the Moon
         // draws no numbers here, so a classic game rolls exactly the map it
         // always did from a given seed.
@@ -316,6 +322,7 @@ impl GameOptions {
         rules: &Rules,
         majors: &[String],
         city_states: &[usize],
+        resources: mapgen::ResourceProfile,
         rng: &mut Rng,
     ) -> (WorldMap, Vec<Pos>) {
         // Premier maps draw sites from the board, including for leaders
@@ -349,6 +356,7 @@ impl GameOptions {
             &leader_starts,
             &minor_starts,
             mapgen::MapOptions {
+                resources,
                 start_position: self.start_position,
                 start_era: self.start_era,
                 world_age: self.world_age,

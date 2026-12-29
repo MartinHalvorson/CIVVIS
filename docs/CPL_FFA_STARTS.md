@@ -7,6 +7,25 @@ does not take a teammate's position on East-West. All ten seats use
 Prince, Online speed and level zero. Fifteen city-states start with their
 own Settlers. An ordinary `Game::new_with` keeps its existing setup.
 
+## Resource distribution
+
+The [MPH free-for-all preset](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/configuration/Config.xml#L270-L289)
+sets resources to 3 and BBSStratRes to 1. Before selecting city sites,
+use the [BBM 1.40.1 rates](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedStarts/blob/4261c6c696336db7976caa185aabad598e6b53a2/Data/BBS%20Maps/Utility/BBS_ResourceGenerator.lua#L51-L69).
+The [Abundant option](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedStarts/blob/4261c6c696336db7976caa185aabad598e6b53a2/Data/BBS%20Maps/Utility/BBS_ResourceGenerator.lua#L131-L142)
+raises the placement target from 29% to 32%. Luxuries take 20% of that
+budget, strategics 19% and bonus resources the remainder. The final tile
+count depends on terrain, water, resource eligibility and start balancing.
+
+On Balanced starts, the [land strategic weight](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedStarts/blob/4261c6c696336db7976caa185aabad598e6b53a2/Data/BBS%20Maps/Utility/BBS_ResourceGenerator.lua#L548-L576)
+is 1.2. The [Primordial script](https://github.com/CivilizationVIBetterBalancedGame/BetterBalancedStarts/blob/4261c6c696336db7976caa185aabad598e6b53a2/Data/BBS%20Maps/primordial.lua#L128-L135)
+defines `startconfig` but passes `startConfig` to the generator. The
+simulator assumes the fallback to Standard for that pass. In the two
+water bands BBM uses a divisor of six for strategic placement and a
+smaller adjacency penalty for both luxuries and strategics.
+
+## Starting sites
+
 This procedure uses the same [starting resource and water checks](CPL_MAPS.md)
 as the team simulator, with no assignments to a front or rear line.
 
@@ -25,7 +44,7 @@ as the team simulator, with no assignments to a front or rear line.
 The map generator can lack a legal tile for a deposit, a replacement
 coastal site or a more distant city-state. Inspect the board after a
 trial. Keep each planned start in the record, including failed setups.
-This simulator approximation does not import a Firaxis save, reproduce
-the entire Better Balanced Maps resource distribution or implement an
-event's remap vote. Use it for comparisons between two seats playing the
+This simulator uses its own terrain, placement order and random
+stream. It does not import a Firaxis save, produce identical resource
+locations or implement an event's remap vote. Use it for comparisons between two seats playing the
 same opening. It cannot establish tournament eligibility.
