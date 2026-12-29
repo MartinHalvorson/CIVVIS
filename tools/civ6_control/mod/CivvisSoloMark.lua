@@ -348,12 +348,28 @@ local function reselect(open)
 		if not pcall(UI.SelectCity, city, false) then X.CivvisSoloReselect = nil; end
 	end
 end
+-- WorldInput.lua:4032-4038 changes the yield option after the hotkey
+-- event. Read it only at the two ends of the person's hidden HUD wait.
+local function yieldOption(person)
+	if not UserConfiguration or not UserConfiguration.ShowMapYield then return; end
+	local ok, on = pcall(function()
+		if Game.GetLocalPlayer() == person then return UserConfiguration.ShowMapYield(); end
+	end);
+	if ok and type(on) == "boolean" then return on; end
+end
 -- A new UI context may load before the old one's shutdown. Retire the
 -- old guard first. Its delayed callbacks must leave the next game alone.
 local function restore(finish)
 	if X.CivvisSoloRestore ~= restore then return; end
 	X.CivvisSoloViewer, X.CivvisSoloHandoff = nil, nil;
 	if finish and waitHUD then
+		-- Keep the actual starting layer (e.g. in a city lens) unless
+		-- the person made a different choice while the HUD was hidden.
+		local icons = yields.Yield_Icons;
+		if icons and hidden[icons] ~= nil and waitHUD.option ~= nil then
+			local on = yieldOption(waitHUD.me);
+			if on ~= nil and on ~= waitHUD.option then hidden[icons] = on; end
+		end
 		for layer, pos in pairs(waitHUD.offsets) do
 			pcall(function() layer:SetOffsetVal(pos[1], pos[2]); end);
 		end
@@ -378,7 +394,7 @@ local function betweenTurns(open, ending)
 		local p = Players[waitHUD.me];
 		if ending or not p or p:IsTurnActive() or not p:IsAlive() or not CivvisSoloLive() then restore(true); end
 	elseif type(open) == "table" and open.person ~= nil and not shows("EndGameMenu") then
-		waitHUD = { me = open.person, offsets = {} };
+		waitHUD = { me = open.person, offsets = {}, option = yieldOption(open.person) };
 		X.CivvisSoloRestore = restore;
 		-- InGame.lua's bulk show after a popup resets SetHide. Move the
 		-- controls and their hit targets together. Leave the map input,
@@ -433,6 +449,8 @@ local function beginView(open, brief, paint)
 		view.zoom = UI.GetMapZoom();
 		if gaze.battle and gaze.battle.open == open then
 			view.zoom, view.combatZoom = gaze.battle.prior, gaze.battle.zoom;
+		elseif gaze.goal and gaze.goal.zoom and gaze.goal.prior then
+			view.zoom = gaze.goal.prior; -- still on its way back from a fight
 		end
 		view.x, view.y = UI.GetPlotCoordFromWorld(wx, wy);
 	end);
@@ -654,6 +672,11 @@ if cfg.RequireHarness == true then
 		-- CameraManager shows the person a fight of their own all the same.
 		pcall(gaze.watch, open, 0);
 		if not own and (gaze.left > 0 or gaze.opened or gaze.picked) then return; end
+		-- The person's own level, while a fight on this seat's turn holds
+		-- another or the map is still on its way back from one. Reading
+		-- the map then would keep the combat level, or one in between.
+		local battle = gaze.battle and gaze.battle.open == open and gaze.battle or nil;
+		local home = battle and battle.prior or gaze.goal and gaze.goal.zoom and gaze.goal.prior or nil;
 		gaze.goal = { x = x, y = y };
 		-- CameraManager.lua:37-61 remembers the prior zoom for the
 		-- person's own battles and restores it at CombatVisEnd. Do the
@@ -664,10 +687,11 @@ if cfg.RequireHarness == true then
 				local level = Options.GetUserOption("Gameplay", "LookAtPlayerOffTurnCombatZoomLevel");
 				local current = UI.GetMapZoom();
 				if type(level) ~= "number" or type(current) ~= "number" then return; end
-				zoom, prior = level, current;
+				zoom, prior = level, home or current;
 			end);
 		end
-		gaze.goal.zoom = zoom ~= nil;
+		-- A move on the way back leaves the zoom to finish by itself.
+		gaze.goal.zoom, gaze.goal.prior = zoom ~= nil or home ~= nil, prior or home;
 		if view and not view.back then
 			view.wx, view.wy = nil, nil; -- the new visible action takes precedence
 			view.x, view.y, view.combatZoom = x, y, zoom;
@@ -678,8 +702,10 @@ if cfg.RequireHarness == true then
 			UI.LookAtPlot(x, y);
 		end
 		if zoom then
-			if not own then UI.SetRestoreMapZoom(prior); end
-			gaze.battle = { open = open, prior = prior, zoom = zoom, restore = not own };
+			-- CameraManager has already set the level for the person's own
+			-- fight, from the map as it stood.
+			if not own or home then UI.SetRestoreMapZoom(prior); end
+			gaze.battle = { open = open, prior = prior, zoom = zoom, restore = not own or battle ~= nil and battle.restore };
 		end
 	end
 	if Events.UnitMoveComplete then

@@ -752,6 +752,45 @@ for _, case in ipairs({"normal", "delayed", "app", "reload", "quit", "defeat", "
 		assert(not h.X.CivvisSoloRestore)
 	else fire(h.hooks.icons); check(0,0) end
 end
+-- WorldInput.lua:4032-4038 sends the layer event before updating the
+-- preference. The HUD can be hidden while the person uses that hotkey.
+for _, case in ipairs({"change", "twice", "lens", "unavailable", "missing"}) do
+	for _, initial in ipairs({false, true}) do
+		local h = game(0, {embedded=true, lineup="site", changes=true, hideHUD=true})
+		local on, preference = initial, initial
+		local busy, reads, writes = false, 0, 0
+		if case == "lens" then preference = not initial end
+		h.shared.UserConfiguration = {ShowMapYield = function(...)
+			if select("#", ...) > 0 then writes = writes + 1 end
+			reads = reads + 1
+			if busy then error("options unavailable") end
+			if case == "missing" then return end
+			return preference
+		end}
+		h.shared.UILens = {
+			CreateLensLayerHash=function(name) return name == "Yield_Icons" and 71 or nil end,
+			IsLayerOn=function(layer) assert(layer == 71); return on end,
+			ToggleLayerOff=function() on=false end, ToggleLayerOn=function() on=true end,
+		}
+		fire(h.hooks.loaded); h.toFirst(); h.frame(.05)
+		assert(h.cover and not on and not h.input(nil, 89))
+		local presses = case == "lens" and 0 or case == "twice" and 2 or 1
+		for _ = 1, presses do
+			on = not preference
+			fire(on and h.hooks.icons or h.hooks.iconsOff)
+			preference = not preference
+			assert(not on and h.cover, "a hotkey exposed yields during the wait")
+		end
+		h.close(1); h.X.CivvisSoloRelease(); h.frame(.05)
+		assert(reads == 1, "polled the yield option while waiting")
+		busy = case == "unavailable"
+		h.open(0); h.frame(.05)
+		assert(reads == (case == "missing" and 1 or 2))
+		local expected = initial
+		if case == "change" then expected = not initial end
+		assert(not h.cover and on == expected and writes == 0, case .. " restored the wrong yield layer")
+	end
+end
 -- MinimapPanel plays a sound on each change. An independent map layer
 -- left on between turns used to give two sounds per opponent. Cover it
 -- before any separate publication or draw. Yields are always private.
@@ -2153,6 +2192,112 @@ for _,roles in ipairs({{ATTACKER=0,DEFENDER=1,INTERCEPTOR=2},{ATTACKER=1,DEFENDE
 	assert(h.camera[3] == .77, "the handoff must keep combat zoom until playback ends")
 	fire(h.hooks.done); fire(h.hooks.camera)
 	assert(h.camera[3] == .45, "return to the person's zoom after combat")
+end
+-- Move and Zoom: every fight must hand back the person's own zoom level. The
+-- map glides between levels, so a fight can begin while the one before it is
+-- still on screen, or while the map is still on its way back.
+do
+	local HOME, NEAR = .45, .77
+	local function scene(why, play)
+		local h = game(0, {embedded=true, lineup="site"})
+		local m = {zoom=HOME, aim=HOME, unit={8,3}, at={11,3}, h=h}
+		h.shared.Options = {GetUserOption=function(_, key)
+			return key == "LookAtPlayerOffTurnCombatZoomLevel" and NEAR or 2
+		end}
+		h.shared.UserConfiguration = {IsQuickMovement=function() return false end, IsQuickCombat=function() return false end}
+		h.shared.PlayersVisibility = {[0]={IsVisible=function() return true end, IsUnitVisible=function() return true end}}
+		h.shared.UnitManager.GetUnit=function() return {GetX=function() return m.unit[1] end, GetY=function() return m.unit[2] end} end
+		h.shared.Map = h.shared.Map or {}
+		h.shared.Map.GetPlotDistance=function(a,b,c,d) return math.max(math.abs(a-c), math.abs(b-d)) end
+		local ui = h.shared.UI
+		ui.GetPlotCoordFromWorld=function() return m.at[1], m.at[2] end
+		ui.GetMapZoom=function() return m.zoom end
+		ui.SetRestoreMapZoom=function(value) m.restore = value end
+		ui.RestoreMapZoom=function() if m.restore then m.aim, m.restore = m.restore, nil end end
+		ui.LookAtPlot=function(x,y,level,_,now)
+			h.camera = {x,y,level}
+			if level then m.aim = level; if now then m.zoom = level end end
+		end
+		fire(h.hooks.loaded); h.toFirst(); h.frame(.01)
+		function m.draw(count)
+			for _=1,count do
+				local step = m.aim - m.zoom
+				m.zoom = math.abs(step) <= .04 and m.aim or m.zoom + (step > 0 and .04 or -.04)
+				h.frame(.05)
+			end
+		end
+		-- CameraManager.lua:19-49 runs first and handles the person's own fights.
+		function m.fight(defender)
+			h.camera = nil
+			if defender == 0 then m.aim, m.restore = NEAR, m.zoom end
+			fire(h.hooks.attack,{{playerID=1},{playerID=defender or 2},x=6,y=4})
+			return h.camera ~= nil
+		end
+		function m.done() ui.RestoreMapZoom(); fire(h.hooks.done) end
+		function m.move(x)
+			h.camera, m.unit = nil, {x,3}; fire(h.hooks.move,1,44,x,3)
+			return h.camera ~= nil and h.camera[1] == x
+		end
+		play(m, m.fight, m.draw, m.done)
+		m.draw(20)
+		local own = m.own or HOME
+		assert(m.zoom == own, why..": the map stayed at "..m.zoom..", not "..own)
+	end
+	scene("one fight", function(m, fight, draw, done)
+		assert(fight()); draw(12); assert(m.zoom == NEAR); done()
+	end)
+	scene("a second fight before the first one ended", function(_, fight, draw, done)
+		assert(fight()); draw(12); assert(fight()); draw(3); done()
+	end)
+	scene("a second fight on the way in", function(_, fight, draw, done)
+		assert(fight()); draw(3); assert(fight()); draw(12); done()
+	end)
+	scene("a second fight on the way back", function(m, fight, draw, done)
+		assert(fight()); draw(12); done(); draw(3); assert(m.zoom ~= HOME and m.zoom ~= NEAR)
+		assert(fight()); draw(12); done()
+	end)
+	scene("a volley of short fights", function(_, fight, draw, done)
+		for _=1,6 do assert(fight()); draw(4); done(); draw(2) end
+	end)
+	scene("an attack on the person right after", function(_, fight, draw, done)
+		assert(fight()); draw(12); assert(fight(0)); draw(3); done()
+	end)
+	scene("an attack on the person on the way back", function(_, fight, draw, done)
+		assert(fight()); draw(12); done(); draw(3); assert(fight(0)); draw(12); done()
+	end)
+	-- A unit that moves while the map returns must not read as the person zooming.
+	scene("moves on the way back", function(m, fight, draw, done)
+		assert(fight()); draw(12); done(); draw(2)
+		assert(m.move(9)); draw(4)
+		assert(m.move(10), "the way back from a fight stopped the camera following")
+	end)
+	scene("a move, then a fight, on the way back", function(m, fight, draw, done)
+		assert(fight()); draw(12); done(); draw(2)
+		assert(m.move(9)); draw(1); assert(fight()); draw(12); done()
+	end)
+	scene("a fight long after one that never ended", function(m, fight, draw, done)
+		assert(fight()); draw(12)
+		m.at = {40,40}; draw(1); assert(not fight(), "the person is looking around")
+		draw(165); assert(fight()); draw(3); done()
+	end)
+	-- The person's own zoom, set once the map is still, is the new level.
+	scene("the person's new zoom", function(m, fight, draw, done)
+		assert(fight()); draw(12); done(); draw(20)
+		m.zoom, m.aim, m.own = .6, .6, .6; draw(1)
+		assert(not fight(), "leave the map alone just after the person zoomed")
+		draw(165); assert(fight()); draw(12); done()
+	end)
+	-- The hand-back puts the map where it was. Halfway home is not a place.
+	scene("a rival that finished with the map halfway home", function(m, fight, draw, done)
+		assert(fight()); draw(12); done(); draw(2); assert(m.zoom ~= HOME and m.zoom ~= NEAR)
+		m.h.agent.UI.RequestAction("end")
+		m.aim = m.zoom
+		for _=1,30 do m.h.frame(.05) end
+	end)
+	scene("a missed end before the next rival", function(m, fight, draw)
+		assert(fight()); draw(12); assert(fight(0)); draw(3)
+		m.h.close(1); m.h.X.CivvisSoloMark(2, true); m.h.open(2)
+	end)
 end
 -- The camera leaves a person who looks around alone. The map glides one tile
 -- a frame to where LookAtPlot sent it, unless `now` asks for a jump.
