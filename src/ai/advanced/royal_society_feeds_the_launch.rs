@@ -230,7 +230,8 @@ fn neediest_spaceport_city(g: &Game, pid: usize, planning: bool) -> Option<(u32,
     let pads = active_spaceport_cities(g, pid);
     let any_running = pads.iter().any(|&(_, _, running, _)| running);
     let rocketry = g.players[pid].techs.contains(&crate::name!("rocketry"));
-    let mut best: Option<((i32, i64, u32), (u32, Pos, i32, i32))> = None;
+    let mut best_key: Option<(i32, i64, u32)> = None;
+    let mut best_pad: Option<(u32, Pos, i32, i32)> = None;
     for (cid, pos, running, prod) in pads {
         if any_running && !running {
             continue;
@@ -248,11 +249,12 @@ fn neediest_spaceport_city(g: &Game, pid: usize, planning: bool) -> Option<(u32,
             continue;
         }
         let key = (charges, -prod, cid);
-        if best.as_ref().is_none_or(|(old_key, _)| key < *old_key) {
-            best = Some((key, (cid, pos, charges, target)));
+        if best_key.is_none_or(|old_key| key < old_key) {
+            best_key = Some(key);
+            best_pad = Some((cid, pos, charges, target));
         }
     }
-    best.map(|(_, hit)| hit)
+    best_pad
 }
 
 #[cfg(test)]
