@@ -21363,22 +21363,13 @@ impl AdvancedAi {
         // already ask for this wartime floor; the phase floor only raises
         // peaceful plans and never changes an emergency response.
         let desired_military = if self.victory_planning && !specialization_active {
-            let bodies_per_city = if self.plays_planning_rules() { 1 } else { 2 };
-            desired_military.max(city_count.saturating_mul(bodies_per_city))
+            desired_military.max(city_count.saturating_mul(2))
         } else {
             desired_military
         };
         let desired_military = self.enemy_weighted_army_target(g, pid, desired_military);
         // See `last_civ_standing`: a final war raises the land target.
         let desired_military = self.final_war_army_target(g, pid, city_count, desired_military);
-        let small_army = self.plays_planning_rules()
-            && self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            && !offensive_conquest;
-        let desired_military = if small_army {
-            desired_military.min(city_count.max(6))
-        } else {
-            desired_military
-        };
         // ★★★★ EVERY WALKER GETS A GUARD AND EVERY CLAIM A GARRISON. See
         // `land_grab`: the peacetime land army wants one body per city plus
         // one per Settler in flight, so a wider pipeline never marches alone
@@ -21912,12 +21903,7 @@ impl AdvancedAi {
                                 && g.is_at_war(pid, rival.id)
                                 && g.military_power(rival.id) > g.military_power(pid) * 1.25
                         });
-                    let small_army = self.plays_planning_rules()
-                        && self.active_victory_target(g) != Some(VictoryTarget::Domination)
-                        && !offensive_conquest;
-                    let ceiling_buffer = if small_army {
-                        0
-                    } else if outgunned_major_war {
+                    let ceiling_buffer = if outgunned_major_war {
                         4
                     } else if plan.strategy == GrandStrategy::Conquest && !offensive_conquest {
                         0

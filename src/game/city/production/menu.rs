@@ -213,8 +213,27 @@ impl<'a> Menu<'a> {
     }
 
     /// Whether the city may build `item` now, in the place it names.
+    /// MEASUREMENT ONLY, taken out before any merge: the measured seat never has more than six soldiers.
+    fn past_the_measured_cap(&self, item: &Item) -> bool {
+        let Item::Unit { unit } = item else { return false };
+        if !self.game.is_handicap_exempt(self.pid) || self.player.is_minor || self.player.is_barbarian {
+            return false;
+        }
+        let soldier = |unit: Name| {
+            self.game.rules.units.get(&unit).is_some_and(|u| u.class == "military" && u.strength > 0.0)
+        };
+        let ordered = |city: &City| matches!(city.queue.first(), Some(Item::Unit { unit }) if soldier(*unit));
+        soldier(*unit)
+            && self.game.units.values().filter(|u| u.owner == self.pid && soldier(u.kind)).count()
+                + self.game.cities.values().filter(|c| c.owner == self.pid && c.id != self.cid && ordered(c)).count()
+                >= 6
+    }
+
     pub(in crate::game) fn offers(&self, item: &Item) -> bool {
         let (game, rules, tables) = (self.game, self.rules, self.tables);
+        if self.past_the_measured_cap(item) {
+            return false;
+        }
         // Asked after the tree, which closes most of what is asked about: a look at
         // the host's menu makes a text of the item and searches for it.
         let is_open_here = || {
