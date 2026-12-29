@@ -27,6 +27,7 @@ In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’
 [*][b]Faster CIVVIS turns[/b] — Skip extra exploration re-checks to shorten late-game turns on large maps (combat still re-plans).
 [*][b]CIVVIS competition tactics[/b] — On by default. Adds competitive economic and military rules (the AI may attack sooner with a stronger army). Switch off for baseline simulator settings.
 [*][b]CIVVIS open playbooks[/b] — In Reports, see recent decisions by leaders you’ve met.
+[*][b]Hide HUD between turns[/b] — Optional steady wait: hides the main interface and yield icons during AI turns to reduce flashing while you still watch the map, answer leaders, or press Escape.
 [/list]
 
 [h2]Compatibility and help[/h2]
@@ -36,7 +37,7 @@ In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’
 [*][b]Saves[/b] — Keep CIVVIS enabled. Changing lineups or bonuses requires a new game. Base game files stay untouched.
 [*][b]Hot Seat[/b] — Civ VI handles combat.
 [*][b]LAN and online[/b] — The host enables experimental network play under Choose AI. Everyone needs the same version. CIVVIS sets priorities and Civ VI issues orders.
-[*][b]Between turns[/b] — You can look around while the AI plans. If Civ VI retries the end of a turn, the interface briefly hides other players’ maps and yields.
+[*][b]Between turns[/b] — You can pan the map or inspect a city while the AI plans. Check [b]Hide HUD between turns[/b] in Advanced Setup for a steadier wait with less flashing. If Civ VI retries the end of a turn, the interface briefly hides other players’ maps and yields.
 [*][b]CIVVIS stopped[/b] — Civ VI takes over unit orders. Reload your save to retry.
 [/list]
 

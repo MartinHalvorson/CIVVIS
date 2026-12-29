@@ -76,6 +76,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             "CIVVIS bonuses",
             "Lv 4 (Prince) - No bonuses",
             "CIVVIS open playbooks",
+            "Hide HUD between turns",
             "Reports → Global",
             "CIVVIS active",
             "Additional Content → Mods",

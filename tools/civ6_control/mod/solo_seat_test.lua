@@ -351,7 +351,7 @@ local function game(refuse, set, X0)
 	-- The gameplay script and the interface can hear the turn end at different times.
 	run("CivvisSolo.lua", context({ Events = {
 		LocalPlayerTurnEnd = event(hooks.coreEnd), PlayerTurnDeactivated = event(hooks.coreDeactivated) } }))
-	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) g.talked = g.asked; f(dt); g.work(dt) end end, SetHide = function(_, hide) g.hidden = hide end,
+	local marker = context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) g.talked = g.asked; f(dt); g.work(dt) end end, SetHide = function(_, hide) g.hidden = hide end,
 		SetShutdown = function(_, f) g.shutdown = f end,
 		SetInputHandler = function(_, f) g.input = f end,
 		-- A leader's screen is up while the person hears one out.
@@ -367,7 +367,9 @@ local function game(refuse, set, X0)
 			if g.unheard then return true end
 			for key in pairs(g.sessions) do if key:find("0") then return false end end
 			return true
-		end } or nil end } }), "CivvisSoloLive.lua")
+		end } or nil end } })
+	run("CivvisSoloMark.lua", marker, "CivvisSoloLive.lua")
+	g.scheduler = marker.CivvisEmbedded
 	g.agent = context({ CivvisControlConfig = { SoloSeat = true, HotseatSeat = 1, HotseatSeats = { 1, 2, 4 } } })
 	run("CivvisSoloSeat.lua", g.agent)
 	if set and set.embedded then
@@ -1422,6 +1424,35 @@ do
 	h.close(1); h.toFirst()
 	assert(not h.X.CivvisSoloOpen.sweep)
 end
+-- The user can drag a fraction of a tile or zoom without crossing
+-- a tile boundary. Do not mistake a stationary cursor for a drag.
+do
+	local h = game(0, {embedded=true, lineup="site"})
+	local x, y, zoom, moving = 117, 34, .5
+	h.shared.UI.GetMapLookAtWorldTarget = function() return x, y end
+	h.shared.UI.GetPlotCoordFromWorld = function() return 11, 3 end
+	h.shared.UI.GetMapZoom = function() return zoom end
+	local advance = h.scheduler.advance
+	h.scheduler.advance = function(open, dt, changing)
+		moving = changing == true
+		return advance(open, dt, changing)
+	end
+	fire(h.hooks.loaded); h.toFirst()
+	local function draw(expect)
+		moving = nil
+		h.frame(.01); assert(moving == expect, "camera motion at "..x..", "..y..", "..zoom)
+	end
+	draw(false); draw(false)
+	x = 117.5; draw(true)
+	y = 34.5; draw(true)
+	draw(false)
+	zoom = .51; draw(true)
+	draw(false)
+	x = x + 0.00001; draw(false)
+	h.localPlayer = 1; y = 64; draw(false)
+	h.localPlayer = 0; draw(false)
+end
+
 -- Rival movement, combat during the private handoff, and the next
 -- camera update use the person's sight, even when the rival is local.
 do
@@ -2091,6 +2122,8 @@ for _, fail in ipairs({false, true}) do
 		assert(X.CivvisSoloOpen.seat == 2 and plays(2) and not plays(1) and X.CivvisRivalsEngine == "missed turn")
 		h.ports[2].emit("state", {turn=7}, "{}")
 		h.frame(0.1)
+		assert(not h.ports[2].ready(7, 0) and h.ports[2].live(), "draw after the board")
+		h.frame(0.1)
 		assert(h.ports[2].ready(7, 0) == 0 and h.ports[2].live())
 		for seat = 2, 5 do
 			assert(X.CivvisSoloOpen.seat == seat)
@@ -2104,13 +2137,13 @@ for _, fail in ipairs({false, true}) do
 		assert(X.CivvisSoloOpen.seat == 1 and plays(1) and port.live() and port.whole() and h.agent.CivvisSolo.open())
 		setting.response = "8\t0\t0\n"
 		port.emit("state", {turn=8}, "{}")
-		h.frame(0.1)
+		frames(h, 2)
 		assert(port.ready(8, 0) == 0 and not port.whole())
 		-- It fails again. Its next turn is an ordinary computer player's, and
 		-- the turn after that is an engine's as ever.
 		setting.response = "broken"
 		port.emit("state", {turn=8, frame=1}, "{}")
-		h.frame(0.1)
+		frames(h, 2)
 		assert(X.CivvisSoloOpen.close == "planner" and not port.live())
 		frames(h, 30)
 		h.close(1)
@@ -2229,7 +2262,17 @@ for _, mode in ipairs({"split", "mixed"}) do
 		local open, port = X.CivvisSoloOpen, h.ports[seat]
 		assert(open.seat == seat and plays(seat))
 		settings.response = open.turn.."\t0\t1\nunit\t1\tMOVE\t1\t2\n"
-		port.emit("state", {turn=open.turn}, "{}")
+		-- A board read by a poll comes after the planner update.
+		-- The next draw is already free to deliver its answer.
+		local sent = false
+		h.hooks.peek[#h.hooks.peek + 1] = function()
+			if not sent then
+				sent = true
+				port.emit("state", {turn=open.turn}, "{}")
+			end
+		end
+		h.frame(0.1)
+		assert(sent and not port.ready(open.turn,0))
 		h.frame(0.1)
 		assert(port.ready(open.turn,0) == 1)
 		port.emit("orders", {turn=open.turn, frame=0, source="civvis", seen=1, applied=1}, "{}")
@@ -3188,7 +3231,7 @@ for leader, told in pairs({LEADER_MVEMBA="jack:me,jack:no-prophet,jack,jack,jack
 	local h = game(0, settings); fire(h.hooks.loaded); h.toFirst()
 	local turn = h.X.CivvisSoloOpen.turn
 	settings.response = turn.."\t0\t0\n"
-	h.ports[1].emit("state", {turn=turn}, "{}"); h.frame(0.1)
+	h.ports[1].emit("state", {turn=turn}, "{}"); frames(h, 2)
 	assert(settings.asked:find('"table":"' .. told .. '"}', 1, true), settings.asked)
 end
 g = game(0, { age = 1, lineup = "mixed" }); g.odd = true; fire(g.hooks.loaded)
