@@ -1956,6 +1956,21 @@ The whole rule of civvis.ai, where a conquest with nothing under way is left fro
 on the first 160 maps. SiegeTheDay won 16 instead of 7, but the person's stand-in won 88 instead of
 77 (within chance), so live games keep their later clock.
 
+**With three players it leaves at turn 75.** There a SiegeTheDay rival that is at peace and has taken
+no city by turn 75 of an Online game now turns to Culture on Prince and below, and to Science above
+(2026-12-29, `conquest_among_several` in the same file). It never won one of the 54 seats it had in the
+first survey. On 320 new maps with three players, Religious Victory off, half on Deity and half on
+Prince:
+
+| | SiegeTheDay wins | The person's stand-in wins |
+|---|---:|---:|
+| before | 17 of 320 | 223 of 320 |
+| **leaving at turn 75** | **45 of 320** | **216 of 320** |
+
+With every victory open it won 13 instead of 5 of 80, and the stand-in 43 instead of 45. Most of the
+new wins come from the third player, and the stand-in's change is within chance. Four players were
+tried first and left out: there the stand-in won 100 instead of 90 of 160.
+
 **At a large table CultureShock plays for Science.** A Culture Victory needs more visitors than the
 most cultured of all the others keeps at home, so every further player puts it further away. With six
 players CultureShock wins about as often as the other rivals. With ten and Religious Victory off it
