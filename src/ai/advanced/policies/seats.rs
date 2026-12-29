@@ -559,13 +559,16 @@ impl AdvancedAi {
         {
             return true;
         }
-        // On large No-Barbarians planning boards under active Culture defense
-        // urgency, let `collective_activism`, `grand_opera`, `sports_media`,
-        // and `aesthetics` displace lower-ranked routine Diplomatic/Economic
-        // filler without ever touching core Science multipliers, loyalty
+        // On large No-Barbarians planning boards under advanced Culture defense
+        // urgency (`>= 0.50`), let `collective_activism`, `grand_opera`,
+        // `sports_media`, and `aesthetics` displace only low-value routine
+        // Diplomatic/Economic filler without ever touching core Science
+        // multipliers, high-value Economic/Diplomatic cards (`ecommerce`,
+        // `market_economy`, `new_deal`, `medina_quarter`, `economic_union`,
+        // `town_charters`, `cryptography`, `merchant_confederation`), loyalty
         // Praetorium, or bankruptcy-drain cards.
         if self.large_no_barbarians_planning_game(g)
-            && self.culture_defense_urgency(g, now.pid) > 0.0
+            && self.culture_defense_urgency(g, now.pid) >= 0.50
             && ranks_after
             && !deck.leads_out_of_the_drain(current)
             && !deck.answers_an_emergency(current)
@@ -574,13 +577,11 @@ impl AdvancedAi {
                 && slot == "diplomatic"
                 && matches!(
                     current,
-                    "cryptography"
-                        | "gunboat_diplomacy"
+                    "gunboat_diplomacy"
                         | "communications_office"
                         | "charismatic_leader"
                         | "diplomatic_league"
                         | "containment"
-                        | "merchant_confederation"
                 )
             {
                 return true;
@@ -589,12 +590,7 @@ impl AdvancedAi {
                 && slot == "economic"
                 && matches!(
                     current,
-                    "ecommerce"
-                        | "market_economy"
-                        | "triangular_trade"
-                        | "new_deal"
-                        | "caravansaries"
-                        | "urban_planning"
+                    "triangular_trade" | "caravansaries" | "urban_planning"
                 )
             {
                 return true;
