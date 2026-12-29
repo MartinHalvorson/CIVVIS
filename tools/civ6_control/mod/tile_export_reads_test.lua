@@ -244,6 +244,60 @@ do
 	assert(sweep(5) == 0, "the next empty plot must not inherit completion")
 end
 do
+	-- The same visible district supplies completion, defenses, parent and
+	-- pillage. A replacement in fog must not inherit the old pillage bit.
+	local s, sweep, env = fixture(current, 1, 1)
+	local row = s.rows[1]
+	row.owner, row.district, row.complete, row.pillaged = 1, 1, true, true
+	env.GameInfo.Districts[1].HitPoints = 100
+	sweep(1, true)
+	assert(s.events[1][2].plots[1].p == true)
+	row.owner, row.visible, row.pillaged = 2, false, false
+	assert(sweep(2) == 1 and s.events[1][2].plots[1].p == nil, "old owner's pillage in fog")
+	row.owner = 1
+	assert(sweep(3) == 1 and s.events[1][2].plots[1].p == nil)
+	assert(s.reads.districtPillaged == 1, "pillage read in fog")
+	row.visible = true
+	assert(sweep(4) == 1 and s.events[1][2].plots[1].p == false)
+	row.district = -1
+	assert(sweep(5) == 1)
+	row.district, row.visible = 1, false
+	assert(sweep(6) == 1 and s.events[1][2].plots[1].p == nil, "removed district's old status")
+	assert(s.reads.districtAt == 5 and s.reads.complete == 5, "duplicate district reads")
+end
+do
+	local s, sweep, env = fixture(current, 2, 1)
+	local row = s.rows[1]
+	row.owner, row.district, row.complete, row.pillaged = 1, 1, true, true
+	local original = env.CityManager.GetDistrictAt
+	sweep(1, true)
+	env.CityManager.GetDistrictAt = function() error("district unavailable") end
+	assert(sweep(2) == 1)
+	local missing = s.events[1][2].plots[1]
+	assert(missing.dc == nil and missing.p == true, "a failed lookup erased observed pillage")
+	env.CityManager.GetDistrictAt = original
+	row.pillaged, row.fail = false, "complete"
+	assert(sweep(3) == 1)
+	local repaired = s.events[1][2].plots[1]
+	assert(repaired.dc == nil and repaired.p == false, "pillage needs no completion read")
+	row.fail = nil
+	assert(sweep(4) == 1 and s.events[1][2].plots[1].dc == true)
+end
+do
+	local s, sweep, env = fixture(current, 2, 1)
+	local original, errors = env.Map.GetPlot, 0
+	env.CivvisK = { noteError = function(_, where) assert(where == "try"); errors = errors + 1 end }
+	env.Map.GetPlot = function(x, y)
+		if x == 0 then error("plot unavailable") end
+		return original(x, y)
+	end
+	sweep(1, true)
+	assert(#s.events[1][2].plots == 1 and s.events[1][2].plots[1].x == 1)
+	assert(errors == 1, "a protected plot failure must still reach diagnostics")
+	env.Map.GetPlot = original
+	assert(sweep(2) == 1 and s.events[1][2].plots[1].x == 0)
+end
+do
 	local s, sweep = fixture(current, 1, 1)
 	local plot = s.rows[1]
 	plot.appeal, plot.fail = 0, "appeal"
