@@ -1017,7 +1017,7 @@
      as two lines over the same turns. */
   .rnd-research .res-timing { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 14px 18px; margin-top: 10px; }
   .rnd-research .res-panel { min-width: 0; }
-  .rnd-research .res-panel h3 { display: flex; align-items: center; gap: 7px; margin: 0; color: #fff; font-size: 14px; font-weight: 700; }
+  .rnd-research .res-panel h4 { display: flex; align-items: center; gap: 7px; margin: 0; color: #fff; font-size: 14px; font-weight: 700; }
   /* Room for three lines of figures, so the charts of a row stand level
      when one panel's figures wrap and another's do not. */
   .rnd-research .res-panel dl { display: grid; align-content: start; gap: 1px; min-height: calc(3 * 1.45em + 2px); margin: 3px 0 4px; font-size: 12px; line-height: 1.45; font-variant-numeric: tabular-nums; }
@@ -1068,7 +1068,7 @@
   /* A row a level: the share of games won in Civilization VI over the share
      won in the simulator, on one scale, and the two in figures. */
   .rnd-research .lev-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px 36px; }
-  .rnd-research .lev-charts h3 { margin: 0; color: #fff; font-size: 13px; font-weight: 600; }
+  .rnd-research .lev-charts h4 { margin: 0; color: #fff; font-size: 13px; font-weight: 600; }
   .rnd-research .lev-charts p { margin: 0 0 4px; color: var(--muted); font-size: 12px; }
   .rnd-research .lev-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 38px 38px; gap: 0 8px; align-items: center; min-height: 34px; border-top: 1px solid var(--border); color: var(--text); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .rnd-research .lev-row.is-axis { min-height: 20px; color: var(--muted); font-size: 11.5px; }
@@ -1338,7 +1338,7 @@
     <details class="rnd-toc" id="rnd-toc" hidden><summary></summary><nav aria-label="Jump to a chart"></nav></details>
     <div class="rnd-record" id="random-moved">
       <section class="rnd-group rnd-insights" id="rnd-insights" data-slot="insights-data" aria-labelledby="rnd-insights-from" hidden>
-        <p class="rnd-from" id="rnd-insights-from">From AI Insights</p>
+        <h2 class="rnd-from" id="rnd-insights-from">From AI Insights</h2>
       <!-- From AI Insights, where it was the first insight until 2026-12-04
            (operator: "move ai inishgt chart into unreviewed gen ai charts.
            scra the title and notes"). Its title, "Insight 1" over "Smarter
@@ -1394,7 +1394,7 @@
       </section>
 
       <section class="rnd-group rnd-civs" id="rnd-civs" data-slot="civ-data" aria-labelledby="rnd-civs-from" hidden>
-        <p class="rnd-from" id="rnd-civs-from">From <a href="../civ-analytics/">Civ Analytics</a></p>
+        <h2 class="rnd-from" id="rnd-civs-from">From <a href="../civ-analytics/">Civ Analytics</a></h2>
         <!-- Whether the agent improves. An agent added it on 2026-12-24: a
              week's own win rate moves with what the week was dealt, and
              nothing said whether CIVVIS gets better at Civilization VI. A
@@ -1974,7 +1974,7 @@
       </section>
 
       <section class="rnd-group rnd-research" id="rnd-research" data-slot="research-data" aria-labelledby="rnd-research-from" hidden>
-        <p class="rnd-from" id="rnd-research-from">From <a href="../win-analytics/">Win Analytics</a></p>
+        <h2 class="rnd-from" id="rnd-research-from">From <a href="../win-analytics/">Win Analytics</a></h2>
       <!-- From Win Analytics (moved 2026-11-25): each victory's timing and
            the figures. Hidden until the script finds the `research-data`
            record. They read four controls that stay on Win Analytics, so
@@ -2025,7 +2025,7 @@
         </header>
 
         <section class="res-section" id="res-each" aria-labelledby="res-each-title">
-          <h2 class="rank-title" id="res-each-title">Each victory&#8217;s timing</h2>
+          <h3 class="rank-title" id="res-each-title">Each victory&#8217;s timing</h3>
           <!-- When does each side win? (Until 2026-12-23 one line held
                CIVVIS's wins and the AI's together: at Deity 434 of the 442
                Science victories were the AI's, and 58 of the 59 Diplomatic
@@ -2040,7 +2040,7 @@
         </section>
 
         <section class="res-section" id="res-table" data-index="Each victory&#8217;s timing, as a table" aria-labelledby="res-table-title">
-          <h2 class="rank-title" id="res-table-title">The figures</h2>
+          <h3 class="rank-title" id="res-table-title">The figures</h3>
           <div class="res-scroll">
             <table class="rank-table" id="res-summary">
               <thead>
@@ -2081,7 +2081,7 @@
            played, so most of the gap was the fits'. Games won by the same
            strategy at the same table need no scale. -->
       <section class="res-section" id="elo-levels" hidden aria-labelledby="elo-levels-title">
-        <h2 class="rank-title" id="elo-levels-title">Is the simulator&#8217;s Deity as hard as the real one?</h2>
+        <h3 class="rank-title" id="elo-levels-title">Is the simulator&#8217;s Deity as hard as the real one?</h3>
         <p class="lev-says" id="elo-levels-says"></p>
         <ul class="lev-keys">
           <li class="is-real"><i></i>Civilization VI</li>
@@ -2114,7 +2114,7 @@
       </section>
 
       <section class="rnd-group rnd-perf" id="rnd-perf" data-slot="performance-data" aria-labelledby="rnd-perf-from" hidden>
-        <p class="rnd-from" id="rnd-perf-from">From <a href="../civvis-performance/">CIVVIS Performance</a></p>
+        <h2 class="rnd-from" id="rnd-perf-from">From <a href="../civvis-performance/">CIVVIS Performance</a></h2>
       <!-- Three charts an agent added to CIVVIS Performance beyond what the
            owner asked for, moved here on 2026-11-25 (operator: "please add
            another chart to the end of charts/ called random ai charts.
@@ -2219,7 +2219,7 @@
            day: is the simulator getting faster? The batches stop on
            2026-11-21, at 92.6 s, and the chart stopped with them. -->
       <section class="res-section" id="perf-batches" data-index="A self-play game&#8217;s time, build by build" aria-labelledby="perf-batches-title" hidden>
-        <h2 class="rank-title" id="perf-batches-title">Game time, build by build</h2>
+        <h3 class="rank-title" id="perf-batches-title">Game time, build by build</h3>
         <p class="rank-sub"><b class="perf-says" id="perf-batches-say"></b> Self-play games, oldest build on the left. <span id="perf-batches-counted"></span></p>
         <ul class="res-legend" aria-label="What is drawn">
           <li><span class="res-linekey"></span>p50, the median</li>
@@ -6350,7 +6350,7 @@
         const panel = el("div");
         const wins = (of) => [1, 2].map((at) => rows.reduce((sum, cell) => sum + of(cell)[at], 0));
         const [real, realDiplo] = wins((cell) => cell.real), [simulated, simDiplo] = wins((cell) => cell.sim);
-        panel.append(el("h3", "", name + " (" + aim(name) + ")"), el("p", "", table
+        panel.append(el("h4", "", name + " (" + aim(name) + ")"), el("p", "", table
           + (side === "on" && real && simulated ? ". By Diplomacy: " + fmt(realDiplo) + " of " + fmt(real) + (real === 1 ? " real win, " : " real wins, ") + fmt(simDiplo) + " of " + fmt(simulated) + " simulated" : "")));
         for (const cell of rows) {
           const r = read([cell]), row = el("div", "lev-row"), track = el("div", "lev-track");
@@ -6381,7 +6381,7 @@
           return diff + (i ? "" : (diff === 1 ? " turn " : " turns ") + word) + " at " + name.replace(/^Lv \d+ /, "");
         }).join(", ");
         const told = [[sooner, "sooner"], [later, "later"]].filter(([rows]) => rows.length).map(([rows, word]) => turnsAt(rows, word)).join("; ");
-        panel.append(el("h3", "", "When a rival wins by Science"), el("p", "", "Median turn. " + (told ? "In the simulator, " + told : "No clear gap between the two") + "."));
+        panel.append(el("h4", "", "When a rival wins by Science"), el("p", "", "Median turn. " + (told ? "In the simulator, " + told : "No clear gap between the two") + "."));
         const turns = launches.flatMap(({ real, sim }) => [...real.slice(2), ...sim.slice(2)]);
         const from = 10 * Math.floor(Math.min(...turns) / 10), to = 10 * Math.ceil(Math.max(...turns) / 10);
         const at = (turn) => (turn - from) / (to - from);
@@ -6652,7 +6652,7 @@
       const built = [];
       for (const v of VICTORIES) {
         const panel = el("article", "res-panel");
-        const head = el("h3");
+        const head = el("h4");
         const swatch = el("span", "res-swatch");
         swatch.style.background = colour(v);
         head.append(swatch, NAMES[v]);

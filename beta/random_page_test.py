@@ -145,9 +145,9 @@ class TheCharts(unittest.TestCase):
                 self.assertIn(f'data-slot="{slot}"', markup)
                 if at is None:
                     # Its page is gone, so the line names it and links nowhere.
-                    self.assertIn(f'<p class="rnd-from" id="rnd-{key}-from">From {name}</p>', markup)
+                    self.assertIn(f'<h2 class="rnd-from" id="rnd-{key}-from">From {name}</h2>', markup)
                 else:
-                    self.assertIn(f'<p class="rnd-from" id="rnd-{key}-from">From <a href="../{at}/">{name}</a></p>', markup)
+                    self.assertIn(f'<h2 class="rnd-from" id="rnd-{key}-from">From <a href="../{at}/">{name}</a></h2>', markup)
                 # Folded away until its record arrives.
                 self.assertIn(" hidden>", markup[:markup.index(">") + 1])
 
@@ -2713,7 +2713,7 @@ class VictoryTiming(InChrome):
     LOOK = """(() => { const panels = [...document.querySelectorAll("#res-timing .res-panel")];
       return document.readyState !== "complete" || document.querySelector("html.drawing") || !location.href.endsWith("timing.html?%d") || panels.length < 6 ? null : {
         says: document.getElementById("res-each-says").textContent,
-        panels: Object.fromEntries(panels.map((panel) => [panel.querySelector("h3").textContent, {
+        panels: Object.fromEntries(panels.map((panel) => [panel.querySelector("h4").textContent, {
           facts: [...panel.querySelectorAll("dd")].map((line) => line.textContent),
           lines: [...panel.querySelectorAll('path[fill="none"]')].map((line) => Boolean(line.getAttribute("stroke-dasharray"))),
           marks: panel.querySelectorAll(".res-game").length, turns: [...panel.querySelectorAll("text")].map((label) => label.textContent).filter((said) => !said.endsWith("%%")) }])),
@@ -2795,7 +2795,7 @@ class LevelsApart(InChrome):
 
     LOOK = """(() => document.readyState !== "complete" || document.querySelector("html.drawing") || !location.href.endsWith("levels.html?%s") || !document.querySelector(".lev-row") ? null : {
         says: document.getElementById("elo-levels-says").textContent,
-        panels: [...document.querySelectorAll("#elo-levels-charts > div")].map((panel) => [panel.querySelector("h3").textContent, panel.querySelector("p").textContent,
+        panels: [...document.querySelectorAll("#elo-levels-charts > div")].map((panel) => [panel.querySelector("h4").textContent, panel.querySelector("p").textContent,
           [...panel.querySelectorAll(".lev-row:not(.is-axis)")].map((row) => [row.firstChild.textContent, ...[...row.querySelectorAll("b")].map((b) => b.textContent), row.querySelectorAll(".is-gap").length])]),
         dots: [...document.querySelectorAll(".lev-row:not(.is-axis)")].map((row) => [...row.querySelectorAll(".is-dot")].map((dot) => { const box = dot.getBoundingClientRect(); return box.left + box.width / 2; })),
         ticks: [...document.querySelectorAll("#elo-levels-charts > div:first-child .is-tick")].filter((tick) => tick.offsetWidth).map((tick) => { const box = tick.getBoundingClientRect(); return [parseInt(tick.textContent), box.left + box.width / 2, box.left, box.right]; }),
