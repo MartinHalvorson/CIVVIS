@@ -102,7 +102,7 @@ fn every_rival_covered_leaves_the_trader_to_its_usual_route() {
 }
 
 #[test]
-fn large_no_barbarians_planning_auto_arms_culture_routes() {
+fn large_no_barbarians_planning_keeps_culture_routes_opt_in() {
     let mut g = Game::new_full(6, 74, 46, 79_002, 200, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
@@ -130,15 +130,16 @@ fn large_no_barbarians_planning_auto_arms_culture_routes() {
     let ai = culture_seat(false);
     assert!(!ai.culture_routes_reach_every_rival);
     assert_eq!(
-        ai.culture_route_claim(&g, 0, origin, GrandStrategy::Expansion)
-            .map(|(_, city)| city),
-        Some(unconnected)
+        ai.culture_route_claim(&g, 0, origin, GrandStrategy::Expansion),
+        None,
+        "large No-Barbarians boards keep culture-routes-reach-every-rival opt-in to protect domestic trade"
     );
 
-    // Barbarian-enabled board stays opt-in.
-    g.barb_pid = Some(5);
+    // Explicit opt-in still claims the uncovered rival.
     assert_eq!(
-        ai.culture_route_claim(&g, 0, origin, GrandStrategy::Expansion),
-        None
+        culture_seat(true)
+            .culture_route_claim(&g, 0, origin, GrandStrategy::Expansion)
+            .map(|(_, city)| city),
+        Some(unconnected)
     );
 }
