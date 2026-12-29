@@ -38,9 +38,10 @@ impl AdvancedAi {
     }
 
     /// `science-heads-keep-their-queue`: whether `cid`'s queue opens with
-    /// science the backlog claim must not displace. False with the gene off.
+    /// science the backlog claim must not displace. Auto-armed on large
+    /// No-Barbarians planning boards; otherwise false with the gene off.
     pub(super) fn science_head_keeps_its_queue(&self, g: &Game, cid: u32) -> bool {
-        self.science_heads_keep_their_queue
+        (self.science_heads_keep_their_queue || self.large_no_barbarians_planning_game(g))
             && g.cities
                 .get(&cid)
                 .and_then(|city| city.queue.first())

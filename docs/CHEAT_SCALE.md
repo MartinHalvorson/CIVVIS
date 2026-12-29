@@ -1,6 +1,6 @@
 # The scale of cheating, 0 to 6
 
-> **Just want to play Civ VI against fair AI?** Subscribe to **CIVVIS AI fix** on Steam via the [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) guide, then pick **Advanced Setup → CIVVIS bonuses → Lv 4 (Prince) - No bonuses** for zero AI handicaps.
+> **Just want to play Civ VI against fair AI?** Subscribe to **CIVVIS AI fix** on Steam via the [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) guide, then pick **Advanced Setup → CIVVIS bonuses → Lv 4 (Prince) - No bonuses** for zero AI handicaps (see the [interactive bonus table](https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels)).
 
 ## In plain English
 

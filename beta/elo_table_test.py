@@ -468,8 +468,15 @@ class Drawn(unittest.TestCase):
               return [closed, guide.open, guide.querySelector('p').offsetHeight > 0, guide.scrollWidth <= guide.clientWidth];
             })()""")
             self.assertEqual(read, [True] * 4, page)
-        for phrase in ("+400 Elo", "build date", "real games inside", "Scale of Cheating", "centaur game"):
+        for phrase in ("+400 Elo", "build date", "real games inside", "Scale of Cheating", "RHAI", "Fair", "centaur game"):
             self.assertIn(phrase, FAIR_MARKUP)
+        elo_src = (BETA / "elo.html").read_text(encoding="utf-8")
+        for href in (
+            'href="../../battle-civvis-ai-in-civ-6/#strategies"',
+            'href="../../battle-civvis-ai-in-civ-6/#bonus-levels"',
+            'href="../../battle-civvis-ai-in-civ-6/"',
+        ):
+            self.assertIn(href, elo_src)
         # Every filter checkbox and sortable map column explains itself on hover.
         self.assertEqual(len(re.findall(r'<label title="[^"]+"><input type="checkbox" data-fair-check=', FAIR_MARKUP)), 3)
         self.assertEqual(len(re.findall(r'data-fair-col="[^"]+" title="Sort by Elo in ', FAIR_MARKUP)), 4)

@@ -183,6 +183,7 @@ class RivalsBuild(unittest.TestCase):
             self.assertIn(label, steps[1])
         self.assertIn("Reports → Global", steps[2])
         self.assertIn("CIVVIS active", steps[2])
+        self.assertIn("CIVVIS ready", steps[2])
         self.assertNotIn("Reports → Global → CIVVIS AI fix", steps[2])
         self.assertIn("Additional Content → Mods", start)
         for tag in ("h2", "olist", "list", "b", "url"):
@@ -190,6 +191,9 @@ class RivalsBuild(unittest.TestCase):
         for essential in (
             "[url=https://civvis.ai/]",
             "[url=https://civvis.ai/battle-civvis-ai-in-civ-6/]",
+            "[url=https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies]",
+            "[url=https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels]",
+            "[url=https://civvis.ai/battle-civvis-ai-in-civ-6/#faq]",
             "[url=https://civvis.ai/charts/elo-rankings/]",
             "[url=https://civvis.ai/charts/win-analytics/]",
             "CIVVIS - Mixed AI Strategies",
