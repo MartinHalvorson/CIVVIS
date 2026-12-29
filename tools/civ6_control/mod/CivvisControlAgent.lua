@@ -19159,6 +19159,26 @@ CivvisTrade.seatRoom = function(player, turn, board)
 		board.strategic_caps = caps;
 	end
 end;
+-- A seat that finished on a peace request first sees it in its outbox
+-- next turn (P2 to P1 on turn 181). Keep the mail date so the worker
+-- can match a still pending treaty to its send. The working deal is
+-- reusable, so check both sides and every term, including any payment.
+CivvisTrade.peaceSentTurn = function(pid, other, turn, give, get)
+	local function treaty(items)
+		for _, item in ipairs(items) do
+			if item.type == "AGREEMENT" and item.name == "MAKE_PEACE" then return true; end
+		end
+	end
+	if not treaty(give) or not treaty(get) then return turn; end
+	return try(function()
+		local offer = CivvisSolo.mail(pid, other);
+		if offer and type(offer.items) == "table" and type(offer.turn) == "number"
+				and offer.turn < turn and ExposedMembers.CivvisSoloTerms(pid, other, offer.items) then
+			return offer.turn;
+		end
+		return turn;
+	end, turn);
+end;
 -- The `deals` board (nil outside hotseat), with its records once per turn.
 CivvisTrade.seatBoard = function(player, pid, turn)
 	if cfg.Hotseat ~= true or CivvisSeat.seat == nil then return nil; end
@@ -19194,7 +19214,11 @@ CivvisTrade.seatBoard = function(player, pid, turn)
 				if mine == nil and count == 0 then
 					ours = nil;
 				elseif mine == nil then
-					mine = { id = id, first = turn, give = give, get = get, round = 1 };
+					local first = turn;
+					if cfg.SoloSeat == true and kind == "civvis" then
+						first = CivvisTrade.peaceSentTurn(pid, other, turn, give, get);
+					end
+					mine = { id = id, first = first, give = give, get = get, round = 1 };
 					seat.mine[other] = mine;
 					seat.heard[other] = nil;
 				end
