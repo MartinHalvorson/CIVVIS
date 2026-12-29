@@ -422,7 +422,7 @@ impl Profile {
         if let Some(id) = text(args, "--speed") {
             self.speed = GameSpeed::from_id(&id).unwrap_or_else(|| {
                 refuse(format!(
-                    "unknown --speed {id:?}; use online|quick|standard|epic|marathon"
+                    "unknown --speed {id:?}; use online|quick|standard|epic|marathon|ultramarathon|super_ultramarathon"
                 ))
             });
         }
