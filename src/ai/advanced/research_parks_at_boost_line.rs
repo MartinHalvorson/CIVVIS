@@ -417,11 +417,18 @@ impl AdvancedAi {
         } else {
             g.available_civics(pid)
         };
+        let offered = |cand: Name| {
+            if techs {
+                Self::host_offers_research(g, pid, cand)
+            } else {
+                Self::host_offers_civic(g, pid, cand)
+            }
+        };
         candidates
             .into_iter()
             .filter(|cand| {
                 *cand != parked
-                    && (!techs || g.host_can_research(pid, *cand) != Some(false))
+                    && offered(*cand)
                     && self
                         .node_boost_park_reason(g, pid, plan, *cand, techs)
                         .is_none()
