@@ -146,6 +146,22 @@ class Numbers(unittest.TestCase):
         bench.compare(bench.finish(module), asked)
 
     @bench.TOOLS
+    def test_demote_near_exact_multiples_of_one_over_256(self):
+        # Just past 65536, odd multiples land halfway between two floats.
+        # Include the double on either side of each tie and check the sign
+        # of zero by returning the actual f32 bits.
+        module = bench.Builder()
+        body = operand(F64, 1) + b"\xb6" + answer(F32)
+        root = module.add(ROOT, I64, [I64, F32, F64], body)
+        words = {0, 1, 1 << 63, (1 << 63) + 1}
+        for n in (1, 3, 255, 256, 257, 3840, *range(2**24 - 5, 2**24 + 7)):
+            for sign in (1, -1):
+                bits = float_bits(sign * n / 256, 64)
+                words.update((bits - 1, bits, bits + 1))
+        asked = [(0, struct.pack("<IIQQ", root + 1, 0, w, 0) + bytes(8)) for w in sorted(words)]
+        bench.compare(bench.finish(module), asked)
+
+    @bench.TOOLS
     def test_every_instruction(self):
         rng = random.Random(0xC1_66)
         module = bench.Builder()
