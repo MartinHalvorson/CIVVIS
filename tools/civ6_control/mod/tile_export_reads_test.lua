@@ -126,6 +126,49 @@ do
 	assert(sweep(3) == 0)
 end
 
+do
+	-- The old mark for owner 1 with feature 1023 was the same as
+	-- owner 2 without a feature. Modded feature IDs need not fit ten bits.
+	local s, sweep, env = fixture(current, 1, 1)
+	local row = s.rows[1]
+	env.GameInfo.Features[1023] = {FeatureType = "FEATURE_MODDED"}
+	row.owner, row.feature = 1, 1023
+	sweep(1, true)
+	assert(s.events[1][2].plots[1].f == "FEATURE_MODDED")
+	row.owner, row.feature = 2, -1
+	assert(sweep(2) == 1, "district-free border changes must reach the planner")
+	local p = s.events[1][2].plots[1]
+	assert(p.o == 2 and p.f == nil)
+	assert(sweep(3) == 0)
+end
+
+do
+	local s, sweep, env = fixture(current, 2, 1)
+	local a, b = unpack(s.rows)
+	a.water, a.lake = true, true
+	a.flooded, a.submerged = true, true
+	b.flooded, b.submerged = false, false
+	sweep(1, true)
+	local flood = env.TerrainManager.IsFlooded
+	env.TerrainManager.IsFlooded = function(plot)
+		if plot == a.plot then error("unavailable") end
+		return flood(plot)
+	end
+	b.submerged = true
+	assert(sweep(2) == 2)
+	local left, right = unpack(s.events[1][2].plots)
+	assert(left.flooded == nil and left.submerged and left.lk)
+	assert(right.flooded == false and right.submerged)
+	assert(sweep(3) == 0)
+	env.TerrainManager.IsFlooded = flood
+	a.flooded = false
+	assert(sweep(4) == 1 and s.events[1][2].plots[1].flooded == false)
+	env.TerrainManager = nil
+	assert(sweep(5) == 2 and sweep(6) == 0)
+	env.TerrainManager = {IsSubmerged = function() return 1 end}
+	assert(sweep(7) == 0, "non-boolean readings stay unknown")
+end
+
 local function exercise(code)
 	local s, sweep = fixture(code, 2, 1)
 	local plot, second = s.rows[1], s.rows[2]

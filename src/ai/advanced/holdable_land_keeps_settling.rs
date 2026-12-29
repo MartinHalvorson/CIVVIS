@@ -517,11 +517,37 @@ impl AdvancedAi {
         let nb_large = wide.is_none() && self.no_barbarians_large_expansion(g);
         let at_major_war = g.at_war_with_a_major(pid);
         let fighting = at_major_war || plan.strategy == GrandStrategy::Recovery;
-        let nb_parallel = nb_large && !fighting && plan.threatened_city.is_none() && n_cities >= 4;
-        let nb_war_interior = nb_large
-            && fighting
+        let soldiers = self.counts(g, pid).military;
+        // Require a standing soldier per city for parallel mid-game Settlers
+        // (matching `no_city_limit_width_for`) and close the 2-wide surge once
+        // 7 cities stand or past standard turn 140 (~t93 Online) so late-game
+        // Science/Culture core queues are not cannibalized by 8th-10th Settlers.
+        let nb_parallel = nb_large
+            && !fighting
             && plan.threatened_city.is_none()
-            && self.counts(g, pid).military >= n_cities;
+            && (4..7).contains(&n_cities)
+            && g.turn < g.standard_duration(140)
+            && soldiers >= n_cities;
+        let strongest_war_enemy = if at_major_war {
+            g.players
+                .iter()
+                .filter(|other| {
+                    other.id != pid && other.alive && other.is_major() && g.is_at_war(pid, other.id)
+                })
+                .map(|other| g.military_power(other.id))
+                .fold(0.0_f64, f64::max)
+        } else {
+            0.0
+        };
+        // Never divert queues to Settlers during Recovery or an outgunned war.
+        // Only a distant non-Recovery war where we hold >= 0.75x the strongest
+        // enemy's power and >= 1 soldier per city keeps 1 safe interior Settler.
+        let nb_war_interior = nb_large
+            && at_major_war
+            && plan.strategy != GrandStrategy::Recovery
+            && plan.threatened_city.is_none()
+            && soldiers >= n_cities
+            && g.military_power(pid) >= strongest_war_enemy * 0.75;
         let max_passes = if nb_parallel { 2 } else { 1 };
         for pass in 0..max_passes {
             let (walkers, queued) = Self::early_settler_census(g, pid);

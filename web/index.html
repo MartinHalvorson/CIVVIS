@@ -1115,8 +1115,11 @@
   /* Open, it has the arrow back beside it as well: it takes a second line. */
   #side[data-type-size="compact"] .sidebar-section[open] .section-title > :last-child { line-height: 1.2; white-space: normal; }
   #side[data-type-size="compact"] .section-label .rule { display: none; }
-  #side[data-type-size="compact"] .section-label { gap: 4px; padding-inline: 7px; }
-  #side[data-type-size="compact"] .section-title { gap: 5px; }
+  #side[data-type-size="compact"] .section-label { gap: 3px; padding-inline: 5px; }
+  #side[data-type-size="compact"] .section-title { gap: 4px; }
+  #side[data-type-size="compact"] .section-title > .section-icon,
+  #side[data-type-size="compact"] .section-chevron { width: 20px; height: 20px; flex-basis: 20px; }
+  #side[data-type-size="compact"] .section-meta { min-width: 20px; }
   .section-title > .section-icon { flex: 0 0 22px; }
   .section-icon {
     width: 22px; height: 22px; display: grid; place-items: center; border-radius: 7px;
@@ -2847,6 +2850,7 @@
   .leader-agenda { color: #c1cfc9; font-size: var(--type-secondary); line-height: 1.5; }
   .leader-agenda b { color: var(--gold); }
   .leader-meters { display: grid; gap: 4px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .leader-meters > .leader-meter:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .leader-meter {
     display: flex; justify-content: space-between; gap: 8px; padding: 4px 7px;
     border-radius: 8px; background: #0b1512; font-size: var(--type-secondary); color: var(--muted);
@@ -4692,6 +4696,9 @@
   .capture-copy { margin: 9px 0 17px; color: var(--muted); font-size: var(--type-control); line-height: 1.55; }
   .capture-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 8px; }
   .capture-actions button { margin: 0; min-height: 43px; }
+  @media (max-width: 480px) {
+    .capture-actions > button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  }
 
   /* A wide desktop can show more civilizations without changing the HUD's
      hierarchy or pushing it farther down the map. */
@@ -6093,7 +6100,17 @@
   /* When the standings scroll sideways with the corner close button visible,
      keep the scroll viewport clear of it so column headings do not sit under ✕. */
   #maparea.player-hud-tiny #playerhud > .player-standings { margin-right: calc(var(--hud-close-gutter) + 4px); }
+  #maparea.player-hud-tiny #playerhud .diplomacy-card,
+  #maparea.player-hud-tiny #playerhud .ribbon-stat-heading { padding-inline-end: 2px; }
+  #maparea.player-hud-tiny #playerhud .ribbon-stat-heading,
+  #maparea.player-hud-tiny #playerhud .diplomacy-ribbon {
+    min-width: calc(var(--hud-table-min, 0px) - var(--hud-close-gutter, 18px) + 2px);
+  }
   html.phone-stage body:not(.playing-solo) #maparea.player-hud-tiny #playerhud > .player-standings { margin-right: 0; }
+  html.phone-stage body:not(.playing-solo) #maparea.player-hud-tiny #playerhud .ribbon-stat-heading,
+  html.phone-stage body:not(.playing-solo) #maparea.player-hud-tiny #playerhud .diplomacy-ribbon {
+    min-width: var(--hud-table-min, 0px);
+  }
   #maparea.player-hud-tiny #playerhud .ribbon-stat b { font-size: var(--type-label); }
   @media (max-width: 720px) {
     #playerhud { --hud-ident-min: 21px; }
@@ -7288,7 +7305,7 @@
 
   /* The combat forecast: what a blow would do, above the unit panel. */
   #combat-forecast {
-    position: fixed; left: 50%; bottom: 118px; z-index: 28; transform: translateX(-50%);
+    position: absolute; left: 50%; bottom: 118px; z-index: 28; transform: translateX(-50%);
     width: min(420px, calc(100% - 24px)); padding: 10px 14px 11px; color: #edf3f0; pointer-events: none;
     background: #0a1512f5; border: 1px solid #d7b66a66; border-radius: 12px; box-shadow: 0 14px 38px #000a;
   }
@@ -7304,7 +7321,7 @@
   .cf-left { background: #65bd66; }
   .cf-lost { background: #f05a50; }
   .cf-hp { margin-top: 3px; font: 700 12px/1.2 var(--font-ui); font-variant-numeric: tabular-nums; }
-  .cf-hp small { color: var(--muted); font-weight: 600; }
+  .cf-hp small { color: var(--muted); font-weight: 600; white-space: nowrap; }
   .cf-verdict { margin-top: 7px; text-align: center; font: 700 13px/1.25 var(--font-ui); }
   #combat-forecast.by-finger { pointer-events: auto; }
   .cf-strike { display: block; width: 100%; min-height: 44px; margin-top: 9px; font: 700 15px/1.2 var(--font-ui); color: #fff6dc; background: #7c2f27; border: 1px solid #f05a50; border-radius: 9px; }
@@ -7315,15 +7332,25 @@
   /* Choosing a tile on the map. */
   #site-pick {
     position: fixed; top: 52px; left: 50%; z-index: 32; transform: translateX(-50%);
-    display: flex; align-items: center; gap: 14px; padding: 8px 10px 8px 16px; white-space: nowrap;
+    max-width: min(740px, calc(100vw - 24px));
+    display: flex; align-items: center; gap: 14px; padding: 8px 10px 8px 16px; white-space: normal;
     color: var(--gold-bright); background: #0a1512f5; border: 1px solid #d7b66a88; border-radius: 12px;
-    box-shadow: 0 12px 34px #000a; font: 600 16px/1.2 Georgia, serif;
+    box-shadow: 0 12px 34px #000a; font: 600 16px/1.25 Georgia, serif;
+  }
+  @media (min-width: 641px) {
+    #site-pick { width: max-content; }
+  }
+  @media (min-width: 721px) {
+    body:not(.sidebar-hidden) #site-pick {
+      left: calc(50% + 115px);
+      max-width: min(740px, calc(100vw - 254px));
+    }
   }
   #site-pick[hidden] { display: none; }
   /* The tiles being chosen between are the whole of what matters now. */
   body.site-picking #moments { display: none; }
   #site-pick button {
-    padding: 6px 10px; color: #dbe5e0; background: none; border: 1px solid #536c63; border-radius: 8px;
+    flex: none; padding: 6px 10px; color: #dbe5e0; background: none; border: 1px solid #536c63; border-radius: 8px;
     font: 600 12px/1.2 var(--font-ui); cursor: pointer;
   }
   #site-pick button:hover { color: var(--gold-bright); border-color: var(--gold); transform: none; }

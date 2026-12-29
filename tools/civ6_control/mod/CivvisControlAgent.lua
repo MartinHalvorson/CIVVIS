@@ -15429,6 +15429,20 @@ function CivvisTiles.readDeltaScalars(shared, plot, pid, x, y)
 	shared.visible = PlayersVisibility[pid]:IsVisible(x, y) and true or nil;
 end
 
+-- These optional APIs get their own protected batch. A terrain
+-- exception must not disable the other scalar reads for an entire map.
+function CivvisTiles.readSurface(shared, plot)
+	shared.lake = plot:IsLake();
+	local flooded, submerged;
+	if TerrainManager then
+		if TerrainManager.IsFlooded then flooded = TerrainManager.IsFlooded(plot); end
+		if TerrainManager.IsSubmerged then submerged = TerrainManager.IsSubmerged(plot); end
+	end
+	if type(flooded) ~= "boolean" then flooded = nil; end
+	if type(submerged) ~= "boolean" then submerged = nil; end
+	shared.flooded, shared.submerged = flooded, submerged;
+end
+
 -- An unchanged mark need not mean unchanged yields. Between full sweeps,
 -- the citizen governor needs a current alternative before it can avert a
 -- loss (Olympia, 064031Z t102 and t107). Refresh just that city's visible
@@ -15574,7 +15588,9 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	CivvisTiles.archaeologicalSites[pid] = sites;
 	-- One scratch record per sweep, refilled for every revealed plot.
 	-- The delta signature and its payload must use the same host reading.
-	local shared, batchScalars = {}, true;
+	local shared, batchScalars, batchSurface = {}, true, true;
+	-- Nil means the host did not report the flag. Keep a confirmed false.
+	local flag = { [true] = "1", [false] = "0" };
 	local falloutManager = try(function() return Game.GetFalloutManager(); end, nil);
 	for y = 0, height - 1 do
 		for x = 0, width - 1 do
@@ -15612,7 +15628,14 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 							return PlayersVisibility[pid]:IsVisible(x, y) and true or nil;
 						end, nil);
 					end
-					shared.lake = CivvisTiles.lakeState(plot);
+					if batchSurface then
+						batchSurface = pcall(CivvisTiles.readSurface, shared, plot);
+					end
+					if not batchSurface then
+						shared.lake = CivvisTiles.lakeState(plot);
+						shared.flooded = CivvisTiles.floodState(plot, "IsFlooded");
+						shared.submerged = CivvisTiles.floodState(plot, "IsSubmerged");
+					end
 					-- A successful -1 means there is no district. An accessor
 					-- failure also defaults to -1, so keep the separate reads
 					-- when the batch failed. Losing a district forgets its
@@ -15634,8 +15657,6 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					else
 						shared.city = CivvisTiles.owningCity(plot, pid, observed);
 					end
-					shared.flooded = CivvisTiles.floodState(plot, "IsFlooded");
-					shared.submerged = CivvisTiles.floodState(plot, "IsSubmerged");
 					shared.fallout = CivvisTiles.falloutEnds(falloutManager, plot, pid, x, y, turn, shared.visible);
 					if noDistrict and shared.improvement == -1 then
 						shared.improvementOwner, shared.pillaged = nil, nil;
@@ -15643,7 +15664,6 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						shared.improvementOwner = CivvisTiles.improvementOwner(plot, pid, x, y, observed);
 						shared.pillaged = CivvisTiles.pillageState(plot, pid, x, y, observed);
 					end
-					local healthMark = CivvisTiles.healthMark(shared.health);
 					-- GetDistrictType can name a foundation before GetDistrictAt
 					-- returns its object. An unknown completion and a confirmed
 					-- false have different meanings to the mirror.
@@ -15658,25 +15678,27 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					end
 					-- Even if ownership is unchanged, a road, district, park,
 					-- weather event, or sight change may require a new payload.
-					-- Defaults in the signature never fill unknown payload facts.
-					mark = ((shared.owner or -1) * 1024 + (shared.feature or -1)) .. ":"
-						.. tostring(shared.lake) .. ":"
-						.. tostring(shared.city) .. ":"
-						.. tostring(shared.flooded) .. ":"
-						.. tostring(shared.submerged) .. ":"
-						.. (shared.fallout or "0") .. ":"
-						.. (shared.improvement or -1) .. ":"
-						.. tostring(shared.improvementOwner) .. ":"
-						.. (shared.pillaged and "1:" or "0:")
-						.. healthMark .. ":"
-						.. (shared.route or -1) .. ":"
-						.. (shared.routePillaged and "1:" or "0:")
-						.. (shared.district or -1) .. ":"
-						.. (shared.complete == nil and "?:" or shared.complete and "1:" or "0:")
-						.. (shared.wonder or -1) .. ":"
+					-- A modded feature index can exceed 1022. Give it its own
+					-- field so a border change cannot cancel a feature change.
+					mark = (shared.owner or "?") .. ":" .. (shared.feature or "?") .. ":"
 						.. (shared.appeal or "?") .. ":"
-						.. (shared.park and "1:" or "0:")
-						.. (shared.visible and "1" or "0");
+						.. (flag[shared.lake] or "?") .. (flag[shared.flooded] or "?")
+						.. (flag[shared.submerged] or "?") .. (shared.visible and "1" or "0");
+					-- Most plots carry none of the following. Leave the entire
+					-- suffix off only when all of its fields have their defaults.
+					if shared.improvement ~= -1 or shared.district ~= -1 or shared.city ~= nil
+						or shared.wonder ~= -1 or shared.park or shared.fallout
+						or shared.route ~= -1 or shared.routePillaged or shared.improvementOwner
+						or shared.pillaged or shared.complete ~= nil or shared.health then
+						mark = mark
+							.. ":" .. (shared.city or "?") .. ":" .. (shared.fallout or "0")
+							.. ":" .. (shared.improvement or "?") .. ":" .. (shared.improvementOwner or "?")
+							.. ":" .. CivvisTiles.healthMark(shared.health) .. ":" .. (shared.route or "?")
+							.. ":" .. (shared.district or "?") .. ":" .. (shared.wonder or "?")
+							.. ":" .. (flag[shared.complete] or "?")
+							.. (shared.pillaged and "1" or "0") .. (shared.routePillaged and "1" or "0")
+							.. (shared.park and "1" or "0");
+					end
 				end
 				local key = y * width + x;
 				-- A dig consumes a resource without changing owner, terrain or
@@ -27242,10 +27264,15 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 				return plot:IsImprovementPillaged();
 			end, false) == true;
 			local allowed = canOperate(unit, hash, {});
+			local before = allowed and pillaged and tonumber(try(function() return unit:GetMovesRemaining(); end));
 			local submitted = allowed and operate(unit, hash, {});
 			local repaired = submitted and pillaged and try(function()
 				return plot:GetImprovementType() == old and plot:IsImprovementPillaged() == false;
 			end, false) == true;
+			-- Single Player T18: the next board still showed a pillaged
+			-- Farm and one move. By the second request both were gone.
+			-- Share the raid's two polls only if another board is due.
+			if submitted and not repaired then CivvisFrames.watchSpend(subject, before, false); end
 			local why = submitted and verb or (allowed and "repair_request_failed" or "cannot_REPAIR");
 			emit("repair_result", {
 				turn = turn, frame = tonumber(row.frame) or 0, unit = subject, x = ux, y = uy,

@@ -459,11 +459,18 @@
   .gen-card-title { display: flex; align-items: baseline; gap: 9px; margin: 0; color: #fff; font-size: 17px; font-weight: 700; line-height: 1.3; }
   .gen-card-title .gen-swatch { align-self: center; }
   .gen-table-toggle { min-height: 30px; padding: 3px 10px; }
-  .gen-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, max-content)); gap: 6px 40px; margin: 12px 0 0; padding: 0; list-style: none; }
-  /* On a phone the week's figure has a row to itself, over the other two. */
+  .gen-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, max-content)); gap: 6px clamp(20px, 3vw, 40px); margin: 12px 0 0; padding: 0; list-style: none; }
+  /* Below 760px, four columns compress the 30px week figure into the next
+     column: pair the four tiles 2x2 (or 1+2 when there is no peak tile). */
+  @media (max-width: 759px) {
+    .gen-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; }
+    .gen-tiles:not(:has(.is-peak)) .gen-tile.is-week { grid-column: 1 / -1; }
+  }
+  /* On a phone the week's figure has a row to itself, and a trailing fourth
+     tile spans full width too so it does not sit as a half-width orphan. */
   @media (max-width: 559px) {
-    .gen-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
-    .gen-tile.is-week { grid-column: 1 / -1; }
+    .gen-tiles { gap: 8px 16px; }
+    .gen-tile.is-week, .gen-tile.is-peak { grid-column: 1 / -1; }
   }
   .gen-tile { min-width: 0; }
   .gen-tile-label { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.35; }

@@ -150,8 +150,7 @@ class RivalsBuild(unittest.TestCase):
         self.assertEqual(referenced - known_civics, set(), "unknown civic name in Civics.lua")
 
     def test_players_see_one_name_everywhere(self):
-        # Operator 2026-12-22: "lets call the mod "CIVVIS AI fix"". Only the
-        # Workshop page may mention the old name, to say it is the same item.
+        # Internal filenames stay stable for saves. The listing uses the current name.
         self.assertEqual(rivals.NAME, "CIVVIS AI fix")
         shipped = {name: text for name, text in rivals.files().items()}
         for name in ("CivvisRivals.modinfo", "CivvisSetup.sql", "CivvisReport.xml", "CivvisRivals.lua"):
@@ -159,7 +158,8 @@ class RivalsBuild(unittest.TestCase):
         for name, text in shipped.items():
             self.assertNotRegex(text, r"CIVVIS Rivals|(?<![A-Za-z])Rivals (?:add|adapt|answer|cannot|leaves|is )|R I V A L S", name)
         self.assertIn(rivals.NAME, rivals.DESCRIPTION)
-        self.assertIn("Previously called CIVVIS Rivals", rivals.PUBLIC_DESCRIPTION)
+        self.assertIn(rivals.NAME, rivals.PUBLIC_DESCRIPTION)
+        self.assertNotRegex(rivals.PUBLIC_DESCRIPTION, r"(?i)\brivals?\b")
 
     def test_workshop_page_explains_key_newcomer_details_cleanly(self):
         page = rivals.PUBLIC_DESCRIPTION

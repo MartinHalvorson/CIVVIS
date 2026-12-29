@@ -750,6 +750,12 @@ impl AdvancedAi {
         } else {
             1
         };
+        let apostle_only_second_buy = !inquisitor_corps_short
+            && (apostle_led
+                || (g.religions_founded() > 1
+                    && self
+                        .religion_seat_apostle_price(g, pid, &religion)
+                        .is_some()));
         let mut buys = 0usize;
         let mut bought_cities = BTreeSet::new();
         let mut missionaries = missionaries;
@@ -759,6 +765,12 @@ impl AdvancedAi {
         while buys < max_buys {
             let mut bought_any = false;
             'priority: for unit in priorities {
+                // On a Large-map 2nd purchase in the same turn, never bleed
+                // leftover Apostle-save Faith into a fragile Missionary when
+                // rival religions are active and a Temple can field Apostles.
+                if buys > 0 && apostle_only_second_buy && *unit != "apostle" {
+                    continue;
+                }
                 let cap = match *unit {
                     "missionary" => missionary_cap,
                     "apostle" => apostle_cap,

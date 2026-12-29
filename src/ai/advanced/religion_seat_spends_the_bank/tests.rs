@@ -169,7 +169,23 @@ fn large_map_scales_caps_lowers_deep_bank_and_buys_two_spreaders() {
     game.players[0].faith = LARGE_MAP_DEEP_BANK_APOSTLES * price + 1.0;
     assert!(
         ai.religion_seat_bank_is_deep(&game, 0, true, "Our Faith"),
-        "8-major Large map lowers deep-bank threshold to 1.35x Apostle price"
+        "8-major Large map lowers deep-bank threshold to 1.5x Apostle price"
+    );
+
+    // When Faith covers 1 Apostle + a Missionary (< 2 Apostles) and rival
+    // religions exist, buy #1 buys an Apostle and buy #2 holds the leftover
+    // Faith for the next Apostle instead of bleeding it into a Missionary.
+    game.players[1].religion = Some("Rival Faith".to_string());
+    let mut one_apostle_bank = game.clone();
+    one_apostle_bank.players[0].faith = price * 1.65;
+    let miss_before = count(&one_apostle_bank, "missionary");
+    let apos_before = count(&one_apostle_bank, "apostle");
+    ai.religious_spending(&mut one_apostle_bank, 0, true);
+    assert_eq!(count(&one_apostle_bank, "apostle"), apos_before + 1);
+    assert_eq!(
+        count(&one_apostle_bank, "missionary"),
+        miss_before,
+        "2nd purchase in the same turn must not bleed leftover Apostle Faith into a Missionary"
     );
 
     // Give enough Faith for two Apostles across the two distinct Holy Site cities.
