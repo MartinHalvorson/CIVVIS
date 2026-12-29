@@ -278,7 +278,7 @@ impl Game {
         if free.len() < *PARTY.start() {
             return BTreeSet::new();
         }
-        free.sort_by_key(|uid| (self.wdist(rally, self.units[uid].pos), *uid));
+        free.sort_by_key_shared(|uid| (self.wdist(rally, self.units[uid].pos), *uid));
         let guards = (self.units.values())
             .filter(|unit| unit.owner == goal.owner && fights(unit))
             .filter(|unit| self.wdist(goal.pos, unit.pos) <= REACH)
