@@ -436,29 +436,30 @@ class UploadTest(unittest.TestCase):
                 up.main(args)
             self.assertIn(words, said.getvalue())
 
-    def test_a_page_without_gallery_cards_gets_all_four_and_nothing_else_changes(self) -> None:
+    def test_a_page_without_gallery_cards_gets_all_five_and_nothing_else_changes(self) -> None:
         expected = up.default_gallery()
         self.assertEqual([p.name for p in expected], [
             "01-how-civvis-works.jpg",
             "02-three-step-setup.jpg",
             "03-eight-strategies.jpg",
             "04-real-civ6-and-simulator.jpg",
+            "05-in-game-tools-and-alerts.jpg",
         ])
         self.assertEqual(up.check(self.steam, self.candidate())["live"]["gallery_count"], 0)
         with mock.patch.object(self.steam, "until", lambda done, seconds, message: up.require(done(), message)):
             result = up.gallery(self.steam)
         self.assertTrue(result["uploaded"])
-        self.assertEqual(result["gallery_count"], 4)
+        self.assertEqual(result["gallery_count"], 5)
         self.assertEqual(result["files"], [p.name for p in expected])
         self.assertEqual(self.steam.sent, [tuple(p.resolve() for p in expected)])
         self.assertEqual((self.steam.live, self.steam.text), (self.old, "the old page"))
-        self.assertEqual(up.check(self.steam, self.candidate())["live"]["gallery_count"], 4)
+        self.assertEqual(up.check(self.steam, self.candidate())["live"]["gallery_count"], 5)
 
     def test_existing_gallery_cards_are_not_duplicated(self) -> None:
-        self.steam.gallery_count = 4
+        self.steam.gallery_count = 5
         result = up.gallery(self.steam)
         self.assertFalse(result["uploaded"])
-        self.assertEqual(result["gallery_count"], 4)
+        self.assertEqual(result["gallery_count"], 5)
         self.assertEqual(self.steam.sent, [])
 
     def test_only_valid_gallery_images_go_to_our_own_item(self) -> None:
