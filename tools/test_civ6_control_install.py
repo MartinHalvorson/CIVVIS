@@ -10,7 +10,7 @@ import shutil
 import stat
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -2015,6 +2015,7 @@ class ProtectedInstallTest(unittest.TestCase):
         self.assertNotIn("CIVVIS_DEFAULT_", rendered)
         self.assertNotIn("RulesetSupportedValues", rendered)
 
+    @patch.object(install.env, "on_windows", lambda: False)
     def test_a_refused_install_leaves_no_empty_mod_folder_behind(self) -> None:
         """Live 2026-12-01 (CIVVIS.app opened from Finder, App Management off):
         macOS let the folder be made and refused its first file; the empty
@@ -2074,6 +2075,7 @@ class ProtectedInstallTest(unittest.TestCase):
             self.assertNotIn("tell application", said)
             self.assertNotIn("\n", said)
 
+    @patch.object(install.env, "on_windows", lambda: False)
     def test_a_blocked_install_says_why_inside_what_the_ladder_keeps(self) -> None:
         import civ6_civvis_climb as climb
         scratch = Path(tempfile.mkdtemp(prefix="civvis-install-test-"))
@@ -2116,6 +2118,7 @@ class ProtectedInstallTest(unittest.TestCase):
         self.assertIn("on error number -15267", script)
         self.assertIn('set targetFolder to folder "CivvisControl" of dlcFolder', script)
 
+    @patch.object(install.env, "on_windows", lambda: False)
     def test_permission_denied_deploys_a_staged_copy_through_finder(self) -> None:
         target = Path("/protected/DLC/CivvisControl")
         staging = Path(tempfile.mkdtemp(prefix="civvis-install-test-"))
@@ -2162,6 +2165,7 @@ class ProtectedInstallTest(unittest.TestCase):
             self.assertIsNone(data["RunTag"])
             self.assertEqual(data["Difficulty"], "DIFFICULTY_SETTLER")
 
+    @patch.object(install.env, "on_windows", lambda: False)
     def test_clear_run_tag_lands_through_finder_when_the_bundle_is_protected(self) -> None:
         """The end of both 2026-08-07 games: read allowed, write refused."""
         with tempfile.TemporaryDirectory() as temporary:
@@ -2369,7 +2373,8 @@ class SealAttributionTest(unittest.TestCase):
     seal, while anyone else's are a problem teardown cannot fix.
     """
 
-    MOD = Path(
+    # These paths come from macOS codesign even on a Windows test host.
+    MOD = PurePosixPath(
         "/Users/x/Library/Application Support/Steam/steamapps/common/"
         "Sid Meier's Civilization VI/Civ6.app/Contents/Assets/DLC/CivvisControl"
     )
@@ -2441,10 +2446,10 @@ class SealAttributionTest(unittest.TestCase):
 
     def test_bundle_dir_is_the_enclosing_app_not_a_second_hardcoded_path(self) -> None:
         with patch.object(install, "install_dir", return_value=self.MOD):
-            self.assertEqual(install.bundle_dir(), Path(str(self.MOD).split("/Contents/")[0]))
+            self.assertEqual(install.bundle_dir(), PurePosixPath(str(self.MOD).split("/Contents/")[0]))
 
     def test_an_install_outside_a_bundle_breaks_no_signature(self) -> None:
-        outside = Path("/Users/x/Library/Application Support/Sid Meier's Civ VI/Mods/CivvisControl")
+        outside = PurePosixPath("/Users/x/Library/Application Support/Sid Meier's Civ VI/Mods/CivvisControl")
         with patch.object(install, "install_dir", return_value=outside):
             self.assertIsNone(install.bundle_dir())
             self.assertEqual(install.signature_report()["state"], "no-bundle")
@@ -3688,6 +3693,20 @@ class WindowsNonAdminFallbackTest(unittest.TestCase):
             (target / "CivvisControl.modinfo").write_text("<Mod/>")
             (target / "config.json").write_text(json.dumps(config))
         return writer
+
+    def test_windows_refused_tag_clear_preserves_the_config_without_finder(self) -> None:
+        self.dlc.mkdir()
+        config = self.dlc / "config.json"
+        original = json.dumps({"RunTag": "win-p", "Play": True})
+        config.write_text(original)
+        with patch.object(install.env, "on_windows", return_value=True), \
+             patch.object(install, "install_dir", return_value=self.dlc), \
+             patch.object(Path, "write_text", side_effect=PermissionError("Access denied")), \
+             patch.object(install, "_finder_put_file") as finder:
+            with self.assertRaisesRegex(PermissionError, "Access denied"):
+                install.clear_run_tag()
+        finder.assert_not_called()
+        self.assertEqual(config.read_text(), original)
 
     def test_non_admin_windows_falls_back_to_user_mods_without_finder(self) -> None:
         with patch.object(install.env, "on_windows", return_value=True), \
