@@ -684,6 +684,13 @@ impl AdvancedAi {
                     || (meta.flags & RAIDER_U_NAVAL_RAIDER) != 0
                     || ((meta.flags & RAIDER_U_NAVAL_MELEE) != 0
                         && g.players.get(owner).is_some_and(|p| p.civ == "Norway"));
+                // A soldier seen this turn may be missing only because our
+                // planned shots predict a kill. Visible ground cannot clear
+                // it yet. A confirmed death removes the sighting itself.
+                let pending_kill = !seen_now
+                    && unit_id.is_none()
+                    && pad == 0
+                    && self.host_war_unit_losses.is_some();
                 raiders.push(Raider {
                     pos: from,
                     sea,
@@ -695,7 +702,7 @@ impl AdvancedAi {
                     // A ship or a scout may hide on ground we see.
                     unseen: seen_ground
                         .as_ref()
-                        .filter(|_| !seen_now && !sea && !is_recon)
+                        .filter(|_| !seen_now && !sea && !is_recon && !pending_kill)
                         .map(|seen| (meta.moves.ceil() as i32, Arc::clone(seen))),
                 });
             };
