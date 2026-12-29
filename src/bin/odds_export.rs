@@ -389,7 +389,7 @@ fn main() {
         options.map_script = map_script;
         options.human_seats.extend(human_seat);
         options.randomize_civs = true;
-        options.victory_conditions = open.clone();
+        options.victory_conditions = open;
         // The rung's reference agent sits alone, its seat moving round the
         // table, as an Elo rung table seats it.
         // Everything about a table follows from its seed, so any stretch of

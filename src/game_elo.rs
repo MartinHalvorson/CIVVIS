@@ -177,7 +177,7 @@ impl Position {
 
 /// How many of this game's turns make one at Online speed.
 fn stretch(game: &Game) -> f64 {
-    game.speed_spec().cost_pct as f64 / 50.0
+    game.speed_spec().cost_pct / 50.0
 }
 
 /// Online turns to the turn limit.
