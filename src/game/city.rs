@@ -4526,6 +4526,8 @@ impl Game {
         ys.add(center);
         if self.league_founding_capital(city) {
             ys.production += self.league_capital_production(city.owner, center_tile);
+        } else if self.duel_trades == Some(DuelTrades::CplFfa) {
+            self.ffa_capital_minimum(city, center_tile, &mut ys);
         }
         if is_major {
             ys.add(self.leader_center_yields(city.owner, city.pos));
