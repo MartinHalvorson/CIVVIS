@@ -70,7 +70,7 @@ INSERT INTO DomainValues (Domain, Value, Name, Description, SortIndex) VALUES
   ('CivvisLineups', 'mixed',    'CIVVIS - Mixed AI Strategies', 'Computer opponents start with different top-rated CIVVIS strategies and adapt to the victories available.', 10),
   ('CivvisLineups', 'firaxis',  'Firaxis (original AI)', 'All computer opponents use the original Civilization VI AI. Turns off CIVVIS strategies and the CIVVIS report for this game.', 11),
   ('CivvisLineups', 'split',    'CIVVIS + Firaxis', 'Alternate CIVVIS and original Firaxis opponents in computer slot order, starting with CIVVIS. Use at least two opponents to face both.', 12),
-  ('CivvisLineups', 'strong',   'Strongest', 'Opponents race for Science and Culture. In Single Player with three or five opponents and all victories enabled, one can also pursue Religion.', 15),
+  ('CivvisLineups', 'strong',   'Strongest', 'Opponents race for Science and Culture. In Single Player with three, five or seven opponents and all victories enabled, one can also pursue Religion.', 15),
   ('CivvisLineups', 'site',     'CIVVIS - civvis.ai lineup', 'Recommended default. Mixes top-rated CIVVIS strategies (ranked at civvis.ai) so each opponent follows a real plan and keeps it when you reload.', 9),
   ('CivvisLineups', 'jack',     'JackOfAllTrades', 'Every opponent weighs its position and chooses its own path.', 20),
   ('CivvisLineups', 'forward',  'ForwardSettle', 'Play the adaptive strategy with expansion wherever a new city can repay its cost.', 21),
