@@ -1844,6 +1844,44 @@ class ResumeTest(unittest.TestCase):
             os.utime(staged, (10 ** 10, 10 ** 10))
             self.assertEqual(hotseat.newest_save(saves), new)
 
+    def test_a_crash_alert_over_the_saves_is_cleared_and_the_save_loads(self) -> None:
+        # rhai5-ffa-20261229T191612Z, turn 90: "Civilization VI quit unexpectedly"
+        # covered the names in the Load Game list, and five looks found no save.
+        bounds, alert, log = (0, 0, 1728, 1117), [True], []
+
+        def read(run_dir, name):
+            def row(text, x, y):
+                return {"text": text, "x": x, "y": y, "norm": hotseat._norm(text)}
+
+            if name == "load-open":
+                return bounds, [row("Load Game", 421, 914)]
+            if name.endswith("-after"):
+                return bounds, [row("STAGING ROOM", 750, 218)]
+            hidden = "rhai5-ffa-20261229T1" if alert else hotseat.RESUME_STEM
+            return bounds, [row(hidden, 593, 340)]
+
+        def dismiss(*, crashes_only=False):
+            self.assertTrue(crashes_only)
+            report = [{"action": "Ignore", "dismissed": True}] if alert else []
+            alert.clear()
+            return report
+
+        with patch.object(hotseat, "read_screen", side_effect=read), \
+                patch.object(hotseat.computer_control, "dismiss_modals", side_effect=dismiss), \
+                patch.object(hotseat.play, "screenshot"), \
+                patch.object(hotseat.play, "_observed_label_points", return_value=[(601, 1000)]), \
+                patch.object(hotseat, "click"), patch.object(hotseat.time, "sleep"):
+            self.assertTrue(hotseat.load_saved_game(Path("run"), bounds, log.append))
+        self.assertEqual([line for line in log if "crash alert" in line],
+                         ["[setup] a crash alert was over the game: Ignore"])
+
+    def test_a_setup_goes_on_when_crash_alerts_cannot_be_looked_for(self) -> None:
+        log = []
+        with patch.object(hotseat.computer_control, "dismiss_modals",
+                          side_effect=OSError("no Accessibility")):
+            hotseat.clear_crash_alert(log.append)
+        self.assertEqual(log, ["[setup] crash alerts could not be looked for: no Accessibility"])
+
     def test_an_older_save_is_staged_as_the_newest_save(self) -> None:
         # trade-live-2b (2026-11-28 04:35): `--resume .../hotseat-20261128T045523Z-T030`
         # staged a copy that kept the save's own time (23:38 the night before);
