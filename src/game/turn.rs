@@ -422,7 +422,143 @@ impl Game {
         (totals, infrastructure_upkeep_total)
     }
 
+    /// PRIVATE, never pushed: `CIVVIS_EXP_GIFT="20:settler,warrior;40:settler"` hands the measured
+    /// seat these units in its first city as its turn begins.
+    fn exp_free_units(&mut self, pid: usize) {
+        static GIFT: std::sync::OnceLock<Vec<(u32, String)>> = std::sync::OnceLock::new();
+        let gifts = GIFT.get_or_init(|| {
+            std::env::var("CIVVIS_EXP_GIFT")
+                .unwrap_or_default()
+                .split(';')
+                .filter_map(|one| {
+                    let (turn, units) = one.split_once(':')?;
+                    Some((turn.parse().ok()?, units.to_string()))
+                })
+                .collect()
+        });
+        // `CIVVIS_EXP_FAITH="15:60:6"`: that much Faith a turn between those turns.
+        static FAITH: std::sync::OnceLock<Vec<f64>> = std::sync::OnceLock::new();
+        let faith = FAITH.get_or_init(|| {
+            std::env::var("CIVVIS_EXP_FAITH").unwrap_or_default().split(':').filter_map(|v| v.parse().ok()).collect()
+        });
+        if faith.len() == 3 && f64::from(self.turn) >= faith[0] && f64::from(self.turn) <= faith[1]
+            && self.is_handicap_exempt(pid) && self.annexes_tiles_with_own_yields(pid) {
+            self.players[pid].faith += faith[2];
+        }
+        for (turn, units) in gifts {
+            if self.turn == *turn && self.is_handicap_exempt(pid) && self.annexes_tiles_with_own_yields(pid) {
+                if let Some(cid) = self.player_city_ids(pid).first().copied() {
+                    for unit in units.split(',') {
+                        let put = self.place_city_unit(cid, crate::name::Name::new(unit));
+                        eprintln!("GIFT t{} {unit} {}", self.turn, put.is_some());
+                    }
+                }
+            }
+        }
+    }
+
+    /// PRIVATE, never pushed: `CIVVIS_EXP_SNAP=1` prints what the majors' tiles and Builders are
+    /// doing at set turns. Look-ahead copies print too: readers keep the first line of a kind.
+    fn exp_snapshot(&self, pid: usize) {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var_os("CIVVIS_EXP_SNAP").is_some())
+            || !matches!(self.turn, 20 | 25 | 30 | 35 | 40 | 50 | 60)
+            || !self.players[pid].is_major()
+        {
+            return;
+        }
+        let ours = self.is_handicap_exempt(pid) && self.annexes_tiles_with_own_yields(pid);
+        let mut builders = Vec::new();
+        for uid in self.player_unit_ids(pid) {
+            let u = &self.units[&uid];
+            if u.kind == "builder" {
+                let owned = self.map.tiles.get(&u.pos).and_then(|t| t.owner_city).is_some_and(|c| self.cities[&c].owner == pid);
+                builders.push(format!("{}:{}:{}", uid, u.charges, if owned { "home" } else { "out" }));
+            }
+        }
+        // improvement -> built, worked; bare worked tiles and what a Builder could put there
+        let (mut built, mut bare): (std::collections::BTreeMap<String, (u32, u32)>, std::collections::BTreeMap<String, u32>) = Default::default();
+        let (mut pop, mut specialists, mut bare_worked) = (0, 0, 0);
+        for cid in self.player_city_ids(pid) {
+            let plan = self.city_citizen_plan(cid);
+            let city = &self.cities[&cid];
+            pop += city.pop;
+            specialists += plan.specialists.len();
+            for (pos, tile) in self.map.tiles.iter() {
+                if tile.owner_city != Some(cid) || *pos == city.pos || tile.district.is_some() {
+                    continue;
+                }
+                let worked = plan.worked_tiles.contains(pos);
+                if let Some(imp) = tile.improvement {
+                    let row = built.entry(imp.to_string()).or_default();
+                    row.0 += 1;
+                    row.1 += u32::from(worked);
+                } else if worked {
+                    bare_worked += 1;
+                    let can = self.valid_improvements(pid, *pos);
+                    let best = ["mine", "quarry", "pasture", "plantation", "camp", "fishing_boats", "farm", "lumber_mill"]
+                        .into_iter()
+                        .find(|want| can.iter().any(|have| have == want))
+                        .unwrap_or("nothing");
+                    *bare.entry(best.to_string()).or_default() += 1;
+                }
+            }
+        }
+        eprintln!("SNAP\t{}\t{}\t{}\t{}\t{pop}\t{specialists}\t{bare_worked}\t{}\t{built:?}\t{bare:?}", self.seed, self.turn, pid, u8::from(ours), builders.join(","));
+    }
+
+    /// PRIVATE, never pushed: `CIVVIS_EXP_NODE="40:apprenticeship;30:c.political_philosophy"` hands
+    /// the measured seat a technology, or a civic with `c.`, as that turn begins. `CIVVIS_EXP_KNOWN=1`
+    /// prints which of the nodes that raise Production each major knows.
+    fn exp_free_nodes(&mut self, pid: usize) {
+        static NODES: std::sync::OnceLock<Vec<(u32, String)>> = std::sync::OnceLock::new();
+        let nodes = NODES.get_or_init(|| {
+            std::env::var("CIVVIS_EXP_NODE").unwrap_or_default().split(';')
+                .filter_map(|one| one.split_once(':').and_then(|(t, n)| Some((t.parse().ok()?, n.to_string()))))
+                .collect()
+        });
+        let ours = self.is_handicap_exempt(pid) && self.annexes_tiles_with_own_yields(pid);
+        for (turn, node) in nodes {
+            if self.turn != *turn || !ours {
+                continue;
+            }
+            if let Some(civic) = node.strip_prefix("c.") {
+                let civic = crate::name::Name::new(civic);
+                let had = self.players[pid].civics.contains(&civic);
+                if !had {
+                    let first = self.players[pid].civics.insert(civic);
+                    self.players[pid].boosted_civics.remove(&civic);
+                    if self.players[pid].civic.as_deref() == Some(civic.as_str()) {
+                        self.players[pid].civic = None;
+                        self.players[pid].civic_progress = 0.0;
+                    }
+                    self.apply_tree_completion(pid, false, &civic, first);
+                }
+                eprintln!("NODE t{} {node} had {had}", self.turn);
+            } else {
+                let tech = crate::name::Name::new(node);
+                let had = self.players[pid].techs.contains(&tech);
+                if !had {
+                    self.grant_free_technology(pid, tech);
+                }
+                eprintln!("NODE t{} {node} had {had}", self.turn);
+            }
+        }
+        static KNOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *KNOWN.get_or_init(|| std::env::var_os("CIVVIS_EXP_KNOWN").is_some())
+            && self.turn % 10 == 0 && self.turn <= 120 && self.players[pid].is_major() {
+            let techs: Vec<_> = ["mining", "bronze_working", "currency", "masonry", "horseback_riding", "construction", "apprenticeship", "industrialization"]
+                .into_iter().filter(|t| self.players[pid].techs.contains(&crate::name::Name::new(t))).collect();
+            let civics: Vec<_> = ["craftsmanship", "early_empire", "state_workforce", "political_philosophy", "feudalism", "guilds"]
+                .into_iter().filter(|c| self.players[pid].civics.contains(&crate::name::Name::new(c))).collect();
+            eprintln!("KNOWN\t{}\t{}\t{pid}\t{}\t{}\t{}", self.seed, self.turn, u8::from(ours), techs.join(","), civics.join(","));
+        }
+    }
+
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.exp_free_units(pid);
+        self.exp_snapshot(pid);
+        self.exp_free_nodes(pid);
         if self.turn == 1 {
             self.settle_opening_minor(pid);
         }

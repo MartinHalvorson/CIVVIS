@@ -358,6 +358,29 @@ impl AdvancedAi {
                         && rem_turns <= super::near_done_work_finishes::NEAR_DONE_MAX_TURNS
                 }
         };
+        // EXPERIMENT ONLY: `CIVVIS_EXP_TIER` lets a standing Plaza's next building go ahead of
+        // more. 1: also of soldiers while at peace, of projects and of held routine work.
+        // 2: also of a Settler.
+        static TIER_MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+        let tier_mode = *TIER_MODE.get_or_init(|| std::env::var("CIVVIS_EXP_TIER").ok().and_then(|m| m.parse().ok()).unwrap_or(0));
+        if tier_mode > 0
+            && self.plays_planning_rules()
+            && plan.threatened_city != Some(cid)
+            && plan.strategy != GrandStrategy::Recovery
+            && !attacked
+            && g.city_has_district_family(city, crate::name!("government_plaza"))
+            && !city.queue.first().is_some_and(&near_done_head)
+            && city.queue.first().is_none_or(|head| match head {
+                Item::Building { building } => !g.rules.is_wall(*building),
+                Item::Unit { unit } if *unit == "settler" => tier_mode >= 2,
+                Item::Unit { unit } if g.rules.units.get(unit).is_some_and(|u| u.class == "military") => !g.at_war_with_a_major(pid),
+                Item::Unit { unit } => *unit != "spy",
+                Item::District { .. } | Item::Project { .. } => true,
+                _ => false,
+            })
+        {
+            return true;
+        }
         plan.threatened_city != Some(cid)
             && !(self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
             && !attacked
@@ -418,6 +441,33 @@ impl AdvancedAi {
         let at_capital = capital
             .filter(|cid| !opening_first && self.plaza_may_claim(g, pid, plan, *cid, lane_plan))
             .and_then(|cid| BasicAi::plaza_site_item(g, pid, cid).map(|item| (cid, item)));
+        // EXPERIMENT ONLY, never to be committed: `CIVVIS_EXP_PLAZA` keeps the Plaza out of weak
+        // cities. 1: only a city with at least half the Production of the best city that has a
+        // site, the capital counted, takes it. 2: the capital is left out of both sides.
+        // 3: as 1, and the capital may take it before its Campus stands.
+        static PLAZA_MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+        let plaza_mode = if self.plays_planning_rules() {
+            *PLAZA_MODE.get_or_init(|| std::env::var("CIVVIS_EXP_PLAZA").ok().and_then(|m| m.parse().ok()).unwrap_or(0))
+        } else {
+            0
+        };
+        let floor = if plaza_mode == 0 {
+            0.0
+        } else {
+            city_ids
+                .iter()
+                .copied()
+                .filter(|cid| plaza_mode != 2 || Some(*cid) != capital)
+                .filter(|cid| BasicAi::plaza_site_item(g, pid, *cid).is_some())
+                .map(|cid| g.city_yields(cid).production)
+                .fold(0.0, f64::max)
+                * 0.5
+        };
+        let at_capital = at_capital.or_else(|| {
+            capital
+                .filter(|cid| plaza_mode == 3 && self.plaza_may_claim(g, pid, plan, *cid, lane_plan) && !Self::plaza_city_owes_its_first_campus(g, *cid))
+                .and_then(|cid| BasicAi::plaza_site_item(g, pid, cid).map(|item| (cid, item)))
+        });
         let claim = at_capital.or_else(|| {
             city_ids
                 .iter()
@@ -425,6 +475,7 @@ impl AdvancedAi {
                 .filter(|cid| {
                     Some(*cid) != capital && self.plaza_may_claim(g, pid, plan, *cid, lane_plan)
                 })
+                .filter(|cid| g.city_yields(*cid).production >= floor)
                 // The city's first Campus at its head keeps it, as it does
                 // against the tier building: the Plaza would take the slot.
                 .filter(|cid| !Self::plaza_city_owes_its_first_campus(g, *cid))
@@ -458,6 +509,11 @@ impl AdvancedAi {
         )
         .is_ok()
         {
+            if std::env::var_os("CIVVIS_EXP_LEADER_LOG").is_some() && self.plays_planning_rules() {
+                let mut by: Vec<f64> = city_ids.iter().map(|c| g.city_yields(*c).production).collect();
+                by.sort_by(|a, b| b.total_cmp(a));
+                eprintln!("PLAZADIAG {{\"pid\":{pid},\"turn\":{},\"prod\":{:.0},\"cities\":{:.0?},\"capital\":{},\"over\":\"{displaced}\"}}", g.turn, g.city_yields(city).production, by, Some(city) == capital);
+            }
             *g.players[pid]
                 .counters
                 .entry("plaza_district_claims".to_string())
@@ -533,6 +589,16 @@ impl AdvancedAi {
         let Some(lane_plan) = self.plaza_lane_plan(g, pid, false) else {
             return;
         };
+        if std::env::var_os("CIVVIS_EXP_LEADER_LOG").is_some() && self.plays_planning_rules() {
+            if let Some((cid, item)) = g.player_city_ids(pid).into_iter().find_map(|cid| Some((cid, BasicAi::plaza_tier_from(g, pid, cid, lane_plan.tiers)?))) {
+                let city = &g.cities[&cid];
+                eprintln!("TIERDIAG {{\"pid\":{pid},\"turn\":{},\"want\":\"{}\",\"head\":\"{}\",\"kind\":\"{}\",\"prod\":{:.0},\"left\":{:.0},\"may\":{},\"threat\":{},\"attacked\":{},\"recovery\":{},\"war\":{},\"stage\":\"{}\"}}", g.turn, Self::plain_item(&item),
+                    city.queue.first().map(Self::plain_item).unwrap_or_default(),
+                    match city.queue.first() { None => "none", Some(Item::Building { .. }) => "building", Some(Item::District { .. }) => "district", Some(Item::Unit { unit }) if *unit == "settler" => "settler", Some(Item::Unit { unit }) if g.rules.units.get(unit).is_some_and(|u| u.class == "military") => "military", Some(Item::Unit { .. }) => "civilian", Some(Item::Project { .. }) => "project", Some(Item::Wonder { .. }) => "wonder", _ => "other" },
+                    g.city_yields(cid).production, self.production_build_turns(g, pid, cid, &item), self.plaza_may_claim(g, pid, plan, cid, lane_plan),
+                    plan.threatened_city == Some(cid), city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= PLAZA_TIER_ATTACK_MEMORY, plan.strategy == GrandStrategy::Recovery, g.at_war_with_a_major(pid), Self::plain_item(&item));
+            }
+        }
         if self.second_city_settler_due(g, pid, plan).is_some() {
             return;
         }

@@ -1714,6 +1714,27 @@ impl Game {
             .or_insert(0) += favor.max(0.0).floor() as i64;
     }
 
+    /// EXPERIMENT ONLY, never to be committed: `CIVVIS_EXP_MINISTRY` pays our seat the Foreign
+    /// Ministry's 3 Favor before it stands: 1 from the second-tier government on, 2 once its
+    /// first Plaza building stands as well, 3 as 1 and the Diplomatic Quarter's Favor from Mathematics on.
+    fn exp_ministry(&self, pid: usize) -> f64 {
+        static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+        let mode = *MODE.get_or_init(|| std::env::var("CIVVIS_EXP_MINISTRY").ok().and_then(|m| m.parse().ok()).unwrap_or(0));
+        if mode == 0 || !self.congress_host_joiners.contains(&pid) {
+            return 0.0;
+        }
+        let has = |names: &[&str]| self.cities.values().any(|c| c.owner == pid && c.buildings.iter().any(|b| names.contains(&b.as_str())));
+        let tier = self.players[pid].government.as_deref().and_then(|g| self.rules.governments.get(g)).map_or(0.0, |g| g.diplomatic_favor_per_turn);
+        let mut paid = 0.0;
+        if tier >= 2.0 && !has(&["foreign_ministry"]) && (mode != 2 || has(&["ancestral_hall", "audience_chamber", "warlords_throne"])) {
+            paid += 3.0;
+        }
+        if mode == 3 && self.players[pid].techs.contains(crate::name!("mathematics").as_str()) && self.foreign_mission_favor(pid) == 0.0 {
+            paid += self.players.iter().filter(|p| p.id != pid && p.alive && p.diplomatic_missions.contains_key(&pid)).count() as f64;
+        }
+        paid
+    }
+
     /// The Diplomatic Favor a civilization makes a turn, below 0 where
     /// Grievances, capitals it holds and Carbon cost more than it earns. None
     /// where no World Congress meets.
@@ -1783,6 +1804,7 @@ impl Game {
                 .count() as f64
         };
         government_favor
+            + self.exp_ministry(pid)
             + wildcard_favor
             + walled_favor * walled_cities
             + suzerains * suzerain_multiplier

@@ -656,6 +656,8 @@ impl SiteShortcuts {
     }
 }
 
+mod exp_search;
+
 pub trait Ai {
     /// Whether this controller needs last-seen world memory for deliberation.
     fn uses_player_observation(&self) -> bool {
@@ -877,6 +879,7 @@ pub fn run_game_until<A: Ai>(
                 auditing_active = false;
             }
         }
+        exp_search::note_others(ais, g, pid);
         ais[pid].take_turn(g, pid);
         if g.winner.is_none() && g.current == pid {
             let _ = g.apply(pid, &Action::EndTurn);

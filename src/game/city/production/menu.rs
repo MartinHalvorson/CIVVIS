@@ -213,8 +213,37 @@ impl<'a> Menu<'a> {
     }
 
     /// Whether the city may build `item` now, in the place it names.
+    /// PRIVATE, never pushed: `CIVVIS_EXP_BAN="walls:150,encampment:150,army:6"` keeps the
+    /// measured seat from walls and Encampments before that turn, and from more soldiers than that.
+    fn exp_banned(&self, item: &Item) -> bool {
+        static BAN: std::sync::OnceLock<(u32, u32, usize)> = std::sync::OnceLock::new();
+        let (walls, camps, army) = *BAN.get_or_init(|| {
+            let text = std::env::var("CIVVIS_EXP_BAN").unwrap_or_default();
+            let read = |name: &str| {
+                text.split(',').find_map(|one| one.strip_prefix(name)?.strip_prefix(':')?.parse::<u32>().ok())
+            };
+            (read("walls").unwrap_or(0), read("encampment").unwrap_or(0), read("army").map_or(usize::MAX, |n| n as usize))
+        });
+        if (walls == 0 && camps == 0 && army == usize::MAX) || !self.game.is_handicap_exempt(self.pid) || self.player.is_minor || self.player.is_barbarian {
+            return false;
+        }
+        match item {
+            Item::Building { building } => self.game.turn < walls && self.game.rules.is_wall(*building),
+            Item::District { district, .. } => self.game.turn < camps && self.game.district_family(*district).as_str() == "encampment",
+            Item::Unit { unit } if army != usize::MAX => {
+                let soldier = |unit: Name| self.game.rules.units.get(&unit).is_some_and(|u| u.class == "military" && u.strength > 0.0);
+                soldier(*unit) && self.game.units.values().filter(|u| u.owner == self.pid && soldier(u.kind)).count()
+                    + self.game.cities.values().filter(|c| c.owner == self.pid && c.id != self.cid && matches!(c.queue.first(), Some(Item::Unit { unit }) if soldier(*unit))).count() >= army
+            }
+            _ => false,
+        }
+    }
+
     pub(in crate::game) fn offers(&self, item: &Item) -> bool {
         let (game, rules, tables) = (self.game, self.rules, self.tables);
+        if self.exp_banned(item) {
+            return false;
+        }
         // Asked after the tree, which closes most of what is asked about: a look at
         // the host's menu makes a text of the item and searches for it.
         let is_open_here = || {

@@ -1634,6 +1634,10 @@ impl<A> HostTacticsSeat<A> {
 }
 
 impl<A: Ai> Ai for HostTacticsSeat<A> {
+    fn fork(&self) -> Option<Box<dyn Ai + Send>> {
+        Ai::fork(&self.inner)
+    }
+
     fn uses_player_observation(&self) -> bool {
         self.inner.uses_player_observation()
     }

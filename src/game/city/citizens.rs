@@ -866,6 +866,23 @@ impl Game {
             }
         }
 
+        // PRIVATE, never pushed: `CIVVIS_EXP_CITIZEN="food,production,gold,science,culture,faith"`
+        // multiplies the measured seat's citizen weights; a seventh number is the last turn of it.
+        if player.is_major() && self.is_handicap_exempt(city.owner) {
+            static SCALE: std::sync::OnceLock<Vec<f64>> = std::sync::OnceLock::new();
+            let scale = SCALE.get_or_init(|| {
+                std::env::var("CIVVIS_EXP_CITIZEN").unwrap_or_default().split(',').filter_map(|v| v.parse().ok()).collect()
+            });
+            if scale.len() >= 6 && scale.get(6).is_none_or(|until| f64::from(self.turn) <= *until) {
+                weights.food *= scale[0];
+                weights.production *= scale[1];
+                weights.gold *= scale[2];
+                weights.science *= scale[3];
+                weights.culture *= scale[4];
+                weights.faith *= scale[5];
+            }
+        }
+
         let housing_headroom = self.city_housing(city) - city.pop as f64;
         let room_to_grow = housing_headroom > 1.0;
         // The policy deck also consumes the record of the cards read by

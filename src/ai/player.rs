@@ -243,7 +243,10 @@ impl PaceSample {
 }
 
 pub fn take_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
+    super::exp_search::before(game, pid);
     game.with_deferred_visibility(|game| take_turn_deferred(ai, game, pid));
+    super::exp_search::after(ai, game, pid);
+    game.with_deferred_visibility(|game| close_turn(ai, game, pid));
     // The window is this seat's turn's; see `policy_window`.
     game.host_policy_windows.remove(&pid);
 }
@@ -427,6 +430,9 @@ fn take_turn_deferred(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
         }
         record_replan(game, pid);
     }
+}
+
+fn close_turn(ai: &mut AdvancedAi, game: &mut Game, pid: usize) {
     // A random combat outcome can introduce a mandatory city disposition
     // absent from the projection. Clear it before the last free ballots.
     for _ in 0..64 {

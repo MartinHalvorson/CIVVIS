@@ -21101,6 +21101,7 @@ impl AdvancedAi {
             && (plan.target_city.is_some() || plan.threatened_city.is_some() || active_major_war);
         let desired_military = match plan.strategy {
             GrandStrategy::Conquest if !offensive_conquest => city_count,
+            GrandStrategy::Conquest | GrandStrategy::Recovery if exp_bodies() == 3 => city_count.max(6),
             GrandStrategy::Conquest => 2 * city_count,
             GrandStrategy::Recovery => 2 * city_count,
             _ => city_count,
@@ -21111,7 +21112,9 @@ impl AdvancedAi {
         // already ask for this wartime floor; the phase floor only raises
         // peaceful plans and never changes an emergency response.
         let desired_military = if self.victory_planning && !specialization_active {
-            desired_military.max(city_count.saturating_mul(2))
+            // PRIVATE, never pushed: `CIVVIS_EXP_BODIES=1` asks one body a city in peace, `2` also
+            // drops the two spare ones, `3` asks one a city in every plan.
+            desired_military.max(city_count.saturating_mul(if exp_bodies() > 0 { 1 } else { 2 }))
         } else {
             desired_military
         };
@@ -21576,7 +21579,7 @@ impl AdvancedAi {
                         land_military >= desired_military
                     };
                     let ceiling_buffer =
-                        if plan.strategy == GrandStrategy::Conquest && !offensive_conquest {
+                        if exp_bodies() >= 2 || (plan.strategy == GrandStrategy::Conquest && !offensive_conquest) {
                             0
                         } else {
                             2
@@ -25083,4 +25086,9 @@ struct CultureRace {
     majors: Vec<usize>,
     rivals: usize,
     left: f64,
+}
+
+fn exp_bodies() -> u8 {
+    static BODIES: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *BODIES.get_or_init(|| std::env::var("CIVVIS_EXP_BODIES").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
 }

@@ -825,6 +825,10 @@ impl PacedSeat {
 }
 
 impl Ai for PacedSeat {
+    fn fork(&self) -> Option<Box<dyn Ai + Send>> {
+        Ai::fork(&self.ai)
+    }
+
     fn uses_player_observation(&self) -> bool {
         Ai::uses_player_observation(&self.ai)
     }

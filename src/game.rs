@@ -13243,6 +13243,17 @@ impl Game {
                 .map(|spec| spec.ai_yield_pct)
                 .unwrap_or_default();
         }
+        // PRIVATE, never pushed: `CIVVIS_EXP_YIELD="science,production,culture,gold"` in percent,
+        // for the measured seat alone.
+        if self.is_handicap_exempt(pid) && self.annexes_tiles_with_own_yields(pid) {
+            static BONUS: std::sync::OnceLock<Vec<f64>> = std::sync::OnceLock::new();
+            let bonus = BONUS.get_or_init(|| {
+                std::env::var("CIVVIS_EXP_YIELD").unwrap_or_default().split(',').filter_map(|v| v.parse().ok()).collect()
+            });
+            if bonus.len() == 4 {
+                return Yields { science: bonus[0], production: bonus[1], culture: bonus[2], gold: bonus[3], ..Yields::default() };
+            }
+        }
         if !self.takes_handicap(pid) || self.is_human_seat(pid) {
             return Yields::default();
         }
@@ -16719,6 +16730,11 @@ impl Game {
             if self.has_dedication_slots(pid) {
                 losing_slots.push(pid);
             }
+            // PRIVATE, never pushed: `CIVVIS_EXP_GOLDEN=1` gives the measured seat a Golden Age with
+            // Monumentality at the first change of era.
+            let exp_golden = previous_world_era == 0
+                && self.is_handicap_exempt(pid)
+                && std::env::var_os("CIVVIS_EXP_GOLDEN").is_some();
             let player = &mut self.players[pid];
             let (normal, golden) = Self::age_thresholds(
                 dark_base,
@@ -16741,7 +16757,9 @@ impl Game {
                 golden
             };
             let previous = player.age.clone();
-            player.age = if player.era_score >= golden && previous == "dark" {
+            player.age = if exp_golden {
+                "golden".to_string()
+            } else if player.era_score >= golden && previous == "dark" {
                 "heroic".to_string()
             } else if player.era_score >= golden {
                 "golden".to_string()
@@ -16752,6 +16770,10 @@ impl Game {
             };
             player.dedications.clear();
             player.dedication_choices = if player.age == "heroic" { 3 } else { 1 };
+            if exp_golden {
+                player.dedications.insert("monumentality".to_string());
+                player.dedication_choices = 0;
+            }
             player.era_score = 0;
             player.era_score_baseline = 0;
             // The era that just ended becomes the evidence for the dedication
