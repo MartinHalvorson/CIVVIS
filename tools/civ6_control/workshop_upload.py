@@ -453,6 +453,7 @@ def listing(client, new: dict) -> dict:
     row = ours(client)
     live, staged = tidy(row.description), tidy(new["description"])
     result = {"updated": row.updated, "bytes": row.bytes, "picture": has_picture(row),
+              "gallery_count": client.additional_previews(),
               "text_is_new": live == staged, "size_is_new": row.bytes == new["bytes"],
               "subscribed": bool(client.state() & SUBSCRIBED)}
     if live != staged:
