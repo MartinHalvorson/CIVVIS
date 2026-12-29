@@ -1,0 +1,351 @@
+"""Predeclare, play and audit paired simulator games. See docs/CPL_FFA_SERIES.md."""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+import json
+import math
+import os
+from pathlib import Path
+import re
+from statistics import mean, median
+import subprocess
+import sys
+from tempfile import NamedTemporaryFile
+
+from .cpl_draft import require
+from .cpl_records import digest
+from . import ffa_draft as draft, ffa_openings as audit
+
+
+MAPS = ("pangaea", "lakes", "seven_seas", "rich_highlands", "continents_islands",
+        "highlands", "east_west", "primordial", "rich_riverlands", "tilted_axis")
+FIELDS = (
+    "tourist siege moonshot holy jack holy moonshot siege tourist",
+    "jack jack jack siege tourist moonshot holy swing foundry",
+    "tourist foundry siege moonshot tourist siege moonshot jack tourist",
+)
+DRAFTS = ("random", "unrestricted", "two_leader_bans", "two_civilization_bans", "public_pressure")
+VICTORIES = ("culture", "science", "religious", "domination", "diplomatic", "score")
+ARMS = ("reference", "candidate")
+DIAGNOSTICS = ("planned", "applied", *audit.COUNTS)
+
+
+@lru_cache(maxsize=None)
+def lineup(terrain, exercise):
+    """Pick from public map and bans, before generating any land."""
+    first = draft.recommend(terrain)
+    leaders = [first["pick"], first["backups"][0]]
+    if exercise == "two_civilization_bans":
+        second = first["civilization_backups"][0]
+        bans = [draft.CIVILIZATIONS[key] for key in (first["pick"], second)]
+    else:
+        bans = [] if exercise == "unrestricted" else leaders
+    known = []
+    if exercise == "public_pressure":
+        coastal = "coast" in draft.MAPS[terrain].terrain
+        known.append((7, "LEADER_HARDRADA" if coastal else "LEADER_TOMYRIS"))
+    picks = draft.recommend(terrain, bans=bans, known=known)
+    require(picks["seats"] is not None, "draft did not fill ten seats")
+    return tuple(picks["seats"])
+
+
+def fixtures(options):
+    """Every ten trials cover the table. Each map visits all seats every 100."""
+    for i in range(options["pairs"]):
+        lap, index = divmod(i, len(MAPS))
+        terrain = MAPS[index]
+        seat = (7 * index + 3 * lap) % 10
+        field = FIELDS[(index + lap) % len(FIELDS)].split()
+        shift = (index + 2 * lap) % len(field)
+        field = field[shift:] + field[:shift]
+        match = dict(map=terrain, seat=seat, seed=options["seed"] + i,
+                     reference=options["reference"], candidate=options["candidate"],
+                     refuse=options["refuse"], through=options["through"])
+        exercise = options["draft"]
+        if exercise != "random":
+            seats = lineup(terrain, exercise)
+            match["leaders"] = ",".join(seats[-seat:] + seats[:-seat])
+            if exercise == "public_pressure":
+                # Skip the focal seat in the command's opponent list.
+                enemy = (seat + 7) % 10
+                field[enemy - int(enemy > seat)] = "ffa-raid"
+        if options["order_limit"] is not None:
+            match["order-limit"] = options["order_limit"]
+        match["opponents"] = ",".join(field)
+        yield match
+
+
+def plan(binary_hash, *, candidate, seed, pairs, reference="jack", draft="random",
+         refuse=None, through=None, order_limit=None):
+    require(audit.valid_hash(binary_hash), "expected a SHA-256 of the executable")
+    require(audit.natural(seed) and audit.natural(pairs) and 1 <= pairs <= 10000
+            and seed + pairs <= 2**64, "invalid size or seed range")
+    require(draft in DRAFTS and refuse in (None, "luxuries", "pacts", "both"), "invalid conditions")
+    require(through is None or audit.natural(through) and 1 <= through <= 250, "invalid cutoff")
+    require(order_limit is None or audit.natural(order_limit) and order_limit > 0, "invalid input limit")
+    require(all(re.fullmatch(r"[a-z][a-z0-9-]*", agent) for agent in (reference, candidate)), "invalid player")
+    options = dict(candidate=candidate, reference=reference, seed=seed, pairs=pairs,
+                   draft=draft, refuse=refuse, through=through, order_limit=order_limit)
+    return dict(format="civvis-ffa-series-1", executable=binary_hash,
+                options=options, games=list(fixtures(options)))
+
+
+def read_pair(data, game, binary_hash):
+    """Accept exactly the two predeclared arms from the same executable."""
+    rows = [audit.decode(line) for line in data.splitlines() if line.strip()]
+    require([r["arm"] for r in rows] == list(ARMS), "expected reference then candidate")
+    arms = dict(zip(ARMS, rows))
+    audit.check_pair(arms)
+    for arm, row in arms.items():
+        require(row["format"] == audit.SIM and row["agent"] == game[arm], "wrong player")
+        require(all(row[k] == game[k] for k in ("seed", "seat", "map")), "unexpected fixture")
+        opponents = row["roster"].copy()
+        opponents.pop(game["seat"])
+        require(opponents == game["opponents"].split(","), "wrong opponents")
+        if "leaders" in game:
+            require(row["leaders"] == game["leaders"].split(","), "wrong draft")
+        rules = row["settings"]
+        require(rules["visibility"] == "after_upkeep" and rules["binary_sha256"] == binary_hash
+                and rules["refuse"] == game["refuse"] and rules.get("order_limit") == game.get("order-limit")
+                and rules["limit"] == 250 and rules["minors"] == 15 and rules["start"] == "balanced"
+                and rules["barbarians"] is False and rules["disasters"] == 0 and rules["world_age"] == "new"
+                and rules["victories"] == dict.fromkeys(VICTORIES, True), "unexpected simulator conditions")
+        require(all(type(v) is int and v == 0 for v in rules["bonuses"].values())
+                and all(v is True for v in rules["victories"].values()), "invalid bonuses or victories")
+        result = row["result"]
+        # The cursor can stop at the winning seat. Unused plans for
+        # later players then count as lost_seats even with no eliminations.
+        orders = row["orders"]
+        require(orders["aborted"] is False and all(audit.natural(orders[k]) for k in DIAGNOSTICS)
+                and orders["applied"] + orders["dropped"] <= orders["planned"], "invalid host resolution")
+        check_budget(row, game.get("order-limit"))
+        check_separation(row, game.get("order-limit"))
+        previous = 0
+        for call in row["planning"]:
+            require(audit.natural(call["turn"]) and previous < call["turn"] <= result["turn"]
+                    and audit.natural(call["elapsed_us"]), "invalid planning time")
+            previous = call["turn"]
+        require(result["turn"] == 1 or previous > 0, "missing planning trace")
+        if result["finished"]:
+            require(result["victory"] in VICTORIES and result["turn"] <= (game["through"] or 250),
+                    "invalid terminal result")
+        else:
+            require(result["victory"] is None and result["turn"] == game["through"], "unexpected cutoff")
+        if game["refuse"] in ("luxuries", "both"):
+            require(row["swaps"] == 0 and all(s["imports"] == 0 for s in row["samples"]), "unexpected swap")
+        if game["refuse"] in ("pacts", "both"):
+            require(all(s["friends"] == 0 for s in row["samples"]), "unexpected friendship")
+    if game["reference"] == game["candidate"]:
+        def play_only(record):
+            calls = [{k: v for k, v in call.items() if k != "elapsed_us"} for call in record["planning"]]
+            return {**record, "planning": calls, "arm": None}
+        require(play_only(rows[0]) == play_only(rows[1]), "identical players diverged")
+    return arms
+
+
+def check_budget(row, limit):
+    if limit is None:
+        require(row.get("submissions") is None and row.get("calls_per_seat") is None, "unexpected input limit")
+        return
+    seen = {}
+    totals = [0] * 10
+    total = 0
+    for step in row["submissions"]:
+        turn, seat = step["turn"], step["seat"]
+        require(audit.natural(turn) and 1 <= turn <= row["result"]["turn"]
+                and audit.natural(seat) and seat < 10 and (turn, seat) not in seen
+                and audit.natural(step["planned"]) and audit.natural(step["submitted"])
+                and step["submitted"] == min(limit, step["planned"]), "invalid input count")
+        total += step["submitted"]
+        seen[turn, seat] = step["planned"]
+        totals[seat] += 1
+    # Count actual calls. A civilization can be eliminated or return
+    # after liberation. It need not get a turn in every cycle.
+    counts = row["calls_per_seat"]
+    require(counts == totals and all(audit.natural(c) for c in counts), "incomplete submission history")
+    # The census includes the city-states as well.
+    require(total <= row["orders"]["planned"], "input exceeds census")
+    require(len(row["planning"]) == totals[row["seat"]] and
+            all(seen.get((p["turn"], row["seat"])) == p["orders"] for p in row["planning"]),
+            "inconsistent focal submission")
+    if row["result"]["turn"] > 1:
+        require(all((1, i) in seen for i in range(10)), "missing first turn")
+
+
+def check_separation(row, limit):
+    seen = set()
+    require(isinstance(row["separation"], list), "missing combat checks")
+    for entry in row["separation"]:
+        turn, seat = entry["turn"], entry["seat"]
+        planned = len(entry["orders"])
+        require(audit.natural(turn) and 1 <= turn <= row["result"]["turn"]
+                and audit.natural(seat) and seat < 10 and (turn, seat) not in seen
+                and isinstance(entry["orders"], list)
+                and all(a["type"] in ("move", "move_to", "disband_unit") for a in entry["orders"])
+                and audit.natural(entry["submitted"]) and entry["submitted"] == min(planned, limit or planned)
+                and type(entry["cleared_in_plan"]) is bool and type(entry["matched_prefix"]) is bool,
+                "invalid separation record")
+        cleared = planned > 0 and entry["cleared_in_plan"] and entry["matched_prefix"] and entry["submitted"] == planned
+        require(entry["review"] is (not cleared), "invalid separation review")
+        seen.add((turn, seat))
+
+
+def paired(outcomes):
+    """Two-sided exact sign test on pairs where the focal winner flag changed."""
+    counts = Counter(outcomes)
+    gained, lost, both = (counts[k] for k in ("gained_first", "lost_first", "both_first"))
+    n = gained + lost
+    tail = sum(math.comb(n, k) for k in range(min(gained, lost) + 1))
+    return dict(reference_first=both + lost, candidate_first=both + gained,
+                gained=gained, lost=lost, net_firsts=gained - lost,
+                exact_two_sided=min(1.0, 2 * tail / (1 << n)))
+
+
+def receipt(root, i):
+    return root / f"{i:04}.jsonl"
+
+
+def load(root, expected):
+    record = audit.decode((root / "series.json").read_text(encoding="utf-8"))
+    require(audit.fingerprint(record) == expected, "series digest mismatch")
+    require(record == plan(record["executable"], **record["options"]), "fixture list changed")
+    return record
+
+
+def review(root, expected):
+    record = load(root, expected)
+    seen = set()
+    outcomes = []
+    flags = []
+    victories = {arm: Counter() for arm in ARMS}
+    timing = {arm: [] for arm in ARMS}
+    diagnostics = {arm: Counter() for arm in ARMS}
+    metrics = ("cities", "pop", "raw_prod", "sci", "cul", "happy", "cities_lost")
+    samples = {turn: [] for turn in (30, 50, 80, 100)}
+    games = record["games"]
+    missing = []
+    require(set(root.glob("*.jsonl")) <= {receipt(root, i) for i in range(len(games))}, "unplanned games")
+    for i, game in enumerate(games):
+        path = receipt(root, i)
+        if not path.exists():
+            missing.append(i)
+            continue
+        arms = read_pair(path.read_bytes(), game, record["executable"])
+        opening = arms["reference"]["start_id"]
+        require(opening not in seen, "repeated opening")
+        seen.add(opening)
+        outcomes.append(audit.outcome(arms))
+        flags.extend(dict(fixture=i, arm=arm, seat=entry["seat"], turn=entry["turn"])
+                     for arm, row in arms.items() for entry in row["separation"] if entry["review"])
+        for arm, row in arms.items():
+            timing[arm].extend(call["elapsed_us"] for call in row["planning"])
+            diagnostics[arm].update({k: row["orders"][k] for k in DIAGNOSTICS})
+            if row["result"]["finished"]:
+                victories[arm][row["result"]["victory"]] += 1
+        before, after = ({s["turn"]: s for s in arms[a]["samples"]} for a in ARMS)
+        for t in samples.keys() & before.keys() & after.keys():
+            samples[t].append({k: after[t][k] - before[t][k] for k in metrics})
+    summary = dict(digest=expected, review=flags, planned=len(games), recorded=len(seen), missing=missing,
+                   incomplete_attempts=len(list(root.glob("*.partial"))),
+                   outcomes=Counter(outcomes), victories=victories, firsts=None,
+                   checkpoints={}, planning_us={}, orders=diagnostics)
+    for arm, calls in timing.items():
+        if calls:
+            calls.sort()
+            summary["planning_us"][arm] = dict(calls=len(calls), median=median(calls),
+                                                p95=calls[math.ceil(0.95 * len(calls)) - 1], peak=calls[-1])
+    for t, changes in samples.items():
+        if changes:
+            summary["checkpoints"][t] = dict(n=len(changes), delta={
+                k: dict(mean=mean(r[k] for r in changes), median=median(r[k] for r in changes))
+                for k in metrics})
+    # Do not turn a development cutoff or a selected subset into a series result.
+    if not missing and not flags and record["options"]["through"] is None:
+        summary["firsts"] = paired(outcomes)
+    return summary
+
+
+def prepare(root, binary, **options):
+    record = plan(digest(binary), **options)
+    root.mkdir(mode=0o700, parents=True, exist_ok=False)
+    (root / "series.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    return audit.fingerprint(record)
+
+
+def play_one(root, index, binary, game, binary_hash):
+    path = receipt(root, index)
+    command = [str(binary), "ffa", "--measure-time"]
+    for key, value in game.items():
+        if value is not None:
+            command.extend(("--" + key, str(value)))
+    # Keep interrupted or invalid attempts for inspection. Never score a
+    # truncated file and never overwrite a previously completed fixture.
+    with NamedTemporaryFile(dir=root, prefix=f"{index:04}-", suffix=".partial", delete=False) as output:
+        raw = Path(output.name)
+        with raw.with_suffix(".stderr").open("xb") as errors:
+            result = subprocess.run(command, stdout=output, stderr=errors, check=False)
+        output.flush()
+    require(result.returncode == 0, f"fixture {index} failed, inspect {raw.name} and its stderr")
+    read_pair(raw.read_bytes(), game, binary_hash)
+    os.link(raw, path)
+    raw.unlink()
+    if not raw.with_suffix(".stderr").stat().st_size:
+        raw.with_suffix(".stderr").unlink()
+
+
+def play(root, expected, binary, jobs):
+    record = load(root, expected)
+    require(jobs >= 1 and digest(binary) == record["executable"], "invalid jobs or changed executable")
+    remaining = review(root, expected)["missing"]
+
+    def run(i):
+        play_one(root, i, binary.resolve(), record["games"][i], record["executable"])
+        print(f"recorded fixture {i}", file=sys.stderr, flush=True)
+
+    with ThreadPoolExecutor(jobs) as workers:
+        # Finish at most the in-flight games after the first failure.
+        for i in range(0, len(remaining), jobs):
+            list(workers.map(run, remaining[i:i + jobs]))
+    return review(root, expected)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    create = commands.add_parser("prepare")
+    create.add_argument("root", type=Path)
+    create.add_argument("binary", type=Path)
+    create.add_argument("--seed", type=int, required=True)
+    create.add_argument("--pairs", type=int, required=True)
+    create.add_argument("--reference", default="jack")
+    create.add_argument("--candidate", required=True)
+    create.add_argument("--draft", choices=DRAFTS, default="random")
+    create.add_argument("--refuse", choices=("pacts", "luxuries", "both"))
+    create.add_argument("--order-limit", type=int)
+    create.add_argument("--through", type=int)
+    for name in ("play", "review"):
+        cmd = commands.add_parser(name)
+        cmd.add_argument("root", type=Path)
+        cmd.add_argument("--expect", required=True, dest="expected")
+        if name == "play":
+            cmd.add_argument("binary", type=Path)
+            cmd.add_argument("--jobs", type=int, default=1)
+    options = vars(parser.parse_args(argv))
+    command = options.pop("command")
+    try:
+        if command == "prepare":
+            print(prepare(**options))
+            return 0
+        report = (play if command == "play" else review)(**options)
+        print(json.dumps(report, indent=2, sort_keys=True, allow_nan=False))
+        return int(bool(report["missing"] or report["review"]))
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, IndexError, OverflowError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

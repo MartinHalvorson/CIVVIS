@@ -1,0 +1,82 @@
+# Compare two FFA players across many starts
+
+Use the private simulator to measure first places. The comparison changes one
+seat and keeps the other nine players, map, leaders, rules and opening fixed
+within each pair. A result measures play against that field of computer players.
+A human match requires a separate, authorized setup.
+
+## Start with a control
+
+Build a local CLI that supports `civvis ffa`. Choose a new private directory
+outside the repository. The commands below use a short control with the same
+strategy on both sides. The reviewer permits only planning time to differ.
+
+```sh
+cargo build --locked --profile games --bin civvis
+binary=target/games/civvis
+study="$private/check"
+key=$(python3 -m tools.civ6_control.ffa_series prepare "$study" "$binary" \
+    --candidate jack --seed 1140200 --pairs 2 --through 30)
+echo "$key"
+python3 -m tools.civ6_control.ffa_series play "$study" "$binary" --expect "$key"
+python3 -m tools.civ6_control.ffa_series review "$study" --expect "$key"
+```
+
+For a full series, use another directory, a fresh seed range, a different
+`--candidate` and no `--through`. The default `--reference` is Jack. Keep
+the printed digest with the planned number of pairs and the hypothesis
+**before** playing. The plan records the executable's SHA-256 and every
+fixture. A saved digest checks that a plan still matches. It cannot prove
+when a plan was made or whether a start was used elsewhere.
+
+The runner uses one job unless given `--jobs N`. Repeat the same play
+command to resume with that build. Completed pairs are checked and skipped.
+Each pair gets one numbered JSON Lines file, readable by the
+[opening reviewer](CPL_FFA_OPENINGS.md). Interrupted attempts and failures
+leave a `.partial` file and any stderr. Inspect and report them, even after
+a successful retry. A changed build needs a new series.
+
+## Conditions to compare separately
+
+Every ten consecutive fixtures starting at the beginning of a block cover
+ten map scripts and all ten seats. Every hundred cover all map and seat
+combinations. The opponents rotate among three mixed fields. Keep fresh
+confirmation games separate from development and control games.
+
+| Option at preparation | Exercise |
+| --- | --- |
+| `--draft random` | Use the simulator's usual leaders. This is the default. |
+| `--draft unrestricted` | Use the [draft planner](CPL_FFA_DRAFT.md) before map generation. |
+| `--draft two_leader_bans` | Remove its top two leaders. |
+| `--draft two_civilization_bans` | Remove both top civilizations and their other leaders. |
+| `--draft public_pressure` | After the leader bans, show one opposing raider before picking and seat the pressure player there. |
+| `--refuse luxuries`, `pacts` or `both` | Apply the same refusals to every player. |
+| `--order-limit N` | Submit only the first N orders per major per turn. City-states use ordinary turns. |
+| `--through T` | Review openings at a cutoff without scoring a series win. |
+
+## Read the report
+
+* `firsts` appears only for a complete series without a cutoff. Count
+  `gained` when only the candidate came first and `lost` when only the
+  reference did. The two-sided exact sign test asks whether these changed
+  pairs favor one side more than a fair coin would. It assumes independent
+  starts. Trying many variants and choosing the best invalidates a
+  confirmatory interpretation.
+* `victories` counts victory types for the entire table in each arm.
+  `checkpoints` gives candidate minus reference for pairs reaching the same
+  turn. Always read the sample sizes. Early finishes reduce later samples.
+* `planning_us` pools calls for the focal seat. It excludes the host,
+  interface and other players. Machine load affects it. An order cap tests
+  priorities under truncation. Neither measure reproduces a human timer.
+* `orders` counts the whole table. `lost_seats` counts submitted plans that
+  never reached the host cursor. A victory can stop a turn early, or a
+  seat can be eliminated before it acts. A player appearing during
+  resolution increments `unplanned_seats`. Inspect both counts alongside
+  applied orders and drops. An aborted game cannot enter the results.
+* Review exits with a nonzero status for missing pairs or invalid evidence.
+  Missing pairs and unresolved unit separation keep `firsts` null. The
+  `review` list records any fixture, arm, seat and turn with unconfirmed
+  opening moves in active combat. Check `incomplete_attempts` separately.
+
+Only the reviewer reads the full postgame records. Keep the plan, private
+game data and seeds away from the players.

@@ -1,0 +1,269 @@
+"""Synthetic private FFA series. No real board or human profile is needed."""
+
+from collections import Counter
+from contextlib import redirect_stderr, redirect_stdout
+from copy import deepcopy
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.civ6_control import ffa_series as series  # noqa: E402
+from tools.test_civ6_ffa_openings import fixture  # noqa: E402
+
+
+def encode(rows):
+    return "".join(json.dumps(row) + "\n" for row in rows).encode()
+
+
+def sample(plan, i=0):
+    game = plan["games"][i]
+    rows = fixture(seed=game["seed"], map_id=game["map"], refuse=game["refuse"])
+    for row in rows:
+        row["agent"] = game[row["arm"]]
+        row["seat"] = game["seat"]
+        row["leader"] = row["leaders"][game["seat"]]
+        row["roster"] = game["opponents"].split(",")
+        row["roster"].insert(row["seat"], row["agent"])
+        row["settings"].update(binary_sha256=plan["executable"], start="balanced", barbarians=False,
+                               disasters=0, limit=250, minors=15, world_age="new", visibility="after_upkeep",
+                               victories=dict.fromkeys(series.VICTORIES, True), order_limit=game.get("order-limit"))
+        row["rules_id"] = series.audit.fingerprint(row["settings"])
+        row["swaps"] = 0
+        row["separation"] = []
+        row["planning"] = [dict(turn=1, elapsed_us=315, orders=6)]
+        row["orders"].update(planned=60, applied=60)
+        for s in row["samples"]:
+            s.update(cities_lost=0, happy=0, friends=0, imports=0)
+        result = row["result"]
+        result["winner"] = row["seat"] if result["first"] else (row["seat"] + 1) % 10
+        if game["through"]:
+            result.update(turn=game["through"], first=None, finished=False, winner=None, victory=None)
+    return rows
+
+
+class Series(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name) / "study"
+        self.binary = self.root.with_name("sim")
+        self.binary.write_text("unused", encoding="utf-8")
+
+    def create(self, pairs=1, **kwargs):
+        self.expected = series.prepare(self.root, self.binary, candidate="trial", seed=1, pairs=pairs, **kwargs)
+        return series.load(self.root, self.expected)
+
+    def review(self):
+        return series.review(self.root, self.expected)
+
+    def test_seat_map_and_public_draft_stay_balanced(self):
+        plan = self.create(100, draft="public_pressure")
+        pairs = Counter((g["map"], g["seat"]) for g in plan["games"])
+        self.assertEqual(100, len(pairs))
+        for match in plan["games"]:
+            seat = match["seat"]
+            leaders = match["leaders"].split(",")
+            self.assertEqual(10, len(set(leaders)))
+            self.assertEqual(10, len({series.draft.CIVILIZATIONS[key] for key in leaders}))
+            for key in series.lineup(match["map"], "unrestricted")[:2]:
+                self.assertNotIn(key, leaders)
+            field = match["opponents"].split(",")
+            field.insert(seat, match["candidate"])
+            self.assertEqual("ffa-raid", field[(seat + 7) % 10])
+            self.assertIn(leaders[(seat + 7) % 10], ("LEADER_HARDRADA", "LEADER_TOMYRIS"))
+        self.assertEqual({1}, set(pairs.values()))
+
+    def test_both_banned_civilizations_are_absent_across_variants(self):
+        for terrain in series.MAPS:
+            banned = series.lineup(terrain, "unrestricted")[:2]
+            table = series.lineup(terrain, "two_civilization_bans")
+            self.assertTrue(set(map(series.draft.CIVILIZATIONS.get, banned))
+                            .isdisjoint(map(series.draft.CIVILIZATIONS.get, table)))
+
+    def test_no_cherry_picking_or_repeated_starts(self):
+        plan = self.create(2)
+        one = sample(plan)
+        series.receipt(self.root, 0).write_bytes(encode(one))
+        self.assertEqual([1], self.review()["missing"])
+        self.assertIsNone(self.review()["firsts"])
+        two = sample(plan, 1)
+        for row in two:
+            row["start_id"] = one[0]["start_id"]
+        series.receipt(self.root, 1).write_bytes(encode(two))
+        with self.assertRaisesRegex(ValueError, "repeated opening"):
+            self.review()
+        series.receipt(self.root, 1).write_bytes(encode(sample(plan, 1)))
+        report = self.review()
+        self.assertEqual(2, report["firsts"]["net_firsts"])
+        self.assertEqual(1, report["checkpoints"][30]["delta"]["sci"]["median"])
+        series.receipt(self.root, 2).write_bytes(encode(two))
+        with self.assertRaisesRegex(ValueError, "unplanned"):
+            self.review()
+
+    def test_two_sided_counts_only_changed_firsts(self):
+        result = series.paired(["both_first"] + ["neither_first"] * 8 + ["gained_first"] * 7 + ["lost_first"])
+        self.assertEqual((2, 8, 6), tuple(result[k] for k in ("reference_first", "candidate_first", "net_firsts")))
+        self.assertEqual(18 / 256, result["exact_two_sided"])
+        self.assertEqual(1, series.paired(["both_first"])["exact_two_sided"])
+
+    def test_cutoff_can_report_an_opening_but_never_a_series_win(self):
+        plan = self.create(through=80, refuse="both")
+        rows = sample(plan)
+        series.receipt(self.root, 0).write_bytes(encode(rows))
+        self.assertIsNone(self.review()["firsts"])
+        rows[1]["samples"][-1]["imports"] = 1
+        series.receipt(self.root, 0).write_bytes(encode(rows))
+        with self.assertRaisesRegex(ValueError, "swap"):
+            self.review()
+
+    def test_another_executable_or_settings_or_ordered_field_is_rejected_even_if_paired(self):
+        plan = self.create()
+        for key, value in (("binary_sha256", "b" * 64), ("visibility", None), ("order_limit", 3),
+                           ("refuse", "both"), ("disasters", 2), ("victories", {"culture": True}),
+                           ("seed", 42), ("agent", "jack"), ("victory", None), ("opponents", None)):
+            with self.subTest(key=key):
+                rows = sample(plan)
+                for row in rows:
+                    if key == "opponents":
+                        row["roster"][3] = "other"
+                    elif key == "victory":
+                        row["result"][key] = value
+                    elif key in row:
+                        row[key] = value
+                        row["roster"][row["seat"]] = row["agent"]
+                    else:
+                        row["settings"][key] = value
+                        row["rules_id"] = series.audit.fingerprint(row["settings"])
+                series.receipt(self.root, 0).write_bytes(encode(rows))
+                with self.assertRaises(ValueError):
+                    self.review()
+
+    def test_capped_turns_count_major_submissions_and_never_allow_a_second_turn(self):
+        plan = self.create(order_limit=3)
+        rows = sample(plan)
+        for row in rows:
+            row["orders"]["planned"] = 70
+            row["submissions"] = [dict(seat=i, planned=6, submitted=3, turn=t) for t in (1, 2) for i in range(10)]
+            row["calls_per_seat"] = [2] * 10
+            row["planning"].append(dict(turn=2, orders=6, elapsed_us=190))
+        path = series.receipt(self.root, 0)
+        path.write_bytes(encode(rows))
+        self.assertEqual(1, self.review()["recorded"])
+        for error in ("extra", "missing", "over", "truncated", "changed"):
+            broken = deepcopy(rows)
+            counts = broken[0]["submissions"]
+            if error == "extra":
+                counts.append(counts[0])
+            elif error == "missing":
+                counts.pop(4)
+            elif error == "changed":
+                broken[0]["planning"][1]["orders"] += 1
+            elif error == "truncated":
+                counts.pop()
+            else:
+                counts[0]["submitted"] = 4
+            path.write_bytes(encode(broken))
+            with self.assertRaises(ValueError):
+                self.review()
+
+    def test_unused_plans_are_reported_and_never_hide_an_aborted_game(self):
+        rows = sample(self.create())
+        path = series.receipt(self.root, 0)
+        rows[1]["orders"].update(lost_seats=20, applied=2, unplanned_seats=1)
+        path.write_bytes(encode(rows))
+        summary = self.review()
+        self.assertEqual(1, summary["firsts"]["candidate_first"])
+        self.assertEqual(20, summary["orders"]["candidate"]["lost_seats"])
+        self.assertEqual(1, summary["orders"]["candidate"]["unplanned_seats"])
+        for key, value in (("aborted", True), ("applied", 75), ("dropped", 59), ("lost_seats", -1)):
+            with self.subTest(key=key):
+                invalid = deepcopy(rows)
+                invalid[1]["orders"][key] = value
+                path.write_bytes(encode(invalid))
+                with self.assertRaises(ValueError):
+                    self.review()
+
+    def test_failed_attempt_survives_an_identical_retry_and_completed_games_are_read_only(self):
+        plan = self.create()
+        attempts = iter((1, 0))
+
+        def fake(command, stdout, stderr, check):
+            self.assertEqual(str(self.binary.resolve()), command[0])
+            self.assertEqual(["ffa", "--measure-time"], command[1:3])
+            self.assertIn("--opponents", command)
+            code = next(attempts)
+            if code:
+                stderr.write(b"failed attempt")
+            stdout.write(b"{" if code else encode(sample(plan)))
+            return subprocess.CompletedProcess(command, code)
+
+        args = ["play", str(self.root), str(self.binary), "--expect", self.expected]
+        with patch.object(series.subprocess, "run", side_effect=fake) as run, redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                series.main(args)
+            self.assertEqual(1, self.review()["incomplete_attempts"])
+            self.assertFalse(series.receipt(self.root, 0).exists())
+            for _ in range(2):
+                with redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(0, series.main(args))
+                self.assertEqual(1, json.loads(out.getvalue())["firsts"]["gained"])
+            self.assertEqual(2, run.call_count)
+            self.assertEqual(1, self.review()["incomplete_attempts"])
+
+    def test_unconfirmed_separation_withholds_the_whole_series(self):
+        plan = self.create()
+        rows = sample(plan)
+        entry = dict(turn=10, seat=8, orders=[dict(type="move")], submitted=1,
+                     cleared_in_plan=True, matched_prefix=False, review=True)
+        rows[1]["separation"].append(entry)
+        path = series.receipt(self.root, 0)
+        path.write_bytes(encode(rows))
+        self.assertIsNone(self.review()["firsts"])
+        self.assertEqual(8, self.review()["review"][0]["seat"])
+        entry["review"] = False
+        path.write_bytes(encode(rows))
+        with self.assertRaisesRegex(ValueError, "separation"):
+            self.review()
+        entry["matched_prefix"] = True
+        path.write_bytes(encode(rows))
+        self.assertEqual(1, self.review()["firsts"]["candidate_first"])
+
+    def test_identical_players_can_differ_only_in_time(self):
+        plan = self.create(reference="trial")
+        before, _ = sample(plan)
+        after = deepcopy(before)
+        after["arm"] = "candidate"
+        after["planning"][0]["elapsed_us"] = 1
+        path = series.receipt(self.root, 0)
+        path.write_bytes(encode([before, after]))
+        self.assertEqual(315, self.review()["planning_us"]["reference"]["p95"])
+        after["decisions"][3]["choice"] = "other"
+        path.write_bytes(encode([before, after]))
+        with self.assertRaisesRegex(ValueError, "diverged"):
+            self.review()
+
+    def test_different_plan_or_binary_cannot_resume(self):
+        self.create()
+        self.binary.write_text("other", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "executable"):
+            series.play(self.root, self.expected, self.binary, 1)
+        with self.assertRaisesRegex(ValueError, "digest"):
+            series.review(self.root, "b" * 64)
+        with self.assertRaises(FileExistsError):
+            self.create()
+
+    def test_out_of_range_fixtures_are_never_prepared(self):
+        for option in (dict(order_limit=0), dict(seed=2**64), dict(pairs=0), dict(through=251),
+                       dict(candidate="--something"), dict(reference="one,two")):
+            with self.assertRaises(ValueError):
+                series.plan("a" * 64, **(dict(candidate="ffa", seed=1, pairs=2) | option))
+
+
+if __name__ == "__main__":
+    unittest.main()
