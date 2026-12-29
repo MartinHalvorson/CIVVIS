@@ -375,54 +375,52 @@ impl AdvancedAi {
             .filter(|cid| only_city.is_none_or(|wanted| wanted == *cid))
             .collect();
         let recovery_war = self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery;
-        for family in ["shrine", "temple"] {
-            for cid in &cities {
-                let city = &g.cities[cid];
-                if g.city_religion(city) != Some(religion.as_str())
-                    || !g.city_has_district_family(city, crate::name!("holy_site"))
-                    || Self::city_holds_family(g, city, family)
-                    || plan.threatened_city == Some(*cid)
-                    || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-                {
-                    continue;
-                }
-                let Some(Item::Building { building }) = BasicAi::civ_building(g, pid, *cid, family)
-                else {
-                    continue;
-                };
-                if g.building_faith_purchase_cost(pid, *cid, building.as_str())
-                    .is_some_and(|cost| g.players[pid].faith + f64::EPSILON >= cost)
-                    && g.apply(
-                        pid,
-                        &Action::BuyBuilding {
-                            city: *cid,
-                            building,
-                            currency: "faith".to_string(),
-                        },
-                    )
-                    .is_ok()
-                {
-                    think!(self.journal(), Faith, Decision,
-                        "{} buys its {}", g.cities[cid].name, building;
-                        "religion-seat-builds-holy-sites: Faith earns the Faith that buys the corps");
-                    return;
-                }
-                if !recovery_war
-                    && Self::faith_building_may_displace(g, g.cities[cid].queue.first())
-                    && g.apply(
-                        pid,
-                        &Action::Produce {
-                            city: *cid,
-                            item: Item::Building { building },
-                        },
-                    )
-                    .is_ok()
-                {
-                    think!(self.journal(), Faith, Decision,
-                        "{} starts its {}", g.cities[cid].name, building;
-                        "religion-seat-builds-holy-sites: ahead of the queue it displaced, which keeps its progress");
-                    return;
-                }
+        for (family, cid) in self.faith_buildings_in_order(g, pid, &cities) {
+            let city = &g.cities[&cid];
+            if g.city_religion(city) != Some(religion.as_str())
+                || !g.city_has_district_family(city, crate::name!("holy_site"))
+                || Self::city_holds_family(g, city, family)
+                || plan.threatened_city == Some(cid)
+                || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+            {
+                continue;
+            }
+            let Some(Item::Building { building }) = BasicAi::civ_building(g, pid, cid, family)
+            else {
+                continue;
+            };
+            if g.building_faith_purchase_cost(pid, cid, building.as_str())
+                .is_some_and(|cost| g.players[pid].faith + f64::EPSILON >= cost)
+                && g.apply(
+                    pid,
+                    &Action::BuyBuilding {
+                        city: cid,
+                        building,
+                        currency: "faith".to_string(),
+                    },
+                )
+                .is_ok()
+            {
+                think!(self.journal(), Faith, Decision,
+                    "{} buys its {}", g.cities[&cid].name, building;
+                    "religion-seat-builds-holy-sites: Faith earns the Faith that buys the corps");
+                return;
+            }
+            if !recovery_war
+                && Self::faith_building_may_displace(g, g.cities[&cid].queue.first())
+                && g.apply(
+                    pid,
+                    &Action::Produce {
+                        city: cid,
+                        item: Item::Building { building },
+                    },
+                )
+                .is_ok()
+            {
+                think!(self.journal(), Faith, Decision,
+                    "{} starts its {}", g.cities[&cid].name, building;
+                    "religion-seat-builds-holy-sites: ahead of the queue it displaced, which keeps its progress");
+                return;
             }
         }
         if self.religion_seat_needs_a_site(g, pid) {
@@ -654,7 +652,8 @@ impl AdvancedAi {
             return;
         }
         let family = crate::name!("holy_site");
-        let mut best: Option<(f64, i32, u32, Item)> = None;
+        let wants_ground = self.wants_mahabodhi_ground(g, pid);
+        let mut best: Option<(bool, f64, i32, u32, Item)> = None;
         for cid in g.player_city_ids(pid) {
             let city = &g.cities[&cid];
             if !city.queue.is_empty()
@@ -671,20 +670,22 @@ impl AdvancedAi {
                 if g.district_family(*district) != "holy_site" {
                     continue;
                 }
+                let ground = wants_ground && Self::mahabodhi_ground_beside(g, cid, *pos);
                 let faith = g.district_yields(*district, *pos).faith;
-                let better = best.as_ref().is_none_or(|(f, p, c, _)| {
-                    faith
-                        .total_cmp(f)
+                let better = best.as_ref().is_none_or(|(w, f, p, c, _)| {
+                    ground
+                        .cmp(w)
+                        .then(faith.total_cmp(f))
                         .then(pop.cmp(p))
                         .then(c.cmp(&cid))
                         .is_gt()
                 });
                 if better {
-                    best = Some((faith, pop, cid, item.clone()));
+                    best = Some((ground, faith, pop, cid, item.clone()));
                 }
             }
         }
-        if let Some((faith, _, city, item)) = best {
+        if let Some((_, faith, _, city, item)) = best {
             if g.apply(pid, &Action::Produce { city, item }).is_ok() {
                 think!(self.journal(), Faith, Decision,
                     "{} claims a Holy Site", g.cities[&city].name;

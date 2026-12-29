@@ -425,20 +425,18 @@ impl AdvancedAi {
             return;
         }
 
-        for building in ["shrine", "temple"] {
-            for cid in &city_ids {
-                let item = Item::Building {
-                    building: Name::new(building),
-                };
-                if g.cities[cid].queue.is_empty()
-                    && g.cities[cid]
-                        .districts
-                        .contains_key(crate::name!("holy_site"))
-                    && g.can_produce(pid, *cid, &item)
-                {
-                    let _ = g.apply(pid, &Action::Produce { city: *cid, item });
-                    return;
-                }
+        for (building, city) in self.faith_buildings_in_order(g, pid, &city_ids) {
+            let item = Item::Building {
+                building: Name::new(building),
+            };
+            if g.cities[&city].queue.is_empty()
+                && g.cities[&city]
+                    .districts
+                    .contains_key(crate::name!("holy_site"))
+                && g.can_produce(pid, city, &item)
+            {
+                let _ = g.apply(pid, &Action::Produce { city, item });
+                return;
             }
         }
         // See `advanced/religion_seat_fields_apostles.rs`.
