@@ -66,7 +66,11 @@ use identity::Bindings;
 mod moves;
 pub use moves::StepRefusals;
 mod observed;
-pub use observed::{step_observed_cycle, step_observed_cycle_with_limit};
+pub use observed::{
+    step_observed_cycle, step_observed_cycle_with_limit, step_observed_cycle_with_receipts,
+};
+mod receipts;
+pub use receipts::{OrderOutcome, OrderReceipt};
 
 /// What became of every action the seats planned, over a whole game.
 ///
@@ -116,10 +120,18 @@ impl SimultaneousCensus {
         mut plan: PlannedSeat,
         cycle_start: u32,
         upkeep_start: u32,
+        receipts: &mut [OrderReceipt],
     ) {
         self.unit_conflicts += plan.unit_delta.conflicts_with(&g.units).len() as u64;
         plan.bindings.bind(g, seat, 0, upkeep_start);
-        self.commit_orders(g, seat, &mut plan.actions, plan.bindings, cycle_start);
+        self.commit_orders(
+            g,
+            seat,
+            &mut plan.actions,
+            plan.bindings,
+            cycle_start,
+            receipts,
+        );
     }
 
     fn commit_orders(
@@ -129,11 +141,18 @@ impl SimultaneousCensus {
         actions: &mut [Action],
         mut bindings: Bindings,
         cycle_start: u32,
+        receipts: &mut [OrderReceipt],
     ) {
         let mut failed = BTreeSet::new();
         for (index, action) in actions.iter_mut().enumerate() {
             if g.winner.is_some() {
                 break;
+            }
+            // The order has been attempted. Any early refusal leaves it
+            // dropped. Only a complete binding can supply a bound action.
+            let mut receipt = receipts.get_mut(index);
+            if let Some(row) = &mut receipt {
+                row.outcome = OrderOutcome::Dropped;
             }
             // Keep the refusal counter keyed by the planner's unit number.
             // A replacement id can itself be another unit's planning id.
@@ -150,6 +169,9 @@ impl SimultaneousCensus {
                 self.note_drop(action);
                 continue;
             }
+            if let Some(row) = &mut receipt {
+                row.bound = Some(action.clone());
+            }
             // A priority order names a tile. Between planning and resolution
             // another player can replace the Medic there with an embarked SAM.
             // Check the actual support unit without exposing it to the planner.
@@ -165,6 +187,9 @@ impl SimultaneousCensus {
             match g.apply(seat, action) {
                 Ok(()) => {
                     self.applied += 1;
+                    if let Some(row) = receipt {
+                        row.outcome = OrderOutcome::Committed;
+                    }
                     if before != g.next_id {
                         bindings.bind(g, seat, index + 1, before);
                     }
@@ -618,7 +643,9 @@ fn run_simultaneous_with<A: Ai + Send>(
     if workers == 1 {
         while g.winner.is_none() && g.turn <= g.max_turns {
             look(g);
-            if !step_cycle_with_planner(g, &mut census, |prepared| plan_serially(ais, prepared)) {
+            if !step_cycle_with_planner(g, &mut census, None, |prepared| {
+                plan_serially(ais, prepared)
+            }) {
                 break;
             }
         }
@@ -670,7 +697,7 @@ pub fn step_cycle<A: Ai + Send>(
 ) -> bool {
     let workers = jobs.max(1).min(ais.len().max(1));
     if workers == 1 {
-        step_cycle_with_planner(g, census, |prepared| plan_serially(ais, prepared))
+        step_cycle_with_planner(g, census, None, |prepared| plan_serially(ais, prepared))
     } else {
         // `step_cycle` is the one-cycle API used by the spectator, which
         // intentionally passes one worker. Keep its explicit multi-worker
@@ -678,7 +705,7 @@ pub fn step_cycle<A: Ai + Send>(
         // path that reuses this fleet across every cycle.
         thread::scope(|scope| {
             let planners = SeatPlannerPool::new(scope, ais, workers);
-            step_cycle_with_planner(g, census, |prepared| planners.plan(prepared))
+            step_cycle_with_planner(g, census, None, |prepared| planners.plan(prepared))
         })
     }
 }
@@ -880,7 +907,7 @@ fn step_cycle_pipelined(
         match plan {
             Some(planned) => {
                 consumed.insert(seat);
-                census.commit_plan(g, seat, planned, cycle_start, upkeep_start);
+                census.commit_plan(g, seat, planned, cycle_start, upkeep_start, &mut []);
             }
             None => census.unplanned_seats += 1,
         }
@@ -921,7 +948,12 @@ fn step_cycle_pipelined(
 /// turns prepared private worlds into ordered seat plans. Preparation and
 /// commit deliberately stay here on the simulation thread; only this seam is
 /// concurrent, so worker scheduling cannot affect an action or RNG draw.
-fn step_cycle_with_planner<F>(g: &mut Game, census: &mut SimultaneousCensus, plan: F) -> bool
+fn step_cycle_with_planner<F>(
+    g: &mut Game,
+    census: &mut SimultaneousCensus,
+    mut receipts: Option<&mut Vec<OrderReceipt>>,
+    plan: F,
+) -> bool
 where
     F: FnOnce(Vec<(usize, Game)>) -> Vec<(usize, PlannedSeat)>,
 {
@@ -977,10 +1009,16 @@ where
     // but both return the prepared order. The authoritative world only sees
     // these results below, in turn-cursor order.
     let planned = plan(prepared);
-    let mut plans: BTreeMap<usize, PlannedSeat> = BTreeMap::new();
+    let mut plans = BTreeMap::new();
     for (seat, plan) in planned {
         census.planned += plan.actions.len() as u64;
-        plans.insert(seat, plan);
+        let range = match receipts.as_deref_mut() {
+            Some(log) if g.players[seat].is_major() => {
+                receipts::submit(log, cycle_turn, seat, &plan.actions)
+            }
+            _ => 0..0,
+        };
+        plans.insert(seat, (plan, range));
     }
 
     // ---- Commit: the plans land on the one authoritative world in
@@ -993,8 +1031,12 @@ where
         steps += 1;
         let seat = g.current;
         match plans.remove(&seat) {
-            Some(planned) => {
-                census.commit_plan(g, seat, planned, cycle_start, upkeep_start);
+            Some((planned, range)) => {
+                let rows = match receipts.as_deref_mut() {
+                    Some(log) => &mut log[range],
+                    None => &mut [],
+                };
+                census.commit_plan(g, seat, planned, cycle_start, upkeep_start, rows);
             }
             // The cursor reached a seat the planning pass never saw —
             // one that came alive during this cycle. It takes an empty
@@ -1069,6 +1111,7 @@ mod tests {
             &mut [order.clone()],
             Bindings::default(),
             u32::MAX,
+            &mut [],
         );
         assert_eq!((census.applied, census.dropped), (0, 1));
         assert_eq!(g.log.len(), log);
