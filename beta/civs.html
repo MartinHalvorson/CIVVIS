@@ -2485,7 +2485,9 @@
           }
         }
         if (!listed.length) {
-          body.replaceChildren(el("p", "civ-none", q ? "No policy cards match “" + filterState.cardQuery.trim() + "”." : "No policy cards match the current filter."));
+          const none = el("p", "civ-none", q ? "No policy cards match “" + filterState.cardQuery.trim() + "”." : "No policy cards match the current filter.");
+          none.setAttribute("aria-live", "polite");
+          body.replaceChildren(none);
           return;
         }
 
@@ -2683,7 +2685,9 @@
           host.replaceChildren(techBody);
         }
         if (!listed.length) {
-          techBody.replaceChildren(el("p", "civ-none", "No techs match “" + filterState.techQuery.trim() + "”."));
+          const none = el("p", "civ-none", "No techs match “" + filterState.techQuery.trim() + "”.");
+          none.setAttribute("aria-live", "polite");
+          techBody.replaceChildren(none);
           return;
         }
         const table = tipsIn(el("table", "civ-techs-table"));
@@ -2865,6 +2869,7 @@
       sortSeg.setAttribute("aria-label", "Sort civilizations by");
       let sortMode = "rate", expanded = false;
       const emptyNote = el("p", "civ-none", "");
+      emptyNote.setAttribute("aria-live", "polite");
       emptyNote.hidden = true;
       const ordered = () => {
         const copy = allRows.slice();
