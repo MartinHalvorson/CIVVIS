@@ -73,6 +73,7 @@ fn record_observed(world: Game, seat: usize, ai: &mut impl Ai) -> PlannedSeat {
     // would make a hit on an untouched defender look like a conflict.
     let before = world.units.snapshot();
     let mut view = world.player_decision_view(seat);
+    show_settler_lens(&world, &mut view, seat);
     research::show(&mut view, seat, world.rules.id());
     drop(world);
     view.chronicle = Default::default();
@@ -80,6 +81,34 @@ fn record_observed(world: Game, seat: usize, ai: &mut impl Ai) -> PlannedSeat {
     let mut plan = PlannedSeat::record_with_snapshot(view, seat, ai, before);
     plan.bindings.include_upkeep(upkeep);
     plan
+}
+
+// The Settler lens is a public reading on revealed land. Recomputing it
+// inside a redacted view would discard pressure from unseen cities. Keep
+// the pressure, never those cities. See ai::player::take_turn.
+fn show_settler_lens(world: &Game, view: &mut Game, seat: usize) {
+    let mut lens = view
+        .observed_settlement_loyalty
+        .take()
+        .filter(|reading| reading.player == seat && reading.turn == view.turn)
+        .or_else(|| {
+            world
+                .player_has_settler(seat)
+                .then(|| world.board_settler_lens_cached(seat))
+        });
+    if let Some(reading) = &mut lens {
+        let known_land = |&(pos, _): &(crate::Pos, f64)| {
+            view.map.get(pos).is_some_and(|tile| {
+                tile.terrain != "unknown"
+                    && !view.rules.is_water(tile)
+                    && view.rules.is_passable(tile)
+            })
+        };
+        if !reading.plots.iter().all(known_land) {
+            std::sync::Arc::make_mut(reading).plots.retain(known_land);
+        }
+    }
+    view.observed_settlement_loyalty = lens;
 }
 
 #[cfg(test)]
