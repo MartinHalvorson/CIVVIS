@@ -217,6 +217,8 @@ class SetupPage(unittest.TestCase):
         self.assertIn("Strongest", said(card))
         self.assertIn("CIVVIS last sightings", said(card))
         self.assertIn("Quick troubleshooting & FAQ", said(card))
+        self.assertIn("Do CIVVIS AI opponents cheat or get extra bonuses?", said(card))
+        self.assertIn("Workshop updates are tested so existing CIVVIS saves keep loading cleanly", said(card))
         self.assertIn("Which rulesets, expansions & game modes work?", said(card))
         self.assertIn("CIVVIS partial", said(card))
         self.assertIn("Turns feel slow late game or HUD flashes between turns?", said(card))
@@ -320,12 +322,12 @@ class SetupPage(unittest.TestCase):
             'Remove-Item "$d\\civvis-hotseat" -Recurse -Force -EA 0; '
             'Expand-Archive $z $d -Force; Remove-Item $z; '
             'Start-Process "$d\\civvis-hotseat\\CIVVIS.exe" }', windows)
-        self.assertIn('<button type="button" class="bt-copy" data-copy="bt-win-line">Copy</button>', windows)
+        self.assertIn('<button type="button" class="bt-copy" data-copy="bt-win-line" title="Copy the PowerShell install command to your clipboard">Copy</button>', windows)
         self.assertIn(
             f"curl -fSL {RELEASE}civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; "
             "rm -rf /Applications/CIVVIS.app &amp;&amp; ditto -xk /tmp/civvis.zip /Applications &amp;&amp; "
             "rm -f /tmp/civvis.zip &amp;&amp; open -n /Applications/CIVVIS.app", mac)
-        self.assertIn('<button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button>', mac)
+        self.assertIn('<button type="button" class="bt-copy" data-copy="bt-mac-line" title="Copy the macOS Terminal install command to your clipboard">Copy</button>', mac)
 
     def test_the_build_finds_the_download_in_the_windows_line(self):
         """The build installs with the page's line and puts its own archive in
