@@ -27839,6 +27839,19 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 				return operate(unit, hash, {});
 			end);
 		end
+		-- A queued spread or Guru heal can return before the host spends
+		-- movement. Turn 141 exposed two such units and both received
+		-- another move on that board. Share the short raid wait only
+		-- when a replan already has a reason to open.
+		if (verb == "SPREAD_RELIGION" or verb == "RELIGIOUS_HEAL")
+				and (CivvisFrames.watchesLiveOrders() or CivvisFrames.watchesSoloOrders()) then
+			local before = tonumber(try(function() return unit:GetMovesRemaining(); end, nil));
+			local sent = operate(unit, hash, {});
+			if sent and not (CivvisFrames.pendingSpend and CivvisFrames.pendingSpend[subject]) then
+				CivvisFrames.watchSpend(subject, before, false);
+			end
+			return sent, verb;
+		end
 		return operate(unit, hash, {}), verb;
 	end
 
