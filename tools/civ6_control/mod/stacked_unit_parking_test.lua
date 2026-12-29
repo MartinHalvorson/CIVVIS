@@ -93,10 +93,14 @@ local function fixture(roster, queue, adjMap, enemySpecs, opts)
 		OP = { UNITOPERATION_MOVE_TO = 101 },
 		UnitOperationTypes = { PARAM_X = "X", PARAM_Y = "Y" },
 		Players = { [1] = player, [opts.enemyId or 63] = enemyPlayer },
-		PlayerManager = { GetAliveIDs = function() return { 1, opts.enemyId or 63 }; end },
+		PlayerManager = { GetAliveIDs = function()
+			opts.scans = (opts.scans or 0) + 1;
+			return { 1, opts.enemyId or 63 };
+		end },
 		PlayersVisibility = {
 			[1] = {
 				IsVisible = function(_, x, y)
+					if opts.terrainVisible then return true; end
 					for _, eu in ipairs(enemyUnits) do
 						if eu.x == x and eu.y == y then return eu.visible; end
 					end
@@ -218,6 +222,24 @@ local allUnsafe = {
 park, idleCalls, moves = fixture({ settler, artist }, { artist }, allUnsafe, { barb });
 parked = park(false);
 assert(parked == 0 and #moves == 0, "civilian stays put when every adjacent tile is threatened");
+
+-- Visible terrain alone says nothing about a concealed unit on it.
+local hidden = { id = 901, utype = 9, x = 17, y = 12, moves = 3, visible = false };
+local terrain = { terrainVisible = true };
+park, idleCalls, moves = fixture({ settler, artist }, { artist }, allUnsafe, { hidden }, terrain);
+parked = park(false);
+assert(parked == 1 and #moves == 1 and moves[1].id == 41,
+	"a unit the seat cannot detect must not change the safe exits");
+assert(terrain.scans == 1, "all exits in one pass share one threat observation");
+
+-- A refused hold may have nothing to do with stacking. Avoid a scan of
+-- every hostile army on legal stacks and when there is no usable exit.
+local mixed = {};
+park = fixture({ soloCombat, soloArtist, soloRelig }, { soloArtist }, adj, { barb }, mixed);
+assert(park(false) == 0 and mixed.scans == nil, "legal stack never inspects rivals");
+local sealed = {};
+park = fixture({ settler, artist }, { artist }, {}, { barb }, sealed);
+assert(park(false) == 0 and sealed.scans == nil, "no exit requires no threat scan");
 
 -- 4. Naval stack unstacks onto water only; air units never unstack via MOVE_TO.
 local g1 = makeUnit({ id = 50, utype = 10, x = 20, y = 5, moves = 3, parkable = false });

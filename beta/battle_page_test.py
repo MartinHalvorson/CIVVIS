@@ -175,7 +175,15 @@ class SetupPage(unittest.TestCase):
             self.assertIn(phrase, hero)
         card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
         visible = said(card.split('<details class="bt-ai-help">', 1)[0])
-        for note in ("What to expect between turns", "HUD and audio normally stay steady", "Fair trades & turn speed tips", "Faster CIVVIS turns"):
+        for note in (
+            "What to expect between turns",
+            "select a unit",
+            "HUD and audio normally stay steady",
+            "Fair trades & turn speed tips",
+            "Faster CIVVIS turns",
+            "Built-in victory threat alerts",
+            "Portrait hover & offline Your Elo",
+        ):
             self.assertIn(note, visible)
         source = (ROOT / "src" / "strategies.rs").read_text(encoding="utf-8")
         deployed = [re.search(r'handle: "(\w+)"', row).group(1)
@@ -195,6 +203,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn("no API keys", said(card))
         self.assertEqual(len(re.findall(r'<li class="bt-ws-step">', card)), 3)
         self.assertEqual(len(re.findall(r'<div class="bt-screen">', card)), 3)
+        self.assertIn('class="bt-mock-box" aria-hidden="true">✓</span> <span>Show CIVVIS strategies</span>', card)
         self.assertIn("What you'll see inside Civilization VI", visible)
         self.assertIn("all 8 strategy playbooks", visible)
         compare = said(PAGE.split('id="ai-compare"', 1)[1].split("</section>", 1)[0])

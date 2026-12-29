@@ -60,7 +60,9 @@ impl AdvancedAi {
             return 0.0;
         }
         let family = g.district_family(district);
-        if !matches!(family.as_str(), "aqueduct" | "dam" | "canal") {
+        let bbg_neighborhood =
+            self.plays_planning_rules() && g.base_ruleset.uses_bbg() && family == "neighborhood";
+        if !matches!(family.as_str(), "aqueduct" | "dam" | "canal") && !bbg_neighborhood {
             return 0.0;
         }
         let Some(tile) = g.map.get(pos) else {
@@ -730,6 +732,24 @@ impl AdvancedAi {
                 130.0
             }
             (GrandStrategy::Culture, "theater_square") => 850.0,
+            // Under BBG 7.5.1, Shopping Malls grant +10 Tourism (+10/+20 Gold,
+            // +1 Amenity) and Neighborhoods cost only 40 Production while adding
+            // +1 adjacency to every adjacent specialty district. Give Culture
+            // cities with a Theater Square their first Neighborhood to unlock
+            // Shopping Malls without spamming multiple Neighborhoods.
+            (GrandStrategy::Culture, "neighborhood")
+                if self.plays_planning_rules()
+                    && g.base_ruleset.uses_bbg()
+                    && !threatened
+                    && Self::city_holds_district_family(g, city, "theater_square")
+                    && !Self::city_holds_district_family(g, city, "neighborhood") =>
+            {
+                if g.players[pid].civics.contains(&crate::name!("capitalism")) {
+                    260.0
+                } else {
+                    140.0
+                }
+            }
             (GrandStrategy::Culture, "preserve") => 210.0,
             (GrandStrategy::Culture, "commercial_hub" | "harbor")
                 if self.plays_planning_rules()
@@ -894,7 +914,11 @@ impl AdvancedAi {
                     .filter(|src| src.source != "adjacency_bonus")
                     .map(|src| src.yields.science)
                     .sum();
-                let lift = if family == "government_plaza" {
+                let lift = if family == "government_plaza"
+                    || (self.plays_planning_rules()
+                        && g.base_ruleset.uses_bbg()
+                        && family == "neighborhood")
+                {
                     1.0
                 } else {
                     0.5
@@ -1382,8 +1406,19 @@ impl AdvancedAi {
                         "convert_reactor_to_oil" => "oil",
                         _ => "uranium",
                     };
-                    if (target != "uranium"
-                        && self.diplomatic_lane_refuses_fossil_power("coal_power_plant"))
+                    // Live Series 4 Game 5 (HolyRoller Amsterdam t145, SiegeTheDay
+                    // three cities at once): during an active major war, never start
+                    // a reactor conversion under Recovery survival or convert an
+                    // already-powered plant to Uranium (which burns 200 Prod and
+                    // Uranium income needed for defense).
+                    let wartime_skip = self.plays_planning_rules()
+                        && g.item_invested_production(city.id, frame.item) <= 0.0
+                        && g.at_war_with_a_major(pid)
+                        && (plan.strategy == GrandStrategy::Recovery
+                            || (target == "uranium" && g.city_is_powered(city)));
+                    if wartime_skip
+                        || (target != "uranium"
+                            && self.diplomatic_lane_refuses_fossil_power("coal_power_plant"))
                         || Self::reactor_switch_gains_nothing(g, pid, city, frame.item, target)
                     {
                         -10_000.0
@@ -1392,8 +1427,12 @@ impl AdvancedAi {
                     }
                 }
                 "carbon_recapture" => {
-                    if g.global_co2_emissions() <= f64::EPSILON
-                        && plan.strategy != GrandStrategy::Diplomacy
+                    if (g.global_co2_emissions() <= f64::EPSILON
+                        && plan.strategy != GrandStrategy::Diplomacy)
+                        || (self.plays_planning_rules()
+                            && (!g.victory_conditions.diplomatic
+                                || (plan.strategy == GrandStrategy::Recovery
+                                    && g.at_war_with_a_major(pid))))
                     {
                         -10_000.0
                     } else {
@@ -2154,5 +2193,78 @@ mod first_campus_theater_credit_tests {
             live_hub > frozen_hub + 5.0,
             "planning Culture seat with trade capacity below rival count boosts Commercial Hub ({live_hub} vs {frozen_hub})"
         );
+    }
+
+    #[test]
+    fn no_diplo_skips_carbon_recapture_and_wartime_recovery_skips_reactor_switches() {
+        let mut g = Game::new_full(2, 28, 18, 77_902, 250, 0, false);
+        g.turn = 145;
+        let cid = g.found_city_for(0, (6, 6), None);
+        let _rival = g.found_city_for(1, (20, 12), None);
+        crate::game::install_test_district(&mut g, cid, "industrial_zone");
+        g.cities.get_mut(&cid).unwrap().buildings.extend([
+            crate::name!("workshop"),
+            crate::name!("factory"),
+            crate::name!("coal_power_plant"),
+        ]);
+        g.players[0].techs.insert(crate::name!("nuclear_fission"));
+        g.players[0]
+            .civics
+            .insert(crate::name!("global_warming_mitigation"));
+        g.climate_phase = 5;
+        g.players[0].co2_emissions = 500.0;
+        g.players[0].city_power.insert(cid, 5.0);
+        std::sync::Arc::make_mut(&mut g.observed_strategic_income_adjustments)
+            .entry(0)
+            .or_default()
+            .insert(crate::name!("uranium"), 4.0);
+        g.board_written();
+
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        let carbon = Item::Project {
+            project: crate::name!("carbon_recapture"),
+        };
+        let to_uranium = Item::Project {
+            project: crate::name!("convert_reactor_to_uranium"),
+        };
+        let peace_plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let counts = ai.counts(&g, 0);
+
+        // Diplomatic ON in peacetime: both projects still price positively.
+        g.victory_conditions.diplomatic = true;
+        assert!(ai.production_value(&g, 0, cid, &carbon, &peace_plan, &counts) > 0.0);
+        assert!(ai.production_value(&g, 0, cid, &to_uranium, &peace_plan, &counts) > 0.0);
+
+        // Diplomatic OFF (CPL rules): planning seat refuses carbon_recapture, frozen keeps legacy.
+        g.victory_conditions.diplomatic = false;
+        assert!(ai.production_value(&g, 0, cid, &carbon, &peace_plan, &counts) < -5_000.0);
+        assert!(frozen.production_value(&g, 0, cid, &carbon, &peace_plan, &counts) > 0.0);
+
+        // Active major war: already-powered plant skips Uranium conversion; Recovery skips
+        // both carbon_recapture (even with Diplo ON) and any unstarted reactor conversion.
+        g.victory_conditions.diplomatic = true;
+        g.at_war.insert((0, 1));
+        assert!(ai.production_value(&g, 0, cid, &to_uranium, &peace_plan, &counts) < -5_000.0);
+        let recovery_plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: Some(1),
+            target_city: None,
+            threatened_city: Some(cid),
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        g.players[0].city_power.insert(cid, 0.0);
+        assert!(ai.production_value(&g, 0, cid, &to_uranium, &recovery_plan, &counts) < -5_000.0);
+        assert!(ai.production_value(&g, 0, cid, &carbon, &recovery_plan, &counts) < -5_000.0);
+        assert!(frozen.production_value(&g, 0, cid, &carbon, &recovery_plan, &counts) > 0.0);
     }
 }

@@ -1,7 +1,11 @@
 use super::*;
 
 fn plain_game(seed: u64, topology: crate::world::Topology) -> Game {
-    let mut g = Game::new_full(2, 18, 12, seed, 200, 0, false);
+    plain_field(18, 12, seed, topology)
+}
+
+fn plain_field(width: i32, height: i32, seed: u64, topology: crate::world::Topology) -> Game {
+    let mut g = Game::new_full(2, width, height, seed, 200, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
         g.remove_unit(uid);
     }
@@ -135,4 +139,41 @@ fn a_goal_behind_a_cliff_is_reached_only_from_its_open_side() {
     }
     assert!(reached > 100 && refused > 0, "{reached} and {refused}");
     assert!(parted > 20, "goals with one side shut: {parted}");
+}
+
+/// Mountains shut in a clearing of 1, 7, 19, 37 or 61 tiles around the goal, then open a gap.
+/// The answers are the per-target router's, and no small clearing makes the unit search the
+/// whole field for it.
+#[test]
+fn a_goal_that_is_shut_in_is_told_without_searching_the_whole_field() {
+    for radius in 0..=4 {
+        let mut g = plain_field(44, 26, 40810031, crate::world::Topology::Rectangle);
+        let goal = crate::hex::offset_to_axial(22, 13);
+        let ring = g.wring(goal, radius + 1);
+        let start = crate::hex::offset_to_axial(2, 2);
+        for pos in &ring {
+            g.map.tiles.get_mut(pos).unwrap().terrain = crate::name!("mountain");
+        }
+        let uid = g.spawn_unit("warrior", 0, start);
+        let mut reach = g.route_reach(uid).unwrap();
+        for goal in g.wdisk(goal, radius) {
+            assert!(g.route_step_avoiding_when(uid, goal, |_| false).is_none());
+            assert!(!reach.reaches(&g, goal, false, |_| false));
+        }
+        let searched = reach.seen.iter().filter(|seen| **seen).count();
+        let shut_in = g.wdisk(goal, radius).len();
+        assert_eq!(
+            searched < 100,
+            shut_in <= POCKET_TILES,
+            "{searched} tiles, {shut_in} shut in"
+        );
+        // One tile of the ring let through: every goal inside is open again.
+        for (index, gap) in ring.iter().enumerate() {
+            g.map.tiles.get_mut(gap).unwrap().terrain = crate::name!("grassland");
+            let mut reach = g.route_reach(uid).unwrap();
+            assert!(reach.reaches(&g, goal, false, |_| false), "gap {index}");
+            assert!(g.route_step_avoiding_when(uid, goal, |_| false).is_some());
+            g.map.tiles.get_mut(gap).unwrap().terrain = crate::name!("mountain");
+        }
+    }
 }

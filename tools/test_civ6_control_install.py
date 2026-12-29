@@ -292,14 +292,14 @@ class ProtectedInstallTest(unittest.TestCase):
         their_units = rivals.split("local theirUnits = {};", 1)[1].split(
             "rivals[#rivals + 1] = {", 1
         )[0]
-        gate = 'if name ~= "UNIT_SPY" and CivvisUnitVisible(pid, unit) then'
+        gate = 'if name == "UNIT_SPY" or name == "?" then return; end'
 
         self.assertIn("local name = unitTypeName(unit);", their_units)
-        self.assertIn(gate, their_units)
-        self.assertLess(
-            their_units.index(gate),
-            their_units.index("theirUnits[#theirUnits + 1]"),
-        )
+        sight = "local seen, ux, uy = CivvisUnitVisible(pid, unit);"
+        self.assertLess(their_units.index(gate), their_units.index(sight))
+        self.assertLess(their_units.index(sight), their_units.index("if seen then"))
+        self.assertLess(their_units.index("if seen then"), their_units.index("theirUnits[#theirUnits + 1]"))
+        self.assertIn("x = ux, y = uy, kind = name", their_units)
 
     def test_state_export_keeps_completed_strategic_projects_out_of_city_queues(self) -> None:
         """A fresh mirror needs player history, not just the current queue.
@@ -3573,7 +3573,7 @@ class HotseatPersonBoardInstallTest(unittest.TestCase):
     def test_dev_playtesting_shares_empire_totals_but_keeps_the_persons_map(self) -> None:
         import subprocess
 
-        asked = dict(self.TABLE, HotseatPersonBoard=True)
+        asked = dict(self.TABLE, HotseatPersonBoard=True, HotseatSeatLanes={"1": "science", "2": "culture"})
         other = self.install(dict(asked, HotseatPersonName="guest"))
         self.assertNotIn("function CivvisK.mirrorStandings", (other / self.FILES[0]).read_text())
         out = self.install(dict(asked, HotseatPersonName="Dev"))
@@ -3607,6 +3607,7 @@ local function check(frame)
     assert(report[1] == "mirror_standings" and board[1] == "state")
     assert(report[2].frame == frame and board[2].frame == frame and report[2].turn == 12)
     assert(report[2].rows[2].production == 2 * production and report[2].rows[2].cities == 2)
+    assert(report[2].rows[2].hotseat_lane == "science" and not report[2].rows[1].hotseat_lane)
     assert(#board[2].rivals == 0 and board[2].rows == nil)
     assert(not p.publish(0, "unchanged"))
 end

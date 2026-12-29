@@ -1,6 +1,45 @@
 use super::*;
 use crate::game::district_mechanics::emergency_game_with_capitals;
 
+#[test]
+fn signing_for_a_war_already_underway_closes_only_our_own_option() {
+    let mut game = emergency_game_with_capitals(3, 88_108, 300);
+    game.duel_trades = Some(DuelTrades::CplFfa);
+    game.record_contact(0, 1);
+    game.record_contact(0, 2);
+    game.record_contact(1, 2);
+    game.turn = 55;
+    game.current = 0;
+    game.board_written();
+    game.apply(0, &Action::DeclareWar { player: 2 }).unwrap();
+    game.turn = game.peace_available_at(0, 2).unwrap();
+    game.board_written();
+    let peace = Action::offer_peace(2);
+    let mut view = game.player_decision_view(0);
+    // Exercise the commitment itself. Supply the declarer's contact in the
+    // fixture, since a seat's observations omit contacts between rivals.
+    view.record_contact(1, 2);
+    for board in [&mut game, &mut view] {
+        assert!(board.legal_actions(0).contains(&peace));
+        board.agree_to_fight(0, 1, 2).unwrap();
+        board.board_written();
+        assert!(!board.legal_actions(0).contains(&peace));
+        assert!(board.apply(0, &peace).is_err());
+        let refreshed = board.player_decision_view(0);
+        assert!(refreshed.view_blocks_peace(0, 2));
+        assert!(!refreshed.view_blocks_peace(1, 2));
+        assert!(refreshed.wars.is_empty());
+    }
+    assert!(view.wars.is_empty());
+    assert_eq!(view.peace_available_at(0, 2), None);
+    assert!(view.view_blocks_peace(0, 2));
+    assert!(!view.view_blocks_peace(1, 2));
+    assert_eq!(game.wars[&(0, 2)].started, 55);
+    let until = game.turn + game.standard_duration(STANDARD_DEAL_TURNS);
+    assert_eq!(game.peace_available_at(0, 2), Some(until));
+    assert_eq!(game.peace_available_at(1, 2), Some(until));
+}
+
 /// Two civilizations whose war is old enough to settle, and a second city of player 1 that
 /// player 0 has taken and keeps.
 fn occupied() -> (Game, u32) {

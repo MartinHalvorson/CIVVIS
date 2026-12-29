@@ -2805,6 +2805,33 @@ fn the_effect_index_covers_every_key_any_spec_declares() {
     );
 }
 
+#[test]
+fn the_effect_union_keeps_both_lookup_paths_in_key_order_for_each_live_ruleset() {
+    use crate::setup::BaseRuleset::{Civ6, RiseAndFall, Standard};
+
+    for base in [Standard, RiseAndFall, Civ6] {
+        let rules = Rules::base(base);
+        let index = &rules.effect_index;
+        let mut expected: BTreeSet<_> = rules.tree_effects.keys().copied().collect();
+        for family in [
+            &index.policies,
+            &index.civs,
+            &index.buildings,
+            &index.districts,
+            &index.wonders,
+            &index.beliefs,
+            &index.governors,
+        ] {
+            expected.extend(family.keys().copied());
+        }
+        assert_eq!(index.any.len(), expected.len());
+        for (at, key) in expected.into_iter().enumerate() {
+            assert_eq!(index.any.get_index_key(key), Some((at, key)));
+            assert_eq!(index.any.get_index_key(key.as_str()), Some((at, key)));
+        }
+    }
+}
+
 /// The three namespaced families are ruled out on the selector alone, so
 /// every selector named by a declared key has to be indexed.
 #[test]

@@ -160,7 +160,6 @@ import hashlib
 import json
 import os
 import re
-import resource
 import statistics
 import subprocess
 import sys
@@ -431,12 +430,22 @@ def turns_played(text: str) -> int:
 
 def civvis_processes() -> int:
     """Other CIVVIS games on this host, which is the trap that ruins a run."""
-    out = subprocess.run(["ps", "-Ao", "args="], capture_output=True,
-                         text=True, check=False).stdout
+    command = ["ps", "-Ao", "args="]
+    if sys.platform == "win32":
+        # tasklist only gives image names. The arguments distinguish a
+        # running tournament from its analyzer, just as on Unix.
+        command = [
+            "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+            "Get-CimInstance Win32_Process -Filter "
+            "\"Name='civvis.exe' OR Name='ai_eval.exe' OR Name='gene_screen.exe'\" "
+            "| Select-Object -ExpandProperty CommandLine",
+        ]
+    out = subprocess.run(command, capture_output=True, text=True,
+                         errors="replace", check=False).stdout
     return sum(1 for line in out.splitlines()
-               if re.search(r"civvis\s+(simulate|soak|tournament|site-bench)|ai_eval|"
-                            r"^\s*(?:\S*/)?gene_screen\s+.*--games\b",
-                            line))
+               if re.search(r"civvis(?:\.exe\"?)?\s+(simulate|soak|tournament|site-bench)|ai_eval|"
+                            r'^\s*(?:"[^"]*[/\\]|\S*[/\\]|"?)gene_screen(?:\.exe\"?)?\s+.*--games\b',
+                            line, re.IGNORECASE))
 
 
 def load_average() -> float:
@@ -533,6 +542,42 @@ def read_counts(text: str) -> dict[str, int]:
     return {k: int(m[1]) for k, m in found.items()} if all(found.values()) else {}
 
 
+def timed_command(command: list[str], *, cwd: Path | None = None, stdin=None,
+                  text: bool = True) -> tuple[float, subprocess.CompletedProcess]:
+    """Return user CPU seconds and output for one child at a time, even on a nonzero exit."""
+    if sys.platform != "win32":
+        import resource
+
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        done = subprocess.run(command, cwd=cwd, stdin=stdin, capture_output=True, text=text, check=False)
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        return after.ru_utime - before.ru_utime, done
+
+    # Windows has no resource module and os.times().children_user is zero.
+    # Keep Popen's handle until after exit so even a short game can be timed
+    # without racing a PID lookup or counting time other processes ran.
+    import ctypes
+    from ctypes import wintypes
+
+    with subprocess.Popen(command, cwd=cwd, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          encoding="utf-8" if text else None) as child:
+        try:
+            stdout, stderr = child.communicate()
+        except BaseException:
+            child.kill()
+            raise
+        created, exited = wintypes.FILETIME(), wintypes.FILETIME()
+        kernel, user = wintypes.FILETIME(), wintypes.FILETIME()
+        if not ctypes.WinDLL("kernel32", use_last_error=True).GetProcessTimes(
+            wintypes.HANDLE(int(child._handle)), ctypes.byref(created), ctypes.byref(exited),
+            ctypes.byref(kernel), ctypes.byref(user),
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        ticks = (user.dwHighDateTime << 32) | user.dwLowDateTime
+        return ticks / 10_000_000, subprocess.CompletedProcess(
+            command, child.returncode, stdout, stderr)
+
+
 def run_once(binary: Path, seed: int, opts: dict) -> tuple[float, str, int, dict[str, int]]:
     """One game: (user CPU seconds, report digest, completed turns, counts).
 
@@ -544,13 +589,11 @@ def run_once(binary: Path, seed: int, opts: dict) -> tuple[float, str, int, dict
     def measure(command):
         if sys.platform == "darwin" and COUNTER.is_file():
             command = [str(COUNTER), "-l", *command]
-        before = resource.getrusage(resource.RUSAGE_CHILDREN)
-        done = subprocess.run(command, capture_output=True, text=True, check=False)
-        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        cpu, done = timed_command(command)
         if done.returncode != 0:
             raise SystemExit(f"{binary} exited {done.returncode} on seed {seed}:\n"
                              f"{done.stderr[-2000:]}")
-        return after.ru_utime - before.ru_utime, done.stdout, read_counts(done.stderr)
+        return cpu, done.stdout, read_counts(done.stderr)
 
     if opts.get("workload") == "tournament":
         with tempfile.TemporaryDirectory(prefix="speed-ab-") as folder:
@@ -1189,4 +1232,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # A redirected Windows log might not encode the spread warning.
+    sys.stdout.reconfigure(errors="backslashreplace")
     raise SystemExit(main())

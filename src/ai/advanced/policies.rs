@@ -610,19 +610,42 @@ impl AdvancedAi {
     /// The titles of each Governor, the wanted one first. Those of Rise and Fall stand
     /// among Gathering Storm's: only what the rules of the game have is ever offered.
     fn governor_promotion_priority(
+        &self,
         g: &Game,
         strategy: GrandStrategy,
         governor: &str,
     ) -> &'static [&'static str] {
+        let planning = self.plays_planning_rules();
         match governor {
             // BBG keeps the Firaxis identifiers and changes their benefits.
             // Industrialist spares the population spent on a Settler.
+            // Tier-3 `vertical_integration` requires `surplus_logistics` OR
+            // `black_marketeer`, so taking it right after `surplus_logistics`
+            // unlocks multi-IZ stacking one title earlier.
+            "magnus" if g.base_ruleset.uses_bbg() && planning => &[
+                "industrialist",
+                "provision",
+                "surplus_logistics",
+                "vertical_integration",
+                "black_marketeer",
+            ],
             "magnus" if g.base_ruleset.uses_bbg() => &[
                 "industrialist",
                 "provision",
                 "surplus_logistics",
                 "black_marketeer",
                 "vertical_integration",
+            ],
+            // Under BBG, `space_initiative` (+30% Space Race Production)
+            // requires `campus_buildings` OR `domestic_trade`. Taking it right
+            // after `campus_buildings` unlocks the launch multiplier one full
+            // Governor Title earlier.
+            "pingala" if g.base_ruleset.uses_bbg() && planning => &[
+                "researcher",
+                "grants",
+                "campus_buildings",
+                "space_initiative",
+                "domestic_trade",
             ],
             "pingala" if g.base_ruleset.uses_bbg() => &[
                 "researcher",
@@ -671,6 +694,17 @@ impl AdvancedAi {
                 "black_marketeer",
                 "industrialist",
                 "vertical_integration",
+            ],
+            // Under BBG, `water_works` (+1 Amenity & +1 Housing per District)
+            // requires `zoning_commissioner` OR `parks_and_recreation`. Taking
+            // `agriculture -> zoning_commissioner -> water_works` reaches
+            // Tier 3 in three titles instead of four.
+            "liang" if g.base_ruleset.uses_bbg() && planning => &[
+                "agriculture",
+                "zoning_commissioner",
+                "water_works",
+                "reinforced_materials",
+                "parks_and_recreation",
             ],
             "liang" if g.base_ruleset.uses_bbg() => &[
                 "agriculture",
@@ -724,15 +758,22 @@ impl AdvancedAi {
             "moksha" if g.base_ruleset.uses_bbg() && strategy == GrandStrategy::Culture => &[
                 "connoisseur",
                 "divine_architect",
+                "curator",
                 "citadel_of_god",
                 "patron_saint",
+            ],
+            "moksha" if g.base_ruleset.uses_bbg() && strategy == GrandStrategy::Religion => &[
+                "citadel_of_god",
+                "patron_saint",
+                "connoisseur",
+                "divine_architect",
                 "curator",
             ],
             "moksha" if g.base_ruleset.uses_bbg() => &[
-                "citadel_of_god",
                 "connoisseur",
-                "patron_saint",
                 "divine_architect",
+                "citadel_of_god",
+                "patron_saint",
                 "curator",
             ],
             "moksha" => &[
@@ -957,7 +998,7 @@ impl AdvancedAi {
     ) -> Option<String> {
         let available = g.available_governor_promotions(pid, governor);
         let strategy = self.pingala_title_strategy(g, strategy, governor);
-        Self::governor_promotion_priority(g, strategy, governor)
+        self.governor_promotion_priority(g, strategy, governor)
             .iter()
             .find(|promotion| available.iter().any(|candidate| candidate == **promotion))
             .map(|promotion| (*promotion).to_string())
@@ -1092,17 +1133,34 @@ impl AdvancedAi {
                 }
             }
 
-            if let Some(promotion) = self.governor_promotion_for_board(g, pid, strategy, primary) {
-                if g.apply(
-                    pid,
-                    &Action::PromoteGovernor {
-                        governor: Name::new(primary),
-                        promotion: Name::new(&promotion),
-                    },
-                )
-                .is_ok()
+            // Under BBG, Pingala carries Science only while Moksha owns +15%
+            // Culture and Connoisseur (+1 Culture/pop). Once our first two
+            // governors have their 2-promotion foundations, appoint the 3rd
+            // regional anchor (Moksha on Science/Expansion/Conquest, Reyna on
+            // Culture) before finishing the primary's remaining tree — except
+            // when a victory closer (`space_initiative` after Rocketry or
+            // Culture `curator`) is ready on the primary.
+            let bbg_third_anchor_first = g.base_ruleset.uses_bbg()
+                && self.plays_planning_rules()
+                && g.players[pid].governor_roster.len() < 3
+                && !(primary == "pingala"
+                    && g.players[pid].techs.contains(&crate::name!("rocketry")))
+                && !(primary == "moksha" && strategy == GrandStrategy::Culture);
+            if !bbg_third_anchor_first {
+                if let Some(promotion) =
+                    self.governor_promotion_for_board(g, pid, strategy, primary)
                 {
-                    continue;
+                    if g.apply(
+                        pid,
+                        &Action::PromoteGovernor {
+                            governor: Name::new(primary),
+                            promotion: Name::new(&promotion),
+                        },
+                    )
+                    .is_ok()
+                    {
+                        continue;
+                    }
                 }
             }
 
@@ -1123,6 +1181,24 @@ impl AdvancedAi {
                         &Action::AppointGovernor {
                             governor: Name::new(&governor),
                             city,
+                        },
+                    )
+                    .is_ok()
+                    {
+                        continue;
+                    }
+                }
+            }
+
+            if bbg_third_anchor_first {
+                if let Some(promotion) =
+                    self.governor_promotion_for_board(g, pid, strategy, primary)
+                {
+                    if g.apply(
+                        pid,
+                        &Action::PromoteGovernor {
+                            governor: Name::new(primary),
+                            promotion: Name::new(&promotion),
                         },
                     )
                     .is_ok()

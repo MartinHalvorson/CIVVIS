@@ -1516,7 +1516,7 @@ impl Game {
     fn can_use_public_city_rates_cache(&self) -> bool {
         !self.is_arena()
             && !self.query_memo.policy_reads_on.get()
-            && !self.query_memo.audits_rival_yields.get()
+            && !self.audits_kept_yields()
             && self.observed_city_yield_adjustments.is_empty()
             && self.observed_city_amenity_adjustments.is_empty()
             && self.observed_city_housing_adjustments.is_empty()

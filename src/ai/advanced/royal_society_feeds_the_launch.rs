@@ -192,9 +192,9 @@ fn liang_established_city(g: &Game, pid: usize) -> Option<u32> {
     (g.turn.saturating_sub(state.assigned_turn) >= establish).then_some(cid)
 }
 
-fn active_spaceport_city(g: &Game, pid: usize) -> Option<(u32, Pos)> {
+fn active_spaceport_cities(g: &Game, pid: usize) -> Vec<(u32, Pos, bool, i64)> {
     let pad = crate::name!("spaceport");
-    let mut best: Option<(bool, i64, u32, Pos)> = None;
+    let mut pads = Vec::new();
     for cid in g.player_city_ids(pid) {
         let city = &g.cities[&cid];
         let Some(pos) = g.city_district_family_position(city, pad) else {
@@ -205,15 +205,56 @@ fn active_spaceport_city(g: &Game, pid: usize) -> Option<(u32, Pos)> {
         }
         let running = is_space_project_head(city.queue.first());
         let prod = (g.city_yields(cid).production * 100.0).round() as i64;
-        let key = (!running, -prod, cid);
-        if best
-            .as_ref()
-            .is_none_or(|(br, bp, bc, _)| key < (*br, *bp, *bc))
-        {
-            best = Some((!running, -prod, cid, pos));
+        pads.push((cid, pos, running, prod));
+    }
+    pads
+}
+
+fn active_spaceport_city(g: &Game, pid: usize) -> Option<(u32, Pos)> {
+    active_spaceport_cities(g, pid)
+        .into_iter()
+        .min_by_key(|&(cid, _, running, prod)| (!running, -prod, cid))
+        .map(|(cid, pos, _, _)| (cid, pos))
+}
+
+/// On planning empires running parallel launches/lasers across multiple
+/// Spaceports, pick the active Spaceport whose nearby Builder crew is most
+/// below its target (ties broken by highest production), rather than feeding
+/// only one pad while pads #2-#4 run empty.
+fn neediest_spaceport_city(g: &Game, pid: usize, planning: bool) -> Option<(u32, Pos, i32, i32)> {
+    if !planning {
+        let (cid, pos) = active_spaceport_city(g, pid)?;
+        let charges = builder_charges_near_pad(g, pid, pos);
+        return Some((cid, pos, charges, ROYAL_SOCIETY_TARGET_CHARGES));
+    }
+    let pads = active_spaceport_cities(g, pid);
+    let any_running = pads.iter().any(|&(_, _, running, _)| running);
+    let rocketry = g.players[pid].techs.contains(&crate::name!("rocketry"));
+    let mut best_key: Option<(i32, i64, u32)> = None;
+    let mut best_pad: Option<(u32, Pos, i32, i32)> = None;
+    for (cid, pos, running, prod) in pads {
+        if any_running && !running {
+            continue;
+        }
+        if !running && !rocketry {
+            continue;
+        }
+        let target = if is_late_space_project_head(g.cities[&cid].queue.first()) {
+            ROYAL_SOCIETY_LATE_TARGET_CHARGES
+        } else {
+            ROYAL_SOCIETY_TARGET_CHARGES
+        };
+        let charges = builder_charges_near_pad(g, pid, pos);
+        if charges >= target {
+            continue;
+        }
+        let key = (charges, -prod, cid);
+        if best_key.is_none_or(|old_key| key < old_key) {
+            best_key = Some(key);
+            best_pad = Some((cid, pos, charges, target));
         }
     }
-    best.map(|(_, _, cid, pos)| (cid, pos))
+    best_pad
 }
 
 #[cfg(test)]
@@ -312,7 +353,7 @@ fn best_royal_society_buy_city(
 impl AdvancedAi {
     /// Whether `royal-society-feeds-the-launch` is active for `pid`.
     pub(super) fn royal_society_launch_active(&self, g: &Game, pid: usize) -> bool {
-        self.royal_society_feeds_the_launch
+        (self.royal_society_feeds_the_launch || self.large_no_barbarians_planning_game(g))
             && g.victory_conditions.science
             && self.science_endgame_lane_committed(g, pid)
             && (g.players[pid].techs.contains(&crate::name!("chemistry"))
@@ -327,7 +368,7 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> bool {
-        self.royal_society_feeds_the_launch
+        (self.royal_society_feeds_the_launch || self.large_no_barbarians_planning_game(g))
             && g.victory_conditions.science
             && self.science_endgame_lane_committed(g, pid)
             && (empire_has_royal_society(g, pid)
@@ -550,28 +591,23 @@ impl AdvancedAi {
     }
 
     fn claim_royal_society_support_builder(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        let Some((pad_cid, pad_pos)) = active_spaceport_city(g, pid) else {
+        let planning = self.plays_planning_rules();
+        let Some((pad_cid, pad_pos, charges, target_charges)) =
+            neediest_spaceport_city(g, pid, planning)
+        else {
             return;
         };
         let pad_head = g.cities[&pad_cid].queue.first();
         let launching = is_space_project_head(pad_head);
-        let ready_to_stage =
-            self.plays_planning_rules() && g.players[pid].techs.contains(&crate::name!("rocketry"));
+        let ready_to_stage = planning && g.players[pid].techs.contains(&crate::name!("rocketry"));
         if !launching && !ready_to_stage {
             return;
         }
-        let target_charges = if self.plays_planning_rules() && is_late_space_project_head(pad_head)
-        {
-            ROYAL_SOCIETY_LATE_TARGET_CHARGES
-        } else {
-            ROYAL_SOCIETY_TARGET_CHARGES
-        };
-        let max_turns = if self.plays_planning_rules() && launching {
+        let max_turns = if planning && launching {
             ROYAL_SOCIETY_ACTIVE_BUILDER_MAX_TURNS
         } else {
             ROYAL_SOCIETY_BUILDER_MAX_TURNS
         };
-        let charges = builder_charges_near_pad(g, pid, pad_pos);
         if charges >= target_charges {
             return;
         }
@@ -666,9 +702,14 @@ impl AdvancedAi {
     ) -> bool {
         let first = self.buy_royal_society_builder_once(g, pid, plan);
         if first && self.plays_planning_rules() {
-            if let Some((pad_cid, _)) = active_spaceport_city(g, pid) {
-                if is_space_project_head(g.cities[&pad_cid].queue.first()) {
-                    let _ = self.buy_royal_society_builder_once(g, pid, plan);
+            let active_pads = active_spaceport_cities(g, pid)
+                .into_iter()
+                .filter(|&(_, _, running, _)| running)
+                .count();
+            let extra_buys = active_pads.min(2);
+            for _ in 0..extra_buys {
+                if !self.buy_royal_society_builder_once(g, pid, plan) {
+                    break;
                 }
             }
         }
@@ -684,19 +725,16 @@ impl AdvancedAi {
         if !self.royal_society_launch_active(g, pid) || !empire_has_royal_society(g, pid) {
             return false;
         }
-        let Some((pad_cid, pad_pos)) = active_spaceport_city(g, pid) else {
+        let planning = self.plays_planning_rules();
+        let Some((pad_cid, pad_pos, charges, target_charges)) =
+            neediest_spaceport_city(g, pid, planning)
+        else {
             return false;
         };
         let pad_head = g.cities[&pad_cid].queue.first();
         let active_or_ready = is_space_project_head(pad_head)
             || g.players[pid].techs.contains(&crate::name!("rocketry"));
-        let target_charges = if self.plays_planning_rules() && is_late_space_project_head(pad_head)
-        {
-            ROYAL_SOCIETY_LATE_TARGET_CHARGES
-        } else {
-            ROYAL_SOCIETY_TARGET_CHARGES
-        };
-        if !active_or_ready || builder_charges_near_pad(g, pid, pad_pos) >= target_charges {
+        if !active_or_ready || charges >= target_charges {
             return false;
         }
         // 1. Prefer Monumentality Faith first so Science seats spend idle Faith

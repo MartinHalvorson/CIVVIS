@@ -345,7 +345,7 @@ def card_three_step_setup() -> str:
         <div class="step-body">
           <div class="mock-row is-dim"><span>Game Modes</span><span class="select">Optional</span></div>
           <div class="mock-row is-focus"><span>Choose AI</span><span class="select">CIVVIS - civvis.ai lineup ▾</span></div>
-          <div class="check"><span class="box is-off"></span><span>Show CIVVIS strategies (portrait hover)</span></div>
+          <div class="check"><span class="box">✓</span><span>Show CIVVIS strategies (portrait hover)</span></div>
           <div class="mock-row"><span>Opponents</span><span class="select">Computer</span></div>
           <div class="info-box"><b>Pre-selected by default.</b> Pick your leader &amp; difficulty as usual, then start.</div>
         </div>
@@ -357,8 +357,8 @@ def card_three_step_setup() -> str:
           <span class="step-tag">Optional</span>
         </div>
         <div class="step-body">
-          <div class="mock-row is-focus"><span>CIVVIS bonuses</span><span class="select">Lv 4 (Prince) - No bonuses ▾</span></div>
-          <div class="info-box">Keep <b>Match game difficulty</b> or decouple AI cheats independently — from <b>zero-bonus Prince</b> up to <b>Lv 10 (Deity+2)</b>.</div>
+          <div class="mock-row is-focus"><span>CIVVIS bonuses</span><span class="select">Match game difficulty ▾</span></div>
+          <div class="info-box">Defaults to <b>Match game difficulty</b> — or set AI bonuses independently from <b>zero-bonus Prince</b> up to <b>Lv 10 (Deity+2)</b>.</div>
           <div class="check"><span class="box">✓</span><span>CIVVIS competition tactics</span></div>
           <div class="check"><span class="box is-off"></span><span>CIVVIS open playbooks (in Reports)</span></div>
         </div>
@@ -391,7 +391,7 @@ def card_three_step_setup() -> str:
     </div>
   </div>
   <div class="footer">
-    <span><b>Optional:</b> Faster CIVVIS turns toggle in Advanced Setup for large late-game maps</span>
+    <span><b>Optional:</b> Faster CIVVIS turns · Hide HUD between turns (Advanced Setup)</span>
     <span class="url">Full setup guide &amp; FAQ → civvis.ai/battle-civvis-ai-in-civ-6</span>
   </div>
 """
@@ -552,12 +552,197 @@ def card_real_and_simulator() -> str:
     return _wrap("CIVVIS AI fix — Real Civ VI and live browser simulator", css, body)
 
 
+def card_in_game_tools() -> str:
+    css = """
+  .sub { margin-top: 4px; color: #bdd2e6; font-size: 16.5px; font-weight: 500; }
+  .grid {
+    display: grid; grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(2, 1fr);
+    gap: 11px 14px; margin: 11px 0 9px; flex: 1; min-height: 0;
+  }
+  .panel {
+    display: flex; flex-direction: column; overflow: hidden; min-height: 0;
+    border: 1px solid rgba(215, 182, 106, 0.4); border-radius: 11px;
+    background: linear-gradient(180deg, #102234 0%, #0d1825 100%);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.36);
+  }
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 7px 14px; border-bottom: 1px solid rgba(215, 182, 106, 0.28);
+    background: linear-gradient(180deg, rgba(215, 182, 106, 0.16), rgba(14, 24, 37, 0.85));
+  }
+  .panel-title { color: #f6e1a2; font-size: 14.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; }
+  .panel-tag {
+    padding: 2px 9px; border-radius: 999px;
+    border: 1px solid rgba(102, 192, 244, 0.36); background: rgba(20, 44, 68, 0.85);
+    color: #9ed9ff; font-size: 11.5px; font-weight: 700; white-space: nowrap;
+  }
+  .panel-body {
+    flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 5px;
+    padding: 8px 14px; min-height: 0;
+  }
+  .panel-cap {
+    padding: 6px 14px 7px; border-top: 1px solid rgba(102, 192, 244, 0.14);
+    background: rgba(9, 17, 26, 0.88); color: #cde0f2; font-size: 12.5px; line-height: 1.32;
+  }
+  .panel-cap b { color: #ffffff; }
+  .ribbon-wrap { display: flex; align-items: center; gap: 12px; }
+  .portraits { display: flex; flex-direction: column; gap: 5px; }
+  .portrait {
+    display: flex; align-items: center; gap: 8px; padding: 5px 10px;
+    border: 1px solid rgba(102, 192, 244, 0.22); border-radius: 8px;
+    background: rgba(16, 28, 43, 0.85); color: #9db6cc; font-size: 13px; font-weight: 700;
+  }
+  .portrait.is-hover {
+    border: 2px solid #e8c97a; background: rgba(31, 53, 78, 0.96); color: #ffffff;
+    box-shadow: 0 0 12px rgba(215, 182, 106, 0.22);
+  }
+  .crest {
+    display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+    font-size: 11.5px; font-weight: 800; color: #fff; background: #2c4a66;
+  }
+  .portrait.is-hover .crest { background: linear-gradient(135deg, #8b1e2b, #d7b66a); color: #16100a; }
+  .tooltip {
+    flex: 1; padding: 8px 12px; border-radius: 8px;
+    border: 1px solid rgba(215, 182, 106, 0.65); background: #0c1723;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  }
+  .tooltip-name { color: #ffffff; font-size: 14.5px; font-weight: 800; }
+  .tooltip-ai { margin-top: 3px; color: #f6e1a2; font-size: 13.5px; font-weight: 700; }
+  .tooltip-meta { margin-top: 3px; color: #95b0c7; font-size: 11.5px; }
+  .alert {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 5px 10px; border-radius: 7px;
+    border: 1px solid rgba(102, 192, 244, 0.2); background: rgba(15, 28, 42, 0.88);
+    font-size: 13px; color: #e2eef9;
+  }
+  .alert-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .dot.is-sci { background: #5fa8ff; }
+  .dot.is-rel { background: #e8c97a; }
+  .dot.is-dip { background: #4fd1b5; }
+  .alert b { color: #ffffff; font-weight: 800; }
+  .alert-jump { color: #7ac9f7; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+  .elo-top {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+    padding: 0 2px 1px;
+  }
+  .elo-score { color: #f6e1a2; font-size: 16.5px; font-weight: 800; }
+  .elo-pace { color: #84ddd0; font-size: 12.5px; font-weight: 700; }
+  table.elo-tbl {
+    width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums;
+    border: 1px solid rgba(102, 192, 244, 0.22); border-radius: 7px; overflow: hidden;
+    background: rgba(13, 25, 38, 0.9);
+  }
+  .elo-tbl th, .elo-tbl td {
+    padding: 3px 9px; text-align: right; border-bottom: 1px solid rgba(102, 192, 244, 0.12);
+  }
+  .elo-tbl tr:last-child td { border-bottom: 0; }
+  .elo-tbl th { color: #9ab3c8; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; background: rgba(23, 47, 63, 0.85); }
+  .elo-tbl th:first-child, .elo-tbl td:first-child { text-align: left; }
+  .elo-tbl td { color: #d3e2f0; }
+  .elo-tbl th.is-you, .elo-tbl td.is-you { background: rgba(35, 67, 79, 0.72); color: #f6e1a2; font-weight: 800; }
+  .qol {
+    display: flex; align-items: flex-start; gap: 8px;
+    padding: 4.5px 9px; border-radius: 7px;
+    border: 1px solid rgba(102, 192, 244, 0.18); background: rgba(15, 28, 42, 0.84);
+    font-size: 12.5px; line-height: 1.3; color: #cde0f2;
+  }
+  .qol-mark { color: #6ee0a5; font-weight: 800; flex: none; }
+  .qol b { color: #ffffff; }
+"""
+    body = """
+  <div style="display:flex; flex-direction:column; flex:1;">
+    <div class="top">
+      <div>
+        <div class="eyebrow">CIVVIS AI fix · Built-In Tools &amp; Quality of Life</div>
+        <h1>What You Get Inside Every Single Player Match</h1>
+        <p class="sub">Portrait strategy tooltips, early victory warnings, offline pace ratings, and steady between-turn viewing.</p>
+      </div>
+      <div class="brand-pill">CIVVIS<span>.ai</span></div>
+    </div>
+    <div class="grid">
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">1. Leader Portrait Hover</span>
+          <span class="panel-tag">On by default</span>
+        </div>
+        <div class="panel-body">
+          <div class="ribbon-wrap">
+            <div class="portraits">
+              <div class="portrait is-hover"><span class="crest">R</span><span>Rome</span></div>
+              <div class="portrait"><span class="crest">F</span><span>France</span></div>
+            </div>
+            <div class="tooltip">
+              <div class="tooltip-name">Trajan (Rome)</div>
+              <div class="tooltip-ai">Lv 4 (Prince) CIVVIS MoonshotMaven</div>
+              <div class="tooltip-meta">Hovered leader portrait · Top-right diplomacy ribbon</div>
+            </div>
+          </div>
+        </div>
+        <div class="panel-cap">Hover any met leader’s portrait to see their <b>CIVVIS strategy &amp; bonus tier</b> — or uncheck <b>Show CIVVIS strategies</b> to keep plans secret.</div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">2. Built-In Victory Threat Alerts</span>
+          <span class="panel-tag">Beyond Culture</span>
+        </div>
+        <div class="panel-body">
+          <div class="alert"><span class="alert-left"><span class="dot is-sci"></span><span><b>Science:</b> Germany Needs One More Launch</span></span><span class="alert-jump">Click → Capital</span></div>
+          <div class="alert"><span class="alert-left"><span class="dot is-rel"></span><span><b>Religion:</b> Spain Needs One More of Your Cities</span></span><span class="alert-jump">Click → City</span></div>
+          <div class="alert"><span class="alert-left"><span class="dot is-dip"></span><span><b>Diplomacy:</b> Canada Has 16 of 20 Victory Points</span></span><span class="alert-jump">Click → Capital</span></div>
+        </div>
+        <div class="panel-cap">Stock Civ VI only warns about Culture Victory. Click any <b>CIVVIS alert</b> to jump straight to the decisive city or seen capital.</div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">3. Offline Your Elo &amp; Victory Pace</span>
+          <span class="panel-tag">Reports → Global</span>
+        </div>
+        <div class="panel-body">
+          <div class="elo-top"><span class="elo-score">Your Elo · 1580</span><span class="elo-pace">Closest to Emperor pace (Turn 100)</span></div>
+          <table class="elo-tbl">
+            <thead><tr><th>PACE</th><th class="is-you">YOU</th><th>PRINCE</th><th>DEITY</th></tr></thead>
+            <tbody>
+              <tr><td>Score</td><td class="is-you">412</td><td>339</td><td>606</td></tr>
+              <tr><td>Science / turn</td><td class="is-you">94</td><td>57</td><td>145</td></tr>
+              <tr><td>Culture / turn</td><td class="is-you">82</td><td>47</td><td>153</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="panel-cap">Also on the <b>Escape pause menu</b> — 100% offline, never uploaded. Includes <b>Victory pace</b> bars &amp; counterplay guides for all 8 playbooks.</div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">4. Fair Trades &amp; Steady Between-Turns</span>
+          <span class="panel-tag">Zero Hidden Cheats</span>
+        </div>
+        <div class="panel-body">
+          <div class="qol"><span class="qol-mark">✓</span><span><b>Fair deal pricing:</b> Quick Deals compatible; rejected trades never leave exploitative free gifts.</span></div>
+          <div class="qol"><span class="qol-mark">✓</span><span><b>Inspect freely between turns:</b> Pan the map, inspect a city, or select a unit while opponents plan.</span></div>
+          <div class="qol"><span class="qol-mark">✓</span><span><b>Optional Advanced Setup controls:</b> Faster CIVVIS turns (large maps) · Hide HUD between turns.</span></div>
+        </div>
+        <div class="panel-cap">Full fog of war and normal Civ VI costs — <b>Civ VI validates every rule</b> and base game files stay untouched.</div>
+      </div>
+    </div>
+  </div>
+  <div class="footer">
+    <span><b>100% Offline Inside Civ VI</b> · No telemetry, account, or API key required</span>
+    <span class="url">Full setup guide, playbooks &amp; FAQ → civvis.ai/battle-civvis-ai-in-civ-6</span>
+  </div>
+"""
+    return _wrap("CIVVIS AI fix — Built-in tools, victory alerts, and Your Elo", css, body)
+
+
 def cards_html() -> dict[str, str]:
     return {
         "01-how-civvis-works.jpg": card_how_it_works(),
         "02-three-step-setup.jpg": card_three_step_setup(),
         "03-eight-strategies.jpg": card_eight_strategies(),
         "04-real-civ6-and-simulator.jpg": card_real_and_simulator(),
+        "05-in-game-tools-and-alerts.jpg": card_in_game_tools(),
     }
 
 
@@ -610,6 +795,9 @@ def main() -> int:
     sizes = render_all()
     for name, nbytes in sizes.items():
         print(f"wrote docs/workshop_gallery/{name} ({nbytes:,} bytes)")
+    battle_card = ROOT / "beta" / "assets" / "battle-civ6-card.jpg"
+    battle_card.write_bytes((OUT_DIR / "01-how-civvis-works.jpg").read_bytes())
+    print(f"synced beta/assets/{battle_card.name} ({battle_card.stat().st_size:,} bytes)")
     return 0
 
 

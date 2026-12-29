@@ -2237,7 +2237,7 @@ fn a_rated_table_shows_who_plays_and_their_rating() {
     // first cut shed the column at a 1728 px window the moment the mirror
     // stopped borrowing the site agents' ratings (real page, 2026-11-13).
     assert!(EMBEDDED_INDEX.contains(
-        "function namedTableInPlay() {\n  return Boolean(state?.players?.some(player => player.ai_username));\n}"
+        "function namedTableInPlay() {\n  return Boolean(state?.players?.some(player => player.ai_username || player.ai_controller));\n}"
     ));
     assert!(EMBEDDED_INDEX.contains("if (!namedTableInPlay()) return PLAYER_HUD_SHED_ORDER;"));
     assert!(EMBEDDED_INDEX

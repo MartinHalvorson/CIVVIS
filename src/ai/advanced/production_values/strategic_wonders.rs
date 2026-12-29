@@ -111,14 +111,14 @@ impl AdvancedAi {
     /// Mausoleum at Halicarnassus, Pyramids, Oracle, Forbidden City, Big Ben,
     /// and Casa de Contratación.
     pub(super) fn add_cross_lane_strategic_wonder_effects(
+        &self,
         g: &Game,
         pid: usize,
         cid: u32,
         spec: &crate::rules::WonderSpec,
         lane: GrandStrategy,
         equivalent: &mut crate::rules::Yields,
-        direct: &mut f64,
-    ) {
+    ) -> f64 {
         if !matches!(
             lane,
             GrandStrategy::Science
@@ -126,12 +126,64 @@ impl AdvancedAi {
                 | GrandStrategy::Religion
                 | GrandStrategy::Diplomacy
         ) {
-            return;
+            return 0.0;
         }
-        Self::add_kilwa_wonder_value(g, pid, cid, spec, lane, equivalent, direct);
-        Self::add_mausoleum_wonder_value(g, cid, spec, lane, equivalent, direct);
-        Self::add_pyramids_and_oracle_value(g, pid, cid, spec, lane, direct);
-        Self::add_policy_slot_and_governor_wonder_value(g, pid, spec, equivalent, direct);
+        let mut direct = 0.0;
+        Self::add_kilwa_wonder_value(g, pid, cid, spec, lane, equivalent, &mut direct);
+        Self::add_mausoleum_wonder_value(g, cid, spec, lane, equivalent, &mut direct);
+        Self::add_pyramids_and_oracle_value(g, pid, cid, spec, lane, &mut direct);
+        Self::add_policy_slot_and_governor_wonder_value(g, pid, spec, equivalent, &mut direct);
+        if self.plays_planning_rules() {
+            Self::add_bbg_empire_wonder_yields(g, pid, spec, lane, equivalent);
+        }
+        direct
+    }
+
+    /// BBG-specific empire wonder payloads (`mods/better-balanced-game/wonders.json`):
+    /// Hagia Sophia's `+2 Science` per Shrine (`empire_shrine_science`) and
+    /// Meenakshi Temple's `+1 Faith` on Woods/Rainforest (`empire_woods_rainforest_faith`).
+    fn add_bbg_empire_wonder_yields(
+        g: &Game,
+        pid: usize,
+        spec: &crate::rules::WonderSpec,
+        lane: GrandStrategy,
+        equivalent: &mut crate::rules::Yields,
+    ) {
+        let shrine_sci = effect(spec, "empire_shrine_science");
+        if shrine_sci != 0.0 {
+            let shrine = crate::name!("shrine");
+            let shrines = g
+                .player_city_ids(pid)
+                .into_iter()
+                .filter(|cid| {
+                    g.cities[cid]
+                        .buildings
+                        .iter()
+                        .any(|b| g.building_is_family(*b, shrine))
+                })
+                .count() as f64;
+            equivalent.science += shrines * shrine_sci;
+        }
+        let wr_faith = effect(spec, "empire_woods_rainforest_faith");
+        if wr_faith != 0.0 && matches!(lane, GrandStrategy::Religion | GrandStrategy::Culture) {
+            let forest = crate::name!("forest");
+            let jungle = crate::name!("jungle");
+            let mut tiles = 0usize;
+            for other_cid in g.player_city_ids(pid) {
+                let other = &g.cities[&other_cid];
+                tiles += other
+                    .owned_tiles
+                    .iter()
+                    .filter(|&&pos| {
+                        g.wdist(other.pos, pos) <= 3
+                            && g.map.get(pos).is_some_and(|tile| {
+                                matches!(tile.feature, Some(f) if f == forest || f == jungle)
+                            })
+                    })
+                    .count();
+            }
+            equivalent.faith += (tiles as f64 * 0.65) * wr_faith;
+        }
     }
 
     fn add_kilwa_wonder_value(
