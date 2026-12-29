@@ -1199,7 +1199,7 @@
       <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="../../home/">Home</a>
+      <a class="site-link" href="../../home/" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>
         <div class="site-menu">
@@ -1901,7 +1901,7 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note"><b>Districts.</b> Those finished at turn 100, Aqueducts and the like included, City Centers and wonders not.</p>
-            <p class="rank-note"><b>The answer.</b> It weighs each number of cities by its games on both sides, so a wide empire does not decide it, and sets games a rival had invaded by turn 100 against others that were. A gap under its 95% margin is too close to call.</p>
+            <p class="rank-note"><b>The answer.</b> It weights each number of cities by its games on both sides, so a wide empire does not decide it, and sets games a rival had invaded by turn 100 against others that were. A gap under its 95% margin is too close to call.</p>
             <p class="rank-note"><b>What else set them apart.</b> It is averaged the same way, a use of Production as its share of all of it. The gap in soldiers and walls is mostly of the invaded games: the rest spent 15% and 13% (Deity, to December 23, 2026).</p>
             <p class="rank-note"><b>What it cannot say.</b> This is not an experiment: a game already going well may simply have built more. Settling sooner does not explain the lead: with as many cities at turn 50 too it was 12 points, give or take 5 (Deity, to December 22, 2026).</p>
             <div class="civ-gap-wide" id="civ-districts-figures"></div>
@@ -1995,7 +1995,7 @@
                CIVVIS's wins and the AI's together: at Deity 434 of the 442
                Science victories were the AI's, and 58 of the 59 Diplomatic
                ones CIVVIS's.) -->
-          <p class="rank-sub"><b class="res-says" id="res-each-says"></b>Each line adds up to 100% and peaks where that side&#8217;s victories land. With under 20 games, each is a mark.</p>
+          <p class="rank-sub"><b class="res-says" id="res-each-says"></b> Each line adds up to 100% and peaks where that side&#8217;s victories land. With under 20 games, each is a mark.</p>
           <ul class="res-legend">
             <li><span class="res-linekey" style="background: var(--text)"></span>CIVVIS won</li>
             <li><span class="res-linekey is-dashed"></span><span data-say="{level} AI won">Lv 8 Deity AI won</span></li>
@@ -2185,7 +2185,7 @@
            2026-11-21, at 92.6 s, and the chart stopped with them. -->
       <section class="res-section" id="perf-batches" data-index="A self-play game&#8217;s time, build by build" aria-labelledby="perf-batches-title" hidden>
         <h2 class="rank-title" id="perf-batches-title">Game time, build by build</h2>
-        <p class="rank-sub"><b class="perf-says" id="perf-batches-say"></b>Self-play games, oldest build on the left. <span id="perf-batches-counted"></span></p>
+        <p class="rank-sub"><b class="perf-says" id="perf-batches-say"></b> Self-play games, oldest build on the left. <span id="perf-batches-counted"></span></p>
         <ul class="res-legend" aria-label="What is drawn">
           <li><span class="res-linekey"></span>p50, the median</li>
           <li><span class="res-swatch" style="opacity: 0.42"></span>p10 to p90</li>
@@ -6404,7 +6404,7 @@
       document.getElementById("elo-levels-note").textContent =
         "Every game is one CIVVIS agent against five AI of the level, on 6P Continents at Online speed. Real: Civilization VI’s own AI, over each"
         + " kind of game’s last " + data.days + " days, played by the CIVVIS of the day. Simulated: the same strategies, played for this chart on "
-        + new Date(data.taken + "T00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) + ". The rivals there are CIVVIS’s own AI with the level’s bonuses: nothing of Firaxis’s plays. The answer weighs each strategy by how many real games it played."
+        + new Date(data.taken + "T00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) + ". The rivals there are CIVVIS’s own AI with the level’s bonuses: nothing of Firaxis’s plays. The answer weights each strategy by how many real games it played."
         + " A rival’s Science win is counted at a level with ten or more of them on each side, both kinds of game and both strategies together.";
       document.getElementById("elo-levels").hidden = false;
     })(data.simulated_levels);

@@ -409,7 +409,17 @@ impl AdvancedAi {
                 matches!(item, Item::Building { building: other }
                     if g.building_is_family(*other, Name::new(building)))
             } else if let Some(unit) = trigger.strip_prefix("units_of:") {
-                matches!(item, Item::Unit { unit: other } if other.as_str() == unit)
+                if self.plays_planning_rules()
+                    && g.map_script == crate::setup::MapScript::Pangaea
+                    && g.rules
+                        .units
+                        .get(unit)
+                        .is_some_and(|spec| spec.domain.as_deref() == Some("sea"))
+                {
+                    false
+                } else {
+                    matches!(item, Item::Unit { unit: other } if other.as_str() == unit)
+                }
             } else {
                 false
             };
@@ -476,6 +486,15 @@ impl AdvancedAi {
                     building: Name::new(building),
                 }
             } else if let Some(unit) = trigger.strip_prefix("units_of:") {
+                if self.plays_planning_rules()
+                    && g.map_script == crate::setup::MapScript::Pangaea
+                    && g.rules
+                        .units
+                        .get(unit)
+                        .is_some_and(|spec| spec.domain.as_deref() == Some("sea"))
+                {
+                    continue;
+                }
                 Item::Unit {
                     unit: Name::new(unit),
                 }
