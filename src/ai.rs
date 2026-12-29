@@ -1,6 +1,7 @@
 //! Scripted AIs (mirrors civvis/ai/). BasicAi reads full state (no fog) —
 //! sparring partner, not a fair-play agent.
 pub mod decision_ranker;
+pub mod ffa_tactics;
 pub mod finishing;
 pub mod player;
 use crate::fast_map::{FastMap, FastSet};
