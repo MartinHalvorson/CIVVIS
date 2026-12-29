@@ -379,6 +379,7 @@
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
     display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    overscroll-behavior: contain;
     border: 1px solid var(--border-strong); border-radius: 8px;
     background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -1292,12 +1293,20 @@
         const fit = () => {
           const menu = folder.lastElementChild;
           menu.style.left = "";
+          menu.style.maxHeight = "";
+          menu.style.overflowY = "";
           const past = menu.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
           const room = folder.getBoundingClientRect().left - 8;
           if (past > 0) menu.style.left = `${-Math.ceil(Math.min(past, Math.max(room, 0)))}px`;
+          const below = window.innerHeight - menu.getBoundingClientRect().top - 10;
+          if (below > 120 && menu.scrollHeight > below) {
+            menu.style.maxHeight = `${Math.floor(below)}px`;
+            menu.style.overflowY = "auto";
+          }
         };
         folder.addEventListener("pointerenter", fit);
         folder.addEventListener("focusin", fit);
+        window.addEventListener("resize", () => { if (folder.classList.contains("is-open")) fit(); });
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
           event.preventDefault();
@@ -1306,6 +1315,11 @@
         });
         document.addEventListener("click", (event) => {
           if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !folder.classList.contains("is-open")) return;
+          folder.classList.remove("is-open");
+          if (folder.contains(document.activeElement)) document.activeElement.blur();
         });
         folder.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;
@@ -1688,7 +1702,7 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note"><b>A row.</b> It cuts the games in two where that parts them most evenly, and is the win rate of the better half less that of the rest, in points. Games are set only against those begun the same week with the same victories on and the same one aimed for, and the differences are averaged by their games. A game that ended before the turn, or has no such figure on record, is not in the row.</p>
-            <p class="rank-note"><b>The ring.</b> The same, set only against games in the same band of cities at turn 100 as well: under 6, 6&#8211;7, 8&#8211;9, 10 or more. It is grey where it could be luck.</p>
+            <p class="rank-note"><b>The ring.</b> The same, set only against games in the same band of cities at turn 100 as well: under 6, 6&#8211;7, 8&#8211;9, 10 or more. It is gray where it could be luck.</p>
             <p class="rank-note"><b>The answer.</b> It names the first row once that stands clear of luck with every row compared at once, and up to three more too close to tell from it. A ring is held to the same.</p>
             <p class="rank-note"><b>What it cannot say.</b> This is not an experiment. A game going well has more of everything, and a figure read later in the game knows more of how it ends. The Days switch does not change this chart.</p>
           </details>
@@ -1759,13 +1773,13 @@
              the games were 2+ behind. -->
         <section class="res-section" id="civ-gap" aria-labelledby="civ-gap-title">
           <h3 class="rank-title" id="civ-gap-title">The early gap, week by week</h3>
-          <p class="rank-sub" id="civ-gap-sub"><b class="civ-gap-says" id="civ-gap-says">Is CIVVIS closing on the best rival?</b> By the Monday each week began. Beside a name, its first and last point; grey could be luck, or other kinds of games. Thin bar: 95% range.</p>
+          <p class="rank-sub" id="civ-gap-sub"><b class="civ-gap-says" id="civ-gap-says">Is CIVVIS closing on the best rival?</b> By the Monday each week began. Beside a name, its first and last point; gray could be luck, or other kinds of games. Thin bar: 95% range.</p>
           <div class="civ-gap-grid" id="civ-gap-grid"></div>
           <p class="civ-none" id="civ-gap-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note"><b>A week</b> of under ten games joins the week before it on a line, and still under ten is a faint dot off it; the table has every week apart. The Days switch does not change this chart.</p>
-            <p class="rank-note"><b>A change</b> is grey inside its 95% margin, or when games with the same victories allowed and the same one aimed for do not show it. Of the rest, expect about one in twenty lines by luck alone. A count, or a share pooled over the week, has no range and is in plain type.</p>
+            <p class="rank-note"><b>A change</b> is gray inside its 95% margin, or when games with the same victories allowed and the same one aimed for do not show it. Of the rest, expect about one in twenty lines by luck alone. A count, or a share pooled over the week, has no range and is in plain type.</p>
             <p class="rank-note"><b>Cities and science.</b> Read at the start of the turn, against the best of any rival we had met. Science is shown apart for the games aiming for a Science victory.</p>
             <p class="rank-note"><b>Invaded.</b> The first turn another civilization&#8217;s unit attacks a city or district of ours, or a unit of ours with either of them on our land. Barbarians and city-states do not count.</p>
             <p class="rank-note"><b>Housing-capped or short of Amenities.</b> The share of our cities at turn 100 whose growth Housing slows, or with fewer Amenities than they need.</p>
