@@ -393,7 +393,8 @@ impl Game {
             ActionReach::Board
         };
         memo.action_ends(reach);
-        if reach == ActionReach::OwnCities || culture != before.1 {
+        let _ = culture;
+        if reach == ActionReach::OwnCities {
             self.forget_route_partners(pid);
         }
     }
