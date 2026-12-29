@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_env as env  # noqa: E402
-from civ6_control import workshop  # noqa: E402
+from civ6_control import rivals, workshop  # noqa: E402
 from civ6_control.rivals import play, verify  # noqa: E402
 
 SCHEMA = """
@@ -219,10 +219,16 @@ class Outcome(unittest.TestCase):
 
     def test_reloads_with_no_old_strategy_cannot_prove_an_upgrade(self) -> None:
         fine = {"counts": {order: 1 for order in play.ORDERS}, "problems": []}
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        before, scripts = Path(folder.name), {"CivvisRivals.lua": "-- older\n", "a.sql": "-- rows\n"}
+        for name, text in scripts.items():
+            (before / name).write_bytes(text.encode())
         with self.assertRaisesRegex(ValueError, "no rival read a strategy"):
-            self.outcome(fine, before=Path("old"))
+            self.outcome(fine, before=before)
         old = {"counts": {**fine["counts"], "restored": 2}, "problems": []}
-        report = self.outcome(old, before=Path("old"))
+        report = self.outcome(old, before=before)
+        self.assertEqual(report["older_build"], rivals.build_id(scripts))
         self.assertEqual(report["older_saves"], len(play.RULESETS))
         self.assertEqual(report["restored_strategies"], 2)
 
