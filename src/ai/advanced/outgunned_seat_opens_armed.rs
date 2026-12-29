@@ -47,6 +47,9 @@ use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::think;
 
+/// Paid host queue heads that would finish before another opening shooter.
+pub(super) type OpeningFinishes = Vec<(u32, Item)>;
+
 /// The rivals' Combat Strength from difficulty, above ours, that arms the
 /// opening. Deity gives 4, Immortal 3; the rule was measured at Deity alone.
 pub(crate) const OUTGUNNED_BY: f64 = 4.0;
@@ -351,17 +354,59 @@ impl AdvancedAi {
                 .is_some_and(|time| time.is_finite() && turns <= time)
     }
 
+    /// Record the host's head before the adapter releases a queue it did
+    /// not start. Saved work and a short quote also fit a paused Settler.
+    pub fn observe_opening_finishes(&mut self, g: &Game, pid: usize) {
+        self.native_opening_finishes = None;
+        if !self.outgunned_seat_opens_armed
+            || pid != crate::game::MIRRORED_SEAT
+            || g.host_observed.is_empty()
+            || self.rival_rules_frozen
+            || g.turn > g.standard_duration(ARCHERS_UNTIL_STANDARD)
+            || g.player_unit_replacement(pid, crate::name!("archer")) == "archer"
+        {
+            return;
+        }
+        let finishing: Vec<_> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter_map(|cid| {
+                let head = g.cities[&cid].queue.first()?;
+                let turns = g.host_production_turns(cid, head)?;
+                let soon = turns == 1.0
+                    || (turns == 2.0 && matches!(head, Item::Unit { unit } if *unit == "settler"));
+                (soon && g.item_invested_production(cid, head) > 0.0).then(|| (cid, head.clone()))
+            })
+            .collect();
+        if !finishing.is_empty() {
+            self.native_opening_finishes = Some((g.turn, finishing));
+        }
+    }
+
+    pub(super) fn take_opening_finishes(&mut self, g: &Game, pid: usize) -> OpeningFinishes {
+        self.native_opening_finishes
+            .take()
+            .filter(|(turn, _)| *turn == g.turn && pid == crate::game::MIRRORED_SEAT)
+            .map(|(_, cities)| cities)
+            .unwrap_or_default()
+    }
+
     /// Put an Archer at the head of the queue that finishes it soonest while
     /// the opening holds fewer than [`OPENING_ARCHERS`] shooters. One claim a
     /// turn, made after every other writer of the queues.
-    pub(super) fn claim_opening_archer(&self, g: &mut Game, pid: usize) {
+    pub(super) fn claim_opening_archer(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        opening_finishes: &[(u32, Item)],
+    ) {
         let window = g.standard_duration(ARCHERS_FROM_STANDARD)
             ..=g.standard_duration(ARCHERS_UNTIL_STANDARD);
         if !window.contains(&g.turn) || !self.outgunned_for_opening_archers(g, pid) {
             return;
         }
-        let archer = crate::name!("archer");
-        let Some(strength) = g.rules.units.get(archer).map(|spec| spec.ranged_strength) else {
+        let base = crate::name!("archer");
+        let Some(strength) = g.rules.units.get(base).map(|spec| spec.ranged_strength) else {
             return;
         };
         let held = g
@@ -374,6 +419,14 @@ impl AdvancedAi {
                     && spec.ranged_strength >= strength
             })
             .count();
+        // Keep the ordinary Archer's strength as the threshold above.
+        // Maya and Nubia cannot train that unit. Use the same replacement
+        // for the queue count, saved progress, cost and both host quotes.
+        let archer = if self.rival_rules_frozen {
+            base
+        } else {
+            g.player_unit_replacement(pid, base)
+        };
         let item = Item::Unit { unit: archer };
         let cities = g.player_city_ids(pid);
         let training = cities
@@ -418,6 +471,38 @@ impl AdvancedAi {
         let Some((turns, city)) = pick else {
             return;
         };
+        // The new claim must not displace the last turn of paid work at
+        // peace. In Meroë on turns 43 and 44 of 20261213T020104Z an earlier
+        // Builder claim had already hidden the Settler. Keep those last two
+        // turns when the Archer would take at least as long. Never undo a
+        // defensive order or delay the first shooter.
+        if let Some((_, head)) = opening_finishes.iter().find(|(cid, _)| *cid == city) {
+            if held > 0
+                && !g.at_war_with_a_major(pid)
+                && !self.hint_city_in_reach_of_war(g, pid, city)
+                && g.host_production_turns(city, head).is_some_and(|due| {
+                    g.host_production_turns(city, &item)
+                        .is_some_and(|time| time.is_finite() && due <= time)
+                })
+            {
+                if matches!(head, Item::Unit { unit } if *unit == "settler")
+                    && matches!(g.cities[&city].queue.first(), Some(Item::Unit { unit }) if *unit == "builder")
+                    && g.apply(
+                        pid,
+                        &Action::Produce {
+                            city,
+                            item: head.clone(),
+                        },
+                    )
+                    .is_ok()
+                {
+                    think!(self.journal(), Military, Decision,
+                        "{} finishes its Settler before another Archer", g.cities[&city].name;
+                        "outgunned-seat-opens-armed: the host reports at most two turns left and a shooter is in the field");
+                }
+                return;
+            }
+        }
         if Self::finish_before_opening_archer(g, pid, city, &item, held) {
             think!(self.journal(), Military, Decision,
                 "{} finishes its current work before the next Archer", g.cities[&city].name;
@@ -499,7 +584,7 @@ mod no_barbarians_and_bbg_tests {
 
         let mut with_barbs = founded_game("immortal", true, BaseRuleset::Bbg);
         meet_stronger_rival(&mut with_barbs);
-        ai.claim_opening_archer(&mut with_barbs, 0);
+        ai.claim_opening_archer(&mut with_barbs, 0, &[]);
         let city = with_barbs.player_city_ids(0)[0];
         assert_ne!(
             with_barbs.cities[&city].queue.first(),
@@ -510,7 +595,7 @@ mod no_barbarians_and_bbg_tests {
         );
 
         let mut unmet_no_barbs = founded_game("immortal", false, BaseRuleset::Bbg);
-        ai.claim_opening_archer(&mut unmet_no_barbs, 0);
+        ai.claim_opening_archer(&mut unmet_no_barbs, 0, &[]);
         let city = unmet_no_barbs.player_city_ids(0)[0];
         assert_ne!(
             unmet_no_barbs.cities[&city].queue.first(),
@@ -525,7 +610,7 @@ mod no_barbarians_and_bbg_tests {
         let cap_pos = no_barbs.cities[&no_barbs.player_city_ids(0)[0]].pos;
         // Merely exploring a distant rival city without visible approaching
         // soldiers must not hijack peacetime opening queues.
-        ai.claim_opening_archer(&mut no_barbs, 0);
+        ai.claim_opening_archer(&mut no_barbs, 0, &[]);
         let city = no_barbs.player_city_ids(0)[0];
         assert_ne!(
             no_barbs.cities[&city].queue.first(),
@@ -543,7 +628,7 @@ mod no_barbarians_and_bbg_tests {
                 placed += 1;
             }
         }
-        ai.claim_opening_archer(&mut no_barbs, 0);
+        ai.claim_opening_archer(&mut no_barbs, 0, &[]);
         assert_eq!(
             no_barbs.cities[&city].queue.first(),
             Some(&Item::Unit {
@@ -587,7 +672,7 @@ mod no_barbarians_and_bbg_tests {
         let mut default_emp = founded_game("emperor", false, BaseRuleset::Bbg);
         meet_stronger_rival(&mut default_emp);
         default_emp.at_war.insert((0, 1));
-        ai.claim_opening_archer(&mut default_emp, 0);
+        ai.claim_opening_archer(&mut default_emp, 0, &[]);
         let dcity = default_emp.player_city_ids(0)[0];
         assert_ne!(
             default_emp.cities[&dcity].queue.first(),
@@ -603,7 +688,7 @@ mod no_barbarians_and_bbg_tests {
         let mut king = founded_game("king", false, BaseRuleset::Bbg);
         meet_stronger_rival(&mut king);
         king.at_war.insert((0, 1));
-        ai.claim_opening_archer(&mut king, 0);
+        ai.claim_opening_archer(&mut king, 0, &[]);
         let kcity = king.player_city_ids(0)[0];
         assert_ne!(
             king.cities[&kcity].queue.first(),
@@ -617,7 +702,7 @@ mod no_barbarians_and_bbg_tests {
         let mut emperor = founded_game("emperor", false, BaseRuleset::Bbg);
         meet_stronger_rival(&mut emperor);
         emperor.at_war.insert((0, 1));
-        ai.claim_opening_archer(&mut emperor, 0);
+        ai.claim_opening_archer(&mut emperor, 0, &[]);
         let ecity = emperor.player_city_ids(0)[0];
         assert_eq!(
             emperor.cities[&ecity].queue.first(),
@@ -652,7 +737,7 @@ mod no_barbarians_and_bbg_tests {
             pos: site,
         };
         rel_g.cities.get_mut(&rcity).unwrap().queue = vec![holy.clone()];
-        rel.claim_opening_archer(&mut rel_g, 0);
+        rel.claim_opening_archer(&mut rel_g, 0, &[]);
         assert_eq!(
             rel_g.cities[&rcity].queue.first(),
             Some(&holy),
@@ -660,7 +745,7 @@ mod no_barbarians_and_bbg_tests {
         );
 
         rel_g.at_war.insert((0, 1));
-        rel.claim_opening_archer(&mut rel_g, 0);
+        rel.claim_opening_archer(&mut rel_g, 0, &[]);
         assert_eq!(
             rel_g.cities[&rcity].queue.first(),
             Some(&Item::Unit {

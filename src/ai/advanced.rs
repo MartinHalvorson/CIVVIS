@@ -6866,6 +6866,9 @@ pub struct AdvancedAi {
     /// Opening queues before the native adapter releases foreign production.
     /// Consumed by this frame's Builder policy check.
     native_builder_review: Option<builder_policy::BuilderReview>,
+    /// Paid builds near completion before the native adapter
+    /// pauses queues. Consumed on this frame's planning board.
+    native_opening_finishes: Option<(u32, outgunned_seat_opens_armed::OpeningFinishes)>,
     /// Original capital's host queue before any production is paused on the
     /// planning clone. The interceptor only claims a genuinely open slot.
     native_capital_ground_queue_observation: Option<(u32, u32, bool)>,

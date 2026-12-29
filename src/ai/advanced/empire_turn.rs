@@ -35,6 +35,7 @@ struct HostReviews {
     builder: Option<builder_policy::BuilderReview>,
     upkeep: Option<host_government_deck::UpkeepReview>,
     campus: Option<campus_policy::CampusReview>,
+    opening_finishes: outgunned_seat_opens_armed::OpeningFinishes,
 }
 
 /// The queues the war holds, read before diplomacy can end it.
@@ -75,6 +76,7 @@ impl AdvancedAi {
             builder: self.native_builder_review.take(),
             upkeep: self.host_upkeep_review(g, pid),
             campus: self.host_campus_review(g, pid),
+            opening_finishes: self.take_opening_finishes(g, pid),
         };
         self.forget_the_last_turn(g, pid);
         self.notice_what_happened(g, pid);
@@ -1575,7 +1577,7 @@ impl AdvancedAi {
         self.compare_route_income(g, pid);
         // `outgunned-seat-opens-armed`: the opening's four Archers, after every
         // other writer of the queues. Exact no-op with the gene off.
-        self.claim_opening_archer(g, pid);
+        self.claim_opening_archer(g, pid, &reviews.opening_finishes);
         // `duel-grows-first-then-guards`: the Colosseum's three builds, and
         // the end of the turn's hold on Walls. No-op with the gene off.
         self.claim_the_colosseum(g, pid);

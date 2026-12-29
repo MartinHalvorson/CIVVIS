@@ -404,6 +404,7 @@ fn keep_paid_queues(
     let game = &mirror.game;
     ai.observe_native_frontier_wall_production(game, 0);
     ai.observe_native_builder_queue(game, 0, state.frame);
+    ai.observe_opening_finishes(game, 0);
     for city in &state.cities {
         let unit = city.producing.as_deref();
         let Some(unit) = unit.filter(|head| head.starts_with("UNIT_")) else {
