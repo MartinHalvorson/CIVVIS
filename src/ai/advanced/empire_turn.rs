@@ -580,10 +580,20 @@ impl AdvancedAi {
         // here leave the capital's missing defenders' price. See
         // `advanced/watched_capital_keeps_its_defender_gold.rs`.
         self.note_watched_capital_defender_reserve(g, pid);
-        // `science-gold-buys-the-library`: a standing Campus's next
-        // building, ahead of the tile, the Trader and the backlog Builder.
-        // See `advanced/science_gold_buys_the_library.rs`.
-        self.science_library_purchase(g, pid, plan);
+        // On large No-Barbarians planning boards during early Expansion (< 6
+        // cities), let a Science seat fund its open Trade Route Traders and
+        // worked-tile backlog Builders before spending Gold on Libraries,
+        // matching adaptive `civvis`'s early economy curve.
+        let defer_early_library_buy = self.large_no_barbarians_planning_game(g)
+            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && plan.strategy == GrandStrategy::Expansion
+            && g.player_city_ids(pid).len() < 6;
+        if !defer_early_library_buy {
+            // `science-gold-buys-the-library`: a standing Campus's next
+            // building, ahead of the tile, the Trader and the backlog Builder.
+            // See `advanced/science_gold_buys_the_library.rs`.
+            self.science_library_purchase(g, pid, plan);
+        }
         // `chokepoint-claim` + `encampment-seals-the-pass`: buy an unowned
         // ring-2/3 frontier mountain pass tile ahead of generic production
         // tiles at peace while keeping emergency defender, upkeep,
@@ -599,6 +609,9 @@ impl AdvancedAi {
         // the queues have not answered. See
         // `advanced/gold_buys_the_backlog_builder.rs`.
         self.backlog_builder_purchase(g, pid, plan);
+        if defer_early_library_buy {
+            self.science_library_purchase(g, pid, plan);
+        }
         held_acropolis_site
     }
 
@@ -1063,7 +1076,13 @@ impl AdvancedAi {
             self.redirect_repeatable_projects_for_force_gap(g, pid, plan);
             self.redirect_repeatable_projects_for_settlement_gap(g, pid, plan);
         }
-        if lane.specialized && lane.target == Some(VictoryTarget::Science) {
+        let science_still_expanding_large_nobarb = self.large_no_barbarians_planning_game(g)
+            && g.player_city_ids(pid).len() < plan.desired_cities
+            && !g.players[pid].techs.contains(&crate::name!("rocketry"));
+        if lane.specialized
+            && lane.target == Some(VictoryTarget::Science)
+            && !science_still_expanding_large_nobarb
+        {
             // The named research chain owns an idle Campus city before
             // ancillary reservations such as Envoy infrastructure, so a
             // one-off district cannot hide the Library/University debt.
