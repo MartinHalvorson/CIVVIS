@@ -38044,7 +38044,7 @@ function turnBlockers() {
       label: waiting.length === 1 ? "A unit needs orders" : `${waiting.length} units need orders`,
       button: "Unit needs orders",
       hint: waiting.length === 1 ? "1 waiting" : `${waiting.length} waiting`,
-      detail: "Move it, fortify it, or skip its turn.", act: () => advanceToNextActionUnit(true)});
+      detail: waiting.length === 1 ? "Move it, fortify it, or skip its turn." : "Move them, fortify them, or skip their turn.", act: () => advanceToNextActionUnit(true)});
   return out;
 }
 
@@ -38068,11 +38068,11 @@ function standingNotices() {
       label: "A Great Prophet awaits", detail: "Found a religion with them."});
   if (empire && me.governor_titles_available > 0)
     out.push({kind: "governor", icon: "♜", tone: "good", topic: "governor",
-      label: "A Governor Title is unspent",
+      label: me.governor_titles_available === 1 ? "A Governor Title is unspent" : "Governor Titles are unspent",
       detail: `${me.governor_titles_available} title${me.governor_titles_available === 1 ? "" : "s"} available.`});
   if (empire && me.envoys_free > 0)
     out.push({kind: "envoy", icon: "◈", tone: "good", topic: "envoy",
-      label: "Envoys are waiting",
+      label: me.envoys_free === 1 ? "An Envoy is waiting" : "Envoys are waiting",
       detail: `${me.envoys_free} envoy${me.envoys_free === 1 ? "" : "s"} to send to a city-state.`});
   for (const alert of state.barbarian_alerts || []) {
     if (!Array.isArray(alert.camp)) continue;
