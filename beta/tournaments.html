@@ -2176,9 +2176,11 @@
         line("In the pool", num(p.pool));
         if (p.games != null) line("Games", num(p.games));
         tip.hidden = false;
-        const scale = (plot.clientWidth || W) / W;
+        const plotW = plot.clientWidth || W, scale = plotW / W;
         const wide = tip.offsetWidth || 200;
-        tip.style.left = Math.max(0, x * scale > (plot.clientWidth || W) / 2 ? x * scale - wide - 10 : x * scale + 10) + "px";
+        const px = x * scale;
+        const raw = px > plotW / 2 ? px - wide - 10 : px + 10;
+        tip.style.left = Math.max(0, Math.min(Math.max(0, plotW - wide), raw)) + "px";
       };
       const nearest = (event) => {
         const frame = svg.getBoundingClientRect();

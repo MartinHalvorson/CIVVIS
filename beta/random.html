@@ -2505,11 +2505,15 @@
       }
       tip.hidden = false;
       const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
-      let x = event.pageX + pad, y = event.pageY + pad;
-      if (x + w > window.scrollX + document.documentElement.clientWidth - 8) x = event.pageX - w - pad;
-      if (y + h > window.scrollY + window.innerHeight - 8) y = event.pageY - h - pad;
-      tip.style.left = x + "px";
-      tip.style.top = y + "px";
+      const px = event.pageX != null ? event.pageX : (event.clientX || 0) + window.scrollX;
+      const py = event.pageY != null ? event.pageY : (event.clientY || 0) + window.scrollY;
+      const minX = window.scrollX + 8, maxX = Math.max(minX, window.scrollX + document.documentElement.clientWidth - w - 8);
+      const minY = window.scrollY + 8, maxY = Math.max(minY, window.scrollY + window.innerHeight - h - 8);
+      let x = px + pad, y = py + pad;
+      if (x > maxX) x = px - w - pad;
+      if (y > maxY) y = py - h - pad;
+      tip.style.left = Math.max(minX, Math.min(maxX, x)) + "px";
+      tip.style.top = Math.max(minY, Math.min(maxY, y)) + "px";
     };
     const hideTip = () => { tip.hidden = true; };
 
@@ -6576,11 +6580,13 @@
       }
       tip.hidden = false;
       const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
+      const maxX = Math.max(8, document.documentElement.clientWidth - w - 8);
+      const maxY = Math.max(8, window.innerHeight - h - 8);
       let x = event.clientX + pad, y = event.clientY + pad;
-      if (x + w > document.documentElement.clientWidth - 8) x = event.clientX - w - pad;
-      if (y + h > window.innerHeight - 8) y = event.clientY - h - pad;
-      tip.style.left = Math.max(0, x) + "px";
-      tip.style.top = Math.max(0, y) + "px";
+      if (x > maxX) x = event.clientX - w - pad;
+      if (y > maxY) y = event.clientY - h - pad;
+      tip.style.left = Math.max(8, Math.min(maxX, x)) + "px";
+      tip.style.top = Math.max(8, Math.min(maxY, y)) + "px";
     };
     const hideTip = () => { if (tip) tip.hidden = true; };
 
@@ -6958,11 +6964,13 @@
       }
       tip.hidden = false;
       const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
+      const maxX = Math.max(8, document.documentElement.clientWidth - w - 8);
+      const maxY = Math.max(8, window.innerHeight - h - 8);
       let x = event.clientX + pad, y = event.clientY + pad;
-      if (x + w > document.documentElement.clientWidth - 8) x = event.clientX - w - pad;
-      if (y + h > window.innerHeight - 8) y = event.clientY - h - pad;
-      tip.style.left = Math.max(4, x) + "px";
-      tip.style.top = Math.max(4, y) + "px";
+      if (x > maxX) x = event.clientX - w - pad;
+      if (y > maxY) y = event.clientY - h - pad;
+      tip.style.left = Math.max(8, Math.min(maxX, x)) + "px";
+      tip.style.top = Math.max(8, Math.min(maxY, y)) + "px";
     };
     const hideTip = () => { if (tip) tip.hidden = true; };
     // A fixed tooltip would stay where it is while its chart scrolls away.
