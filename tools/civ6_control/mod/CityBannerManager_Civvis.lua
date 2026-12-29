@@ -7,7 +7,7 @@ if type(changed) ~= "function" or type(OnCityVisibilityChanged) ~= "function"
 		or type(OnDistrictVisibilityChanged) ~= "function" or type(OnImprovementVisibilityChanged) ~= "function" then return; end
 local held = nil;
 function OnLocalPlayerChanged(...)
-	local open = ExposedMembers and ExposedMembers.CivvisSoloOpen;
+	local open = ExposedMembers and (ExposedMembers.CivvisSoloHandoff or ExposedMembers.CivvisSoloOpen);
 	local previous = held;
 	held = nil;
 	if open and open.paired then
@@ -22,7 +22,8 @@ function OnLocalPlayerChanged(...)
 end
 local function visible(callback)
 	return function(...)
-		if held and held == ExposedMembers.CivvisSoloOpen and held.paired and Game.GetLocalPlayer() == held.seat then return; end
+		if held and held.paired and held == (ExposedMembers.CivvisSoloHandoff or ExposedMembers.CivvisSoloOpen)
+				and Game.GetLocalPlayer() == held.seat then return; end
 		return callback(...);
 	end
 end

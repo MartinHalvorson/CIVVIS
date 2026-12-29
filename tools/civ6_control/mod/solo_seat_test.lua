@@ -448,6 +448,15 @@ local function privacy(embedded, yields, volume, quit, changes)
 		fire(h.hooks.changed, 0) -- an echo before the first change
 		h.frame(.5); h.frame(.5)
 		assert(h.X.CivvisSoloViewer == 0 and #h.sent == 0 and writes == 0, "slow pending publication")
+		if changes == "late" then
+			-- A queued embassy finished the turn in gameplay. Six updates
+			-- into the next seat the UI finally published the old changes.
+			local previous = h.X.CivvisSoloOpen
+			h.close(1); h.open(2)
+			for _ = 1, 6 do h.frame(.01) end
+			assert(h.X.CivvisSoloOpen ~= previous and h.X.CivvisSoloHandoff == previous)
+			assert(h.X.CivvisSoloViewer == 0 and (h.alpha or .7) == .7 and writes == 0)
+		end
 		h.processing = true
 		for _, id in ipairs(queued) do
 			h.localPlayer = id
@@ -468,11 +477,16 @@ local function privacy(embedded, yields, volume, quit, changes)
 			exact()
 		end
 		h.processing = nil
-		assert(h.over and #h.sent == 1 and h.sent[1].as == 1 and h.slot[1] == 3)
-		assert(h.X.CivvisSoloViewer == nil and on == yields and city ~= yields and added == 2)
+		assert(not h.X.CivvisSoloHandoff and h.X.CivvisSoloViewer == nil)
+		assert(on == yields and city ~= yields and added == 2)
 		assert(restored == (yields and 0 or 1), "refresh only a changed panel")
 		assert(h.alpha == .7 and not h.cover and not h.input(nil, 65) and writes == 0)
-		h.close(1); h.open(2); h.frame(.05)
+		if changes == "late" then
+			assert(#h.sent == 0 and not h.over, "late playback must not end the new turn")
+		else
+			assert(h.over and #h.sent == 1 and h.sent[1].as == 1 and h.slot[1] == 3)
+			h.close(1); h.open(2); h.frame(.05)
+		end
 		assert(h.slot[1] == 1 and h.localPlayer == 0 and h.observer == 0 and h.alpha == .7 and writes == 0)
 		return
 	end
@@ -540,6 +554,7 @@ end
 for _, embedded in ipairs({true, false}) do
 	for _, initial in ipairs({true, false}) do
 		privacy(embedded, initial, 73, false, true)
+		privacy(embedded, initial, 73, false, "late")
 		for _, quit in ipairs({true, false}) do
 			privacy(embedded, initial, 73, quit)
 			privacy(embedded, initial, 0, quit)
@@ -581,6 +596,66 @@ for _, mode in ipairs({"lost", "refused", "split", "already", "reload", "inactiv
 	else
 		assert(#h.sent == 0, mode)
 	end
+end
+
+-- Inspecting a city while waiting should survive the stock UI's
+-- DeselectAllCities on both changes. Re-read the city on the return.
+for _, mode in ipairs({"own", "changed", "closed", "foreign", "lost", "captured", "unit", "city", "menu", "talk", "lens"}) do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	fire(h.hooks.loaded); h.toFirst()
+	local ui = h.shared.UI
+	local function city(id, owner)
+		return {GetID=function() return id end, GetOwner=function() return owner end}
+	end
+	local current, selected = city(8, mode == "foreign" and 1 or 0)
+	ui.GetHeadSelectedCity = function() return current end
+	ui.GetHeadSelectedUnit = function() return mode == "unit" and {} or nil end
+	ui.GetInterfaceMode = function() return "selection" end
+	h.shared.CityManager = {GetCity = function(person, id)
+		if person == 0 and mode ~= "lost" then return city(id, mode == "captured" and 2 or 0) end
+	end}
+	ui.SelectCity = function(c, center) selected = {c:GetID(), center, h.localPlayer} end
+	h.agent.UI.RequestAction("end")
+	local open = h.X.CivvisSoloOpen
+	for _ = 1, 12 do h.frame(.05); if open.prepared then break end end
+	assert(open.prepared and open.paired)
+	if mode == "closed" or mode == "changed" then
+		current = mode == "changed" and city(9, 0) or nil
+		h.frame(.05)
+	end
+	current, h.localPlayer = nil, 1
+	fire(h.hooks.changed, 1)
+	assert(not selected)
+	if mode == "city" then current = city(10, 0) end
+	if mode == "menu" then h.menu = {IsHidden=function() return false end} end
+	if mode == "talk" then h.sessions["0:2"] = 1 end
+	if mode == "lens" then ui.GetInterfaceMode = function() return "lens" end end
+	h.localPlayer = 0
+	fire(h.hooks.changed, 0)
+	if mode == "own" or mode == "changed" then
+		assert(selected and selected[1] == (mode == "own" and 8 or 9) and selected[2] == false and selected[3] == 0, mode)
+	else
+		assert(not selected, mode)
+	end
+end
+
+-- If gameplay already advanced and no UI change arrives, keep the
+-- notification filter until playback drains, then discard it. The
+-- person can still use the map throughout, without another End Turn.
+do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	fire(h.hooks.loaded); h.toFirst()
+	h.agent.UI.RequestAction("end")
+	for _ = 1, 12 do h.frame(.05); if h.X.CivvisSoloHandoff then break end end
+	assert(h.X.CivvisSoloHandoff and h.X.CivvisSoloHandoff.presses == 1)
+	h.close(1); h.open(2)
+	h.processing = true
+	for _ = 1, 12 do h.frame(.5) end
+	assert(h.X.CivvisSoloViewer == 0 and (h.alpha or .7) == .7)
+	h.processing = nil
+	for _ = 1, 12 do h.frame(.5) end
+	assert(not h.X.CivvisSoloHandoff and not h.X.CivvisSoloViewer and (h.alpha or .7) == .7)
+	assert(not h.cover and #h.sent == 0 and h.active == 2)
 end
 
 for _, screen in ipairs({"TechTree", "CivicsTree"}) do

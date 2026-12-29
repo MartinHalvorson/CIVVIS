@@ -418,6 +418,12 @@ class TrialTests(unittest.TestCase):
             log.write_text(good if enabled else good.replace("true", "false"))
             self.assertEqual(w.handoff_report(log, [1, 2], enabled),
                              dict(seats=[1, 2], restored=2, same_frame=True, yields=enabled))
+        log.write_text(good * 2)
+        self.assertEqual(w.handoff_report(log, [1, 2], True, rounds=2)["restored"], 4)
+        for missing in (good, good + away + home, good + (away + home) * 2):
+            log.write_text(missing)
+            with self.assertRaisesRegex(ValueError, "coverage"):
+                w.handoff_report(log, [1, 2], True, rounds=2)
         for bad in ("", "CIVVISLAB handoff error\n", away + home, good + away,
                     good.replace("true 0 0", "true 0 0.1"), good.replace("false false", "true false"),
                     good.replace("false false", "false true"), good.replace("true 0 0", "true nil 0"),

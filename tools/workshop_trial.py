@@ -277,10 +277,10 @@ def handoff_options(options: Path, fresh: bool) -> None:
         raise RuntimeError("missing trial yield or sound options")
 
 
-def handoff_report(records: Path, expected: list[int], yields: bool, *, trace: bool = False) -> dict:
+def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: int = 1, trace: bool = False) -> dict:
     """Every private change must return in the same UI frame, without fading or muting."""
     frames, returns = [], 0
-    seen, sampled = set(), set()
+    seen, sampled = {}, set()
     pending = None
     with records.open(encoding="utf-8-sig", errors="replace") as stream:
         for line in stream:
@@ -316,9 +316,12 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, trace: b
                 if (pending is not None or viewer != "0" or float(alpha) != 0
                         or icons != "false" or city != "false"):
                     raise ValueError("rival information exposed during a handoff")
-                seen.add(int(player))
+                seat = int(player)
+                seen[seat] = seen.get(seat, 0) + 1
                 pending = stamp
-    if not seen or seen != set(expected) or pending is not None or (trace and sampled != seen):
+    # The game verifier requires each seat to finish every round. Do not
+    # let a missing pair in a later round pass on first-round coverage.
+    if not seen or seen != dict.fromkeys(expected, rounds) or pending is not None or (trace and sampled != seen.keys()):
         raise ValueError("missing handoff coverage")
     result = dict(seats=sorted(seen), restored=returns, same_frame=True, yields=yields)
     if trace:
@@ -670,7 +673,8 @@ class Trial(lab.Game):
             report["no_bonuses"] = workshop_fair.verify(records, SIZES[self.size], self.first, self.until,
                                                         reload=not self.fresh)
         if self.check_handoffs:
-            report["handoffs"] = handoff_report(records, expected, self.fresh, trace=self.trace_mixer)
+            report["handoffs"] = handoff_report(records, expected, self.fresh, rounds=self.until - self.first + 1,
+                                                trace=self.trace_mixer)
         if self.native:
             # Check the recorded inputs here, independently of the later output comparison.
             from workshop_live_replay import capture

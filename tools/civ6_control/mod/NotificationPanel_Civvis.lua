@@ -31,7 +31,7 @@ local dismissed = OnNotificationDismissed;
 if changed then
 	function OnLocalPlayerChanged(...)
 		local id = Game.GetLocalPlayer();
-		local open = ExposedMembers and ExposedMembers.CivvisSoloOpen;
+		local open = ExposedMembers and (ExposedMembers.CivvisSoloHandoff or ExposedMembers.CivvisSoloOpen);
 		local previous = retained;
 		retained = nil;
 		if borrowed(id) then

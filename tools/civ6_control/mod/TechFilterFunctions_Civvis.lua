@@ -17,7 +17,7 @@ LuaEvents.CivvisSoloPlaying.Add(function()
 	end
 	local held = nil;
 	local function changed(id, ...)
-		local open = ExposedMembers.CivvisSoloOpen;
+		local open = ExposedMembers.CivvisSoloHandoff or ExposedMembers.CivvisSoloOpen;
 		local previous = held;
 		held = nil;
 		if open and open.paired then

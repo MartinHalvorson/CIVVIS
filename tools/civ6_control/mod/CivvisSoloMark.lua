@@ -189,18 +189,38 @@ local function menuUp()
 	local menu = ContextPtr:LookUpControl("/InGame/TopOptionsMenu");
 	return menu and (not menu:IsHidden() or (UIManager and UIManager:IsInPopupQueue(menu)));
 end
+local function shows(view)
+	local screen = ContextPtr:LookUpControl("/InGame/" .. view);
+	return screen ~= nil and not screen:IsHidden();
+end
+-- SelectedUnit.lua:407-428 clears city selection on both player changes.
+-- Remember only the id while the person can still change their mind.
+local function inspect(open)
+	open.inspected = nil;
+	local city = UI.GetHeadSelectedCity and UI.GetHeadSelectedCity();
+	if city and city:GetOwner() == open.person and UI.GetInterfaceMode() == InterfaceModeTypes.SELECTION then
+		open.inspected = city:GetID();
+	end
+end
+local function reselect(open)
+	if UI.GetHeadSelectedCity() or UI.GetHeadSelectedUnit() or UI.GetInterfaceMode() ~= InterfaceModeTypes.SELECTION
+			or menuUp() or shows("DiplomacyActionView") or shows("DiplomacyDealView") or shows("EndGameMenu") then return; end
+	-- A city may have fallen in the meantime. Do not move the camera.
+	local city = CityManager.GetCity(open.person, open.inspected);
+	if city and city:GetOwner() == open.person then UI.SelectCity(city, false); end
+end
 -- A new UI context may load before the old one's shutdown. Retire the
 -- old guard first. Its delayed callbacks must leave the next game alone.
 local function restore()
 	if X.CivvisSoloRestore ~= restore then return; end
-	X.CivvisSoloViewer = nil;
+	X.CivvisSoloViewer, X.CivvisSoloHandoff = nil, nil;
 	for layer in pairs(hidden) do pcall(restoreYield, layer); end
 	for bus in pairs(muted) do pcall(volume, bus, false); end
 	if not next(hidden) and not next(muted) then X.CivvisSoloRestore = nil; end
 end
 if X.CivvisSoloRestore then
 	pcall(X.CivvisSoloRestore);
-	X.CivvisSoloViewer, X.CivvisSoloRestore = nil, nil;
+	X.CivvisSoloViewer, X.CivvisSoloHandoff, X.CivvisSoloRestore = nil, nil, nil;
 end
 local function protect(brief)
 	X.CivvisSoloViewer, X.CivvisSoloRestore = view.me, restore;
@@ -256,20 +276,27 @@ end
 local function thinks(open)
 	return open.close == nil and open.asked == nil and open.prepared == nil and not open.borrowed;
 end
--- Arm notification filtering before the core can publish the first
--- change. Leave the player's screen and sound alone while it is queued.
-local paired = nil;
+-- A diplomatic action can finish a turn in gameplay several frames
+-- before the UI receives either local player change. Keep the UI's
+-- handoff separate from the active turn until the return arrives.
+local LATE = 5;
 local function updateView(open, dt)
+	local paired = X.CivvisSoloHandoff;
 	if paired then
 		if Game.GetLocalPlayer() ~= paired.person then
 			-- Even a client that splits the two changes across frames
 			-- must never draw the rival's yields or accept their input.
 			beginView(paired);
-		elseif view or paired ~= open or not paired.paired then
-			paired = nil;
+		elseif view or not paired.paired then
 			endView();
 		else
-			return;
+			pcall(inspect, paired);
+			if paired == open then return; end
+			-- Only a lost event needs a timeout. Cover no frames while
+			-- the person is still local and the changes are queued.
+			paired.lag = (UI.IsProcessingMessages() or UI.IsGameCoreBusy()) and 0 or (paired.lag or 0) + dt;
+			if paired.presses and paired.lag < LATE then return; end
+			endView();
 		end
 	end
 	if view == nil then
@@ -446,7 +473,6 @@ end
 -- Ask the core to finish moves and make the seat local. In a saved game
 -- (parity-v8soloback-20261225T112414Z) all 339 requests made in that same
 -- call still went to player 0. Wait for the interface to catch up.
-local LATE = 5;
 -- Once the rival is local the interface knows whether End Turn was
 -- taken. Late operations can arrive in the next seat's turn (237 sent
 -- after completion in parity-back58b-20261225T123326Z).
@@ -468,13 +494,13 @@ end
 local canPair = cfg.RequireHarness == true and Events.LocalPlayerChanged ~= nil;
 if canPair then
 	Events.LocalPlayerChanged.Add(function(player)
-		local open = paired;
+		local open = X.CivvisSoloHandoff;
 		if not open or not thisMark or X.CivvisSoloMark ~= thisMark then return; end
 		local id = Game.GetLocalPlayer();
 		if player ~= nil and player ~= id then return; end
 		if id == open.person and view then
-			paired = nil;
 			endView();
+			if open.inspected then pcall(reselect, open); end
 		elseif id == open.seat then
 			beginView(open, true);
 			-- An embassy or denouncement queued with the switch can end
@@ -491,12 +517,14 @@ end
 local function press(open, waking)
 	if open.asked ~= nil or open.prepared ~= nil or leaving(open) then return; end
 	if not waking then
+		if X.CivvisSoloHandoff and X.CivvisSoloHandoff ~= open then return; end
 		if canPair and not open.presses and not open.borrowed and Game.GetLocalPlayer() == open.person then
 			if view then endView(); end
-			paired, open.paired = open, true;
+			pcall(inspect, open);
+			X.CivvisSoloHandoff, open.paired = open, true;
 			X.CivvisSoloViewer, X.CivvisSoloRestore = open.person, restore;
 		else
-			paired, open.paired = nil, nil;
+			X.CivvisSoloHandoff, open.paired = nil, nil;
 			beginView(open);
 		end
 	end
@@ -555,10 +583,6 @@ local function ready(open)
 			or (X.CivvisSoloApp ~= nil and open.close == "agent"));
 	end
 	return open.marked ~= false;
-end
-local function shows(view)
-	local screen = ContextPtr:LookUpControl("/InGame/" .. view);
-	return screen ~= nil and not screen:IsHidden();
 end
 -- Civ VI's own remarks (thanks for a friendship, a warning about troops) can be left
 -- waiting too, for the core brings them up only when it next has something to do. With

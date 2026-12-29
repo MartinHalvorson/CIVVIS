@@ -207,7 +207,8 @@ def checked_trial(new: dict) -> str:
         seats = game.get("seats")
         require(isinstance(seats, list) and seats and seats == trial["seats"] == proof.get("seats")
                 and proof.get("yields") is yields and proof.get("same_frame") is True
-                and type(proof.get("restored")) is int and proof["restored"] >= len(seats),
+                and type(game.get("turns")) is int and type(proof.get("restored")) is int
+                and game["turns"] == proof["restored"] >= len(seats),
                 "incomplete handoff coverage")
         if trace:
             require(type(proof.get("mixer_writes")) is int and proof["mixer_writes"] == 0

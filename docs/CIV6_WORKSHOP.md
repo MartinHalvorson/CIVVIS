@@ -830,8 +830,8 @@ python3 tools/workshop_trial.py ~/AI-fix-stage/content --turns 5 --live-rules --
 
 The simulated human samples the HUD, both yield layers, three saved sound
 levels and the UI clock at each local player change and during event
-processing. Each rival must be covered while local. The human's full HUD
-and original yield setting must return in the same frame.
+processing. Every completed rival turn must have one protected switch
+and a return in the same frame with the full HUD and original yield setting.
 Two games use unmodified files, with yields on at first and off after
 reload. The lab enables the mixer with master output muted in the disposable
 profile. With audio disabled the game reports 100 for all three levels.
@@ -846,9 +846,11 @@ the same machine and save, `mixer.handoffs.frame_ms` gives the 95th and
 99th percentiles, the longest frame and the count above 100 ms.
 
 Also listen during normal play with the current subscription's save.
-Check effects, music and speech across several rounds, including a rival
-exploring outside your sight. Open Options while a rival plays. Check that
-your notifications, camera, volumes and map controls stay as you left them.
+On a Huge map with 11 opponents, check effects, music and speech across
+several rounds, including a rival exploring outside your sight. Inspect
+a city while a rival plays. Close it and pan the map, then open Options.
+Check that the city stays closed and your notifications, camera, volumes
+and map controls stay as you left them.
 
 ### Review the Workshop page for each release
 
@@ -1404,8 +1406,10 @@ Saves are ordinary Single Player saves.
    covers the rival's HUD and yield layers during the switch, and restores
    them on return. Normally this all happens between draws, without a fade
    or a volume change. The game keeps the player's city banners, technology
-   tree and position in the civics tree. It rebuilds the notification
-   list on return only if the player's alerts changed during the switch.
+   tree and position in the civics tree. The mod restores an inspected
+   city without moving the camera if the player still owns the city and
+   has no newer selection. It rebuilds the notification list on return
+   only if the player's alerts changed during the switch.
 5. If a change spans a draw, the mod keeps the view protected. If the
    callback never comes or the turn stays open, it checks for outstanding
    diplomacy and can retry with the rival held local. During a longer

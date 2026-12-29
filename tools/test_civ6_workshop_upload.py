@@ -170,7 +170,7 @@ class UploadTest(unittest.TestCase):
         hashes = {k: hashlib.sha256(v.encode()).hexdigest() for k, v in new["files"].items()}
         digest = hashlib.sha256(json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         def game(enabled):
-            return dict(tested=dict(package_sha256=digest), seats=[1], reported_applied=2,
+            return dict(tested=dict(package_sha256=digest), seats=[1], turns=1, reported_applied=2,
                         handoffs=dict(seats=[1], restored=1, same_frame=True, yields=enabled))
         mixer = game(True)
         mixer["tested"]["mixer_trace"] = True
@@ -195,7 +195,8 @@ class UploadTest(unittest.TestCase):
                         dict(data, mixer=dict(data["mixer"], handoffs=dict(seats=[1], restored=1, quiet_switches=0))),
                         dict(data, mixer=dict(data["mixer"], handoffs=dict(seats=[1], restored=0, quiet_switches=1))),
                         altered(checked_frames=0), altered(mixer_writes=1), altered(mixer_writes=False),
-                        altered(same_frame=False), altered(yields=False),
+                        altered(same_frame=False), altered(yields=False), altered(restored=2),
+                        dict(data, turns=2), dict(data, resume=dict(data["resume"], turns=True)),
                         dict(data, handoffs=dict(data["handoffs"], same_frame=False)),
                         dict(data, resume=data["mixer"]),
                         dict(data, seats=[2]), dict(data, resume=dict(data, resume=None)),
