@@ -335,6 +335,40 @@ fn legacy_protects_victory_cards_during_recovery_war_and_spaceport_gaps() {
     );
 }
 
+/// The card costs a quarter of all Science. Only the launch it cheapens, with
+/// an Apostle to make it and a rival faith to answer, is worth that.
+#[test]
+fn the_inquisition_card_waits_for_a_launch_that_answers_a_threat() {
+    let mut rel = AdvancedAi::targeting(VictoryTarget::Religion);
+    rel.enable_republican_legacy_claims_its_seat();
+    let mut g = one_amenity_short("strategos");
+    g.players[0].religion = Some("Hinduism".to_string());
+    g.players[1].religion = Some("Buddhism".to_string());
+    g.players[0].age = "dark".to_string();
+    g.world_era = 2;
+    let cid = g.player_city_ids(0)[0];
+    let pos = g.cities[&cid].pos;
+    let faiths = &mut g.cities.get_mut(&cid).unwrap().pressure;
+    faiths.clear();
+    faiths.insert("Hinduism".to_string(), 1000.0);
+    let apostle = g.spawn_unit("apostle", 0, pos);
+    g.units.get_mut(&apostle).unwrap().religion = Some("Hinduism".to_string());
+    let wants = |g: &mut Game| {
+        g.board_written();
+        let now = rel.policy_outlook(g, 0, GrandStrategy::Religion);
+        rel.wanted_cards(g, &now).wants("inquisition")
+    };
+    assert!(!wants(&mut g), "no rival faith near");
+    let faiths = &mut g.cities.get_mut(&cid).unwrap().pressure;
+    faiths.insert("Buddhism".to_string(), 700.0);
+    assert!(wants(&mut g), "a rival faith at 70% of ours");
+    g.players[0].counters.insert("inquisition".to_string(), 1);
+    assert!(!wants(&mut g), "launched already");
+    g.players[0].counters.remove("inquisition");
+    g.remove_unit(apostle);
+    assert!(!wants(&mut g), "no Apostle to launch it");
+}
+
 #[test]
 fn religion_founder_protects_simultaneum_and_scripture_from_builder_cards_orders_and_legacy() {
     let mut g = one_amenity_short("simultaneum");
