@@ -8,7 +8,7 @@ use civvis::setup::{
     BaseRuleset, GameSpeed, MapScript, MapSize, MapTopology, StartPosition, TurnStructure,
     WorldAge, PREMIER_MAPS,
 };
-use civvis::simultaneous::{step_cycle, SimultaneousCensus};
+use civvis::simultaneous::{step_observed_cycle, SimultaneousCensus};
 use civvis::strategies::{self, PlayerStrategy};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -297,7 +297,7 @@ impl Practice {
             let turn = g.turn;
             let start = g.log.len();
             let next_id = g.next_id;
-            if !step_cycle(&mut g, &mut ais, 1, &mut counts) || counts.aborted {
+            if !step_observed_cycle(&mut g, &mut ais, &mut counts) || counts.aborted {
                 return Err(format!("aborted {arm} on seed {}, turn {turn}", g.seed));
             }
             if let Some(plans) = &mut planning {
@@ -332,7 +332,7 @@ impl Practice {
             "speed":g.game_speed.id(),"limit":g.max_turns,"turn_structure":g.turn_structure.id(),
             "majors":N,"minors":MINORS,"teams":false,
             "victories":g.victory_conditions,"difficulty":g.difficulty,"bonuses":g.seat_cheat_levels,
-            "observation":"player","refuse":self.refuse.map(Refusal::id),
+            "observation":"player","visibility":"after_upkeep","refuse":self.refuse.map(Refusal::id),
         });
         let meta = json!({
             "format":"civvis-ffa-1","seed":seed,"map":self.map.id(),"seat":self.seat,

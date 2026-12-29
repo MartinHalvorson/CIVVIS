@@ -42,6 +42,23 @@ conclusions.
   before the game transfers anything. It does not model negotiation or
   the delay of a reply. Keep these records separate from ordinary games.
 
+## What each player sees
+
+At each seat's turn after upkeep, the host makes a separate board from
+that player's observations. This happens **before** the player receives
+control. Orders on that copy can change its plan, but moving a Scout
+or claiming a city-state cannot expose a unit hidden at the start of
+planning. Two players can each expect to become Suzerain and finish tied.
+In that case neither may have planned using the city-state's hidden army.
+
+The host resolves the orders on the real simulation board. New sight
+becomes available at the next observation. This is conservative for a
+player who could see a successful movement immediately in the game.
+Look for `settings.visibility` set to `after_upkeep` in both records.
+The simulator can settle a quoted exchange between two computer players
+immediately. Such a swap measures the in-game trade model. Only a
+recorded human response can establish acceptance by a human.
+
 ## Read a pair
 
 Add `--through 80` to stop at the start of turn 80. The ordinary turn

@@ -76,6 +76,7 @@ fn cloned_openings_replay_and_cutoff_does_not_end_a_match() {
     assert_eq!(b["samples"][0]["turn"], 1);
     assert_eq!(b["samples"][1]["turn"], 3);
     assert_eq!(b["settings"]["limit"], 250);
+    assert_eq!(b["settings"]["visibility"], "after_upkeep");
     assert_eq!(b["result"]["finished"], false);
     assert!(b["result"]["winner"].is_null());
     assert!(b["result"]["first"].is_null());
