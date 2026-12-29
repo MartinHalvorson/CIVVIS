@@ -1030,7 +1030,7 @@ mod tests {
 
     #[test]
     fn large_no_barbarians_board_arms_lane_great_people_with_parity() {
-        let mut g = Game::new_full(6, 74, 46, 811_003, 250, 0, false);
+        let g = Game::new_full(6, 74, 46, 811_003, 250, 0, false);
         assert!(g.barb_pid.is_none());
         let plan = expansion_plan();
         let ai = AdvancedAi::targeting(VictoryTarget::Science);

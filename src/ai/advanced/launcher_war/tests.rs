@@ -219,7 +219,7 @@ fn a_bomber_out_of_range_rebases_toward_the_pad() {
 
 #[test]
 fn large_no_barbarians_board_arms_war_raids_the_pads_with_parity() {
-    let mut g = Game::new_full(6, 74, 46, 811_004, 250, 0, false);
+    let g = Game::new_full(6, 74, 46, 811_004, 250, 0, false);
     assert!(g.barb_pid.is_none());
     let ai = AdvancedAi::new();
     assert!(!ai.war_raids_the_pads);
