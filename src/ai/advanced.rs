@@ -15867,16 +15867,28 @@ impl AdvancedAi {
                     && !g.victory_conditions.religious)
                 || science_founded_overflow);
         let age_deadline = self.age_closing_deadline(g, pid);
+        let culture_faith_reserve = self.plays_planning_rules()
+            && self.active_victory_target(g) == Some(VictoryTarget::Culture)
+            && (g.players[pid]
+                .civics
+                .contains(&crate::name!("conservation"))
+                || g.players[pid].civics.contains(&Self::rock_band_civic(g)));
         let faith_reserve = match strategy {
             GrandStrategy::Religion => 250.0,
             GrandStrategy::Culture if g.players[pid].civics.contains(&Self::rock_band_civic(g)) => {
                 700.0
             }
+            _ if culture_faith_reserve => g.game_speed.scale(1_400.0).max(500.0),
             _ => 100.0,
         } + if science_founded_overflow && g.victory_conditions.religious {
             500.0
         } else {
             0.0
+        };
+        let faith_reserve = if culture_faith_reserve {
+            faith_reserve.max(g.game_speed.scale(1_400.0).max(500.0))
+        } else {
+            faith_reserve
         };
         let faith_reserve = faith_reserve
             // See `advanced/culture_band_bank.rs` (and
@@ -16089,13 +16101,23 @@ impl AdvancedAi {
                     continue;
                 }
                 // On a Culture seat, never spend Faith on off-lane Generals or
-                // Admirals; keep Faith for National Parks, Rock Bands, and
-                // Cultural Great People.
+                // Admirals; and once Conservation (Naturalists) or the
+                // Industrial Era arrives, keep Faith exclusively for National
+                // Parks, Rock Bands, and Cultural creators (Writers, Artists,
+                // Musicians) rather than burning it on Merchants/Engineers/
+                // Scientists.
+                let culture_midgame_non_creator = self.active_victory_target(g)
+                    == Some(VictoryTarget::Culture)
+                    && (g.players[pid]
+                        .civics
+                        .contains(&crate::name!("conservation"))
+                        || g.world_era >= 4)
+                    && !matches!(kind, "writer" | "artist" | "musician");
                 if self.plays_planning_rules()
                     && culture_seat
                     && currency == "faith"
                     && !closes_age
-                    && matches!(kind, "general" | "admiral")
+                    && (matches!(kind, "general" | "admiral") || culture_midgame_non_creator)
                 {
                     continue;
                 }
@@ -18590,7 +18612,18 @@ impl AdvancedAi {
         // A second eye is valuable only while it does not deepen the live
         // war-economy deficit. The ordinary governor's recovery branch takes
         // precedence unless the existing emergency-garrison exception applies.
-        if self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
+        // On Pangaea all majors share one landmass; skip idle sea-scout
+        // Galleys/early ships until deep-ocean crossing is open and a contact
+        // gap actually remains late in the game.
+        let pangaea_skip_sea_scout = self.plays_planning_rules()
+            && g.map_script == crate::setup::MapScript::Pangaea
+            && g.map.width >= 44
+            && g.player_city_ids(pid).len() >= 2
+            && (!BasicAi::naval_recon_can_cross_ocean(g, pid)
+                || !self.base.contact_gap_open(g, pid)
+                || g.turn < g.standard_duration(120));
+        if pangaea_skip_sea_scout
+            || self.live_war_economy_requires_recovery(g, pid, &self.counts(g, pid))
             || (self.plays_planning_rules() && plan.strategy == GrandStrategy::Recovery)
             || !self.base.naval_recon_is_the_missing_arm(g, pid)
             || self.base.naval_recon_yields_to_land_recon(g, pid)
