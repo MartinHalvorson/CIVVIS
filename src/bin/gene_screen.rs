@@ -2108,6 +2108,14 @@ struct Row {
     score_share: f64,
     /// 1 = highest score among majors.
     rank: usize,
+    /// ⭐ The share of the other majors this seat finished ahead of: 1 for a win,
+    /// then by how close to winning the last board had each
+    /// ([`civvis::game_elo::finish`]). A game tells about twice as much about how
+    /// well a seat played this way as by its win alone (docs/ELO.md, "In self-play").
+    /// `None` in rows written before 2026-12-29 and in a game that ended with no
+    /// winner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    finish: Option<f64>,
     cities: usize,
     alive: bool,
     /// Whole-game wall seconds; every seat of one game carries the same value.
@@ -3920,6 +3928,7 @@ fn row_for_seat(
             0.0
         },
         rank,
+        finish: None,
         cities: game.player_city_ids(seat).len(),
         alive: game.players[seat].alive,
         secs,
@@ -9241,6 +9250,7 @@ mod tests {
             score: 0,
             score_share: if win { 0.4 } else { 0.2 },
             rank: 1,
+            finish: None,
             cities: 0,
             alive: true,
             secs: 0.0,

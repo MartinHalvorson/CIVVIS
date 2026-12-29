@@ -188,6 +188,28 @@ METRICS: dict[str, MetricSpec] = {
         precision=1,
         description="Share of games ending with our original capital still held.",
     ),
+    "finish_pp": MetricSpec(
+        key="finish_pp",
+        label="Finish Δ",
+        unit="pp",
+        higher_is_better=True,
+        precision=1,
+        description=(
+            "Share of rivals we finished ahead of: all of them for a win, else by how close "
+            "to winning each was at the end."
+        ),
+    ),
+    "game_elo": MetricSpec(
+        key="game_elo",
+        label="Game Elo Δ",
+        unit="",
+        higher_is_better=True,
+        precision=0,
+        description=(
+            "Points the game adds to our rating: 220 for the win and 160 for the share of rivals "
+            "finished ahead of (docs/ELO.md)."
+        ),
+    ),
 }
 
 ALL_METRIC_KEYS: tuple[str, ...] = (
@@ -203,7 +225,12 @@ ALL_METRIC_KEYS: tuple[str, ...] = (
     "t100_production",
     "kd_ratio",
     "capital_held_pp",
+    "finish_pp",
+    "game_elo",
 )
+
+#: What Game Elo gives for a win and for finishing ahead of every rival.
+GAME_ELO = json.loads((ROOT / "data" / "game_elo.json").read_text(encoding="utf-8"))
 
 
 @dataclass(frozen=True)
@@ -875,6 +902,19 @@ def _t100_production(row: dict[str, Any]) -> float:
     return 0.0
 
 
+def _finish(row: dict[str, Any], others: Sequence[dict[str, Any]]) -> float:
+    """The share of the other majors this seat finished ahead of. Rows written before
+    2026-12-29 do not say how close each came to winning: the final Score stands in."""
+    if row.get("finish") is not None:
+        return float(row["finish"])
+    if row.get("win"):
+        return 1.0
+    score = float(row.get("score", 0.0))
+    behind = [0.0 if r.get("win") else 0.5 * (float(r.get("score", 0.0)) <= score) + 0.5 * (float(r.get("score", 0.0)) < score)
+              for r in others]
+    return math.fsum(behind) / len(behind) if behind else 0.0
+
+
 def _field_marks(row: dict[str, Any], recorded: set[str], rival_science_turn: int | None = None
                  ) -> dict[str, float]:
     """What the field did to the measured seat, for `field_check`. A game with
@@ -982,6 +1022,7 @@ def extract_game_records(path: Path) -> tuple[dict[str, Any], list[GameRecord]]:
                 effective_turn = rival_win_turn if rival_win_turn is not None else turn
                 turn_margin = -float(turn_limit - min(effective_turn, turn_limit))
 
+            finish = _finish(m, others)
             metric_values = {
                 "win_pp": 100.0 if win else 0.0,
                 "alive_t80_pp": 100.0 if _alive_at_turn(m, 80) else 0.0,
@@ -995,6 +1036,8 @@ def extract_game_records(path: Path) -> tuple[dict[str, Any], list[GameRecord]]:
                 "t100_production": _t100_production(m),
                 "kd_ratio": kd_ratio,
                 "capital_held_pp": 100.0 if m.get("capital_held") else 0.0,
+                "finish_pp": 100.0 * finish,
+                "game_elo": GAME_ELO["win_gain"] * win + GAME_ELO["place_gain"] * finish,
             }
             records.append(
                 GameRecord(
@@ -2260,18 +2303,20 @@ def render_markdown(report: dict[str, Any]) -> str:
 
     # Primary comparison table
     primary = list(profile.primary_metrics)
+    # The finish and Game Elo stand beside the verdict's own metrics and count toward none.
+    shown = [*primary, *(k for k in ("finish_pp", "game_elo") if k not in primary)]
     has_blocks = any(item.get("block_confirmation") for item in report["results"])
     header_cols = [
         "Deity Rank",
         "Gene",
         "Prince Rank / Default / Diff",
-        *(METRICS[k].label for k in primary),
+        *(METRICS[k].label for k in shown),
         "Comp z",
         *(("Block Comp z", "Blocks") if has_blocks else ()),
         "Prince vs Deity",
     ]
     lines.append("| " + " | ".join(header_cols) + " |")
-    align_cols = ["---:", "---", "---", *("---:" for _ in primary), "---:"]
+    align_cols = ["---:", "---", "---", *("---:" for _ in shown), "---:"]
     if has_blocks:
         align_cols.extend(["---", "---"])
     align_cols.append("---")
@@ -2293,7 +2338,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             str(v.get("deity_rank", "—")),
             tag_cell,
             p_cell,
-            *(_fmt_short_delta(item["metrics"][k]) for k in primary),
+            *(_fmt_short_delta(item["metrics"][k]) for k in shown),
             f"{v['composite_z']:+.2f}",
         ]
         if has_blocks:
@@ -2321,7 +2366,8 @@ def render_markdown(report: dict[str, Any]) -> str:
     detail_metrics = list(
         dict.fromkeys(
             list(primary)
-            + ["win_pp", "alive_t80_pp", "alive_t100_pp", "cities_lost_100", "score_ratio", "turn_margin", "cities_taken", "t100_production", "kd_ratio"]
+            + ["win_pp", "alive_t80_pp", "alive_t100_pp", "cities_lost_100", "score_ratio", "turn_margin", "cities_taken", "t100_production", "kd_ratio",
+               "finish_pp", "game_elo"]
         )
     )
     for item in report["results"]:
