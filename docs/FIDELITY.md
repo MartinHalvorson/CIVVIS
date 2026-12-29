@@ -1877,6 +1877,8 @@ stops giving its yields, 1 Housing and 2 Amenities, though the city is still the
 Capital. A Wonder's effects stop in its own city (Machu Picchu's Gold,
 Stonehenge's Faith, the Colosseum's Amenity) and across the empire: Favor from
 three city-states we led fell from 6 to 3 on the turn Országház was ruined.
+The policy slot of one goes too, and since 2026-12-28 so does the card in it, as
+when the sea takes the Wonder. Not known: a logged strike on a Wonder with a slot.
 We went on counting them all. On 755 city-turns with such a ruin, the share of
 yields forecast exactly:
 

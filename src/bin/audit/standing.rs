@@ -86,8 +86,17 @@ fn audit_buildings(g: &Game, before: &Before, reported: &mut Reported, found: &m
             );
         }
         if let Some(had) = before.population.get(&city.id) {
-            // One from its Food, and one from Angkor Wat or a village.
-            if city.pop > had + 2 {
+            // One from its Food, one from Angkor Wat or a village, and one from
+            // each city Theodoric's Goths found nearby.
+            let founded = if g.has_ability(city.owner, "mer_gothic_migration") {
+                let new = |other: &&City| {
+                    other.owner == city.owner && !before.population.contains_key(&other.id)
+                };
+                g.cities.values().filter(new).count() as i32
+            } else {
+                0
+            };
+            if city.pop > had + 2 + founded {
                 found.violation(
                     "a city grew by more than two in a turn",
                     format!("t{turn} {}: {had} to {}", city.name, city.pop),
@@ -219,6 +228,11 @@ fn may_stand(g: &Game, improvement: Name, tile: &Tile) -> bool {
     let canadian = improvement == "farm"
         && tile.terrain == "tundra"
         && g.players.iter().any(|player| player.civ == "Canada");
+    // The league opens the Desert to Mali in the same way.
+    let malian = improvement == "farm"
+        && tile.terrain == "desert"
+        && g.base_ruleset.uses_bbg()
+        && g.players.iter().any(|player| player.civ == "Mali");
     // An eruption takes a Bonus resource and may leave the improvement on it, pillaged
     // (docs/FIDELITY.md, 52 of 81 in live games).
     let on_ash = tile.resource.is_none()
@@ -226,6 +240,7 @@ fn may_stand(g: &Game, improvement: Name, tile: &Tile) -> bool {
         && (g.nbrs(tile.pos).into_iter())
             .any(|beside| (g.map.get(beside)).is_some_and(|tile| g.rules.is_volcano(tile)));
     canadian
+        || malian
         || on_ash
         || (spec.terrain.is_empty() && spec.feature.is_empty() && spec.resources.is_empty())
         || spec.terrain.contains(&tile.terrain)
