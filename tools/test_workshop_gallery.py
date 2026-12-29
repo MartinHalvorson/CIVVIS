@@ -80,6 +80,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             "CIVVIS open playbooks",
             "Hide HUD between turns",
             "Reports → Global",
+            "CIVVIS ready",
             "CIVVIS active",
             "Additional Content → Mods",
             "RHAI, Real Strategy, AI+",
@@ -99,7 +100,7 @@ class WorkshopGalleryTest(unittest.TestCase):
 
         # Card 4: connects real Civ VI verification with live browser simulator.
         proof = cards["04-real-civ6-and-simulator.jpg"]
-        for phrase in ("Verified in Real Civ VI", "Try Live in Browser", "AI Debugger", "civvis.ai"):
+        for phrase in ("Tested in Our Simulator", "Verified in Real Civ VI", "Try Live in Browser", "AI Debugger", "civvis.ai"):
             self.assertIn(phrase, proof)
 
         # Card 5: in-game tools, victory threat alerts, offline Your Elo, and between-turns QoL.
@@ -113,8 +114,10 @@ class WorkshopGalleryTest(unittest.TestCase):
             "Your Elo",
             "Reports → Global",
             "Quick Deals",
+            "Pan or zoom the map",
             "Faster CIVVIS turns",
             "Hide HUD between turns",
+            "CIVVIS last sightings",
         ):
             self.assertIn(phrase, tools)
 

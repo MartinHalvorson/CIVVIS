@@ -228,12 +228,16 @@ class SetupPage(unittest.TestCase):
                        "2. CIVVIS engine plans offline", "3. Civ VI validates every rule",
                        "Stock Firaxis AI", "Weight-tweak AI mods",
                        "CIVVIS's own AI engine", "Zero hidden cheats, full fog of war",
+                       "8 distinct strategies built and tested across millions of simulator games",
                        "In-game tools & alerts", "Offline Your Elo",
                        "Install free Steam Workshop mod (3 steps)",
                        "Meet all 8 strategies", "Compare bonus tiers"):
             self.assertIn(phrase, compare)
         for anchor in ('id="strategies"', 'id="bonus-levels"', 'id="faq"'):
             self.assertIn(anchor, card)
+        hero = PAGE[PAGE.index('<div class="bt-hero">'):PAGE.index('<section id="steam-workshop"')]
+        for href in ('href="#steam-workshop"', 'href="#strategies"', 'href="#bonus-levels"', 'href="#ai-compare"', 'href="#desktop-app"'):
+            self.assertIn(href, hero)
 
     def test_windows_and_mac_are_tabs_at_the_top(self):
         main = PAGE[PAGE.index('<main class="shell" id="bt-setup">'):]
