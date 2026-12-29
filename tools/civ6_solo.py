@@ -585,7 +585,7 @@ class Table:
             n = len(rivals)
             period, founder = 5, None
             barred = event.get("no_religion")
-            if n in (3, 5) and "open" in event and enabled == set(RACES.values()) and isinstance(barred, list):
+            if n in (3, 5, 7) and "open" in event and enabled == set(RACES.values()) and isinstance(barred, list):
                 for offset in range(1, n):
                     seat = rivals[(offset - seed) % n]
                     if seat not in barred:
