@@ -709,6 +709,10 @@ fn the_training_raid_needs_a_known_target_and_an_open_border_for_war() {
     g.turn = 36;
     assert!(review(&g, true).is_none());
     g.spawn_unit("warrior", 0, (12, 11));
+    assert!(review(&g, true).is_none());
+    g.spawn_unit("archer", 0, (11, 12));
+    g.spawn_unit("warrior", 0, (12, 10));
+    g.spawn_unit("archer", 0, (12, 12));
     for turn in [35, 36, 65, 66] {
         g.turn = turn;
         assert!(review(&g, false).is_none());
@@ -1289,4 +1293,188 @@ fn a_city_disposition_closes_the_peace_menu_until_resolved() {
     assert!(!ask.terms_available(&g, 0));
     g.apply(0, &Action::KeepCity { city }).unwrap();
     assert!(ask.terms_available(&g, 0));
+}
+
+fn train_view(g: &Game, budget: usize) -> Vec<Order> {
+    let v = g.player_decision_view(0);
+    let clocks = races::Trends::default().read(&v, 0);
+    let mut b = table::Borders::default();
+    b.review(&v, 0, &clocks, true, budget).1
+}
+fn declares(g: &Game, budget: usize) -> bool {
+    train_view(g, budget)
+        .iter()
+        .any(|o| o.action == Action::DeclareWar { player: 1 })
+}
+fn ready_army() -> Game {
+    let mut g = situation();
+    g.turn = 36;
+    for (kind, pos) in [
+        ("archer", (12, 11)),
+        ("archer", (11, 12)),
+        ("warrior", (12, 10)),
+        ("warrior", (12, 12)),
+    ] {
+        g.spawn_unit(kind, 0, pos);
+    }
+    g
+}
+#[test]
+fn march_needs_real_takers_and_a_current_view() {
+    let mut g = ready_army();
+    assert!(declares(&g, 16));
+    assert!(!declares(&g, 4));
+    g.turn = 35;
+    assert!(!declares(&g, 16));
+    g.turn = 42;
+    let id = g.unit_ids_at((12, 12))[0];
+    g.units.get_mut(&id).unwrap().hp = 55;
+    assert!(!declares(&g, 16));
+    let id = g.unit_ids_at((12, 10))[0];
+    g.units.get_mut(&id).unwrap().kind = civvis::name!("scout");
+    assert!(!declares(&g, 16));
+}
+#[test]
+fn march_respects_a_treaty_or_heavy_walls() {
+    let mut g = ready_army();
+    let city = g.city_at((14, 11)).unwrap();
+    g.cities.get_mut(&city).unwrap().wall_hp = 100;
+    assert!(!declares(&g, 16));
+    g.cities.get_mut(&city).unwrap().wall_hp = 0;
+    assert!(declares(&g, 16));
+    g.players[0].friends_until.insert(1, 54);
+    g.players[1].friends_until.insert(0, 54);
+    assert!(!declares(&g, 16));
+}
+#[test]
+fn march_uses_observed_territory_and_never_crosses_a_rival_border() {
+    let mut g = situation();
+    g.turn = 35;
+    g.spawn_unit("warrior", 0, (12, 11));
+    g.spawn_unit("archer", 0, (8, 12));
+    let target = g.city_at((14, 11)).unwrap();
+    g.map.tiles.get_mut(&(9, 12)).unwrap().owner_city = Some(target);
+    g.board_written();
+    let pos = (24, 13);
+    let mut unseen = g.clone();
+    let uid = unseen.spawn_unit("warrior", 1, pos);
+    unseen.map.tiles.get_mut(&pos).unwrap().terrain = civvis::name!("desert");
+    unseen.board_written();
+    assert!(
+        !unseen.player_can_see(0, pos) && !unseen.player_decision_view(0).units.contains_key(&uid)
+    );
+    let read = |g: &Game| {
+        train_view(g, 16)
+            .into_iter()
+            .map(|x| x.action)
+            .collect::<Vec<_>>()
+    };
+    let orders = read(&g);
+    assert_eq!(orders, read(&unseen));
+    let mut v = g.player_decision_view(0);
+    let mut observed = false;
+    for a in orders {
+        if let Action::MoveTo { unit, to } = a {
+            let route = v.route_preview(unit, to).unwrap();
+            assert!(!route.is_empty());
+            for (p, t) in route {
+                assert_eq!(t, 0);
+                assert!(v.player_can_see(0, p));
+                assert_ne!(v.map.get(p).unwrap().owner_city, Some(target));
+            }
+            observed = true;
+        }
+        v.apply(0, &a).unwrap();
+    }
+    assert!(observed);
+}
+#[test]
+fn march_requires_a_legal_treasury_and_queues_real_training() {
+    let mut g = situation();
+    g.turn = 30;
+    for id in g.player_city_ids(0) {
+        g.cities.get_mut(&id).unwrap().pop = 5;
+    }
+    g.spawn_unit("warrior", 0, (12, 11));
+    g.players[0].gold = 1.;
+    g.players[0].gold_per_turn = 0.;
+    g.players[0].techs.insert(civvis::name!("archery"));
+    // Bare Grassland produces too little for a timely army.
+    assert!(train_view(&g, 16)
+        .iter()
+        .all(|o| !matches!(o.action, Action::Produce { .. })));
+    for t in g.map.tiles.values_mut() {
+        t.terrain = civvis::name!("plains");
+        t.hills = true;
+    }
+    g.board_written();
+    assert!(g
+        .player_city_ids(0)
+        .into_iter()
+        .any(|c| g.city_yields(c).production >= 4.));
+    let mut v = g.player_decision_view(0);
+    let orders = train_view(&g, 16);
+    let mut homes = std::collections::BTreeSet::new();
+    for a in orders {
+        if let Action::Produce { city, ref item } = a.action {
+            assert!(v.can_produce(0, city, item));
+            assert!(homes.insert(city));
+        }
+        v.apply(0, &a.action).unwrap();
+    }
+    assert!(!homes.is_empty() && homes.len() <= 2);
+    assert_eq!(v.players[0].gold, 1.);
+    g.players[0].gold_per_turn = -2.;
+    assert!(train_view(&g, 16)
+        .iter()
+        .all(|o| !matches!(o.action, Action::Produce { .. })));
+}
+#[test]
+fn march_continues_only_when_supported_and_alone() {
+    let mut g = ready_army();
+    let mut desk = table::Borders::default();
+    let view = g.player_decision_view(0);
+    let clocks = races::Trends::default().read(&view, 0);
+    let launch = desk.review(&view, 0, &clocks, true, 16).1;
+    assert!(launch.iter().any(|x| x.reason == "raid_drill"));
+    g.at_war.insert((0, 1));
+    g.turn += 1;
+    let view = g.player_decision_view(0);
+    let clocks = races::Trends::default().read(&view, 0);
+    let current = desk.review(&view, 0, &clocks, true, 16).0;
+    assert!(current.assault);
+    let mut ordinary = table::Borders::default();
+    assert!(!ordinary.review(&view, 0, &clocks, true, 16).0.assault);
+    g.at_war.insert((0, 2));
+    g.turn += 1;
+    let view = g.player_decision_view(0);
+    let clocks = races::Trends::default().read(&view, 0);
+    assert!(!desk.review(&view, 0, &clocks, true, 16).0.assault);
+}
+
+#[test]
+fn a_march_arrives_and_keeps_its_position_for_the_rest_of_the_turn() {
+    let mut g = situation();
+    g.turn = 35;
+    g.spawn_unit("warrior", 0, (12, 11));
+    let archer = g.spawn_unit("archer", 0, (10, 12));
+    let mut v = g.player_decision_view(0);
+    let clocks = races::Trends::default().read(&v, 0);
+    let mut b = table::Borders::default();
+    let (terms, orders) = b.review(&v, 0, &clocks, true, 16);
+    let mut found = false;
+    terms.apply(&mut v);
+    for order in orders {
+        v.apply(0, &order.action).unwrap();
+        if let Action::MoveTo { unit, to } = order.action {
+            if unit == archer {
+                found = true;
+                assert_eq!(v.units[&unit].pos, to);
+                let back = Action::MoveTo { unit, to: (10, 12) };
+                let blocked = v.host_gate.take().unwrap().refuses(&mut v, 0, &back);
+                assert_eq!(blocked, Some("wait for support"));
+            }
+        }
+    }
+    assert!(found);
 }

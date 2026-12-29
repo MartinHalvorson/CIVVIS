@@ -3,6 +3,7 @@
 //! how long we have been fighting, even when the combat journal is off.
 use super::{races::Finish, Action, Game, Order};
 use civvis::game::{ActionFamilies, ActionGate};
+mod column;
 mod targets;
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,6 +19,7 @@ struct Front {
 
 #[derive(Default)]
 pub(super) struct Borders {
+    muster: Option<u32>,
     fronts: BTreeMap<usize, Front>,
     contacts: BTreeMap<usize, Contact>,
     held: BTreeMap<u32, Home>,
@@ -74,6 +76,8 @@ pub(super) struct Terms {
     defer_pact: BTreeSet<usize>,
     pub(super) no_exchange: BTreeSet<usize>,
     defer_peace: BTreeSet<usize>,
+    training: BTreeMap<u32, civvis::game::Item>,
+    waiting: BTreeMap<u32, Option<civvis::Pos>>,
     no_war: BTreeSet<usize>,
     no_pact: BTreeSet<usize>,
     no_access: BTreeSet<usize>,
@@ -142,6 +146,24 @@ impl Terms {
     }
     fn reason(&self, a: &Action) -> Option<&'static str> {
         match a {
+            Action::Produce { city, item }
+                if self.training.get(city).is_some_and(|x| x != item) =>
+            {
+                Some("complete current training")
+            }
+            Action::Move { unit, to } | Action::MoveTo { unit, to }
+                if self
+                    .waiting
+                    .get(unit)
+                    .is_some_and(|slot| *slot != Some(*to)) =>
+            {
+                Some("wait for support")
+            }
+            Action::Swap { unit, other }
+                if self.waiting.contains_key(unit) || self.waiting.contains_key(other) =>
+            {
+                Some("wait for support")
+            }
             Action::DeclareWar { player } | Action::DeclareWarWithCasusBelli { player, .. }
                 if self.no_war.contains(player) =>
             {
@@ -284,8 +306,6 @@ impl Borders {
         let mut guard = None;
         let mut closest = i32::MAX;
         let mut strike = None;
-        let mut pressure = None;
-        let mut pressure_dist = i32::MAX;
         let own = v.military_power(pid);
         let own_finish = table.get(&pid).copied().unwrap_or_default();
         let fighting = v.at_war_with_a_major(pid);
@@ -364,7 +384,12 @@ impl Borders {
                 }
                 let spent = losses.saturating_sub(front.initial_losses) >= 2
                     || v.turn.saturating_sub(front.last_breach) >= 6;
-                if !can_deny
+                // Sustain only the original prepared front. Ordinary
+                // exits resume on loss of support, sight or progress.
+                if raid && sole_front && !spent && column::maintain(v, pid, j, self.muster) {
+                    terms.assault = true;
+                    terms.defer_peace.insert(j);
+                } else if !can_deny
                     && !(goal.can_take && goal.damage > 65)
                     && (spent || abandon || !objective && elapsed >= 5)
                 {
@@ -389,7 +414,9 @@ impl Borders {
             {
                 guard = cover(v, pid, j);
             }
-            if !can_deny && (!objective || fighting || abandon && !clock.closing) && !pressure_test
+            // The training seat must earn its declaration on the border.
+            if raid && v.turn <= 65
+                || !can_deny && (!objective || fighting || abandon && !clock.closing)
             {
                 terms.no_war.insert(j);
             }
@@ -436,10 +463,6 @@ impl Borders {
                     secure = Some(j);
                     closest = d;
                 }
-                if pressure_test && !fighting && d <= 12 && d < pressure_dist && v.turn >= 36 {
-                    pressure = Some(j);
-                    pressure_dist = d;
-                }
             }
         }
         let mut orders = terms.replies(v, pid, &talks, &mut exits);
@@ -459,6 +482,18 @@ impl Borders {
         if let Some(guard) = guard {
             orders.push(guard);
         }
+        let pressure = if raid && !fighting && (22..=65).contains(&v.turn) {
+            // If the force is still preparing, let the ordinary Siege
+            // planner handle the remaining inputs with no forced war.
+            let Some(player) = self.prepare(v, pid, remaining, &mut terms, &mut orders) else {
+                return (terms, orders);
+            };
+            terms.no_war.remove(&player);
+            terms.no_pact.insert(player);
+            Some(player)
+        } else {
+            None
+        };
         let secure = renew.or(secure.filter(|_| v.turn.is_multiple_of(4)));
         if !exits.is_empty() || pressure.is_some() || secure.is_some() {
             let legal = if fighting {

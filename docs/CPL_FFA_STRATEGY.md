@@ -19,12 +19,21 @@ opening checkpoint cannot establish who would have won.
 
 ## Put the economy under pressure
 
-`ffa-raid` is a practice opponent. It uses Siege and leaves itself free to
-attack nearby players between turns 32 and 65. From turn 36 through 65,
-it can initiate a war against a nearby known neighbor on the legal menu.
-Soldiers already in reach can press the frontier on the declaration turn.
-It has no information about which seat we are measuring. It may target
-a different neighbor or never get the opportunity.
+`ffa-raid` is a practice opponent based on Siege. Starting on turn 22,
+it can assemble troops near a known town. It trains through turn 51
+using ordinary production, aiming for three melee and three ranged
+units. It leaves at least one city out of this special training plan.
+Staging routes need visible, unoccupied land outside rival territory.
+
+From turn 36 through 65, this opponent looks for a town in sight with
+at most 30 wall HP and enough nearby friendly population to have a
+chance of holding it. It needs four fit soldiers within three tiles,
+including two able to take the town, and at least five inputs remaining.
+An existing pact remains binding. The legal menu must permit the war.
+A single offensive front can postpone peace while support and sight
+last, until two military losses or six turns without progress.
+The opponent has no information about which seat we are measuring.
+It may target a different neighbor or never get the opportunity.
 
 ```sh
 target/games/civvis ffa --reference jack --candidate ffa \
