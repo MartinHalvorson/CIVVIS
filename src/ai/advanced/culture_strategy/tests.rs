@@ -1129,3 +1129,92 @@ fn planning_culture_sweeps_open_borders_through_player_view_and_boosts_uncovered
         "planning Culture route bonus ({planning_bonus}) should decisively outbid legacy ({legacy_bonus})"
     );
 }
+
+#[test]
+fn bbg_culture_routes_neighborhood_capitalism_social_media_and_admits_steel_early() {
+    let mut options = crate::game::GameOptions::new(2, 24, 16, 44_992, 250, 0);
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    options.barbarians = false;
+    let mut g = Game::new_with(options);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|u| g.units[u].kind == "settler")
+        .unwrap();
+    g.apply(0, &crate::game::Action::FoundCity { unit: settler })
+        .unwrap();
+    let cid = g.player_city_ids(0)[0];
+    let nbr = g.nbrs(g.cities[&cid].pos)[0];
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .districts
+        .insert(crate::name!("neighborhood"), nbr);
+    g.players[0].government = Some("democracy".to_string());
+    g.players[0].civics.insert(crate::name!("humanism"));
+    g.players[0].civics.insert(crate::name!("conservation"));
+    g.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.skip_opening_book();
+    ai.enable_culture_cold_war_window();
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+
+    // 1. BBG Culture seat with a standing Neighborhood prioritizes Capitalism
+    //    (+10 Tourism Shopping Mall) right after Conservation, while frozen skips it.
+    assert_eq!(ai.culture_civic_goal(&g, 0), Some("capitalism"));
+    assert_eq!(frozen.culture_civic_goal(&g, 0), Some("cultural_heritage"));
+
+    // 2. Post-Space-Race BBG Culture prioritizes Social Media (+50% route Tourism)
+    //    ahead of Tier-4 filler.
+    g.players[0]
+        .civics
+        .insert(crate::name!("cultural_heritage"));
+    g.players[0].civics.insert(crate::name!("environmentalism"));
+    g.players[0].civics.insert(crate::name!("space_race"));
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    assert_eq!(
+        ai.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &plan),
+        Some("social_media")
+    );
+    assert_eq!(
+        frozen.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &plan),
+        None
+    );
+
+    // 3. Before turn 125 specialization, a Renaissance (era 3) Culture seat still
+    //    admits Flight steps past a Medieval tech backlog instead of stalling.
+    g.turn = 80;
+    g.world_era = 3;
+    g.players[0].techs.extend(
+        g.rules
+            .techs
+            .iter()
+            .filter(|(_, spec)| spec.era < 3)
+            .map(|(tech, _)| *tech),
+    );
+    g.players[0].techs.extend(
+        g.rules.tech_ancestors["flight"]
+            .iter()
+            .map(|t| crate::name::Name::new(t)),
+    );
+    g.players[0].techs.insert(crate::name!("printing"));
+    g.players[0]
+        .techs
+        .remove(&crate::name!("celestial_navigation"));
+    g.players[0].research = None;
+    ai.advanced_research(&mut g, 0, &plan);
+    assert_eq!(
+        g.players[0].research.as_deref(),
+        Some("flight"),
+        "Renaissance Culture seat should admit Flight ahead of Medieval backfill"
+    );
+}
