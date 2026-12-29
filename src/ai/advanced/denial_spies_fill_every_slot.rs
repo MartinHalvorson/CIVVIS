@@ -246,6 +246,62 @@ impl AdvancedAi {
             })
     }
 
+    /// Whether `denial-spies-fill-every-slot-3` is currently training a
+    /// speculative stand-in Spy (no rival has Rocketry or a Spaceport yet).
+    pub(super) fn denial_is_stand_in(&self, g: &Game, pid: usize) -> bool {
+        self.plays_planning_rules()
+            && self.denial_spies_fill_every_slot_on(g)
+            && self.denial_spy_racers(g, pid).is_empty()
+    }
+
+    /// Whether a speculative stand-in Spy (before any rival reaches Rocketry
+    /// or Spaceports) should spare a core economy/victory district or building
+    /// at the head of `cid`. Real space racers keep full urgent displacement.
+    pub(super) fn denial_stand_in_keeps_core_head(
+        &self,
+        g: &Game,
+        cid: u32,
+        stand_in: bool,
+    ) -> bool {
+        if !stand_in {
+            return false;
+        }
+        g.cities
+            .get(&cid)
+            .and_then(|city| city.queue.first())
+            .is_some_and(|item| match item {
+                Item::District { district, .. } => matches!(
+                    g.district_family(*district).as_str(),
+                    "campus"
+                        | "industrial_zone"
+                        | "commercial_hub"
+                        | "harbor"
+                        | "holy_site"
+                        | "encampment"
+                        | "government_plaza"
+                ),
+                Item::Building { building } => {
+                    g.rules.buildings.get(building).is_some_and(|spec| {
+                        matches!(
+                            spec.replaces.unwrap_or(*building).as_str(),
+                            "library"
+                                | "university"
+                                | "research_lab"
+                                | "workshop"
+                                | "factory"
+                                | "market"
+                                | "bank"
+                                | "lighthouse"
+                                | "shipyard"
+                                | "shrine"
+                                | "temple"
+                        ) || building.as_str().contains("power_plant")
+                    })
+                }
+                _ => false,
+            })
+    }
+
     /// Under the gene, order the claim's candidates by the host's quote for
     /// a Spy when every one carries a finite positive quote: fewest turns,
     /// then most Production, then the lowest id. Leaves them alone

@@ -105,3 +105,74 @@ fn keeps_expropriation_when_a_city_actually_trains_a_settler() {
         g.players[0].policies
     );
 }
+
+#[test]
+fn planning_keeps_colonization_when_an_early_settler_is_briefly_paused_with_banked_work() {
+    let mut g = Game::new_full(2, 24, 16, 44_771, 250, 0, false);
+    g.turn = 41;
+    g.world_era = 1;
+    let cap = g.found_city_for(0, (8, 8), None);
+    for civic in [
+        "code_of_laws",
+        "early_empire",
+        "foreign_trade",
+        "craftsmanship",
+        "state_workforce",
+        "political_philosophy",
+        "recorded_history",
+    ] {
+        g.players[0].civics.insert(Name::new(civic));
+    }
+    g.players[0].techs.insert(crate::name!("writing"));
+    g.players[0].government = Some("classical_republic".to_string());
+    g.players[0].policies = [crate::name!("colonization"), crate::name!("urban_planning")]
+        .into_iter()
+        .collect();
+    let settler = Item::Unit {
+        unit: crate::name!("settler"),
+    };
+    let library = Item::Building {
+        building: crate::name!("library"),
+    };
+    let city = g.cities.get_mut(&cap).unwrap();
+    city.pop = 3;
+    city.districts.insert(crate::name!("campus"), city.pos);
+    city.queue = vec![settler.clone()];
+    city.production = 20.0;
+    g.board_written();
+    g.current = 0;
+    g.apply(
+        0,
+        &Action::Produce {
+            city: cap,
+            item: library,
+        },
+    )
+    .expect("fixture: library pauses settler");
+    assert!(
+        g.item_invested_production(cap, &settler) > 0.0,
+        "fixture: paused settler retains banked production"
+    );
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_settler_card_needs_a_settler();
+
+    let mut live = g.clone();
+    ai.strategic_policies(&mut live, 0, GrandStrategy::Science);
+    assert!(
+        live.players[0].policies.contains(&crate::name!("colonization")),
+        "planning seat keeps Colonization during a brief Library pause over a banked early Settler; got {:?}",
+        live.players[0].policies
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = g;
+    frozen.strategic_policies(&mut frozen_g, 0, GrandStrategy::Science);
+    assert!(
+        !frozen_g.players[0]
+            .policies
+            .contains(&crate::name!("colonization")),
+        "frozen rival preserves legacy Colonization eviction when Settler is not at head"
+    );
+}
