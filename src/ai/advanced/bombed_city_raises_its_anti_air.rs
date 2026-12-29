@@ -153,7 +153,7 @@ impl AdvancedAi {
     /// hostile bomber reaches it. `None` with the gene off or for a city that
     /// is neither.
     pub(super) fn bombed_city_covered(&self, g: &Game, pid: usize, cid: u32) -> Option<bool> {
-        if !self.bombed_city_raises_its_anti_air {
+        if !(self.bombed_city_raises_its_anti_air || self.large_no_barbarians_planning_game(g)) {
             return None;
         }
         let city = g.cities.get(&cid)?;
@@ -286,7 +286,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.bombed_city_raises_its_anti_air {
+        if !(self.bombed_city_raises_its_anti_air || self.large_no_barbarians_planning_game(g)) {
             return;
         }
         let mut best: Option<AntiAirPick> = None;
@@ -343,7 +343,7 @@ impl AdvancedAi {
     /// the turn's unit assignments and formation links leave in place. Empty
     /// with the gene off.
     pub(super) fn bombed_city_anti_air_posts(&self, g: &Game, pid: usize) -> Vec<u32> {
-        if !self.bombed_city_raises_its_anti_air {
+        if !(self.bombed_city_raises_its_anti_air || self.large_no_barbarians_planning_game(g)) {
             return Vec::new();
         }
         g.player_city_ids(pid)

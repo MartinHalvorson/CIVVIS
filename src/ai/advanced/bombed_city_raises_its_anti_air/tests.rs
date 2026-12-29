@@ -258,3 +258,53 @@ fn the_gene_is_a_native_opt_in() {
     ai.disable_bombed_city_raises_its_anti_air();
     assert!(!ai.bombed_city_raises_its_anti_air);
 }
+
+#[test]
+fn large_no_barbarians_planning_auto_arms_anti_air() {
+    let mut g = Game::new_full(6, 74, 46, 130_249, 250, 0, false);
+    for id in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(id);
+    }
+    g.barb_camps.clear();
+    g.barb_naval_camps.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    let capital = g.place_city(0, HOME, None);
+    let rival = g.place_city(1, BOMBER_BASE, None);
+    g.current = 0;
+    g.turn = 140;
+    g.record_contact(0, 1);
+    g.at_war.insert((0, 1));
+    g.players[0].techs.insert(name!("guidance_systems"));
+    g.host_observed = Arc::new(g.map.tiles.keys().copied().collect());
+    g.spawn_test_unit("bomber", 1, BOMBER_BASE);
+    g.host_buildable = Arc::new(BTreeMap::new());
+    quote(&mut g, capital, 6.0);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: Some(1),
+        target_city: Some(rival),
+        threatened_city: None,
+        desired_cities: 8,
+        assessed_turn: g.turn,
+    };
+
+    let auto = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(!auto.bombed_city_raises_its_anti_air);
+    assert_eq!(auto.bombed_city_covered(&g, 0, capital), Some(true));
+    assert_eq!(
+        auto.bombed_city_anti_air_defence(&g, 0, capital),
+        Some(sam())
+    );
+    auto.claim_bombed_city_anti_air(&mut g, 0, &plan);
+    assert_eq!(g.cities[&capital].queue.first(), Some(&sam()));
+
+    // Barbarian-enabled games stay opt-in only.
+    g.barb_pid = Some(6);
+    assert_eq!(auto.bombed_city_covered(&g, 0, capital), None);
+}
