@@ -4,9 +4,14 @@ import json,os,subprocess,sys,statistics as st,hashlib,math,time,collections as 
 from pairs import LAB,load_rows,digest,compare
 import deity_gene_screen as ds
 label,shape=sys.argv[1:3];base,cand=[Path(s).resolve() for s in sys.argv[3:5]]
-assert label in ['slot','mach'] and shape in ['whole','science']
+if label=="slot" and os.environ.get("SLOT_BASELINE_LOCK")!="1":
+ print("Pilot stopped to hold the five simulated rivals fixed.")
+ sys.exit(0)
+assert label in ['slot','mach','repair'] and shape in ['whole','science']
 total=128 if shape=='whole' else 64;idx=0 if label=='slot' else 1
 start=(1864100000 if shape=='whole' else 1864300000)+100000*idx
+if label=='slot' and shape=='whole':start=1865000000
+if label=='repair':start=1864500000 if shape=='whole' else 1864600000;total=128
 profile='rhai-5-live-'+shape
 settings=ds.profile_cli_args(ds.PROFILES[profile],turns=None,difficulty=None,target_mix=None,extra_args=())
 tags,name=ds.baseline_genome('live' if shape=='whole' else 'live-science')
@@ -22,6 +27,7 @@ assert len(set(meta['arms'].values()))==2
 set_once(d/'manifest.json',json.dumps(meta,sort_keys=True,indent=1)+'\n')
 rows=[];proof=[];changes=[];t0=time.monotonic()
 for i in range(0,total,16):
+ if os.environ.get('READ_SEALED') and not all((d/f'{k}-{i:03}.sha256').exists() for k in ['base','test']):sys.exit(0)
  seeds=range(start+i,start+i+16);arms={};head={};journals={}
  for which in ([0,1] if i//16%2==0 else [1,0]):
   mode=['base','test'][which];exe=[base,cand][which];dest=d/f'{mode}-{i:03}.jsonl'
@@ -42,7 +48,7 @@ for i in range(0,total,16):
   x,y=arms[0][s],arms[1][s]
   for k in ('seed','seat','civ','player_target','genome','starting_land'):
    assert x[k]==y[k],(s,k,x[k],y[k])
-  rows.append((x,y));delta=[k for k in x if k not in ['cpu_secs','secs','game'] and x[k]!=y[k]]
+  rows.append((x,y));delta=sorted(k for k in x.keys()|y.keys() if k not in ['cpu_secs','secs','game'] and (k not in x or k not in y or x[k]!=y[k]))
   if delta:changes.append(s)
   paths=[Path(str(journals[j])+'.journal.'+str(s)+'.txt') for j in [0,1]]
   journals_equal=digest(paths[0])==digest(paths[1]);first=None
