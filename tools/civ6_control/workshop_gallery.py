@@ -211,7 +211,7 @@ def card_how_it_works() -> str:
         <tr>
           <td>Fair play &amp; handicaps</td>
           <td>Tied to game difficulty</td>
-          <td>Tied to game difficulty</td>
+          <td>Tied to game difficulty (some add extra AI-only bonuses)</td>
           <td class="is-ours"><b>Zero hidden cheats</b> — set AI bonuses independently (Prince to Deity+2)</td>
         </tr>
         <tr>
@@ -261,12 +261,12 @@ def card_three_step_setup() -> str:
   .step-title { color: #f6e1a2; font-size: 16px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
   .step-tag { color: #a7c0d6; font-size: 13px; font-weight: 700; }
   .step-body {
-    flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px;
+    flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 12px 15px;
   }
   .mock-row {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 10px 12px; border: 1px solid rgba(102, 192, 244, 0.18); border-radius: 8px;
-    background: rgba(18, 32, 48, 0.82); color: #9db6cc; font-size: 15px; font-weight: 700;
+    padding: 8px 11px; border: 1px solid rgba(102, 192, 244, 0.18); border-radius: 8px;
+    background: rgba(18, 32, 48, 0.82); color: #9db6cc; font-size: 14.5px; font-weight: 700;
   }
   .mock-row.is-dim { opacity: 0.62; }
   .mock-row.is-focus {
@@ -274,23 +274,24 @@ def card_three_step_setup() -> str:
     box-shadow: 0 0 0 2px rgba(215, 182, 106, 0.16);
   }
   .select {
-    padding: 5px 10px; border-radius: 6px;
+    padding: 4px 10px; border-radius: 6px;
     border: 1px solid rgba(102, 192, 244, 0.4); background: #0e1d2e;
-    color: #dcebf8; font-size: 14px; font-weight: 700; white-space: nowrap;
+    color: #dcebf8; font-size: 13.5px; font-weight: 700; white-space: nowrap;
   }
   .mock-row.is-focus .select {
     border-color: #e8c97a; background: #1a3149; color: #fff5d6;
   }
   .check {
-    display: flex; align-items: center; gap: 10px; padding: 9px 12px;
+    display: flex; align-items: center; gap: 9px; padding: 8px 11px;
     border-radius: 8px; background: rgba(18, 32, 48, 0.72);
-    color: #dbe8f5; font-size: 14.5px; font-weight: 600;
+    color: #dbe8f5; font-size: 14px; font-weight: 600;
   }
   .box {
     display: grid; place-items: center; width: 20px; height: 20px; flex: none;
     border: 1.5px solid #66c0f4; border-radius: 4px; background: #265070;
     color: #fff; font-size: 13px; font-weight: 800;
   }
+  .box.is-off { border-color: #5b7287; background: rgba(15, 25, 37, 0.75); }
   .tabs { display: flex; gap: 8px; }
   .tab {
     padding: 8px 12px; border-radius: 7px;
@@ -344,8 +345,9 @@ def card_three_step_setup() -> str:
         <div class="step-body">
           <div class="mock-row is-dim"><span>Game Modes</span><span class="select">Optional</span></div>
           <div class="mock-row is-focus"><span>Choose AI</span><span class="select">CIVVIS - civvis.ai lineup ▾</span></div>
+          <div class="check"><span class="box is-off"></span><span>Show CIVVIS strategies (portrait hover)</span></div>
           <div class="mock-row"><span>Opponents</span><span class="select">Computer</span></div>
-          <div class="info-box"><b>Pre-selected by default.</b> Pick your leader and difficulty as usual, then start your game.</div>
+          <div class="info-box"><b>Pre-selected by default.</b> Pick your leader &amp; difficulty as usual, then start.</div>
         </div>
         <div class="step-cap">Open <b>Single Player → Create Game</b> and leave <b>Choose AI</b> on its default lineup.</div>
       </div>
@@ -358,7 +360,7 @@ def card_three_step_setup() -> str:
           <div class="mock-row is-focus"><span>CIVVIS bonuses</span><span class="select">Lv 4 (Prince) - No bonuses ▾</span></div>
           <div class="info-box">Keep <b>Match game difficulty</b> or decouple AI cheats independently — from <b>zero-bonus Prince</b> up to <b>Lv 10 (Deity+2)</b>.</div>
           <div class="check"><span class="box">✓</span><span>CIVVIS competition tactics</span></div>
-          <div class="check"><span class="box">✓</span><span>Show CIVVIS strategies (portrait hover)</span></div>
+          <div class="check"><span class="box is-off"></span><span>CIVVIS open playbooks (in Reports)</span></div>
         </div>
         <div class="step-cap">Try <b>Lv 4 (Prince) - No bonuses</b> for a fair, zero-cheat challenge even if you play Deity.</div>
       </div>
