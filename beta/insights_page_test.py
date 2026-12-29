@@ -221,7 +221,7 @@ class TheChart(unittest.TestCase):
         self.assertLess(CHART.index('id="ins-speed-levels"'), CHART.index('id="ins-speed-plot"'))
         self.assertLess(CHART.index('id="ins-speed-plot"'), CHART.index('<details class="fine">'))
         # It came from AI Insights, which is no page now.
-        self.assertIn('<p class="rnd-from" id="rnd-insights-from">From AI Insights</p>', CHART)
+        self.assertIn('<h2 class="rnd-from" id="rnd-insights-from">From AI Insights</h2>', CHART)
         self.assertFalse((BETA / "insights.html").exists())
 
     def test_the_switch_lists_lv_5_6_7_8_and_opens_on_lv_5(self):
