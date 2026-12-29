@@ -1231,9 +1231,20 @@ class Drawn(unittest.TestCase):
         self.assertEqual(
             self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').textContent"),
             "Compare with King–Deity Firaxis AI & RHAI (★+) →")
-        self.assertIn("King–Deity Firaxis AI", self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').title"))
+        self.assertIn("RomanHoliday’s AI Rework (RHAI)", self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').title"))
+        self.assertIn("RomanHoliday’s AI Rework (RHAI)", self.dev.evaluate("document.querySelector('[data-fair-cheat]').title"))
+        self.assertIn("plain-English guide", self.dev.evaluate("document.querySelector('.fair-elo-guide > summary').title"))
+        self.assertIn("Hot Seat results", self.dev.evaluate("document.querySelector('[data-fair-hotseat] > summary').title"))
         self.assertIn("Sort the leaderboard", self.dev.evaluate("document.querySelector('[data-fair-hotseat] button').title"))
         self.assertIn("RomanHoliday’s AI Rework (RHAI)", self.dev.evaluate("document.querySelector('.fair-elo-guide').textContent"))
+        self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').click()")
+        rhai_tips = self.dev.evaluate("""(() => {
+          const row = [...document.querySelectorAll('.fair-elo tbody tr')].find(r => r.textContent.includes('RHAI'));
+          return row ? [row.querySelector('td.is-ident').title, row.querySelector('td.is-cheat').title] : [];
+        })()""")
+        self.assertEqual(len(rhai_tips), 2)
+        self.assertIn("RHAI = RomanHoliday’s AI Rework.", rhai_tips[0])
+        self.assertIn("RHAI = RomanHoliday’s AI Rework.", rhai_tips[1])
         self.scored("floors", 1280, "home")
         self.dev.evaluate("document.querySelector('[data-fair-play=self]').click()")
         self.assertEqual(
