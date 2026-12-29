@@ -407,6 +407,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
@@ -1048,6 +1055,7 @@
   .rnd-research .rank-table .is-zero { color: var(--faint); }
   .rnd-research .res-details { margin-top: 10px; }
   .rnd-research .res-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .rnd-research .res-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .rnd-research .res-details .rank-table td:first-child { font-weight: 500; }
   /* The table of spans is a group of six columns per column chart, wider
      than the page: its first column, the turns, stays in view as it scrolls. */
@@ -1201,6 +1209,7 @@
   .rnd-perf .rank-table tr.is-counted td:first-child { box-shadow: inset 2px 0 0 var(--series); padding-left: 8px; }
   .rnd-perf .res-details { margin-top: 10px; }
   .rnd-perf .res-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .rnd-perf .res-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .rnd-perf .res-details .rank-table td:first-child { font-weight: 500; }
   .rnd-perf .perf-says { display: block; color: var(--text); font-weight: 600; }
   .rnd-perf .perf-says:empty { display: none; }
