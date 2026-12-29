@@ -349,3 +349,45 @@ fn the_war_is_opened_kept_and_forgotten() {
     ai.culture_leader_war_track(&g, 0);
     assert_eq!(ai.culture_leader_war, None);
 }
+
+#[test]
+fn large_no_barbarians_board_does_not_bar_pacts_from_handicap_bonuses_alone() {
+    let mut g = Game::new_full(6, 74, 46, 731_001, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    for pid in 0..6 {
+        if g.player_city_ids(pid).is_empty() {
+            let x = 6 + (pid as i32) * 10;
+            g.found_city_for(pid, (x, 12), None);
+        }
+    }
+    for other in 1..6 {
+        g.record_contact(0, other);
+    }
+    // Rival 1 has higher difficulty bonuses (Immortal vs Prince) and 2 foreign
+    // tourists, but is NOT leading a runaway Culture race.
+    g.turn = 90;
+    g.difficulty = "immortal".into();
+    g.handicap_exempt = (0..6).filter(|&pid| pid != 1).collect();
+    tourists(&mut g, 2, 40);
+
+    let mut ai = AdvancedAi::new();
+    ai.enable_adaptive_early_victory();
+    assert!(
+        !ai.culture_leader_bars_pact(&g, 0, 1),
+        "large No-Barbarians planning seat does not bar pacts from handicap bonuses alone"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.culture_leader_bars_pact(&g, 0, 1),
+        "frozen rival preserves legacy handicap-bonus pact bar"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        ai.culture_leader_bars_pact(&with_barbs, 0, 1),
+        "Barbarian-active board preserves legacy handicap-bonus pact bar"
+    );
+}

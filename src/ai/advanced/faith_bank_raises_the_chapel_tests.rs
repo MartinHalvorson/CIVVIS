@@ -351,3 +351,70 @@ fn the_claimed_building_skips_the_upkeep_wait() {
         "with no claim to hold, the wait stands"
     );
 }
+
+#[test]
+fn large_no_barbarians_board_arms_chapel_claim_with_parity() {
+    let mut g = Game::new_full(6, 74, 46, 610_433, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    let cid = g.found_city_for(0, (10, 10), None);
+    g.current = 0;
+    g.players[0].civics.insert(name!("state_workforce"));
+    g.players[0].government = Some("democracy".to_string());
+    let plaza_pos = g.nbrs((10, 10))[0];
+    g.map.tiles.get_mut(&plaza_pos).unwrap().district = Some(name!("government_plaza"));
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.pop = 7;
+    city.districts.insert(name!("government_plaza"), plaza_pos);
+    city.queue = vec![Item::Unit {
+        unit: name!("warrior"),
+    }];
+    city.production = 5.0;
+    for building in ["warlords_throne", "grand_masters_chapel"] {
+        let item = Item::Building {
+            building: building.into(),
+        };
+        std::sync::Arc::make_mut(&mut g.host_buildable)
+            .entry(cid)
+            .or_default()
+            .insert(
+                Game::production_block_key(&item),
+                crate::game::HostMenuEntry {
+                    cost: Some(75.0),
+                    turns: Some(6.0),
+                },
+            );
+    }
+    g.players[0].faith = CHAPEL_FAITH_BANK + 50.0;
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+
+    let planning = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert!(!planning.faith_bank_raises_the_chapel);
+    assert!(
+        planning.chapel_claim(&g, 0, &plan).is_some(),
+        "large No-Barbarians planning seat auto-arms faith-bank-raises-the-chapel"
+    );
+
+    let mut frozen = planning.clone();
+    frozen.rival_rules_frozen = true;
+    assert!(
+        frozen.chapel_claim(&g, 0, &plan).is_none(),
+        "frozen rival keeps explicit opt-in parity"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        planning.chapel_claim(&with_barbs, 0, &plan).is_none(),
+        "Barbarian-active board keeps explicit opt-in parity"
+    );
+}

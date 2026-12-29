@@ -42,11 +42,12 @@ impl Leg {
 enum Report {
     Leg(Leg),
     Escape { from: Plot, want: Plot, sent: Plot },
+    Cap { want: Plot, sent: Plot },
 }
 
 impl Report {
     fn read(event: &Value, kind: &str) -> Option<Self> {
-        if kind != "spreader_escaped" {
+        if !matches!(kind, "spreader_escaped" | "move_capped") {
             return Leg::read(event, kind).map(Self::Leg);
         }
         let plot = |name: &str| -> Option<Plot> {
@@ -55,10 +56,15 @@ impl Report {
             };
             Some((x.as_u64()?.try_into().ok()?, y.as_u64()?.try_into().ok()?))
         };
+        let want = plot("want")?;
+        let sent = plot("sent")?;
+        if kind == "move_capped" {
+            return (event["turns"].as_u64()? >= 2).then_some(Self::Cap { want, sent });
+        }
         Some(Self::Escape {
             from: plot("from")?,
-            want: plot("want")?,
-            sent: plot("sent")?,
+            want,
+            sent,
         })
     }
 }
@@ -158,21 +164,29 @@ impl ArrivalLog {
             .orders
             .iter()
             .filter(|order| order.kind == "unit" && order.subject == Some(id));
-        // The controller can replace a lone move on a replan to flee a
-        // ship. The notice names a destination, but cannot prove arrival.
-        // Trace the actual escape from this board to the very next one.
-        if let Some(Some(Report::Escape { from, want, sent })) = reports.peek().copied() {
+        // The host may shorten a multi-turn path to today's last reachable
+        // tile. It can be farther from the original destination in offset
+        // coordinates. As with a retreat, the quote cannot prove arrival.
+        let redirect = match reports.peek().copied() {
+            Some(Some(Report::Cap { want, sent })) => Some((*want, *sent)),
+            Some(Some(Report::Escape { from, want, sent }))
+                if frame.frame != 0
+                    && matches!(unit.kind.as_str(), "UNIT_MISSIONARY" | "UNIT_APOSTLE")
+                    && *from == at =>
+            {
+                Some((*want, *sent))
+            }
+            _ => None,
+        };
+        if let Some((want, sent)) = redirect {
             let order = orders.next()?;
-            if frame.frame == 0
-                || !matches!(unit.kind.as_str(), "UNIT_MISSIONARY" | "UNIT_APOSTLE")
-                || orders.next().is_some()
+            if orders.next().is_some()
                 || order.verb.as_deref() != Some("MOVE_TO")
-                || order.pos != Some(*want)
-                || *from != at
-                || from == want
-                || from == sent
+                || order.pos != Some(want)
+                || at == want
+                || at == sent
                 || want == sent
-                || *sent != (now.x, now.y)
+                || sent != (now.x, now.y)
             {
                 return None;
             }
@@ -190,11 +204,11 @@ impl ArrivalLog {
                 at = leg.to;
                 visited.push(at);
             }
-            return (at == *sent).then_some(());
+            return (at == sent).then_some(());
         }
         let mut moves = reports.map(|report| match report? {
             Report::Leg(leg) => Some(leg),
-            Report::Escape { .. } => None,
+            Report::Escape { .. } | Report::Cap { .. } => None,
         });
         let mut attack = None;
         for order in orders {

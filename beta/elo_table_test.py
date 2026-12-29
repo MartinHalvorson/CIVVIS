@@ -477,8 +477,12 @@ class Drawn(unittest.TestCase):
             'href="../../battle-civvis-ai-in-civ-6/"',
         ):
             self.assertIn(href, elo_src)
-        # Every filter checkbox and sortable map column explains itself on hover.
+        # Every filter checkbox, Scale of Cheating header, and sortable map column explains itself on hover.
         self.assertEqual(len(re.findall(r'<label title="[^"]+"><input type="checkbox" data-fair-check=', FAIR_MARKUP)), 3)
+        cheat_head = re.search(r'<th class="is-cheat"[^>]+title="([^"]+)"', FAIR_MARKUP)
+        self.assertIsNotNone(cheat_head)
+        for phrase in ("Lv 8 (Deity)", "Lv 9&#8211;10", "RHAI", "Fair", "+10% unit XP"):
+            self.assertIn(phrase, cheat_head.group(1))
         self.assertEqual(len(re.findall(r'data-fair-col="[^"]+" title="Sort by Elo in ', FAIR_MARKUP)), 4)
 
     def test_home_with_no_record_of_the_games_shows_no_ranking(self):

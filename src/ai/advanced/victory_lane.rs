@@ -163,7 +163,9 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> GrandStrategy {
-        if !self.lane_great_people || plan.strategy == GrandStrategy::Recovery {
+        if !(self.lane_great_people || self.large_no_barbarians_planning_game(g))
+            || plan.strategy == GrandStrategy::Recovery
+        {
             return plan.strategy;
         }
         let lane = self.victory_focus(g, pid).strategy;
@@ -1023,6 +1025,36 @@ mod tests {
         assert!(
             !ai.air_surge_open(&g, 0),
             "Culture seat missing Radio/Computers on an unchosen war must not open an Advanced Flight beeline"
+        );
+    }
+
+    #[test]
+    fn large_no_barbarians_board_arms_lane_great_people_with_parity() {
+        let g = Game::new_full(6, 74, 46, 811_003, 250, 0, false);
+        assert!(g.barb_pid.is_none());
+        let plan = expansion_plan();
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
+        assert!(!ai.lane_great_people);
+        assert_eq!(
+            ai.great_person_lane(&g, 0, &plan),
+            GrandStrategy::Science,
+            "large No-Barbarians planning seat auto-arms lane-great-people"
+        );
+
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        assert_eq!(
+            frozen.great_person_lane(&g, 0, &plan),
+            GrandStrategy::Expansion,
+            "frozen rival preserves explicit opt-in gating"
+        );
+
+        let mut with_barbs = g.clone();
+        with_barbs.barb_pid = Some(6);
+        assert_eq!(
+            ai.great_person_lane(&with_barbs, 0, &plan),
+            GrandStrategy::Expansion,
+            "Barbarian-active board preserves explicit opt-in gating"
         );
     }
 }

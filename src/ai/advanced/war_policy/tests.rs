@@ -665,5 +665,25 @@ fn large_nobarb_peaceful_and_adaptive_seats_exit_distant_feasible_phony_war_with
     let mut with_barbs = g.clone();
     with_barbs.barb_pid = Some(5);
     assert!(adaptive.war_policy_peace(&with_barbs, 0, 1).is_none());
-    let _ = home;
+
+    // A Domination seat in Recovery (not targeting rival 1) also exits a
+    // distant phony war on large No-Barbarians boards while frozen and
+    // Barbarian-on seats keep legacy parity.
+    let mut dom_rec = dom.clone();
+    dom_rec.plan = Some(StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: None,
+        target_city: None,
+        threatened_city: Some(home),
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    });
+    assert!(
+        dom_rec.war_policy_peace(&g, 0, 1).is_some(),
+        "Domination seat in Recovery exits distant un-sieged phony war on large No-Barbarians board"
+    );
+    let mut dom_rec_frozen = dom_rec.clone();
+    dom_rec_frozen.set_rival_rules_frozen();
+    assert!(dom_rec_frozen.war_policy_peace(&g, 0, 1).is_none());
+    assert!(dom_rec.war_policy_peace(&with_barbs, 0, 1).is_none());
 }

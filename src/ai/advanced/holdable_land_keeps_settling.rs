@@ -294,7 +294,7 @@ impl AdvancedAi {
     /// on a Science seat or under the rate alarm, the frontier verdict under
     /// `frontier_loyalty`, and no forecast at all otherwise.
     pub(super) fn holdable_land_loyalty_refuses(&self, g: &Game, pid: usize, site: Pos) -> bool {
-        let science_targeted = self.active_victory_target(g) == Some(VictoryTarget::Science);
+        let science_targeted = self.science_judges_loyalty(g);
         if science_targeted {
             self.settle_site_loyalty_verdict(g, pid, site).is_some()
         } else if self.frontier_loyalty {
