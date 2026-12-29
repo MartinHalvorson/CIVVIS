@@ -731,6 +731,7 @@ impl AdvancedAi {
             priorities
         };
         if apostle_led
+            && !self.missionaries_outrank_the_apostle_fund(g, missionaries, missionary_cap)
             && !home_under_pressure
             && !match_point_defense
             && !Self::religious_veto_spends(veto.as_ref())
@@ -816,7 +817,11 @@ impl AdvancedAi {
                 };
                 // See `founder_purchase_order`: the Holy City first under
                 // `founder-defends-its-cities`.
-                let cities = self.founder_purchase_order(g, pid);
+                let mut cities = self.founder_purchase_order(g, pid);
+                // See `advanced/large_table_missions.rs`.
+                if offensive && !home_under_pressure {
+                    self.buy_spreaders_beside_the_work(g, pid, &religion, &mut cities);
+                }
                 for cid in cities {
                     if bought_cities.contains(&cid) {
                         continue;

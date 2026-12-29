@@ -137,7 +137,13 @@ fn game_elo_reads_the_hosts_figures_by_model_seat() {
     assert!(!ours.rated && ours.if_lost < ours.elo && ours.elo < ours.if_won);
     assert_eq!(forecast[&2].reading.unwrap().own, 1944.0);
     assert!(forecast[&1].reading.is_none(), "nobody has met it");
+    // The odds at the start wait for no contact and no turn.
+    let start = table.start(&game).unwrap();
+    assert!(start[&0] < start[&1] && start[&1] == start[&2], "{start:?}");
     // Another turn's board, or another era's, is not this one.
     game.turn += 1;
     assert!(table.forecast(&game).is_none());
+    assert_eq!(table.start(&game).unwrap(), start);
+    game.start_era = 1;
+    assert!(table.start(&game).is_none(), "nothing was measured there");
 }

@@ -51,6 +51,9 @@ struct Model {
     newcomer: f64,
     /// The rating of the game's AI at Prince, and at each level above it.
     levels: Vec<f64>,
+    /// By the number of players, how far our agent is above one AI of each level before
+    /// a turn is played, as the games it won say.
+    start: Vec<(f64, Vec<f64>)>,
     /// Each input's weight in the opening, that of playing to win and what each rival
     /// adds to it, then all of them at the end.
     win: Vec<f64>,
@@ -129,6 +132,30 @@ pub fn level_elo(level: usize) -> (f64, &'static str) {
     let levels = &model().levels;
     let at = level.clamp(PRINCE, PRINCE + levels.len() - 1);
     (levels[at - PRINCE], CIV6_RUNGS[at - 1].1)
+}
+
+/// Each seat's chance of winning before a turn is played, given the level of each of the
+/// game's AI: how often our agent won the recorded games of that size at that level. The
+/// seat without a level is the one it plays. `None` unless there is one such seat.
+pub fn start(levels: &[Option<usize>]) -> Option<Vec<f64>> {
+    let ours = levels.iter().filter(|level| level.is_none()).count();
+    let [(few, low), (many, high)] = model().start.as_slice() else {
+        return None;
+    };
+    if ours != 1 || levels.len() < 2 {
+        return None;
+    }
+    let part = libm::log(levels.len() as f64 / few) / libm::log(many / few);
+    let part = part.clamp(0.0, 1.0);
+    let worth = levels.iter().map(|level| {
+        level.map_or(1.0, |level| {
+            let at = level.clamp(PRINCE, PRINCE + low.len() - 1) - PRINCE;
+            libm::exp(-((1.0 - part) * low[at] + part * high[at]) / PER_LOGIT)
+        })
+    });
+    let worth: Vec<f64> = worth.collect();
+    let all: f64 = worth.iter().sum();
+    Some(worth.iter().map(|worth| worth / all).collect())
 }
 
 /// The forecast for every seat, in order, at this Online turn. `None` before the first

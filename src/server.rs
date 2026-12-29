@@ -2954,6 +2954,9 @@ impl Session {
     /// at the same provisional prior, so the start odds are the difficulty
     /// bargain and the size of the table.
     ///
+    /// A live game of Civilization VI sits down at how often our agent won there, and
+    /// stays there until its forecast has a rival's board to set ours against.
+    ///
     /// Where the fitted forecast reads the board ([`crate::game_elo`]) the odds
     /// now are its odds, and so are the odds at the start of a table where every
     /// player is rated. Game Elo comes of the same forecast, so the two columns
@@ -2981,6 +2984,8 @@ impl Session {
                 },
             ),
         };
+        let host_start = (self.mirror.as_ref()).and_then(|table| table.standings.start(g));
+        let alone = (self.mirror.as_ref()).is_some_and(|table| !table.standings.shows_a_rival());
         let all_rated = odds.keys().all(|pid| self.measured_elo(*pid).is_some());
         let Some(players) = o["players"].as_array_mut() else {
             return;
@@ -3006,16 +3011,23 @@ impl Session {
                 // at the transport boundary can turn a living long shot into
                 // numeric zero, which the client correctly reserves for a seat
                 // that cannot win. The browser owns display rounding.
-                player["odds_start"] = json!(seat.start);
-                player["odds_now"] = json!(seat.now);
+                let start = host_start.as_ref().and_then(|table| table.get(&id));
+                player["odds_start"] = json!(start.unwrap_or(&seat.start));
+                let (now, standing) = match start {
+                    Some(start) if g.winner.is_none() && seat.now > 0.0 => (*start, 0.0),
+                    _ => (seat.now, seat.standing_elo),
+                };
+                player["odds_now"] = json!(now);
                 // What made the number, so a dossier can say why rather than
                 // asking the reader to trust a percentage.
                 player["odds_prior_elo"] = json!(seat.prior_elo.round() as i64);
-                player["odds_standing_elo"] = json!(seat.standing_elo.round() as i64);
+                player["odds_standing_elo"] = json!(standing.round() as i64);
             }
             if let Some(seat) = forecast.as_ref().and_then(|table| table.get(&id)) {
-                player["odds_now"] = json!(seat.now);
-                player["odds_standing_elo"] = json!(seat.standing.round() as i64);
+                if !alone || g.winner.is_some() {
+                    player["odds_now"] = json!(seat.now);
+                    player["odds_standing_elo"] = json!(seat.standing.round() as i64);
+                }
                 if all_rated {
                     player["odds_start"] = json!(seat.start);
                 }

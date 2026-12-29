@@ -2795,17 +2795,17 @@
       + " against AI mods rated on the ELO Leaderboard · to " + day(date) + ", " + String(time).replace("Z", " UTC");
     countedMods.title = "AI mods benchmark snapshot as of " + day(date) + ", " + String(date).slice(0, 4) + ", " + String(time).replace("Z", " UTC");
     const MOD_NOTES = {
-      rhai: ["+1\u2605 extra AI-only bonuses", "RHAI v3.2.8 gives its AI extra Amenities, free strategic resources, and cheaper upgrades on top of game difficulty.", false],
-      "rhai-5": ["+1\u2605 extra AI-only bonuses", "RHAI v5.222 Beta gives its AI cheaper units, Settlers, and Builders, plus spy and tourism boosts on top of game difficulty.", false],
-      "rhai-fair": ["Fair (extra AI bonuses removed)", "RHAI v3.2.8 with its extra AI-only bonuses removed.", true],
-      "rhai-5-fair": ["Fair (extra AI bonuses removed)", "RHAI v5.222 Beta with its extra AI-only bonuses removed.", true],
+      rhai: ["+1\u2605 extra AI-only bonuses", "RomanHoliday\u2019s AI Rework (RHAI) v3.2.8 gives its AI extra Amenities, free strategic resources, and cheaper upgrades on top of game difficulty.", false],
+      "rhai-5": ["+1\u2605 extra AI-only bonuses", "RomanHoliday\u2019s AI Rework (RHAI) v5.222 Beta gives its AI cheaper units, Settlers, and Builders, plus spy and tourism boosts on top of game difficulty.", false],
+      "rhai-fair": ["Fair (extra AI bonuses removed)", "RomanHoliday\u2019s AI Rework (RHAI) v3.2.8 with its extra AI-only bonuses removed.", true],
+      "rhai-5-fair": ["Fair (extra AI bonuses removed)", "RomanHoliday\u2019s AI Rework (RHAI) v5.222 Beta with its extra AI-only bonuses removed.", true],
     };
     const LEVEL_TIPS = {
-      8: "base Civ VI difficulty bonuses (+40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers); standard RHAI builds also add +1\u2605 extra AI-only bonuses (CIVVIS plays with zero AI bonuses)",
-      7: "base Civ VI difficulty bonuses (+32% Science/Culture/Faith, +80% Production/Gold, +3 Combat Strength, +40% unit XP, +3 Warriors, +2 Builders, +1 Settler); standard RHAI builds also add +1\u2605 extra AI-only bonuses (CIVVIS plays with zero AI bonuses)",
-      6: "base Civ VI difficulty bonuses (+24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +30% unit XP, +2 Warriors, +1 Builder, +1 Settler); standard RHAI builds also add +1\u2605 extra AI-only bonuses (CIVVIS plays with zero AI bonuses)",
-      5: "base Civ VI difficulty bonuses (+16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +20% unit XP, +1 Warrior, +1 Builder); standard RHAI builds also add +1\u2605 extra AI-only bonuses (CIVVIS plays with zero AI bonuses)",
-      4: "base Civ VI Prince rules (+8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP); standard RHAI builds also add +1\u2605 extra AI-only bonuses (CIVVIS plays with zero AI bonuses)",
+      8: "base Civ VI difficulty bonuses (+40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers); standard RomanHoliday\u2019s AI Rework (RHAI) builds also add +1\u2605 extra AI-only bonuses (CIVVIS plays with zero AI bonuses)",
+      7: "base Civ VI difficulty bonuses (+32% Science/Culture/Faith, +80% Production/Gold, +3 Combat Strength, +40% unit XP, +3 Warriors, +2 Builders, +1 Settler); standard RomanHoliday\u2019s AI Rework (RHAI) builds also add +1\u2605 extra AI-only bonuses (CIVVIS plays with zero AI bonuses)",
+      6: "base Civ VI difficulty bonuses (+24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +30% unit XP, +2 Warriors, +1 Builder, +1 Settler); standard RomanHoliday\u2019s AI Rework (RHAI) builds also add +1\u2605 extra AI-only bonuses (CIVVIS plays with zero AI bonuses)",
+      5: "base Civ VI difficulty bonuses (+16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +20% unit XP, +1 Warrior, +1 Builder); standard RomanHoliday\u2019s AI Rework (RHAI) builds also add +1\u2605 extra AI-only bonuses (CIVVIS plays with zero AI bonuses)",
+      4: "base Civ VI Prince rules (+8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP); standard RomanHoliday\u2019s AI Rework (RHAI) builds also add +1\u2605 extra AI-only bonuses (CIVVIS plays with zero AI bonuses)",
     };
     const NAMES = ["on", "off", "religion_off", "duel"];
     holder.replaceChildren();
