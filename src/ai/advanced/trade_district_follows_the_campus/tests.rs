@@ -599,6 +599,54 @@ fn trade_district_before_the_library_is_an_opt_in_off_in_both_controllers() {
     );
 }
 
+#[test]
+fn trade_floor_counts_each_city_once_and_rereads_queues_and_foundations() {
+    let (mut game, ranked) = empire("TRADEFLOORQUEUES", &unit("crossbowman"));
+    let ai = floor_controller(VictoryTarget::Religion);
+    let sites = [ranked[0], ranked[1]].map(|cid| {
+        let city = &game.cities[&cid];
+        city.owned_tiles
+            .iter()
+            .copied()
+            .find(|pos| *pos != city.pos && game.map.get(*pos).unwrap().district.is_none())
+            .unwrap()
+    });
+    let hub = crate::name!("commercial_hub");
+    game.cities
+        .get_mut(&ranked[0])
+        .unwrap()
+        .queue
+        .push(Item::District {
+            district: hub,
+            pos: sites[0],
+        });
+    let set_foundation = |game: &mut Game, index: usize, district: Option<Name>| {
+        let tile = game.map.tiles.get_mut(&sites[index]).unwrap();
+        tile.district_foundation = district.map(|district| crate::world::DistrictFoundation {
+            district,
+            cost: 100.0,
+        });
+    };
+    set_foundation(&mut game, 0, Some(hub));
+    assert!(ai.trade_floor_open(&game, 0), "one city in both sources");
+    set_foundation(&mut game, 1, Some(crate::name!("harbor")));
+    assert!(!ai.trade_floor_open(&game, 0), "a second city has a Harbor");
+    set_foundation(&mut game, 0, None);
+    assert!(
+        !ai.trade_floor_open(&game, 0),
+        "Hub behind the unit still counts"
+    );
+    game.cities.get_mut(&ranked[0]).unwrap().queue.pop();
+    assert!(ai.trade_floor_open(&game, 0), "queued Hub removed");
+    set_foundation(&mut game, 0, Some(hub));
+    assert!(
+        !ai.trade_floor_open(&game, 0),
+        "Hub foundation alone counts"
+    );
+    set_foundation(&mut game, 1, Some(crate::name!("encampment")));
+    assert!(ai.trade_floor_open(&game, 0), "unrelated foundation");
+}
+
 /// No city holds its Library. Off, and with the Science gene alone, nothing
 /// moves. With the gene a Religion seat claims one Hub or Harbor a turn up
 /// to the floor (two for six cities) and then stops, and the claimed

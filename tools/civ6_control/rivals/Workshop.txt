@@ -14,6 +14,7 @@ Trained across millions of simulated games and benchmarked live without AI bonus
 [list]
 [*][b]CIVVIS - civvis.ai lineup[/b] (default) — Mixes top-rated [url=https://civvis.ai/charts/elo-rankings/]ranked strategies[/url]; each opponent keeps its plan when you reload.
 [*][b]CIVVIS - Mixed AI Strategies[/b] — Give opponents different victory goals. Try five in Gathering Storm with all victories enabled.
+[*][b]Strongest[/b] — Opponents focus on Science and Culture (in Single Player with 3, 5 or 7 opponents and all victories enabled, one can also pursue Religion).
 [*][b]CIVVIS + Firaxis[/b] — Alternate CIVVIS and stock Firaxis AI on one map (with at least two computer opponents).
 [*][b]Firaxis (original AI)[/b] — Turn CIVVIS off for this game without unsubscribing.
 [/list]
@@ -25,21 +26,23 @@ In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’
 
 [h2]Advanced Setup[/h2]
 [list]
-[*][b]CIVVIS bonuses[/b] — Defaults to [b]Match game difficulty[/b]. Switch to [b]Lv 4 (Prince) - No bonuses[/b] for a fair, zero-cheat match even on Deity, or raise bonuses up to [b]Lv 10 (Deity+2)[/b].
+[*][b]CIVVIS bonuses[/b] — Defaults to [b]Match game difficulty[/b]. Switch to [b]Lv 4 (Prince) - No bonuses[/b] for a fair, zero-cheat match even on Deity (removes Civ VI’s built-in Prince AI yields too), or raise bonuses up to [b]Lv 10 (Deity+2)[/b].
 [*][b]Faster CIVVIS turns[/b] — Skip extra exploration re-checks to shorten late-game turns on large maps (combat still re-plans).
 [*][b]CIVVIS competition tactics[/b] — On by default. Adds competitive economic and military rules (the AI may attack sooner with a stronger army). Switch off for baseline simulator settings.
 [*][b]CIVVIS open playbooks[/b] — In Reports, see recent decisions by leaders you’ve met.
+[*][b]CIVVIS last sightings[/b] — Optional fog-of-war memory: opponents remember plot details and foreign cities as they last saw them (must scout again after reloading a save).
 [*][b]Hide HUD between turns[/b] — Optional steady wait: hides the main interface and yield icons during AI turns to reduce flashing while you still watch the map, answer leaders, or press Escape.
 [/list]
 
 [h2]Compatibility and help[/h2]
 [list]
 [*][b]Rulesets & platforms[/b] — Standard Rules, Rise and Fall, and Gathering Storm on Windows, macOS, and Linux / Steam Deck. Scenarios and the tutorial keep their original AI.
-[*][b]Other mods[/b] — Disable other AI overhauls (RHAI, Real Strategy, AI+). Quick Deals, Detailed Map Tacks and Extended Policy Cards are compatible.
+[*][b]Other mods[/b] — Disable other AI overhauls (RHAI, Real Strategy, AI+). Quick Deals, Detailed Map Tacks and Extended Policy Cards are compatible (CIVVIS prices deals fairly and never sends exploitative free gifts).
 [*][b]Saves[/b] — Keep CIVVIS enabled. Changing lineups or bonuses requires a new game. Base game files stay untouched.
 [*][b]Hot Seat[/b] — Civ VI handles combat.
 [*][b]LAN and online[/b] — The host enables experimental network play under Choose AI. Everyone needs the same version. CIVVIS sets priorities and Civ VI issues orders.
-[*][b]Between turns[/b] — You can pan the map or inspect a city while the AI plans. Check [b]Hide HUD between turns[/b] in Advanced Setup for a steadier wait with less flashing. If Civ VI retries the end of a turn, the interface briefly hides other players’ maps and yields.
+[*][b]Report statuses[/b] — Under [b]Reports → Global[/b], [b]CIVVIS ready[/b] means loaded and waiting for the first AI turn; [b]CIVVIS active[/b] confirms the built-in Single Player engine is issuing orders; [b]CIVVIS partial[/b] means one opponent briefly fell back for a turn while others keep using the built-in engine; [b]Connected[/b] appears in Hot Seat or network play (CIVVIS sets priorities while Civ VI moves units).
+[*][b]Between turns[/b] — You can pan or zoom the map, inspect a city, or select a unit while opponents plan. Check [b]Hide HUD between turns[/b] in Advanced Setup for a steadier wait with less flashing. If Civ VI retries the end of a turn, the interface briefly hides other players’ maps and yields.
 [*][b]CIVVIS stopped[/b] — Civ VI takes over unit orders. Reload your save to retry.
 [/list]
 

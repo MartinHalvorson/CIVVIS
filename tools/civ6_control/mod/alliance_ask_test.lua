@@ -153,6 +153,7 @@ local function fixture(opts)
 		function item:GetSubType() return self.subType end
 		function item:SetDuration(v) self.duration = v end
 		function item:SetAmount(v) self.amount = v end
+		function item:GetAmount() return self.amount end
 		function item:SetLocked(v) self.locked = v end
 		function item:GetMaxAmount() return 999 end
 		function item:IsValid() return true end
@@ -180,7 +181,7 @@ local function fixture(opts)
 		state.validated = (state.validated or 0) + 1
 		if opts.change then opts.change(state.items) end
 	end
-	function outgoing:IsValid() return true end
+	function outgoing:IsValid() return opts.dealValid ~= false end
 	function outgoing:RemoveItemByID() end
 	local incoming = {}
 	function incoming:Items()
@@ -202,7 +203,10 @@ local function fixture(opts)
 	end
 	DealManager = {
 		HasPendingDeal = function() return false end,
-		ClearWorkingDeal = function(direction) state.cleared = direction end,
+		ClearWorkingDeal = function(direction)
+			state.cleared = direction
+			state.clears = (state.clears or 0) + 1
+		end,
 		GetWorkingDeal = function(direction)
 			if direction == DealDirection.INCOMING then return incoming end
 			return outgoing
@@ -409,9 +413,17 @@ end
 
 -- ── Declared friends: the ALLIANCE agreement in a MAKE_DEAL session ──
 TURN = 110
+do
+	local declined, player = fixture({ stateIndex = 1, dealValid = false })
+	local sent, result = alliance(player, 21)
+	check("invalid alliance does not submit", sent, false)
+	check("invalid alliance reports failed validation", result, "invalid_deal")
+	check("invalid alliance discards its agreement", declined.clears, 2)
+end
 local friends, friendsPlayer = fixture({ stateIndex = 1 })
 ok, why = alliance(friendsPlayer, 3)
 check("declared friends are asked the alliance", why, "alliance_asked")
+check("leave the proposed alliance intact", friends.clears, 1)
 check("the alliance ask succeeds", ok, true)
 local item = friends.items[1]
 check("the item is an agreement", item and item.kind, "agreements")

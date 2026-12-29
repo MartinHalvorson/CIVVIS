@@ -241,3 +241,52 @@ fn scythian_training_prices_a_native_pair_without_dropping_the_first_archer() {
     g.players[0].gold_per_turn = 2.0;
     assert_eq!(preferred(&g), None);
 }
+
+#[test]
+fn recon_floor_skips_slow_frontier_city_when_empire_has_two_cities() {
+    let mut g = Game::new_full(2, 32, 20, 914_701, 250, 0, false);
+    for u in g.player_unit_ids(0) {
+        g.remove_unit(u);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+    }
+    let cap = g.found_city_for(0, (6, 10), None);
+    let slow = g.found_city_for(0, (14, 10), None);
+    // Give the capital high production and leave the frontier city at 1 Prod/turn.
+    for pos in g.nbrs((6, 10)) {
+        g.map.tiles.get_mut(&pos).unwrap().hills = true;
+        g.map.tiles.get_mut(&pos).unwrap().improvement = Some(crate::name!("mine"));
+    }
+    g.cities.get_mut(&cap).unwrap().pop = 5;
+    g.cities.get_mut(&slow).unwrap().pop = 1;
+    // Unlock Skirmisher (60 prod on Online -> 60 turns in a 1-prod city!).
+    g.players[0].techs.insert(crate::name!("machinery"));
+    g.turn = 75;
+    g.board_written();
+
+    let mut ai = BasicAi::new();
+    ai.recon_replacement = true;
+    assert!(ai.recon_is_the_missing_arm(&g, 0));
+    assert!(
+        BasicAi::unit_build_turns(&g, 0, slow, "skirmisher") > g.standard_duration(36) as f64,
+        "fixture: frontier city takes >36 standard-scaled turns for Skirmisher"
+    );
+
+    let slow_pick = ai.pick_item(&g, 0, slow, 2, 0, 6, 4, 2, 0, 1, 1);
+    assert!(
+        !matches!(slow_pick, Some(Item::Unit { unit }) if unit == "skirmisher"),
+        "slow 1-production frontier city should not lock onto a 60-turn Skirmisher: {slow_pick:?}"
+    );
+    let cap_pick = ai.pick_item(&g, 0, cap, 2, 0, 6, 4, 2, 0, 1, 1);
+    assert_eq!(
+        cap_pick,
+        Some(Item::Unit {
+            unit: crate::name!("skirmisher")
+        }),
+        "productive capital still builds the replacement Skirmisher"
+    );
+}

@@ -149,6 +149,7 @@ function gaze.watch(open, dt)
 	end
 	if type(open) ~= "table" or Game.GetLocalPlayer() ~= open.person or (view and not view.back) then
 		gaze.x, gaze.wx, gaze.zoom = nil, nil, nil;
+		gaze.px, gaze.py, gaze.sliding = nil, nil, nil;
 		if type(open) ~= "table" then gaze.goal = nil; end
 		return;
 	end
@@ -183,7 +184,20 @@ function gaze.watch(open, dt)
 	-- update. Keep the previous draw for the planner's time budget.
 	if dt > 0 then
 		gaze.wx, gaze.wy, gaze.zoom = wx, wy, zoom;
-		if cfg.SoloEmbedded == true then return moving; end
+		-- LookAtPlot sets the target at the start of the glide. The
+		-- ground under a fixed screen point is still moving, even with
+		-- that target and zoom constant (WorldInput.lua:523,535).
+		if cfg.SoloEmbedded == true and UI.GetWorldFromNormalizedScreenPos_NoWrap then
+			local ok, px, py = pcall(UI.GetWorldFromNormalizedScreenPos_NoWrap, 0.5, 0.5);
+			if ok and px and py and gaze.px and gaze.py and math.abs(px - gaze.px) + math.abs(py - gaze.py) > 0.05 then
+				moving = true;
+			end
+			gaze.px, gaze.py = ok and px, ok and py;
+		end
+		if cfg.SoloEmbedded == true then
+			gaze.sliding = moving and open or nil;
+			return moving;
+		end
 	end
 end
 -- PlotInfo.lua:507-522,667-687 and MinimapPanel.lua / More Lenses draw
@@ -1412,6 +1426,14 @@ local function finish(open, dt)
 	if canPair and not open.presses and (open.drain or 0) < 0.15
 			and (UI.IsGameCoreBusy() or UI.IsProcessingMessages()) then
 		open.drain = (open.drain or 0) + dt;
+		return;
+	end
+	-- The return must restore the exact target immediately, even in
+	-- the middle of a glide. Let the camera arrive first if it can.
+	-- A person can pan continuously, so bound this wait too.
+	if canPair and not open.presses and open.close == "agent" and gaze.sliding == open
+			and (open.glide or 0) < 0.7 then
+		open.glide = (open.glide or 0) + math.max(dt, 1/120);
 		return;
 	end
 	-- A pending offer may have cleared during the handoff delay. Check

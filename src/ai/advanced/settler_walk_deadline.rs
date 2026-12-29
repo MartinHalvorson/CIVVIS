@@ -290,7 +290,13 @@ impl AdvancedAi {
                     && !self.settler_target_reserved_by_other(g, pid, uid, *pos)
                     && (*pos == here || g.route_step(uid, *pos, 0).is_some())
                     && self.exhaustion_site_unpriceable(g, pid, *pos).is_none()
-                    && !(science_targeted && Self::inside_rival_sphere(g, pid, *pos))
+                    && !(science_targeted
+                        && if self.plays_planning_rules() {
+                            g.native_settlement_pressure(pid, *pos).is_none()
+                                && Self::deep_inside_rival_sphere(g, pid, *pos)
+                        } else {
+                            Self::inside_rival_sphere(g, pid, *pos)
+                        })
                     && if loyalty_rate {
                         self.settle_site_loyalty_verdict_with(g, pid, *pos, &forecast)
                             .is_none()

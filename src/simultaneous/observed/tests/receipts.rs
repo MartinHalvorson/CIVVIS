@@ -57,20 +57,29 @@ fn the_trader_trained_during_upkeep_transfers_under_its_bound_id() {
     g.current = 0;
     g.board_written();
     let turn = g.turn;
-    let unit = g.next_id;
-    let planned = Action::TransferTrader { unit, city };
+    let first = g.next_id;
+    let seen = std::cell::Cell::new(None);
     let orders = |v: &mut Game, pid| {
         if pid == 0 {
             settle(v, pid);
         } else {
-            assert_eq!(v.units[&unit].kind, "trader");
-            v.apply(pid, &planned).unwrap();
+            let unit = v
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|id| v.units[id].kind == "trader")
+                .unwrap();
+            seen.set(Some(unit));
+            v.apply(pid, &Action::TransferTrader { unit, city })
+                .unwrap();
         }
     };
     let mut ais = vec![Controller(orders); g.players.len()];
     let (c, mut rows) = compare(&mut g, &mut ais, None);
     assert_eq!((c.applied, c.dropped, rows.len()), (2, 0, 2));
-    assert_eq!(g.cities[&unit].owner, 0);
+    assert_eq!(g.cities[&first].owner, 0);
+    let unit = seen.get().unwrap();
+    let planned = Action::TransferTrader { unit, city };
+    assert_ne!(unit, first);
     let actual = g
         .player_unit_ids(1)
         .into_iter()
@@ -149,7 +158,23 @@ fn a_raced_site_drops_the_town_and_its_production_but_keeps_research() {
     for (i, row) in rows.iter().enumerate() {
         assert_eq!((row.seat, row.index), (i / 3, i % 3));
     }
-    assert_eq!(rows[1].planned, rows[4].planned);
+    // Both players planned the same item, each against its own
+    // provisional city. Only the winner gets an authoritative binding.
+    let production = |row: &OrderReceipt| match &row.planned {
+        Action::Produce { city, item } => (*city, item.clone()),
+        _ => panic!("expected production"),
+    };
+    let (ours, item) = production(&rows[1]);
+    let (theirs, other) = production(&rows[4]);
+    assert_ne!(ours, theirs);
+    assert_eq!(item, other);
+    assert_eq!(
+        rows[1].bound,
+        Some(Action::Produce {
+            city: g.city_at(sites[0]).unwrap(),
+            item
+        })
+    );
     assert_eq!(rows[1].outcome, Committed);
     assert_eq!(rows[3].outcome, Dropped);
     assert_eq!(rows[3].bound.as_ref(), Some(&rows[3].planned));
