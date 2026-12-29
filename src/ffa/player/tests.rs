@@ -625,6 +625,38 @@ fn space_plan_uses_a_real_port_and_will_not_duplicate_a_project() {
 }
 
 #[test]
+fn the_training_raid_needs_a_known_target_and_an_open_border_for_war() {
+    let mut g = situation();
+    let review = |g: &Game, raid: bool| {
+        let view = g.player_decision_view(0);
+        let table = races::Trends::default().read(&view, 0);
+        table::Borders::default()
+            .review(&view, 0, &table, raid, 16)
+            .1
+            .into_iter()
+            .find(|o| o.reason == "raid_drill")
+            .map(|o| o.action)
+    };
+    g.turn = 36;
+    assert!(review(&g, true).is_none());
+    g.spawn_unit("warrior", 0, (12, 11));
+    for turn in [35, 36, 65, 66] {
+        g.turn = turn;
+        assert!(review(&g, false).is_none());
+        assert_eq!(
+            review(&g, true),
+            (36..=65)
+                .contains(&turn)
+                .then_some(Action::DeclareWar { player: 1 })
+        );
+    }
+    g.turn = 36;
+    g.players[0].friends_until.insert(1, 54);
+    g.players[1].friends_until.insert(0, 54);
+    assert!(review(&g, true).is_none());
+}
+
+#[test]
 fn an_adjacent_capture_requires_support_a_free_border_and_time_to_spare() {
     let mut g = situation();
     g.turn = 84;

@@ -20,8 +20,9 @@ opening checkpoint cannot establish who would have won.
 ## Put the economy under pressure
 
 `ffa-raid` is a practice opponent. It uses Siege and leaves itself free to
-attack nearby players between turns 32 and 65. From turn 45 through 65,
+attack nearby players between turns 32 and 65. From turn 36 through 65,
 it can initiate a war against a nearby known neighbor on the legal menu.
+Soldiers already in reach can press the frontier on the declaration turn.
 It has no information about which seat we are measuring. It may target
 a different neighbor or never get the opportunity.
 

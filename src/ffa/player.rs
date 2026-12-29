@@ -137,7 +137,9 @@ impl Player {
 
     fn press(&self, g: &mut Game, pid: usize, recapture: Option<u32>, assault: bool) {
         let at = g.log.len();
-        let available = self.available(g);
+        // A melee unit can take a city. Keep a slot for its mandatory
+        // disposition, including on an already open front.
+        let available = self.available(g).saturating_sub(1);
         if available == 0 || g.is_finished() {
             return;
         }
@@ -205,7 +207,11 @@ impl Ai for Player {
         if defense.refused == 0 {
             self.press(g, pid, recapture, assault);
         }
+        let drill = self.raid && orders.iter().any(|o| o.reason == "raid_drill");
         self.play(g, pid, orders);
+        if drill && defense.refused == 0 && g.at_war_with_a_major(pid) {
+            self.press(g, pid, None, true);
+        }
         if !g.is_finished() {
             if self.raid {
                 self.ai.take_turn(g, pid);

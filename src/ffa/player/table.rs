@@ -436,7 +436,7 @@ impl Borders {
                     secure = Some(j);
                     closest = d;
                 }
-                if pressure_test && !fighting && d <= 12 && d < pressure_dist && v.turn >= 45 {
+                if pressure_test && !fighting && d <= 12 && d < pressure_dist && v.turn >= 36 {
                     pressure = Some(j);
                     pressure_dist = d;
                 }
