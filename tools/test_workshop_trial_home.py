@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from contextlib import redirect_stderr
-import fcntl
+from importlib.util import find_spec
 import io
 import json
 from pathlib import Path
@@ -17,6 +17,7 @@ import workshop_trial as w  # noqa: E402
 import workshop_trial_home as homes  # noqa: E402
 
 
+@unittest.skipUnless(find_spec("fcntl"), "shared homes require POSIX file locks")
 class SharedLab(unittest.TestCase):
     def setUp(self):
         self.lab = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
@@ -32,6 +33,8 @@ class SharedLab(unittest.TestCase):
         return w.Trial(self.stage, "MAPSIZE_DUEL", "site", w.RULESETS[0], 3, homes=group, **settings)
 
     def test_never_takes_existing_or_running_home(self):
+        import fcntl
+
         old = self.lab / "homes/1000000000"
         old.mkdir(parents=True)
         (old / "lock").write_text("unrelated")
