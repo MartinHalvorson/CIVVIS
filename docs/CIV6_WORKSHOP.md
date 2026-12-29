@@ -41,6 +41,16 @@ Steam Workshop subscription, with no external app required.
 | **Eight distinct AI strategies** | **Trained in our simulator, verified in real Civ VI** |
 | ![Eight distinct strategies](workshop_gallery/03-eight-strategies.jpg) | ![Real Civ VI and live browser simulator](workshop_gallery/04-real-civ6-and-simulator.jpg) |
 
+### Version 17 in Single Player
+
+* A rival's turn ends without the short switch to that rival's seat. The map
+  no longer flickers or drops frames there, and the sounds of rivals' units
+  no longer play while you wait.
+* Late in a long game, a rival's trade routes and build menus are read over
+  several draws, so the interface no longer stops for them.
+* The End Turn button no longer names the rival whose turn it is.
+* The strategies are those of version 16. Saves carry over.
+
 ### Version 16 in Single Player
 
 * The interface, map view and sound stay steady as each rival ends its turn.
@@ -676,7 +686,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 16. The interface and sound stay steady while opponents play. Opponents follow through on more orders and answer a player who runs away with the game. New names: LeapOfFaith, CultureShock and HammerTime. Saves carry over."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 17. Smoother waits between your turns: no flicker when an opponent ends its turn, far fewer pauses late in the game, and no sounds from opponents' units. The End Turn button no longer names leaders. Saves carry over."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
