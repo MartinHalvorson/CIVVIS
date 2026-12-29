@@ -689,3 +689,4 @@ civvis-t12-20261229T012213Z -> diplomatic c6 DIFFICULTY_EMPEROR rhai-5
 civvis-t12-20261229T013956Z -> culture c6 DIFFICULTY_DEITY rhai-5
 civvis-t12-20261229T014207Z -> civvis c6 DIFFICULTY_PRINCE rhai-5-fair
 civvis-t12-20261229T015807Z -> domination duel DIFFICULTY_KING rhai-5
+civvis-t12-20261229T022003Z -> science c6nd DIFFICULTY_PRINCE rhai-5
