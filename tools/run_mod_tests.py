@@ -7,6 +7,7 @@ order and finish the other tests even if an earlier interpreter failed.
 
 from __future__ import annotations
 
+import argparse
 import os
 import subprocess
 import sys
@@ -15,10 +16,12 @@ from pathlib import Path
 from typing import BinaryIO
 
 from ci_gate import MOD_TESTS_FAILED
+from civ6_embedded_orders import lua_command
 
 
 def run_test(path: Path) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(["lua5.1", str(path)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    # The Lua fixtures find their siblings by splitting arg[0] at '/'.
+    return subprocess.run([lua_command(), path.as_posix()], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
 
 def run(tests: list[Path], out: BinaryIO, jobs: int) -> int:
@@ -41,6 +44,14 @@ def run(tests: list[Path], out: BinaryIO, jobs: int) -> int:
     return 0
 
 
+def main(argv: list[str], out: BinaryIO) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--jobs", type=int, choices=range(1, 5), default=min(4, os.cpu_count() or 1),
+                        help="maximum simultaneous Lua interpreters (use 1 on low-memory hosts)")
+    parser.add_argument("tests", type=Path, nargs="*")
+    args = parser.parse_args(argv)
+    return run(args.tests, out, args.jobs)
+
+
 if __name__ == "__main__":
-    paths = [Path(name) for name in sys.argv[1:]]
-    raise SystemExit(run(paths, sys.stdout.buffer, min(4, os.cpu_count() or 1)))
+    raise SystemExit(main(sys.argv[1:], sys.stdout.buffer))
