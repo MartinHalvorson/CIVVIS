@@ -1,0 +1,10 @@
+### Checks on changes to existing decisions
+
+Both binaries get the same genome for the same seat. Keep the original game index, leader, start, settings and five rivals. Alternate which binary plays first over groups of 16 maps. Run one game at a time. Each entry measures the change from the code in the base column. A matched game can have the same winner, yet a different duration or economy. The count of changed games excludes CPU and elapsed time. A zero difference in a small sample can mean the rule did not affect a single game.
+
+The mixed profile opens every victory and has no seat bonus. The Science profile turns Diplomacy off and uses level 2 seat bonuses. The third profile takes the same Science setup without that assistance. These tests look for regressions. The few wins that change require particular caution.
+
+| Change | Base | Profile | Start seed | Changed / pairs | Wins | Gained / lost | Win change (pp ± SE) | Production at 100 | CPU per turn (log %) | Elapsed per turn (log %) |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [District slots](https://civvis.ai/github/pull/12323) | `68c45f50c8` | Mixed | 1865000000 | 7 / 128 | 58 → 60 | 2 / 0 | +1.56 ± 1.10 | -0.07 ± 0.10 | -1.33 ± 0.69 | -1.04 ± 0.74 |
+| [Machinery](https://civvis.ai/github/pull/12352) | `4302d6bf3e` | Mixed | 1864200000 | 0 / 128 | 60 → 60 | 0 / 0 | +0.00 ± 0.00 | +0.00 ± 0.00 | -1.69 ± 0.57 | -1.30 ± 0.58 |

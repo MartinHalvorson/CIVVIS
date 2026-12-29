@@ -3,8 +3,8 @@ import json,gzip,subprocess,time,tempfile,resource,sys,os,collections as C,hashl
 from pathlib import Path
 from live_decisions import live_genes,orders_of,NO_BOARD
 from pairs import LAB,digest
-exe=LAB/'civvis_orders.baseline';baseline=set(live_genes('science'));sha=digest(exe)
-study=LAB/'native-screen';study.mkdir(exist_ok=True)
+exe=Path(os.getenv('LAB_BINARY',str(LAB/'civvis_orders.baseline')));baseline=set(live_genes('science'));sha=digest(exe)
+study=LAB/os.getenv('LAB_COHORT','native-screen');study.mkdir(exist_ok=True)
 ref=set((LAB/'late-scout/genome_baseline.txt').read_text().split())
 def run(k,tag,log):
  out=study/(k+'--'+tag+'.json')
