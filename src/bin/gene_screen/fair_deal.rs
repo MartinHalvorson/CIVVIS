@@ -75,6 +75,7 @@ pub(super) fn allow_for_the_deal(
             }
         }
     }
+    let tables = above_the_batch(rows, outcome);
     let before: f64 = played.iter().map(|value| value * value).sum();
     let after: f64 = played
         .iter()
@@ -88,10 +89,32 @@ pub(super) fn allow_for_the_deal(
         values: outcome
             .iter()
             .zip(&predicted)
-            .map(|(value, guess)| value - guess)
+            .zip(tables)
+            .map(|((value, guess), table)| value - guess - table)
             .collect(),
         explained: Some(1.0 - after / before),
     }
+}
+
+/// How far each seat's table stands above the whole batch: a seat of ten wins
+/// less often than a seat of six, whatever its genes. All zero at one table.
+fn above_the_batch(rows: &[&Row], outcome: &[f64]) -> Vec<f64> {
+    let mut sums: BTreeMap<&str, (f64, f64)> = BTreeMap::new();
+    for (row, value) in rows.iter().zip(outcome) {
+        let sum = sums.entry(row.table_name()).or_default();
+        sum.0 += value;
+        sum.1 += 1.0;
+    }
+    if sums.len() < 2 {
+        return vec![0.0; rows.len()];
+    }
+    let mean = outcome.iter().sum::<f64>() / outcome.len() as f64;
+    rows.iter()
+        .map(|row| {
+            let (sum, seats) = sums[row.table_name()];
+            sum / seats - mean
+        })
+        .collect()
 }
 
 /// Each seat's hands as dense numbers, numbered in the order they first appear.
@@ -100,20 +123,23 @@ fn hands(rows: &[&Row], games: usize, game_of: &[usize]) -> Vec<[usize; HANDS]> 
     for (row, &game) in rows.iter().zip(game_of) {
         *racing[game].entry(row.player_target.as_str()).or_default() += 1;
     }
-    let mut lanes: BTreeMap<(&str, &[String]), usize> = BTreeMap::new();
-    let mut races: BTreeMap<(&str, &[String], usize), usize> = BTreeMap::new();
-    let mut civs: BTreeMap<&str, usize> = BTreeMap::new();
+    // Each table of a mixed batch learns its own: a victory or a civilization
+    // is worth something else under the league's rules.
+    let mut lanes: BTreeMap<(&str, &str, &[String]), usize> = BTreeMap::new();
+    let mut races: BTreeMap<(&str, &str, &[String], usize), usize> = BTreeMap::new();
+    let mut civs: BTreeMap<(&str, &str), usize> = BTreeMap::new();
     rows.iter()
         .zip(game_of)
         .map(|(row, &game)| {
             let (target, closed) = (row.player_target.as_str(), row.victories_off.as_slice());
+            let table = row.table_name();
             let next = (lanes.len(), races.len(), civs.len());
             [
-                *lanes.entry((target, closed)).or_insert(next.0),
+                *lanes.entry((table, target, closed)).or_insert(next.0),
                 *races
-                    .entry((target, closed, racing[game][target]))
+                    .entry((table, target, closed, racing[game][target]))
                     .or_insert(next.1),
-                *civs.entry(row.civ.as_str()).or_insert(next.2),
+                *civs.entry((table, row.civ.as_str())).or_insert(next.2),
             ]
         })
         .collect()

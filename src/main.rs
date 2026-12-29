@@ -2329,7 +2329,7 @@ fn print_help() {
   civvis play --spectate                    Watch the AI play every side
   civvis simulate --players 8 --turns 500   Play one whole game and print the result
   civvis scrimmage --side-a siege --side-b jack   Play a duel twice without bonuses
-  civvis ffa --candidate siege              Compare one seat on the same ten-player map
+  civvis ffa --candidate ffa                Compare one seat on the same ten-player map
   civvis soak --games 24                    Play 24 games at once and flag anything odd
   civvis benchmark                          Turns a second on this computer
   civvis pedia archer                       Look up a unit, building or rule
@@ -2344,7 +2344,7 @@ Every command and flag:
 /// Every command and every flag, in one line.
 fn usage() -> &'static str {
     "usage: civvis <simulate|scrimmage|ffa|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia|rollouts|core-probe> \
-              [ffa: --candidate NAME --reference NAME --seat N --opponents NAMES --leaders IDS --through N --pairs N --measure-time --order-limit N --refuse luxuries|pacts|both] \
+              [ffa: --candidate NAME --reference NAME --seat N --opponents NAMES --leaders IDS --through N --pairs N --measure-time --audit-builders --order-limit N|--seconds-per-order N --refuse luxuries|pacts|both] \
               [scrimmage: --side-a NAME[,NAME,NAME,NAME] --side-b NAME[,NAME,NAME,NAME] --pairs N --draft FILE --history FILE --opening DIR --inspect-starts --require-clear-start --duel-no-religious-victory LIMIT --duel-pacts on|off --duel-trades ppl|royal-rumble --require-distinct-duel --turn-structure sequential|simultaneous (duel only)] \
               [--players N] [--seed N] [--turns N] [--width N] [--height N] \
               [--city-states N] [--games N] [--port N] [--no-open] \

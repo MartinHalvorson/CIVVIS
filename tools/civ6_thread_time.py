@@ -16,9 +16,9 @@ it from outside, from the process as it plays:
 
 - **record** asks the kernel, once a second, how much processor time each
   thread of the process has used so far, and writes each answer as a line.
-  The figures are the kernel's own running totals (`proc_pidinfo`), exact
-  whatever the interval, and reading them does not stop the game. Start it
-  when the game launches and it ends when the process does.
+  It reads cumulative kernel counters with proc_pidinfo on macOS or
+  GetProcessTimes and GetThreadTimes on Windows. Start recording when the
+  game launches and the recorder exits when the process ends.
 - **read** takes those lines and a run folder of `tools/civ6_play.py`
   (`events.jsonl` holds the stamp of every turn) and gives the play, from
   the first turn to the last: how long it was by the clock, how much
@@ -34,16 +34,21 @@ it from outside, from the process as it plays:
 
 `data/performance/speedup_timeline.json` holds what these gave for a Firaxis
 self-play game, as its reading's `threads`, and `docs/SPEEDUP_TIMELINE.md`
-says how the page draws it. macOS only: `proc_pidinfo` and `sample` are its.
+says how the page draws it. Stacks require macOS. On Windows only threads
+that supply a description can be attributed by name. The process CPU
+total also counts unnamed threads and threads that have since exited.
 """
 
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterable
 import ctypes
 import ctypes.util
 import datetime
+import io
 import json
+import math
 import pathlib
 import re
 import sys
@@ -80,6 +85,12 @@ def snapshot(pid: int, libproc=None) -> dict | None:
     """Every thread of a process with the processor time it has used so far,
     in seconds, under the thread's handle: `{"at": clock, "threads": {handle:
     {"name", "seconds"}}}`. `None` once the process is gone."""
+    if libproc is None and sys.platform == "win32":
+        if __package__:
+            from . import civ6_windows_threads
+        else:
+            import civ6_windows_threads
+        return civ6_windows_threads.snapshot(pid)
     libproc = libproc or ctypes.CDLL(ctypes.util.find_library("proc"), use_errno=True)
     handles = (ctypes.c_uint64 * 4096)()
     size = libproc.proc_pidinfo(pid, PROC_PIDLISTTHREADS, 0, handles, ctypes.sizeof(handles))
@@ -109,23 +120,28 @@ def spent(snapshots: list[dict], start: float, end: float) -> dict | None:
     nearest each: the seconds between those two (`seconds`), the processor
     seconds every thread used in them (`cpu_seconds`) and the same for each
     name (`threads`), a name's threads added together. A thread that began
-    after the first snapshot counts from nothing; one that ended before the
-    last is not in it and is not counted. `None` without two snapshots a
-    moment apart."""
+    after the first snapshot counts from zero. The names cover surviving
+    threads. On Windows a separate process counter includes exited threads
+    in the total. Return None without two samples of the same process."""
     if len(snapshots) < 2:
         return None
     first = min(snapshots, key=lambda snap: abs(snap["at"] - start))
     last = min(snapshots, key=lambda snap: abs(snap["at"] - end))
     seconds = last["at"] - first["at"]
-    if seconds <= 0:
+    if seconds <= 0 or first.get("process") != last.get("process"):
         return None
     by_name: dict[str, float] = {}
     for handle, thread in last["threads"].items():
         before = first["threads"].get(handle, {}).get("seconds", 0.0)
         by_name[named(thread["name"])] = by_name.get(named(thread["name"]), 0.0) + thread["seconds"] - before
+    total = sum(by_name.values())
+    if "cpu_seconds" in first and "cpu_seconds" in last:
+        total = last["cpu_seconds"] - first["cpu_seconds"]
+        if total < 0:
+            return None
     return {
         "seconds": round(seconds, 1),
-        "cpu_seconds": round(sum(by_name.values()), 1),
+        "cpu_seconds": round(total, 1),
         "threads": {name: round(used, 1) for name, used in sorted(by_name.items(), key=lambda item: -item[1]) if used >= 0.05},
     }
 
@@ -137,17 +153,18 @@ def stamp(text: str) -> float:
 def turns(run: pathlib.Path) -> list[tuple[int, float]]:
     """The turns of a run and the moment each began, from its `events.jsonl`."""
     found = []
-    for line in (run / "events.jsonl").read_text(encoding="utf-8", errors="replace").splitlines():
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if event.get("kind") == "turn" and "turn" in event and "utc" in event:
-            found.append((int(event["turn"]), stamp(event["utc"])))
+    with (run / "events.jsonl").open(encoding="utf-8-sig", errors="replace") as events:
+        for line in events:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(event, dict) and event.get("kind") == "turn" and "turn" in event and "utc" in event:
+                found.append((int(event["turn"]), stamp(event["utc"])))
     return found
 
 
-def reading(snapshots: list[dict], played: list[tuple[int, float]]) -> dict | None:
+def reading(snapshots: Iterable[dict], played: list[tuple[int, float]]) -> dict | None:
     """What a ledger's reading keeps of a game's threads (`threads`): the
     play by the clock (`play_seconds`), the processor seconds the process
     used in it (`cpu_seconds`), and those of the game's own thread, the
@@ -155,13 +172,38 @@ def reading(snapshots: list[dict], played: list[tuple[int, float]]) -> dict | No
     `workers_seconds`). The play is from the first turn the snapshots cover
     to the last (`from_turn`, `to_turn`): a recording begun after the game
     did is over the turns it saw, and says which."""
-    covered = [(turn, at) for turn, at in played if snapshots and snapshots[0]["at"] <= at <= snapshots[-1]["at"]]
-    if len(covered) < 2:
+    # Only the previous sample and the two chosen endpoints need to stay in
+    # memory. The times are in recording order. A tie goes to the earlier sample.
+    if len(played) < 2:
         return None
-    used = spent(snapshots, covered[0][1], covered[-1][1])
+    previous = first = last = None
+    i = 0
+    for current in snapshots:
+        if previous is None:
+            previous = current
+            while i < len(played) and played[i][1] < current["at"]:
+                i += 1
+        elif current["at"] < previous["at"]:
+            return None
+        elif current["at"] == previous["at"]:
+            continue
+        while i < len(played) and played[i][1] <= current["at"]:
+            turn, at = played[i]
+            closest = min((previous, current), key=lambda snap: abs(snap["at"] - at))
+            if first is None:
+                first = turn, at, closest
+            else:
+                last = turn, at, closest
+            i += 1
+        if i == len(played):
+            break
+        previous = current
+    if first is None or last is None:
+        return None
+    used = spent([first[2], last[2]], first[1], last[1])
     if used is None:
         return None
-    row = {"from_turn": covered[0][0], "to_turn": covered[-1][0], "play_seconds": used["seconds"], "cpu_seconds": used["cpu_seconds"]}
+    row = {"from_turn": first[0], "to_turn": last[0], "play_seconds": used["seconds"], "cpu_seconds": used["cpu_seconds"]}
     for name, key in NAMED.items():
         row[f"{key}_seconds"] = used["threads"].get(name, 0.0)
     return row
@@ -216,15 +258,27 @@ def main(argv: list[str]) -> int:
     sampled.add_argument("reports", type=pathlib.Path, nargs="+")
     args = parser.parse_args(argv[1:])
     if args.command == "record":
+        if not math.isfinite(args.every) or args.every <= 0:
+            parser.error("--every needs a positive finite interval")
+        if sys.platform == "win32" and not 0 < args.pid < 2**32:
+            parser.error("expected a positive Windows process ID")
+        process = None
         while True:
-            taken = snapshot(args.pid)
-            if taken is None:
+            try:
+                taken = snapshot(args.pid)
+            except OSError as exc:
+                parser.error(str(exc))
+            if taken is None or (process is not None and process != taken.get("process")):
                 return 0
+            process = taken.get("process")
             print(json.dumps(taken), flush=True)
             time.sleep(args.every)
     if args.command == "read":
-        snapshots = [json.loads(line) for line in args.snapshots.read_text(encoding="utf-8").splitlines() if line.strip()]
-        row = reading(snapshots, turns(args.run))
+        with args.snapshots.open("rb") as raw:
+            # Windows PowerShell can redirect stdout to a UTF-16 file.
+            encoding = "utf-16" if raw.peek(2).startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+            with io.TextIOWrapper(raw, encoding=encoding) as stream:
+                row = reading((json.loads(line) for line in stream if line.strip()), turns(args.run))
         if row is None:
             print("civ6_thread_time: no play between two snapshots", file=sys.stderr)
             return 1

@@ -404,6 +404,16 @@ impl AdvancedAi {
         }
         let (feasible, need, roster) = self.war_policy_siege_against(g, pid, other);
         let large_nobarb = self.large_no_barbarians_planning_game(g);
+        let non_conquest_domination = large_nobarb
+            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            && self
+                .plan
+                .as_ref()
+                .is_none_or(|p| p.strategy != GrandStrategy::Conquest)
+            && (self.science_drive.is_some_and(|drive| drive.answering)
+                || self.plan.as_ref().is_some_and(|p| {
+                    p.strategy == GrandStrategy::Recovery && p.target_player != Some(other)
+                }));
         let peaceful_lane = matches!(
             self.active_victory_target(g),
             Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion)
@@ -412,7 +422,8 @@ impl AdvancedAi {
             && self
                 .plan
                 .as_ref()
-                .is_none_or(|p| p.strategy != GrandStrategy::Conquest));
+                .is_none_or(|p| p.strategy != GrandStrategy::Conquest))
+            || non_conquest_domination;
         let active_siege_on_other = self.sieges.iter().any(|(cid, siege)| {
             g.turn.saturating_sub(siege.assessed) <= 1
                 && g.cities.get(cid).is_some_and(|city| city.owner == other)
@@ -463,7 +474,8 @@ impl AdvancedAi {
             }
         }
         if self.plays_planning_rules()
-            && self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            && (self.active_victory_target(g) != Some(VictoryTarget::Domination)
+                || non_conquest_domination)
         {
             let ours = g.military_power(pid);
             let theirs = g.military_power(other);

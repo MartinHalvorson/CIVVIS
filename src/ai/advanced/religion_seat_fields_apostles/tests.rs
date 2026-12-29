@@ -252,6 +252,53 @@ fn a_religion_seat_founds_on_pilgrimage_first() {
     );
 }
 
+#[test]
+fn large_no_barbarians_board_arms_faith_beliefs_for_religion_and_adaptive_with_parity() {
+    let g = Game::new_full(6, 74, 46, 81_201, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+
+    let religion = AdvancedAi::targeting(VictoryTarget::Religion);
+    assert!(!religion.religion_seat_takes_the_faith_beliefs);
+    assert!(
+        religion.founder_takes_the_faith_beliefs(&g),
+        "Religion seat auto-arms faith beliefs on large No-Barbarians board"
+    );
+
+    let mut adaptive = AdvancedAi::new();
+    adaptive.plan = Some(StrategicPlan {
+        strategy: GrandStrategy::Religion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    });
+    assert!(
+        adaptive.founder_takes_the_faith_beliefs(&g),
+        "Adaptive seat pursuing Religion auto-arms faith beliefs on large No-Barbarians board"
+    );
+
+    let culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert!(
+        !culture.founder_takes_the_faith_beliefs(&g),
+        "Culture seat keeps ordinary founder belief order"
+    );
+
+    let mut frozen = religion.clone();
+    frozen.rival_rules_frozen = true;
+    assert!(
+        !frozen.founder_takes_the_faith_beliefs(&g),
+        "frozen rival keeps explicit opt-in parity"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        !religion.founder_takes_the_faith_beliefs(&with_barbs),
+        "Barbarian-active board keeps explicit opt-in parity"
+    );
+}
+
 /// A founder claims one Holy Site a turn in an idle city of two or more
 /// citizens, and only once it holds three cities.
 #[test]

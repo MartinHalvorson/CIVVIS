@@ -68,6 +68,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--stock-civs", "", "Seat the same civilizations in every game."),
             flag("--victories", "LANE,...", "The victories that can be won."),
             flag("--victory-mask", "rotate:N | cycle:MASK,...", "Close some victories in each game, drawn from its seed: N of the five besides score, or the named masks in turn (lanes joined with +, or none). Still the standard shape."),
+            flag("--table-mix", "cpl:N,standard:N", "Deal each game one of two tables from its seed, in these shares: the ten-seat free-for-all of CPL practice, or the standard screen. Still the standard shape."),
             flag("--barbarian-difficulty", "RUNG", "The Barbarians' own rung, in place of Deity's."),
             flag("--no-barbarians", "", "Disable barbarians (matches GAME_NO_BARBARIANS)."),
             flag("--base-ruleset", "ID", "Base ruleset to play under (e.g. civ6, bbg, rise_and_fall, standard, cpl_practice)."),

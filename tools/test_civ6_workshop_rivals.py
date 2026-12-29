@@ -173,8 +173,9 @@ class RivalsBuild(unittest.TestCase):
         # Test the path a subscriber follows. The full strategy roster belongs
         # in the in-game picker, checked against the deployed strategies below.
         intro, start, options = page.split("[h2]", 2)
-        for phrase in ("Single Player", "fog of war", "offline", "No external app"):
+        for phrase in ("Single Player", "fog of war", "deterministic game AI", "not an LLM", "offline", "No external app"):
             self.assertIn(phrase, intro)
+        self.assertNotIn("Trained", intro)
         self.assertEqual(start.count("[olist]"), 1)
         steps = start.partition("[olist]")[2].partition("[/olist]")[0].split("[*]")[1:]
         self.assertEqual(len(steps), 3)
@@ -183,6 +184,7 @@ class RivalsBuild(unittest.TestCase):
             self.assertIn(label, steps[1])
         self.assertIn("Reports → Global", steps[2])
         self.assertIn("CIVVIS active", steps[2])
+        self.assertIn("CIVVIS ready", steps[2])
         self.assertNotIn("Reports → Global → CIVVIS AI fix", steps[2])
         self.assertIn("Additional Content → Mods", start)
         for tag in ("h2", "olist", "list", "b", "url"):
@@ -190,6 +192,9 @@ class RivalsBuild(unittest.TestCase):
         for essential in (
             "[url=https://civvis.ai/]",
             "[url=https://civvis.ai/battle-civvis-ai-in-civ-6/]",
+            "[url=https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies]",
+            "[url=https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels]",
+            "[url=https://civvis.ai/battle-civvis-ai-in-civ-6/#faq]",
             "[url=https://civvis.ai/charts/elo-rankings/]",
             "[url=https://civvis.ai/charts/win-analytics/]",
             "CIVVIS - Mixed AI Strategies",

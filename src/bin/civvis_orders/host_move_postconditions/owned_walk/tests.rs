@@ -189,6 +189,71 @@ fn retreat(kind: &str) -> (PendingOrders, StateSnapshot, Vec<Value>) {
 }
 
 #[test]
+fn a_capped_walk_at_the_seam_earns_only_the_leg_the_host_completed() {
+    // Turn 96, the Missionary took two steps toward (0,15) on the
+    // other side of the seam. The next board and the next turn both
+    // saw the stopping place. Unwrapped distance alone increased.
+    let mut frame = march();
+    frame.turn = 96;
+    frame.before = board(96, 0, (57, 13));
+    frame.before.units[0].kind = "UNIT_MISSIONARY".into();
+    frame.orders.truncate(1);
+    frame.orders[0].pos = Some((0, 15));
+    let mut next = board(96, 1, (59, 13));
+    next.units[0].kind = "UNIT_MISSIONARY".into();
+    let mut after = next.clone();
+    after.turn = 97;
+    after.frame = 0;
+    let step = |x: i32| {
+        json!({"ctx":"agent","kind":"host_move","run":"game","turn":96,
+        "unit":ID,"unit_kind":"UNIT_MISSIONARY","from_x":x,"from_y":13,"x":x+1,"y":13,
+        "locally_visible":false,"state_change":false})
+    };
+    let rows = vec![
+        json!({"kind":"state","run":"game","ctx":"agent","turn":96,"frame":0}),
+        json!({"kind":"move_capped","run":"game","ctx":"agent","turn":96,
+            "unit":ID,"want":[0,15],"sent":[59,13],"turns":3}),
+        step(57),
+        step(58),
+        json!({"kind":"state","run":"game","ctx":"agent","turn":96,"frame":1}),
+    ];
+    let judge = |events: &[Value]| judge_walk(&frame, &next, &after, events);
+    assert_eq!(judge(&rows), [Verdict::Verified]);
+    let failed = [Verdict::Failed("moved_away".into())];
+    for i in 0..rows.len() {
+        let mut missing = rows.clone();
+        missing.remove(i);
+        assert_eq!(judge(&missing), failed, "missing event {i}");
+    }
+    for (key, value) in [
+        ("turns", json!(1)),
+        ("want", json!([0, 14])),
+        ("sent", json!([58, 13])),
+        ("sent", json!([4294967355_u64, 13])),
+        ("unit", json!(5)),
+        ("run", json!("other")),
+    ] {
+        let mut broken = rows.clone();
+        broken[1][key] = value;
+        assert_eq!(judge(&broken), failed, "{key}");
+    }
+    let mut late = rows.clone();
+    late.swap(1, 2);
+    assert_eq!(judge(&late), failed);
+    for extra in [
+        rows[1].clone(),
+        json!({"kind":"order_refused","ctx":"agent","run":"game","turn":96,"unit":ID}),
+    ] {
+        let mut interrupted = rows.clone();
+        interrupted.insert(3, extra);
+        assert_eq!(judge(&interrupted), failed);
+    }
+    let mut stopped = next.clone();
+    stopped.units[0].x = 58;
+    assert_eq!(judge_walk(&frame, &stopped, &after, &rows), failed);
+}
+
+#[test]
 fn the_next_board_and_its_steps_confirm_the_spreaders_escape() {
     for kind in ["UNIT_MISSIONARY", "UNIT_APOSTLE"] {
         let (pending, next, rows) = retreat(kind);

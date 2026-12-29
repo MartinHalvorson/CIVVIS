@@ -62,8 +62,8 @@ const PERSON_RUNS_FROM: usize = 40;
 impl AdvancedAi {
     /// Whether we are a rival in a live game and `rival` is a person who runs away
     /// with it: they know more than anybody else, us included. Never in a duel or
-    /// among teams, nor where one of our table plays for Religion: that crusade
-    /// decides the game, and the wars delayed it by a turn.
+    /// among teams, nor while a crusade of our table can still win: it decides the
+    /// game, and the wars delayed it by a turn.
     fn a_person_runs_away(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.plays_planning_rules()
             && g.is_human_seat(rival)
@@ -73,7 +73,25 @@ impl AdvancedAi {
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
             && Self::knows(g, rival) >= PERSON_RUNS_FROM
             && Self::knows_most(g, rival)
-            && !self.races_dealt(g).contains(&Some(VictoryTarget::Religion))
+            && !self.a_crusade_decides_it(g, pid, rival)
+    }
+
+    /// Whether one of our table plays for Religion and can still win that way: a
+    /// computer rival has a religion, and `person` is not the only one left whom it
+    /// has not converted. Whoever holds out that long has stopped the crusade.
+    fn a_crusade_decides_it(&self, g: &Game, pid: usize, person: usize) -> bool {
+        if !self.races_dealt(g).contains(&Some(VictoryTarget::Religion)) {
+            return false;
+        }
+        let mut founders = Self::other_majors(g, person)
+            .filter(|&other| !g.is_human_seat(other) && g.players[other].religion.is_some())
+            .peekable();
+        if founders.peek().is_none() {
+            // A live board puts the religion of a founder we have not met on any
+            // free seat, the person's too. Until we know everybody, there may be one.
+            return !Self::other_majors(g, pid).all(|other| g.has_met(pid, other));
+        }
+        !founders.any(|founder| Self::we_are_the_last_holdout(g, person, founder))
     }
 
     /// Whether `rival`'s Culture race is one we answer: it runs away with it, or
@@ -90,7 +108,8 @@ impl AdvancedAi {
             && g.has_met(pid, rival)
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
             && (!self.plays_as_a_live_seat(g, pid) || self.a_person_runs_away(g, pid, rival))
-            && ((Self::has_more_bonuses(g, pid, rival)
+            && ((!self.large_no_barbarians_planning_game(g)
+                && Self::has_more_bonuses(g, pid, rival)
                 && Self::another_is_no_stronger(g, pid, rival))
                 || Self::leads_the_culture_race(g, rival)
                     && (self.science_seat_among_three(g, pid) || Self::knows_most(g, rival)))

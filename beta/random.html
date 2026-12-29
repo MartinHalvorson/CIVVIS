@@ -492,6 +492,7 @@
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
     .fine > summary, .res-details summary { padding: 7px 0; }
+    .rnd-toc a { display: flex; align-items: center; min-height: 36px; }
     .rnd-civs .scr-all { min-height: 36px; }
   }
 
@@ -1548,7 +1549,7 @@
              above the filters. -->
         <section class="res-section" id="civ-mods" aria-labelledby="civ-mods-title" hidden>
           <h3 class="rank-title" id="civ-mods-title">What makes each AI mod hard to beat?</h3>
-          <p class="rank-sub"><b class="civ-gap-says" id="civ-mods-says"></b> 0 is Civilization VI&#8217;s own AI (standard RHAI builds add extra AI-only bonuses; Fair variants remove them). Orange: harder for CIVVIS. Blue: easier. Bar: 95% range.</p>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-mods-says"></b> 0 is Civ VI&#8217;s AI (standard RHAI builds add extra AI-only bonuses; Fair variants remove them; CIVVIS AI fix here is pre-v13 priority-only). Orange: harder. Blue: easier. Bar: 95% range.</p>
           <div class="mod-levels" id="civ-mods-levels" hidden>
             <h4 class="mod-name">Effective difficulty of each AI mod (Lv 4&#8211;8) vs. Civilization VI&#8217;s own AI <small>difficulty levels harder, 95% range</small></h4>
             <div id="civ-mods-ladder"></div>
@@ -1561,7 +1562,7 @@
               Rivals are those CIVVIS had met. CIVVIS changed over these weeks, and the mods were not all played in the same ones. A mod&#8217;s equivalent level shift is fit across all games &#8212; showing how many Firaxis difficulty levels harder (or easier) that mod plays for CIVVIS.
             </p>
             <p class="rank-note">
-              <b>AI-only bonuses &amp; fair play.</b> Standard RHAI builds (v3.2.8 and v5.222 Beta) add extra AI-only bonuses on top of Civ VI&#8217;s difficulty (tracked as extra stars on the <a href="../elo-rankings/">ELO Rankings</a> Scale of Cheating); the <b>Fair</b> variants remove those extra bonuses. See <a href="../elo-rankings/">ELO Rankings</a> and <a href="../../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6</a> for full-engine CIVVIS ratings and fair-play comparisons.
+              <b>AI-only bonuses &amp; pre-v13 mod builds.</b> Standard RHAI builds (v3.2.8 and v5.222 Beta) add extra AI-only bonuses on top of Civ VI&#8217;s difficulty (extra stars on <a href="../elo-rankings/">ELO Rankings</a>); <b>Fair</b> variants remove them. The <b>CIVVIS AI fix</b> row here tested early priority-only builds (before v13+ embedded the full CIVVIS engine); see <a href="../elo-rankings/">ELO Rankings</a> and <a href="../../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6</a> for full-engine ratings.
             </p>
           </details>
         </section>
@@ -1879,7 +1880,7 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              A game counts in the week it began, under the Victories allowed switch, as a day&#8217;s share of the week&#8217;s days on record (the newest week is still being played). A victory gets a panel once a game aimed for it in the last two weeks. Only six-player games under the Rivals switch count. A week of fewer than ten games in all is a faint dot off the line. The Days switch does not change this chart.
+              A game counts in the week it began, under the Victories allowed switch, as a day&#8217;s share of the week&#8217;s days on record (the newest week is still being played). A victory gets a panel once a game aimed for it in the last two weeks. Only six-player games under the Opponents switch count. A week of fewer than ten games in all is a faint dot off the line. The Days switch does not change this chart.
               Testing one AI rule takes about a hundred games with it on and a hundred with it off: at five a day, forty days.
             </p>
             <div class="civ-gap-wide" id="civ-volume-figures"></div>
@@ -1961,7 +1962,7 @@
             <p class="rank-note"><b>On minus off.</b> Computed within each matching setup (target victory and allowed victories), then averaged weighted by game count. A rule built for one victory is evaluated on games aiming for that victory alone. Each row requires at least ten comparable games on each side.</p>
             <p class="rank-note"><b>Invaded</b> by another civilization before turn 100. At Deity such a game is won about a third as often (4% against 12% over 1,781 games to December 22, 2026), so a rule that deters invasions shows up here long before it can in games won.</p>
             <p class="rank-note"><b>The verdict</b> flags a rule as winning more or less (or invaded more or less) once its 95% range clears zero. A test can stop once the rule can no longer be worth +8 percentage points of win rate; until then it estimates how many more games each side needs to rule that out.</p>
-            <p class="rank-note"><b>The table.</b> Each pair is off / on, whatever victory the games aimed for. The Rivals, level and Victories allowed switches change it; Days does not.</p>
+            <p class="rank-note"><b>The table.</b> Each pair is off / on, whatever victory the games aimed for. The Opponents, level and Victories allowed switches change it; Days does not.</p>
             <div class="civ-gap-wide" id="civ-screens-figures"></div>
           </details>
         </section>

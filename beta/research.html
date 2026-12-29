@@ -563,10 +563,18 @@
   .res-side-head .res-level { flex: 1 0 100%; margin-bottom: 4px; }
   .res-side-name { min-width: 0; }
   #res-side-tourney .res-side-name { flex: 1 1 320px; }
-  .res-head-cta { margin: 0; font-size: 12.5px; }
+  .res-head-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; font-size: 12.5px; }
   .res-head-cta a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
   .res-head-cta a:hover, .res-head-cta a:focus-visible { text-decoration: underline; }
   .res-head-cta a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  .res-cta-sep { color: var(--faint); }
+  @media (max-width: 559px) {
+    .res-head-cta { gap: 4px 14px; }
+    .res-cta-sep { display: none; }
+  }
+  @media (pointer: coarse) {
+    .res-head-cta a { display: inline-flex; align-items: center; min-height: 36px; }
+  }
   .res-side-title { margin: 0; color: #fff; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; }
   .res-block .res-kind:first-of-type { margin-top: 0; }
   /* Over the first chart, what reads every chart on the page: the victory
@@ -886,7 +894,11 @@
             <h2 class="res-side-title" id="res-title-tourney">Firaxis Civ 6 AI benchmark: win rate by level</h2>
             <p class="res-counted" id="res-counted-tourney">Tournament games against Civilization VI&#8217;s own AI.</p>
           </div>
-          <p class="res-head-cta"><a href="../../battle-civvis-ai-in-civ-6/" title="Install CIVVIS AI fix from the Steam Workshop for Civilization VI Single Player">Challenge this AI in Civ VI →</a></p>
+          <p class="res-head-cta">
+            <a href="../../battle-civvis-ai-in-civ-6/#bonus-levels" title="Compare AI difficulty bonuses from zero-bonus Prince to Deity+2">Compare bonus tiers</a>
+            <span class="res-cta-sep" aria-hidden="true">·</span>
+            <a href="../../battle-civvis-ai-in-civ-6/" title="Install CIVVIS AI fix from the Steam Workshop for Civilization VI Single Player">Challenge this AI in Civ VI →</a>
+          </p>
         </header>
         <!-- What the cells say of the two kinds of game most are of: the
              levels CIVVIS beats, and how it stands at the top one. The operator
@@ -965,6 +977,7 @@
         <summary>How it is counted</summary>
         <p class="rank-note">
           Finished benchmark games from the <a href="../tournaments/">Tournaments</a> page and later series with one CIVVIS player, by the level Civilization VI&#8217;s own AI played at. Games against AI mods and games with more than one CIVVIS player are left out.
+          CIVVIS always plays with zero AI bonuses while Firaxis receives that difficulty&#8217;s full bonuses (up to +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +2 Settlers, and +4 Warriors at Deity — see <a href="../../battle-civvis-ai-in-civ-6/#bonus-levels">every bonus tier</a> and <a href="../elo-rankings/">ELO Rankings</a>).
           Each six-player Continents game at Online speed is in the table for the victories it allowed, from Lv 8 down to Lv 4.
           2P Pangaea counts only duels on Pangaea at Online speed that allowed no victory but Domination and Score.
           A cell is CIVVIS&#8217;s win rate and, in brackets, the games it is a share of.

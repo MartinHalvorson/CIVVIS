@@ -55,8 +55,12 @@ copy does not have.
    [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/#steam-workshop)).
    From **version 13 onward**, the Steam Workshop mod runs the full CIVVIS AI
    engine — cities, research, fair deals, and every unit move and battle under
-   full fog of war — completely offline inside Civ VI. (On version 12 or
-   earlier, the mod sets strategy priorities and Civ VI moves units.)
+   full fog of war — completely offline inside Civ VI. Browse the
+   [8 named playbooks](https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies),
+   [CIVVIS bonus tiers](https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels),
+   or [Single Player FAQ](https://civvis.ai/battle-civvis-ai-in-civ-6/#faq). (On
+   version 12 or earlier, the mod sets strategy priorities and Civ VI moves
+   units.)
 2. **Optional desktop app (faster turns in Gathering Storm, or Hot Seat):**
    For faster native late-game planning in Gathering Storm Single Player — or
    to play **Hot Seat** against CIVVIS opponents — open the free CIVVIS desktop

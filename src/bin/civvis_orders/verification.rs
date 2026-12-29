@@ -406,6 +406,13 @@ pub(super) fn settle_pending_orders_with_moves(
             .any(|order| order.kind == "unit" && order.verb.as_deref() == Some("PILLAGE")),
         levies: orders.any(|order| order.kind == "levy"),
         detours: native_settler_detour::needs_quotes(&answered, after),
+        capped_walks: answered.iter().any(|frame| {
+            frame.before.seat.computer
+                && frame
+                    .orders
+                    .iter()
+                    .any(|order| order.kind == "unit" && order.verb.as_deref() == Some("MOVE_TO"))
+        }),
         spreader_escape,
     };
     let turns: Vec<u32> = answered.iter().flat_map(|p| [p.turn, p.turn + 1]).collect();

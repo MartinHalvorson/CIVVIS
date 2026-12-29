@@ -26,7 +26,7 @@ STRATEGIES: tuple[tuple[str, str, str, str], ...] = (
     ("JackOfAllTrades", "Adaptive", "#66c0f4",
      "Reads the map and pivots toward whichever victory path is most open."),
     ("ForwardSettle", "Expansion", "#56d39c",
-     "Claims contested land early with aggressive Settlers, then turns a wide empire into a win."),
+     "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost."),
     ("HammerTime", "Industry", "#f0b756",
      "Builds Mines, Workshops, and Factories first, then channels high Production into an open victory."),
     ("MoonshotMaven", "Science", "#5fa8ff",
@@ -375,7 +375,7 @@ def card_three_step_setup() -> str:
             <span class="tab">Resources</span>
             <span class="tab is-active">CIVVIS active</span>
           </div>
-          <div class="info-box">After the first computer turn, the green <b>CIVVIS active</b> button confirms the built-in CIVVIS engine is playing your AI opponents.</div>
+          <div class="info-box">After the first computer turn, the green <b>CIVVIS active</b> button confirms the built-in CIVVIS engine is playing your AI opponents (shows <b>CIVVIS ready</b> on turn 1).</div>
           <div class="pills">
             <span class="pill">Offline Your Elo</span>
             <span class="pill">Victory pace</span>
@@ -520,7 +520,7 @@ def card_real_and_simulator() -> str:
     <div class="top">
       <div>
         <div class="eyebrow">CIVVIS AI fix · Open-Source Simulator &amp; Live Benchmarks</div>
-        <h1>Trained in Our Simulator — Verified in Real Civ VI</h1>
+        <h1>Tested in Our Simulator — Verified in Real Civ VI</h1>
         <p class="sub">Millions of fast self-play games find winning strategies; real Civilization VI matches prove they work.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
@@ -720,9 +720,9 @@ def card_in_game_tools() -> str:
           <span class="panel-tag">Zero Hidden Cheats</span>
         </div>
         <div class="panel-body">
-          <div class="qol"><span class="qol-mark">✓</span><span><b>Fair deal pricing:</b> Quick Deals compatible; rejected trades never leave exploitative free gifts.</span></div>
-          <div class="qol"><span class="qol-mark">✓</span><span><b>Inspect freely between turns:</b> Pan the map, inspect a city, or select a unit while opponents plan.</span></div>
-          <div class="qol"><span class="qol-mark">✓</span><span><b>Optional Advanced Setup controls:</b> Faster CIVVIS turns (large maps) · Hide HUD between turns.</span></div>
+          <div class="qol"><span class="qol-mark">✓</span><span><b>Fair deals &amp; diplomacy:</b> Quick Deals compatible; no exploitative free gifts; pushes back on runaway leaders.</span></div>
+          <div class="qol"><span class="qol-mark">✓</span><span><b>Inspect freely between turns:</b> Pan or zoom the map, inspect a city, or select a unit while opponents plan.</span></div>
+          <div class="qol"><span class="qol-mark">✓</span><span><b>Advanced Setup options:</b> Faster CIVVIS turns · Hide HUD between turns · CIVVIS last sightings.</span></div>
         </div>
         <div class="panel-cap">Full fog of war and normal Civ VI costs — <b>Civ VI validates every rule</b> and base game files stay untouched.</div>
       </div>

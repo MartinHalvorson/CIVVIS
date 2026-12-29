@@ -557,6 +557,78 @@ do
 	check("refusals never hold a board", frames.pendingSpend, nil)
 end
 
+-- A religious action can still show the moves it is about to spend.
+-- Two spreads in the same callback exposed that stale board on turn 141.
+do
+	local missionary = { id = 31, kind = "UNIT_MISSIONARY", x = 56, y = 12, moves = 3 }
+	local apostle = { id = 32, kind = "UNIT_APOSTLE", x = 55, y = 8, moves = 2 }
+	local guru = { id = 33, kind = "UNIT_GURU", x = 71, y = 19, moves = 2 }
+	host.units[31], host.units[32], host.units[33] = missionary, apostle, guru
+	local previous = UnitManager.CanStartOperation
+	local function act(id, verb)
+		return CivvisApplyOrder(player, PID, { kind = "unit", subject = id, verb = verb }, 12)
+	end
+	frames.reset()
+	UnitManager.CanStartOperation = function() return false end
+	check("refused spread", act(31, "SPREAD_RELIGION"), false)
+	check("refused spread never holds the board", frames.pendingSpend, nil)
+	UnitManager.CanStartOperation = function() return true end
+	assert(act(31, "SPREAD_RELIGION"))
+	assert(act(32, "SPREAD_RELIGION"))
+	check("spending a charge opens no frame", frames.wanted(), false)
+	frames.revealed, frames.movers = 2, 1
+	missionary.moves = 0
+	beginFrame(12)
+	check("only one spread visible so far", frames.current, 0)
+	check("the discovery still belongs to this frame", frames.heldFrameReason, "revealed")
+	apostle.moves = 0
+	beginFrame(12)
+	check("both spreads visible", frames.current, 1)
+	check("both movement watches cleared", frames.pendingSpend, nil)
+
+	CivvisControlConfig.Hotseat = true
+	frames.reset()
+	assert(act(33, "RELIGIOUS_HEAL"))
+	check("ordinary hot seat keeps its timing", frames.pendingSpend, nil)
+	CivvisControlConfig.SoloEmbedded = true
+	assert(act(33, "RELIGIOUS_HEAL"))
+	frames.noteStrike()
+	beginFrame(12)
+	check("Single Player waits for the heal", frames.current, 0)
+	host.units[33] = nil
+	beginFrame(12)
+	check("a last charge can consume the Guru", frames.current, 1)
+
+	frames.reset()
+	missionary.moves = 3
+	assert(act(31, "SPREAD_RELIGION"))
+	frames.noteStrike()
+	for _ = 1, 2 do beginFrame(12) end
+	check("the ordinary movement budget covers a spread", frames.current, 0)
+	beginFrame(12)
+	check("stuck spread expires on the ordinary budget", frames.current, 1)
+	frames.reset()
+	assert(act(31, "SPREAD_RELIGION"))
+	missionary.moves = 0
+	frames.noteStrike()
+	beginFrame(12)
+	check("an already spent charge costs no poll", frames.current, 1)
+	frames.reset()
+	apostle.moves = 2
+	frames.watchSpend(32, 1, true)
+	assert(act(32, "SPREAD_RELIGION"))
+	check("a spread cannot shorten an earlier combat watch", frames.pendingSpend[32].shot, true)
+	frames.reset()
+	local request = UnitManager.RequestOperation
+	UnitManager.RequestOperation = function() error("request declined") end
+	check("a raised spread request fails", act(32, "SPREAD_RELIGION"), false)
+	check("a failed request leaves no wait", frames.pendingSpend, nil)
+	UnitManager.RequestOperation = request
+	host.units[31], host.units[32] = nil, nil
+	CivvisControlConfig.Hotseat, CivvisControlConfig.SoloEmbedded = nil, nil
+	UnitManager.CanStartOperation = previous
+end
+
 -- The combat callback can precede the UI's attack count. Keep the second
 -- shot of a double attack available as soon as the first one is visible.
 do

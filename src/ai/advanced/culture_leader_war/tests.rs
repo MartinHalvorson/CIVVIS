@@ -157,6 +157,66 @@ fn live_rival() -> AdvancedAi {
     ai
 }
 
+/// Such a rival beside one that plays for Religion.
+fn rival_beside_a_crusader() -> AdvancedAi {
+    let mut ai = live_rival();
+    let named = |victory| TableSeat {
+        victory: Some(victory),
+        names_it_late: false,
+        no_prophet: false,
+    };
+    ai.sit_at(
+        vec![
+            named(VictoryTarget::Science),
+            named(VictoryTarget::Religion),
+        ],
+        0,
+    );
+    ai
+}
+
+#[test]
+fn a_person_who_runs_away_is_left_to_the_crusade_while_it_can_win() {
+    let mut g = board(4);
+    g.handicap_exempt.clear();
+    g.human_seats.insert(1);
+    race(&mut g, 10, 0, 60);
+    let ai = rival_beside_a_crusader();
+    let answers = |g: &Game| {
+        let bars = ai.culture_leader_bars_pact(g, 0, 1);
+        assert_eq!(bars, ai.culture_leader_race(g, 0, 1).is_some());
+        bars
+    };
+    let follow = |g: &mut Game, pids: &[usize]| {
+        let seen = Arc::make_mut(&mut g.observed_majority_religion);
+        seen.clear();
+        seen.extend(pids.iter().map(|&pid| (pid, "Orthodoxy".to_string())));
+        g.board_written();
+    };
+
+    g.players[2].religion = Some("Orthodoxy".into());
+    for converted in [&[][..], &[2], &[2, 3], &[0, 2], &[0, 1, 2, 3]] {
+        follow(&mut g, converted);
+        assert!(!answers(&g), "it can still win: {converted:?}");
+    }
+    follow(&mut g, &[0, 2, 3]);
+    assert!(answers(&g), "only the person is left");
+
+    // Nobody but the person has a religion.
+    follow(&mut g, &[]);
+    g.players[2].religion = None;
+    g.players[1].religion = Some("Orthodoxy".into());
+    assert!(answers(&g), "the crusader founded none");
+    g.players[0].met.remove(&3);
+    assert!(!answers(&g), "its founder may be the one we have not met");
+    g.players[0].met.insert(3);
+
+    g.players[2].religion = Some("Catholicism".into());
+    assert!(!answers(&g));
+    g.victory_conditions.religious = false;
+    assert!(answers(&g), "no crusade");
+}
+
 #[test]
 fn a_live_rival_answers_a_person_who_runs_away() {
     let reads = |g: &mut Game, first: usize, second: usize, knows: usize| {
@@ -179,26 +239,6 @@ fn a_live_rival_answers_a_person_who_runs_away() {
     assert_eq!(reads(&mut g, 10, 0, 50), (false, None), "they know no more");
 
     race(&mut g, 10, 0, 60);
-    let mut crusade = live_rival();
-    let named = |victory| TableSeat {
-        victory: Some(victory),
-        names_it_late: false,
-        no_prophet: false,
-    };
-    crusade.sit_at(
-        vec![
-            named(VictoryTarget::Science),
-            named(VictoryTarget::Religion),
-        ],
-        0,
-    );
-    assert!(
-        !crusade.culture_leader_bars_pact(&g, 0, 1),
-        "a crusade decides it"
-    );
-    g.victory_conditions.religious = false;
-    assert!(crusade.culture_leader_bars_pact(&g, 0, 1), "no crusade");
-
     let ai = live_rival();
     assert!(!ai.culture_leader_bars_pact(&g, 0, 2), "another rival");
     let mut frozen = live_rival();
@@ -308,4 +348,46 @@ fn the_war_is_opened_kept_and_forgotten() {
     g.board_written();
     ai.culture_leader_war_track(&g, 0);
     assert_eq!(ai.culture_leader_war, None);
+}
+
+#[test]
+fn large_no_barbarians_board_does_not_bar_pacts_from_handicap_bonuses_alone() {
+    let mut g = Game::new_full(6, 74, 46, 731_001, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    for pid in 0..6 {
+        if g.player_city_ids(pid).is_empty() {
+            let x = 6 + (pid as i32) * 10;
+            g.found_city_for(pid, (x, 12), None);
+        }
+    }
+    for other in 1..6 {
+        g.record_contact(0, other);
+    }
+    // Rival 1 has higher difficulty bonuses (Immortal vs Prince) and 2 foreign
+    // tourists, but is NOT leading a runaway Culture race.
+    g.turn = 90;
+    g.difficulty = "immortal".into();
+    g.handicap_exempt = (0..6).filter(|&pid| pid != 1).collect();
+    tourists(&mut g, 2, 40);
+
+    let mut ai = AdvancedAi::new();
+    ai.enable_adaptive_early_victory();
+    assert!(
+        !ai.culture_leader_bars_pact(&g, 0, 1),
+        "large No-Barbarians planning seat does not bar pacts from handicap bonuses alone"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.culture_leader_bars_pact(&g, 0, 1),
+        "frozen rival preserves legacy handicap-bonus pact bar"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        ai.culture_leader_bars_pact(&with_barbs, 0, 1),
+        "Barbarian-active board preserves legacy handicap-bonus pact bar"
+    );
 }

@@ -12,11 +12,12 @@ The tool is `tools/continuous_batch_scheduler.py`; every command below takes
   `continuous_batch_scheduler.py run --state-dir <root> --repo <checkout>
   --goal-games N --jobs J --no-publish ...`. It pins a detached `origin/main`
   source under `<root>/sources/<commit>/`, builds one release binary, reserves a
-  seed window, and appends six `kind: game` rows per finished game to
-  `<root>/batches/<id>/rows-continuous.jsonl`.
-- The games are `gene_screen`'s default field, because `run_segment` passes it
-  no field flag: six CIVVIS seats against each other at Prince, with no
-  Firaxis-level rival at the table. That is what every published column
+  seed window, and appends one `kind: game` row per seat of each finished game
+  to `<root>/batches/<id>/rows-continuous.jsonl`.
+- Since 2026-12-29 a new batch deals 70% of its games the ten-seat CPL table
+  and 30% the standard six-seat one (`--table-mix`, below; *Two tables* in
+  `docs/GENE_SCREEN.md`). Either way it is CIVVIS seats against each other at
+  Prince, with no Firaxis-level rival at the table. That is what every published column
   measures, and it is not the live seat's Deity table. `docs/GENE_SCREEN.md`,
   "What the screen measures", says why the batch does not play the live
   arrangement yet.
@@ -24,8 +25,8 @@ The tool is `tools/continuous_batch_scheduler.py`; every command below takes
   deadline and publication. `<root>/logs/scheduler.log` gets one line per
   lifecycle event (`segment_started`, `cut_request_adopted`, `frozen_deadline`,
   `awaiting_publication`, `published`, `rotated`).
-- Never count games with `wc -l` on the rows file (six rows per game plus
-  headers). Use `status`.
+- Never count games with `wc -l` on the rows file (six or ten rows per game
+  plus headers). Use `status`.
 
 ## The four commands
 
@@ -134,6 +135,7 @@ should not give the tournament 85% of its cores. Three `run` options bound it:
 | Option | Effect |
 | --- | --- |
 | `--victory-mask MASK` | The victories each game of a new batch closes, as `gene_screen` reads them. The default is the cycle in `GENE_SCREEN.md`, `cycle:none,diplomatic,diplomatic+religious`; `none` leaves every lane open. Settled when the batch's first segment starts and kept for the batch, since one batch is one header; `status` prints it. Until 2026-12-22 the launching host had to pass it, and three batches were launched without. |
+| `--table-mix MIX` | The tables a new batch's games are dealt between, as `gene_screen` reads them. The default is `cpl:70,standard:30`; `none` plays the standard table alone, `cpl:100` the CPL one alone. Settled and kept like the mask, and `status` prints it. A batch already begun, or one whose pinned source is older than the flag, plays standard games to its end. A mixed batch of the same size is about 2.7 times the work, so its boundary comes that much later. |
 | `--cpu-share PERCENT` | Game workers = floor(PERCENT% of logical cores), never above the 85% cap; an alternative to `--jobs`. The pinned release build uses the same worker count as its `cargo --jobs`. |
 | `--machine-cpu-ceiling PERCENT` | A governor thread measures the WHOLE host's CPU (`host_statistics` on macOS, `/proc/stat` on Linux) every two seconds and gives the owned games what is left under PERCENT. **Whole workers:** a segment played by several one-thread `gene_screen` processes runs that many of them and stops the others outright (SIGSTOP to the process, never to the group), so a running worker keeps its core, its cache and its clock speed. A cut is the whole overshoot in one window; room is retaken one worker a window, and only when a whole core is free. (`GOVERNOR_PEAK_SECONDS` can measure that room against the busiest the rest of the host has been over a longer stretch; it is 0, the window just ended, because thirty seconds left the games 0-1 workers beside a live game on a host that averaged 40% busy: the game bursts on every turn. The reading's `rest_peak_cores` is that figure.) And only while the running workers are fed: if they received fewer cores than there are of them, none is added, and workers queued more than one deep are stopped (table below). A governor that takes over a running segment starts from no workers and adds one a window. Stopped and running workers trade places every two minutes by CPU time, so every worker's seed window ends at about the same time. A worker another controller parked in darwin-background is stopped, and lifted out of that band when it resumes. **Slices:** a segment that is one process (the stock `--jobs N` segment) is paused with SIGSTOP/SIGCONT, in half-second slices, for as much of the next window as keeps the host at or under PERCENT; headroom is retaken half the way per window. There the games' demand is never taken below their worker count: a low-priority worker resumed on a saturated host is barely scheduled, and a duty sized from that starved reading would let every worker in as soon as the other work paused. Nor is it taken above the worker count plus one core, and a window counts the run the games really got (this thread wakes late on a saturated host): an uncapped mis-timed reading once latched seven workers at a 0.02-0.08 duty for six days (`mbp-m5-max-128`, 2026-10-09..15, demand 144.6 cores on 18). Either way it governs a re-adopted segment after a daemon restart too, resumes the group on release, on segment exit and on SIGTERM, and never pauses when it cannot measure. |
 | `--machine-load-ceiling LOAD` | With one-thread workers: no worker is added within 1 of this one-minute load average, and one is stopped a window at or over it. The average answers over a minute, so the governor steers on where it is heading: the load now, plus the workers running now, less the workers it ran on average over the last minute (the reading's `load_projected`). A load average counts every runnable thread, running or queued, and it is the number other work on a shared host is steered by; CPU does not show it (measured below). `--beside NAME=PERCENT/LOAD` and `--beside-script PATH=PERCENT/LOAD` give a tighter load ceiling while that work is up; the lowest that applies wins. The progress line reads `load=NOW/CEILING`. A sliced one-process segment is not governed by it. |
