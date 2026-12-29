@@ -155,7 +155,9 @@ end
 # library that changed its mind, simply keeps the compiled form.
 I = b"\x7f"
 NATIVE = {
-    "memchr": (re.compile(r"6memchr6memchr6memchr$"), (I * 4, b"")),
+    # Both take (out, byte, start, length) and return Option<usize> in out.
+    # Core handles a possible unaligned prefix inside this function.
+    "memchr": (re.compile(r"(?:6memchr6memchr6memchr|_4core5slice6memchr14memchr_aligned)$"), (I * 4, b"")),
     "memmem": (re.compile(r"6memmem8searcher(21searcher_kind_two_way|36searcher_kind_two_way_with_prefilter)$"),
                (I * 7, b"")),
     "link_words": (re.compile(r"6mirror15embedded_search10link_words$"), (I * 5, b"")),

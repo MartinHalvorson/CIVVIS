@@ -264,6 +264,10 @@ class Text(unittest.TestCase):
             b"_RNvNtCs1_6civvis10line_break": (3, None),
             # Three arguments alone cannot tell us what byte LLVM specialized.
             b"_RNvNtCsh1FSTMErFKG_6memchr6memchr6memchr": (3, None),
+            b"_RNvNtNtCs123_4core5slice6memchr14memchr_aligned": (4, "memchr"),
+            b"_RNvNtNtCs456_4core5slice6memchr14memchr_aligned": (3, None),
+            b"_RNvNtNtCs123_4core5slice6memchr7memrchr": (4, None),
+            b"_RNvNtNtCs123_4test5slice6memchr14memchr_aligned": (4, None),
             b"_RNvNtCs1_6civvis10link_words": (5, None),
         }
         json = b"_RNvMs3_NtCsehjhr8Qwmlj_10serde_json2deINtB5_12DeserializerNtNtB7_4read"
