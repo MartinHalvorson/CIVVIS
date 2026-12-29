@@ -175,7 +175,7 @@ class SetupPage(unittest.TestCase):
             self.assertIn(phrase, hero)
         card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
         visible = said(card.split('<details class="bt-ai-help">', 1)[0])
-        for note in ("Brief UI hide between turns is normal", "Fair trades & turn speed tips", "Faster CIVVIS turns"):
+        for note in ("What to expect between turns", "HUD and audio normally stay steady", "Fair trades & turn speed tips", "Faster CIVVIS turns"):
             self.assertIn(note, visible)
         source = (ROOT / "src" / "strategies.rs").read_text(encoding="utf-8")
         deployed = [re.search(r'handle: "(\w+)"', row).group(1)
