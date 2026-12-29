@@ -1594,8 +1594,8 @@
           <div class="res-control" role="group" aria-label="What the chart times">
             <span>Time of</span>
             <div class="res-seg" id="perf-control-measure">
-              <button type="button" data-measure="game" aria-pressed="true">A game</button>
-              <button type="button" data-measure="turn" aria-pressed="false">A turn</button>
+              <button type="button" data-measure="game" aria-pressed="true" title="Compare total end-to-end time per Civilization VI game">A game</button>
+              <button type="button" data-measure="turn" aria-pressed="false" title="Compare average seconds per turn so shorter and longer games stay comparable">A turn</button>
             </div>
           </div>
         </div>
@@ -1958,10 +1958,10 @@
           <div class="res-control" role="group" aria-label="Games counted">
             <span>Games</span>
             <div class="res-seg" id="perf-window">
-              <button type="button" data-window="hour" aria-pressed="true">Newest hour</button>
-              <button type="button" data-window="latest" aria-pressed="false">Newest batch</button>
-              <button type="button" data-window="7" aria-pressed="false">7 days of batches</button>
-              <button type="button" data-window="all" aria-pressed="false">Every batch</button>
+              <button type="button" data-window="hour" aria-pressed="true" title="Games from the latest 1-hour self-play speed benchmark on the newest build">Newest hour</button>
+              <button type="button" data-window="latest" aria-pressed="false" title="Games from the most recent completed tournament batch">Newest batch</button>
+              <button type="button" data-window="7" aria-pressed="false" title="Self-play tournament batches completed across the last 7 days">7 days of batches</button>
+              <button type="button" data-window="all" aria-pressed="false" title="Every recorded self-play tournament batch">Every batch</button>
             </div>
           </div>
         </div>
