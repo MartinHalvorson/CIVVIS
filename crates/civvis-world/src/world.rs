@@ -1667,18 +1667,36 @@ impl IndexedTileEdits<'_> {
 
 impl TileGrid {
     pub fn new(width: i32, height: i32) -> TileGrid {
-        let mut tiles = Vec::with_capacity((width.max(0) * height.max(0)) as usize);
-        for row in 0..height {
-            for col in 0..width {
-                tiles.push(Tile::new(hex::offset_to_axial(col, row)));
+        let cells = width.max(0) as usize * height.max(0) as usize;
+        let mut tiles = Vec::with_capacity(cells);
+        let mut slot = vec![EMPTY_SLOT; cells];
+        if cells != 0 {
+            // Emit (q, row) in sorted order. For each q the rows on the
+            // board are exactly those with 0 <= q + floor(row / 2) < width.
+            // Clip before doubling so even a very wide board fits in i32.
+            let shift = (height - 1) / 2;
+            for q in -shift..width {
+                let first = -2 * q.min(0);
+                let end = if q < width - shift {
+                    height
+                } else {
+                    2 * (width - q)
+                };
+                for row in first..end {
+                    let col = q + (row >> 1);
+                    slot[row as usize * width as usize + col as usize] = tiles.len() as u32;
+                    tiles.push(Tile::new((q, row)));
+                }
             }
         }
-        Self::from_tiles(width, height, tiles)
+        let mut grid = Self::empty(width, height);
+        grid.rebuild(tiles, slot);
+        grid
     }
 
-    fn from_tiles(width: i32, height: i32, tiles: Vec<Tile>) -> TileGrid {
+    fn empty(width: i32, height: i32) -> TileGrid {
         let init_state = next_tile_state_nonce();
-        let mut grid = TileGrid {
+        TileGrid {
             width,
             height,
             epoch: 0,
@@ -1689,9 +1707,7 @@ impl TileGrid {
             state_id: init_state,
             base_state_id: init_state,
             writes: std::sync::Arc::new(Vec::new()),
-        };
-        grid.rebuild(tiles);
-        grid
+        }
     }
 
     #[inline]
@@ -1728,17 +1744,24 @@ impl TileGrid {
         }
     }
 
-    fn rebuild(&mut self, mut tiles: Vec<Tile>) {
-        self.note_write(None);
+    fn from_tiles(width: i32, height: i32, mut tiles: Vec<Tile>) -> TileGrid {
+        let mut grid = Self::empty(width, height);
         tiles.sort_unstable_by_key_shared(|tile| tile.pos);
         tiles.dedup_by_key(|tile| tile.pos);
-        let cells = (self.width.max(0) as usize) * (self.height.max(0) as usize);
+        let cells = width.max(0) as usize * height.max(0) as usize;
         let mut slot = vec![EMPTY_SLOT; cells];
         for (index, tile) in tiles.iter().enumerate() {
-            if let Some(cell) = self.cell(tile.pos) {
+            if let Some(cell) = grid.cell(tile.pos) {
                 slot[cell] = index as u32;
             }
         }
+        grid.rebuild(tiles, slot);
+        grid
+    }
+
+    /// Both constructors supply distinct tiles in axial order and their offset index.
+    fn rebuild(&mut self, tiles: Vec<Tile>, slot: Vec<u32>) {
+        self.note_write(None);
         self.complete = !slot.is_empty() && !slot.contains(&EMPTY_SLOT);
         let chunks = tiles.len().div_ceil(64);
         let chunk_ver = vec![self.state_id; chunks];
@@ -2340,6 +2363,30 @@ mod edge_lookup_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rectangular_grid_matches_a_sorted_offset_map() {
+        for (width, height) in (-1..=12)
+            .flat_map(|w| (-1..=17).map(move |h| (w, h)))
+            .chain([(1, 128), (127, 1), (74, 46), (106, 67)])
+        {
+            let tiles = (0..height)
+                .flat_map(|row| {
+                    (0..width).map(move |col| Tile::new(hex::offset_to_axial(col, row)))
+                })
+                .collect();
+            let expected = TileGrid::from_tiles(width, height, tiles);
+            let actual = TileGrid::new(width, height);
+            assert!(actual.keys().eq(expected.keys()), "{width} x {height}");
+            assert_eq!(actual.slot_slice(), expected.slot_slice());
+            assert_eq!(actual.is_complete_dense(), expected.is_complete_dense());
+            assert_eq!(actual.epoch(), expected.epoch());
+            assert!(actual.tiles.chunk_ver.iter().all(|&v| v == actual.state_id));
+            for (index, &pos) in expected.keys().enumerate() {
+                assert_eq!(actual.index_of(pos), Some(index));
+            }
+        }
+    }
 
     #[test]
     fn a_shared_ray_adds_exactly_the_same_tiles_as_the_full_set() {
