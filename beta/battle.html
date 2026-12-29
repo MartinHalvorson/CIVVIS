@@ -653,6 +653,10 @@
   .bt-cmp th.is-civvis, .bt-cmp td.is-civvis { background: rgba(21, 85, 173, 0.16); color: #e8f4ff; }
   .bt-cmp thead th.is-civvis { color: #91d8ff; border-radius: 6px 6px 0 0; }
   .bt-cmp td.is-civvis b { color: #fff; }
+  .bt-cmp-foot {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);
+  }
   @media (max-width: 639px) {
     .bt-cmp { min-width: 0; display: block; }
     .bt-cmp thead { display: none; }
@@ -1153,7 +1157,7 @@
           <li><b>Multiplayer:</b> For <b>Local Hot Seat</b>, leave at least one Computer opponent. In Internet, LAN and Play by Cloud games, Firaxis is the default. In multiplayer the mod sets priorities for CIVVIS opponents and leaves combat to the game. From version 10 onward, the host can opt into experimental network play under <b>Choose AI</b> and set <b>CIVVIS bonuses</b> (everyone needs the same mod version; keep the desktop app off).</li>
         </ul>
       </details>
-      <details class="bt-ai-help">
+      <details class="bt-ai-help" id="strategies">
         <summary>Meet the 8 CIVVIS AI strategies</summary>
         <p class="bt-roster-lead">Hover over any met leader&#8217;s top-right portrait in Civ VI to see their strategy and bonus tier (<b>Show CIVVIS strategies</b> is on by default), or open <b>Reports → Global → CIVVIS active</b> for these playbooks in-game. <a href="../charts/elo-rankings/">Compare live Elo ratings →</a></p>
         <ul class="bt-roster">
@@ -1167,7 +1171,7 @@
           <li><b>SiegeTheDay</b> <em>Domination</em> <span>Assembles a combined field army (and late air power) and pushes directly for capitals.</span><small class="bt-counter"><b>Counterplay:</b> Scout capital approaches, protect ranged defenders behind walls, and deny safe airbases late.</small></li>
         </ul>
       </details>
-      <details class="bt-ai-help">
+      <details class="bt-ai-help" id="bonus-levels">
         <summary>Compare independent CIVVIS bonus levels (zero-bonus Prince to Deity+2)</summary>
         <p class="bt-roster-lead">Set <b>Advanced Setup → CIVVIS bonuses</b> independently of your game difficulty (defaults to <b>Match game difficulty</b>). Human players, city-states, and stock Firaxis opponents keep their normal rules.</p>
         <div class="bt-cmp-scroll">
@@ -1252,7 +1256,7 @@
         </div>
         <p class="bt-bonus-note">Lv 1 (Settler) &#8211; Lv 3 (Warlord) also give 0% AI bonuses. In Standard Rules, tiers from stock Prince up also include tech and civic boosts.</p>
       </details>
-      <details class="bt-ai-help">
+      <details class="bt-ai-help" id="faq">
         <summary>Quick troubleshooting &amp; FAQ</summary>
         <ul class="bt-list">
           <li><b>Is this an LLM (like ChatGPT)? Does it need internet?</b> No — CIVVIS is a fast, deterministic game-strategy engine built directly into the mod. It needs no API keys, no cloud calls, no internet connection, and no account, and never alters base game files.</li>
@@ -1338,6 +1342,12 @@
             </tr>
           </tbody>
         </table>
+      </div>
+      <div class="bt-cmp-foot">
+        <a class="bt-jump is-primary" href="#steam-workshop">Install free Steam Workshop mod (3 steps) <span aria-hidden="true">↑</span></a>
+        <a class="bt-jump" href="#strategies">Meet all 8 strategies <span aria-hidden="true">↑</span></a>
+        <a class="bt-jump" href="#bonus-levels">Compare bonus tiers <span aria-hidden="true">↑</span></a>
+        <a class="bt-jump" href="../charts/elo-rankings/">See ELO Rankings (vs. Firaxis &amp; RHAI) <span aria-hidden="true">→</span></a>
       </div>
     </section>
 
@@ -1565,6 +1575,15 @@
     const named = () => tabs.map((tab) => tab.dataset.os).find((os) => os === location.hash.slice(1).toLowerCase());
     const note = document.getElementById("bt-phone");
     const arrive = () => { if (named() && note.hidden) document.getElementById("desktop-app").scrollIntoView(); };
+    const openTarget = () => {
+      const hash = location.hash.slice(1);
+      if (!hash) return;
+      const target = document.getElementById(hash);
+      if (target && target.tagName === "DETAILS") {
+        target.open = true;
+        target.scrollIntoView();
+      }
+    };
     const guess = () => {
       if (named()) return named();
       const platform = `${navigator.userAgentData?.platform || ""} ${navigator.platform || ""} ${navigator.userAgent || ""}`.toLowerCase();
@@ -1587,7 +1606,7 @@
       });
     }
     show(guess(), false);
-    addEventListener("hashchange", () => { show(guess(), false); arrive(); });
+    addEventListener("hashchange", () => { show(guess(), false); arrive(); openTarget(); });
     // A phone or tablet, an iPad too (it says it is a Mac, and has a touch
     // screen): what can be done from here, and the page to take along.
     const device = `${navigator.platform || ""} ${navigator.userAgent || ""}`;
@@ -1609,6 +1628,7 @@
     }
     // Last, now that everything above the steps has its height.
     arrive();
+    openTarget();
     // Copy the Terminal line.
     for (const button of document.querySelectorAll(".bt-copy")) {
       button.addEventListener("click", async () => {
