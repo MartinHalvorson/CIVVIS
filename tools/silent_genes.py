@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Genes that are on and can never act, because a switch above them is off.
 
-A gene often lives inside another: ``siege-rally-holds`` is read only while the
+A gene often lives inside another: ``siege-rally-holds`` was read only while the
 Objective Board plans the army. When a batch turned ``objective-board`` off on
 2026-12-22, the gene stayed on in the default genome and on the live list and
 did nothing from then on, and no table said so. #8247 had found twelve such

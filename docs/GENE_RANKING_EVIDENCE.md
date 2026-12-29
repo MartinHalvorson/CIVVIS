@@ -169,6 +169,7 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `early-contact-window` | +17 | 16.84% | 16.50% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `settler-target-hysteresis` | +17 | 16.83% | 16.50% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `peacetime-deterrence` | +16 | 16.82% | 16.20% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `camps-close-the-age-3` | +15 | 16.81% | 16.23% | `2026-12-29-standard-continuous-60000-total-seats-20261229T134354Z-886d.json` |
 | `power-the-laboratory` | +14 | 16.81% | 16.52% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `builder-barbarian-safety` | +13 | 16.79% | 16.54% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `district-planning` | +12 | 16.79% | 16.54% | `2026-08-24-standard-continuous-38160-total-seats.json` |
@@ -202,12 +203,14 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `housing-cards` | -4 | 16.62% | 16.71% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
 | `enhancer-for-the-corps` | -5 | 16.62% | 16.71% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `housing-research` | -5 | 16.61% | 16.72% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `raiders-holding-a-settler-are-hunted` | -5 | 16.61% | 16.83% | `2026-12-29-standard-continuous-60000-total-seats-20261229T134354Z-886d.json` |
 | `congress-banks-decided` | -6 | 16.60% | 16.73% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `arrival-waves` | -7 | 16.59% | 16.74% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
 | `fifteenth-citizen` | -7 | 16.60% | 16.74% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `barbarian-hunt` | -10 | 16.57% | 16.77% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `idle-walkers-close-the-pipeline` | -10 | 16.56% | 16.77% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
 | `lane-congress-favor` | -10 | 16.57% | 16.76% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `siege-rally-holds` | -10 | 16.57% | 16.96% | `2026-12-29-standard-continuous-60000-total-seats-20261229T134354Z-886d.json` |
 | `condemn-under-congress` | -11 | 16.55% | 16.78% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `coupled-expansion` | -12 | 16.55% | 16.79% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `muster-at-command-radius` | -12 | 16.55% | 16.79% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
