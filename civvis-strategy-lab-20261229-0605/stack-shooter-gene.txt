@@ -1,0 +1,14 @@
+gene     stacked-shooter-steps-out
+flag     stacked_shooter_steps_out
+kind     OptIn
+armed in deploy/live-force-on.txt: yes
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: no effect shown: +0.11 points of a seat's win rate with it on (z +1.5), newest 200,000 games
+Deity against RHAI: no effect shown: +2.9 ± 1.5 points of win rate with it on (z +2.0, 4 needed), 6,560 simulated games of 2026-12-26
+module   src/ai/advanced/stacked_shooter_steps_out.rs  (505 lines)
+         `stacked-shooter-steps-out`: a City Center of ours where a crowded garrison blocks a shooter, while an enemy soldier is in sight nearby, keeps one shooter on the centre…
+
+2 read(s) of the flag:
+    src/ai/advanced/stacked_shooter_steps_out.rs:370
+    src/ai/advanced/units.rs:1541

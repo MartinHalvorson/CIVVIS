@@ -9,3 +9,4 @@ The mixed profile opens every victory and has no seat bonus. The Science profile
 | [District slots](https://civvis.ai/github/pull/12323) | `68c45f50c8` | Mixed | 1865000000 | 7 / 128 | 58 → 60 | 2 / 0 | +1.56 ± 1.10 | -0.07 ± 0.10 | -1.33 ± 0.69 | -1.04 ± 0.74 |
 | [District slots](https://civvis.ai/github/pull/12323) | `68c45f50c8` | Science | 1864300000 | 4 / 64 | 32 → 32 | 1 / 1 | +0.00 ± 2.23 | +2.12 ± 2.00 | +2.98 ± 0.71 | +3.29 ± 0.85 |
 | [Machinery](https://civvis.ai/github/pull/12352) | `4302d6bf3e` | Mixed | 1864200000 | 0 / 128 | 60 → 60 | 0 / 0 | +0.00 ± 0.00 | +0.00 ± 0.00 | -1.69 ± 0.57 | -1.30 ± 0.58 |
+| [Machinery](https://civvis.ai/github/pull/12352) | `4302d6bf3e` | Science | 1864400000 | 3 / 64 | 31 → 31 | 0 / 0 | +0.00 ± 0.00 | +1.72 ± 1.86 | -0.71 ± 0.78 | -0.43 ± 0.91 |

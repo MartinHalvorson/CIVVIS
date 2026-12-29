@@ -1,6 +1,6 @@
 ## Tests against five simulated Deity rivals
 
-The first tests ask which decisions deserve further study. At `5edb512d6e`, the `rhai-5-live-science` profile targets Science with Diplomatic victory disabled. The seat gets the profile's level 2 bonus. This produces enough wins to compare choices. The live seat plays without that advantage. The mixed profile uses `rhai-5-live-whole` with all victories on and no seat bonus. Both profiles use the 280 rival victory pace.
+The first tests ask which decisions deserve further study. The `rhai-5-live-science` profile targets Science with Diplomatic victory disabled. The seat gets the profile's level 2 bonus. This produces enough wins to compare choices. The live seat plays without that advantage. The mixed profile uses `rhai-5-live-whole` with all victories on and no seat bonus. Both profiles use the 280 rival victory pace.
 
 Each row changes one rule or one version on the live Science list of 647 or the shared list of 635. Changes below are relative to that list, so removing a rule reverses the comparison in an ON-minus-OFF report. A gain is a baseline loss that becomes a win. A loss is a win that goes away. Standard errors use the sample standard deviation of those paired differences divided by the square root of the map count. Changed counts pairs that differ in at least one recorded game field after excluding time, genome and index. A recorded difference can occur without a win changing. The last three columns show mean differences by turn 100. The rows share baselines. Searching several choices can give large apparent effects by chance.
 
@@ -12,7 +12,7 @@ python3 tools/deity_gene_screen.py run --hosted --mode paired \
     --games "$N" --start-seed "$SEED" --genes "$TAGS" --work-dir "$DIR"
 ```
 
-### 72 Science maps from seed 1862905000
+### 72 Science maps from seed 1862905000 on `5edb512d6e`
 
 The baseline won 38 of 72 maps. Each comparison uses the same seats and five rivals on the same maps.
 
@@ -26,7 +26,7 @@ The baseline won 38 of 72 maps. Each comparison uses the same seats and five riv
 | Add `science-campus-and-library-pass-the-claims` | 70 | 35 | 4 / 7 | -4.2 ± 4.6 | -55.7 | -9.2 | +0.10 |
 | Remove `trade-district-before-the-library` | 7 | 38 | 1 / 1 | +0.0 ± 2.0 | +0.8 | +0.2 | +0.01 |
 
-### 96 Science maps from seed 1862915000
+### 96 Science maps from seed 1862915000 on `5edb512d6e`
 
 The baseline won 54 of 96 maps. Each comparison uses the same seats and five rivals on the same maps.
 
@@ -40,7 +40,7 @@ The baseline won 54 of 96 maps. Each comparison uses the same seats and five riv
 | Add `science-seat-appoints-pingala-first` | 95 | 52 | 10 / 12 | -2.1 ± 4.9 | +16.3 | +4.9 | -0.07 |
 | Add `science-seat-writes-first` | 60 | 50 | 5 / 9 | -4.2 ± 3.9 | -2.8 | -6.7 | -0.06 |
 
-### 120 Science maps from seed 1864000000
+### 120 Science maps from seed 1864000000 on `5edb512d6e`
 
 The baseline won 65 of 120 maps. Each comparison uses the same seats and five rivals on the same maps.
 
@@ -54,7 +54,7 @@ The baseline won 65 of 120 maps. Each comparison uses the same seats and five ri
 | Add `science-ladder-takes-the-merchant-republic` | 0 | 65 | 0 / 0 | +0.0 ± 0.0 | +0.0 | +0.0 | +0.00 |
 | Add `medina-yields-to-the-amenities` | 32 | 66 | 2 / 1 | +0.8 ± 1.4 | +0.1 | +0.3 | +0.00 |
 
-### 144 Science maps from seed 1865300000
+### 144 Science maps from seed 1865300000 on `5edb512d6e`
 
 The baseline won 62 of 144 maps. Each comparison uses the same seats and five rivals on the same maps.
 

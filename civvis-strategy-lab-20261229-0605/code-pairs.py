@@ -7,13 +7,14 @@ label,arm_name=sys.argv[1:3]; shape='whole' if label=='slot' and arm_name=='veri
 if label=="slot" and os.environ.get("SLOT_BASELINE_LOCK")!="1":
  print("Pilot stopped to hold the five simulated rivals fixed.")
  sys.exit(0)
-assert label in ['slot','mach','repair','guard'] and (shape in ['whole','science'] or (label in ['repair','guard'] and shape=='unassisted'))
+assert label in ['slot','mach','repair','guard'] and (shape in ['whole','science'] or (label in ['repair','guard','mach'] and shape=='unassisted'))
 total=128 if shape=='whole' else 64;idx=0 if label=='slot' else 1
 start=(1864100000 if shape=='whole' else 1864300000)+100000*idx
 if label=='slot' and shape=='whole':start=1865000000
 if arm_name=='verify':start=1866700000;total=256
 if label=='repair':start=1864500000 if shape=='whole' else 1864600000;total=128
 if shape=='unassisted':start=1864700000;total=64
+if label=='mach' and shape=='unassisted':start=1868400000
 if label=='guard':start={'whole':1866000000,'science':1866100000,'unassisted':1866200000}[shape];total=64 if shape=='unassisted' else 128
 profile='rhai-5-live-'+('science' if shape=='unassisted' else shape)
 settings=ds.profile_cli_args(ds.PROFILES[profile],turns=None,difficulty=None,target_mix=None,extra_args=())
