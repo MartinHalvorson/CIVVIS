@@ -459,3 +459,52 @@ fn simultaneous_commit_drops_our_shot_if_the_target_moves_first() {
     assert_eq!(g.units[&taker].pos, to);
     assert_eq!(g.units[&taker].hp, 33);
 }
+
+#[test]
+fn an_attacker_that_can_survive_after_recovery_outranks_a_siege_decoy() {
+    let (mut g, cid) = board();
+    g.cities.get_mut(&cid).unwrap().hp = 1;
+    g.spawn_test_unit("archer", 0, HOME);
+    let decoy = g.spawn_test_unit("catapult", 1, (-1, 10));
+    g.units.get_mut(&decoy).unwrap().hp = 1;
+    let enemy = g.spawn_test_unit("warrior", 1, (2, 10));
+    // Find the edge of the current return blow, independent of leader bonuses.
+    let healing = g.unit_heal_rate(enemy);
+    let hp = (1..=100)
+        .rev()
+        .find(|&hp| {
+            g.units.get_mut(&enemy).unwrap().hp = hp;
+            let (attack, defense) = g.city_melee_exchange_strengths(enemy, cid).unwrap();
+            let retaliation = low_blow(&g, defense, attack);
+            hp <= retaliation && hp + healing > retaliation
+        })
+        .unwrap();
+    let mut idle = g.clone();
+    idle.apply(0, &Action::EndTurn).unwrap();
+    assert!(idle.units[&enemy].hp > hp);
+    idle.apply(
+        1,
+        &Action::Attack {
+            unit: enemy,
+            target: HOME,
+        },
+    )
+    .unwrap();
+    assert_eq!(idle.cities[&cid].owner, 1);
+    assert_eq!(defend(&mut g, 0, 1).applied, 1);
+    assert_eq!(g.units[&decoy].hp, 1);
+    assert!(holds_after_attack(g, cid, enemy));
+}
+
+#[test]
+fn even_an_uncertain_stop_of_a_capture_outranks_an_easy_kill() {
+    let (mut g, cid) = board();
+    g.cities.get_mut(&cid).unwrap().hp = 8;
+    g.spawn_test_unit("archer", 0, HOME);
+    let decoy = g.spawn_test_unit("catapult", 1, (-1, 10));
+    g.units.get_mut(&decoy).unwrap().hp = 1;
+    let enemy = g.spawn_test_unit("knight", 1, (2, 10));
+    assert_eq!(defend(&mut g, 0, 1).applied, 1);
+    assert_eq!(g.units[&decoy].hp, 1);
+    assert!(g.units[&enemy].hp < 100);
+}

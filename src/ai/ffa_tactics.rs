@@ -5,7 +5,7 @@
 //! a new player observation after each result. The regular turn planner owns
 //! further movement, upgrades, purchases, diplomacy and end of turn.
 
-use crate::game::{Action, ActionFamilies, Game, Unit};
+use crate::game::{wounded_penalty, Action, ActionFamilies, Game, Unit};
 use crate::shared_sort::SharedSort;
 use crate::Pos;
 use std::cmp::Reverse;
@@ -136,6 +136,15 @@ impl Threat {
         } else {
             return None;
         };
+        // Another seat may receive its upkeep before it acts. A unit that
+        // appears unable to survive the exchange may heal on this tile.
+        // Use only the recovery available on the observed board.
+        let ready_hp = if melee && city.hp > 0 && enemy.hp < 100 {
+            (enemy.hp + g.unit_heal_rate(enemy.id)).clamp(enemy.hp, 100)
+        } else {
+            enemy.hp
+        };
+        let attack = attack + (wounded_penalty(enemy.hp) - wounded_penalty(ready_hp));
         let blow = g.expected_city_damage(attack, defense).round() as i32;
         let damage = Game::city_damage_through_walls(blow, city.wall_hp, g.city_max_wall_hp(city));
         let retaliation = if melee && city.hp > 0 {
@@ -143,7 +152,7 @@ impl Threat {
         } else {
             0
         };
-        if melee && damage >= city.hp && enemy.hp > retaliation {
+        if melee && damage >= city.hp && ready_hp > retaliation {
             return Some(Self {
                 risk: if city.is_capital {
                     Risk::Capital
@@ -151,7 +160,7 @@ impl Threat {
                     Risk::City
                 },
                 loss: damage,
-                needed: enemy.hp - retaliation,
+                needed: enemy.hp.min(ready_hp - retaliation),
             });
         }
         // A siege battery can take the outer defenses down even when the
@@ -200,11 +209,13 @@ struct Target {
     shots: Vec<Shot>,
 }
 
-/// Prefer a threat we can remove within this many inputs. A city and a
-/// garrison on its tile are independent sources. Preserve flexible shooters
-/// when one with fewer choices can make the same save.
+/// A possible capture takes priority over an easy kill elsewhere. Combat
+/// strength can change before the other seat commits. Among comparable
+/// emergencies prefer a threat the remaining independent shots can stop,
+/// preserving flexible shooters when the same save is available.
 #[derive(Eq, Ord, PartialEq, PartialOrd)]
 struct Rank {
+    capture: bool,
     preventable: bool,
     risk: Risk,
     inputs: Reverse<usize>,
@@ -342,6 +353,7 @@ impl Emergency {
                     .then_some(order)
                 })?;
                 let rank = Rank {
+                    capture: false,
                     preventable: true,
                     risk,
                     inputs: Reverse(1),
@@ -422,6 +434,7 @@ fn choose(g: &Game, pid: usize, left: usize, refused: &[Order]) -> Option<Order>
                 }
             }
             let rank = Rank {
+                capture: threat.risk >= Risk::City,
                 preventable: remaining <= 0,
                 risk: threat.risk,
                 inputs: Reverse(inputs),

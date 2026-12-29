@@ -25,11 +25,13 @@ our shot. Neither case grants a free retry.
   legal city and ranged shots. A refused order consumes an input and sets
   aside its source and destination for this pass.
 - Check whether a visible attacker could capture a city and survive the
-  return blow. A city reduced to zero health cannot hit back. Consider a
+  return blow. Allow for recovery on the observed tile before the rival
+  acts. A city reduced to zero health cannot hit back. Consider a
   mobile approach to such a city from up to three tiles away.
 - Estimate the damage available from independent shooters within the
   remaining inputs. Use the game's lowest roll, which is the only roll
-  in the league rules. Prefer threats the available orders can stop.
+  in the league rules. Prioritize a possible capture over a certain kill
+  elsewhere. Break ties in favor of threats the available orders can stop.
   Among equally urgent responses, favor the shooter with fewer other
   targets and use city fire before spending a mobile unit's shot.
 - Check visible threats to exposed settlers and builders within three
