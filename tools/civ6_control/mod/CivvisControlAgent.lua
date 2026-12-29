@@ -14199,6 +14199,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 		-- 0 for the turn's opening board; N for the Nth mid-turn combat frame
 		-- (see CivvisFrames). The brain re-plans the same turn on a frame.
 		frame = frame or 0,
+		production_recheck = eventKind == nil and not terminalSnapshot
+			and CivvisFrames.productionRecheck(frame) or nil,
 		-- The level of the AI's bonuses this seat was given, read back from the game
 		-- (CivvisHotseatHandicap.lua). nil for a seat given none: every ranked game.
 		cheat_level = try(function() return player:GetProperty("CivvisHandicapLevel"); end, nil),
@@ -36913,6 +36915,15 @@ CivvisFrames.reset = function()
 	CivvisFrames.spendSince = nil;
 	CivvisFrames.heldFrameReason = nil;
 	if CivvisConcert ~= nil then CivvisConcert.pending = {}; end
+end;
+
+-- Offer to ask again on the actual empty queue only while both dedicated
+-- repairs remain. The opening board goes out before reset. A repair board
+-- goes out after begin sets its reason, before repairProduction counts it.
+CivvisFrames.productionRecheck = function(frame)
+	if cfg.SoloSeat ~= true or cfg.Hotseat ~= true or cfg.CivvisDecides ~= true then return nil; end
+	if (frame or 0) == 0 then return true; end
+	if CivvisFrames.productionRepairs == 0 and CivvisFrames.reason ~= "production" then return true; end
 end;
 
 -- Called from CivvisLedger.strike for every strike issued, opening or queued.
