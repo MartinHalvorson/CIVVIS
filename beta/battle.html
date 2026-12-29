@@ -770,6 +770,28 @@
   .bt-more summary { color: #fff; font-weight: 700; cursor: pointer; }
   .bt-more[open] summary { margin-bottom: 10px; }
   .bt-more .bt-list { color: var(--muted); font-size: 13.5px; }
+
+  .site-foot { margin-top: 8px; }
+  .foot-cta {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    padding: 16px 0 14px; border-top: 1px solid rgba(102, 192, 244, 0.14);
+  }
+  .foot-cta-label {
+    margin-right: 4px; color: var(--muted); font-size: 12px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .foot-link {
+    display: inline-flex; align-items: center; padding: 6px 12px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--panel); color: var(--text); font-size: 13px; font-weight: 600;
+    text-decoration: none; white-space: nowrap;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+  }
+  .foot-link:hover, .foot-link:focus-visible { background: var(--panel-raised); border-color: var(--accent); color: #fff; transform: translateY(-1px); }
+  .foot-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .foot-link.is-workshop { border-color: #6cbcf4; background: #1555ad; color: #fff; }
+  .foot-link.is-workshop:hover, .foot-link.is-workshop:focus-visible { background: #1b64bf; border-color: #9ad4ff; }
+  .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
 </style>
 <noscript><style>.bt-panel[hidden] { display: block; } .bt-panel + .bt-panel { margin-top: 18px; } .bt-os, .bt-copy { display: none; }</style></noscript>
 </head>
@@ -1282,6 +1304,18 @@
       </ul>
     </details>
   </main>
+
+  <footer class="shell site-foot">
+    <nav class="foot-cta" aria-label="Next steps">
+      <span class="foot-cta-label">Next steps</span>
+      <a class="foot-link is-workshop" href="#steam-workshop">Back to Steam Workshop setup ↑</a>
+      <a class="foot-link" href="../">Watch live simulator</a>
+      <a class="foot-link" href="../debugger">Open AI Debugger</a>
+      <a class="foot-link" href="../charts/elo-rankings/">ELO Rankings</a>
+      <a class="foot-link" href="../home/#report">Report a Civ VI mod issue</a>
+    </nav>
+    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
+  </footer>
 
   <script data-battle-os>
   // Windows, Mac: a row of tabs over two panels. The page opens on
