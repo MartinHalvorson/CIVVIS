@@ -746,10 +746,20 @@ impl AdvancedAi {
     }
 
     /// Whether this seat's founding should try the Faith beliefs first. Read
-    /// by `BasicAi`'s founding, which cannot see the lane.
+    /// by `BasicAi`'s founding, which cannot see the lane. Auto-armed on large
+    /// No-Barbarians planning boards for Religion seats and Adaptive seats
+    /// racing Religion.
     pub(super) fn founder_takes_the_faith_beliefs(&self, g: &Game) -> bool {
-        self.religion_seat_takes_the_faith_beliefs
-            && self.active_victory_target(g) == Some(VictoryTarget::Religion)
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        let target = self.active_victory_target(g);
+        let wants_religion = target == Some(VictoryTarget::Religion)
+            || (large_nobarb
+                && target.is_none()
+                && self
+                    .plan
+                    .as_ref()
+                    .is_some_and(|p| p.strategy == GrandStrategy::Religion));
+        (self.religion_seat_takes_the_faith_beliefs || large_nobarb) && wants_religion
     }
 }
 

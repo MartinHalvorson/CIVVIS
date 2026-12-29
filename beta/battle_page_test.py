@@ -119,7 +119,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn("below Game Modes", said(guide))
         self.assertIn("Gathering Storm", said(guide))
         self.assertIn('href="../charts/unreviewed-gen-ai-charts/#civ-fix"', guide)
-        self.assertIn("See CIVVIS vs. Firaxis results", said(guide))
+        self.assertIn("Early mod benchmarks (v4–v8)", said(guide))
         self.assertNotIn('class="bt-copy"', top)  # reserved for the two desktop Copy buttons
         self.assertNotIn(RELEASE, guide)
         self.assertIn("Hot Seat", said(top[stop:]))
@@ -175,7 +175,21 @@ class SetupPage(unittest.TestCase):
             self.assertIn(phrase, hero)
         card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
         visible = said(card.split('<details class="bt-ai-help">', 1)[0])
-        for note in ("What to expect between turns", "HUD and audio normally stay steady", "Fair trades & turn speed tips", "Faster CIVVIS turns"):
+        for note in (
+            "CIVVIS ready",
+            "What to expect between turns",
+            "pan or zoom",
+            "select a unit",
+            "HUD and audio normally stay steady",
+            "Fair trades & turn speed tips",
+            "push back against runaway leaders",
+            "Faster CIVVIS turns",
+            "Built-in victory threat alerts",
+            "Germany Needs One More Launch",
+            "Portrait hover & offline Your Elo",
+            "Lv 4 (Prince) CIVVIS MoonshotMaven",
+            "Your Elo · 1580",
+        ):
             self.assertIn(note, visible)
         source = (ROOT / "src" / "strategies.rs").read_text(encoding="utf-8")
         deployed = [re.search(r'handle: "(\w+)"', row).group(1)
@@ -187,14 +201,30 @@ class SetupPage(unittest.TestCase):
             self.assertIn(handle, roster)
         self.assertIn('href="../charts/elo-rankings/"', card)
         self.assertIn('href="../charts/win-analytics/"', card)
+        bonus_sql = (ROOT / "tools" / "civ6_control" / "rivals" / "CivvisBonusOptions.sql").read_text(encoding="utf-8")
+        sql_bonuses = re.findall(
+            r"\('CivvisBonusLevels',\s*'(?:fair4|ai4|ai5|ai6|ai7|ai8|lv9|lv10)',\s*'([^']+)'",
+            bonus_sql,
+        )
+        self.assertEqual(len(sql_bonuses), 8)
+        bonus_table = said(card.split('<table class="bt-bonus-tbl">', 1)[1].split("</table>", 1)[0])
+        for label in sql_bonuses:
+            self.assertIn(label, bonus_table)
+        self.assertIn("Compare independent CIVVIS bonus levels", said(card))
+        self.assertIn("Strongest", said(card))
+        self.assertIn("CIVVIS last sightings", said(card))
         self.assertIn("Quick troubleshooting & FAQ", said(card))
         self.assertIn("Which rulesets, expansions & game modes work?", said(card))
+        self.assertIn("CIVVIS partial", said(card))
+        self.assertIn("Turns feel slow late game or HUD flashes between turns?", said(card))
+        self.assertIn("Hide HUD between turns", said(card))
         self.assertIn("Built-in victory warnings", said(card))
         self.assertIn("pause the game", said(card))
         self.assertIn("not an LLM", said(card))
         self.assertIn("no API keys", said(card))
         self.assertEqual(len(re.findall(r'<li class="bt-ws-step">', card)), 3)
         self.assertEqual(len(re.findall(r'<div class="bt-screen">', card)), 3)
+        self.assertIn('class="bt-mock-box" aria-hidden="true">✓</span> <span>Show CIVVIS strategies</span>', card)
         self.assertIn("What you'll see inside Civilization VI", visible)
         self.assertIn("all 8 strategy playbooks", visible)
         compare = said(PAGE.split('id="ai-compare"', 1)[1].split("</section>", 1)[0])
@@ -202,8 +232,16 @@ class SetupPage(unittest.TestCase):
                        "2. CIVVIS engine plans offline", "3. Civ VI validates every rule",
                        "Stock Firaxis AI", "Weight-tweak AI mods",
                        "CIVVIS's own AI engine", "Zero hidden cheats, full fog of war",
-                       "In-game tools & alerts", "Offline Your Elo"):
+                       "8 distinct strategies built and tested across millions of simulator games",
+                       "In-game tools & alerts", "Offline Your Elo",
+                       "Install free Steam Workshop mod (3 steps)",
+                       "Meet all 8 strategies", "Compare bonus tiers"):
             self.assertIn(phrase, compare)
+        for anchor in ('id="strategies"', 'id="bonus-levels"', 'id="faq"'):
+            self.assertIn(anchor, card)
+        hero = PAGE[PAGE.index('<div class="bt-hero">'):PAGE.index('<section id="steam-workshop"')]
+        for href in ('href="#steam-workshop"', 'href="#strategies"', 'href="#bonus-levels"', 'href="#ai-compare"', 'href="#desktop-app"'):
+            self.assertIn(href, hero)
 
     def test_windows_and_mac_are_tabs_at_the_top(self):
         main = PAGE[PAGE.index('<main class="shell" id="bt-setup">'):]
@@ -253,6 +291,8 @@ class SetupPage(unittest.TestCase):
                 self.assertIn(f'href="{STEAM_STORM}"', buy)
                 self.assertIn("Gathering Storm", buy)
                 # Column 3: Play, and the mod is added for the player.
+                self.assertIn("CIVVIS app", said(play))
+                self.assertIn("Reports → Global", said(play))
                 self.assertIn("Nothing else to press.", said(play))
                 self.assertIn("The desktop app installs its own mod.", said(play))
 

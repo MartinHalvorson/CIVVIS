@@ -5490,6 +5490,12 @@ pub const GENES: &[Gene] = &[
     // against 277. Not on a live Civilization VI board. Opt-in; see
     // `advanced/settler_founds_close_to_home.rs`.
     Gene { tag: "settler-turns-home-at-once", field: "settler_turns_home_at_once", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_turns_home_at_once, disable: AdvancedAi::disable_settler_turns_home_at_once },
+    // In six live Science games Divine Right came before Feudalism and
+    // Builders arrived without Serfdom. See `advanced/science_feudalism.rs`.
+    Gene { tag: "science-feudalism-for-builders", field: "science_feudalism_for_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_science_feudalism_for_builders, disable: AdvancedAi::disable_science_feudalism_for_builders },
+    // A free policy change can speed Spy training or the next mission
+    // against a known racer. See `advanced/policies/deck/spy_time.rs`.
+    Gene { tag: "spies-take-machiavellianism", field: "spies_take_machiavellianism", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_take_machiavellianism, disable: AdvancedAi::disable_spies_take_machiavellianism },
     // ---- append: t-z ------------------------------------------------
     // Seven live Deity games of 2026-12-27 that could build the Mahabodhi Temple:
     // four started it 4 to 14 turns late, behind Builders and Granaries, and one of

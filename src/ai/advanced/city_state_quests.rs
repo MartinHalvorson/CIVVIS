@@ -180,7 +180,7 @@ impl AdvancedAi {
         item: &Item,
         strategy: GrandStrategy,
     ) -> f64 {
-        if !self.quest_production {
+        if !(self.quest_production || self.large_no_barbarians_planning_game(g)) {
             return 0.0;
         }
         let (kind, target) = match item {
@@ -642,5 +642,75 @@ mod tests {
             0.0
         );
         assert!(!ai.base.quest_camp_is_named(&g, 0, (3, 3)));
+    }
+
+    #[test]
+    fn large_no_barbarians_planning_auto_arms_quest_campus_and_granary_bridge() {
+        let mut g = Game::new_full(6, 74, 46, 20_409, 250, 2, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        g.current = 0;
+        g.at_war.clear();
+        let home = g.found_city_for(0, (10, 10), None);
+        g.players[0].techs.insert(name!("pottery"));
+        let minor = g
+            .players
+            .iter()
+            .find(|p| p.is_city_state())
+            .map(|p| p.id)
+            .expect("a city-state");
+        g.record_contact(0, minor);
+        g.players[0]
+            .quests
+            .insert(minor, quest("zone_district_type", "campus"));
+        let housing = g.city_housing(&g.cities[&home]).ceil() as i32;
+        g.cities.get_mut(&home).unwrap().pop = housing.max(5);
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            home,
+            crate::rules::Yields {
+                production: 20.0,
+                ..Default::default()
+            },
+        );
+
+        let ai = AdvancedAi::targeting(super::super::VictoryTarget::Science);
+        let plan = super::super::StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let campus = Item::District {
+            district: name!("campus"),
+            pos: (11, 10),
+        };
+        assert!(!ai.quest_production);
+        assert!(!ai.outgrown_hold_lets_the_first_campus_through);
+        assert!(!ai.granary_claims_the_bound_queue);
+
+        assert!(
+            ai.quest_production_premium(&g, 0, &campus, GrandStrategy::Science) > 0.0,
+            "quest-production auto-arms on large No-Barbarians planning games"
+        );
+        assert!(
+            ai.outgrown_hold_holds_first_campus(&g, 0, home, &plan),
+            "outgrown-hold-lets-the-first-campus-through auto-arms on large No-Barbarians planning games"
+        );
+        assert!(
+            ai.bound_granary_item(&g, 0, home, &plan).is_some(),
+            "granary-claims-the-bound-queue auto-arms on large No-Barbarians planning games"
+        );
+
+        // Barbarian-enabled games remain opt-in only.
+        g.barb_pid = Some(8);
+        assert_eq!(
+            ai.quest_production_premium(&g, 0, &campus, GrandStrategy::Science),
+            0.0
+        );
+        assert!(!ai.outgrown_hold_holds_first_campus(&g, 0, home, &plan));
+        assert!(ai.bound_granary_item(&g, 0, home, &plan).is_none());
     }
 }

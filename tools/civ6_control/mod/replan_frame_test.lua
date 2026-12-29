@@ -557,6 +557,78 @@ do
 	check("refusals never hold a board", frames.pendingSpend, nil)
 end
 
+-- A religious action can still show the moves it is about to spend.
+-- Two spreads in the same callback exposed that stale board on turn 141.
+do
+	local missionary = { id = 31, kind = "UNIT_MISSIONARY", x = 56, y = 12, moves = 3 }
+	local apostle = { id = 32, kind = "UNIT_APOSTLE", x = 55, y = 8, moves = 2 }
+	local guru = { id = 33, kind = "UNIT_GURU", x = 71, y = 19, moves = 2 }
+	host.units[31], host.units[32], host.units[33] = missionary, apostle, guru
+	local previous = UnitManager.CanStartOperation
+	local function act(id, verb)
+		return CivvisApplyOrder(player, PID, { kind = "unit", subject = id, verb = verb }, 12)
+	end
+	frames.reset()
+	UnitManager.CanStartOperation = function() return false end
+	check("refused spread", act(31, "SPREAD_RELIGION"), false)
+	check("refused spread never holds the board", frames.pendingSpend, nil)
+	UnitManager.CanStartOperation = function() return true end
+	assert(act(31, "SPREAD_RELIGION"))
+	assert(act(32, "SPREAD_RELIGION"))
+	check("spending a charge opens no frame", frames.wanted(), false)
+	frames.revealed, frames.movers = 2, 1
+	missionary.moves = 0
+	beginFrame(12)
+	check("only one spread visible so far", frames.current, 0)
+	check("the discovery still belongs to this frame", frames.heldFrameReason, "revealed")
+	apostle.moves = 0
+	beginFrame(12)
+	check("both spreads visible", frames.current, 1)
+	check("both movement watches cleared", frames.pendingSpend, nil)
+
+	CivvisControlConfig.Hotseat = true
+	frames.reset()
+	assert(act(33, "RELIGIOUS_HEAL"))
+	check("ordinary hot seat keeps its timing", frames.pendingSpend, nil)
+	CivvisControlConfig.SoloEmbedded = true
+	assert(act(33, "RELIGIOUS_HEAL"))
+	frames.noteStrike()
+	beginFrame(12)
+	check("Single Player waits for the heal", frames.current, 0)
+	host.units[33] = nil
+	beginFrame(12)
+	check("a last charge can consume the Guru", frames.current, 1)
+
+	frames.reset()
+	missionary.moves = 3
+	assert(act(31, "SPREAD_RELIGION"))
+	frames.noteStrike()
+	for _ = 1, 2 do beginFrame(12) end
+	check("the ordinary movement budget covers a spread", frames.current, 0)
+	beginFrame(12)
+	check("stuck spread expires on the ordinary budget", frames.current, 1)
+	frames.reset()
+	assert(act(31, "SPREAD_RELIGION"))
+	missionary.moves = 0
+	frames.noteStrike()
+	beginFrame(12)
+	check("an already spent charge costs no poll", frames.current, 1)
+	frames.reset()
+	apostle.moves = 2
+	frames.watchSpend(32, 1, true)
+	assert(act(32, "SPREAD_RELIGION"))
+	check("a spread cannot shorten an earlier combat watch", frames.pendingSpend[32].shot, true)
+	frames.reset()
+	local request = UnitManager.RequestOperation
+	UnitManager.RequestOperation = function() error("request declined") end
+	check("a raised spread request fails", act(32, "SPREAD_RELIGION"), false)
+	check("a failed request leaves no wait", frames.pendingSpend, nil)
+	UnitManager.RequestOperation = request
+	host.units[31], host.units[32] = nil, nil
+	CivvisControlConfig.Hotseat, CivvisControlConfig.SoloEmbedded = nil, nil
+	UnitManager.CanStartOperation = previous
+end
+
 -- The combat callback can precede the UI's attack count. Keep the second
 -- shot of a double attack available as soon as the first one is visible.
 do
@@ -681,9 +753,9 @@ do
 	CivvisClock.now = function() return clock end
 	CivvisControlConfig.Hotseat = true
 	host.units[27] = { id = 27, kind = "UNIT_SETTLER", x = 2, y = 1, moves = 1 }
-	local function found(turn, x)
+	local function found(turn, x, subject)
 		return CivvisApplyOrder(player, PID,
-			{ kind = "unit", subject = 27, verb = "FOUND_CITY", x = x or 2, y = 1 }, turn)
+			{ kind = "unit", subject = subject or 27, verb = "FOUND_CITY", x = x or 2, y = 1 }, turn)
 	end
 	frames.reset()
 	assert(found(72))
@@ -732,6 +804,77 @@ do
 	assert(found(76))
 	beginFrame(76)
 	check("the old app keeps its replan timing", frames.current, 1)
+	-- In a live game the replan for the capital still showed the Settler
+	-- on its site, with one move left. The city came one frame later.
+	local cfg = CivvisControlConfig
+	cfg.Hotseat, cfg.SoloSeat, cfg.SoloNamed = nil, nil, nil
+	roster = {}
+	frames.reset()
+	check("an off-site order owes no live city", found(77, 1), false)
+	permitted = false
+	check("a refused request owes no live city", found(77), false)
+	permitted = true
+	beginFrame(77)
+	check("no live wait after either refusal", frames.current, 1)
+	frames.reset()
+	assert(found(77))
+	check("a live found requests no extra frame", frames.wanted(), false)
+	check("a live found never holds the handoff", frames.awaitFounding(player, 77), false)
+	frames.begin(player, PID, 77, "revealed")
+	check("the live replan waits for the capital", frames.current, 0)
+	check("the live reveal survives", frames.heldFrameReason, "revealed")
+	roster[1] = plotObject(1, 1)
+	beginFrame(77)
+	check("a different city cannot satisfy the order", frames.current, 0)
+	roster[2] = plotObject(2, 1)
+	beginFrame(77)
+	check("the exact site releases the live replan", frames.current, 1)
+	check("the live reveal is spent once", frames.heldFrameReason, nil)
+	frames.reset()
+	assert(found(78))
+	beginFrame(78)
+	check("a synchronous founding costs no poll", frames.current, 1)
+	roster = {}
+	frames.reset()
+	assert(found(79))
+	for _ = 1, 16 do beginFrame(79) end
+	check("a stalled clock holds the live replan briefly", frames.current, 0)
+	beginFrame(79)
+	check("a stalled clock releases the live replan", frames.current, 1)
+	frames.reset()
+	assert(found(80))
+	beginFrame(80)
+	clock = clock + 1
+	beginFrame(80)
+	check("an unconfirmed city has a wall time bound", frames.current, 1)
+	frames.reset()
+	assert(found(81))
+	frames.reset()
+	beginFrame(82)
+	check("an earlier turn cannot hold the opening", frames.current, 1)
+	frames.reset()
+	cfg.Play = false
+	assert(found(83))
+	beginFrame(83)
+	check("a passive observer keeps its timing", frames.current, 1)
+	cfg.Play = nil
+	frames.reset()
+	host.units[28] = { id = 28, kind = "UNIT_SETTLER", x = 0, y = 1, moves = 1 }
+	assert(found(84))
+	assert(found(84, 0, 28))
+	roster[1] = plotObject(0, 1)
+	beginFrame(84)
+	check("one of two accepted sites is still missing", frames.current, 0)
+	roster[2] = plotObject(2, 1)
+	beginFrame(84)
+	check("both new cities share one replan", frames.current, 1)
+	check("the founder site survives for the unit export", frames.founders.sites[28].x, 0)
+	host.units[28] = nil
+	frames.reset()
+	roster = {}
+	assert(found(85))
+	beginFrame(86)
+	check("a different turn never waits for the old sites", frames.current, 1)
 	frames.reset()
 	ExposedMembers, player.GetCities = app, cities
 	UnitManager.CanStartOperation = canStart
@@ -801,7 +944,62 @@ do
 	ledger.annotateMeleePath = annotate
 	CivvisControlConfig.SoloEmbedded = nil
 	assert(attack())
-	check("a non-Solo melee keeps its timing", frames.pendingSpend, nil)
+	check("a live melee without a path keeps its timing", frames.pendingSpend, nil)
+	-- Moscow, turn 131. The Cuirassier still reported four moves and an
+	-- attack on the next board. Its move was refused after the combat.
+	local cfg = CivvisControlConfig
+	local index, plot, path = Map.GetPlotIndex, Map.GetPlotByIndex, UnitManager.GetMoveToPathEx
+	Map.GetPlotIndex = key
+	Map.GetPlotByIndex = function(id) return plotObject(id % W, math.floor(id / W)) end
+	local from, dest, arrival = key(1, 1), nil, 1
+	UnitManager.GetMoveToPathEx = function(_, to)
+		return { plots = { from, dest or to }, turns = { 1, arrival } }
+	end
+	rider.moves = 4
+	assert(attack())
+	beginFrame(12)
+	check("the live replan waits on a direct melee", frames.current, 0)
+	rider.moves = 0
+	beginFrame(12)
+	check("movement alone is not the attack receipt", frames.current, 0)
+	rider.attacks = 0
+	beginFrame(12)
+	check("the resolved melee releases the replan", frames.current, 1)
+	rider.attacks, rider.moves = 1, 4
+	assert(attack())
+	host.units[26] = nil
+	beginFrame(12)
+	check("a fallen attacker releases the replan", frames.current, 1)
+	host.units[26] = rider
+	accepted = false
+	check("the live host refused the operation", attack(), false)
+	check("no live wait on a refused attack", frames.pendingSpend, nil)
+	accepted = true
+	local function immediate(label, x)
+		assert(attack(x))
+		check(label, frames.pendingSpend, nil)
+	end
+	immediate("a longer approach keeps its timing", 3)
+	arrival = 2
+	immediate("a future live step keeps its timing")
+	arrival, from = 1, key(1, 0)
+	immediate("a stale starting plot keeps its timing")
+	from, dest = key(1, 1), key(2, 0)
+	immediate("a different destination keeps its timing")
+	dest, forecast = nil, nil
+	immediate("a live move without a forecast keeps its timing")
+	forecast, rider.attacks = { damage_to_defender = 54 }, 2
+	immediate("a live attack with another strike left keeps its timing")
+	rider.attacks, cfg.Hotseat = 1, true
+	immediate("ordinary Hot Seat keeps its timing")
+	cfg.Hotseat, cfg.SoloSeat = nil, true
+	immediate("a legacy Solo app keeps its timing")
+	cfg.SoloSeat, cfg.CivvisDecides = nil, false
+	immediate("an external controller keeps its timing")
+	cfg.CivvisDecides, cfg.Play = true, false
+	immediate("a passive observer keeps its timing")
+	cfg.Play = nil
+	Map.GetPlotIndex, Map.GetPlotByIndex, UnitManager.GetMoveToPathEx = index, plot, path
 	CivvisControlConfig.SoloSeat, CivvisControlConfig.SoloNamed = true, true
 	ExposedMembers = { CivvisSoloApp = { others = ",", rest = "," } }
 	assert(attack())

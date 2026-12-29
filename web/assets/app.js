@@ -2493,10 +2493,10 @@ function playerHudEloValue(player) {
 function ratedTableInPlay() {
   return Boolean(state?.players?.some(player => playerHudEloValue(player) !== null));
 }
-// A named table says who is really playing each seat: those rated agents, or
-// the mirror of a Civilization VI game ("Firaxis", "CIVVIS MoonshotMaven").
+// Include the unrated controllers in a game you play and the mirror of a
+// Civilization VI game ("Firaxis", "CIVVIS MoonshotMaven").
 function namedTableInPlay() {
-  return Boolean(state?.players?.some(player => player.ai_username));
+  return Boolean(state?.players?.some(player => player.ai_username || player.ai_controller));
 }
 
 // Both classes of device, as one arsenal.
@@ -2567,9 +2567,8 @@ const PLAYER_HUD_SHED_ORDER = [
 // holds each civilization, what it is rated, and the odds that rating gave
 // it. Those four columns are the last to step aside there, the name last of
 // all, and everything else gives way in the order above (so the leader's
-// name goes first). The mirror of a Civilization VI game holds them too: its
-// names say which seats are that game's own AI. At any other table a player's
-// name is a handle generated for the one game and is the first to go.
+// name goes first). The mirror of a Civilization VI game and a person's
+// game hold the names of the AIs they play against too.
 const PLAYER_HUD_RATED_TABLE_HOLDS = ["win_delta", "win_start", "elo", "player"];
 function playerHudShedOrder() {
   if (!namedTableInPlay()) return PLAYER_HUD_SHED_ORDER;
@@ -2971,10 +2970,21 @@ function playerHudColumnFlex(column, bias) {
     (column.block === "identity" ? bias : 1);
 }
 
-// A column's floor is the stylesheet's own, raised to any content-fitted
-// pixel floor the viewer has asked for by double-clicking its seam.
+// MoonshotMaven needs 82px in Verdana at the 9px minimum, or 89px
+// with the star for a customized agent. Allow for the cell's insets and
+// rounding without changing saved widths or widening other games.
+function playerHudContentFloor(key) {
+  let floor = playerHudColumnMinPx.get(key) || 0;
+  if (key !== "civ" || !playerHudShedColumns.has("player")) return floor;
+  for (const player of state?.players || []) {
+    const name = compactStrategyName(player);
+    if (name) floor = Math.max(floor, name.endsWith("*") ? 98 : 92);
+  }
+  return floor;
+}
+
 function playerHudColumnMinExpr(column) {
-  const fitted = playerHudColumnMinPx.get(column.key);
+  const fitted = playerHudContentFloor(column.key);
   return fitted > 0 ? `max(var(${column.min}), ${fitted}px)` : `var(${column.min})`;
 }
 
@@ -3172,7 +3182,7 @@ function syncPlayerHudColumnGrips() {
 // any content-fitted pixel floor the viewer has pinned on it.
 function playerHudColumnFloor(column, style) {
   return Math.max(8, parseFloat(style.getPropertyValue(column.min)) || 8,
-    playerHudColumnMinPx.get(column.key) || 0);
+    playerHudContentFloor(column.key));
 }
 
 // Both sides of a seam as they are rendering right now, with the floors
@@ -3651,6 +3661,7 @@ const RESPONSIVE_TEXT_RULES = [
   // city's name reuses .diplomacy-civ under its seat and is fitted on its
   // own, or one long city would shrink every civilization on the table.
   {selector:"#playerhud .diplomacy-civ-link .diplomacy-civ", min:9, max:13, exact:true, together:true},
+  {selector:"#playerhud .civ-strategy-name", min:9, max:10, exact:true, together:true},
   {selector:"#playerhud .hud-city-name .diplomacy-civ", min:9, max:13, exact:true},
   {selector:"#playerhud .diplomacy-leader-name", min:9, max:13, exact:true, together:true},
   // Two lines to a name (`seatPlayerLines`), and 26px of row to hold them.
@@ -9220,10 +9231,16 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
   if (newWorld) void adoptWorldRules(st);
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
+  // Watch as hands over the same position. Keep the averages only if
+  // the new view can see everything the old one could. Newly visible
+  // seats get their own first reading in updateGameElo.
+  const watchSameBoard = !newWorld && viewChanging && st.spectate &&
+    st.turn === state.turn && (!viewChanged || st.view_player === null);
   // In global view the side panel's player follows the acting major.
   // That can change several times in one turn without changing our view.
-  updateGameElo(st, newWorld || viewChanged || st.spectate !== state.spectate ||
-    (!st.spectate && st.player !== state.player) || st.game_speed !== state.game_speed);
+  updateGameElo(st, newWorld || st.game_speed !== state.game_speed ||
+    (!watchSameBoard && (viewChanged || st.spectate !== state.spectate)) ||
+    (!st.spectate && st.player !== state.player));
   if (newWorld || viewChanged) {
     watchedEmpireAutoFrame = Number.isInteger(st.view_player);
     pangaeaOverviewAutoFrame = isPangaeaOverview(st);
@@ -28071,7 +28088,13 @@ function drawPlayerHud() {
       const agendaText = p.agenda
         ? ` · ${p.agenda.name}${shownStance ? ` (${shownStance} of ${whom})` : ""}: ${p.agenda.description}`
         : "";
-      const civTitle = `${empireTitle}${teamWord && ` · ${teamWord}`}${shownStance ? ` · ${leader} ${shownStance} of ${whom}` : ""}`;
+      const playerName = seatPlayerName(p);
+      const compactName = compactStrategyName(p);
+      const playerTitle = p.ai_controller
+        ? [playerName, p.ai_strat_label, p.ai_name && `Nickname ${p.ai_name}`].filter(Boolean).join(" · ")
+        : playerName;
+      const civTitle = empireTitle + (compactName ? ` · ${playerTitle}` : "") +
+        (teamWord && ` · ${teamWord}`) + (shownStance ? ` · ${leader} ${shownStance} of ${whom}` : "");
       const age = ["heroic", "golden", "normal", "dark"].includes(p.age) ? p.age : "";
       const ageLabel = age ? titleCase(age) : "—";
       const ageTitle = age ? `${ageLabel} Age` : "Age unavailable";
@@ -28082,10 +28105,6 @@ function drawPlayerHud() {
       // live grand strategy selected inside this particular match.
       const startPct = oddsPct(p.odds_start);
       const nowPct = oddsPct(p.odds_now);
-      // A seat somebody is playing is a player of its own: this game
-      // registered a new one for it rather than lending it an agent's name,
-      // so the row says who you are and what you are defending.
-      const playerName = seatPlayerName(p);
       // A Civ AI Agent brings its published rating to the seat and nothing
       // rates a person, so the tooltip says who is here and, for an agent,
       // what it is rated and what that was worth when the table sat down.
@@ -28093,6 +28112,7 @@ function drawPlayerHud() {
       const playerEloDelta = signedEloDelta(playerHudEloDeltaValue(p));
       const leagueTitle = isPerson
         ? `You · ${playerName} · no rating changes in this game`
+        : p.ai_controller ? playerTitle
         : p.ai_username
         ? `${playerName} · ${p.ai_strat_label || p.ai_username}` +
           `${playerHudEloValue(p) === null ? "" : ` · Elo ${playerEloLabel(p)}`}` +
@@ -28138,8 +28158,9 @@ function drawPlayerHud() {
           case "civ":
             return `<button class="diplomacy-identity diplomacy-civ-link" data-hud-col="civ" data-hud-action="capital" data-hud-civ="${p.id}" ` +
               `title="${escapeAttr(civTitle)}" aria-label="${escapeAttr(civTitle)}"${capital ? "" : " disabled"}>` +
-              `<span class="diplomacy-identity-field">${agendaGlyph}` +
-              `<span class="diplomacy-civ">${p.id === acting && highlightActing ? "◉ " : ""}${p.civ}</span></span></button>`;
+              `<span class="diplomacy-identity-field${compactName ? " with-strategy" : ""}">${agendaGlyph}` +
+              `<span class="diplomacy-civ">${p.id === acting && highlightActing ? "◉ " : ""}${p.civ}</span>` +
+              (compactName ? `<span class="civ-strategy-name">${escapeAttr(compactName)}</span>` : "") + "</span></button>";
           case "leader":
             return `<button class="diplomacy-identity diplomacy-leader-link" data-hud-col="leader" ${dossierAttrs}>` +
               `<span class="diplomacy-identity-field"><span class="diplomacy-leader-name">${leader}</span></span>` +
@@ -28149,7 +28170,7 @@ function drawPlayerHud() {
               `title="${escapeAttr(watchTitle)}" aria-label="Watch as ${escapeAttr(p.civ)}">Watch as</button>`;
           case "player":
             return `<button class="diplomacy-identity" data-hud-col="player" ${dossierAttrs}>` +
-              `<span class="diplomacy-identity-field" title="${leagueTitle}">${seatPlayerLines(playerName)}</span></button>`;
+              `<span class="diplomacy-identity-field" title="${escapeAttr(leagueTitle)}">${seatPlayerLines(playerName)}</span></button>`;
           case "elo":
             return `<button class="diplomacy-identity${leads("elo")}" data-hud-col="elo" ${dossierAttrs}>` +
               `<span class="diplomacy-identity-field diplomacy-elo" title="${escapeAttr(playerEloTitle(p))}">` +
@@ -28917,6 +28938,9 @@ function civDossier(p, rank, relation) {
       (playerHudEloValue(p) === null ? ""
         : row("Elo", playerEloLabel(p), escapeAttr(playerEloTitle(p)))) +
       oddsRows
+    : p.ai_controller
+    ? row("Agent", escapeAttr(p.ai_strat_label || p.ai_controller), "Which AI plays this seat") +
+      row("Nickname", escapeAttr(p.ai_name), "Generated for this AI seat") + oddsRows
     : p.ai_name
     ? row("AI player", seatPlayerName(p),
         strategy ? `Generated from this AI's ${titleCase(strategy)} strategy` : "Generated for this AI seat") +
@@ -32353,6 +32377,7 @@ const SITE_AGENT_STORY = "CIVVIS's own rule-based agent, written in Rust and run
 function siteAgentName(p) {
   return p?.ai_username
     ? `${reasonEscape(seatPlayerName(p))}${p.ai_strat_label ? ` · ${reasonEscape(p.ai_strat_label)}` : ""}`
+    : p?.ai_controller ? reasonEscape(p.ai_strat_label || p.ai_controller)
     : "CIVVIS Advanced AI";
 }
 const LIVE_SEAT_STORY = "CIVVIS’s rule-based agent gives every order for this seat inside a real game of Civilization VI";

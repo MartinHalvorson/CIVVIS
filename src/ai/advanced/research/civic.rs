@@ -111,6 +111,7 @@ impl AdvancedAi {
             })
             .or_else(|| self.domination_upgrade_civic_goal(g, pid))
             .or_else(|| self.civic_before_the_next_government(g, pid, plan, religion, available))
+            .or_else(|| self.science_feudalism_goal(g, pid, plan, available))
             .or_else(|| self.government_ladder_goal(g, pid, self.decision_objective(plan.strategy)))
             .or_else(|| self.lane_civic(g, pid, plan))
     }
@@ -190,9 +191,12 @@ impl AdvancedAi {
             && culture_lane
             && (culture_plan || holds_through_a_counterplan())
         {
-            return self
-                .culture_civic_goal(g, pid)
-                .filter(|civic| matches!(*civic, "conservation" | "cold_war"));
+            return self.culture_civic_goal(g, pid).filter(|civic| {
+                matches!(*civic, "conservation" | "cold_war")
+                    || (self.plays_planning_rules()
+                        && !Self::rock_bands_unlock_at_cold_war(g)
+                        && matches!(*civic, "capitalism" | "space_race"))
+            });
         }
         None
     }

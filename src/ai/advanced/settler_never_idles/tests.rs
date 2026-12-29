@@ -1087,3 +1087,58 @@ fn a_cornered_settler_gives_ground_rather_than_wait_to_be_taken() {
         previous = covering;
     }
 }
+
+#[test]
+fn planning_science_allows_loyal_midline_site_while_blocking_deep_rival_sphere() {
+    let mut g = Game::new_full(2, 32, 20, 914_601, 250, 0, false);
+    for u in g.player_unit_ids(0) {
+        g.remove_unit(u);
+    }
+    for u in g.player_unit_ids(1) {
+        g.remove_unit(u);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    let home = (6, 10);
+    let rival = (16, 10);
+    let c0 = g.found_city_for(0, home, None);
+    let c1 = g.found_city_for(1, rival, None);
+    g.cities.get_mut(&c0).unwrap().pop = 4;
+    g.cities.get_mut(&c1).unwrap().pop = 2;
+    g.record_contact(0, 1);
+    for &pos in g.map.tiles.keys() {
+        g.players[0].explored.insert(pos);
+    }
+    g.board_written();
+
+    let midline = (11, 10); // dist 5 from home, dist 5 from rival (equidistant)
+    let deep = (12, 10); // dist 6 from home, dist 4 from rival (rival + 2 <= own)
+    assert_eq!(g.wdist(home, midline), 5);
+    assert_eq!(g.wdist(rival, midline), 5);
+    assert_eq!(g.wdist(home, deep), 6);
+    assert_eq!(g.wdist(rival, deep), 4);
+    assert!(AdvancedAi::inside_rival_sphere(&g, 0, midline));
+    assert!(!AdvancedAi::deep_inside_rival_sphere(&g, 0, midline));
+    assert!(AdvancedAi::deep_inside_rival_sphere(&g, 0, deep));
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+
+    assert_eq!(
+        ai.settle_site_loyalty_verdict(&g, 0, midline),
+        None,
+        "planning Science permits a loyal equidistant midline site"
+    );
+    assert!(
+        ai.settle_site_loyalty_verdict(&g, 0, deep).is_some(),
+        "planning Science still refuses a site deep inside the rival sphere"
+    );
+    assert!(
+        frozen.settle_site_loyalty_verdict(&g, 0, midline).is_some(),
+        "frozen rival preserves strict legacy inside_rival_sphere on midline"
+    );
+}

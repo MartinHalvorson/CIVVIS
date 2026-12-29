@@ -89,6 +89,7 @@ impl AdvancedAi {
             || !self.faith_war_before_the_flip_2
             || !g.victory_conditions.religious
             || rival == pid
+            || self.is_our_tables_faith(g, rival)
         {
             return None;
         }

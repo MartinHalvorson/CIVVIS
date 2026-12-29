@@ -228,7 +228,7 @@ def seat_settings(args: argparse.Namespace, tag: str, orders_db: Path, binary: P
             config["SoloCongressLanes"] = solo.congress_lanes(table.lane_treatments)
         config["SoloRoster"] = named or supports_roster(binary, run_dir, genes)
         if not config["SoloRoster"]:
-            log("This decider could not confirm the roster. AI fix will play ForwardSettle and ProdMaxxer.")
+            log("This decider could not confirm the roster. AI fix will play ForwardSettle and HammerTime.")
     # The clock and the picture are the person's.
     config.update({"DebugTimeScale": None, "DebugTimeScaleAB": None, "VSyncABTurns": None,
                    "SoloDiag": args.diag,
@@ -580,19 +580,21 @@ class Table:
             except (TypeError, ValueError):
                 seed = 0
             rivals = sorted(seats)
-            goals = {seat: "culture" if (i + seed) % 5 == 0 else "science"
-                     for i, seat in enumerate(rivals)}
-            # With the full engine, five rivals and every race open, a founder
-            # beat a fourth Science seat on 360 paired maps (CIV6_WORKSHOP.md).
-            # Older seat scripts can omit both the races and Prophet exclusions.
+            # Mirror engineGoals in CivvisRivals.lua. Older scripts can omit
+            # the open races or the seats that cannot earn a Great Prophet.
+            n = len(rivals)
+            period, founder = 5, None
             barred = event.get("no_religion")
-            if len(rivals) == 5 and "open" in event and enabled == set(RACES.values()) and isinstance(barred, list):
-                culture = (-seed) % 5
-                for offset in range(1, 5):
-                    seat = rivals[(culture + offset) % 5]
+            if n in (3, 5, 7) and "open" in event and enabled == set(RACES.values()) and isinstance(barred, list):
+                for offset in range(1, n):
+                    seat = rivals[(offset - seed) % n]
                     if seat not in barred:
-                        goals[seat] = "religious"
+                        period, founder = n, seat
                         break
+            goals = {seat: "culture" if (i + seed) % period == 0 else "science"
+                     for i, seat in enumerate(rivals)}
+            if founder is not None:
+                goals[founder] = "religious"
             return goals
         return share_out(seats, event)
 

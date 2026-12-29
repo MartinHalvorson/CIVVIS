@@ -74,13 +74,15 @@ impl AdvancedAi {
     }
 
     /// Whether this seat answers the faith `rival` founded: with the gene or at
-    /// a small table anybody's, at a larger one only a stronger rival's. The gene
-    /// leaves out the faith our own table plays for.
+    /// a small table anybody's, at a larger one only a stronger rival's. Never the
+    /// faith our own table plays for.
     pub(super) fn answers_the_faith_of(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        (self.faith_war_at_match_point_2 && !self.is_our_tables_faith(g, rival))
-            || (self.guards_its_faith
-                && (Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals < SMALL_TABLE)
-                    || self.meets_the_converter_early(g, pid, rival)))
+        !self.is_our_tables_faith(g, rival)
+            && (self.faith_war_at_match_point_2
+                || (self.guards_its_faith
+                    && (Self::rivals_without_teams(g, pid)
+                        .is_some_and(|rivals| rivals < SMALL_TABLE)
+                        || self.meets_the_converter_early(g, pid, rival))))
     }
 
     /// Whether this seat plays `faith-war-at-match-point-2` against anybody:
@@ -109,7 +111,8 @@ impl AdvancedAi {
     pub(super) fn meets_the_converter_early(&self, g: &Game, pid: usize, rival: usize) -> bool {
         self.guards_its_faith
             && (self.is_the_persons_faith(g, rival)
-                || (Self::has_more_bonuses(g, pid, rival)
+                || (!self.large_no_barbarians_planning_game(g)
+                    && Self::has_more_bonuses(g, pid, rival)
                     && Self::another_is_no_stronger(g, pid, rival)))
     }
 

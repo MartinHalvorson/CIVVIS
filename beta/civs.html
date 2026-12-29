@@ -1112,10 +1112,10 @@
         </header>
         <div class="civ-filters">
           <div class="civ-filter" role="group" aria-labelledby="civ-f-rivals-name" id="civ-rivals" hidden>
-            <span class="civ-filter-name" id="civ-f-rivals-name">Rivals</span>
+            <span class="civ-filter-name" id="civ-f-rivals-name">Opponents</span>
             <div class="civ-seg" id="civ-f-rivals">
               <button type="button" data-value="own" aria-pressed="true">Civilization VI&#8217;s AI</button>
-              <button type="button" data-value="mods" aria-pressed="false">AI mods</button>
+              <button type="button" data-value="mods" aria-pressed="false" title="Games against AI mods rated on ELO Rankings — standard RHAI builds add +1&#9733; extra AI-only bonuses; see Tournaments for each mod separately">AI mods</button>
             </div>
           </div>
           <div class="civ-filter" role="group" aria-labelledby="civ-f-games-name">
@@ -1290,7 +1290,7 @@
         <details class="fine">
           <summary>How it is counted</summary>
           <p class="rank-note"><b>A win.</b> Against the AI, a game counts once, even if it was stopped and resumed. A loss is a rival&#8217;s victory, our elimination, or a game conceded early.</p>
-          <p class="rank-note" id="civ-modded" hidden><b>AI mods</b> are those <a href="../elo-rankings/">ELO Rankings</a> rates: <span id="civ-modded-names"></span>. They are not equally strong, and par does not tell them apart.</p>
+          <p class="rank-note" id="civ-modded" hidden><b>AI mods</b> are those <a href="../elo-rankings/">ELO Rankings</a> rates: <span id="civ-modded-names"></span>. They are not equally strong (standard RHAI builds add +1&#9733; extra AI-only bonuses; see <a href="../tournaments/#bench-mods">Tournaments</a> for each mod separately), and par does not tell them apart.</p>
           <p class="rank-note"><b>Par.</b> A game&#8217;s par is the win rate of the games begun the same week with the same victories on and the same one aimed for; a column&#8217;s is the mean of its games&#8217;. Weeks differ: CIVVIS won 1 of the 322 Deity games it began in the week of November 9, 2026 and 60 of 422 two weeks later. In self-play one player in six wins, so par is 16.7%.</p>
           <p class="rank-note"><b>A column.</b> Its line is the 95% interval; one that fades out runs past the top of the chart. A figure over fewer than ten games is faint. A column says what went with winning, not what made the win: a game going well also founds more cities and keeps up in science.</p>
           <p class="rank-note"><b>Cities and science.</b> A 2nd or 3rd city is one CIVVIS founded, not captured. Cities at turns 50 and 100 and science at turn 100 are read at the start of that turn, beside the most held by any rival it had met; a game with no record of that turn is left out.</p>
@@ -2691,10 +2691,11 @@
         }
         // A self-play batch here adds up games under all three (dealt in
         // turn since 2026-12-12): nothing to pick. Its rivals are CIVVIS.
-        for (const [id, why] of [["civ-f-diplo", "The self-play figures here are not split by the victories allowed."], ["civ-f-rivals", "In self-play every rival is CIVVIS."]]) {
+        for (const [id, why] of [["civ-f-diplo", "The self-play figures here are not split by the victories allowed."], ["civ-f-rivals", "In self-play every opponent is CIVVIS."]]) {
           for (const b of document.getElementById(id).querySelectorAll("button")) {
+            if (b.dataset.baseTitle == null) b.dataset.baseTitle = b.title || "";
             b.disabled = pick.games === "self";
-            b.title = b.disabled ? why : "";
+            b.title = b.disabled ? why : b.dataset.baseTitle;
           }
         }
         const c = counted();

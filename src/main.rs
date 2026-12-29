@@ -3,7 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 mod core_probe;
+mod ffa;
 mod scrimmage;
+mod sha256;
 
 use civvis::ai::{run_game, AdvancedAi, Ai};
 use civvis::game::{
@@ -834,6 +836,13 @@ fn main() {
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("help");
     // This command accepts a closed set of match settings. In particular,
     // reject --mods before any process-wide rule changes can be installed.
+    if cmd == "ffa" {
+        if let Err(reason) = ffa::run(&args[1..]) {
+            eprintln!("ffa: {reason}");
+            std::process::exit(2);
+        }
+        return;
+    }
     if cmd == "scrimmage" {
         if let Err(reason) = scrimmage::run(&args[1..]) {
             eprintln!("scrimmage: {reason}");
@@ -2320,6 +2329,7 @@ fn print_help() {
   civvis play --spectate                    Watch the AI play every side
   civvis simulate --players 8 --turns 500   Play one whole game and print the result
   civvis scrimmage --side-a siege --side-b jack   Play a duel twice without bonuses
+  civvis ffa --candidate ffa                Compare one seat on the same ten-player map
   civvis soak --games 24                    Play 24 games at once and flag anything odd
   civvis benchmark                          Turns a second on this computer
   civvis pedia archer                       Look up a unit, building or rule
@@ -2333,7 +2343,8 @@ Every command and flag:
 
 /// Every command and every flag, in one line.
 fn usage() -> &'static str {
-    "usage: civvis <simulate|scrimmage|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia|rollouts|core-probe> \
+    "usage: civvis <simulate|scrimmage|ffa|soak|chaos-monkey|odds-audit|benchmark|site-bench|autosearch|play|evolve|validate|pedia|rollouts|core-probe> \
+              [ffa: --candidate NAME --reference NAME --seat N --opponents NAMES --leaders IDS --through N --pairs N --measure-time --audit-builders --order-limit N|--seconds-per-order N --refuse luxuries|pacts|both] \
               [scrimmage: --side-a NAME[,NAME,NAME,NAME] --side-b NAME[,NAME,NAME,NAME] --pairs N --draft FILE --history FILE --opening DIR --inspect-starts --require-clear-start --duel-no-religious-victory LIMIT --duel-pacts on|off --duel-trades ppl|royal-rumble --require-distinct-duel --turn-structure sequential|simultaneous (duel only)] \
               [--players N] [--seed N] [--turns N] [--width N] [--height N] \
               [--city-states N] [--games N] [--port N] [--no-open] \
@@ -2430,6 +2441,7 @@ mod tests {
         let read: BTreeSet<&str> = program
             .lines()
             .chain(include_str!("scrimmage.rs").lines())
+            .chain(include_str!("ffa.rs").lines())
             .filter(|line| !line.trim_start().starts_with("//"))
             .flat_map(|line| line.split('"').skip(1).step_by(2))
             .filter(|word| word.len() > 2 && word.starts_with("--"))

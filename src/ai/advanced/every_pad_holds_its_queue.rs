@@ -109,11 +109,19 @@ impl AdvancedAi {
             .unwrap_or_else(|| Self::science_project_build_turns(g, pid, cid, pad))
     }
 
+    /// Whether multi-pad queue protection is active: via the opt-in gene or
+    /// automatically on large No-Barbarians planning boards so 2nd and 3rd
+    /// Spaceports stand in time for parallel laser stations.
+    fn every_pad_holds_active(&self, g: &Game) -> bool {
+        self.every_pad_holds_its_queue || self.large_no_barbarians_planning_game(g)
+    }
+
     /// Whether `cid` is a city whose pad this gene holds or starts, before
     /// the queue's own guards; the Spy trainers leave that city's queue
-    /// alone. `false` with the gene off.
+    /// alone. `false` with the gene off outside large No-Barbarians planning
+    /// boards.
     pub(super) fn every_pad_holds_city(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        self.every_pad_holds_its_queue
+        self.every_pad_holds_active(g)
             && !Self::city_has_spaceport(g, cid)
             && self
                 .every_pad_holds(g, pid)
@@ -124,9 +132,9 @@ impl AdvancedAi {
     /// The pads the gene holds: each retained city's unfinished Spaceport,
     /// and, once a first pad is begun, the pad a retained city has not begun.
     /// A later pad too slow to matter is left out. Empty with the gene off
-    /// or outside the race.
+    /// outside large No-Barbarians planning boards, or outside the race.
     pub(super) fn every_pad_holds(&self, g: &Game, pid: usize) -> Vec<(u32, Item)> {
-        if !self.every_pad_holds_its_queue
+        if !self.every_pad_holds_active(g)
             || self.base.minor
             || self.base.barb
             || !self.every_pad_hold_races(g, pid)

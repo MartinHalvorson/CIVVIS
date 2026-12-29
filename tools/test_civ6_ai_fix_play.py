@@ -394,6 +394,9 @@ end
             self.assertTrue(shown.CivvisLastSeen.Visible and shown.CivvisLastSeen.Enabled)
             self.assertIs(shown.CivvisLastSeen.Value, last)
             self.assertIs(g.settings.CIVVIS_LAST_SEEN, last)
+            self.assertTrue(shown.CivvisHideHUD.Visible and shown.CivvisHideHUD.Enabled)
+            self.assertIs(shown.CivvisHideHUD.Value, False)
+            self.assertIs(g.settings.CIVVIS_HIDE_HUD, False)
             return shown
 
         values = ("ai1", "ai2", "ai3", "fair4", "ai4", "ai5", "ai6", "ai7", "ai8", "lv9", "lv10")
@@ -407,6 +410,7 @@ end
                     g.settings = lua.table_from({"WORLD_BUILDER": False, "GAME_START_ERA": numbers[era], "RULESET": rules})
                     params = g.create()
                     self.assertEqual(g.settings.CIVVIS_LINEUP, "site" if local else "firaxis")
+                    self.assertIs(g.settings.CIVVIS_SHOW_STRATEGIES, True if local else None)
                     self.assertEqual(bool(params.CivvisBonuses), local and era in verify.START_ERAS)
                     g.connected = not local
                     for choice in ("site", "mixed", "split"):
@@ -414,17 +418,17 @@ end
                         self.assertEqual(g.settings.CIVVIS_LINEUP, choice)
                         expected = {which, "CivvisShowStrategies", "CivvisOpenBook"} if local else {which}
                         if lobby == "single":
-                            expected |= {"CivvisQuickTurns", "CivvisLiveRules", "CivvisLastSeen"}
+                            expected |= {"CivvisQuickTurns", "CivvisLiveRules", "CivvisLastSeen", "CivvisHideHUD"}
                         if era in verify.START_ERAS:
                             expected.add("CivvisBonuses")
                         self.assertEqual(set(params), expected, (lobby, rules, era, choice))
                         if local:
                             box = params.CivvisShowStrategies
                             self.assertTrue(box.Visible and box.Enabled)
-                            self.assertIs(box.Value, False)
-                            g.menu.SetParameterValue(g.menu, box, True)
-                            self.assertIs(g.refresh().CivvisShowStrategies.Value, True)
-                            self.assertIs(g.settings.CIVVIS_SHOW_STRATEGIES, True)
+                            self.assertIs(box.Value, True)
+                            g.menu.SetParameterValue(g.menu, box, False)
+                            self.assertIs(g.refresh().CivvisShowStrategies.Value, False)
+                            self.assertIs(g.settings.CIVVIS_SHOW_STRATEGIES, False)
                             self.assertIs(g.settings.CIVVIS_OPEN_BOOK, False)
                         if lobby == "single":
                             g.menu.SetParameterValue(g.menu, check_switches(False, True).CivvisLastSeen, True)

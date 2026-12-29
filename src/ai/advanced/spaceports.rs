@@ -63,13 +63,14 @@ impl AdvancedAi {
     }
 
     fn science_spaceport_cap(&self, g: &Game, pid: usize, city_count: usize) -> usize {
-        if self.plays_planning_rules()
-            && city_count >= 8
-            && (g.players[pid]
-                .science_projects
-                .contains("exoplanet_expedition")
-                || Self::science_project_is_queued(g, pid, "exoplanet_expedition"))
-        {
+        let completed = &g.players[pid].science_projects;
+        let fourth_pad_ready = completed.contains("exoplanet_expedition")
+            || Self::science_project_is_queued(g, pid, "exoplanet_expedition")
+            || (self.large_no_barbarians_planning_game(g)
+                && (completed.contains("launch_moon_landing")
+                    || completed.contains("launch_mars_colony")
+                    || Self::science_project_is_queued(g, pid, "launch_mars_colony")));
+        if self.plays_planning_rules() && city_count >= 8 && fourth_pad_ready {
             SCIENCE_SPACEPORT_CAP + 1
         } else {
             SCIENCE_SPACEPORT_CAP
@@ -86,8 +87,11 @@ impl AdvancedAi {
             && Self::science_project_is_queued(g, pid, "launch_earth_satellite");
         let moon_started_or_done = completed.contains("launch_moon_landing")
             || Self::science_project_is_queued(g, pid, "launch_moon_landing");
+        let mars_started_or_done = completed.contains("launch_mars_colony")
+            || Self::science_project_is_queued(g, pid, "launch_mars_colony");
         let exoplanet_started_or_done = completed.contains("exoplanet_expedition")
             || Self::science_project_is_queued(g, pid, "exoplanet_expedition");
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
         let adaptive_science = self.adaptive_science_spaceport_lane(g, pid);
         let desired = if self.science_drive_active()
             || (self.victory_planning
@@ -96,20 +100,29 @@ impl AdvancedAi {
             || adaptive_science
         {
             // The drive starts its second pad as soon as the Earth Satellite
-            // is underway, so it is ready for the later parallel laser phase.
-            // On Large 6+ city empires under planning rules, start the 3rd pad
-            // as soon as Moon Landing is underway/done so it finishes before
-            // Exoplanet launches, and open a 4th pad on 8+ city empires once
-            // Exoplanet is underway/done for parallel Laser Stations.
+            // is underway (or once Pad #1 is committed and Satellites is known
+            // on large No-Barbarians boards). Shift Pads #3 and #4 one launch
+            // earlier on large No-Barbarians empires so all 3-4 pads stand
+            // ready to run parallel Laser Stations the turn Exoplanet launches.
+            let pad4_ready = exoplanet_started_or_done
+                || (large_nobarb
+                    && (completed.contains("launch_moon_landing") || mars_started_or_done));
+            let pad3_ready = Self::science_project_is_queued(g, pid, "launch_mars_colony")
+                || (self.plays_planning_rules() && city_count >= 6 && moon_started_or_done)
+                || (large_nobarb
+                    && city_count >= 6
+                    && completed.contains("launch_earth_satellite"));
+            let pad2_ready = earth_satellite_started
+                || (large_nobarb
+                    && city_count >= 6
+                    && Self::science_spaceport_commitments(g, pid) >= 1
+                    && g.players[pid].techs.contains(&crate::name!("satellites")));
             Self::science_drive_desired_pads(g, pid).max(
-                if self.plays_planning_rules() && city_count >= 8 && exoplanet_started_or_done {
+                if self.plays_planning_rules() && city_count >= 8 && pad4_ready {
                     4
-                } else if self.victory_planning
-                    && (Self::science_project_is_queued(g, pid, "launch_mars_colony")
-                        || (self.plays_planning_rules() && city_count >= 6 && moon_started_or_done))
-                {
+                } else if self.victory_planning && pad3_ready {
                     3
-                } else if earth_satellite_started {
+                } else if pad2_ready {
                     2
                 } else {
                     1
@@ -472,7 +485,10 @@ impl AdvancedAi {
     /// queued launches before excess Spaceports are rebalanced; frozen/legacy
     /// seats preserve the historical rebalance-first order.
     pub(super) fn space_race_production(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !g.victory_conditions.science || self.victory_target == Some(VictoryTarget::Domination) {
+        if !g.victory_conditions.science
+            || (self.victory_target == Some(VictoryTarget::Domination)
+                && self.space_race_excluded_for(g))
+        {
             return;
         }
         if self.plays_planning_rules() && self.schedule_science_endgame(g, pid) {
@@ -562,7 +578,10 @@ impl AdvancedAi {
     }
 
     pub(super) fn science_production(&self, g: &mut Game, pid: usize) {
-        if !g.victory_conditions.science || self.victory_target == Some(VictoryTarget::Domination) {
+        if !g.victory_conditions.science
+            || (self.victory_target == Some(VictoryTarget::Domination)
+                && self.space_race_excluded_for(g))
+        {
             return;
         }
         if self.schedule_science_endgame(g, pid) {

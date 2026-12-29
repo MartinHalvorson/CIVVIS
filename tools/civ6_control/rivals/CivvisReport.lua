@@ -170,7 +170,7 @@ end
 local books = {
     {"LeapOfFaith", "Religion", "Rush a Prophet, establish a second Holy Site, then send Apostles.",
         "Protect your Holy Sites. Keep Faith in reserve so you can defend your majority when the next wave arrives."},
-    {"TouristTrap", "Culture", "Develop a four-city core, fill theaters, then race to Flight and Computers.",
+    {"CultureShock", "Culture", "Develop a four-city core, fill theaters, then race to Flight and Computers.",
         "Build up domestic tourists with Culture. Compete for Great Writers early and watch your open borders."},
     {"MoonshotMaven", "Science", "Prioritize the first Campus and fund a manufacturing base for space projects.",
         "Train spies before Rocketry. Watch the science rankings for a launch and disrupt the leading Spaceport."},
@@ -182,7 +182,7 @@ local books = {
         "Watch which districts it stacks first to spot its pivot early. Keep pace in cities and Science."},
     {"ForwardSettle", "Expansion", "Claim contested land early with aggressive Settlers, then turn a wide empire into a win.",
         "Scout chokepoints and settle key land before it arrives. Watch for loyalty pressure and border wars."},
-    {"ProdMaxxer", "Industry", "Build an Industrial Zone core first, then use high Production to rush an open victory.",
+    {"HammerTime", "Industry", "Build an Industrial Zone core first, then use high Production to rush an open victory.",
         "Contest Great Engineers and keep your Production up. Pillage Industrial Zones if war breaks out."},
 }
 local names = {
@@ -238,7 +238,7 @@ local labels = {holy="Religion", tourist="Culture", moonshot="Science", swing="D
 -- Loading a report or restoring old history does not prove that the active
 -- player AI is evaluating our lists. Only a true strategy callback counts.
 local lineups = {site="civvis.ai lineup", mixed="Mixed AI Strategies", split="CIVVIS + Firaxis", strong="Strongest",
-    jack="JackOfAllTrades", forward="ForwardSettle", foundry="ProdMaxxer"}
+    jack="JackOfAllTrades", forward="ForwardSettle", foundry="HammerTime"}
 for i, key in ipairs(lanes) do lineups[key] = books[i][1] end
 -- Only the opponents CIVVIS plays count here. A person can also be
 -- playing with AI bonuses, and a split opponent can be on another level.

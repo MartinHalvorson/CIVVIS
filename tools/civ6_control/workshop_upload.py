@@ -47,6 +47,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import civ6_env as env  # noqa: E402
 from civ6_control import gamelock, rivals, solo, steam_workshop  # noqa: E402
+from civ6_embedded_orders import lua_command  # noqa: E402
 
 SITE = "https://www.civvis.ai/civvis.wasm"
 PARITY = Path(__file__).resolve().parents[1] / "workshop_parity.mjs"
@@ -176,6 +177,7 @@ def check_handoffs(new: dict) -> None:
     require("CivvisSoloMark.lua" in registered, "missing handoff controller")
     content = new["stage"] / "content"
     tests = Path(__file__).resolve().parent / "mod"
+    lua = lua_command()
     for label, script, args, marker in (
         ("handoff", "solo_seat_test.lua", ["--handoff"], b"solo_seat_test: packaged handoffs ok"),
         ("policy", "policy_deck_repair_test.lua", ["--staged"], b"policy_deck_repair_test: packaged policies ok"),
@@ -183,7 +185,8 @@ def check_handoffs(new: dict) -> None:
     ):
         require(contents(content) == new["files"], f"the files changed before the {label} test")
         try:
-            result = subprocess.run(["lua5.1", tests / script, *args, content], check=True,
+            # Lua fixtures find their siblings by splitting arg[0] on "/".
+            result = subprocess.run([lua, (tests / script).as_posix(), *args, content.as_posix()], check=True,
                                     capture_output=True, timeout=30)
         except (OSError, subprocess.SubprocessError) as error:
             detail = getattr(error, "stderr", None)
@@ -226,6 +229,7 @@ def checked_trial(new: dict) -> str:
         if trace:
             require(game["turns"] == trial["turns"] and proof.get("normal_playback") is True
                     and type(proof.get("mixer_writes")) is int and proof["mixer_writes"] == 0
+                    and type(proof.get("production_closes")) is int and proof["production_closes"] == 0
                     and type(proof.get("checked_frames")) is int and proof["checked_frames"] >= len(seats),
                     "incomplete handoff mixer coverage")
     return hashlib.sha256(body).hexdigest()

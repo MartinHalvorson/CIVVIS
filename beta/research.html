@@ -563,10 +563,18 @@
   .res-side-head .res-level { flex: 1 0 100%; margin-bottom: 4px; }
   .res-side-name { min-width: 0; }
   #res-side-tourney .res-side-name { flex: 1 1 320px; }
-  .res-head-cta { margin: 0; font-size: 12.5px; }
+  .res-head-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; font-size: 12.5px; }
   .res-head-cta a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
   .res-head-cta a:hover, .res-head-cta a:focus-visible { text-decoration: underline; }
   .res-head-cta a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  .res-cta-sep { color: var(--faint); }
+  @media (max-width: 559px) {
+    .res-head-cta { gap: 4px 14px; }
+    .res-cta-sep { display: none; }
+  }
+  @media (pointer: coarse) {
+    .res-head-cta a { display: inline-flex; align-items: center; min-height: 36px; }
+  }
   .res-side-title { margin: 0; color: #fff; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; }
   .res-block .res-kind:first-of-type { margin-top: 0; }
   /* Over the first chart, what reads every chart on the page: the victory
@@ -816,7 +824,7 @@
          each heading went, and what each chart counts is under "How it is
          counted", closed until it is pressed. -->
     <p class="intro">
-      How often does no-cheat CIVVIS beat Firaxis AI in <cite>Civilization VI</cite>? Only Firaxis rivals get difficulty bonuses.
+      No-cheat CIVVIS win rates against <cite>Civilization VI</cite>&#8217;s Firaxis AI (only Firaxis gets bonuses). Equal-odds par: 16.7%&nbsp;(6P), 50%&nbsp;(duels).
     </p>
     <span id="intro-read" hidden></span>
 
@@ -886,7 +894,11 @@
             <h2 class="res-side-title" id="res-title-tourney">Firaxis Civ 6 AI benchmark: win rate by level</h2>
             <p class="res-counted" id="res-counted-tourney">Tournament games against Civilization VI&#8217;s own AI.</p>
           </div>
-          <p class="res-head-cta"><a href="../../battle-civvis-ai-in-civ-6/" title="Install CIVVIS AI fix from the Steam Workshop for Civilization VI Single Player">Challenge this AI in Civ VI →</a></p>
+          <p class="res-head-cta">
+            <a href="../../battle-civvis-ai-in-civ-6/#bonus-levels" title="Compare AI difficulty bonuses from zero-bonus Prince to Deity+2">Compare bonus tiers</a>
+            <span class="res-cta-sep" aria-hidden="true">·</span>
+            <a href="../../battle-civvis-ai-in-civ-6/" title="Install CIVVIS AI fix from the Steam Workshop for Civilization VI Single Player">Challenge this AI in Civ VI →</a>
+          </p>
         </header>
         <!-- What the cells say of the two kinds of game most are of: the
              levels CIVVIS beats, and how it stands at the top one. The operator
@@ -965,6 +977,7 @@
         <summary>How it is counted</summary>
         <p class="rank-note">
           Finished benchmark games from the <a href="../tournaments/">Tournaments</a> page and later series with one CIVVIS player, by the level Civilization VI&#8217;s own AI played at. Games against AI mods and games with more than one CIVVIS player are left out.
+          CIVVIS always plays with zero AI bonuses while Firaxis receives that difficulty&#8217;s full bonuses (up to +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +2 Settlers, and +4 Warriors at Deity — see <a href="../../battle-civvis-ai-in-civ-6/#bonus-levels">every bonus tier</a> and <a href="../elo-rankings/">ELO Rankings</a>).
           Each six-player Continents game at Online speed is in the table for the victories it allowed, from Lv 8 down to Lv 4.
           2P Pangaea counts only duels on Pangaea at Online speed that allowed no victory but Domination and Score.
           A cell is CIVVIS&#8217;s win rate and, in brackets, the games it is a share of.
@@ -1081,11 +1094,11 @@
                  Analytics has it. From December 13 nearly every game in
                  Civilization VI is against an AI mod, and the three charts
                  ended on December 22 at Deity, December 12 to 16 below it. -->
-            <div class="res-control res-allowed" id="res-rivals-control" role="group" aria-label="Whose AI the rivals played" hidden>
-              <span>Rivals</span>
+            <div class="res-control res-allowed" id="res-rivals-control" role="group" aria-label="Whose AI the opponents played" hidden>
+              <span>Opponents</span>
               <div class="res-seg" id="res-rivals">
                 <button type="button" data-rivals="own" aria-pressed="true">Civilization VI&#8217;s AI <small></small></button>
-                <button type="button" data-rivals="mods" aria-pressed="false">AI mods <small></small></button>
+                <button type="button" data-rivals="mods" aria-pressed="false" title="Games against AI mods rated on ELO Rankings — standard RHAI builds add +1&#9733; extra AI-only bonuses; see Tournaments for each mod separately">AI mods <small></small></button>
               </div>
             </div>
             <div class="res-control res-allowed" id="res-allowed-ai-control" role="group" aria-label="Victories the games against the AI allowed" hidden>
@@ -1125,7 +1138,7 @@
               and drawn three times: all games, then only the AI&#8217;s wins, then only CIVVIS&#8217;s wins.
               All three are shares of the same games, so the second and third add up to the first.
               The win rate over them counts every finished game: one CIVVIS lost by elimination or conceded early is a loss, and has no victory to draw.
-              AI mods are those ELO Rankings rates, one to a game; the win rates by level at the top of the page leave their games out.
+              AI mods are those rated on <a href="../elo-rankings/">ELO Rankings</a> (standard RHAI builds add +1&#9733; extra AI-only bonuses; see <a href="../tournaments/#bench-mods">Tournaments</a> for each mod separately), one to a game; the win rates by level at the top of the page leave their games out.
               The key under a title gives each victory&#8217;s share of that chart&#8217;s own games.
             </p>
             </details>

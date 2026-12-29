@@ -171,3 +171,65 @@ fn the_threatened_city_is_passed_over() {
     );
     assert!(holds_mosque(&g, other));
 }
+
+#[test]
+fn bbg_planning_founder_auto_buys_mosque_in_lead_corps_city_before_outlying_temples() {
+    let mut options = crate::game::GameOptions::new(2, 60, 24, 936_313, 250, 0);
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    let mut g = Game::new_with(options);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+    }
+    g.found_city_for(0, (6, 8), None);
+    g.found_city_for(0, (6, 16), None);
+    g.found_city_for(1, (40, 8), None);
+    g.players[0].religion = Some("Buddhism".into());
+    g.players[0].religion_beliefs = vec!["work_ethic".into(), "tithe".into(), "mosque".into()];
+    g.players[1].religion = Some("Hinduism".into());
+    for cid in g.player_city_ids(0) {
+        install_test_district(&mut g, cid, "holy_site");
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.pressure.insert("Buddhism".into(), 1_000.0);
+        city.buildings.push(crate::name!("shrine"));
+        city.buildings.push(crate::name!("temple"));
+        city.pop = 5;
+    }
+    g.players[0].techs.insert(crate::name!("astrology"));
+    g.players[0].civics.insert(crate::name!("theology"));
+    g.current = 0;
+    g.turn = 100;
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.skip_opening_book();
+    assert!(!ai.religion_seat_builds_the_worship_house);
+    let order = ai.founder_purchase_order(&g, 0);
+    let (lead, other) = (order[0], order[1]);
+    // Outlying city has no Temple yet; BBG Mosque still buys in lead city.
+    g.cities
+        .get_mut(&other)
+        .unwrap()
+        .buildings
+        .retain(|b| *b != crate::name!("temple"));
+    let inquisition = ai.inquisition_faith_reserve(&g, 0);
+    g.players[0].faith = price(&g, lead) + inquisition + 1.0;
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    };
+
+    assert!(ai.religion_seat_buys_the_worship_house(&mut g, 0, &plan));
+    assert!(
+        holds_mosque(&g, lead),
+        "BBG planning founder buys Mosque (+2 charges + free Missionary) in lead corps city without opt-in"
+    );
+    assert!(!holds_mosque(&g, other));
+}

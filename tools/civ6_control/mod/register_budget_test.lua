@@ -87,16 +87,10 @@ for _, name in ipairs(SCRIPTS) do
 	order[#order + 1], texts[name] = name, installed(handle:read("*a"))
 	handle:close()
 end
+local payload = built or dofile("tools/civ6_control/mod_test_payload.lua")("rivals")
 for _, name in ipairs({ "CivvisRivals.lua", "CivvisReport.lua" }) do
 	order[#order + 1] = name
-	if built then -- Python's embedded Lua has no popen
-		texts[name] = built[name]
-	else
-		local handle = assert(io.popen("PYTHONPATH=tools python3 -B -c 'from civ6_control.rivals import files; print(files()[\""
-			.. name .. "\"])'"))
-		texts[name] = handle:read("*a")
-		handle:close()
-	end
+	texts[name] = assert(payload[name])
 	assert(#texts[name] > 500, "empty AI fix build: " .. name)
 end
 

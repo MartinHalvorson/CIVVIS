@@ -156,7 +156,7 @@ AGENT_DISPLAY_NAMES: dict[str, str] = {
     "jack": "JackOfAllTrades",
     "siege": "SiegeTheDay",
     "moonshot": "MoonshotMaven",
-    "tourist": "TouristTrap",
+    "tourist": "CultureShock",
     "holy": "LeapOfFaith",
     "swing": "SwingVote",
 }

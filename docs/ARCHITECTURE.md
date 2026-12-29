@@ -89,10 +89,16 @@ CLI / HTTP server / browser / WASM / evaluation tools
   holds no game logic of its own: it writes the same setup controls and calls
   the same start.
   The same Rust engine is compiled for native and WASM use.
-- **Civilization VI bridges** — `tools/civ6_control/` is a Lua controller
-  driven by the Rust decider over a mirror; it does not embed the Rust agent
-  in-process. (`tools/civ6_strategy.py`, which exported a league genome's
-  economic subset to the grounding mod, left with the league — #2357.)
+- **Civilization VI bridges** — `tools/civ6_control/rivals/` packages the free
+  Steam Workshop mod (**CIVVIS AI fix**), which since version 13 translates the
+  Rust deployment planner directly into pure Lua (`tools/workshop_planner.py`) so
+  Single Player opponents run completely offline inside Civ VI with no external
+  app. The optional desktop controller (`tools/civ6_hotseat.py`,
+  `tools/civ6_solo.py`, `tools/civ6_play.py`) drives the Lua control mod over a
+  mirror using the native Rust decider for Hot Seat play, faster native
+  Gathering Storm turns, and automated benchmarking. (`tools/civ6_strategy.py`,
+  which exported a league genome's economic subset to the grounding mod, left
+  with the league — #2357.)
 
 The former Python `rules.py`, `game.py`, `hexgrid.py`, `CivEnv`, and
 `ai/basic_ai.py` architecture no longer exists.

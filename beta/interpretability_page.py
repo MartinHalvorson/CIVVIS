@@ -593,7 +593,9 @@ def batch_plans(directory: pathlib.Path) -> dict | None:
                             build = {}
                     commit = commit or str((build if isinstance(build, dict) else {}).get("commit") or "")
                     continue
-                if row.get("kind") != "game" or (row.get("seed"), row.get("seat")) in seen:
+                # A row that names its table sat at the ten-seat CPL one, where a
+                # seat's chance is not the one in six these pages speak of.
+                if row.get("kind") != "game" or row.get("table") or (row.get("seed"), row.get("seat")) in seen:
                     continue
                 spans = seat_spans(row)
                 if spans is None:

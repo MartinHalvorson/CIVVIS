@@ -33,7 +33,13 @@
 //! of the same games without it.
 //!
 //! Part of `adaptive-early-victory`. A live Civilization VI seat keeps the
-//! genes it was given.
+//! genes it was given, with one exception: **the Workshop's rivals answer a person
+//! who runs away with the game** ([`AdvancedAi::a_person_runs_away`]). Whoever knows
+//! more than anybody else, in any race, gets no new friendship or alliance from
+//! them, and one that leads the Culture race as well gets the war above. Before,
+//! every rival renewed its friendship with the person until the last turn, and
+//! no answer to a Science or Culture race was legal. `docs/CIV6_WORKSHOP.md` has
+//! the measurement.
 use super::*;
 
 /// Percent of its Culture race a rival has run when we go to war with it.
@@ -49,7 +55,45 @@ const LEADER_AT_PERCENT: i64 = 10;
 /// civilization has.
 const RUNAWAY_KNOWS_PERCENT: usize = 104;
 
+/// Technologies and civics a person knows before a live rival calls them a
+/// runaway. Below it one technology more is already that lead.
+const PERSON_RUNS_FROM: usize = 40;
+
 impl AdvancedAi {
+    /// Whether we are a rival in a live game and `rival` is a person who runs away
+    /// with it: they know more than anybody else, us included. Never in a duel or
+    /// among teams, nor while a crusade of our table can still win: it decides the
+    /// game, and the wars delayed it by a turn.
+    fn a_person_runs_away(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.plays_planning_rules()
+            && g.is_human_seat(rival)
+            && !g.is_human_seat(pid)
+            && g.has_met(pid, rival)
+            && self.plays_as_a_live_seat(g, pid)
+            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
+            && Self::knows(g, rival) >= PERSON_RUNS_FROM
+            && Self::knows_most(g, rival)
+            && !self.a_crusade_decides_it(g, pid, rival)
+    }
+
+    /// Whether one of our table plays for Religion and can still win that way: a
+    /// computer rival has a religion, and `person` is not the only one left whom it
+    /// has not converted. Whoever holds out that long has stopped the crusade.
+    fn a_crusade_decides_it(&self, g: &Game, pid: usize, person: usize) -> bool {
+        if !self.races_dealt(g).contains(&Some(VictoryTarget::Religion)) {
+            return false;
+        }
+        let mut founders = Self::other_majors(g, person)
+            .filter(|&other| !g.is_human_seat(other) && g.players[other].religion.is_some())
+            .peekable();
+        if founders.peek().is_none() {
+            // A live board puts the religion of a founder we have not met on any
+            // free seat, the person's too. Until we know everybody, there may be one.
+            return !Self::other_majors(g, pid).all(|other| g.has_met(pid, other));
+        }
+        !founders.any(|founder| Self::we_are_the_last_holdout(g, person, founder))
+    }
+
     /// Whether `rival`'s Culture race is one we answer: it runs away with it, or
     /// leads it while we play for Science among three, or has more bonuses
     /// than we have and a third civilization without them is there to cut it off
@@ -63,8 +107,9 @@ impl AdvancedAi {
             && g.players[rival].is_major()
             && g.has_met(pid, rival)
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
-            && !self.plays_as_a_live_seat(g, pid)
-            && ((Self::has_more_bonuses(g, pid, rival)
+            && (!self.plays_as_a_live_seat(g, pid) || self.a_person_runs_away(g, pid, rival))
+            && ((!self.large_no_barbarians_planning_game(g)
+                && Self::has_more_bonuses(g, pid, rival)
                 && Self::another_is_no_stronger(g, pid, rival))
                 || Self::leads_the_culture_race(g, rival)
                     && (self.science_seat_among_three(g, pid) || Self::knows_most(g, rival)))
@@ -130,9 +175,11 @@ impl AdvancedAi {
     /// Whether `rival` gets no friendship or alliance from us: its race is one
     /// we answer and the first tourists have visited it, or (under BBG) it has
     /// crossed the early Open Borders tourism threat bar so we do not lock in
-    /// a 30-turn pact with a runaway Culture leader.
+    /// a 30-turn pact with a runaway Culture leader. In a live game a person who
+    /// runs away gets none either, whatever their race.
     pub(super) fn culture_leader_bars_pact(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        (g.foreign_tourists(rival) > 0 && self.answers_the_culture_race_of(g, pid, rival))
+        self.a_person_runs_away(g, pid, rival)
+            || (g.foreign_tourists(rival) > 0 && self.answers_the_culture_race_of(g, pid, rival))
             || (g.base_ruleset.uses_bbg() && self.is_culture_open_borders_threat(g, pid, rival))
     }
 

@@ -9,6 +9,18 @@ use crate::rules::Yields;
 mod builder_timing;
 
 impl AdvancedAi {
+    /// Match the city's placement gate. Pillaged districts and unfinished
+    /// foundations occupy slots even when they produce nothing.
+    pub(super) fn occupied_specialty_slots(g: &Game, city: &crate::game::City) -> usize {
+        g.city_specialty_district_count(city)
+            + city
+                .owned_tiles
+                .iter()
+                .filter_map(|pos| g.map.get(*pos)?.district_foundation.as_ref())
+                .filter(|foundation| g.rules.districts[foundation.district].specialty)
+                .count()
+    }
+
     /// Food has a concrete extra payoff when the next citizen releases a
     /// specialty district slot. Score turns saved inside a bounded investment
     /// window, using the actual origin (including the host's pair yields).
@@ -28,16 +40,24 @@ impl AdvancedAi {
             return 0.0;
         };
         // The first three extra slots are the economic development window.
-        // A spare existing slot, housing or unhappiness bottleneck means food
-        // cannot deliver the hypothesized district acceleration now.
         if city.owner != pid
             || !matches!(city.pop, 3 | 6 | 9)
-            || g.city_specialty_district_count(city) < g.city_specialty_district_capacity(city)
             || g.city_housing_headroom(city) < 2.0
             || g.city_amenity_surplus(city) < 0
             || city.loyalty < 76.0
             || (g.players[pid].gold_per_turn < 0.0 && g.players[pid].gold < 100.0)
         {
+            return 0.0;
+        }
+        let capacity = g.city_specialty_district_capacity(city);
+        let opens_slot = if self.rival_rules_frozen {
+            // The five calibrated RHAI rivals retain their old food valuation.
+            g.city_specialty_district_count(city) >= capacity
+        } else {
+            // After a population loss the next slot may already be occupied.
+            Self::occupied_specialty_slots(g, city) == capacity
+        };
+        if !opens_slot {
             return 0.0;
         }
         let horizon = g.game_speed.scale(20.0);
@@ -67,7 +87,10 @@ impl AdvancedAi {
     /// protect a previously slotted economic card forever; a ready Builder
     /// needs Serfdom now. No speculative Builder queues or paid research delay.
     pub(super) fn builder_charge_window_card(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        if !self.builder_charge_window && !self.culture_times_serfdom(g, pid) {
+        if !self.builder_charge_window
+            && !self.culture_times_serfdom(g, pid)
+            && !self.science_times_serfdom(g, pid)
+        {
             return None;
         }
         if !g.has_policy(pid, "serfdom")
@@ -85,7 +108,7 @@ impl AdvancedAi {
                     return false;
                 }
                 if !self.builder_charge_window {
-                    return Self::culture_builder_due(g, cid, item);
+                    return Self::builder_due_at_policy_change(g, cid, item);
                 }
                 let rate =
                     g.city_production_for_item(cid, item) * g.item_prod_mult(pid, cid, Some(item));
@@ -97,10 +120,13 @@ impl AdvancedAi {
     }
 
     pub(super) fn builder_window_can_replace(&self, g: &Game, pid: usize, current: &Name) -> bool {
-        // The Culture review only borrows a production slot. Its Theater,
-        // science, amenities and Great Person cards keep their priority.
+        // The lane reviews only borrow a production slot. Science can also
+        // give up God King once the pantheon is in hand.
         if !self.builder_charge_window
             && !matches!(current.as_str(), "colonization" | "urban_planning")
+            && !(current == "god_king"
+                && g.players[pid].pantheon.is_some()
+                && self.science_times_serfdom(g, pid))
         {
             return false;
         }

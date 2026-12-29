@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// One run of the screen, with everything decided before its first game.
 pub(super) struct Session {
     run: Run,
-    profile: Profile,
+    tables: Tables,
     genes: Vec<Gene>,
     draw: GeneDraw,
     header: Header,
@@ -37,14 +37,14 @@ impl Session {
     pub(super) fn new(
         target_mix: String,
         run: Run,
-        profile: Profile,
+        tables: Tables,
         genes: Vec<Gene>,
         draw: GeneDraw,
     ) -> Session {
-        let header = Header::of_batch(target_mix, &run, &profile, &genes, &draw);
+        let header = Header::of_batch(target_mix, &run, &tables, &genes, &draw);
         Session {
             run,
-            profile,
+            tables,
             genes,
             draw,
             header,
@@ -57,8 +57,9 @@ impl Session {
     pub(super) fn announce(&self) {
         let header = &self.header;
         println!("{}", build_line(header));
+        println!("{}", tables::mix_line(header));
         println!("{}", field_line(header));
-        if let Some(planners) = self.profile.simultaneous {
+        if let Some(planners) = self.tables.standard.simultaneous {
             println!(
                 "turn structure: simultaneous across {planners} planner(s) — the fast self-play \
                  probe: every seat plans against the board as it stood at the top of the turn; \
@@ -76,16 +77,11 @@ impl Session {
         let replay::Request { game, edit, target } = request;
         let (run, seed) = (&self.run, self.run.seed(game));
         println!("replaying game {game} of {}, seed {seed}", run.games);
-        let mut genomes = self.draw.genomes(run, &self.profile, game);
+        let profile = self.tables.at(seed);
+        let mut genomes = self.draw.genomes(run, profile, game);
         let change = edit.map(|edit| edit.apply(&mut genomes));
-        let rows = play_game_with_target(
-            &self.profile,
-            &self.genes,
-            game,
-            seed,
-            &genomes,
-            target.as_ref(),
-        );
+        let rows =
+            play_game_with_target(profile, &self.genes, game, seed, &genomes, target.as_ref());
         replay::write(
             &mut out,
             &self.header,
@@ -97,7 +93,7 @@ impl Session {
         )
         .expect("write replay");
         out.flush().expect("flush replay");
-        println!("diagnostic replay written to {}", self.profile.journal_base);
+        println!("diagnostic replay written to {}", profile.journal_base);
     }
 
     /// Play every game, write its rows as it ends, and print the table.
@@ -115,12 +111,13 @@ impl Session {
             |at| {
                 let game = mine[at];
                 let _room = room::wait_for_room();
+                let profile = self.tables.at(self.run.seed(game));
                 play_game(
-                    &self.profile,
+                    profile,
                     &self.genes,
                     game,
                     self.run.seed(game),
-                    &self.draw.genomes(&self.run, &self.profile, game),
+                    &self.draw.genomes(&self.run, profile, game),
                 )
             },
             |_at, rows| {
@@ -165,11 +162,16 @@ impl Session {
     }
 
     fn print_plan(&self) {
-        let (run, profile, draw) = (&self.run, &self.profile, &self.draw);
+        let (run, profile, draw) = (&self.run, &self.tables.standard, &self.draw);
+        let mixed = self.tables.mix.is_some();
         println!(
             "gene screen: {games} games ({} measured seats of {} chairs, every drawn seat its own genome, on at p={} / {} default-on) · {} of {} genes screened · {players}p {}x{} {} · {} · {} turns · {} city-states · {} civs · seeds {}..{} · {} jobs · rows → {}",
-            run.games * profile.measured_seats(),
-            run.games * profile.players,
+            self.tables.measured_seats(run.start_seed, run.games),
+            if mixed {
+                self.tables.measured_seats(run.start_seed, run.games)
+            } else {
+                run.games * profile.players
+            },
             draw.p_on,
             draw.p_default_on,
             draw.screened.iter().filter(|&&screened| screened).count(),
@@ -236,10 +238,11 @@ impl Header {
     fn of_batch(
         target_mix: String,
         run: &Run,
-        profile: &Profile,
+        tables: &Tables,
         genes: &[Gene],
         draw: &GeneDraw,
     ) -> Header {
+        let profile = &tables.standard;
         let (seed, games) = (run.start_seed, run.games);
         let mask = profile.victory_mask.as_ref();
         let rotation = profile.difficulty_rotate.as_ref();
@@ -283,8 +286,12 @@ impl Header {
             turn_structure: when(profile.simultaneous.is_some(), "simultaneous"),
             contested_field_genes: profile.field_genes.join(","),
             victory_mask: mask.map(VictoryMask::id).unwrap_or_default(),
+            table_mix: tables.mix.as_ref().map(TableMix::id).unwrap_or_default(),
+            tables: tables.terms(seed, run.target_games),
             victory_mask_games: mask
-                .map(|mask| mask.games_by_mask(seed, games, profile.victories))
+                .map(|mask| {
+                    mask.games_by_mask(tables.standard_seeds(seed, games), profile.victories)
+                })
                 .unwrap_or_default(),
             difficulty: when(rotation.is_none(), &profile.difficulty),
             difficulty_rotate: rotation.map(DifficultyRotation::id).unwrap_or_default(),
@@ -357,7 +364,7 @@ impl Header {
                 // ⚠ MEASURED seats, not chairs. A pinned pursuer plays the game
                 // and is never observed, so counting it here would report a
                 // screen as complete a third before it was.
-                target_seats: run.target_games * profile.measured_seats(),
+                target_seats: tables.measured_seats(seed, run.target_games),
                 target_pairs: 0,
                 target_comparisons: 0,
                 seed_first: seed,

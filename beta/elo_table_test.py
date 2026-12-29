@@ -468,8 +468,15 @@ class Drawn(unittest.TestCase):
               return [closed, guide.open, guide.querySelector('p').offsetHeight > 0, guide.scrollWidth <= guide.clientWidth];
             })()""")
             self.assertEqual(read, [True] * 4, page)
-        for phrase in ("+400 Elo", "build date", "real games inside", "Scale of Cheating", "centaur game"):
+        for phrase in ("+400 Elo", "build date", "real games inside", "Scale of Cheating", "RHAI", "Fair", "centaur game"):
             self.assertIn(phrase, FAIR_MARKUP)
+        elo_src = (BETA / "elo.html").read_text(encoding="utf-8")
+        for href in (
+            'href="../../battle-civvis-ai-in-civ-6/#strategies"',
+            'href="../../battle-civvis-ai-in-civ-6/#bonus-levels"',
+            'href="../../battle-civvis-ai-in-civ-6/"',
+        ):
+            self.assertIn(href, elo_src)
         # Every filter checkbox and sortable map column explains itself on hover.
         self.assertEqual(len(re.findall(r'<label title="[^"]+"><input type="checkbox" data-fair-check=', FAIR_MARKUP)), 3)
         self.assertEqual(len(re.findall(r'data-fair-col="[^"]+" title="Sort by Elo in ', FAIR_MARKUP)), 4)
@@ -677,6 +684,9 @@ class Drawn(unittest.TestCase):
         self.assertEqual([ink.split(" ")[0] for ink in read["inks"]], ["grey", "unsure"])
         self.assertIn("unsure rgb(255, 255, 255)", read["inks"])
         self.assertIn("CIVVIS AI strategy · Scale of Cheating 0: plays with no bonus", read["titles"][0][1])
+        self.assertIn("Playbook: ", read["titles"][0][1])
+        self.assertIn("Playbook: Prioritizes Campuses, industry, and Spaceports", read["titles"][1][1])
+        self.assertNotIn("Playbook:", read["titles"][4][1])
         self.assertIn("Scale of Cheating 0 (none)", read["titles"][3][2])
         self.assertIn("Real Strategy v2.3.1 makes no AI-only rules changes", read["titles"][3][2])
         # No star is no bonus: the cell says "(none)", a little faint

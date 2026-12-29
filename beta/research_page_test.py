@@ -1583,6 +1583,9 @@ class Windows(unittest.TestCase):
         # The page colours them in that order, and the stack runs in it.
         colours = re.findall(r"--v-(\w+): #[0-9a-f]{6};", PAGE)
         self.assertEqual(colours, research_page.VICTORIES)
+        # Benchmark disclosure explains zero-bonus CIVVIS vs. Firaxis Deity handicaps.
+        for phrase in ("zero AI bonuses", "+100% Production/Gold", 'href="../../battle-civvis-ai-in-civ-6/#bonus-levels"', 'href="../elo-rankings/"'):
+            self.assertIn(phrase, PAGE)
 
 
 class SelfPlay(unittest.TestCase):
@@ -1604,12 +1607,16 @@ class SelfPlay(unittest.TestCase):
             self.batch(root, "20261120T000256Z-6ad9", self.HEADER, [(1, "science", 204), (2, "diplomatic", 205), (3, "science", 204)])
             self.batch(root, "20261121T083532Z-db65", self.HEADER, [(4, "score", 250)])
             self.batch(root, "20261119T000000Z-aaaa", {**self.HEADER, "turns": 125}, [(5, "science", 120)])
+            # A mixed batch keeps its six-seat games alone.
+            with (root / "20261121T083532Z-db65" / "rows-continuous.jsonl").open("a", encoding="utf-8") as rows:
+                rows.write("\n" + json.dumps({"kind": "game", "seed": 6, "seat": 0, "victory": "science", "turn": 150, "table": "cpl"}) + "\n")
             (root / "not-a-batch").mkdir()
             snap = research_page.snapshot(root)
             self.assertEqual([b["batch"] for b in snap["batches"]], ["20261120T000256Z-6ad9", "20261121T083532Z-db65"])
             first = snap["batches"][0]
             self.assertEqual((first["began"], first["games"]), ("2026-11-20", 3))
             self.assertEqual(first["turns"], {"science": {"204": 2}, "diplomatic": {"205": 1}})
+            self.assertEqual((snap["batches"][1]["games"], snap["batches"][1]["turns"]), (1, {"score": {"250": 1}}))
             self.assertGreaterEqual(first["ended"], first["began"])
             # The file is a line per batch and reads back as it was written.
             text = research_page.written(snap)
@@ -3027,8 +3034,16 @@ class Page(unittest.TestCase):
         self.assertEqual({label: (one["games"], one.get("other_losses")) for label, one in held.items() if one}, {"7": (1, 1), "30": (1, 1), "all": (2, 2)})
         # Back from its own last game it reaches the older ones.
         groups = [{"day": day, "games": 1, "turns": {}} for day in ("2026-11-20", "2026-12-16")]
-        self.assertEqual([research_page.window(groups, 30)["games"], research_page.window(groups, 30, "2026-12-22")["games"]], [2, 1])
+        self.assertEqual(
+            [research_page.window(groups, 30)["games"], research_page.window(groups, 30, "2026-12-22")["games"]],
+            [2, 1],
+        )
         self.assertIsNone(research_page.window(groups, 7, "2027-01-30"))
+
+    def test_ai_mods_toggle_and_note_explain_rhai_extra_bonuses(self):
+        self.assertIn('data-rivals="mods" aria-pressed="false" title="Games against AI mods rated on ELO Rankings', PAGE)
+        self.assertIn("standard RHAI builds add +1&#9733; extra AI-only bonuses", PAGE)
+        self.assertIn('href="../tournaments/#bench-mods"', PAGE)
 
 
 if __name__ == "__main__":

@@ -55,8 +55,12 @@ copy does not have.
    [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/#steam-workshop)).
    From **version 13 onward**, the Steam Workshop mod runs the full CIVVIS AI
    engine — cities, research, fair deals, and every unit move and battle under
-   full fog of war — completely offline inside Civ VI. (On version 12 or
-   earlier, the mod sets strategy priorities and Civ VI moves units.)
+   full fog of war — completely offline inside Civ VI. Browse the
+   [8 named playbooks](https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies),
+   [CIVVIS bonus tiers](https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels),
+   or [Single Player FAQ](https://civvis.ai/battle-civvis-ai-in-civ-6/#faq). (On
+   version 12 or earlier, the mod sets strategy priorities and Civ VI moves
+   units.)
 2. **Optional desktop app (faster turns in Gathering Storm, or Hot Seat):**
    For faster native late-game planning in Gathering Storm Single Player — or
    to play **Hot Seat** against CIVVIS opponents — open the free CIVVIS desktop
@@ -69,7 +73,9 @@ copy does not have.
 
 With CIVVIS AI fix enabled, open **Reports → Global** after a computer opponent
 takes a turn and check the CIVVIS button label:
+- **`CIVVIS ready`** — built-in Single Player engine is loaded and waiting for the first AI opponent turn (reopen after turn 1).
 - **`CIVVIS active`** — the built-in Single Player CIVVIS engine is issuing orders (v13+, no desktop app needed).
+- **`CIVVIS partial`** — one opponent briefly fell back to Civ VI moves with CIVVIS priorities for a turn while other CIVVIS opponents keep using the built-in engine (retries automatically).
 - **`CIVVIS app`** — the optional desktop app is running the CIVVIS engine natively.
 - **`Connected`** — priority scripts only (Hot Seat, experimental network play, fallback, or version 12 and earlier), with Civ VI moving units.
 
@@ -846,7 +852,7 @@ by the unpacked download, not a checkout, opened as in section 1.
     LeapOfFaith 1 to 5 in the staging room and the game, 8 turns each.
   - **A mix of specialists** (`picker-mix-20261204T0028Z`): `jack`, `holy`,
     `tourist`, `moonshot`, `siege` in row order, named CIVVIS
-    JackOfAllTrades, LeapOfFaith, TouristTrap, MoonshotMaven and SiegeTheDay,
+    JackOfAllTrades, LeapOfFaith, CultureShock, MoonshotMaven and SiegeTheDay,
     8 turns each.
   - **Choose each seat** (`picker-each-20261204T0033Z`; stored as holy, holy,
     Civ VI's AI, siege, Civ VI's AI): the game was made with 4 human and 2 AI

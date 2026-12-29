@@ -84,6 +84,7 @@ impl AdvancedAi {
                 .or_else(|| {
                     self.trader_transfers_to_spaceport_or_wonder(g, pid, uid, from, strategy)
                 })
+                .or_else(|| self.trader_transfers_for_culture_market(g, pid, uid, from, strategy))
         }) {
             if g.apply(pid, &Action::TransferTrader { unit: uid, city })
                 .is_ok()
@@ -432,6 +433,18 @@ impl AdvancedAi {
                         return true;
                     }
                     continue;
+                }
+                if offensive && ctx.field_active {
+                    if let Some(next) = self.embarked_spreader_detour(g, uid, target, ctx) {
+                        let acted = self.field_march_step(g, pid, uid, next);
+                        if acted && g.units.get(&uid).is_some_and(|unit| unit.pos == next) {
+                            think!(self.journal(), Faith, Decision,
+                                "Spreader {} sails around a guarded landing", uid;
+                                "the direct approach stalled and a safe first step follows a charted route";
+                                next);
+                        }
+                        return acted;
+                    }
                 }
                 break;
             }
@@ -1604,27 +1617,29 @@ impl AdvancedAi {
         let plan = column.as_ref().map_or(plan, |force| &force.orders);
         // Last turn's approach earned a real capture. Check the new frame
         // before the kill plan or a rotation spends the finishing blow.
-        let (early_taker, volley_taker) =
-            if self.breach_assault && self.breach_assault_closes_in && self.battle_planner_on() {
-                let taken = self.owned_pass(g, OrderStep::SiegeDoctrine, |ai, g| {
-                    ai.close_breach_window(g, pid, plan, None)
-                });
-                let waiting = if taken.is_none() {
-                    self.volley_taker(g, pid, plan)
-                } else {
-                    None
-                };
-                let waiting = waiting.and_then(|uid| {
-                    let u = g.units.get_mut(&uid)?;
-                    let readiness = (uid, u.moves_left, u.attacks_left);
-                    u.moves_left = 0.0;
-                    u.attacks_left = 0;
-                    Some(readiness)
-                });
-                (taken, waiting)
+        let (early_taker, volley_taker) = if self.breach_assault_on(g)
+            && self.breach_assault_closes_in
+            && self.battle_planner_on()
+        {
+            let taken = self.owned_pass(g, OrderStep::SiegeDoctrine, |ai, g| {
+                ai.close_breach_window(g, pid, plan, None)
+            });
+            let waiting = if taken.is_none() {
+                self.volley_taker(g, pid, plan)
             } else {
-                (None, None)
+                None
             };
+            let waiting = waiting.and_then(|uid| {
+                let u = g.units.get_mut(&uid)?;
+                let readiness = (uid, u.moves_left, u.attacks_left);
+                u.moves_left = 0.0;
+                u.attacks_left = 0;
+                Some(readiness)
+            });
+            (taken, waiting)
+        } else {
+            (None, None)
+        };
         if let Some(uid) = early_taker {
             if let Some(unit) = g.units.get_mut(&uid) {
                 held_readiness.push((uid, unit.moves_left, unit.attacks_left));
@@ -1729,7 +1744,7 @@ impl AdvancedAi {
         // `falling-city-calls-the-takers`: a falling city is taken, or its
         // nearest fit bodies close in. Nothing with the gene off. See
         // `advanced/falling_city_takers.rs`.
-        let falling_takers = if self.falling_city_calls_the_takers {
+        let falling_takers = if self.falling_city_calls_the_takers_on(g) {
             self.owned_pass(g, OrderStep::FallingCity, |ai, g| {
                 ai.plan_falling_city_takers(g, pid, plan, &air_assault_units)
             })
@@ -1740,7 +1755,7 @@ impl AdvancedAi {
         air_assault_units.extend(falling_takers);
         // The volley can open the objective before the rest of the train
         // forms up. Give one free melee unit the walk that earns a capture.
-        if self.breach_assault && self.breach_assault_closes_in {
+        if self.breach_assault_on(g) && self.breach_assault_closes_in {
             let taker = self.owned_pass(g, OrderStep::SiegeDoctrine, |ai, g| {
                 ai.close_breach_window(g, pid, plan, Some(&air_assault_units))
             });

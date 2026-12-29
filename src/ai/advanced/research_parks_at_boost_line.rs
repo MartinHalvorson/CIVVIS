@@ -58,7 +58,8 @@ impl AdvancedAi {
         node: Name,
         techs: bool,
     ) -> Option<Name> {
-        if !self.research_parks_at_boost_line
+        let armed = self.research_parks_at_boost_line || self.large_no_barbarians_planning_game(g);
+        if !armed
             || !self.plays_planning_rules()
             || g.is_arena()
             || !g.players.get(pid).is_some_and(|player| player.is_major())
@@ -134,6 +135,7 @@ impl AdvancedAi {
                 "code_of_laws"
                     | "political_philosophy"
                     | "cold_war"
+                    | "space_race"
                     | "future_civic"
                     | "global_warming_mitigation"
                     | "seasteads"
@@ -417,11 +419,18 @@ impl AdvancedAi {
         } else {
             g.available_civics(pid)
         };
+        let offered = |cand: Name| {
+            if techs {
+                Self::host_offers_research(g, pid, cand)
+            } else {
+                Self::host_offers_civic(g, pid, cand)
+            }
+        };
         candidates
             .into_iter()
             .filter(|cand| {
                 *cand != parked
-                    && (!techs || g.host_can_research(pid, *cand) != Some(false))
+                    && offered(*cand)
                     && self
                         .node_boost_park_reason(g, pid, plan, *cand, techs)
                         .is_none()
