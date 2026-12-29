@@ -34,7 +34,7 @@ impl Inputs {
         match self {
             Self::Fixed(n) => n,
             Self::Paced(seconds) => {
-                let n = (review::base_seconds(turn) - RESERVED) / seconds.get();
+                let n = (review::base_seconds(turn) - RESERVED) / seconds;
                 Some(NonZeroUsize::new(n).expect("at least one order fits the shortest turn"))
             }
         }
