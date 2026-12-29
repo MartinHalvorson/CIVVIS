@@ -536,6 +536,9 @@ class TrialTests(unittest.TestCase):
                              dict(seats=[1, 2], restored=2, same_frame=True, yields=enabled))
         log.write_text(good * 2)
         self.assertEqual(w.handoff_report(log, [1, 2], True, rounds=2)["restored"], 4)
+        log.write_text(good * 2 + away + home)
+        with self.assertRaisesRegex(ValueError, "coverage.*seat 1.*expected 2.*observed 3"):
+            w.handoff_report(log, [1, 2], True, rounds=2)
         for missing in (good, good + away + home, good + (away + home) * 2):
             log.write_text(missing)
             with self.assertRaisesRegex(ValueError, "coverage"):

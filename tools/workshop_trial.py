@@ -367,7 +367,13 @@ def handoff_report(records: Path, expected: list[int], yields: bool, *, rounds: 
                 pending = stamp
     # The game verifier requires each seat to finish every round. Do not
     # let a missing pair in a later round pass on first-round coverage.
-    if not seen or seen != dict.fromkeys(expected, rounds) or pending is not None or (trace and sampled != seen.keys()):
+    # A second, protected switch is still an extra map update. Name the
+    # seat and count so a retry can be distinguished from a missing turn.
+    for seat in expected:
+        count = seen.get(seat, 0)
+        if count != rounds:
+            raise ValueError(f"handoff coverage mismatch for seat {seat} (expected {rounds}, observed {count})")
+    if not seen or seen.keys() != set(expected) or pending is not None or (trace and sampled != seen.keys()):
         raise ValueError("missing handoff coverage")
     result = dict(seats=sorted(seen), restored=returns, same_frame=True, yields=yields)
     if trace:
