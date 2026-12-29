@@ -106,7 +106,7 @@ class Memory(unittest.TestCase):
         M.init(b.limit,"x")
         assert(not pcall(M.new))
         """)
-        self.assertEqual(subprocess.check_output(["lua5.1", "-"], input=code.encode()), expected)
+        self.assertEqual(bench.lua_bytes(code), expected)
 
     @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
     def test_every_pair_in_the_byte_lookup(self):
@@ -115,7 +115,7 @@ class Memory(unittest.TestCase):
         for i=0,65535 do io.write(string.char(O[i])) end
         """)
         expected = bytes(x & y for x in range(256) for y in range(256))
-        self.assertEqual(subprocess.check_output(["lua5.1", "-"], input=code.encode()), expected)
+        self.assertEqual(bench.lua_bytes(code), expected)
 
     @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
     def test_partial_words_with_overlap_and_at_the_end_of_memory(self):

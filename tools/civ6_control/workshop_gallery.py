@@ -610,6 +610,9 @@ def main() -> int:
     sizes = render_all()
     for name, nbytes in sizes.items():
         print(f"wrote docs/workshop_gallery/{name} ({nbytes:,} bytes)")
+    battle_card = ROOT / "beta" / "assets" / "battle-civ6-card.jpg"
+    battle_card.write_bytes((OUT_DIR / "01-how-civvis-works.jpg").read_bytes())
+    print(f"synced beta/assets/{battle_card.name} ({battle_card.stat().st_size:,} bytes)")
     return 0
 
 

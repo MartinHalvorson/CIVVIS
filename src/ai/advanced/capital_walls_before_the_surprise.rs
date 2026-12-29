@@ -124,6 +124,13 @@ impl AdvancedAi {
         self.remember_capital_watch_sightings_with_vision(g, pid, &mut visible);
     }
 
+    /// Whether `capital-walls-before-the-surprise` is active on this board:
+    /// explicitly enabled by its opt-in gene, or armed on large multiplayer
+    /// No-Barbarians planning games (`large_no_barbarians_planning_game`).
+    fn capital_walls_surprise_active(&self, g: &Game) -> bool {
+        self.capital_walls_before_the_surprise || self.large_no_barbarians_planning_game(g)
+    }
+
     pub(super) fn remember_capital_watch_sightings_with_vision(
         &mut self,
         g: &Game,
@@ -133,7 +140,7 @@ impl AdvancedAi {
         // `near-rival-deterrence-opens-early`,
         // `watched-capital-keeps-its-defender-gold` and
         // `watched-capital-trains-its-defender` read the same watch.
-        if !self.capital_walls_before_the_surprise
+        if !self.capital_walls_surprise_active(g)
             && !self.watched_capital_keeps_its_defender_gold
             && !self.watched_capital_trains_its_defender
             && !self.capital_archers_on()
@@ -162,7 +169,7 @@ impl AdvancedAi {
     }
 
     fn capital_walls_warning(&self, g: &Game, pid: usize) -> Option<CapitalWallWarning> {
-        if !self.capital_walls_before_the_surprise {
+        if !self.capital_walls_surprise_active(g) {
             return None;
         }
         if let Some((rival, ratio)) = self.capital_watched_major_power(g, pid) {
@@ -239,7 +246,7 @@ impl AdvancedAi {
     /// already started (a started wall is finished).
     fn capital_walls_armed(&self, g: &Game, pid: usize, capital: u32) -> bool {
         let walls = Self::capital_walls_item();
-        self.capital_walls_before_the_surprise
+        self.capital_walls_surprise_active(g)
             && g.city_max_wall_hp(&g.cities[&capital]) <= 0
             && g.can_produce(pid, capital, &walls)
             && (self.capital_walls_threat(g, pid).is_some()
@@ -251,7 +258,7 @@ impl AdvancedAi {
     /// the capital, the native Castle fell out of the production menu.
     /// Use the existing home contact memory while the upgrade is still legal.
     fn native_capital_next_wall(&self, g: &Game, pid: usize, capital: u32) -> Option<Item> {
-        if !self.capital_walls_before_the_surprise || !self.native_t9_capital_profile(g, pid) {
+        if !self.capital_walls_surprise_active(g) || !self.native_t9_capital_profile(g, pid) {
             return None;
         }
         let city = g.cities.get(&capital)?;
@@ -301,8 +308,7 @@ impl AdvancedAi {
         cid: u32,
         item: &Item,
     ) -> bool {
-        if !self.capital_walls_before_the_surprise || Self::capital_watch_city(g, pid) != Some(cid)
-        {
+        if !self.capital_walls_surprise_active(g) || Self::capital_watch_city(g, pid) != Some(cid) {
             return false;
         }
         let is_land_defender = matches!(
@@ -337,7 +343,7 @@ impl AdvancedAi {
         capital: u32,
         candidate: impl Fn(usize) -> bool,
     ) -> Option<(usize, f64, usize)> {
-        if !self.capital_walls_before_the_surprise {
+        if !self.capital_walls_surprise_active(g) {
             return None;
         }
         let at = g.cities[&capital].pos;
@@ -492,7 +498,7 @@ impl AdvancedAi {
     /// one ready guard before that column arrives. At war the ordinary
     /// defense plan owns their orders. The rest of the army can still stage.
     pub(super) fn capital_staging_garrison(&self, g: &Game, pid: usize, uid: u32) -> Option<u32> {
-        if !self.capital_walls_before_the_surprise {
+        if !self.capital_walls_surprise_active(g) {
             return None;
         }
         let unit = g.units.get(&uid)?;
@@ -551,7 +557,7 @@ impl AdvancedAi {
     /// the upkeep reserve while the door signal reads and the garrison is
     /// short. True when one was bought. Exact no-op with the gene off.
     pub(super) fn capital_garrison_purchase(&self, g: &mut Game, pid: usize) -> bool {
-        if !self.capital_walls_before_the_surprise {
+        if !self.capital_walls_surprise_active(g) {
             return false;
         }
         let Some(capital) = Self::capital_watch_city(g, pid) else {
@@ -724,7 +730,7 @@ impl AdvancedAi {
     /// [`CAPITAL_WALLS_SETTLER_TURNS`], finishes first. Exact no-op with the
     /// gene off.
     pub(super) fn claim_capital_walls_before_the_surprise(&self, g: &mut Game, pid: usize) {
-        if !self.capital_walls_before_the_surprise {
+        if !self.capital_walls_surprise_active(g) {
             return;
         }
         let Some(capital) = Self::capital_watch_city(g, pid) else {
@@ -852,3 +858,53 @@ impl AdvancedAi {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod no_barbarians_tests {
+    use super::*;
+
+    #[test]
+    fn large_no_barbarians_planning_arms_capital_walls_on_visible_approach() {
+        let mut g = Game::new_full(6, 74, 46, 94_311, 200, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+        }
+        g.current = 0;
+        let cap = g.found_city_for(0, (10, 10), None);
+        g.found_city_for(1, (22, 10), None);
+        g.record_contact(0, 1);
+        g.players[0].techs.insert(crate::name!("masonry"));
+        g.spawn_test_unit("warrior", 0, (10, 10));
+        g.spawn_test_unit("warrior", 1, (12, 10));
+        g.spawn_test_unit("warrior", 1, (12, 11));
+        g.spawn_test_unit("warrior", 1, (11, 12));
+        g.turn = 25;
+        g.board_written();
+
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+        assert!(!ai.capital_walls_before_the_surprise);
+        ai.remember_capital_watch_sightings(&g, 0);
+        ai.claim_capital_walls_before_the_surprise(&mut g, 0);
+        assert_eq!(
+            g.cities[&cap].queue.first(),
+            Some(&Item::Building {
+                building: crate::name!("walls")
+            }),
+            "large No-Barbarians planning seat arms capital Ancient Walls on visible >=2x approach"
+        );
+
+        // Barbarian-enabled board stays opt-in.
+        let mut with_barbs = g.clone();
+        with_barbs.barb_pid = Some(5);
+        with_barbs.cities.get_mut(&cap).unwrap().queue.clear();
+        let mut ai_barbs = AdvancedAi::targeting(VictoryTarget::Science);
+        ai_barbs.remember_capital_watch_sightings(&with_barbs, 0);
+        ai_barbs.claim_capital_walls_before_the_surprise(&mut with_barbs, 0);
+        assert!(with_barbs.cities[&cap].queue.is_empty());
+    }
+}

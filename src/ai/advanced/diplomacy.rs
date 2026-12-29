@@ -980,7 +980,7 @@ impl AdvancedAi {
         }
         // Those who vote for a request compete for its points. War with
         // the one that asks costs a member its score every turn.
-        if is_aid && g.is_at_war(pid, proposal.target) {
+        if g.ffa_must_oppose(proposal) || (is_aid && g.is_at_war(pid, proposal.target)) {
             return Some("B:oppose".to_string());
         }
         // A Religious Emergency is no war and can only gain a member

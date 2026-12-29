@@ -30,11 +30,13 @@ local nodes = {
 }
 Game = { GetTechs = function() return { GetActiveTechNodes = function() return nodes end } end }
 local hidden = { [9] = true }
+local reads = {}
 local techs = {
- IsTechRevealed = function(_, index) return not hidden[index] end,
+ IsTechRevealed = function(_, index) reads[index] = (reads[index] or 0) + 1; return not hidden[index] end,
  CanResearch = function(_, index) return index == 4 end,
 }
 local tree = assert(menus.research_tree(techs))
+assert(reads[0] == 1 and reads[4] == 1, "observe repeated prerequisites once per tree")
 assert(#tree == 3 and tree[1].t == "TECH_MINING" and tree[2].t == "TECH_ROBOTICS")
 assert(#tree[1].requires == 0 and tree[1].can_research == false)
 assert(tree[2].can_research == true)
@@ -58,5 +60,5 @@ techs.IsTechRevealed = function() error("unsupported") end
 assert(menus.research_tree(techs) == nil)
 Game.GetTechs = function() error("unavailable") end
 assert(menus.research_tree(techs) == nil)
-assert(source:find("research_tree = CivvisMenus.research_tree(ptechs),", 1, true), "tree observation is not wired to state")
+assert(source:find("research_tree = CivvisMenus.research_tree(ptechs, techVisible),", 1, true), "tree observation is not wired to state")
 print("native revealed research tree export checks passed")
