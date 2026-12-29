@@ -60,7 +60,9 @@ impl AdvancedAi {
             return 0.0;
         }
         let family = g.district_family(district);
-        if !matches!(family.as_str(), "aqueduct" | "dam" | "canal") {
+        let bbg_neighborhood =
+            self.plays_planning_rules() && g.base_ruleset.uses_bbg() && family == "neighborhood";
+        if !matches!(family.as_str(), "aqueduct" | "dam" | "canal") && !bbg_neighborhood {
             return 0.0;
         }
         let Some(tile) = g.map.get(pos) else {
@@ -730,6 +732,24 @@ impl AdvancedAi {
                 130.0
             }
             (GrandStrategy::Culture, "theater_square") => 850.0,
+            // Under BBG 7.5.1, Shopping Malls grant +10 Tourism (+10/+20 Gold,
+            // +1 Amenity) and Neighborhoods cost only 40 Production while adding
+            // +1 adjacency to every adjacent specialty district. Give Culture
+            // cities with a Theater Square their first Neighborhood to unlock
+            // Shopping Malls without spamming multiple Neighborhoods.
+            (GrandStrategy::Culture, "neighborhood")
+                if self.plays_planning_rules()
+                    && g.base_ruleset.uses_bbg()
+                    && !threatened
+                    && Self::city_holds_district_family(g, city, "theater_square")
+                    && !Self::city_holds_district_family(g, city, "neighborhood") =>
+            {
+                if g.players[pid].civics.contains(&crate::name!("capitalism")) {
+                    260.0
+                } else {
+                    140.0
+                }
+            }
             (GrandStrategy::Culture, "preserve") => 210.0,
             (GrandStrategy::Culture, "commercial_hub" | "harbor")
                 if self.plays_planning_rules()
@@ -894,7 +914,11 @@ impl AdvancedAi {
                     .filter(|src| src.source != "adjacency_bonus")
                     .map(|src| src.yields.science)
                     .sum();
-                let lift = if family == "government_plaza" {
+                let lift = if family == "government_plaza"
+                    || (self.plays_planning_rules()
+                        && g.base_ruleset.uses_bbg()
+                        && family == "neighborhood")
+                {
                     1.0
                 } else {
                     0.5

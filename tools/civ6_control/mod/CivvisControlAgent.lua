@@ -15815,6 +15815,47 @@ CivvisTiles.markFields = setmetatable({}, {
 });
 for i = -16, 128 do CivvisTiles.markFields[i] = ":" .. i; end
 
+-- An Earth Satellite can reveal a Huge map in a single turn. On the
+-- Mac the opening read sent 28 chunks and occupied a draw for 235 ms.
+-- Only the embedded seat has both a private worker and a UI poll that
+-- can resume it. Keep turn setup, the terrain and the final state in
+-- order. The planner wakes only on that final state.
+function CivvisTiles.openBoard(start, player, pid, turn)
+	local read = CivvisTiles.reading;
+	if start then
+		CivvisTiles.reading = nil;
+		local open = cfg.SoloEmbedded == true and ExposedMembers.CivvisSoloOpen;
+		local co = coroutine;
+		if not open or open.seat ~= pid or not (co and co.create and co.resume and co.status and co.yield) then
+			start(player, pid, turn);
+			return true;
+		end
+		read = { open = open, turn = turn, thread = co.create(start), since = CivvisClock.now() };
+		CivvisTiles.reading = read;
+	else
+		if read.open ~= ExposedMembers.CivvisSoloOpen or read.open.close or read.turn ~= turn or read.open.seat ~= pid then
+			CivvisTiles.reading = nil;
+			return false;
+		end
+		if not read.ready then return false; end
+		read.ready = nil;
+	end
+	local ok, why = coroutine.resume(read.thread, player, pid, turn);
+	if ok and coroutine.status(read.thread) == "suspended" then return false; end
+	CivvisTiles.reading = nil;
+	if not ok then error(why); end
+	return true;
+end
+
+-- A publication can start the read immediately before the next
+-- control poll. That poll may still be part of the very same draw.
+function CivvisTiles.pollBoard()
+	local read = CivvisTiles.reading;
+	if not read.polled then read.polled = true; return false; end
+	read.ready = true;
+	return true;
+end
+
 local function exportTiles(player, pid, turn, frame, deltaOnly)
 	if cfg.ExportState ~= true then return; end
 	local every = cfg.TileExportEvery or 25;
@@ -16226,6 +16267,16 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					};
 					if index >= (cfg.TileChunk or 250) then
 						flush(); index = 0;
+						-- At most 13 pauses on a Huge map. On slow displays
+						-- read four chunks at a time after 0.8 s. Taking the
+						-- whole remainder at once cost another 227 ms.
+						local read = CivvisTiles.reading;
+						if not deltaOnly and read and chunks % 2 == 0 and chunks <= 26 then
+							local now = CivvisClock.now();
+							if now and read.since and (now - read.since < .8 or chunks % 4 == 2) then
+								coroutine.yield();
+							end
+						end
 					end
 				end
 			end
@@ -22168,8 +22219,8 @@ CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, p
 	-- the Solo spend check to a direct, current-turn path from this unit
 	-- to the target. Reuse the forecast, path and final attack counter.
 	local first, stop = payload.native_move_path_first_step, payload.native_move_path_this_turn_end;
-	local direct = cfg.CivvisDecides == true and cfg.Play ~= false and cfg.Hotseat ~= true
-		and cfg.SoloSeat ~= true and payload.attacks == 1 and payload.native_move_path_length == 2
+	local direct = CivvisFrames.watchesLiveOrders()
+		and payload.attacks == 1 and payload.native_move_path_length == 2
 		and origin and origin.x == payload.unit_x and origin.y == payload.unit_y
 		and payload.native_move_path_destination_matches_order == true
 		and first and first.turn == 1 and first.x == x and first.y == y;
@@ -26396,6 +26447,15 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 						CivvisFrames.founders = founders;
 					end
 					founders.sites[subject] = { x = atX, y = atY };
+					if CivvisFrames.watchesLiveOrders() and type(atX) == "number" and type(atY) == "number"
+							and atX >= 0 and atY >= 0 then
+						local pending = CivvisFrames.pendingCities;
+						if not pending or pending.turn ~= turn or pending.owner ~= pid then
+							pending = { owner = pid, turn = turn, sites = {}, polls = 0 };
+							CivvisFrames.pendingCities = pending;
+						end
+						pending.sites[subject] = founders.sites[subject];
+					end
 				end
 				CivvisFrames.noteFounding(player, turn, true);
 			end
@@ -37382,6 +37442,7 @@ CivvisFrames.reset = function()
 	CivvisFrames.settled = false;
 	CivvisFrames.productionRepairs = 0;
 	CivvisFrames.departures = nil;
+	CivvisFrames.pendingCities = nil;
 	CivvisFrames.pendingStrikes = {};
 	CivvisFrames.strikeSequence = 0;
 	CivvisFrames.strikeWait = 0;
@@ -37431,6 +37492,11 @@ end;
 CivvisFrames.watchesSoloOrders = function()
 	return cfg.SoloEmbedded == true
 		or (cfg.SoloSeat == true and cfg.SoloNamed == true and ExposedMembers and ExposedMembers.CivvisSoloApp);
+end;
+
+CivvisFrames.watchesLiveOrders = function()
+	return cfg.CivvisDecides == true and cfg.Play ~= false and cfg.Hotseat ~= true
+		and cfg.SoloSeat ~= true and cfg.SoloEmbedded ~= true;
 end;
 
 -- Single Player uses the Hot Seat adapter. Check the open computer slot,
@@ -37765,6 +37831,31 @@ CivvisFrames.departuresSettled = function(player, turn)
 	return true;
 end;
 
+-- On turn one a live replan still saw a movable Settler where the
+-- capital was about to stand. Wait on the accepted sites in our city
+-- list. Another capture or a city loss can make the count misleading.
+-- All sites share a single replan budget. No turn handoff waits here.
+CivvisFrames.citiesSettled = function(player, pid, turn)
+	local pending = CivvisFrames.pendingCities;
+	if pending.owner == pid and pending.turn == turn then
+		eachCity(player, function(city)
+			local x, y = city:GetX(), city:GetY();
+			for id, site in pairs(pending.sites) do
+				if site.x == x and site.y == y then pending.sites[id] = nil; end
+			end
+		end);
+		if next(pending.sites) then
+			local now = CivvisClock.now();
+			pending.since = pending.since or now;
+			pending.polls = pending.polls + 1;
+			if pending.polls <= 16 and (not now or now - pending.since < 0.8) then return false; end
+			emit("founding_frame_timeout", { turn = turn, frame = CivvisFrames.current, polls = pending.polls });
+		end
+	end
+	CivvisFrames.pendingCities = nil;
+	return true;
+end;
+
 -- Open the next frame: export the board again, stamped, and re-arm the
 -- handshake so `settleTurn` waits for this frame's answer.
 CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSettlement)
@@ -37782,6 +37873,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 			and CivvisFrames.watchesSoloOrders() and CivvisFrames.awaitFounding(player, turn))
 			or not CivvisFrames.formationsSettled(pid, turn)
 			or (CivvisFrames.pendingSpend and not CivvisFrames.spendingSettled(pid))
+			or (CivvisFrames.pendingCities and not CivvisFrames.citiesSettled(player, pid, turn))
 			or (CivvisFrames.departures and not CivvisFrames.departuresSettled(player, turn)) then
 		if reason == "revealed" or reason == "air_assault" or reason == "contact" then
 			CivvisFrames.heldFrameReason = reason;
@@ -42375,10 +42467,16 @@ local function tick()
 				-- has answered. `GameCoreEventPublishComplete` fires many times per
 				-- frame, so "later this turn" costs no wall clock the game was not
 				-- already spending.
-				beginTurn(player, pid, turn);
+				if cfg.SoloEmbedded == true then
+					if not CivvisTiles.openBoard(beginTurn, player, pid, turn) then return; end
+				else
+					beginTurn(player, pid, turn);
+				end
 			else
 				playTurn(player, pid, turn);
 			end
+		elseif CivvisTiles.reading then
+			if not CivvisTiles.openBoard(nil, player, pid, turn) then return; end
 		end
 
 		if CivvisBoard.operatorHold(turn) then return; end
@@ -43426,6 +43524,12 @@ CivvisQueue.onPeekPulse = function()
 	-- Orders the brain wrote for a held turn stay landed until it resumes; the
 	-- UI pulse above owns the held game's ticks.
 	if CivvisBoard.hold.held then return; end
+	-- Publications can repeat within the same draw. Only the poll from
+	-- the Single Player frame clock grants another part of the opening.
+	if CivvisTiles.reading then
+		if CivvisTiles.pollBoard() then tick(); end
+		return;
+	end
 	-- A played turn waiting for the CIVVIS page: tick quietly until it paints.
 	-- One peek per wait: the tick sets it again while the page still trails,
 	-- so a turn that ended some other way cannot leave this ticking.

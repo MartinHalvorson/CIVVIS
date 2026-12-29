@@ -114,6 +114,80 @@ local function fixture(code, width, height)
 	return s, sweep, env
 end
 
+-- On a Huge map an Earth Satellite delivered 28 chunks before the
+-- controller gave the game another draw. Compare the exact terrain,
+-- including when it is all new to the worker in the middle of a game.
+do
+	local function scan(turn, mode)
+		local huge = mode == "satellite" or mode == "baseline"
+		local s, sweep, env = fixture(current, huge and 106 or 100, huge and 66 or 22)
+		if huge then
+			for _, row in ipairs(s.rows) do row.revealed = true end
+		end
+		local tiles, player = env.CivvisTiles, {}
+		local now, opens, states = 0, 0, 0
+		local open = { seat=0, turn=turn }
+		env.cfg.SoloEmbedded = mode ~= "app" and mode ~= "baseline"
+		env.ExposedMembers = { CivvisSoloOpen=open }
+		env.CivvisClock = {now=function() if mode ~= "no_clock" then return now end end}
+		env.CivvisSolo = { channel={whole=function() return false end} }
+		if mode == "missing" then env.coroutine = false end
+		local function start(p, pid, n)
+			assert(p == player and pid == 0 and n == turn)
+			opens = opens + 1
+			sweep(turn, true, player)
+			states = states + 1
+		end
+		local done = tiles.openBoard(start, player, 0, turn)
+		local slices = 0
+		while not done do
+			assert(states == 0 and opens == 1 and tiles.reading and slices < 13)
+			local checkpoint = s.sent
+			assert(checkpoint > 0 and checkpoint % 250 == 0)
+			-- Repeated native publications are not an opportunity to draw.
+			assert(not tiles.openBoard(nil, player, 0, turn) and s.sent == checkpoint)
+			now = now + (mode == "slow" and 2 or huge and .12 or .03)
+			if slices == 0 then
+				assert(not tiles.pollBoard())
+				assert(not tiles.openBoard(nil, player, 0, turn) and s.sent == checkpoint)
+			end
+			if mode == "replace" then env.ExposedMembers.CivvisSoloOpen = {seat=0, turn=turn} end
+			if mode == "closed" then open.close = "timeout" end
+			assert(tiles.pollBoard())
+			slices = slices + 1
+			local pid = mode == "wrongseat" and 1 or 0
+			local currentTurn = mode == "later" and turn + 1 or turn
+			done = tiles.openBoard(nil, player, pid, currentTurn)
+			-- On a busy Mac the original 0.8 s cutoff let a single
+			-- callback take the last 3,496 plots and stall for 227 ms.
+			assert(s.sent - checkpoint <= 1000)
+			if mode == "replace" or mode == "closed" or pid ~= 0 or currentTurn ~= turn then
+				assert(not done and not tiles.reading and states == 0 and s.sent == checkpoint)
+				return
+			end
+		end
+		assert(not tiles.reading and states == 1 and opens == 1)
+		if mode == "satellite" then
+			assert(s.sent == 6996 and slices >= 7 and slices < 13)
+		else
+			assert(slices == (mode == "game" and 4 or mode == "slow" and 2 or 0))
+		end
+		local result = s.events
+		assert(sweep(turn + 1, true, player) == 0 and #s.events == 0)
+		return result
+	end
+	assert(same(scan(14, "baseline"), scan(14, "satellite")))
+	for _, turn in ipairs({1,14}) do
+		local original = scan(turn, "app")
+		assert(same(original, scan(turn, "game")))
+		assert(same(original, scan(turn, "missing")))
+		assert(same(original, scan(turn, "slow")))
+		assert(same(original, scan(turn, "no_clock")))
+		scan(turn, "replace"); scan(turn, "closed")
+		scan(turn, "wrongseat"); scan(turn, "later")
+	end
+end
+
 do
 	local s, sweep = fixture(current, 3, 1)
 	s.rows[1].revealed = false
