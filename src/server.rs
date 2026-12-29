@@ -3055,6 +3055,21 @@ impl Session {
                 {
                     player.extend(agent);
                 }
+            } else if self.params.spectate || !self.human_players.contains_key(&id) {
+                // The house fleet has nicknames, but no roster entries. Watch
+                // as keeps the AI already in the former human seat, including
+                // one picked for auto-play. Name it for display only, separate
+                // from the handles that key ratings and Arena records.
+                player["ai_controller"] = match self.autoplay_strategy.as_deref() {
+                    Some(spec) if id == 0 => {
+                        // Keep a custom target or gene list on the display name.
+                        let cut = spec.find(['@', '+', '!']).unwrap_or(spec.len());
+                        let (name, changes) = spec.split_at(cut);
+                        let handle = crate::strategies::find(name).map_or(name, |row| row.handle);
+                        Value::String(format!("{handle}{changes}"))
+                    }
+                    _ => json!("CIVVIS default"),
+                };
             }
         }
     }

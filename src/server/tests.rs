@@ -13150,6 +13150,56 @@ fn a_played_table_keeps_the_house_fleet_and_the_flat_prior() {
     }
 }
 
+#[test]
+fn player_stats_name_unrated_controllers_only_when_they_hold_the_seat() {
+    let mut params = current();
+    params.num_players = 4;
+    let mut session = Session::new(params);
+    session.game.players[0].met.insert(1);
+    session.game.players[0].met.remove(&2);
+    session.seat_strategy_at(0, "siege").unwrap();
+    let playing = session.state();
+    let seats = &playing["players"];
+    assert!(seats[0].get("ai_controller").is_none());
+    assert_eq!(seats[1]["ai_controller"], "CIVVIS default");
+    assert!(seats[1]["ai_strategy"].is_null());
+    assert_eq!(seats[2]["met"], false);
+    assert!(seats[2].get("ai_controller").is_none());
+
+    // Watch as permanently hands the former human seat to the last auto-play
+    // agent. The house fleet keeps its generated names and the flat prior.
+    session.set_view_player(None).unwrap();
+    let watching = session.state();
+    for seat in 0..4 {
+        let p = &watching["players"][seat];
+        let expected = if seat == 0 {
+            "SiegeTheDay"
+        } else {
+            "CIVVIS default"
+        };
+        assert_eq!(p["ai_controller"], expected);
+        assert!(p["ai_player"]
+            .as_str()
+            .unwrap()
+            .contains(p["ai_name"].as_str().unwrap()));
+        for key in ["player_username", "ai_username", "ai_agent", "ai_elo"] {
+            assert!(p.get(key).is_none(), "{key} on seat {seat}");
+        }
+    }
+    assert!(session.rated_table().is_none());
+    session
+        .seat_strategy_at(0, "jack@science+no-city-limit")
+        .unwrap();
+    assert_eq!(
+        session.state()["players"][0]["ai_controller"],
+        "JackOfAllTrades@science+no-city-limit"
+    );
+    session.seat_rivals("holy").unwrap();
+    let named = session.state();
+    assert_eq!(named["players"][1]["ai_username"], "LeapOfFaith");
+    assert!(named["players"][1].get("ai_controller").is_none());
+}
+
 /// A seated player is told their own odds, and an unmet rival's are withheld
 /// along with everything else about them.
 ///

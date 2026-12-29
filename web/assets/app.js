@@ -2971,13 +2971,17 @@ function playerHudColumnFlex(column, bias) {
     (column.block === "identity" ? bias : 1);
 }
 
-// MoonshotMaven needs 82px in Verdana at the 9px minimum, plus the cell's
-// insets and a little room for rounding. The temporary width applies only
-// after Player gives way for space and never changes the saved widths.
+// MoonshotMaven needs 82px in Verdana at the 9px minimum, or 89px
+// with the star for a customized agent. Allow for the cell's insets and
+// rounding without changing saved widths or widening other games.
 function playerHudContentFloor(key) {
-  const pinned = playerHudColumnMinPx.get(key) || 0;
-  return key === "civ" && playerHudShedColumns.has("player") && state?.players?.some(compactStrategyName)
-    ? Math.max(92, pinned) : pinned;
+  let floor = playerHudColumnMinPx.get(key) || 0;
+  if (key !== "civ") return floor;
+  for (const player of state?.players || []) {
+    const name = compactStrategyName(player);
+    if (name) floor = Math.max(floor, name.endsWith("*") ? 98 : 92);
+  }
+  return floor;
 }
 
 function playerHudColumnMinExpr(column) {
@@ -28080,8 +28084,9 @@ function drawPlayerHud() {
         ? ` · ${p.agenda.name}${shownStance ? ` (${shownStance} of ${whom})` : ""}: ${p.agenda.description}`
         : "";
       const playerName = seatPlayerName(p);
-      const compactName = playerHudShedColumns.has("player") ? compactStrategyName(p) : "";
+      const compactName = compactStrategyName(p);
       const civTitle = empireTitle + (compactName ? ` · ${playerName}` : "") +
+        (compactName && p.ai_controller ? ` · ${p.ai_controller}` : "") +
         (teamWord && ` · ${teamWord}`) + (shownStance ? ` · ${leader} ${shownStance} of ${whom}` : "");
       const age = ["heroic", "golden", "normal", "dark"].includes(p.age) ? p.age : "";
       const ageLabel = age ? titleCase(age) : "—";
@@ -28928,6 +28933,7 @@ function civDossier(p, rank, relation) {
     : p.ai_name
     ? row("AI player", seatPlayerName(p),
         strategy ? `Generated from this AI's ${titleCase(strategy)} strategy` : "Generated for this AI seat") +
+      (p.ai_controller ? row("Agent", escapeAttr(p.ai_controller), "Which AI plays this seat") : "") +
       oddsRows
     : "";
   // The plan rows run top-down, each derived from the one above it — the same
@@ -32361,6 +32367,7 @@ const SITE_AGENT_STORY = "CIVVIS's own rule-based agent, written in Rust and run
 function siteAgentName(p) {
   return p?.ai_username
     ? `${reasonEscape(seatPlayerName(p))}${p.ai_strat_label ? ` · ${reasonEscape(p.ai_strat_label)}` : ""}`
+    : p?.ai_controller ? reasonEscape(p.ai_controller)
     : "CIVVIS Advanced AI";
 }
 const LIVE_SEAT_STORY = "CIVVIS’s rule-based agent gives every order for this seat inside a real game of Civilization VI";
