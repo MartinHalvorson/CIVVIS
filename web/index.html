@@ -1362,7 +1362,7 @@
   #map-search-suggestions {
     position: absolute; left: 0; right: 0; bottom: calc(100% + 5px); z-index: 30;
     max-height: clamp(70px, 27dvh, 264px); overflow-y: auto; padding: 4px; border: 1px solid #41484c;
-    border-radius: 11px; background: #090b0df5; box-shadow: 0 12px 26px #0008;
+    border-radius: 11px; background: #090b0d; box-shadow: 0 12px 26px #0008;
   }
   #map-search-suggestions[hidden] { display: none; }
   .map-search-suggestion {
@@ -2349,6 +2349,9 @@
     left: var(--map-area-left); width: var(--map-area-width);
     top: calc(var(--map-area-top) + var(--panel-edge)); pointer-events: none;
   }
+  body.civ6-frame #map-area-tools {
+    top: max(calc(var(--map-area-top) + var(--panel-edge)), calc(var(--civtop-height) + var(--panel-edge)));
+  }
   #map-area-tools .map-area-panel {
     display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
     max-width: calc(100% - 24px); padding: 9px 12px;
@@ -2893,6 +2896,7 @@
     width: var(--solo-action-width, 320px);
   }
   .city-panel {
+    container-type: inline-size;
     right: calc(var(--panel-edge) + var(--solo-action-width, 320px) + var(--panel-gap));
     bottom: var(--panel-edge);
     width: min(520px, calc(100% - var(--solo-action-width, 320px)
@@ -2946,6 +2950,11 @@
   .build-tabs button[aria-selected="true"] { color: var(--gold-bright); border-color: #536c63; background: #1b2a23; }
   .build-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 10px 12px; }
   .city-yields { display: grid; gap: 5px; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 9px; }
+  /* When the city card narrows (e.g. 1024px desktop beside the minimap and
+     build drawer), six columns squeeze "PRODUCTION" past its button edge. */
+  @container (max-width: 390px) {
+    .city-yields { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  }
   .city-yield-icon {
     width: 26px; height: 26px; border-radius: 50%;
     background: url("/assets/civ6-yield-icons.png") calc(var(--cell) * 20%) 0 / 600% 100% no-repeat,
@@ -4802,6 +4811,16 @@
   @container map-stage (max-width: 480px) {
     #pediabody { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(110px, 34%) minmax(0, 1fr); gap: 10px; }
     #pedialist { padding-bottom: 8px; border-bottom: 1px solid #ffffff14; }
+  }
+  @container map-stage (max-width: 360px) {
+    .city-panel { max-height: 60%; }
+    .city-head { padding: 8px 10px 7px; }
+    .city-head-name { font-size: 17px; }
+    .city-head-sub { margin-top: 3px; }
+    .city-dossier { padding: 8px 10px 10px; }
+    .city-yields { gap: 4px; margin-bottom: 6px; }
+    .city-yield { padding: 4px 2px; gap: 1px; }
+    .city-yield-icon { width: 22px; height: 22px; }
   }
 
   /* The standings are the map's masthead, with the turn plate as the left cell
@@ -6815,6 +6834,7 @@
      they keep clear of each other. */
   @container map-stage (max-width: 620px) {
     body.civ6-frame #actionpanel { width: clamp(200px, 38cqi, 240px); }
+    body.civ6-frame #modeline { max-width: calc(100% - clamp(200px, 38cqi, 240px) - 3 * var(--panel-edge)); }
     body.civ6-frame #zoomctl button { width: 30px; }
     body.civ6-frame #zoomctl-main > button,
     body.civ6-frame #spin-wrap { flex: 0 0 30px; width: 30px; }
@@ -6986,17 +7006,29 @@
   body.civ6-frame.rankings-open #notify {
     right: calc(var(--victory-hud-width) + var(--panel-gap) + var(--panel-edge));
   }
+  /* The diplomacy ribbon sits inboard of the notification rail too, so when
+     the victory rail takes the right edge it steps clear of it as well. */
+  body.civ6-frame.rankings-open:not(.overlay-victory-hidden) #leaderribbon {
+    right: calc(var(--victory-hud-width) + 42px + 2 * var(--panel-gap) + var(--panel-edge));
+    max-width: calc(100% - var(--solo-track-width) - var(--victory-hud-width) - 42px - 6 * var(--panel-edge));
+  }
   /* Stacked into a band, the arena rail holds no edge, so the rail keeps it. */
   body.civ6-frame.rankings-open #maparea.player-hud-compact #notify {
     right: var(--panel-edge);
+  }
+  body.civ6-frame.rankings-open #maparea.player-hud-compact #leaderribbon {
+    right: calc(var(--panel-edge) + 42px + var(--panel-gap));
+    max-width: calc(100% - var(--solo-track-width) - 42px - 5 * var(--panel-edge));
   }
 
   /* ---- what a laboratory shows and a game does not ------------------ */
   /* The map controls dock keeps its zoom cluster; the deck's own restore
      handle stays with it, because `☰` on the top strip is the way back. */
   body.civ6-frame #modeline {
+    left: var(--panel-edge);
     bottom: calc(var(--panel-edge) + var(--panel-control-height) + var(--minimap-height)
       + 2 * var(--panel-gap));
+    max-width: min(360px, calc(100% - var(--solo-action-width) - 3 * var(--panel-edge)));
   }
 
   /* Narrow windows: the strip's resource chips are the first thing that can
@@ -7061,11 +7093,30 @@
     .empire-tabs button { flex: none; }
     body.civ6-frame.city-open #actionpanel { visibility: hidden; }
     .city-build { bottom: var(--panel-edge); }
-    /* Too narrow to dock both: the city and its list share one sheet, side
-       by side here, for stacked they would each have an inch. */
-    @container map-stage (max-width: 760px) {
-      #cityscreen.open { flex-direction: row; }
-      .city-panel { flex: 1 1 50%; max-height: none; border-bottom: 0; border-right: 1px solid var(--line-soft); }
+    /* On short landscape phones, stacking the lens banner above the minimap
+       pushes it behind the top strip; seat it at the bottom between the
+       minimap and the action corner, clear of the leader ribbon above. */
+    body.civ6-frame #modeline {
+      top: auto; bottom: var(--panel-edge);
+      left: calc(var(--panel-edge) + var(--world-minimap-width, 336px) + var(--panel-gap));
+      max-width: min(360px, calc(100% - var(--world-minimap-width, 336px) - var(--solo-action-width) - 4 * var(--panel-edge)));
+    }
+    body.civ6-frame.overlay-minimap-hidden #modeline { left: var(--panel-edge); }
+    /* Too short to dock both beside the minimap (including modern 844-932px
+       landscape phones): the city and its list share one side-by-side sheet. */
+    @container map-stage (max-width: 960px) {
+      #cityscreen.open {
+        inset: 4px 6px;
+        display: flex; flex-direction: row; overflow: hidden; pointer-events: auto;
+        border: 1px solid #536c63; border-radius: 14px;
+        background: radial-gradient(circle at 12% 0, #1d322df5, #091310fc 58%);
+        box-shadow: 0 28px 100px #000e; backdrop-filter: blur(20px);
+      }
+      .city-panel, .city-build {
+        position: static; width: auto; max-height: none; border: 0; border-radius: 0;
+        background: none; box-shadow: none; backdrop-filter: none; animation: none;
+      }
+      .city-panel { flex: 1 1 50%; border-bottom: 0; border-right: 1px solid var(--line-soft); }
       .city-build { flex: 1 1 50%; }
     }
   }
@@ -7379,6 +7430,7 @@
     body.civ6-frame #actionpanel.asks :is(.action-option, .ballot button, .ballot select) { min-height: 44px; }
     body.civ6-frame:has(#actionpanel.asks) #ubar { bottom: calc(var(--solo-action-height) + 12px); }
     body.civ6-frame:has(#actionpanel.asks) :is(#map-controls-dock, #notify) { display: none; }
+    body.civ6-frame:has(#actionpanel.asks) #modeline { visibility: hidden; }
     body.civ6-frame:has(#actionpanel.asks) #moments { top: 8px; z-index: 10; }
     body.civ6-frame #actionpanel .action-title { font-size: 13.5px; line-height: 1.2; white-space: normal; }
     body.civ6-frame #actionpanel #endturn { width: auto; min-height: 0; padding: 8px 11px; font-size: 12px; letter-spacing: .04em; }
