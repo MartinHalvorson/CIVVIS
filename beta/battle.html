@@ -405,6 +405,23 @@
      is (`.bt-ui`), in the words on it. */
   .bt-hero { margin: 22px 0 20px; }
   .bt-hero a { color: var(--accent); text-underline-offset: 3px; }
+  .bt-hero-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+  .bt-hero-jumps { display: flex; flex-wrap: wrap; gap: 6px; }
+  .bt-jump {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 5px 11px; border: 1px solid var(--border-strong); border-radius: 999px;
+    background: var(--panel); color: var(--text); font-size: 12.5px; font-weight: 600;
+    line-height: 1.3; text-decoration: none; white-space: nowrap;
+  }
+  .bt-jump:hover, .bt-jump:focus-visible { border-color: var(--accent); color: #fff; background: var(--panel-raised); }
+  .bt-jump.is-primary {
+    border-color: #3e7aa3; background: var(--action-bg); color: #dcefff; font-weight: 700;
+  }
+  .bt-jump.is-primary:hover, .bt-jump.is-primary:focus-visible { border-color: var(--accent); background: var(--action-hover); color: #fff; }
+  .bt-jump:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (pointer: coarse) {
+    .bt-jump { min-height: 36px; padding-inline: 12px; }
+  }
   .bt-title { margin: 0; color: #fff; font-size: clamp(24px, 4vw, 32px); font-weight: 800; letter-spacing: 0.01em; line-height: 1.2; }
   .bt-pillars {
     display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
@@ -931,7 +948,14 @@
   </header>
   <main class="shell" id="bt-setup">
     <div class="bt-hero">
-      <h2 class="bt-title">Battle CIVVIS AI in Civ&nbsp;6&nbsp;<span aria-hidden="true">⚔️</span></h2>
+      <div class="bt-hero-head">
+        <h2 class="bt-title">Battle CIVVIS AI in Civ&nbsp;6&nbsp;<span aria-hidden="true">⚔️</span></h2>
+        <nav class="bt-hero-jumps" aria-label="Jump to section">
+          <a class="bt-jump is-primary" href="#steam-workshop">Free Steam Workshop install <span aria-hidden="true">↓</span></a>
+          <a class="bt-jump" href="#ai-compare">How it compares <span aria-hidden="true">↓</span></a>
+          <a class="bt-jump" href="#desktop-app">Desktop app <span aria-hidden="true">↓</span></a>
+        </nav>
+      </div>
       <p class="bt-setup-hint">Replace <cite>Civilization VI</cite>&#8217;s built-in computer opponents with CIVVIS&#8217;s open-source AI engine via the free Steam Workshop mod — no separate app needed for Single Player.</p>
       <ul class="bt-pillars" aria-label="How CIVVIS AI works">
         <li class="bt-pillar">
