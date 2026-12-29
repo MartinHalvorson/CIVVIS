@@ -21363,7 +21363,8 @@ impl AdvancedAi {
         // already ask for this wartime floor; the phase floor only raises
         // peaceful plans and never changes an emergency response.
         let desired_military = if self.victory_planning && !specialization_active {
-            desired_military.max(city_count.saturating_mul(2))
+            let bodies_per_city = if self.plays_planning_rules() { 1 } else { 2 };
+            desired_military.max(city_count.saturating_mul(bodies_per_city))
         } else {
             desired_military
         };
