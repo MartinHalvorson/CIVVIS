@@ -93,7 +93,10 @@ impl Game {
     /// Emergency coalitions use `open_war_front` below so every related pair
     /// receives the same conflict id and named principals.
     pub(super) fn open_war_record(&mut self, aggressor: usize, defender: usize) {
-        if self.wars.contains_key(&pair(aggressor, defender)) {
+        // Combat and ledger sync can encounter a war that the seat has
+        // fought for many turns. Opening it today restarts its peace timer.
+        if self.ffa_decision_seat().is_some() || self.wars.contains_key(&pair(aggressor, defender))
+        {
             return;
         }
         let conflict = self.allocate_conflict_id();
@@ -124,6 +127,10 @@ impl Game {
             return;
         }
         let key = pair(aggressor, defender);
+        if let Some(seat) = self.ffa_decision_seat() {
+            self.block_view_peace(seat, aggressor, defender);
+            return;
+        }
         if self.wars.contains_key(&key) {
             return;
         }
