@@ -746,3 +746,86 @@ fn planning_science_patronizes_medieval_scientist_and_deep_surplus_creator_above
         "at least 1,000 Faith reserve remains for Space Race Scientists/Engineers"
     );
 }
+
+#[test]
+fn continuous_space_launch_and_repeatable_laser_avoid_ceil_quantization_while_legacy_keeps_ceil() {
+    let (mut g, origin, _, _) = board();
+    g.game_speed = GameSpeed::Online;
+
+    // 1. Sub-turn `.ceil()` quantization on a non-Laser launch project:
+    // 150 remaining at 30 Prod/t = 5.0 turns; +3 Prod/t = 4.545 turns (both
+    // ceil to 5). Frozen legacy returns 0.0; planning AI awards continuous
+    // fractional turn value (> 0.0).
+    let sat_cost = g.item_cost_for_city(0, origin, &g.cities[&origin].queue[0]);
+    g.cities.get_mut(&origin).unwrap().production = sat_cost - 150.0;
+    let mut legacy = AdvancedAi::legacy();
+    legacy.enable_trade_production_to_launch();
+    let route = Yields {
+        production: 3.0,
+        ..Yields::default()
+    };
+    assert_eq!(
+        legacy.trade_production_to_launch_premium(&g, 0, Some(origin), route),
+        0.0,
+        "frozen legacy retains whole-turn ceil quantization"
+    );
+    let frac = AdvancedAi::new().trade_production_to_launch_premium(&g, 0, Some(origin), route);
+    assert!(
+        frac > 3.0 && frac < 5.0,
+        "planning AI awards continuous fractional turn premium, got {frac}"
+    );
+
+    // 2. Repeatable Lagrange Laser Station values the sustained ~25-turn chain
+    // and remains strictly monotonic as base city Production rises.
+    g.players[0].techs.insert(crate::name!("offworld_mission"));
+    for done in [
+        "launch_earth_satellite",
+        "launch_moon_landing",
+        "launch_mars_colony",
+        "exoplanet_expedition",
+    ] {
+        g.players[0].science_projects.insert(done.into());
+    }
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("aluminum"), 60.0);
+    let laser = Item::Project {
+        project: crate::name!("lagrange_laser_station"),
+    };
+    g.cities.get_mut(&origin).unwrap().queue.clear();
+    g.cities.get_mut(&origin).unwrap().production = 0.0;
+    g.apply(
+        0,
+        &Action::Produce {
+            city: origin,
+            item: laser,
+        },
+    )
+    .unwrap();
+    let boost = Yields {
+        production: 8.0,
+        ..Yields::default()
+    };
+    let laser_30 = AdvancedAi::new().trade_production_to_launch_premium(&g, 0, Some(origin), boost);
+    assert!(
+        laser_30 > 45.0 && laser_30 <= 64.0,
+        "Online Laser pad +8 Prod should earn strong sustained chain premium above +45 alliance bonus, got {laser_30}"
+    );
+    // Raising base city Production to 80 reduces marginal bonus monotonically.
+    let base_prod = g.city_yields(origin).production
+        - g.observed_city_yield_adjustments
+            .get(&origin)
+            .map_or(0.0, |y| y.production);
+    Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        origin,
+        Yields {
+            production: 80.0 - base_prod,
+            ..Yields::default()
+        },
+    );
+    let laser_80 = AdvancedAi::new().trade_production_to_launch_premium(&g, 0, Some(origin), boost);
+    assert!(
+        laser_80 > 15.0 && laser_80 < laser_30,
+        "marginal Laser premium should decrease monotonically as base Prod grows (30: {laser_30}, 80: {laser_80})"
+    );
+}
