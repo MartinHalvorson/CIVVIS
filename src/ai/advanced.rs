@@ -6840,6 +6840,9 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// The turn since which no menu of ours lists the Mahabodhi Temple. See
+    /// `advanced/diplomat_founds_for_the_mahabodhi.rs`.
+    mahabodhi_unlisted_since: Option<u32>,
     /// What each seat of the lobby is known to play for, by player id. Empty
     /// where nobody said. See `advanced/reads_the_line_up.rs`.
     line_up: Vec<SeatPlan>,
@@ -7601,9 +7604,6 @@ pub struct AdvancedAi {
     /// `religion-lane-hands-over`: the turn the Prophet race first read as
     /// lost, cleared when it reads open again.
     religion_race_lost_since: Option<u32>,
-    /// The turn since which no menu of ours lists the Mahabodhi Temple. See
-    /// `advanced/diplomat_founds_for_the_mahabodhi.rs`.
-    mahabodhi_unlisted_since: Option<u32>,
     /// `religion-seat-takes-the-debater`: on a Religion seat an Apostle
     /// offered Debater takes it. See
     /// `advanced/religion_seat_takes_the_debater.rs`. Off by default.
