@@ -98,6 +98,20 @@ fn mirror_load_never_publishes_an_unseated_frame() {
     }
 }
 
+/// Handing a game to an agent changes who plays on, not what has been built, so the
+/// reading stays where it was (#12467).
+#[test]
+fn a_seat_handed_to_an_agent_keeps_its_game_elo() {
+    let mut session = Session::new(params());
+    session.game.turn = 60;
+    let before = session.state()["players"][0]["game_elo"].clone();
+    assert_eq!(before["rated"], false, "a person has no rating");
+    session.seat_strategy_at(0, "swing").unwrap();
+    session.params.spectate = true;
+    let after = session.state();
+    assert_eq!(after["players"][0]["game_elo"], before);
+}
+
 /// A mirrored game is Civilization VI's table, not ours. The live mirror was
 /// dealing its rivals our top-rated site agents, so a Deity game read
 /// SwingVote 1192, JackOfAllTrades 1211 and TouristTrap 1178 beside a seat of
