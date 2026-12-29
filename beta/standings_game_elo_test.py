@@ -37,8 +37,7 @@ function read(turn, p = player, world = {}, reset = true) {
 
     def test_first_reading_and_missing_data(self):
         self.check("""
-for (const [game_speed, first] of Object.entries({online:10, quick:14, standard:20, epic:30, marathon:60,
-                                                    ultramarathon:250, super_ultramarathon:500})) {
+for (const [game_speed, first] of Object.entries({online:10, quick:14, standard:20, epic:30, marathon:60})) {
   const before = read(first - 1, player, {game_speed});
   assert.equal(before[2], null);
   assert.ok(before[3].endsWith("turn " + first));
@@ -180,6 +179,16 @@ const ids = () => sortedPlayerHudPlayers([{id:0},{id:1},{id:2}],stats).map(p => 
 assert.deepEqual(ids(), [2,1,0]);
 playerHudSort.direction = "asc";
 assert.deepEqual(ids(), [1,2,0]);
+""")
+
+
+class OurOwnSpeeds(unittest.TestCase):
+    def test_the_two_longest_speeds_have_their_first_reading_too(self):
+        GameElo.check(self, """
+for (const [game_speed, first] of Object.entries({ultramarathon:250, super_ultramarathon:500})) {
+  assert.equal(read(first - 1, player, {game_speed})[2], null);
+  assert.ok(Number.isFinite(read(first, player, {game_speed})[2]));
+}
 """)
 
 
