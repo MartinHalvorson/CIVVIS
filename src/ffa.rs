@@ -325,6 +325,7 @@ impl Practice {
         // The normal Online turn limit and all victory paths stay in effect
         // even in a short study. Stopping early cannot award a score win.
         let mut trace = record::Trace::default();
+        let mut observed = review::Openings::default();
         let mut fronts = fronts::History::default();
         let mut counts = SimultaneousCensus::default();
         let mut receipts = Vec::new();
@@ -337,6 +338,7 @@ impl Practice {
         while !g.is_finished() && g.turn <= g.max_turns {
             let last = self.through == Some(g.turn);
             trace.observe(&g, self.seat, last);
+            observed.read(&g, self.seat);
             if last {
                 break;
             }
@@ -390,6 +392,7 @@ impl Practice {
         Ok(json!({
             "builders":builders,"separation":separation,"submissions":submissions,"calls_per_seat":self.order_limit.map(|_|calls_per_seat),"field":trace.field,"ending":ending,
             "arm":arm,"agent":focal.id,"reviews":reviews,"roster":lineup.iter().map(|r|r.id).collect::<Vec<_>>(),
+            "pacts":observed.pacts,"ages":observed.ages,
             "wars":fronts.events,"samples":trace.samples,"towns":trace.towns,"payback":trace.payback,"milestones":trace.milestones,"decisions":trace.decisions,
             "orders":counts,"planning":planning,"trades":trace.trades,"swaps":trace.swaps,"result":{"finished":g.is_finished(),"turn":if g.is_finished(){g.reported_turn()}else{g.turn},
                 "winner":g.winner,"victory":g.victory_label(),"first":g.winner.map(|pid|pid==self.seat)}

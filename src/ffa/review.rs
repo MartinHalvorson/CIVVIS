@@ -6,6 +6,60 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 
+/// Record what took effect at the next opening. Offers or even an
+/// accepted order cannot tell us how long a flank stayed friendly.
+#[derive(Default)]
+pub(super) struct Openings {
+    terms: BTreeMap<usize, Pact>,
+    age: Option<(usize, usize)>,
+    pub pacts: Vec<Value>,
+    pub ages: Vec<Value>,
+}
+
+#[derive(Default, PartialEq)]
+struct Pact {
+    friendship: Option<u32>,
+    alliance: Option<u32>,
+    peace: Option<u32>,
+}
+
+impl Openings {
+    pub fn read(&mut self, g: &Game, pid: usize) {
+        let p = &g.players[pid];
+        if !p.alive {
+            return;
+        }
+        if matches!(g.world_era, 1 | 2) && self.age != Some((g.world_era, p.dedication_choices)) {
+            self.age = Some((g.world_era, p.dedication_choices));
+            self.ages.push(json!({
+                "turn":g.turn,"world_era":g.world_era,"age":p.age,
+                "dedications":p.dedications,"remaining":p.dedication_choices
+            }));
+        }
+        for other in g.players.iter().filter(|q| q.is_major() && q.id != pid) {
+            let rival = other.id;
+            let now = if other.alive {
+                Pact {
+                    friendship: p.friends_until.get(&rival).copied().filter(|t| *t > g.turn),
+                    alliance: g.alliance_with(pid, rival).map(|a| a.ends),
+                    peace: g.peace_treaty_until(pid, rival),
+                }
+            } else {
+                Pact::default()
+            };
+            let prior = self.terms.entry(rival).or_default();
+            if now != *prior {
+                self.pacts.push(json!({
+                    "turn":g.turn,"rival":rival,"alive":other.alive,
+                    "friendship_until":now.friendship,"alliance_until":now.alliance,
+                    "peace_until":now.peace
+                }));
+                *prior = now;
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Notes(Sender<Choice>);
 pub(super) struct Review(Receiver<Choice>);
@@ -165,6 +219,42 @@ impl Review {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn record_real_extensions_expiry_and_the_last_heroic_choice() {
+        let mut g = Game::new_full(3, 42, 28, 713035, 250, 0, false);
+        let mut rows = Openings::default();
+        rows.read(&g, 0);
+        assert!(rows.pacts.is_empty() && rows.ages.is_empty());
+        g.turn = 62;
+        g.world_era = 2;
+        g.players[0].age = "heroic".into();
+        g.players[0].dedication_choices = 3;
+        g.players[0].friends_until.insert(1, 70);
+        rows.read(&g, 0);
+        g.turn += 1;
+        rows.read(&g, 0);
+        assert_eq!(rows.pacts.len(), 1);
+        assert_eq!(rows.pacts[0]["friendship_until"], 70);
+        assert_eq!(rows.ages.len(), 1);
+        g.turn = 65;
+        g.players[0].friends_until.insert(1, 80);
+        g.players[0].dedications.extend([
+            "monumentality".to_owned(),
+            "free_inquiry".to_owned(),
+            "pen_brush_and_voice".to_owned(),
+        ]);
+        g.players[0].dedication_choices = 0;
+        rows.read(&g, 0);
+        g.turn = 80;
+        rows.read(&g, 0);
+        assert_eq!(rows.pacts.len(), 3);
+        assert_eq!(rows.pacts[1]["friendship_until"], 80);
+        assert!(rows.pacts[2]["friendship_until"].is_null());
+        assert_eq!(rows.ages.len(), 2);
+        assert_eq!(rows.ages[1]["remaining"], 0);
+        assert_eq!(rows.ages[1]["dedications"].as_array().unwrap().len(), 3);
+    }
+
     #[test]
     fn one_receipt_per_order_even_after_a_change_of_unit_id() {
         let (notes, review) = channel();

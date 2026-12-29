@@ -90,6 +90,17 @@ not repeat the regular planner's entire log. Use `planning` with
   cannot be counted as success. Even a committed proposal can go
   unanswered. Check the resulting deal, war or next city observation.
 
+`pacts` records changes in the measured seat's actual friendship,
+alliance and peace expiries at the start of a turn. An absent expiry
+means that agreement is inactive. Count a renewal once even if several
+approaches preceded it. A proposal in the final cycle may have no later
+observation. A recorded change alone cannot tell us which offer caused it.
+
+`ages` records the first observation of each of the next two world eras
+and changes to the number of unspent dedication choices. Read the last
+entry per era for the set actually held. A window closing before the
+last choice can leave unspent choices.
+
 Both practice players run only inside the simulator's `ffa` command.
 They receive the same post-upkeep player view as their opponents. Each
 keeps its own history of public observations and attempted approaches.
