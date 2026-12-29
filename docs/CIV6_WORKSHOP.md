@@ -1756,6 +1756,13 @@ rule of its own (`table_guards_its_faith.rs`), and that one leaves out the table
 rounds of 160 maps with four players: the game ends 3.7 and 1.5 turns sooner (standard errors 1.0
 and 0.7), and the strong stand-in won 6 and 8 of 80 games instead of 8 and 11.
 
+Rivals still went to war with their own crusader: 49 times in 320 six-player games. The first
+setting has a second way in, for a religion that is turning our own cities and not yet the world,
+and it did not ask. Neither did `faith-war-before-the-flip-2`, `faith-war-at-match-point` and
+`religious-match-point-defence`. Since 2026-12-29 all four do. On those 320 maps 13 such wars are
+left, the game ends 0.9 turns sooner (standard error 0.25), and the strong stand-in won 1 game with
+and without. Of the wars that are left 11 are Siege's, which lives by taking cities.
+
 The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
 126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as
 fast in Civilization VI itself: in recorded games the leading one held 16 and 19 cities at turn
