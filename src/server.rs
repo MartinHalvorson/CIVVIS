@@ -2971,10 +2971,10 @@ impl Session {
             g,
             |pid| self.measured_elo(pid),
             |pid| {
-                let clocks = clocks.get(&pid)?.iter();
+                let clocks = clocks.get(&pid).into_iter().flatten();
                 clocks
-                    .filter_map(|clock| clock.finish_turn)
-                    .reduce(f64::min)
+                    .filter_map(|clock| Some((clock.target.as_str(), clock.finish_turn?)))
+                    .collect()
             },
         );
         if self.mirror.is_some() {

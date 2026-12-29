@@ -116,7 +116,7 @@ const HOUSE: &str = "house";
 /// in this build goes beside them, for `fit.py --check`.
 fn brief(game: &Game, ratings: &[f64]) -> Value {
     let odds = civvis::odds::table(game, |pid| ratings[pid]);
-    let finish: std::collections::BTreeMap<usize, Vec<(&str, f64)>> = odds
+    let finish: std::collections::BTreeMap<usize, Vec<civvis::game_elo::Clock>> = odds
         .keys()
         .filter(|pid| game.players[**pid].alive)
         .map(|pid| {
@@ -127,16 +127,13 @@ fn brief(game: &Game, ratings: &[f64]) -> Value {
             (*pid, named.collect())
         })
         .collect();
-    let soonest = |pid: usize| {
-        let clocks = finish.get(&pid)?.iter();
-        clocks.map(|clock| clock.1).reduce(f64::min)
-    };
+    let clocks = |pid: usize| finish.get(&pid).cloned().unwrap_or_default();
     let readings =
-        civvis::game_elo::table(game, |pid| Some(ratings[pid]), soonest).unwrap_or_default();
+        civvis::game_elo::table(game, |pid| Some(ratings[pid]), clocks).unwrap_or_default();
     // The seat's reading when nothing has rated whoever plays it.
     let unrated = |pid: usize| {
         let rating = |seat: usize| (seat != pid).then_some(ratings[seat]);
-        let table = civvis::game_elo::table(game, rating, soonest)?;
+        let table = civvis::game_elo::table(game, rating, clocks)?;
         Some(table.get(&pid)?.reading?.elo)
     };
     let leading_score = game

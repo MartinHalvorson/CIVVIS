@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import numpy as np
 
-from fit import (FLOORS, FOLDS, INPUTS, KNOTS, NEWCOMER, PER_LOGIT, PHASES, PLACE_GAIN, PULL, RAMP, SIZES,
-                 WIN_GAIN, Corpus, Kind, ahead, change, closing, fit_pairs, fit_play, fit_shares, fit_unsure, hat,
-                 place, play_inputs, play_rows, priced, shares, sigmoid, spread, worth_of)
+from fit import (FLOORS, FOLDS, INPUTS, KNOTS, LATE, LATE_FROM, NEWCOMER, PER_LOGIT, PHASES, PLACE_GAIN, PULL,
+                 RAMP, SIZES, WIN_GAIN, Corpus, Kind, ahead, change, closing, fit_pairs, fit_play, fit_shares,
+                 fit_unsure, hat, place, play_inputs, play_rows, priced, shares, sigmoid, spread, worth_of)
 
 #: Rows of a game the pairs are fitted on: neighbours in time say the same thing.
 PAIR_ROWS = 7
@@ -303,6 +303,7 @@ def measure(games: list[dict], published: dict, unrated: tuple[str, ...] = ("hou
     short = lambda values, digits=3: [round(float(value), digits) for value in values]
     model = {
         "games": len(games), "floors": FLOORS, "win_gain": WIN_GAIN, "place_gain": PLACE_GAIN, "ramp": RAMP,
+        "late": LATE, "late_from": LATE_FROM,
         "newcomer": NEWCOMER,
         "tables": {str(kind): {name: short(values) for name, values in whole["tables"][kind].items()}
                    for kind in sorted(whole["tables"])},

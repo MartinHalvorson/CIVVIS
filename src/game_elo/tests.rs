@@ -24,8 +24,12 @@ fn rated(_: usize) -> Option<f64> {
 }
 
 /// Every seat's soonest win is on turn 200 but for `pid`'s, on `turn`.
-fn racing(pid: usize, turn: f64) -> impl Fn(usize) -> Option<f64> {
-    move |seat| Some(if seat == pid { turn } else { 200.0 })
+fn racing(pid: usize, turn: f64) -> impl Fn(usize) -> Vec<Clock> {
+    by("science", pid, turn)
+}
+
+fn by(road: &'static str, pid: usize, turn: f64) -> impl Fn(usize) -> Vec<Clock> {
+    move |seat| vec![(road, if seat == pid { turn } else { 200.0 })]
 }
 
 fn elo(table: &BTreeMap<usize, Forecast>, pid: usize) -> f64 {
@@ -36,7 +40,7 @@ fn elo(table: &BTreeMap<usize, Forecast>, pid: usize) -> f64 {
 fn a_rated_player_starts_the_game_at_its_own_rating() {
     let game = game_of(4, vec![]);
     let ratings = [1200.0, 1400.0, 1600.0, 1800.0];
-    let table = table(&game, |pid| Some(ratings[pid]), |_| None).unwrap();
+    let table = table(&game, |pid| Some(ratings[pid]), |_| vec![]).unwrap();
     for (pid, own) in ratings.iter().enumerate() {
         assert!((elo(&table, pid) - own).abs() < 1.0, "{:?}", table[&pid]);
         assert!((table[&pid].now - table[&pid].start).abs() < 1e-9);
@@ -93,7 +97,7 @@ fn a_win_is_worth_what_it_took() {
     game.turn = 150;
     game.winner = Some(0);
     let change = |own: f64, rival: f64| {
-        let table = table(&game, |pid| Some([own, rival][pid]), |_| None).unwrap();
+        let table = table(&game, |pid| Some([own, rival][pid]), |_| vec![]).unwrap();
         elo(&table, 0) - own
     };
     assert!(change(1200.0, 1600.0) > change(1500.0, 1500.0) + 50.0);
@@ -115,7 +119,7 @@ fn an_unrated_player_is_read_off_the_board_from_the_tenth_turn() {
     let mut game = game_of(4, vec![]);
     let rating = |pid: usize| (pid != 0).then_some(1500.0);
     game.turn = 9;
-    let early = table(&game, rating, |_| None).unwrap();
+    let early = table(&game, rating, |_| vec![]).unwrap();
     assert!(early[&0].reading.is_none() && early[&1].reading.is_some());
     game.turn = 60;
     let level = table(&game, rating, racing(0, 200.0)).unwrap()[&0];
@@ -125,7 +129,7 @@ fn an_unrated_player_is_read_off_the_board_from_the_tenth_turn() {
     // Half as far in at Standard, where a turn is worth half as much.
     game.speed = "standard".into();
     game.turn = 18;
-    assert!(table(&game, rating, |_| None).unwrap()[&0]
+    assert!(table(&game, rating, |_| vec![]).unwrap()[&0]
         .reading
         .is_none());
 }
@@ -163,8 +167,11 @@ fn the_score_decides_as_the_limit_nears() {
     let mut game = game_of(4, vec![]);
     game.victory_conditions = crate::game::VictoryConditions::parse("score").unwrap();
     let edge = |game: &Game| {
-        let even = table(game, rated, |_| None).unwrap();
-        let held = table(game, rated, |pid| (pid == 0).then_some(250.0)).unwrap();
+        let even = table(game, rated, |_| vec![]).unwrap();
+        let held = table(game, rated, |pid| {
+            vec![("score", 250.0); usize::from(pid == 0)]
+        })
+        .unwrap();
         for pid in 0..4 {
             assert!((even[&pid].now - held[&pid].now).abs() < 1e-9);
         }
@@ -216,8 +223,25 @@ fn teammates_share_a_chance_and_are_not_rivals() {
 fn a_board_the_fit_never_saw_has_no_reading() {
     let mut game = game_of(4, vec![]);
     game.start_era = 2;
-    assert!(table(&game, rated, |_| None).is_none());
+    assert!(table(&game, rated, |_| vec![]).is_none());
     let mut options = GameOptions::new(2, 10, 10, 90_411, 250, 0);
     options.map_script = crate::setup::MapScript::Battlefield;
-    assert!(table(&Game::new_with(options), rated, |_| None).is_none());
+    assert!(table(&Game::new_with(options), rated, |_| vec![]).is_none());
+}
+
+/// A religious win said to be near for a hundred turns is not as near as it was
+/// when the clock first said so.
+#[test]
+fn a_religious_clock_is_believed_less_as_the_game_goes_on() {
+    let mut game = game_of(4, vec![]);
+    let pace = stretch(&game);
+    // Online turns to a win that its clock says is twenty of them off.
+    let near = |game: &Game, road| soonest(game, &[(road, f64::from(game.turn) + 20.0 * pace)]);
+    let at = |game: &mut Game, online: f64| game.turn = (online * pace) as u32;
+    at(&mut game, 60.0);
+    assert!(near(&game, "religious") < 20.0 && (near(&game, "science") - 20.0).abs() < 1e-9);
+    at(&mut game, 160.0);
+    assert!(near(&game, "religious") > 30.0 && (near(&game, "science") - 20.0).abs() < 1e-9);
+    // One that is there is there.
+    assert_eq!(soonest(&game, &[("religious", f64::from(game.turn))]), 0.0);
 }

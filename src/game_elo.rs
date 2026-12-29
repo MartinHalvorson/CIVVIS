@@ -70,6 +70,11 @@ struct Model {
     win_gain: f64,
     place_gain: f64,
     ramp: f64,
+    /// How late a victory comes against its published clock: so many times the
+    /// turns it names, and so many more for each Online turn after `late_from`,
+    /// up to as many as it names.
+    late: BTreeMap<String, [f64; 2]>,
+    late_from: f64,
     /// By kind of table ([`kind`]).
     tables: BTreeMap<String, Table>,
     knots: Vec<f64>,
@@ -184,7 +189,25 @@ fn turns_left(game: &Game) -> f64 {
     (left / stretch(game)).min(FAR)
 }
 
-fn position(game: &Game, pid: usize, finish: Option<f64>) -> Position {
+/// A road to a win by its name, and the turn its published clock gives.
+pub type Clock = (&'static str, f64);
+
+/// Online turns to the seat's soonest win, each road as late as it usually is.
+/// Nobody wins after the limit, so a seat with no road to a win is as far from
+/// one as the limit is.
+fn soonest(game: &Game, clocks: &[Clock]) -> f64 {
+    let (model, pace) = (model(), stretch(game));
+    let turn = f64::from(game.turn);
+    let over = (turn / pace - model.late_from).max(0.0);
+    let roads = clocks.iter().map(|(road, finish)| {
+        let [times, more] = model.late.get(*road).copied().unwrap_or([1.0, 0.0]);
+        let left = (finish - turn).max(0.0) / pace;
+        times * left + (more * over).min(left)
+    });
+    roads.fold(turns_left(game), f64::min)
+}
+
+fn position(game: &Game, pid: usize, clocks: &[Clock]) -> Position {
     let mut sum = [0.0; 5];
     let cities = game.player_city_ids(pid);
     for city in &cities {
@@ -212,13 +235,7 @@ fn position(game: &Game, pid: usize, finish: Option<f64>) -> Position {
             faith,
             player.dvp as f64,
         ],
-        // Nobody wins after the limit, so a seat with no road to a win is as far
-        // from one as the limit is.
-        clock: finish
-            .map_or(f64::MAX, |turn| {
-                (turn - f64::from(game.turn)).max(0.0) / stretch(game)
-            })
-            .min(turns_left(game)),
+        clock: soonest(game, clocks),
     }
 }
 
@@ -229,13 +246,13 @@ pub fn covers(game: &Game) -> bool {
 }
 
 /// The forecast for every major at the table, keyed by seat. `rating` is the
-/// player's own, `None` where nothing has rated them; `finish` is the turn the
-/// soonest published clock of a living seat gives. `None` where the model does not
+/// player's own, `None` where nothing has rated them; `clocks` are the published
+/// ones of a living seat's roads to a win. `None` where the model does not
 /// apply or no victory is on.
 pub fn table(
     game: &Game,
     rating: impl Fn(usize) -> Option<f64>,
-    finish: impl Fn(usize) -> Option<f64>,
+    clocks: impl Fn(usize) -> Vec<Clock>,
 ) -> Option<BTreeMap<usize, Forecast>> {
     if !covers(game) || !odds::any_victory_enabled(game) {
         return None;
@@ -249,7 +266,7 @@ pub fn table(
         .map(|player| {
             let pid = player.id;
             let position =
-                odds::still_playing(game, pid, true).then(|| position(game, pid, finish(pid)));
+                odds::still_playing(game, pid, true).then(|| position(game, pid, &clocks(pid)));
             Seat {
                 pid,
                 side: player.team.map_or(Side::Alone(pid), Side::Team),

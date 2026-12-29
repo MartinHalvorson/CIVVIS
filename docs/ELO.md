@@ -1404,10 +1404,11 @@ the same at all of them:
 | Table | What a point of rating is worth |
 | --- | --- |
 | Two players | 0.8 |
-| Four players | 1.4 |
+| Four players | 1.1 |
 | Six players | 2.6 |
-| Eight players | 2.7 |
-| Six players, a difficulty's bonuses in play | 2.3 |
+| Eight players | 2.9 |
+| Four players, a difficulty's bonuses in play | 3.0 |
+| Six players, a difficulty's bonuses in play | 2.4 |
 | Six players, no Religious victory | 0.9 |
 
 (1 is the textbook Elo curve.) The published ratings were earned at tables
@@ -1415,6 +1416,13 @@ where faith can win, and say little about a game where it cannot. A kind of
 table starts from what all the games say and moves as far as its own games
 push it. Where the turn limit is close and nobody will win before it, the
 Score counts for more and more.
+
+The published clocks are not all as good as each other. Before turn 125 three
+in five religious wins said to be 10 to 20 turns off come about then, and
+after turn 150 one in nine. So a religious win is read as a fifth nearer than
+its clock says, and after turn 75 as a quarter of a turn further off for each
+turn that passes, by at most as many turns as the clock names. A Domination
+win is read as 1.6 times as far off.
 
 The same forecast is the **NOW** column and the odds in a civilization's
 dossier. The Mercy Rule keeps the odds it was measured with
@@ -1425,10 +1433,11 @@ dossier. The Mercy Rule keeps the odds it was measured with
 A person has no rating. The reading takes them at first to be as strong as
 their rivals, without the rivals' bonuses, and then more and more for the
 agents who hold such an empire against such rivals by that turn (`play` in the
-file). The dossier says which rating that is. Because it is rough, the chances
+file), as games with one rated agent among the site's own rivals show it. The
+dossier says which rating that is. Because it is rough, the chances
 are averaged over the ratings it could as well be. The first reading comes on
-turn 10 at Online speed, 14 on Quick, 20 on Standard, 30 on Epic and 60 on
-Marathon.
+turn 10 at Online speed, 14 on Quick, 20 on Standard, 30 on Epic, 60 on
+Marathon, and 250 and 500 at the two speeds above it.
 
 How far a person may be from their rivals before any turn is played is not
 something recorded games can say. It is set to 350 points either way.
@@ -1439,23 +1448,25 @@ no published rating. The fit gives it one from the tables it sat at.
 ### How it was checked
 
 Every figure here is for games the fit was not shown: a fifth of the games is
-held out at a time. There are 5,236 of them, at two to eight players, on two
-kinds of map, with and without a difficulty's bonuses, and with each victory
-turned off in some.
+held out at a time. There are 8,095 of them, at two to eight players, with
+and without a difficulty's bonuses, and with every victory but Score turned off
+in some. Only the four numbers for the clocks were chosen on all of them.
+1,979 are tables like a person's: one rated agent among the site's own
+rivals, at every difficulty from Warlord to Deity.
 
-How well the chances foretell the winner, as log loss (lower is better, and
-certainty about the right winner is 0). "Before" is the forecast the NOW
-column used until this one:
+How well the chances foretell the winner, as log loss (lower is better, and 0
+is certainty about the right one). "Before" is the forecast the **NOW** column
+used until this one:
 
-| Online turns | Before | Now |
-| --- | --- | --- |
-| 5 to 25 | 1.32 | 1.14 |
-| 25 to 50 | 1.29 | 1.05 |
-| 50 to 75 | 1.26 | 0.96 |
-| 75 to 100 | 1.19 | 0.87 |
-| 100 to 125 | 1.11 | 0.82 |
-| 125 to 150 | 1.08 | 0.80 |
-| 150 and later | 0.87 | 0.61 |
+| Online turns | All, before | All, now | Six players like a person's, before | now |
+| --- | --- | --- | --- | --- |
+| 5 to 25 | 1.40 | 1.11 | 2.14 | 1.37 |
+| 25 to 50 | 1.35 | 0.99 | 2.01 | 0.83 |
+| 50 to 75 | 1.30 | 0.89 | 1.77 | 0.71 |
+| 75 to 100 | 1.20 | 0.84 | 1.51 | 0.69 |
+| 100 to 125 | 1.13 | 0.83 | 1.39 | 0.90 |
+| 125 to 150 | 1.09 | 0.79 | 1.25 | 1.07 |
+| 150 and later | 0.89 | 0.60 | 1.23 | 0.91 |
 
 What the reading says when a game ends, against the formula it replaced (that
 one on 481 of the six-player games):
@@ -1463,23 +1474,23 @@ one on 481 of the six-player games):
 | At the end of the game | Before | Now |
 | --- | --- | --- |
 | Losers who finish above their own rating | 62% | none |
+| Players rated 1400 to 1600 who finish above 2000 | 16% | none |
 | Winners who finish above their own rating | not measured | all |
 | A winner's average gain | not measured | 190 |
-| A loser's average change | not measured | -49 |
-| Players rated 1400 to 1600 who finish above 2000 | 16% | none |
-| Farthest anybody finishes from their rating | not measured | 375 |
+| A loser's average change | not measured | -51 |
 
-A reading is also a fair guess at the final one: on average the final reading
-moves 0.83 to 1.14 points for each point that the reading during the game
-stands away from the player's rating. In five Online turns it moves 5 points
-at the median and 90 at the 99th of 100.
+A reading during the game is a fair guess at the final one: for each point it
+stands away from the player's rating, the final one stands 0.85 to 1.10 points
+away on average.
 
-A player whose rating is hidden is placed within 286 points of it at turns 5
-to 25, 184 at turns 75 to 100 and about 175 after that (root mean square).
+A person's rating is a rougher guess. Agents who sat in a person's place with
+their ratings hidden were placed within 278 points at turns 5 to 25,
+216 at turns 75 to 100 and 176 from turn 150 on (root mean square, six
+players).
 
-The weakest spots are duels before turn 50, where nothing on the board says
-much more than the ratings do, and tables without a Diplomatic victory, whose
-first 50 turns are read slightly worse than before.
+The weakest spots are duels before turn 75, where the board says little more
+than the ratings do, tables of four with the site's own rivals between turns
+75 and 125, and tables without a Diplomatic victory.
 
 ### Where it does not apply
 

@@ -62,12 +62,20 @@ WIN_GAIN, PLACE_GAIN = 220.0, 160.0
 #: How far an unrated player may well be from the ratings of the rivals they chose to
 #: sit down with. No recorded games say: it is a judgement (`docs/ELO.md`).
 NEWCOMER = 350.0
+#: How late each victory comes against its published clock: so many times the turns it
+#: names, and so many more for each Online turn after `LATE_FROM`, up to as many as it
+#: names. The roads not here are read as published. Before turn 125 three religious wins
+#: in five said to be 10 to 20 turns off came about then, after turn 150 one in nine.
+LATE, LATE_FROM = {"religious": (0.8, 0.25), "domination": (1.6, 0.0)}, 75.0
 #: Turns over which the fitted forecast takes over from the odds before the game.
 RAMP = 10.0
 #: The sizes of table fitted. The engine takes the nearest.
 SIZES = [2, 4, 6, 8]
 #: How many games' worth of pull what all the games say has on one kind of table.
 PULL = 100.0
+#: The say that tables shaped like a person's have in what an unrated player's empire is
+#: worth: one rated agent among house rivals. The other tables are nine seats in ten.
+PERSON = 0.95
 FOLDS = 5
 PHASES = [(5, 25), (25, 50), (50, 75), (75, 100), (100, 125), (125, 150), (150, 251)]
 
@@ -79,7 +87,8 @@ def read(paths: list[str]) -> list[dict]:
         with opened(path, "rt", encoding="utf-8") as lines:
             for line in lines:
                 game = json.loads(line)
-                if game["seed"] in seen:
+                over_at_once = not any(1 < sample["turn"] < game["end_turn"] for sample in game["samples"])
+                if game["seed"] in seen or over_at_once:
                     continue
                 seen.add(game["seed"])
                 game["set"] = Path(path).name.split(".")[0].split("-")[0]
@@ -136,8 +145,9 @@ class Corpus:
         #: The seat whose rating is hidden where that is measured: the person's, where one
         #: rated agent sits with house rivals, and otherwise another each game.
         rated = [[at for at, seat in enumerate(game["seats"]) if seat != "house"] for game in games]
-        self.seated = np.array([seats[0] if len(seats) == 1 else game["seed"] // FOLDS % game["players"]
-                                for game, seats in zip(games, rated)])[self.game]
+        self.alone = np.array([len(seats) == 1 for seats in rated])
+        self.seated = np.array([seats[0] if alone else game["seed"] // FOLDS % game["players"]
+                                for game, seats, alone in zip(games, rated, self.alone)])[self.game]
         self.fold = np.array([game["seed"] % FOLDS for game in games])
 
     def boards(self, rows: list[tuple]) -> dict[str, np.ndarray]:
@@ -165,7 +175,10 @@ class Corpus:
                                    for value, floor in zip(values, FLOORS.values())]
                 # Nobody wins after the limit, so a seat with no road to a win is as far
                 # from one as the limit is.
-                clocks = [max(clock - now, 0.0) / stretch for clock in seat["clocks"].values()]
+                over = max(turn[at] - LATE_FROM, 0.0)
+                clocks = [times * away + min(more * over, away) for (times, more), away in
+                          ((LATE.get(road, (1.0, 0.0)), max(clock - now, 0.0) / stretch)
+                           for road, clock in seat["clocks"].items())]
                 soon[at, place] = min([*clocks, left[at]])
         first = np.where(alive, soon, FAR).min(1)
         phase = turn / (turn + np.maximum(first, 1.0))
@@ -320,7 +333,11 @@ def play_rows(corpus: Corpus, elo: np.ndarray, rows: np.ndarray):
     inputs = play_inputs(corpus, board, corpus.game)[chosen]
     turn = np.repeat(board["turn"][:, None], seats, 1)[chosen]
     wide = (hat(turn)[:, :, None] * inputs[:, None, :]).reshape(len(turn), -1)
-    return wide, elo[chosen], np.repeat(corpus.weight[:, None], seats, 1)[chosen], turn
+    weight, alone = corpus.weight.copy(), corpus.alone[corpus.game]
+    say = [(weight[:, None] * chosen)[mine].sum() for mine in (alone, ~alone)]
+    if min(say) > 0:
+        weight *= np.where(alone, PERSON / say[0], (1 - PERSON) / say[1]) * sum(say)
+    return wide, elo[chosen], np.repeat(weight[:, None], seats, 1)[chosen], turn
 
 
 def fit_play(wide, elo, weight, levels: int, ridge=1.0) -> np.ndarray:
