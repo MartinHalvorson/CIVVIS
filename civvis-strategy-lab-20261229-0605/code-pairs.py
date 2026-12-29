@@ -3,7 +3,7 @@ from pathlib import Path
 import json,os,subprocess,sys,statistics as st,hashlib,math,time,collections as C
 from pairs import LAB,load_rows,digest,compare
 import deity_gene_screen as ds
-label,shape=sys.argv[1:3];base,cand=[Path(s).resolve() for s in sys.argv[3:5]]
+label,arm_name=sys.argv[1:3]; shape='whole' if label=='slot' and arm_name=='verify' else arm_name; base,cand=[Path(s).resolve() for s in sys.argv[3:5]]
 if label=="slot" and os.environ.get("SLOT_BASELINE_LOCK")!="1":
  print("Pilot stopped to hold the five simulated rivals fixed.")
  sys.exit(0)
@@ -11,6 +11,7 @@ assert label in ['slot','mach','repair','guard'] and (shape in ['whole','science
 total=128 if shape=='whole' else 64;idx=0 if label=='slot' else 1
 start=(1864100000 if shape=='whole' else 1864300000)+100000*idx
 if label=='slot' and shape=='whole':start=1865000000
+if arm_name=='verify':start=1866700000;total=256
 if label=='repair':start=1864500000 if shape=='whole' else 1864600000;total=128
 if shape=='unassisted':start=1864700000;total=64
 if label=='guard':start={'whole':1866000000,'science':1866100000,'unassisted':1866200000}[shape];total=64 if shape=='unassisted' else 128
@@ -22,7 +23,7 @@ if shape=='unassisted':
 tags,name=ds.baseline_genome('live' if shape=='whole' else 'live-science')
 assert 'trade-growth-to-district' in tags and '--turns' in settings
 assert ('--seat-cheat-level' in settings)==(shape=='science')
-d=LAB/(label+'-'+shape);d.mkdir(exist_ok=True)
+d=LAB/(label+'-'+arm_name);d.mkdir(exist_ok=True)
 def set_once(p,s):
  if p.exists():assert p.read_text()==s,(p,'frozen input changed')
  else:p.write_text(s)
