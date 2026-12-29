@@ -1344,6 +1344,17 @@ impl Game {
         self.route_step_and_len(uid, to, range).map(|(_, len)| len)
     }
 
+    /// The road the router keeps for a unit, with the tile it was asked for.
+    #[cfg(test)]
+    pub(crate) fn kept_road(&self, uid: u32) -> Option<(Pos, Vec<Pos>)> {
+        self.routing
+            .borrow()
+            .paths
+            .iter()
+            .find(|route| route.unit == uid)
+            .map(|route| (route.target, route.path.clone()))
+    }
+
     /// The whole walk behind [`Game::route_step`], with the turn each tile is
     /// reached on (0 is this turn), for a client to draw before the order is
     /// given. It spends movement by the rule a real step is held to
