@@ -249,7 +249,7 @@ do
 			query = nil;
 		end
 		local budget, deadline, decisionBudget, wallDeadline;
-		local wallTarget, lastFrame;
+		local wallTarget, lastFrame, scrolling;
 		local function checkpoint()
 			budget = budget - 1;
 			if budget <= 0 or (budget % 4 == 0 and clock() >= deadline) then
@@ -270,7 +270,7 @@ do
 			request.input = nil;
 			return decode(result, request, w);
 		end
-		local function advance(open, dt)
+		local function advance(open, dt, moving)
 			if not live() then return; end
 			if pending and (pending.open ~= open or open.close or open.turn ~= pending.turn + late()) then
 				fail(pending.open.seat, "turn changed while deciding");
@@ -331,7 +331,10 @@ do
 				watched, charged = nil, nil;
 				return;
 			end
-			if open ~= watched then watched, idle, working, frames, charged, now = open, 0, 0, 0, nil, open.turn; end
+			if open ~= watched then
+				watched, idle, working, frames, charged, now = open, 0, 0, 0, nil, open.turn;
+				scrolling = 0;
+			end
 			if open.close then stage = "closing"; return; end
 			frames = frames + 1;
 			if charged then
@@ -460,6 +463,15 @@ do
 			local wall = seconds();
 			local busyFrame = math.min(dt, lastFrame or 0);
 			local window = math.max(0.018, math.min(0.036, math.max(draw, busyFrame / 2)));
+			-- Give a moving map more frequent draws on a responsive
+			-- display. A long drag on a large board can otherwise use
+			-- up the turn before the seat finishes. Share eight seconds
+			-- of short batches across its replans and skip slow frames.
+			if moving and window < slice and busyFrame < 1 / 30 and scrolling < 8 then
+				scrolling = scrolling + passed;
+				window = 0.008;
+				deadline = begin + window * scale;
+			end
 			lastFrame, wallDeadline = dt, wall and wall + window;
 			-- Startup uses the same slice and timeout. Counting it toward
 			-- Quick Turns could skip a replan after loading a saved game.
@@ -657,8 +669,8 @@ do
 				local open = X.CivvisSoloOpen;
 				if open then fail(open.seat, "time limit", true); end
 			end,
-			advance = function(open, dt)
-				local ok, progressed = pcall(advance, open, dt);
+			advance = function(open, dt, moving)
+				local ok, progressed = pcall(advance, open, dt, moving);
 				if not ok then stop("update error"); return; end
 				return progressed;
 			end,
