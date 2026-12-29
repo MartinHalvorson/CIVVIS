@@ -9220,8 +9220,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
   if (newWorld) void adoptWorldRules(st);
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
-  updateGameElo(st, newWorld || viewChanged || st.player !== state.player ||
-    st.spectate !== state.spectate || st.game_speed !== state.game_speed);
+  // In global view the side panel's player follows the acting major.
+  // That can change several times in one turn without changing our view.
+  updateGameElo(st, newWorld || viewChanged || st.spectate !== state.spectate ||
+    (!st.spectate && st.player !== state.player) || st.game_speed !== state.game_speed);
   if (newWorld || viewChanged) {
     watchedEmpireAutoFrame = Number.isInteger(st.view_player);
     pangaeaOverviewAutoFrame = isPangaeaOverview(st);

@@ -92,6 +92,24 @@ assert.ok(rising.value > rising.fast && rising.fast > rising.slow);
 assert.ok(falling.value < falling.fast && falling.fast < falling.slow);
 """)
 
+    def test_spectator_follows_the_acting_seat_without_resetting_the_estimate(self):
+        start = APP.index("const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;")
+        render = APP[start:APP.index("if (newWorld || viewChanged)", start)]
+        self.check("""
+const adoptWorldRules = () => {};
+function frame(turn, acting, score, view_player = null) {
+  const st = {turn, seed:42, game_speed:"online", map:{}, spectate:true,
+              view_player, player:acting, players:[{...player, score}]};
+""" + render + """
+  state = st;
+  return gameEloRow(st.players[0])[2];
+}
+const first = frame(100, 0, 300);
+assert.equal(frame(100, 1, 2500), first);
+assert.ok(Math.abs(frame(101, 2, 2500) - first) <= 20);
+assert.ok(frame(101, 1, 2500, 1) > first + 100); // actual viewpoint change
+""")
+
     def test_layout_and_numeric_sort(self):
         columns = APP[APP.index("const PLAYER_HUD_COLUMNS = ["):APP.index("function savePlayerHudColumnLayout(")]
         sort = "".join(function(f) for f in ["playerHudSortValue", "comparePlayerHudSortValues",
