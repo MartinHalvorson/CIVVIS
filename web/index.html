@@ -7250,8 +7250,11 @@
      laptops and desktops where 4vh-5vh is shorter than #civtop. */
   @media (min-height: 481px) {
     @container map-stage (min-width: 641px) {
-      body.civ6-frame :is(#empire, #diplomacy, #tree) { top: max(46px, var(--workspace-block-inset)); }
-      body.civ6-frame :is(#pedia, #trade) { top: max(46px, var(--workspace-wide-block-inset)); }
+      body.civ6-frame #empire,
+      body.civ6-frame #diplomacy,
+      body.civ6-frame #tree { top: max(46px, var(--workspace-block-inset)); }
+      body.civ6-frame #pedia,
+      body.civ6-frame #trade { top: max(46px, var(--workspace-wide-block-inset)); }
     }
   }
   /* A short window gives the corner less of its height, so the notification
