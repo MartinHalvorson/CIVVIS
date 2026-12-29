@@ -125,7 +125,9 @@ local function foundPantheon(player, lane)
                     if ground == "TERRAIN_DESERT" or ground == "TERRAIN_DESERT_HILLS" then add("sand") end
                     if ground == "TERRAIN_TUNDRA" or ground == "TERRAIN_TUNDRA_HILLS" then add("cold") end
                     local kind = GameInfo.Resources[plot:GetResourceType()]
-                    if kind and (not kind.PrereqTech or player:GetTechs():HasTech(GameInfo.Technologies[kind.PrereqTech].Index)) then
+                    -- Another mod can leave the technology blank, or delete it.
+                    local reveal = kind and kind.PrereqTech and GameInfo.Technologies[kind.PrereqTech]
+                    if kind and (not reveal or player:GetTechs():HasTech(reveal.Index)) then
                         for improvement in pairs(works[kind.ResourceType] or {}) do add(improvement) end
                         if kind.ResourceClassType == "RESOURCECLASS_STRATEGIC" then add("strategic") end
                     end
