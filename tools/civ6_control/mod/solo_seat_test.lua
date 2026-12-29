@@ -44,7 +44,7 @@ local function game(refuse, set, X0)
 	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, CivvisSoloPact = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {} }
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
-	hooks.CivvisSoloCheckMark, hooks.CivvisSoloHeard = {}, {}
+	hooks.CivvisSoloCheckMark, hooks.CivvisSoloHeard, hooks.CivvisSoloSettle = {}, {}, {}
 	hooks.move, hooks.attack, hooks.done = {}, {}, {}
 	hooks.moved, hooks.playback = {}, {}
 	hooks.coreEnd, hooks.coreDeactivated = {}, {}
@@ -96,7 +96,9 @@ local function game(refuse, set, X0)
 					if not g.ignoreWar then g.war = id .. ">" .. to .. " " .. war .. " " .. tostring(all) end
 				end,
 				IsAtWarWith = function(_, to) return g.war ~= nil and g.war:find(id .. ">" .. to, 1, true) == 1 end,
-				HasMet = function() return true end,
+				-- Rivals who have not met cannot talk, so the tests of the switch of the
+				-- local player play among strangers (`quietly`, CivvisSoloMark.lua).
+				HasMet = function() return not (set and set.changes) or set.met == true end,
 				-- The interface has no `HasDeclaredFriendship` (single-20261225T033350Z t65).
 				GetDeclaredFriendshipTurn = function(_, to) return g.befriended and g.befriended[id .. "+" .. to] or -1 end,
 				GetAllianceType = function(_, to) return g.allied and g.allied[id .. "+" .. to] or -1 end,
@@ -310,7 +312,7 @@ local function game(refuse, set, X0)
 		GetInterfaceMode = function() return "move" end },
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
 			CivvisSoloCheckMark = event(hooks.CivvisSoloCheckMark),
-			CivvisSoloHeard = event(hooks.CivvisSoloHeard),
+			CivvisSoloHeard = event(hooks.CivvisSoloHeard), CivvisSoloSettle = event(hooks.CivvisSoloSettle),
 			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
 		Events = { PlayerTurnActivated = event(hooks.activated),
@@ -899,6 +901,57 @@ for _, mode in ipairs({"pair", "publish", "frame", "early", "new", "refresh", "m
 		assert(on[name] == (i ~= 1 or mode ~= "new") and changes[name] == count, mode .. name)
 	end
 	assert(#h.sent == 1 and h.sent[1].as == 1 and h.alpha == .7)
+end
+
+-- Rivals who have met end their turns without the local player ever changing: every
+-- change stops the game while it sends the whole known map again. The seat is let go
+-- and its talk closed in one update, and End Turn stays the way out of all the rest.
+for _, embedded in ipairs({true, false}) do
+	for _, mode in ipairs({"quiet", "deaf", "refused", "words", "marked", "talking", "early"}) do
+		local settings = embedded and {embedded=true, lineup="site"} or {app=true, age=1, lineup="mixed"}
+		settings.changes, settings.met = true, true
+		local h = game(0, settings)
+		fire(h.hooks.loaded); h.toFirst()
+		local open, shared = h.X.CivvisSoloOpen, h.shared
+		local switches, settled = 0, 0
+		local switch, close = shared.PlayerManager.SetLocalPlayerAndObserver, shared.DiplomacyManager.CloseSession
+		shared.PlayerManager.SetLocalPlayerAndObserver = function(id) switches = switches + 1; switch(id) end
+		h.hooks.CivvisSoloSettle[#h.hooks.CivvisSoloSettle + 1] = function(pid)
+			assert(h.core and pid == 1 and h.slot[1] == 3 and #h.closed == 0); settled = settled + 1
+		end
+		shared.DiplomacyManager.CloseSession = function(id)
+			if id ~= 77 then assert(h.slot[1] == (mode == "deaf" and 3 or 1), "let go in the update that closes the talk") end
+			if mode == "refused" then
+				h.closed[#h.closed + 1] = id
+				for k, v in pairs(h.sessions) do if v == id then h.sessions[k] = nil end end
+			else close(id) end
+		end
+		if mode == "deaf" then h.shared.DiplomacyManager.RequestSession = function(a, b) h.talks[#h.talks + 1] = a .. ">" .. b end end
+		if mode == "words" then open.words = { function() h.spoke = h.localPlayer end } end
+		if mode == "marked" then for id = 3, 5 do h.slot[id], h.human[id] = 3, true end end
+		if mode == "talking" then for id = 3, 5 do h.sessions[id .. ">1"] = 77 end end
+		if mode == "early" then h.changing = true end
+		h.agent.UI.RequestAction("end")
+		for _ = 1, 60 do
+			h.frame(.05)
+			if h.over or open.prepared then break end
+		end
+		if mode == "quiet" then
+			assert(h.over and switches == 0 and #h.sent == 0 and not open.presses, "no switch")
+			assert(settled == 1 and #h.closed == 1 and h.talks[1] == "1>3 MAKE_DEAL" and #h.talks == 1)
+			assert(h.slot[2] == 3 and h.localPlayer == 0 and h.observer ~= 1, "the seat after it is ready")
+			h.close(1); h.open(2)
+			assert(h.slot[1] == 1 and h.X.CivvisSoloOpen ~= open)
+		else
+			assert(open.paired and open.presses == 1 and switches == 2 and h.slot[1] == 3, "End Turn as before: " .. mode)
+			assert(#h.talks == ((mode == "deaf" or mode == "refused") and 1 or 0), mode)
+			if mode == "words" then assert(h.spoke == 1) end
+			h.changing = nil
+			h.localPlayer = 1; fire(h.hooks.changed, 1)
+			h.localPlayer = 0; fire(h.hooks.changed, 0)
+			assert(h.over and #h.sent == 1 and h.sent[1].as == 1, mode)
+		end
+	end
 end
 
 -- On Mac, returning the person to the map also changed the departing

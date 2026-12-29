@@ -349,16 +349,8 @@ GameEvents.CivvisSoloCheckMark.Add(function(pid, order)
 	end
 end);
 
--- Do the game changes here, in the order they were asked for. When the
--- interface sees this seat as local it can issue the actual End Turn.
-GameEvents.CivvisSoloPressed.Add(function(pid)
-	local open = X.CivvisSoloOpen;
-	if type(open) ~= "table" or open.seat ~= pid or open.asked == nil then return; end
-	if not Players[pid]:IsTurnActive() then X.CivvisSoloRelease(open); return; end
-	-- A session waiting to be shown to the person only needs the core
-	-- to process a message. Keep the person local while they answer.
-	if open.waking then open.waking, open.asked = nil, nil; return; end
-	open.presses = (open.presses or 0) + 1;
+-- What a seat's units need before its turn can end.
+local function settle(open)
 	for _, unit in Players[open.seat]:GetUnits():Members() do
 		-- Recruitment has settled. Save the site on the actual Merchant
 		-- in gameplay, so a rejected claim cannot reserve a future hire.
@@ -376,6 +368,27 @@ GameEvents.CivvisSoloPressed.Add(function(pid)
 		-- A unit left with moves would hold the end of turn.
 		pcall(function() UnitManager.FinishMoves(unit); end);
 	end
+end
+-- A turn that is to end without a switch of the local player (CivvisSoloMark.lua,
+-- `quietly`) needs the same of its units first.
+GameEvents.CivvisSoloSettle.Add(function(pid)
+	local open = X.CivvisSoloOpen;
+	if type(open) ~= "table" or open.seat ~= pid or open.quiet ~= "asked" or not Players[pid]:IsTurnActive() then return; end
+	settle(open);
+	open.quiet = "settled";
+end);
+
+-- Do the game changes here, in the order they were asked for. When the
+-- interface sees this seat as local it can issue the actual End Turn.
+GameEvents.CivvisSoloPressed.Add(function(pid)
+	local open = X.CivvisSoloOpen;
+	if type(open) ~= "table" or open.seat ~= pid or open.asked == nil then return; end
+	if not Players[pid]:IsTurnActive() then X.CivvisSoloRelease(open); return; end
+	-- A session waiting to be shown to the person only needs the core
+	-- to process a message. Keep the person local while they answer.
+	if open.waking then open.waking, open.asked = nil, nil; return; end
+	open.presses = (open.presses or 0) + 1;
+	settle(open);
 	local ok, err = pcall(function()
 		if not open.borrowed then
 			PlayerManager.SetLocalPlayerAndObserver(open.seat);

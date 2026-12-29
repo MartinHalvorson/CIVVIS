@@ -1437,6 +1437,56 @@ local function handedBack(dt)
 	end
 end
 
+-- End a rival's turn without making it the local player.
+--
+-- Each change of the local player sends the whole map that player knows again, and Civ VI
+-- compares every one of those events with all that wait. On a Huge map that stopped the
+-- game for 72 to 109 ms a rival, and for 1.5 s once both sides knew every tile.
+--
+-- The turn of a computer's seat ends by itself when a session it is in closes, so this one
+-- opens a talk with another rival, lets go of the seat and closes the talk, both in the
+-- same update. Whatever stands in the way leaves the turn to End Turn (`press`).
+local function partner(open)
+	for _, id in ipairs(PlayerManager.GetAliveMajorIDs()) do
+		if id ~= open.seat and id ~= open.person and id ~= open.marked and not Players[id]:IsHuman()
+				and PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_COMPUTER
+				and Players[open.seat]:GetDiplomacy():HasMet(id)
+				and DiplomacyManager.FindOpenSessionID(open.seat, id) == nil then return id; end
+	end
+end
+local function quietly(open, dt)
+	if open.quiet == "loud" then return false; end
+	local seat = open.seat;
+	if open.quiet == nil then
+		if not canPair or open.presses or open.borrowed or open.words or open.close ~= "agent"
+				or not Players[seat]:IsTurnActiveComplete() then return false; end
+		open.partner = partner(open);
+		if open.partner == nil then return false; end
+		open.quiet, open.quietFor = "asked", 0;
+		UI.RequestPlayerOperation(seat, PlayerOperations.EXECUTE_SCRIPT, { OnStart = "CivvisSoloSettle" });
+		DiplomacyManager.RequestSession(seat, open.partner, "MAKE_DEAL");
+		return true;
+	end
+	open.quietFor = open.quietFor + dt;
+	if not Players[seat]:IsTurnActive() then
+		if open.quietFor >= LATE and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then X.CivvisSoloRelease(open); end
+		return true;
+	end
+	local session = DiplomacyManager.FindOpenSessionID(seat, open.partner);
+	if open.quiet == "settled" and session ~= nil then
+		open.quiet, open.quietFor = "closed", 0;
+		X.CivvisSoloMark(seat, false);
+		DiplomacyManager.CloseSession(session);
+		return true;
+	end
+	if open.quietFor < 1 then return true; end
+	-- The game kept the turn. Take the seat back before End Turn.
+	if session ~= nil then DiplomacyManager.CloseSession(session); end
+	if open.quiet == "closed" then X.CivvisSoloMark(seat, true); end
+	open.quiet, open.ending = "loud", 0;
+	return true;
+end
+
 -- The turn is played: the seat after it is marked, and End Turn pressed until the game
 -- takes it.
 --
@@ -1551,6 +1601,7 @@ local function finish(open, dt)
 	-- fully active seat can retry without a screen and mixer change.
 	if back and open.ending < LATE and (not Players[open.seat]:IsTurnActiveComplete()
 			or UI.IsGameCoreBusy() or UI.IsProcessingMessages()) then return; end
+	if quietly(open, dt) then return; end
 	-- The next seat stays marked however often End Turn is refused: the turn can still
 	-- pass a moment after (solo-20261224T081825Z t15 took its mark off just then).
 	press(open);
