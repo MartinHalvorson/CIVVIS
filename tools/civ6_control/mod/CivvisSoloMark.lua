@@ -1512,12 +1512,20 @@ local function partner(open)
 	end
 	return best;
 end
+--
+-- Civ VI has crashed in `FindOpenSessionID` and `GetSessionInfo` just after a session
+-- closed (civvis-t12-20261222T123730Z t123, civvis-t12-20261229T023411Z t95). So sessions
+-- are looked up only while the game core rests, and never once this one is closed.
 local function quietly(open, dt)
 	if open.quiet == "loud" then return false; end
 	local seat = open.seat;
 	if open.quiet == nil then
 		if not canPair or X.CivvisSoloSwitch == true or open.presses or open.borrowed or open.words or open.close ~= "agent"
 				or not Players[seat]:IsTurnActiveComplete() or not governed(open) then return false; end
+		if UI.IsGameCoreBusy() or UI.IsProcessingMessages() then
+			open.rest = (open.rest or 0) + dt;
+			return open.rest < 0.5;
+		end
 		open.partner = partner(open);
 		if open.partner == nil then return false; end
 		open.quiet, open.quietFor = "asked", 0;
@@ -1530,7 +1538,10 @@ local function quietly(open, dt)
 		if open.quietFor >= LATE and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then X.CivvisSoloRelease(open); end
 		return true;
 	end
-	local session = DiplomacyManager.FindOpenSessionID(seat, open.partner);
+	local session;
+	if open.quiet ~= "closed" and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then
+		session = DiplomacyManager.FindOpenSessionID(seat, open.partner);
+	end
 	if open.quiet == "settled" and session ~= nil then
 		open.quiet, open.quietFor, watched = "closed", 0, open;
 		X.CivvisSoloMark(seat, false);
@@ -1771,7 +1782,10 @@ ContextPtr:SetUpdate(function(dt)
 		if not ok then deal = nil; end
 		busy = ok and trading;
 	end
-	if open.close ~= nil and not waitForPerson(open, dt) then
+	-- `waitForPerson` looks sessions up as well (`quietly`).
+	local ending = open.quiet == "closed" or open.quiet and open.quiet ~= "loud"
+		and (UI.IsGameCoreBusy() or UI.IsProcessingMessages());
+	if open.close ~= nil and (ending or not waitForPerson(open, dt)) then
 		local asked = pressing(open, dt);
 		if not asked and not busy and not pcall(finish, open, dt) then press(open); end
 	end

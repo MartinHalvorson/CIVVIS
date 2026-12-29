@@ -936,6 +936,15 @@ for _, embedded in ipairs({true, false}) do
 				for k, v in pairs(h.sessions) do if v == id then h.sessions[k] = nil end end
 			else close(id) end
 		end
+		-- Civ VI has crashed on a look at a session while its core worked or just after a close.
+		local find = shared.DiplomacyManager.FindOpenSessionID
+		shared.DiplomacyManager.FindOpenSessionID = function(a, b)
+			local now = h.X.CivvisSoloOpen
+			if type(now) == "table" and now.quiet and now.quiet ~= "loud" and now.quietFor < 1 then
+				assert(now.quiet ~= "closed" and not h.busy and not h.processing, "a look at the wrong moment")
+			end
+			return find(a, b)
+		end
 		if mode == "deaf" then h.shared.DiplomacyManager.RequestSession = function(a, b) h.talks[#h.talks + 1] = a .. ">" .. b end end
 		-- An Embassy for another rival does not arrive either way, so it asks for no switch.
 		if mode == "mission" then h.agent.CivvisSolo.act(3, "SET_EMBASSY", "DIPLOACTION_RESIDENT_EMBASSY"); assert(#open.missions == 1 and not open.words) end
@@ -944,6 +953,10 @@ for _, embedded in ipairs({true, false}) do
 		if mode == "two" then for id = 3, 5 do h.slot[id], h.human[id] = 3, true end end
 		if mode == "talking" then for id = 2, 5 do h.sessions[id .. ">1"] = 77 end end
 		if mode == "early" then h.changing = true end
+		if mode == "quiet" then
+			local ask = shared.DiplomacyManager.RequestSession
+			shared.DiplomacyManager.RequestSession = function(...) ask(...); h.busy = .035 end
+		end
 		-- Civ VI's own AI would spend the title, or place the Governor.
 		if mode == "title" then h.titles = 3 end
 		if mode == "idle" or mode == "society" then h.idle = true end
