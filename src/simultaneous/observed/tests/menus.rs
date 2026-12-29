@@ -22,6 +22,10 @@ fn the_settler_reads_pressure_on_known_land_without_seeing_the_city() {
     base.map.tiles.get_mut(&water).unwrap().terrain = crate::name!("coast");
     base.spawn_unit("settler", 0, land);
     let city = base.place_city(1, hidden, None);
+    // A rival exerts pressure only after contact. Neither the city
+    // nor its population is itself visible on the lens.
+    base.players[0].met.insert(1);
+    base.players[1].met.insert(0);
     base.players[0].explored = [land, water].into_iter().collect();
     base.board_written();
     let mut pressure = Vec::new();
@@ -46,7 +50,7 @@ fn the_settler_reads_pressure_on_known_land_without_seeing_the_city() {
             }
         });
     }
-    assert_ne!(pressure[0], pressure[1]);
+    assert!(pressure[0] > pressure[1]);
     base.observed_settlement_loyalty = Some(Arc::new(NativeSettlementPressure {
         player: 0,
         turn: base.turn,
