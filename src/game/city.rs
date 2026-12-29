@@ -4335,40 +4335,6 @@ impl Game {
         self.city_yields_inner(cid, Some(weights), true)
     }
 
-    pub(super) fn probe_parts(&self, cid: u32) -> String {
-        let city = &self.cities[&cid];
-        let _memo = self.query_memo();
-        let names = CityYieldNames::get();
-        let before = self.city_yields_before_districts(cid, None);
-        let palace = self.city_yields_from_districts_to_palace(cid, before);
-        let mut buildings = Yields::default();
-        self.add_building_yields(city, &mut buildings);
-        let mut religion = Yields::default();
-        let tables = worked_yield_tables(&self.rules);
-        self.add_religion_belief_city_yields(city, tables, names, &mut religion);
-        let envoys = self.envoy_yields_with_palace(city.owner, city, self.city_has_palace(city));
-        let gifts = self
-            .great_person_building_yields(city.owner)
-            .workshop_culture;
-        format!(
-            "culture {} from scratch {} | tiles {} to palace {} buildings {} envoys {} religion {} \
-             regional {} wonders {} workshop gift {gifts} missed {} works {:?} amenity {} handicap {}",
-            self.city_yields(cid).culture,
-            self.city_yields_uncached(cid).culture,
-            before.culture,
-            palace.culture,
-            buildings.culture,
-            envoys.culture,
-            religion.culture,
-            self.regional_building_effects(city).0.culture,
-            self.regional_wonder_effects(city).0.culture,
-            city.keepsakes.missed.workshop_culture,
-            self.housed_great_works(city.owner).get(&cid),
-            self.amenity_yield_mult(city),
-            self.handicap_yield_pct(city.owner).culture,
-        )
-    }
-
     pub(super) fn city_yields_uncached(&self, cid: u32) -> Yields {
         self.city_yields_inner(cid, None, true)
     }
