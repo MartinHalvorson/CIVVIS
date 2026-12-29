@@ -664,6 +664,23 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
+        let first = self.buy_royal_society_builder_once(g, pid, plan);
+        if first && self.plays_planning_rules() {
+            if let Some((pad_cid, _)) = active_spaceport_city(g, pid) {
+                if is_space_project_head(g.cities[&pad_cid].queue.first()) {
+                    let _ = self.buy_royal_society_builder_once(g, pid, plan);
+                }
+            }
+        }
+        first
+    }
+
+    fn buy_royal_society_builder_once(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> bool {
         if !self.royal_society_launch_active(g, pid) || !empire_has_royal_society(g, pid) {
             return false;
         }
@@ -671,94 +688,76 @@ impl AdvancedAi {
             return false;
         };
         let pad_head = g.cities[&pad_cid].queue.first();
-        let launching = is_space_project_head(pad_head);
-        let active_or_ready = launching || g.players[pid].techs.contains(&crate::name!("rocketry"));
-        if !active_or_ready {
-            return false;
-        }
+        let active_or_ready = is_space_project_head(pad_head)
+            || g.players[pid].techs.contains(&crate::name!("rocketry"));
         let target_charges = if self.plays_planning_rules() && is_late_space_project_head(pad_head)
         {
             ROYAL_SOCIETY_LATE_TARGET_CHARGES
         } else {
             ROYAL_SOCIETY_TARGET_CHARGES
         };
-        let max_buys = if self.plays_planning_rules() && launching {
-            2
-        } else {
-            1
-        };
-        let mut bought_any = false;
-        for _ in 0..max_buys {
-            if builder_charges_near_pad(g, pid, pad_pos) >= target_charges {
-                break;
-            }
-            // 1. Prefer Monumentality Faith first so Science seats spend idle Faith
-            //    before drawing down Gold reserves.
-            let faith_bank = g.players[pid].faith;
-            if let Some((dist, cid, price)) = best_royal_society_buy_city(
-                g,
-                pid,
-                pad_pos,
-                plan,
-                "faith",
-                ROYAL_SOCIETY_FAITH_RESERVE,
-            ) {
-                if g.apply(
-                    pid,
-                    &Action::Buy {
-                        city: cid,
-                        unit: crate::name!("builder"),
-                        formation: 0,
-                        currency: "faith".to_string(),
-                    },
-                )
-                .is_ok()
-                {
-                    think!(self.journal(), Economy, Decision,
-                        "{} buys a Builder with Faith for Royal Society launch acceleration",
-                        g.cities[&cid].name;
-                        "royal-society-feeds-the-launch: {price:.0} of {faith_bank:.0} Faith ({dist} tiles from pad)");
-                    bought_any = true;
-                    continue;
-                }
-            }
-
-            // 2. Fall back to surplus Gold above upkeep/defense floor.
-            if g.players[pid].gold_per_turn < 0.0 {
-                break;
-            }
-            let reserve = self.purchase_upkeep_floor(
-                g,
-                pid,
-                self.base
-                    .reserve_floor
-                    .max(self.threatened_city_gold_floor(g, pid, plan)),
-            ) + ROYAL_SOCIETY_GOLD_RESERVE;
-            let bank = g.players[pid].gold;
-            let Some((dist, cid, price)) =
-                best_royal_society_buy_city(g, pid, pad_pos, plan, "gold", reserve)
-            else {
-                break;
-            };
+        if !active_or_ready || builder_charges_near_pad(g, pid, pad_pos) >= target_charges {
+            return false;
+        }
+        // 1. Prefer Monumentality Faith first so Science seats spend idle Faith
+        //    before drawing down Gold reserves.
+        let faith_bank = g.players[pid].faith;
+        if let Some((dist, cid, price)) =
+            best_royal_society_buy_city(g, pid, pad_pos, plan, "faith", ROYAL_SOCIETY_FAITH_RESERVE)
+        {
             if g.apply(
                 pid,
                 &Action::Buy {
                     city: cid,
                     unit: crate::name!("builder"),
                     formation: 0,
-                    currency: "gold".to_string(),
+                    currency: "faith".to_string(),
                 },
             )
-            .is_err()
+            .is_ok()
             {
-                break;
+                think!(self.journal(), Economy, Decision,
+                    "{} buys a Builder with Faith for Royal Society launch acceleration",
+                    g.cities[&cid].name;
+                    "royal-society-feeds-the-launch: {price:.0} of {faith_bank:.0} Faith ({dist} tiles from pad)");
+                return true;
             }
-            think!(self.journal(), Economy, Decision,
-                "{} buys a Builder for Royal Society launch acceleration", g.cities[&cid].name;
-                "royal-society-feeds-the-launch: {price:.0} of {bank:.0} Gold ({dist} tiles from pad)");
-            bought_any = true;
         }
-        bought_any
+
+        // 2. Fall back to surplus Gold above upkeep/defense floor.
+        if g.players[pid].gold_per_turn < 0.0 {
+            return false;
+        }
+        let reserve = self.purchase_upkeep_floor(
+            g,
+            pid,
+            self.base
+                .reserve_floor
+                .max(self.threatened_city_gold_floor(g, pid, plan)),
+        ) + ROYAL_SOCIETY_GOLD_RESERVE;
+        let bank = g.players[pid].gold;
+        let Some((dist, cid, price)) =
+            best_royal_society_buy_city(g, pid, pad_pos, plan, "gold", reserve)
+        else {
+            return false;
+        };
+        if g.apply(
+            pid,
+            &Action::Buy {
+                city: cid,
+                unit: crate::name!("builder"),
+                formation: 0,
+                currency: "gold".to_string(),
+            },
+        )
+        .is_err()
+        {
+            return false;
+        }
+        think!(self.journal(), Economy, Decision,
+            "{} buys a Builder for Royal Society launch acceleration", g.cities[&cid].name;
+            "royal-society-feeds-the-launch: {price:.0} of {bank:.0} Gold ({dist} tiles from pad)");
+        true
     }
 }
 
