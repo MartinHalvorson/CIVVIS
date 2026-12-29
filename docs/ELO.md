@@ -1514,72 +1514,27 @@ the agents rated above 1300 the finish followed the rating only weakly (correlat
 ### Where it does not apply
 
 A later start than the Ancient era, a Tactics arena and a board seen only in
-part get no reading. A live game of Civilization VI on the page has the
-estimate below. In Civilization VI itself the CIVVIS mod shows **Your Elo**,
-which follows the outcome in the same way and is
-[fitted to recorded games of it](CIV6_WORKSHOP.md#how-the-player-estimate-is-calculated).
+part get no reading.
 
 ### A live game of Civilization VI
 
-For a live game of Civilization VI on the page, **Game ELO est** is timed
-against that game's own pace and does not follow the outcome. Prince pace
-with the same bonuses is 1000. The estimate uses only that seat's visible
-performance and handicap. It never reads a player's rating, identity, win
-chance or eventual result. It changes no rating. Two players building the same empire can get different estimates
-if one had extra starting units, yield bonuses or other assistance.
+A live game of Civilization VI on the page follows the outcome by the same rule, with a
+model of its own ([`civ6.rs`](../src/game_elo/civ6.rs)). It is the one behind
+**Your Elo** in the CIVVIS mod, so the page and the game say the same of the same
+board. [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md#how-the-player-estimate-is-calculated)
+has the 1,512 recorded games it was fitted to and how it does on games it never saw.
 
-An Ancient start gets a first reading on turn 10 at Online speed, 14 on
-Quick, 20 on Standard, 30 on Epic and 60 on Marathon. A dash means too
-early, missing figures, an eliminated seat or an unsupported start. Hover
-for details. Each new turn updates a short and a long moving average.
-Gaining ground faster than the benchmark lifts the estimate. A one-turn
-spike has less effect as the game goes on. Switching to watch your own
-seat or the whole board keeps the estimates you could already see.
-Newly visible rivals get their first reading from that position. Opening
-a game partway through, rewinding or switching into another player's
-view starts fresh.
-
-#### How that estimate was checked
-
-The [standings code](../web/assets/app_standings.js) compares a weighted
-geometric mean of score (80%), production (10%), military and faith (3%
-each), science and culture (2% each). It adds 20, 15, 80, 6, 4 and 4
-respectively before taking logs to keep small opening numbers stable.
-At each Online turn it interpolates the five benchmark curves, extending
-the last 30 turns' trend beyond turn 180. It compares log output with the
-curve for the seat's handicap, as priced separately by
-[`handicap_elo`](../src/odds.rs). Between packages it interpolates in
-log output. Outside the measured range it credits or deducts the
-difference in handicap points from the nearest benchmark.
-
-The Prince-to-Deity gap sets a scale of 944 points, as in the
-[Civ VI report](CIV6_WORKSHOP.md). Departures from 1000 get half weight
-at Online turn 25. The estimate approaches a range of 400 to 2600 and
-rounds to tens. Use it as a reading of development, especially when a
-smaller empire is close to winning a particular victory race.
-
-We used the report's 824 six-player Online Continents games from ledger
-`2204c6eb6013987b46f81110217e31954ec43ec3`. Take all Prince through
-Immortal games and the last 100 Deity games in ledger order. Within each
-difficulty, leave every third game out of the curves. For the other 228
-games take the first state per turn, turns 10–180. Each visible Firaxis
-rival contributes its mean log output within two turns of each checkpoint.
-The curves store the exponentiated median, rounded to two decimals. The
-111 left out and the preceding 160 Deity games informed the choice of
-weights. On the 111, the five groups' median rival estimates on turns
-150–180 ranged from 1015 to 1030 after adjusting for bonuses.
-
-The first 325 Deity games were held out of those choices. At ten-turn
-checkpoints from 30 to 180, pair each eventual CIVVIS win with each loss
-still playing at the same turn. The winning run had the higher estimate
-in 81.4% of comparisons, giving ties half credit. Score alone got 81.3%
-and the report's score, science and culture blend got 74.4%. At turns
-10, 15 and 20 the estimate got only 57.9%. These comparisons reuse games,
-and 48 of the 50 wins were Religious or Diplomatic. This checks how the
-estimate orders runs. Across visible
-seats, 114,170 of 114,757 consecutive updates on turns 101–180 moved by
-at most 10 points. Other speeds, maps, rules and human play remain
-uncalibrated.
+- The game's own AI is rated by its level, bonuses and all: 1000 at Prince, 1386 at King,
+  1662 at Emperor, 1866 at Immortal and 1944 at Deity. A level outside those has the
+  nearest one's rating.
+- The seat that plays against it, a person's or our agent's, is read from the empire it
+  built. Winning makes it worth at least the strongest rival it beat.
+- A rival has a reading once our seat has met it. Nobody has one before turn 10 at
+  Online speed, after a later start than the Ancient era, or in a team game.
+- **NOW** is the same forecast's chance of winning. On 58 recorded games it was not
+  shown, at turns 30 to 150, our seat won 48%. The forecast averaged 50% with a log loss
+  of 0.50, and the odds it replaced 13% with 1.30. **START** is still what the
+  difficulty's bonuses and the number of players say.
 
 ### Fitting it again
 
@@ -1589,6 +1544,9 @@ uncalibrated.
 The second compares the engine's readings with the fit's own, seat by seat.
 [VERSION_CONTROL.md](VERSION_CONTROL.md) says how to play the games on GitHub's
 runners.
+
+`python3 tools/game_elo/civ6.py` does the same for Civilization VI, for the mod and the
+page at once. It reads recorded games and starts none.
 
 ## Where a person sees it
 
