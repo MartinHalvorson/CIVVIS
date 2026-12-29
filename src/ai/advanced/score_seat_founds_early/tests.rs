@@ -280,6 +280,9 @@ fn past_deadline_an_exposed_step_respects_a_barbarian_seen_last_turn() {
                 kind: crate::name!("man_at_arms"),
             },
         );
+        let fallback = (3, 8);
+        ai.enable_settler_founds_close_to_home();
+        ai.settler_home_sites.insert(uid, fallback);
         let acted = ai.score_seat_founds_early_step(&mut g, 0, uid);
         assert!(acted.is_some());
         assert_eq!(ai.settler_targets.get(&uid), Some(&site));
@@ -292,6 +295,7 @@ fn past_deadline_an_exposed_step_respects_a_barbarian_seen_last_turn() {
             // The starting tile is still inside the projected reach. This
             // board offers open ground a step back.
             assert!(g.wdist(g.units[&uid].pos, pos) > 3);
+            assert_eq!(ai.settler_home_sites.get(&uid), Some(&fallback));
             // The guard must not retire a legal destination. Play the
             // rest of the walk on this board once the danger clears.
             ai.hostile_last_seen.clear();
@@ -472,4 +476,41 @@ fn the_post_deadline_escape_keeps_a_guard_it_just_summoned() {
     assert_eq!(g.units[&guard].pos, here);
     assert_eq!(ai.summoned_guard_turn.get(&uid), Some(&g.turn));
     assert_eq!(ai.settler_targets.get(&uid), Some(&site));
+}
+
+#[test]
+fn a_home_walk_resuming_mid_turn_keeps_the_early_steps_progress() {
+    for home_site in [(3, 8), (14, 8)] {
+        let site = (13, 8);
+        let start = (9, 8);
+        let mut g = early_sites(&[home_site, site]);
+        for tile in g.map.tiles.values_mut() {
+            tile.river_edges = [false; 6];
+            tile.riverside = false;
+        }
+        g.host_observed = std::sync::Arc::new(g.map.tiles.keys().copied().collect());
+        let uid = g.spawn_test_unit("settler", 0, start);
+        let mut ai = seat(VictoryTarget::Science, true);
+        ai.enable_live_settler_capture_lessons();
+        ai.enable_settler_founds_close_to_home();
+        set_out(&mut ai, &g, uid, 18);
+        ai.settler_walk_clock.insert(uid, (g.turn - 18, g.turn, 18));
+        ai.settler_home_sites.insert(uid, home_site);
+        ai.settler_targets.insert(uid, home_site);
+
+        assert_eq!(ai.score_seat_founds_early_step(&mut g, 0, uid), Some(true));
+        assert_eq!(ai.settler_targets[&uid], site);
+        assert_eq!(g.units[&uid].pos, (10, 8));
+        // When the early rule yields, the ordinary walk spends the second
+        // movement point. A return to the origin cancels both steps in Civ VI.
+        assert_eq!(
+            ai.settler_founds_close_to_home_step(&mut g, 0, uid),
+            Some(true)
+        );
+        assert_eq!(g.units[&uid].pos, (11, 8));
+        // The site to the east would have kept us moving forward. Only
+        // the one to the west would have undone the first step.
+        let expected = if home_site == (3, 8) { site } else { home_site };
+        assert_eq!(ai.settler_targets[&uid], expected);
+    }
 }
