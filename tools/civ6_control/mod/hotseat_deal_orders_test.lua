@@ -695,6 +695,53 @@ CivvisControlConfig.HotseatAcceptsAiDeals = nil
 check("no ACCEPTED for any of these", logged("send:ACCEPTED"), 0)
 check("and each refusal written down", field(last("deal_refused"), "why"), "deal_not_human")
 
+-- In Single Player a peace ask can be the seat's last action. Its first
+-- look at its own pending terms is then the following turn.
+do
+	turn = 182
+	DealAgreementTypes.MAKE_PEACE = "peace"
+	local terms = {
+		{ kind = "agreements", sub = "peace", from = 1 },
+		{ kind = "agreements", sub = "peace", from = 2 },
+		{ kind = "gold", from = 2, amount = 1, duration = 30 },
+	}
+	working.outgoing = { [2] = { [1] = terms } }
+	pending = { [2] = { [1] = true } }
+	local offer = { turn = 181, items = terms }
+	CivvisSolo = { seat = 2, person = function() return 0 end,
+		fellow = function(p) return p == 1 end,
+		mail = function(a, b) if a == 2 and b == 1 then return offer end end }
+	CivvisControlConfig.SoloSeat = true
+	ExposedMembers.CivvisSoloTerms = function(a, b, expected)
+		if a == 2 and b == 1 and expected == terms then return terms end
+	end
+	local function read()
+		trade.seat.mine[1] = nil
+		return trade.seatBoard(player, 2, turn).outgoing[1]
+	end
+	local ask = read()
+	check("mail dates the pending treaty", ask.proposed_turn, 181)
+	check("one turn awaiting peace", ask.pending_turns, 1)
+	check("the payment stays on our side", ask.give[2].amount, 1)
+	turn = 183
+	check("keep the original date on later reads", trade.seatBoard(player, 2, turn).outgoing[1].proposed_turn, 181)
+	turn = 182
+	offer.items = {}
+	check("replaced offer has its own date", read().proposed_turn, turn)
+	offer.items = terms
+	terms[1].sub = "open_borders"
+	check("no mutual treaty", read().proposed_turn, turn)
+	terms[1].sub = "peace"
+	offer.turn = 183
+	check("no future send", read().proposed_turn, turn)
+	offer.turn = 181
+	CivvisControlConfig.SoloSeat = false
+	check("ordinary hotseat stays local", read().proposed_turn, turn)
+	CivvisControlConfig.SoloSeat = true
+	CivvisSolo.mail = function() error("unavailable") end
+	check("mail failure keeps the board", read().proposed_turn, turn)
+end
+
 print = realPrint
 if failures > 0 then
 	print(string.format("%d hotseat deal order check(s) failed", failures))

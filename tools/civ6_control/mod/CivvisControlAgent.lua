@@ -15259,44 +15259,47 @@ end
 local RIVER_W, RIVER_NW, RIVER_NE = 1, 2, 4;
 local RIVER_E, RIVER_SE, RIVER_SW = 8, 16, 32;
 
--- ★★★★ CLIFFS ARE HELD THE SAME WAY, and are read by the same function with
--- `edge = "Cliff"`: `IsWOfCliff`, `IsNWOfCliff` and `IsNEOfCliff` are what the
+-- ★★★★ CLIFFS ARE HELD THE SAME WAY. `IsWOfCliff`, `IsNWOfCliff` and `IsNEOfCliff` are what the
 -- shipped PlotToolTip reads for its "Cliff" line. No unit embarks or lands across
 -- one, except at a city on the hill. They were never exported, so the board
 -- planned those steps and the host walked the unit round: in 56 logged seats of
 -- 2026-12-22 a step between water and a Hills tile went another way 783 times
 -- in 1,819, and between water and flat ground 164 times in 3,353.
-local function riverMask(plot, edge)
-	edge = edge or "River";
-	local isW, isNW, isNE = "IsWOf" .. edge, "IsNWOf" .. edge, "IsNEOf" .. edge;
-	local mask = 0;
-	if try(function() return plot[isW](plot); end, false) then mask = mask + RIVER_W; end
-	if try(function() return plot[isNW](plot); end, false) then mask = mask + RIVER_NW; end
-	if try(function() return plot[isNE](plot); end, false) then mask = mask + RIVER_NE; end
-	-- The engine stores the other three edges on the neighbouring plot. Querying
-	-- those flags reveals no hidden terrain: all three segments are visibly on
-	-- this revealed plot. Without them a boundary tile can report `ri=true` and
-	-- `rv=0`, so the reconstructed board necessarily loses a known river.
-	local x, y = plot:GetX(), plot:GetY();
-	local west = try(function()
-		return Map.GetAdjacentPlot(x, y, DirectionTypes.DIRECTION_WEST);
-	end);
-	local northwest = try(function()
-		return Map.GetAdjacentPlot(x, y, DirectionTypes.DIRECTION_NORTHWEST);
-	end);
-	local northeast = try(function()
-		return Map.GetAdjacentPlot(x, y, DirectionTypes.DIRECTION_NORTHEAST);
-	end);
-	if west ~= nil and try(function() return west[isW](west); end, false) then
-		mask = mask + RIVER_E;
+local riverMask;
+do
+	local function adjacent(x, y, direction)
+		return Map.GetAdjacentPlot(x, y, DirectionTypes[direction]);
 	end
-	if northwest ~= nil and try(function() return northwest[isNW](northwest); end, false) then
-		mask = mask + RIVER_SE;
+	local function neighbour(x, y, direction)
+		local ok, plot = pcall(adjacent, x, y, direction);
+		if ok then return plot; end
 	end
-	if northeast ~= nil and try(function() return northeast[isNE](northeast); end, false) then
-		mask = mask + RIVER_SW;
+	local function read(plot, name)
+		local method = plot[name];
+		return method and method(plot);
 	end
-	return mask;
+	local function bit(plot, name, flag)
+		if plot then
+			local ok, set = pcall(read, plot, name);
+			if ok and set then return flag; end
+		end
+		return 0;
+	end
+	-- Read each neighbour once. Only the two flags for the shared edge are
+	-- visible from this plot. Protect each read independently so a missing
+	-- cliff method cannot hide a river or a different segment.
+	riverMask = function(plot, x, y)
+		local west = neighbour(x, y, "DIRECTION_WEST");
+		local northwest = neighbour(x, y, "DIRECTION_NORTHWEST");
+		local northeast = neighbour(x, y, "DIRECTION_NORTHEAST");
+		local rivers = bit(plot, "IsWOfRiver", RIVER_W) + bit(plot, "IsNWOfRiver", RIVER_NW)
+			+ bit(plot, "IsNEOfRiver", RIVER_NE) + bit(west, "IsWOfRiver", RIVER_E)
+			+ bit(northwest, "IsNWOfRiver", RIVER_SE) + bit(northeast, "IsNEOfRiver", RIVER_SW);
+		local cliffs = bit(plot, "IsWOfCliff", RIVER_W) + bit(plot, "IsNWOfCliff", RIVER_NW)
+			+ bit(plot, "IsNEOfCliff", RIVER_NE) + bit(west, "IsWOfCliff", RIVER_E)
+			+ bit(northwest, "IsNWOfCliff", RIVER_SE) + bit(northeast, "IsNEOfCliff", RIVER_SW);
+		return rivers, cliffs ~= 0 and cliffs or nil;
+	end
 end
 
 -- Return a resource only when this seat has unlocked its reveal technology.
@@ -16009,6 +16012,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					if not full then fresh = fresh + 1; end
 					index = index + 1;
 					local water = not refreshLand and try(function() return plot:IsWater(); end, false);
+					local rivers, cliffs = riverMask(plot, x, y);
 					chunk[index] = {
 						x = x, y = y,
 						-- The host's own six yields for this plot; see
@@ -16058,21 +16062,10 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						-- reads. Also carries observed district pillage, since rival
 						-- city records have no district list; nil on empty ground.
 						p = shared.pillaged,
-						-- This plot's own three river edges, as a bitmask: 1 = W,
-						-- 2 = NW, 4 = NE. See `riverMask` above for why the other
-						-- three edges do not need sending.
-						rv = riverMask(plot),
-						-- The same six edges for cliffs; absent where the plot has none.
-						cf = (function()
-							local mask = riverMask(plot, "Cliff");
-							if mask ~= 0 then return mask; end
-						end)(),
-						-- Whether ANY of the six edges carries a river, which is not
-						-- derivable from `rv` alone: a river running only along this
-						-- plot's E, SE or SW edge is recorded on the NEIGHBOUR's
-						-- flags, so `rv` is 0 here while the plot is still riverside.
-						-- Carried separately so a fresh-water check does not have to
-						-- wait for the neighbour to be revealed.
+						-- All six edges. Omit the cliff mask when none are present.
+						rv = rivers, cf = cliffs,
+						-- Keep the host's riverside flag even on builds where
+						-- individual edge reads are unavailable.
 						ri = try(function() return plot:IsRiver(); end, false),
 						-- ★★★★ WHICH LANDMASS. Without it CIVVIS read 200 of 776 tiles
 						-- as carrying a continent and the rest as none — the generated
@@ -19159,6 +19152,26 @@ CivvisTrade.seatRoom = function(player, turn, board)
 		board.strategic_caps = caps;
 	end
 end;
+-- A seat that finished on a peace request first sees it in its outbox
+-- next turn (P2 to P1 on turn 181). Keep the mail date so the worker
+-- can match a still pending treaty to its send. The working deal is
+-- reusable, so check both sides and every term, including any payment.
+CivvisTrade.peaceSentTurn = function(pid, other, turn, give, get)
+	local function treaty(items)
+		for _, item in ipairs(items) do
+			if item.type == "AGREEMENT" and item.name == "MAKE_PEACE" then return true; end
+		end
+	end
+	if not treaty(give) or not treaty(get) then return turn; end
+	return try(function()
+		local offer = CivvisSolo.mail(pid, other);
+		if offer and type(offer.items) == "table" and type(offer.turn) == "number"
+				and offer.turn < turn and ExposedMembers.CivvisSoloTerms(pid, other, offer.items) then
+			return offer.turn;
+		end
+		return turn;
+	end, turn);
+end;
 -- The `deals` board (nil outside hotseat), with its records once per turn.
 CivvisTrade.seatBoard = function(player, pid, turn)
 	if cfg.Hotseat ~= true or CivvisSeat.seat == nil then return nil; end
@@ -19194,7 +19207,11 @@ CivvisTrade.seatBoard = function(player, pid, turn)
 				if mine == nil and count == 0 then
 					ours = nil;
 				elseif mine == nil then
-					mine = { id = id, first = turn, give = give, get = get, round = 1 };
+					local first = turn;
+					if cfg.SoloSeat == true and kind == "civvis" then
+						first = CivvisTrade.peaceSentTurn(pid, other, turn, give, get);
+					end
+					mine = { id = id, first = first, give = give, get = get, round = 1 };
 					seat.mine[other] = mine;
 					seat.heard[other] = nil;
 				end
