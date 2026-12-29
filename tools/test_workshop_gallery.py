@@ -42,7 +42,12 @@ class WorkshopGalleryTest(unittest.TestCase):
         cards = gallery.cards_html()
         self.assertEqual(
             list(cards.keys()),
-            ["01-how-civvis-works.jpg", "02-three-step-setup.jpg", "03-eight-strategies.jpg"],
+            [
+                "01-how-civvis-works.jpg",
+                "02-three-step-setup.jpg",
+                "03-eight-strategies.jpg",
+                "04-real-civ6-and-simulator.jpg",
+            ],
         )
 
         # Card 1: core differentiation & myth-busters.
@@ -83,6 +88,11 @@ class WorkshopGalleryTest(unittest.TestCase):
         roster = cards["03-eight-strategies.jpg"]
         for name in sql_strategies:
             self.assertIn(name, roster)
+
+        # Card 4: connects real Civ VI verification with live browser simulator.
+        proof = cards["04-real-civ6-and-simulator.jpg"]
+        for phrase in ("Verified in Real Civ VI", "Try Live in Browser", "AI Debugger", "civvis.ai"):
+            self.assertIn(phrase, proof)
 
         # Single naming rule across all cards (never legacy CIVVIS Rivals).
         for filename, html_text in cards.items():
