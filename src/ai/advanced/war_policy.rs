@@ -493,7 +493,8 @@ impl AdvancedAi {
             if peaceful_lane
                 && tide <= 0
                 && !self.culture_leader_war_is_kept(g, pid, other)
-                && !self.home_war_contact_within(g, pid, 10, 6)
+                && ((large_nobarb && !feasible && !active_siege_on_other)
+                    || !self.home_war_contact_within(g, pid, 10, 6))
             {
                 return Some(format!(
                     "{no_siege} and our peaceful lane has no front to fight against {}",
