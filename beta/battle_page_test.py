@@ -232,6 +232,9 @@ class SetupPage(unittest.TestCase):
         self.assertIn('class="bt-mock-box" aria-hidden="true">✓</span> <span>Show CIVVIS strategies</span>', card)
         self.assertIn("What you'll see inside Civilization VI", visible)
         self.assertIn("all 8 strategy playbooks", visible)
+        self.assertIn("Match its city count early, watch which districts it stacks to spot its pivot, and keep pace in Science.", said(card))
+        self.assertIn('title="Open CIVVIS AI fix (Steam Workshop ID 3859997201) in a new tab"', card)
+        self.assertIn('title="Jump to the optional Windows and macOS desktop app install steps"', PAGE)
         compare = said(PAGE.split('id="ai-compare"', 1)[1].split("</section>", 1)[0])
         for phrase in ("How CIVVIS AI fix compares", "1. Fog of war enforced",
                        "2. CIVVIS engine plans offline", "3. Civ VI validates every rule",

@@ -2170,7 +2170,7 @@ function debugMoveWindows(bar) {
 // shows the one that is seated unless it is being chosen from.
 function debugOfferAgents(select, seated) {
   const offered = [...((document.getElementById("autoplaystrategy") || {}).options || [])]
-    .map(option => `<option value="${escapeAttr(option.value)}">${escapeAttr(option.textContent)}</option>`).join("");
+    .map(option => `<option value="${escapeAttr(option.value)}"${option.title ? ` title="${escapeAttr(option.title)}"` : ""}>${escapeAttr(option.textContent)}</option>`).join("");
   if (select.dataset.drawn !== offered) { select.dataset.drawn = offered; select.innerHTML = offered; }
   // A half seated with a gene flipped is offered that Civ AI too.
   debugOfferName(select, seated);
@@ -12126,9 +12126,9 @@ function moneyballMount() {
       <h2 class="mb-title">CIVVIS: <i>Moneyball</i></h2>
       <span class="mb-turn" id="mb-turn"></span>
       <div class="mb-tools">
-        <label>Turns a pick <select id="mb-turns"></select></label>
-        <label>Columns <select id="mb-columns"></select></label>
-        <details class="mb-rows"><summary>Stats</summary><div class="mb-row-list" id="mb-row-list"></div></details>
+        <label title="How many turns each strategy simulates ahead before you choose your next pick">Turns a pick <select id="mb-turns"></select></label>
+        <label title="How many anonymous AI strategies to compare side by side on each pick">Columns <select id="mb-columns"></select></label>
+        <details class="mb-rows"><summary title="Choose which empire stats appear as rows in the comparison table">Stats</summary><div class="mb-row-list" id="mb-row-list"></div></details>
         <button type="button" id="mb-names" aria-pressed="false" title="Show which player strategy each column is">Names</button>
         <button type="button" id="mb-away" aria-pressed="false" title="Fold the board up to look at the map">Map</button>
       </div>

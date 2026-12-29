@@ -559,6 +559,47 @@ impl AdvancedAi {
         {
             return true;
         }
+        // On large No-Barbarians planning boards under active Culture defense
+        // urgency, let `collective_activism`, `grand_opera`, `sports_media`,
+        // and `aesthetics` displace lower-ranked routine Diplomatic/Economic
+        // filler without ever touching core Science multipliers, loyalty
+        // Praetorium, or bankruptcy-drain cards.
+        if self.large_no_barbarians_planning_game(g)
+            && self.culture_defense_urgency(g, now.pid) > 0.0
+            && ranks_after
+            && !deck.leads_out_of_the_drain(current)
+            && !deck.answers_an_emergency(current)
+        {
+            if card == "collective_activism"
+                && slot == "diplomatic"
+                && matches!(
+                    current,
+                    "cryptography"
+                        | "gunboat_diplomacy"
+                        | "communications_office"
+                        | "charismatic_leader"
+                        | "diplomatic_league"
+                        | "containment"
+                        | "merchant_confederation"
+                )
+            {
+                return true;
+            }
+            if matches!(card, "grand_opera" | "sports_media" | "aesthetics")
+                && slot == "economic"
+                && matches!(
+                    current,
+                    "ecommerce"
+                        | "market_economy"
+                        | "triangular_trade"
+                        | "new_deal"
+                        | "caravansaries"
+                        | "urban_planning"
+                )
+            {
+                return true;
+            }
+        }
         // Under BBG 7.5.1, Collectivization (+4 Food/+4 Prod domestic routes +
         // +4 Gold all routes in any government) may displace lower-ranked
         // trade/economic filler, and Raj (+2 all yields +1 Food/Prod on CS

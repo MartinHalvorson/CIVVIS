@@ -16,6 +16,9 @@
 //! victory needs more visitors than the most cultured player keeps at home, and
 //! eight or more players with a bonus raise that bar faster than one seat can
 //! climb. `docs/eval/2026-12-29-large-table-lanes.md` has the games.
+//! So does a Culture seat of the Workshop mod at such a table, at every level and
+//! with Barbarians, where another CIVVIS rival plays too (`docs/CIV6_WORKSHOP.md`,
+//! "At a large table CultureShock plays for Science").
 //!
 //! A narrower rule, `culture-lane-hands-over-to-a-near-rival`, made the same
 //! change at every level when a rival's city stood within ten tiles of our
@@ -30,11 +33,12 @@ const LARGE_TABLE_PLAYERS: usize = 8;
 
 impl AdvancedAi {
     /// Whether a Culture victory is out of reach here from the start: a
-    /// free-for-all of [`LARGE_TABLE_PLAYERS`] or more without Barbarians, at a
-    /// level that gives the rivals a bonus. All of it is on the setup screen.
+    /// free-for-all of [`LARGE_TABLE_PLAYERS`] or more, either among several
+    /// CIVVIS rivals in Civilization VI or without Barbarians at a level that
+    /// gives the rivals a bonus. All of it is on the setup screen.
     fn culture_is_hopeless_at_a_large_table(&self, g: &Game, pid: usize) -> bool {
-        self.large_no_barbarians_planning_game(g)
-            && !Self::on_level_terms(g)
+        let table_of_ours = self.table_seats.len() > 1 && self.plays_as_a_live_seat(g, pid);
+        (table_of_ours || self.large_no_barbarians_planning_game(g) && !Self::on_level_terms(g))
             && Self::rivals_without_teams(g, pid)
                 .is_some_and(|rivals| rivals + 1 >= LARGE_TABLE_PLAYERS)
     }
@@ -58,7 +62,7 @@ impl AdvancedAi {
                if at_deity {
                    "deity-culture-lane-takes-science: at Deity the Culture lane won 0 of 53 live games"
                } else {
-                   "a large table with a rival bonus: the Culture lane won none of its games"
+                   "a large table: the Culture lane wins almost none of its games"
                },
                g.turn);
         self.retarget(VictoryTarget::Science);

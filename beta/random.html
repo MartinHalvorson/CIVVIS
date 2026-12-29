@@ -974,7 +974,7 @@
   }
   @media (max-width: 359px) { .rnd-research #res-window-self_play button, .rnd-research #res-window-ai button { padding: 0 4px; font-size: 11.5px; } }
   .rnd-research .res-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  @media (pointer: coarse) { .rnd-research .res-seg button { min-height: 36px; } }
+  @media (pointer: coarse) { .rnd-research .res-seg button { min-height: 36px; min-width: 36px; box-sizing: border-box; } }
   /* The level of Civilization VI's AI: a slider, Lv 4 Prince to Lv 8 Deity
      (operator, 2026-11-22: "should have a lv 1 to lv 8 slider at the top.
      defaults to 8"; 2026-11-23: "ai level in charts can go from lv 4 to lv
@@ -1513,7 +1513,7 @@
             <summary>How it is counted</summary>
             <p class="rank-note">
               The same games as the chart above. A dot is a leader CIVVIS met in <span id="civ-leaders-fewest"></span> games or more. It attacked us if it did so on our own land within 20 turns of any of the five readings, and was a friend if it was a declared friend or an ally at one of them.
-              A name or a colour is given to a leader clear of the average with every leader here compared at once; the rest may differ by luck. Leaders who attacked or befriended us often before November 20, 2026 did so after it too.
+              A name or a color is given to a leader clear of the average with every leader here compared at once; the rest may differ by luck. Leaders who attacked or befriended us often before November 20, 2026 did so after it too.
               Canada&#8217;s own ability allows it no surprise war.
             </p>
             <div class="civ-gap-wide" id="civ-leaders-figures"></div>
@@ -2059,7 +2059,7 @@
           <ul class="res-legend">
             <li><span class="res-linekey" style="background: var(--text)"></span>CIVVIS won</li>
             <li><span class="res-linekey is-dashed"></span><span data-say="{level} AI won">Lv 8 Deity AI won</span></li>
-            <li><span class="res-linekey is-wash" style="border-color: var(--muted); background: rgba(147, 163, 181, 0.16)"></span>CIVVIS self-play (in the victory&#8217;s colour)</li>
+            <li><span class="res-linekey is-wash" style="border-color: var(--muted); background: rgba(147, 163, 181, 0.16)"></span>CIVVIS self-play (in the victory&#8217;s color)</li>
           </ul>
           <div class="res-timing" id="res-timing"></div>
         </section>

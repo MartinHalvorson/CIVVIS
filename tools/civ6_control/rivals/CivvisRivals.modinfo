@@ -5,7 +5,7 @@
     <Teaser>Full custom Single Player AI engine (not an LLM). Runs 100% offline inside Civ VI - no separate app.</Teaser>
     <Description>CIVVIS replaces Single Player computer opponents with a fast, deterministic game AI (not an LLM) that plans cities, research, fair trades and unit moves under full fog of war. Runs 100% offline inside Civ VI with no separate app.
 
-Quick start: Open Single Player, then Create Game. Leave Choose AI on CIVVIS - civvis.ai lineup and start with Computer opponents. Disable other AI overhauls (RHAI, Real Strategy, AI+); UI mods like Quick Deals work.
+Quick start: Open Single Player, then Create Game. Leave Choose AI on CIVVIS - civvis.ai lineup and start with Computer opponents. Disable other AI overhauls (RomanHoliday's AI Rework / RHAI, Real Strategy, AI+); UI mods like Quick Deals work.
 
 In Advanced Setup, CIVVIS bonuses defaults to Match game difficulty. For zero AI cheats even on Deity, select Lv 4 (Prince) - No bonuses.
 

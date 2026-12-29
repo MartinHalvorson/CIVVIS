@@ -300,3 +300,45 @@ fn standalone_gene_does_not_enable_ordinary_campus_claims() {
         assert_eq!(g.cities[&cid].queue.first().cloned(), head);
     }
 }
+
+#[test]
+fn large_no_barbarians_science_waits_for_five_cities_before_campus_pauses_repeat_settler() {
+    let make_board = |barb: bool, cities: usize| {
+        let mut options = crate::game::GameOptions::new(6, 76, 48, 132_929, 250, 0);
+        options.barbarians = barb;
+        let mut g = Game::new_with(options);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        let mut first = 0;
+        for i in 0..cities {
+            let cid = g.found_city_for(0, (10 + (i as i32) * 8, 10), None);
+            if i == 0 {
+                first = cid;
+            }
+        }
+        g.board_written();
+        (g, first)
+    };
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_campus_before_repeat_settler();
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    let p = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 10,
+        assessed_turn: 35,
+    };
+
+    let (g3, cid3) = make_board(false, 3);
+    assert!(!ai.science_campus_pause_safe(&g3, 0, cid3, &p));
+    assert!(frozen.science_campus_pause_safe(&g3, 0, cid3, &p));
+    let (g3_barbs, cid3_b) = make_board(true, 3);
+    assert!(ai.science_campus_pause_safe(&g3_barbs, 0, cid3_b, &p));
+
+    let (g5, cid5) = make_board(false, 5);
+    assert!(ai.science_campus_pause_safe(&g5, 0, cid5, &p));
+}

@@ -1020,6 +1020,13 @@
        ground fills the gap to the next label: the stack paints as one band. */
     background: var(--deck-band); box-shadow: 0 0 0 var(--stop-gap) var(--deck-band);
   }
+  /* When the newcomer guide is open above the command card, let closed
+     section headers flow naturally below it instead of sticking over the
+     guide's links and colliding with the command card. */
+  html[data-guide="watch"] body:not(.watching-tactics) #side.deck-stops .side-scroll:has(> .sim-guide.watch[open]) > .sidebar-section:not([open]),
+  html[data-guide="play"] #side.deck-stops .side-scroll:has(> .sim-guide.play[open]) > .sidebar-section:not([open]) {
+    position: static; box-shadow: none;
+  }
   /* Below the last stuck label there is only the deck's own bottom inset, and
      the open section's text was showing through it. Each label under the open
      section paints the band down over that inset too; a later label covers
@@ -1313,6 +1320,9 @@
   #map-search:focus-within {
     border-color: #d7b66aa8; box-shadow: inset 0 1px #ffffff08, 0 0 0 2px #d7b66a24;
   }
+  #map-search:has(#map-search-input:focus-visible) {
+    outline: 2px solid var(--gold); outline-offset: 1px;
+  }
   #map-search.no-match { border-color: #a6545080; }
   .map-search-entry {
     display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center;
@@ -1323,6 +1333,7 @@
     display: grid; place-items: center; cursor: pointer; list-style: none;
     border-radius: 6px; color: var(--muted);
   }
+  .map-search-filters > summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   .map-search-filters > summary::-webkit-details-marker { display: none; }
   .map-search-filters > summary:hover,
   .map-search-filters[open] > summary { background: #ffffff0d; color: var(--text); }
@@ -1358,6 +1369,7 @@
   }
   #map-search-exclude::placeholder { color: #718078; font-weight: 650; }
   #map-search-exclude:focus { border-color: #d7b66aa8; }
+  #map-search-exclude:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   /* Open toward the menu so suggestions stay inside its scroller. */
   #map-search-suggestions {
     position: absolute; left: 0; right: 0; bottom: calc(100% + 5px); z-index: 30;
@@ -2733,6 +2745,7 @@
   .save-row input { flex: 1; min-width: 0; padding: 7px 9px; border-radius: 8px;
     color: var(--text); background: #0d1816; border: 1px solid #385149; outline: none; font-size: var(--type-control); }
   .save-row input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px #d7b66a1d; }
+  .save-row input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   .save-row button { margin: 0; }
   #saves-list { max-height: 420px; overflow-y: auto; }
   .save-entry { display: flex; align-items: center; gap: 7px; padding: 5px 0; border-bottom: 1px solid var(--line-soft); }
@@ -2952,8 +2965,9 @@
   .build-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 10px 12px; }
   .city-yields { display: grid; gap: 5px; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 9px; }
   /* When the city card narrows (e.g. 1024px desktop beside the minimap and
-     build drawer), six columns squeeze "PRODUCTION" past its button edge. */
-  @container (max-width: 390px) {
+     build drawer, or an 844x390 landscape phone split 50/50), six columns
+     squeeze "PRODUCTION" past its button edge. */
+  @container (max-width: 430px) {
     .city-yields { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
   }
   .city-yield-icon {
@@ -3453,7 +3467,7 @@
     .final-standings th, .final-standings td { padding-inline: 1.5px; }
   }
   @container final-standings (max-width: 300px) {
-    .final-standings :is(th, td).elo { display: none; }
+    .final-standings :is(th, td):is(.elo, .game-elo) { display: none; }
   }
   /* Each figure takes its word's own width: five equal shares of a phone ran
      two of them together, "PopulationTechnologies". */
@@ -3613,6 +3627,12 @@
     #winner .game-stats-grid { flex: none; grid-template-rows: none; gap: 8px; }
     #winner .game-stats-plot { flex: none; height: 130px; margin-top: auto; }
   }
+  @media (max-width: 640px) {
+    #winner .game-stats-grid { grid-template-columns: repeat(min(var(--gs-cols, 2), 2), minmax(0, 1fr)); }
+  }
+  @media (max-width: 359px) {
+    #winner .game-stats-grid { grid-template-columns: minmax(0, 1fr); }
+  }
   .winner-content > .game-stats {
     grid-area: stats; align-self: stretch; position: relative; display: flex; flex-direction: column;
     min-height: 0; margin-top: 10px; padding-top: 8px; border-top: 1px solid #d7b66a33;
@@ -3649,10 +3669,21 @@
     color: var(--muted); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
   }
   .game-stats-civ figcaption small span + span::before { content: "\00b7"; margin-right: 5px; }
-  .gs-by { color: #cbd3ce; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .gs-by { color: #cbd3ce; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .gs-won, .gs-out { margin-left: auto; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; }
   .gs-won { color: var(--gold-bright); }
   .gs-out { color: var(--muted); }
+  /* On fixed-height desktop grids (e.g. 10-16 players in 3-4 rows), keep the
+     agent/version line compact and single-line with ellipsis so each plot
+     keeps >= 60px of drawing height instead of staying blank. */
+  @media (min-width: 641px) and (min-height: 481px) {
+    .gs-civ { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .gs-by {
+      flex: 1 1 0; min-width: 0;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .gs-won, .gs-out { flex: none; white-space: nowrap; }
+  }
   /* The chart is drawn for the pixels of this box and laid over it, so the
      drawing never sets the size it was measured from. */
   .game-stats-plot { flex: 1; position: relative; min-height: 0; overflow: hidden; }
@@ -4241,6 +4272,7 @@
     color: var(--text); background: #0d1816; border: 1px solid #385149; outline: none;
   }
   #newgame-options input[type="number"]:focus { border-color: var(--gold); box-shadow: 0 0 0 3px #d7b66a1d; }
+  #newgame-options input[type="number"]:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   #newgame-options .setup-number-hint { display: block; margin-top: 3px; color: var(--faint); font-size: var(--type-label); line-height: 1.3; }
   /* The world's own seed, under the field it is no longer copied into. A
      class with `display` outranks the user agent's `[hidden]`, so the line
@@ -4519,6 +4551,7 @@
     flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid #3d5850; border-radius: 8px;
     background: #0b1a16; color: inherit; font: inherit;
   }
+  #pediaq:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   #pediabody { display: grid; flex: 1; grid-template-columns: minmax(180px, 1fr) 2fr; gap: 14px; min-height: 0; }
   #pedialist { min-width: 0; overflow-y: auto; padding-right: 4px; }
   #pedialist .pedia-cat {
@@ -6508,7 +6541,11 @@
   @media (prefers-reduced-motion: reduce) {
     .section-label.overlay-return-flash { animation-duration: .01ms; }
     #world-transition::before, .world-transition-mark::before,
-    .world-transition-mark::after, #world-transition-stage::after { animation: none; }
+    .world-transition-mark::after, #world-transition-stage::after,
+    .notice.blocking::before, .notice.blocking::after,
+    .sidebar-section[open] > .sec, .section-flash,
+    #empire.open, #diplomacy.open, .city-panel, .city-build,
+    #pedia.open, #tree.open, #trade.open, #capture-choice.open { animation: none; }
   }
   /* ═══════════════════════════════════════════════════════════════════════
      THE CIVILIZATION VI ARRANGEMENT
@@ -7549,14 +7586,30 @@
     body.civ6-frame #modeline { left: 8px; right: 60px; bottom: calc(var(--above-unit) + 58px); width: auto; max-width: none; transform: none; border-radius: 14px; }
   }
   @media (pointer: coarse) {
-    .civtop-btn::after { content: ""; position: absolute; inset: -6px -3px; }
+    .civtop-btn::after { content: ""; position: absolute; inset: -6px -6px; }
     .ubar-next::after { content: ""; position: absolute; inset: -5px; }
     body.civ6-frame #ubar > button { min-height: 36px; min-width: 36px; box-sizing: border-box; }
     .lens-choice { min-height: 38px; box-sizing: border-box; }
     .empire-tabs button { min-height: 36px; box-sizing: border-box; }
     #pediaq { min-height: 36px; box-sizing: border-box; }
+    #pedialist button { min-height: 36px; box-sizing: border-box; }
+    #treehead button, #pediahead button, .trade-head button { min-height: 36px; box-sizing: border-box; }
+    #side .section-back { min-width: 36px; min-height: 36px; box-sizing: border-box; }
+    .sim-guide summary { padding: 10px 4px; }
+    #side select, #side button.mini, .save-entry button,
+    #side input:not([type="checkbox"], [type="radio"], [type="range"]) { min-height: 36px; box-sizing: border-box; }
+    #side :is(.victory-option, .mod-option, .overlay-option, .setting-row, .hud-column-item label) { min-height: 36px; box-sizing: border-box; }
+    .map-search-entry { padding-right: 40px; }
+    .map-search-filters > summary { width: 36px; height: 36px; }
+    #map-search-input, #map-search-exclude, #map-search-civ { min-height: 36px; height: 36px; box-sizing: border-box; }
+    #zoomctl button, #skynav button { min-width: 36px; min-height: 36px; box-sizing: border-box; }
+    #zoomctl-main > button, #spin-wrap { flex: 0 0 36px; width: 36px; height: 36px; }
     body.civ6-frame #actionpanel .action-option { min-height: 36px; box-sizing: border-box; }
     .city-head button { min-width: 36px; min-height: 36px; box-sizing: border-box; }
+    .city-tools button { min-height: 36px; box-sizing: border-box; }
+    .build-tabs button { min-height: 36px; box-sizing: border-box; }
+    .build-queue-mode { min-height: 36px; box-sizing: border-box; }
+    summary.city-group-head { min-height: 36px; align-items: center; box-sizing: border-box; }
     .trade-filter { min-height: 36px; box-sizing: border-box; }
     .empire-card-actions button { min-height: 36px; box-sizing: border-box; }
     #map-lenses button, #map-lens-sets button, #district-lens-list button { min-height: 36px; height: auto; box-sizing: border-box; }
@@ -8296,14 +8349,14 @@
   </div>
   <div class="side-scroll">
     <details class="sim-guide watch">
-      <summary>What is this? · How to watch</summary>
+      <summary title="Expand or collapse a quick guide to watching and inspecting this live AI simulator">What is this? · How to watch</summary>
       <p>This live browser simulator runs fast, fair <cite>Civilization VI</cite> rules games to build and test CIVVIS&#8217;s deterministic, no-cheat AI opponents (not an LLM) &#8212; no install needed.</p>
       <p>Click <b>Watch as</b> beside any civilization to see through its fog of war, or press <b>Pause</b> and open <b>AI strategy</b> to inspect its turn-by-turn plan and reasoning. <b>Game setup</b> starts a custom world.</p>
       <p class="by-finger">Press and hold a button to read what it does.</p>
       <p><a href="/battle-civvis-ai-in-civ-6" target="_top">Play this AI in Civ 6 (free Steam mod)</a> · <a href="debugger" target="_top">AI Debugger</a> · <a href="/home" target="_top">Home &amp; Elo</a></p>
     </details>
     <details class="sim-guide play">
-      <summary>AI Debugger · First steps</summary>
+      <summary title="Expand or collapse a quick guide to playing, delegating turns, and branching timelines">AI Debugger · First steps</summary>
       <p>You play one civilization while CIVVIS&#8217;s deterministic, no-cheat AI (not an LLM) runs the rest under full fog of war. Choose a strategy under <b>Civ AI</b> and pick a turn on the timeline to let it play your seat up to that turn.</p>
       <p>Jump back to any earlier turn and choose <b>Branch</b> to compare two AI strategies side by side from the exact same board.</p>
       <p class="by-finger">Press and hold a button to read what it does.</p>
@@ -8334,7 +8387,7 @@
           <button type="button" id="league-game" title="Practice 4v4 in CPL seat order with no difficulty bonuses. Watch simultaneous AI planning or take a seat for sequential turns. Standard map, Online speed, Balanced starts, New world, no Barbarians, minimum disasters and CPL practice rules."><span class="lbl">8P League 4v4</span> <span class="sub">New Game</span></button>
         </div>
         <div class="spec-controls">
-          <button class="primary" id="specpause">⏸&#xFE0E; Pause</button>
+          <button class="primary" id="specpause" title="Pause or resume the live AI simulation to inspect the map, cities, and AI reasoning">⏸&#xFE0E; Pause</button>
           <button id="restart-sim" title="Start a new game with the same settings, on a fresh map"><span class="lbl">Restart sim</span><span class="sub">same settings</span></button>
         </div>
         <script>
@@ -8388,7 +8441,7 @@
          closing the open one leaves the column folded. `initSidebarSections`
          holds the same rule where the attribute is not understood yet. -->
     <details class="sidebar-section" id="setupsec" data-section="game-settings" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Configure player count, map type, speed, AI strategies, rules, and difficulty bonuses, then start a new world">
         <span class="section-title"><span class="section-icon" aria-hidden="true">⚙</span><span>Game setup</span></span>
         <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8779,7 +8832,7 @@
          deck while the section opened by itself saved it open, and a saved
          value beats the markup. -->
     <details class="sidebar-section" id="politicssec" data-section="world-politics-v4" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="View diplomatic relations, friendships, alliances, grievances, and active wars between all civilizations">
         <span class="section-title"><span class="section-icon" aria-hidden="true">⚖</span><span>World politics</span></span>
         <span class="section-meta"><span class="event-scope" id="politicsscope"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8796,7 +8849,7 @@
          record of what happened. Reading downward follows a decision from its
          active plan through the evidence that changed or carried it forward. -->
     <details class="sidebar-section" id="strategysec" data-section="active-strategy" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Inspect any civilization&#8217;s active victory plan, turn-by-turn reasoning, and decision weights">
         <span class="section-title"><span class="section-icon" aria-hidden="true">◆</span><span id="strategytitle">AI strategy</span></span>
         <span class="section-meta"><span class="event-scope" id="strategyscope"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8846,7 +8899,7 @@
     </details>
 
     <details class="sidebar-section" id="warsec" data-section="war-log" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Track war declarations, battles, city captures, and peace treaties turn by turn">
         <span class="section-title"><span class="section-icon" aria-hidden="true">⚔</span><span>War log</span></span>
         <span class="section-meta"><span class="event-scope" id="warscope"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8870,7 +8923,7 @@
     </details>
 
     <details class="sidebar-section" id="eventsec" data-section="event-log" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Browse major world events: founded cities, completed wonders, religions, eras, and victories">
         <span class="section-title"><span class="section-icon" aria-hidden="true">☷</span><span>Game event log</span></span>
         <span class="section-meta"><span class="event-scope" id="eventscope"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8892,7 +8945,7 @@
     </details>
 
     <details class="sidebar-section" id="govsec" data-section="government" style="display:none" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Inspect the current civilization&#8217;s government tier, slotted policy cards, and legacy bonuses">
         <span class="section-title"><span class="section-icon" aria-hidden="true">♜</span><span>Government</span></span>
         <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8904,7 +8957,7 @@
          sections sit together near the foot of the deck, under the game's own
          record. -->
     <details class="sidebar-section" data-section="display-settings" name="deck-section">
-      <summary class="section-label" id="display-settings-header">
+      <summary class="section-label" id="display-settings-header" title="Adjust simulator speed, camera, tile overlays, HUD columns, and interface text size">
         <span class="section-title"><span class="section-icon" aria-hidden="true">◈</span><span>Display Settings</span></span>
         <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -9096,7 +9149,7 @@
       </div>
     </details>
     <details class="sidebar-section" id="maplensessec" data-section="map-lenses" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Overlay settler desirability, religion, appeal, continent, empire, or power views on the map">
         <span class="section-title"><span class="section-icon" aria-hidden="true">◎</span><span>Map lenses</span></span>
         <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -9180,7 +9233,7 @@
     </details>
 
     <details class="sidebar-section" id="shortcutsec" data-section="keyboard-shortcuts" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="See hotkeys for pausing, stepping turns, camera controls, lenses, and dialogs">
         <span class="section-title"><span class="section-icon" aria-hidden="true">⌨</span><span>Keyboard shortcuts</span></span>
         <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>

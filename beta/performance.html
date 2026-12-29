@@ -1181,6 +1181,7 @@
   @media (pointer: coarse) {
     .fine > summary, .res-details summary { padding: 9px 0; }
     .res-fold > summary { min-height: 36px; box-sizing: border-box; }
+    .perf-earlier a { min-height: 36px; align-items: center; box-sizing: border-box; }
     .speed-aim a { display: inline-flex; align-items: center; min-height: 36px; }
     .foot-link { min-height: 36px; }
   }
@@ -1576,7 +1577,7 @@
             <p class="speed-gap-head"><b id="speed-gap-times"></b> <span id="speed-gap-title"></span></p>
             <p class="speed-gap-why">The simulator is the rules and the AI with no application around them: a turn takes it far less work, its one thread never waits on another, and there is nothing to launch or draw.</p>
             <div class="speed-gap-bars" id="speed-gap-bars"></div>
-            <ul class="perf-keys" id="speed-gap-keys" aria-label="What the bars&#8217; colours are"></ul>
+            <ul class="perf-keys" id="speed-gap-keys" aria-label="What the bars&#8217; colors are"></ul>
             <div class="perf-tiles speed-gap-facts" id="speed-gap-facts"></div>
             <details class="fine">
               <summary>How it is counted</summary>
@@ -4017,7 +4018,8 @@
         note.textContent = "Where a turn goes is measured on " + count(goes.games) + " of " + days(goes.from, goes.to) + ", from their recordings: the mean over games of each game’s own mean. "
           + "It leaves out the launch and the ending, which the tile’s turn has in it. CIVVIS decides from the moment it has the board to the moment its orders are back."
           + (plain && slowest ? " Against each AI it is measured over turns 1 to " + fmt(goes.rival_turns) + ", on up to ten games at each of Lv " + plain.levels[0] + " to " + plain.levels[1] + ", the levels counting alike. The other seats took "
-            + rivals.map((r) => turnTime(r.a_turn[0]) + " with " + (r.name || "Civilization VI’s own AI")).join(", ") + "; CIVVIS decided in " + turnTime(Math.min(...rivals.map((r) => r.a_turn[2]))) + " to " + turnTime(Math.max(...rivals.map((r) => r.a_turn[2]))) + "." : "");
+            + rivals.map((r) => turnTime(r.a_turn[0]) + " with " + (r.name || "Civilization VI’s own AI")).join(", ") + "; CIVVIS decided in " + turnTime(Math.min(...rivals.map((r) => r.a_turn[2]))) + " to " + turnTime(Math.max(...rivals.map((r) => r.a_turn[2]))) + "."
+            + (rivals.some((r) => typeof r.name === "string" && r.name.startsWith("RHAI")) ? " (RHAI is RomanHoliday\u2019s AI Rework.)" : "") : "");
         note.hidden = false;
         document.getElementById("perf-turn").hidden = false;
         const plot = document.getElementById("perf-turn-plot");
