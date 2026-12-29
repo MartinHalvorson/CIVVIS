@@ -53,9 +53,10 @@ Steam Workshop subscription, with no external app required.
 * The camera follows visible rival movements and combat. It respects your
   off-turn combat camera setting, Quick Movement and Quick Combat. Move the
   map while rivals play and it stops following until you have left the map
-  alone for eight seconds, or closed the city you opened. Attacks on your own
-  units are still shown, as in Civ VI. The mod filters rival notifications
-  during the brief switch at the end of a turn.
+  alone for eight seconds. If you open a city during a rival's turn, the
+  camera waits until you close it. Attacks on your own units are still
+  shown, as in Civ VI. You can keep looking around the map as each rival
+  finishes. The mod filters rival notifications during the brief switch.
 * In Barbarian Clans, anti-cavalry camp defenders stay on guard. The change
   leaves scouts and raiding parties in the field alone.
 
@@ -107,6 +108,13 @@ army can go to war earlier. Uncheck **CIVVIS competition tactics**
 in **Single Player → Advanced Setup** for the civvis.ai settings.
 **Faster CIVVIS turns** works independently.
 
+If the interface flashing between rivals bothers you, check **Hide HUD
+between turns** in **Single Player → Advanced Setup** before starting a game.
+The main interface and yield icons disappear once when the first CIVVIS
+opponent starts. They stay off until your next turn. You can still watch
+the map, answer leaders and press Esc to open the pause menu. The option
+starts off and older saves keep their usual interface.
+
 New Single Player and Hot Seat games have **Show CIVVIS strategies** on
 by default. After you meet a CIVVIS opponent, hover over their leader portrait
 at the top right. Below the usual name you’ll see a line like
@@ -124,6 +132,9 @@ built-in planner's orders for a rival. Civ VI can decline individual orders.
 **Connected** confirms only that the mod answered a request for priorities.
 The mod plans units, cities and deals on your computer. Large empires
 can take longer to play. You can look around your empire while a rival plans.
+While you pan or zoom, the built-in planner can pause more often so the
+map updates sooner. It resumes its usual pace when the camera stops or
+the game is running slowly.
 The interface and sound normally stay steady as each rival ends its turn.
 If the game refuses to end a turn, you may see a brief pause while CIVVIS
 retries and keeps the rival's information private. For faster planning in
@@ -1506,10 +1517,11 @@ Saves are ordinary Single Player saves.
    covers the rival's HUD and yield layers during the switch, and restores
    them on return. Normally this all happens between draws, without a fade
    or a volume change. The game keeps the player's city banners, technology
-   tree and position in the civics tree. The mod restores an inspected
-   city without moving the camera if the player still owns the city and
-   has no newer selection. It rebuilds the notification list on return
-   only if the player's alerts changed during the switch.
+   tree and position in the civics tree. The mod keeps the camera where
+   you left it, even between tiles. It restores the city you were inspecting
+   if you still own it and have no newer selection. The city panel refreshes
+   without sliding in again. The mod rebuilds the notification list on
+   return only if your alerts changed during the switch.
 5. If a change spans a draw, the mod keeps the view protected. If the
    callback never comes or the turn stays open, it checks for outstanding
    diplomacy and can retry with the rival held local. In that case the

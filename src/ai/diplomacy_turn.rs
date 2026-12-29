@@ -767,7 +767,12 @@ fn request_choice(g: &Game, pid: usize, proposal: &EmergencyProposal) -> Option<
         // A Betrayal Emergency asks the target's friends too.
         Some("B:oppose".to_string())
     } else if proposal.eligible.contains(&pid) {
-        Some("A:support".to_string())
+        let vote = if g.ffa_must_oppose(proposal) {
+            "B:oppose"
+        } else {
+            "A:support"
+        };
+        Some(vote.to_string())
     } else {
         None
     }

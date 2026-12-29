@@ -57,7 +57,7 @@ use std::thread::{self, ScopedJoinHandle};
 
 use crate::action_space::kind_name;
 use crate::ai::{run_game, Ai};
-use crate::game::{Action, Game, PlanningRole, UnitDelta};
+use crate::game::{Action, Game, PlanningRole, UnitDelta, UnitSnapshot};
 use crate::rng::Rng;
 use crate::setup::TurnStructure;
 
@@ -65,6 +65,8 @@ mod identity;
 use identity::Bindings;
 mod moves;
 pub use moves::StepRefusals;
+mod observed;
+pub use observed::{step_observed_cycle, step_observed_cycle_with_limit};
 
 /// What became of every action the seats planned, over a whole game.
 ///
@@ -252,7 +254,7 @@ pub fn run_structured_jobs<A: Ai + Send>(
             run_game(g, ais);
             None
         }
-        TurnStructure::Simultaneous => Some(run_simultaneous(g, ais, jobs)),
+        TurnStructure::Simultaneous => Some(run_simultaneous_observed(g, ais, jobs, |_| {})),
     }
 }
 
@@ -296,8 +298,17 @@ struct PlannedSeat {
 }
 
 impl PlannedSeat {
-    fn record(mut world: Game, seat: usize, ai: &mut impl Ai) -> Self {
+    fn record(world: Game, seat: usize, ai: &mut impl Ai) -> Self {
         let unit_snapshot = world.units.snapshot();
+        Self::record_with_snapshot(world, seat, ai, unit_snapshot)
+    }
+
+    fn record_with_snapshot(
+        mut world: Game,
+        seat: usize,
+        ai: &mut impl Ai,
+        unit_snapshot: UnitSnapshot,
+    ) -> Self {
         let mark = world.log.len();
         ai.take_turn(&mut world, seat);
         let actions = world
@@ -560,10 +571,6 @@ fn close_seat_turn(g: &mut Game, seat: usize, forced: &mut u64) -> bool {
         *forced += 1;
     }
     false
-}
-
-fn run_simultaneous<A: Ai + Send>(g: &mut Game, ais: &mut [A], jobs: usize) -> SimultaneousCensus {
-    run_simultaneous_with(g, ais, jobs, |_| {})
 }
 
 /// A simultaneous game played the way [`crate::ai::run_game_observed`]
@@ -1301,6 +1308,27 @@ mod tests {
             ready,
             "every ready seat needs its own active worker when the budget permits it"
         );
+    }
+
+    /// The nightly's map 20261229152: only the Diplomatic victory was on,
+    /// nobody had won it at the turn limit, and the game had no result.
+    #[test]
+    fn a_game_without_score_is_drawn_at_the_turn_limit() {
+        for (score, jobs) in [(false, 1), (false, 2), (true, 1)] {
+            let mut g = simultaneous_game(33, 2);
+            g.victory_conditions = crate::game::VictoryConditions {
+                science: false,
+                culture: false,
+                religious: false,
+                diplomatic: true,
+                domination: false,
+                score,
+            };
+            let mut ais = BasicAi::fleet(&g);
+            run_structured_jobs(&mut g, &mut ais, jobs).expect("a census");
+            assert_eq!(g.is_draw(), !score);
+            assert_eq!(g.winner.is_some(), score);
+        }
     }
 
     /// A worker failure must reach the caller rather than leaving the main

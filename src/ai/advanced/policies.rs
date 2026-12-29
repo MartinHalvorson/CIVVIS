@@ -724,15 +724,22 @@ impl AdvancedAi {
             "moksha" if g.base_ruleset.uses_bbg() && strategy == GrandStrategy::Culture => &[
                 "connoisseur",
                 "divine_architect",
+                "curator",
                 "citadel_of_god",
                 "patron_saint",
+            ],
+            "moksha" if g.base_ruleset.uses_bbg() && strategy == GrandStrategy::Religion => &[
+                "citadel_of_god",
+                "patron_saint",
+                "connoisseur",
+                "divine_architect",
                 "curator",
             ],
             "moksha" if g.base_ruleset.uses_bbg() => &[
-                "citadel_of_god",
                 "connoisseur",
-                "patron_saint",
                 "divine_architect",
+                "citadel_of_god",
+                "patron_saint",
                 "curator",
             ],
             "moksha" => &[
@@ -1092,17 +1099,34 @@ impl AdvancedAi {
                 }
             }
 
-            if let Some(promotion) = self.governor_promotion_for_board(g, pid, strategy, primary) {
-                if g.apply(
-                    pid,
-                    &Action::PromoteGovernor {
-                        governor: Name::new(primary),
-                        promotion: Name::new(&promotion),
-                    },
-                )
-                .is_ok()
+            // Under BBG, Pingala carries Science only while Moksha owns +15%
+            // Culture and Connoisseur (+1 Culture/pop). Once our first two
+            // governors have their 2-promotion foundations, appoint the 3rd
+            // regional anchor (Moksha on Science/Expansion/Conquest, Reyna on
+            // Culture) before finishing the primary's remaining tree — except
+            // when a victory closer (`space_initiative` after Rocketry or
+            // Culture `curator`) is ready on the primary.
+            let bbg_third_anchor_first = g.base_ruleset.uses_bbg()
+                && self.plays_planning_rules()
+                && g.players[pid].governor_roster.len() < 3
+                && !(primary == "pingala"
+                    && g.players[pid].techs.contains(&crate::name!("rocketry")))
+                && !(primary == "moksha" && strategy == GrandStrategy::Culture);
+            if !bbg_third_anchor_first {
+                if let Some(promotion) =
+                    self.governor_promotion_for_board(g, pid, strategy, primary)
                 {
-                    continue;
+                    if g.apply(
+                        pid,
+                        &Action::PromoteGovernor {
+                            governor: Name::new(primary),
+                            promotion: Name::new(&promotion),
+                        },
+                    )
+                    .is_ok()
+                    {
+                        continue;
+                    }
                 }
             }
 
@@ -1123,6 +1147,24 @@ impl AdvancedAi {
                         &Action::AppointGovernor {
                             governor: Name::new(&governor),
                             city,
+                        },
+                    )
+                    .is_ok()
+                    {
+                        continue;
+                    }
+                }
+            }
+
+            if bbg_third_anchor_first {
+                if let Some(promotion) =
+                    self.governor_promotion_for_board(g, pid, strategy, primary)
+                {
+                    if g.apply(
+                        pid,
+                        &Action::PromoteGovernor {
+                            governor: Name::new(primary),
+                            promotion: Name::new(&promotion),
                         },
                     )
                     .is_ok()
