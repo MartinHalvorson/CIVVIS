@@ -127,12 +127,9 @@ local function keepMap()
 	pcall(UI.LookAtPlot, view.x, view.y, view.combatZoom or view.zoom, 0.0, true);
 	view.moving = false;
 end
--- The camera follows the rivals only while the person leaves the map alone:
--- they may be looking around their empire (#11799). No event says who moved
--- it, so watch the tile it is over while a rival thinks. On its way to where
--- we or CameraManager sent it, it never gets farther from there. Any other
--- move is the person's. Following waits until they have let the map rest for
--- PAUSE seconds, and while a city or unit they inspected stays selected.
+-- A glide to a visible move can cross several tiles. Its distance to
+-- the target should never increase. Once the map has stopped, even a
+-- small pan or zoom is the player's. Pause following for PAUSE seconds.
 local gaze = { left = 0, PAUSE = 8 };
 -- False means nothing selected. Nil means we have not seen the
 -- selection yet, for example during a reload.
@@ -151,7 +148,8 @@ function gaze.watch(open, dt)
 		if old.restore and UI.GetMapZoom() == old.zoom then UI.RestoreMapZoom(); end
 	end
 	if type(open) ~= "table" or Game.GetLocalPlayer() ~= open.person or (view and not view.back) then
-		gaze.x, gaze.wx = nil, nil;
+		gaze.x, gaze.wx, gaze.zoom = nil, nil, nil;
+		if type(open) ~= "table" then gaze.goal = nil; end
 		return;
 	end
 	local wx, wy = UI.GetMapLookAtWorldTarget();
@@ -160,24 +158,32 @@ function gaze.watch(open, dt)
 	if id ~= gaze.city then gaze.opened = id and gaze.city ~= nil; end
 	if unit ~= gaze.unit then gaze.picked = unit and gaze.unit ~= nil; end
 	gaze.city, gaze.unit = id, unit;
-	if gaze.x and x and (x ~= gaze.x or y ~= gaze.y) then
-		local goal, far = gaze.goal, Map.GetPlotDistance;
-		-- The last tile may be off by one, for the tilt of the camera.
-		if not goal or far(x, y, goal.x, goal.y) > math.max(1, far(gaze.x, gaze.y, goal.x, goal.y)) then
-			gaze.left, gaze.goal = gaze.PAUSE, nil;
-		end
+	local zoom = UI.GetMapZoom and UI.GetMapZoom();
+	local pan = gaze.wx and gaze.wy and wx and wy and (math.abs(wx - gaze.wx) + math.abs(wy - gaze.wy)) or 0;
+	local scale = zoom and gaze.zoom and math.abs(zoom - gaze.zoom) or 0;
+	local moving = pan > 0.01 or scale > 0.0001;
+	local goal = gaze.goal;
+	local changed = gaze.x and x and (x ~= gaze.x or y ~= gaze.y);
+	local away = false;
+	if changed and goal then
+		local far = Map.GetPlotDistance;
+		-- The last tile can be off by one because of the camera tilt.
+		away = far(x, y, goal.x, goal.y) > math.max(1, far(gaze.x, gaze.y, goal.x, goal.y));
+	end
+	if away or (not goal and (changed or pan > 0.1)) or (scale > 0.001 and not (goal and goal.zoom)) then
+		gaze.left, gaze.goal = gaze.PAUSE, nil;
+	elseif goal and not gaze.battle and dt > 0 then
+		-- Ignore jitter where the glide ends. A slow draw alone
+		-- cannot settle the camera before it starts to move.
+		goal.rest = (moving or changed) and 0 or (goal.rest or 0) + math.min(dt, 0.1);
+		if goal.rest >= 0.25 then gaze.goal = nil; end
 	end
 	gaze.x, gaze.y = x, y;
-	-- Panning and zooming can keep the same tile under the cursor.
-	-- Only compare consecutive draws. A movement event also calls
-	-- watch with zero elapsed time to check whether it may pan.
-	if dt > 0 and cfg.SoloEmbedded == true then
-		local zoom = UI.GetMapZoom and UI.GetMapZoom();
-		local moving = gaze.wx and gaze.wy and wx and wy
-			and (math.abs(wx - gaze.wx) + math.abs(wy - gaze.wy) > 0.01
-				or (zoom and gaze.zoom and math.abs(zoom - gaze.zoom) > 0.0001));
+	-- A movement event can check the camera before the next UI
+	-- update. Keep the previous draw for the planner's time budget.
+	if dt > 0 then
 		gaze.wx, gaze.wy, gaze.zoom = wx, wy, zoom;
-		return moving;
+		if cfg.SoloEmbedded == true then return moving; end
 	end
 end
 -- PlotInfo.lua:507-522,667-687 and MinimapPanel.lua / More Lenses draw
@@ -610,6 +616,7 @@ if cfg.RequireHarness == true then
 				zoom, prior = level, current;
 			end);
 		end
+		gaze.goal.zoom = zoom ~= nil;
 		if view and not view.back then
 			view.wx, view.wy = nil, nil; -- the new visible action takes precedence
 			view.x, view.y, view.combatZoom = x, y, zoom;

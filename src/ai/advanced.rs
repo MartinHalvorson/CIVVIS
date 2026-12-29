@@ -15518,7 +15518,21 @@ impl AdvancedAi {
         }
     }
 
-    fn culture_government_match(g: &Game, pid: usize, objective: GrandStrategy) -> Option<String> {
+    fn culture_government_match(
+        &self,
+        g: &Game,
+        pid: usize,
+        objective: GrandStrategy,
+    ) -> Option<String> {
+        // Under BBG 7.5.1, Democracy and Digital Democracy both carry zero
+        // `tourism_intolerance`, whereas Communism/Fascism/Synthetic
+        // Technocracy carry 30-40% intolerance. Leaving a zero-intolerance
+        // Culture government to match one rival doubles the average
+        // intolerance penalty across a 10-player field and gives up Digital
+        // Democracy's +2 Tourism per district.
+        if self.plays_planning_rules() && g.base_ruleset.uses_bbg() {
+            return None;
+        }
         (objective == GrandStrategy::Culture)
             .then(|| {
                 g.players
@@ -15558,7 +15572,8 @@ impl AdvancedAi {
         // Gathering Storm penalty between distinct Tier 3/4 governments.
         // Lower-tier governments have zero intolerance and do not justify
         // giving up the stronger late-game government effects.
-        let culture_match = Self::culture_government_match(g, pid, objective)
+        let culture_match = self
+            .culture_government_match(g, pid, objective)
             .filter(|government| unlocked(government));
 
         let has_faith_army_or_religion = g.players[pid].religion.is_some()
