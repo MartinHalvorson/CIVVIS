@@ -837,16 +837,16 @@ function syncScenarioMenu() {
 }
 function scenarioBriefMarkup(scenario) {
   const forces = scenario.forces.map((force, index) =>
-    `<div class="scenario-force"><strong>${escapeAttr(force.label)}</strong>` +
-    `<small>${escapeAttr(scenario.civs[index])} · ${escapeAttr(force.commander)}</small>` +
+    `<div class="scenario-force"><strong>${escapeAttr(force.label)}</strong> ` +
+    `<small>${escapeAttr(scenario.civs[index])} · ${escapeAttr(force.commander)}</small> ` +
     `<small>${force.units.map(titleCase).map(escapeAttr).join(" · ")}</small></div>`).join("");
   const weather = (scenario.disasters || [])
     .map(kind => SCENARIO_WEATHER_LABELS[kind] || titleCase(kind).toLowerCase())
     .join(" · ");
   return `<h4>${escapeAttr(scenario.name)} · ${escapeAttr(scenario.date)}</h4>` +
-    `<div class="scenario-brief-facts"><span>${escapeAttr(scenario.location)}</span><span>${escapeAttr(scenarioTerrainName(scenario.terrain))}</span>` +
-    `<span>${escapeAttr(scenario.turns)} recommended turns</span><span>${escapeAttr(scenario.width)}×${escapeAttr(scenario.height)} chart</span>` +
-    (weather ? `<span title="The weather the real battle is remembered for — the one disaster class this arena still runs">Historical weather: ${escapeAttr(weather)}</span>` : "") +
+    `<div class="scenario-brief-facts"><span>${escapeAttr(scenario.location)}</span> <span>${escapeAttr(scenarioTerrainName(scenario.terrain))}</span> ` +
+    `<span>${escapeAttr(scenario.turns)} recommended turns</span> <span>${escapeAttr(scenario.width)}×${escapeAttr(scenario.height)} chart</span>` +
+    (weather ? ` <span title="The weather the real battle is remembered for — the one disaster class this arena still runs">Historical weather: ${escapeAttr(weather)}</span>` : "") +
     `</div>` +
     `<p class="scenario-brief-objective"><strong>Objective:</strong> ${escapeAttr(scenario.objective)}</p>` +
     `<p class="scenario-brief-lede">${escapeAttr(scenario.summary)}</p>` +
@@ -7582,7 +7582,7 @@ function emergencyRow(emergency, seat) {
       : `military unit in ${target}’s land, 5 for each attack on its cities and 5 for each of its units killed`}.` +
       ` If they win, any score above 0 earns ${state.players[seat]?.civ === "Canada" ? 200 : 100} Favor.`
     : seat === emergency.target ? ` If they do not, ${SPEC ? `${target} earns` : "you earn"} 200 Favor.` : "");
-  return `<div class="row"><span class="muted">${REQUEST_NAMES[emergency.kind] || titleCase(emergency.kind)}</span>` +
+  return `<div class="row"><span class="muted">${REQUEST_NAMES[emergency.kind] || titleCase(emergency.kind)}</span> ` +
     `<b>${target} · ${turnsLeftWords(emergency.ends)}${progress}</b></div><div class="action-sub">${escapeAttr(words)}</div>`;
 }
 // What calling a Special Session for a request leads to.
@@ -7632,7 +7632,7 @@ function competitionRow(running, seat) {
     ? "" : competitionWords(running.kind);
   const asker = Number.isInteger(running.target) && running.target !== seat
     ? ` for ${state.players[running.target]?.civ || `player ${running.target}`}` : "";
-  return `<div class="row"><span class="muted">${COMPETITION_NAMES[running.kind] || titleCase(running.kind)}${asker}</span>` +
+  return `<div class="row"><span class="muted">${COMPETITION_NAMES[running.kind] || titleCase(running.kind)}${asker}</span> ` +
     `<b>${ours}${ahead} · ${turnsLeftWords(running.ends)}</b></div>${words ? `<div class="action-sub">${words}</div>` : ""}`;
 }
 
