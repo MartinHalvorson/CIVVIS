@@ -1563,6 +1563,8 @@ end
 -- breath came too late (single-dev5 t1 and t2).
 local function finish(open, dt)
 	if leaving(open) then return; end
+	-- The waits below are over once the talk is asked for.
+	if open.quiet and open.quiet ~= "loud" then quietly(open, dt); return; end
 	-- A player's Earth Satellite reveals every plot. Publishing two
 	-- changes of visibility on a Huge map took 2.7 s, charged to the
 	-- next frame. One slow draw cannot tell us the core refused our

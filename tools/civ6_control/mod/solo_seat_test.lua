@@ -950,10 +950,14 @@ for _, embedded in ipairs({true, false}) do
 		-- A talk with a rival it knows comes first.
 		if mode == "met" then h.strangers = { [3] = true, [4] = true } end
 		h.agent.UI.RequestAction("end")
-		for _ = 1, 60 do
-			h.frame(.05)
+		local spent = 0
+		for _ = 1, 300 do
+			h.frame(.01); spent = spent + .01
+			if mode == "quiet" and h.slot[2] == 3 then h.human[2] = true end
 			if h.over or open.prepared then break end
 		end
+		-- The timer before a switch does not hold it up.
+		if embedded and mode == "quiet" then assert(spent < .1, spent) end
 		local function again(turn, moved)
 			h.turn, h.localPlayer = turn, 0
 			h.close(2); h.toFirst(); h.agent.UI.RequestAction("end")
