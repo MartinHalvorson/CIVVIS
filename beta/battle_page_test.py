@@ -195,6 +195,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn("no API keys", said(card))
         self.assertEqual(len(re.findall(r'<li class="bt-ws-step">', card)), 3)
         self.assertEqual(len(re.findall(r'<div class="bt-screen">', card)), 3)
+        self.assertIn('class="bt-mock-box" aria-hidden="true">✓</span> <span>Show CIVVIS strategies</span>', card)
         self.assertIn("What you'll see inside Civilization VI", visible)
         self.assertIn("all 8 strategy playbooks", visible)
         compare = said(PAGE.split('id="ai-compare"', 1)[1].split("</section>", 1)[0])

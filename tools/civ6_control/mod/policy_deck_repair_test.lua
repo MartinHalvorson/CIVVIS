@@ -486,5 +486,63 @@ assert(ok and reason == "policy_deck" and #host.calls == before + 2)
 assert(#host.calls[#host.calls].clear == 8 and host.calls[#host.calls].add[8] == nil)
 assert(not CivvisPolicy.settleDeck(317, 50))
 
+-- A save can already have lost the effects. The icons survive loading
+-- and the government never changes again. A missing per-unit discount
+-- is independent evidence even if the current army costs nothing.
+local treasury = {}
+function player:GetTreasury() return treasury end
+function treasury:GetMaintDiscountPerUnit()
+	if host.brokenTreasury then error("no treasury") end
+	return host.discount
+end
+local function loaded(t, index, discount)
+	CivvisPolicy.full_deck = nil
+	host.turn, host.slots[2], host.discount = t, index, discount
+	observe(t)
+end
+before = #host.calls
+host.obsolete, host.unlockCost, host.changeMade = nil, 0, false
+loaded(318, 10, 0)
+assert(CivvisPolicy.settleDeck(318, 51) and #host.calls == before + 1,
+	"loaded Conscription had no discount and no prior government to compare")
+local sent = host.calls[#host.calls]
+assert(#sent.clear == 8 and sent.add[1] == 110)
+for i, index in ipairs(host.slots) do assert(sent.add[i - 1] == policyRows[index].Hash) end
+assert(not CivvisPolicy.settleDeck(318, 51.4))
+host.turn = 319
+observe(319)
+assert(not CivvisPolicy.settleDeck(319, 52) and #host.calls == before + 1, "no repeated submission")
+
+-- Confirm once at the first free opportunity. Recheck the discount
+-- then, as the game can also restore the effects on its own.
+before = #host.calls
+host.unlockCost = 275
+loaded(320, 2, 0)
+assert(not CivvisPolicy.settleDeck(320, 53))
+host.turn, host.unlockCost = 321, 0
+observe(321)
+assert(CivvisPolicy.settleDeck(321, 54) and #host.calls == before + 1)
+assert(host.calls[#host.calls].add[1] == 102 and not CivvisPolicy.settleDeck(321, 54.4))
+before = #host.calls
+loaded(322, 2, 0)
+host.discount = 2
+assert(not CivvisPolicy.settleDeck(322, 55))
+loaded(323, 10, 1)
+assert(not CivvisPolicy.settleDeck(323, 56))
+loaded(324, 10, nil)
+assert(not CivvisPolicy.settleDeck(324, 57))
+host.brokenTreasury = true
+loaded(325, 10, 0)
+assert(not CivvisPolicy.settleDeck(325, 58))
+host.brokenTreasury, host.multi = false, true
+loaded(326, 10, 0)
+assert(not CivvisPolicy.settleDeck(326, 59))
+host.multi = false
+loaded(327, 10, 0)
+policyRows[11] = { PolicyType = "POLICY_AGOGE", Index = 11, Hash = 111, GovernmentSlotType = "SLOT_MILITARY" }
+policyRows.POLICY_AGOGE = policyRows[11]
+host.slots[2] = 11
+assert(not CivvisPolicy.settleDeck(327, 60) and #host.calls == before)
+
 realPrint(staged and "policy_deck_repair_test: packaged policies ok"
 	or "ok   policy repairs, native locks and government and civic transitions preserve slot ordering")
