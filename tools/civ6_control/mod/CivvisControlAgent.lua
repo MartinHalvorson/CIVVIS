@@ -5335,6 +5335,17 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 				end
 			end
 		end);
+		stackState = {
+			pid = pid, slotCounts = slotCounts, plotCounts = plotCounts,
+			nonSettlerMovers = nonSettlerMovers,
+		};
+		return stackState;
+	end
+	-- Most failed holds have no illegal stack. Look for threats only when
+	-- a unit actually has an exit to evaluate, once per parking pass.
+	local function visibleHostiles(st)
+		if st.hostiles ~= nil then return st.hostiles; end
+		local pid = st.pid;
 		local hostiles = {};
 		if pid ~= nil and type(PlayerManager) == "table"
 				and type(PlayerManager.GetAliveIDs) == "function"
@@ -5350,15 +5361,11 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 					);
 					if hostile then
 						eachUnit(other, function(ou)
+							-- WorldInput.lua:1041 requires both the plot and the unit.
+							if not CivvisUnitVisible(pid, ou) then return; end
 							local ox = try(function() return ou:GetX(); end, -1);
 							local oy = try(function() return ou:GetY(); end, -1);
 							if type(ox) ~= "number" or type(oy) ~= "number" or ox < 0 or oy < 0 then return; end
-							local vis = (type(CivvisUnitVisible) == "function" and CivvisUnitVisible(pid, ou) == true)
-								or try(function()
-									return PlayersVisibility ~= nil and PlayersVisibility[pid] ~= nil
-										and PlayersVisibility[pid]:IsVisible(ox, oy) == true;
-								end, false) == true;
-							if not vis then return; end
 							local outype = try(function() return ou:GetUnitType(); end, nil);
 							local oinfo = outype ~= nil and GameInfo.Units[outype] or nil;
 							local combat = (oinfo ~= nil and ((tonumber(oinfo.Combat) or 0) > 0
@@ -5372,11 +5379,8 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 				end
 			end
 		end
-		stackState = {
-			pid = pid, slotCounts = slotCounts, plotCounts = plotCounts,
-			nonSettlerMovers = nonSettlerMovers, hostiles = hostiles,
-		};
-		return stackState;
+		st.hostiles = hostiles;
+		return hostiles;
 	end
 	local function unstackUnit(unit, id)
 		if not cfg.CivvisDecides
@@ -5432,7 +5436,7 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 						and not impassable and domainOk and ownerOk
 						and (st.slotCounts[nskey] or 0) == 0 then
 					local safe, minDist = true, 10;
-					for _, h in ipairs(st.hostiles) do
+					for _, h in ipairs(visibleHostiles(st)) do
 						local d = type(plotDistance) == "function" and plotDistance(nx, ny, h.x, h.y)
 							or try(function() return Map.GetPlotDistance(nx, ny, h.x, h.y); end, 0);
 						if d <= 0 then safe = false; break; end
