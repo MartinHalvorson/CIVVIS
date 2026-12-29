@@ -6156,6 +6156,7 @@ const STRANGE_STYLE = `
   }
   #strange-hud select { min-width: 0; max-width: 100%; background: #060d0b; }
   #strange-hud button:hover:not(:disabled) { border-color: ${STRANGE_GOLD}; }
+  #strange-hud :is(button, select, a):focus-visible { outline: 2px solid ${STRANGE_GOLD}; outline-offset: 2px; }
   #strange-hud button:disabled { opacity: .38; cursor: default; }
   #strange-hud .strange-card { border: 1px solid #35504a; border-radius: 12px; background: #07110fd9; }
   #strange-hud .strange-title {
@@ -6557,6 +6558,20 @@ const STRANGE_STYLE = `
   #strange-hud .strange-steps [data-strange="first"], #strange-hud .strange-steps [data-strange^="era-"] { padding: 0 7px; }
   #strange-hud .strange-steps button i { font-style: normal; font-size: 9px; letter-spacing: -.15em; margin: 0 4px 0 -1px; }
   #strange-hud .strange-steps [data-strange="era-on"] i { margin: 0 0 0 4px; }
+  /* Below 960px the title card narrows enough that the four middle step
+     buttons (-10, -1, +1, +10) would crush to ellipses on one row; split
+     into two balanced rows (Era jumps over turn steps) so every label stays
+     readable. */
+  @media (max-width: 960px) {
+    #strange-hud .strange-steps { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; }
+    #strange-hud .strange-steps [data-strange="first"],
+    #strange-hud .strange-steps [data-strange="era-back"],
+    #strange-hud .strange-steps [data-strange="era-on"] { grid-row: 1; grid-column: span 4; padding: 0 4px; }
+    #strange-hud .strange-steps [data-strange="back10"],
+    #strange-hud .strange-steps [data-strange="back1"],
+    #strange-hud .strange-steps [data-strange="on1"],
+    #strange-hud .strange-steps [data-strange="on10"] { grid-row: 2; grid-column: span 3; }
+  }
   #strange-hud .strange-title .strange-say { margin-top: 7px; color: #9fb3ab; font-size: 11px; min-height: 2.5em; }
   /* Operator 2026-11-26: "move "to the fork" up to be below the title on the
      left. move futures up to be right of this. then the -10, -1, 1, 10 line.
@@ -9959,7 +9974,7 @@ function strangeDraw() {
 // over the line, clear of the turn written on it and of Send it. Room is
 // kept on the left for the numbers up the side and under it for the turns.
 function strangeClimbPlot(g) {
-  const top = Math.max(16, strange.treeTop ?? 16) + 6, bottom = g.cy - 58;
+  const top = Math.max(16, strange.treeTop ?? 16) + 6, bottom = g.cy - 66;
   let left = 14, right = g.W - 14;
   for (const card of strange.cards) {
     if (card.bottom <= top || card.top >= bottom) continue;
@@ -10085,16 +10100,21 @@ function strangeScaleFlip(log = !strange.log) {
 // The scale's button stands beside what the climb is of, in the climb's
 // corner, and is out of sight while the climb has no room to be drawn. It is
 // moved only when where it stands has changed.
-function strangeScalePlace(left, middle) {
-  const at = left === null ? "" : `${Math.round(left)},${Math.round(middle)}`;
-  if (strange.scaleAt === at) return;
+function strangeScalePlace(left, middle, fallbackLeft = left, maxRight = Infinity) {
   const button = strange.hud && strange.hud.querySelector('[data-strange="scale"]');
   if (!button) return;
+  let x = left, y = middle;
+  if (x !== null) {
+    const wide = button.offsetWidth || 68;
+    if (x + wide > maxRight) { x = fallbackLeft; y = middle + 16; }
+  }
+  const at = x === null ? "" : `${Math.round(x)},${Math.round(y)}`;
+  if (strange.scaleAt === at) return;
   strange.scaleAt = at;
   button.hidden = at === "";
   if (at === "") return;
-  button.style.left = `${Math.round(left)}px`;
-  button.style.top = `${Math.round(middle) - 9}px`;
+  button.style.left = `${Math.round(x)}px`;
+  button.style.top = `${Math.round(y) - 9}px`;
 }
 // The turn the pointer is on in the climb, or null off it.
 function strangeClimbTurn(x, y) {
@@ -10299,13 +10319,13 @@ function strangePaint(time) {
       pen.fillText(String(Math.round(turn)), x, plot.bottom + 11);
     }
     pen.globalAlpha = .8; pen.fillStyle = "#9fb3ab"; pen.textAlign = "right";
-    pen.fillText("TURN", plot.right, plot.bottom + 24);
+    pen.fillText("TURN", plot.right, plot.bottom + 21);
     // What the climb is of, in the corner: the column the table is sorted by.
     pen.font = "800 11px system-ui, sans-serif"; pen.textAlign = "left"; pen.fillStyle = STRANGE_GOLD; pen.globalAlpha = .95;
     const named = `${label.toUpperCase()}${key === strange.sort.key ? (strange.sort.down ? " ▼" : " ▲") : ""}`;
     pen.fillText(named, plot.left + 6, plot.top + 8);
-    // The scale's button stands beside it.
-    strangeScalePlace(plot.left + 6 + pen.measureText(named).width + 10, plot.top + 8);
+    // The scale's button stands beside it, or neatly beneath it on narrow widths.
+    strangeScalePlace(plot.left + 6 + pen.measureText(named).width + 10, plot.top + 8, plot.left + 6, plot.right);
     // The eras the followed world has been through, each named where it began.
     pen.font = "600 10px system-ui, sans-serif";
     for (const era of (split.panes[follow].marks || {}).eras || []) {
