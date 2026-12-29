@@ -1582,6 +1582,27 @@ end
 -- while it waits, and the agent acts on what is published. With no seat to play it
 -- stays hidden (`show`), and costs a game without the program nothing at all.
 local since, seat, peeked, pulsed, drawn = nil, nil, 0, 0, 0;
+-- Civ VI's End Turn button names every *person* it is waiting for, and a rival CIVVIS
+-- plays is marked as one for its turn: WAITING FOR JOHN CURTIN, met or not
+-- (ActionPanel.lua:777, `SetEndTurnWaiting`). With no other person in the game the
+-- button says PLEASE WAIT, so it says that here. The panel has no wildcard include and
+-- a Mod can replace it, so its words are put right and its file is left alone.
+local function quietButton(open)
+	if GameConfiguration.IsAnyMultiplayer() then return; end
+	local me = type(open) == "table" and open.person or home();
+	-- For the length of a switch the panel speaks to the rival.
+	if me == nil or Game.GetLocalPlayer() ~= me then return; end
+	local p = Players[me];
+	if p == nil or not p:IsAlive() or p:IsTurnActive() then return; end
+	local text = ContextPtr:LookUpControl("/InGame/ActionPanel/EndTurnText");
+	local wait = Locale.Lookup("LOC_ACTION_PANEL_PLEASE_WAIT");
+	if text == nil or text:GetText() == wait then return; end
+	text:SetText(wait);
+	-- A name too long for the button is in full in the label's own tooltip.
+	text:SetToolTipString(nil);
+	local button = ContextPtr:LookUpControl("/InGame/ActionPanel/EndTurnButton");
+	if button ~= nil then button:SetToolTipString(Locale.Lookup("LOC_ACTION_PANEL_PLEASE_WAIT_TOOLTIP")); end
+end
 ContextPtr:SetUpdate(function(dt)
 	-- Load Game can replace the shared turn before this context shuts down.
 	if X.CivvisSoloMark ~= thisMark then return; end
@@ -1595,6 +1616,7 @@ ContextPtr:SetUpdate(function(dt)
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
 	updateView(open, dt);
+	pcall(quietButton, open);
 	-- A slow handoff can finish on the first frame of our own turn.
 	if hideHUD then betweenTurns(open); end
 	local panning;
