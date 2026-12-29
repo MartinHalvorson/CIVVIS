@@ -366,8 +366,13 @@ GameEvents.CivvisSoloPressed.Add(function(pid)
 		if not open.borrowed then
 			PlayerManager.SetLocalPlayerAndObserver(open.seat);
 			open.borrowed = true;
-			-- Keep the map in the person's fog (Debug/Map.ltp:54).
-			PlayerManager.SetLocalObserverTo(open.person);
+			-- The paired return below already restores both in this
+			-- operation. Setting the observer separately made Civ VI
+			-- publish the map twice (14,130 plot changes instead of
+			-- 7,221 after an Earth Satellite on Huge). Only a seat
+			-- held across updates needs the separate observer pin
+			-- (Debug/Map.ltp:54).
+			if not open.paired then PlayerManager.SetLocalObserverTo(open.person); end
 		end
 		-- What it has to say to another rival (CivvisSoloSeat.lua, `act`).
 		local words = open.words or {};

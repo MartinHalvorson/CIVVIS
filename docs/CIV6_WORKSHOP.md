@@ -1412,8 +1412,10 @@ Saves are ordinary Single Player saves.
    what it sees to its planner. The built-in planner receives this in memory.
    Only the app path needs to exchange events and orders with another process.
 4. After marking the next rival, the game core finishes the current rival's
-   moves. It makes the rival local and returns control to the person in
-   one operation. The UI processes those two changes in order. It sends
+   moves. It makes the rival local and returns both the local player and
+   the observer to the person in one operation. An extra observer change
+   here would make Civ VI process the map twice, especially costly after
+   **Launch Earth Satellite**. The UI handles the two changes in order. It sends
    **End Turn** during the first change, when the right rival is local
    and still active. The mod filters rival notifications before the request,
    covers the rival's HUD and yield layers during the switch, and restores
@@ -1425,7 +1427,8 @@ Saves are ordinary Single Player saves.
    only if the player's alerts changed during the switch.
 5. If a change spans a draw, the mod keeps the view protected. If the
    callback never comes or the turn stays open, it checks for outstanding
-   diplomacy and can retry with the rival held local. During a longer
+   diplomacy and can retry with the rival held local. In that case the
+   game core separately keeps the person as the observer. During a longer
    switch the mod protects the camera, input and map, temporarily lowers
    effects, ambience and speech, then restores the player's settings.
    A waiting strip appears only for switches lasting at least 0.3 seconds.

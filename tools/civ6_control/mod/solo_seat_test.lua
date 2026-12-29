@@ -154,7 +154,10 @@ local function game(refuse, set, X0)
 				g.observer, g.localPlayer = id, id
 				if g.lag then g.pendingLocal, g.localPlayer = id, 0 end
 			end,
-			SetLocalObserverTo = function(id) g.observer = id end,
+			SetLocalObserverTo = function(id)
+				g.pins = (g.pins or 0) + 1
+				g.observer = id
+			end,
 			GetAliveMajorIDs = function() return { 0, 1, 2, 3, 4, 5 } end,
 			GetWasEverAliveMajors = function() return { Players[0], Players[1], Players[2], Players[3], Players[4], Players[5] } end,
 		},
@@ -441,6 +444,10 @@ local function privacy(embedded, yields, volume, quit, changes)
 		-- Gameplay finishes the whole operation before either change is
 		-- published to the UI. Nothing may fade while the request waits.
 		local queued = {}
+		local message
+		if changes == "late" then
+			h.X.CivvisSoloOpen.words = {function() message = h.localPlayer end}
+		end
 		shared.PlayerManager.SetLocalPlayerAndObserver = function(id)
 			queued[#queued + 1] = id
 			switch(id)
@@ -452,6 +459,8 @@ local function privacy(embedded, yields, volume, quit, changes)
 			if #queued > 0 then break end
 		end
 		assert(table.concat(queued, ",") == "1,0" and #h.sent == 0 and h.X.CivvisSoloViewer == 0)
+		assert(not h.pins and h.observer == 0, "the paired return already restores the observer")
+		assert(message == (changes == "late" and 1 or nil))
 		fire(h.hooks.changed, 0) -- an echo before the first change
 		h.frame(.5); h.frame(.5)
 		assert(h.X.CivvisSoloViewer == 0 and #h.sent == 0 and writes == 0, "slow pending publication")
@@ -536,7 +545,8 @@ local function privacy(embedded, yields, volume, quit, changes)
 	h.agent.UI.RequestAction("end")
 	for _ = 1, 12 do h.frame(0.1) end
 	assert(borrowed == 1 and not h.exposed and h.over, "the rival became local before the shield was ready")
-	assert(not on and added == 1 and restored == 0 and h.observer == 0, "a rival's notifications reached the panel")
+	assert(not on and added == 1 and restored == 0 and h.observer == 0 and h.pins == 1,
+		"a longer switch must keep the person's observer and alerts")
 	exact(0)
 	-- A lens refresh can re-enable yields before the next frame.
 	toggle(71, true); toggle(72, true); assert(not on and not city, "yield flash on a lens refresh")
