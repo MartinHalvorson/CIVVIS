@@ -9,6 +9,8 @@ from fit import (FLOORS, FOLDS, INPUTS, KNOTS, LATE, LATE_FROM, NEWCOMER, PER_LO
 
 #: Rows of a game the pairs are fitted on: neighbours in time say the same thing.
 PAIR_ROWS = 7
+#: What a kind of table may have beside its size: `Kind`'s bonus, faithless and house.
+RULES = [(True, False, False), (False, False, True), (False, True, False), (True, True, False), (False, True, True)]
 #: What a point of rating, and of bonus, is thought to be worth before any game is read.
 GUESS = (2.0, 2.0)
 
@@ -103,12 +105,12 @@ def every_kind(known: dict, usual: dict) -> dict:
     for size in SIZES:
         tables.setdefault(Kind(size), known.get(Kind(6), usual))
     for size in SIZES:
-        for rule in (Kind(size, True), Kind(size, False, True), Kind(size, True, True)):
+        for rule in (Kind(size, *rule) for rule in RULES):
             if rule in tables:
                 continue
             table = tables[Kind(size)]
-            for one in (Kind(6, True), Kind(6, False, True)):
-                if one in known and (one.bonus and rule.bonus or one.faithless and rule.faithless):
+            for one in (Kind(6, bonus=True), Kind(6, house=True), Kind(6, faithless=True)):
+                if one in known and any(mine and its for mine, its in zip(one[1:], rule[1:])):
                     of = tables[Kind(6)]
                     table = {"strength": table["strength"] * known[one]["strength"] / of["strength"],
                              "win": np.maximum(table["win"] + known[one]["win"] - of["win"], 0),
@@ -346,8 +348,7 @@ def rate(corpus: Corpus, name: str) -> None:
 def check(games: list[dict], model: dict) -> int:
     """Whether `game_elo.rs` reads these games as this file does, by the shipped model."""
     corpus = Corpus(games, {seat: elo for game in games for seat, elo in zip(game["seats"], game["ratings"])})
-    tables = {str(kind): kind for kind in (Kind(size, bonus, faithless) for size in SIZES
-                                           for bonus in (False, True) for faithless in (False, True))}
+    tables = {str(kind): kind for kind in (Kind(size, *rule) for size in SIZES for rule in [(), *RULES])}
     held = {"tables": {tables[name]: {what: np.array(values) for what, values in table.items()}
                        for name, table in model["tables"].items()},
             "play": np.array(model["play"]), "unsure": np.array(model["unsure"])}
@@ -363,7 +364,9 @@ def check(games: list[dict], model: dict) -> int:
             delta = told["final"][index] if ending else told["delta"][at]
             for place_, seat in enumerate(sample["seats"]):
                 pairs_ = [(seat.get("game_elo"), corpus.elo[index, place_] + delta[place_])]
-                if not ending and seat["alive"]:
+                # With one of the house's own seats hidden a person's table is another kind.
+                known = not (corpus.kinds[index].house and game["seats"][place_] == "house")
+                if not ending and seat["alive"] and known:
                     pairs_.append((seat.get("game_elo_unrated"), alone[place_]["own"][at] + alone[place_]["delta"][at]))
                 for engine, here in pairs_:
                     if engine is None:

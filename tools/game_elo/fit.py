@@ -16,9 +16,10 @@ What each number is for is in `docs/ELO.md`, "Game Elo". In short:
   which says more about how strong a player is than the final score does.
 * `strength` is what a point of published rating, and of a difficulty's bonus, is worth
   at the table, and how much of either shows in who finishes ahead of whom.
-* These three are made for each kind of table: by its size, by whether anybody plays
-  with a bonus the others lack, and by whether faith can win. A kind starts from what
-  all the games say and moves as far as its own games push it.
+* These three are made for each kind of table: by its size, by whether it is a person's
+  (one seat against the site's own rivals) or one where anybody plays with a bonus the
+  others lack, and by whether faith can win. A kind starts from what all the games say
+  and moves as far as its own games push it.
 * `play` reads an Elo off the board alone, for a player nothing has rated, and
   `unsure` is its standard error. Such a player is taken for one of its rivals' own
   level until the board says otherwise.
@@ -72,7 +73,7 @@ RAMP = 10.0
 #: The sizes of table fitted. The engine takes the nearest.
 SIZES = [2, 4, 6, 8]
 #: How many games' worth of pull what all the games say has on one kind of table.
-PULL = 100.0
+PULL = 30.0
 #: The say that tables shaped like a person's have in what an unrated player's empire is
 #: worth: one rated agent among house rivals. The other tables are nine seats in ten.
 PERSON = 0.95
@@ -96,15 +97,36 @@ def read(paths: list[str]) -> list[dict]:
     return games
 
 
+def odds_before(game: dict, turn: float, now: list[float]) -> np.ndarray:
+    """The odds the page gave before it had this forecast (`odds.rs`), which the recorded
+    ones are where everybody is rated. With the site's own rivals at the table it took
+    everybody for equals, so the ratings the recorder used come back out."""
+    now = np.array(now)
+    if "house" not in game["seats"]:
+        return now
+    limit = game["max_turns"] or 250 * STRETCH[game["speed"]]
+    fade = 1 - 0.5 * min(turn / limit, 1.0)
+    now = now * np.exp(-fade * (np.array(game["ratings"]) - 1500) / PER_LOGIT)
+    return now / max(now.sum(), 1e-300)
+
+
 class Kind(NamedTuple):
-    """A kind of table. `docs/ELO.md`, "The forecast", says why these three."""
+    """A kind of table. `docs/ELO.md`, "The forecast", says why these."""
 
     size: int
     bonus: bool = False
     faithless: bool = False
+    #: One seat against the site's own rivals, bonuses or not: what a person sits down to.
+    house: bool = False
 
     def __str__(self) -> str:
-        return str(self.size) + " bonus" * self.bonus + " faithless" * self.faithless
+        return str(self.size) + " bonus" * self.bonus + " house" * self.house + " faithless" * self.faithless
+
+    @classmethod
+    def of(cls, game: dict, bonus: np.ndarray) -> Kind:
+        house = game["seats"].count("house") >= game["players"] - 1
+        return cls(min(SIZES, key=lambda size: abs(size - game["players"])), bool(np.ptp(bonus)) and not house,
+                   not game["victories"].get("religious", False), house)
 
 
 class Corpus:
@@ -133,13 +155,11 @@ class Corpus:
         self.game = np.array([row[0] for row in rows])
         self.now = np.zeros((len(rows), self.most))
         self.board = self.boards(rows)
-        for at, (_, _, seats) in enumerate(rows):
-            self.now[at, : len(seats)] = [seat["now"] for seat in seats]
+        for at, (index, turn, seats) in enumerate(rows):
+            self.now[at, : len(seats)] = odds_before(games[index], turn, [seat["now"] for seat in seats])
         self.last = self.boards([(index, game["end_turn"], game["last"]["seats"])
                                  for index, game in enumerate(games)])
-        self.kinds = [Kind(min(SIZES, key=lambda size: abs(size - game["players"])),
-                           bool(np.ptp(self.bonus[index][self.dealt[index]])),
-                           not game["victories"].get("religious", False)) for index, game in enumerate(games)]
+        self.kinds = [Kind.of(game, self.bonus[index][self.dealt[index]]) for index, game in enumerate(games)]
         #: Every game counts once, however long it went on.
         self.weight = 10.0 / np.bincount(self.game, minlength=count)[self.game]
         #: The seat whose rating is hidden where that is measured: the person's, where one

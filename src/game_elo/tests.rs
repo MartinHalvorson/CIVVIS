@@ -274,3 +274,30 @@ fn a_religious_clock_is_believed_less_as_the_game_goes_on() {
     // One that is there is there.
     assert_eq!(soonest(&game, &[("religious", f64::from(game.turn))]), 0.0);
 }
+
+/// One seat against the site's own rivals is a person's table, bonuses or not. With a
+/// rated agent among the rivals it is not, and every kind has its numbers.
+#[test]
+fn a_persons_table_is_a_kind_of_its_own() {
+    let mut game = game_of(4, vec![]);
+    let named = |game: &Game, rating: &dyn Fn(usize) -> Option<f64>| {
+        kind(game, &seated(game, rating, |_| vec![]))
+    };
+    let house = |pid: usize| if pid == 0 { None } else { house_elo() };
+    let chosen = |pid: usize| if pid < 2 { Some(1500.0) } else { house_elo() };
+    assert_eq!(named(&game, &house), "4 house");
+    assert_eq!(named(&game, &chosen), "4");
+    game.difficulty = "deity".to_string();
+    game.human_seats.insert(0);
+    assert_eq!(named(&game, &house), "4 house");
+    assert_eq!(named(&game, &chosen), "4 bonus");
+    game.victory_conditions.religious = false;
+    assert_eq!(named(&game, &house), "4 house faithless");
+    for size in SIZES {
+        for rule in ["", " bonus", " house"] {
+            for faith in ["", " faithless"] {
+                assert!(model().tables.contains_key(&format!("{size}{rule}{faith}")));
+            }
+        }
+    }
+}

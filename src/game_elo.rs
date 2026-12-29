@@ -365,6 +365,7 @@ fn seated(
                 position,
                 own: rating(pid),
                 rated: rating(pid).is_some(),
+                house: rating(pid).is_some() && rating(pid) == house_elo(),
                 bonus: odds::handicap_elo(game, pid),
             }
         })
@@ -394,6 +395,8 @@ struct Seat {
     position: Option<Position>,
     own: Option<f64>,
     rated: bool,
+    /// Played by the agent every rival is unless another was chosen.
+    house: bool,
     bonus: f64,
 }
 
@@ -586,13 +589,19 @@ fn size(count: usize) -> (usize, usize) {
         .unwrap_or_default()
 }
 
-/// The kind of table this is, by the name `fit.py` gives it: its size, whether
-/// anybody plays with a bonus the others lack, and whether faith can win.
+/// The kind of table this is, by the name `fit.py` gives it: its size, whether it is a
+/// person's (one seat against the site's own rivals) or one where anybody plays with a
+/// bonus the others lack, and whether faith can win.
 fn kind(game: &Game, seats: &[Seat]) -> String {
+    let house = seats.iter().filter(|seat| seat.house).count() + 1 >= seats.len();
     let bonus = seats.iter().any(|seat| seat.bonus != seats[0].bonus);
     let faithless = !game.effective_victory_conditions().religious;
     size(seats.len()).1.to_string()
-        + if bonus { " bonus" } else { "" }
+        + match (house, bonus) {
+            (true, _) => " house",
+            (_, true) => " bonus",
+            _ => "",
+        }
         + if faithless { " faithless" } else { "" }
 }
 

@@ -419,9 +419,10 @@ fn main() {
             seats[(place + guest) % players] = HOUSE;
         }
         let published = &strategies::published().ratings;
+        let unrated = civvis::game_elo::house_elo().unwrap_or(strategies::PRINCE_ELO);
         let ratings: Vec<f64> = seats
             .iter()
-            .map(|id| published.get(*id).map_or(strategies::PRINCE_ELO, |r| r.elo))
+            .map(|id| published.get(*id).map_or(unrated, |r| r.elo))
             .collect();
         let mut game = Game::new_with(options);
         assert!(
