@@ -1,0 +1,90 @@
+# Comparing two players in a free-for-all
+
+Use `civvis ffa` for private, ten-player simulator practice. It plays the
+same seat on the same starting board twice. Only that seat's controller
+changes. The other nine controllers can react differently to different play.
+
+```sh
+cargo build --locked --profile ci --bin civvis
+target/ci/civvis ffa --seed 98201 --seat 4 --map pangaea \
+    --reference jack --candidate tourist --pairs 3 > matches.jsonl
+```
+
+This runs six games on three boards. The rows alternate between reference
+and candidate. Keep the command, source revision, binary checksum and full
+output together. An error stops the run. Check the exit status and pair count
+before drawing conclusions.
+
+## Choose the field before seeing the starts
+
+* `--candidate` is required. `--reference` defaults to `jack`. Use
+  [player names](../src/strategies.rs) that support the player view.
+* `--seat` counts from zero through nine. Seat zero is the default. The
+  default opponents, in order skipping that seat, are
+  `tourist,siege,moonshot,holy,jack,holy,moonshot,siege,tourist`.
+  Pass nine comma-separated names to `--opponents` to change the mix.
+* `--leaders` takes ten comma-separated Firaxis leader IDs in seat order,
+  **including** the measured seat. For this drill, choose distinct
+  civilizations. The runner checks the actual identities after setup.
+  Without a list, the simulator draws civilizations for the seed.
+  With the [draft exercise](../tools/civ6_control/ffa_draft.py) installed,
+  `python3 -m tools.civ6_control.ffa_draft --map pangaea --leaders`
+  prints a list for a Pangaea practice game.
+* `--map` accepts `pangaea` (default), `lakes`, `rich_highlands`,
+  `continents_islands`, `east_west`, `primordial`, `rich_riverlands`,
+  `seven_seas`, `tilted_axis` or `highlands`. `--seed` defaults to zero.
+  `--pairs` defaults to one and takes consecutive seeds.
+* For a stress test, repeat with `--refuse luxuries`, `--refuse pacts` or
+  `--refuse both`. Every seat declines deals containing luxuries, declarations
+  of friendship and alliances, or both groups respectively. Trade routes
+  and plain peace remain available. This models the effect of a refusal
+  before the game transfers anything. It does not model negotiation or
+  the delay of a reply. Keep these records separate from ordinary games.
+
+## Read a pair
+
+Add `--through 80` to stop at the start of turn 80. The ordinary turn
+limit stays in force. Only a real game ending counts. Check
+`result.finished` before counting `result.first`. Keep early victories and
+eliminations in the record even when the last requested snapshot is missing.
+
+* `start_id` identifies the serialized opening and `rules_id` identifies
+  the settings, including refusals. Match both IDs, the seat, leaders and
+  nine opposing controllers before comparing two runs. Each arm starts
+  with fresh controllers. The recorder runs outside their decision path.
+* `samples` gives the focal seat at the start of turn one, every tenth turn
+  and the requested cutoff. `towns` breaks these readings down by city
+  location. Compare population and production on the same sites ten and
+  twenty turns after settlement. `milestones` gives the first turn the
+  recorder saw each achievement.
+* `decisions` includes selected orders that took effect, with city locations
+  in place of transient city IDs. `swaps` counts direct trades involving
+  the focal seat with a luxury on each side. `orders` is the simultaneous
+  resolution report for the whole table. Positions and logs are for review
+  after play. Keep them out of the next game's controller.
+* `--measure-time` adds `planning` entries for each turn taken by the
+  focal seat, with elapsed microseconds and the count of planned orders.
+  Timing excludes world preparation, simultaneous commit, communication
+  and animation. Compare on the same host under similar load. A clock
+  reading is no guarantee that a player acted before an opponent.
+
+## Limits of the exercise
+
+The reference is Multiplayer Helper 1.8.0's
+[FFA preset](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/configuration/Config.xml#L270-L289)
+and its [BBG overrides](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/configuration/Config_BBG.xml#L8-L11).
+We use a Large map, New world age, an Ancient start, no barbarians and the
+FFA trade restrictions. No player can trade Gold, Gold per turn, strategic
+resources, Diplomatic Favor, captured spies or cities, or sign a military
+alliance. Spare luxuries can change hands.
+
+For this benchmark we chose ten independent majors, fifteen city-states,
+the simulator's CPL practice rules, Balanced starts, a flat map, zero
+disasters, Online speed, 250 turns and all six victories. Every major
+plays at Prince with zero bonus levels and plans from its own player
+view. The simulator applies simultaneous plans in seat order. It cannot
+test a race to act first, human concessions, real diplomacy, competitive
+timers or the full mod pack's map generation, resource abundance and
+capital yields. These choices do not establish a tournament rulebook.
+Check the organizer's current format and permission before arranging
+any exhibition. Keep automation off the public ladder.

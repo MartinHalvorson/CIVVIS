@@ -1,13 +1,11 @@
 //! Accept the same private draft as the Firaxis host. An opening supplies
 //! the draft, grid and seed as a unit. Keep later host events out of play.
 use super::*;
+use crate::sha256;
 use civvis::leaders;
 use civvis_rules::premier::{rotation, Draft};
 use std::io::Read;
 use std::path::Path;
-
-#[path = "../sha256.rs"]
-mod sha256;
 
 #[cfg(test)]
 mod tests;

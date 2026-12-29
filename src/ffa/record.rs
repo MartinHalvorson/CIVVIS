@@ -1,0 +1,200 @@
+//! Record a seat's own opening and the orders that survived simultaneous
+//! resolution. None of this observer state is passed to the players.
+use super::refusals::has_luxury;
+use super::{Game, N};
+use civvis::game::Action;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+pub(super) struct Trace {
+    pub samples: Vec<Value>,
+    pub decisions: Vec<Value>,
+    pub towns: Vec<Value>,
+    pub milestones: BTreeMap<&'static str, u32>,
+    pub trades: usize,
+    pub swaps: usize,
+}
+
+impl Trace {
+    pub fn observe(&mut self, g: &Game, pid: usize, last: bool) {
+        let p = &g.players[pid];
+        let ids = g.player_city_ids(pid);
+        let mut note = |name, done| {
+            if done {
+                self.milestones.entry(name).or_insert(g.turn);
+            }
+        };
+        for name in [
+            "political_philosophy",
+            "feudalism",
+            "civil_service",
+            "divine_right",
+        ] {
+            note(name, p.civics.iter().any(|c| c == name));
+        }
+        note(
+            "feudalism_inspired",
+            p.boosted_civics.iter().any(|k| k == "feudalism"),
+        );
+        note(
+            "feudalism_selected",
+            p.civic.as_deref() == Some("feudalism"),
+        );
+        note("serfdom", p.policies.iter().any(|c| c == "serfdom"));
+        for (name, n) in [
+            ("city2", 2),
+            ("city3", 3),
+            ("city5", 5),
+            ("city8", 8),
+            ("city10", 10),
+        ] {
+            note(name, ids.len() >= n);
+        }
+        note("first_route", g.active_routes(pid) > 0);
+        note("war", g.at_war_with_a_major(pid));
+        note(
+            "industrialization",
+            p.techs.iter().any(|t| t == "industrialization"),
+        );
+        if g.turn != 1 && !g.turn.is_multiple_of(10) && !last {
+            return;
+        }
+        let yields = g.empire_reading(pid);
+        let cities: Vec<_> = ids.iter().map(|id| &g.cities[id]).collect();
+        let districts = |kind: &str| {
+            cities
+                .iter()
+                .filter(|c| {
+                    c.districts.keys().any(|k| {
+                        k == kind
+                            || g.rules
+                                .districts
+                                .get(k)
+                                .is_some_and(|d| d.replaces.is_some_and(|q| q == kind))
+                    })
+                })
+                .count()
+        };
+        let monuments = cities
+            .iter()
+            .filter(|c| {
+                c.buildings.iter().any(|k| {
+                    k == "monument"
+                        || g.rules
+                            .buildings
+                            .get(k)
+                            .is_some_and(|b| b.replaces.is_some_and(|q| q == "monument"))
+                })
+            })
+            .count();
+        let units = g.player_unit_ids(pid);
+        let count = |kind: &str| units.iter().filter(|id| g.units[*id].kind == kind).count();
+        let others = |test: &dyn Fn(usize) -> bool| (0..N).filter(|&j| j != pid && test(j)).count();
+        let combat = g.combat_ledger(pid);
+        let mut raw_prod = 0.0;
+        for city in &cities {
+            let y = g.city_yields(city.id);
+            raw_prod += y.production;
+            self.towns.push(json!({
+                "turn":g.turn,"pos":city.pos,"pop":city.pop,"production":y.production,
+                "food":y.food,"sci":y.science,"cul":y.culture,
+                "housing":g.city_housing(city),"surplus":g.city_amenity_surplus(city),
+                "loyalty":city.loyalty,"building":city.queue.first()
+            }));
+        }
+        let mut sample = json!({
+            "turn":g.turn,"alive":p.alive,"cities":cities.len(),"pop":cities.iter().map(|c|c.pop).sum::<i32>(),
+            "raw_prod":raw_prod,
+            "sci":yields.science,"cul":yields.culture,"faith":yields.faith,"gpt":yields.gold,
+            "gold":p.gold,"mil":g.military_power(pid),"techs":p.techs.len(),"civics":p.civics.len(),
+            "happy":cities.iter().filter(|c|matches!(g.city_happiness(c),"happy"|"ecstatic")).count(),
+            "age":p.age,"era_score":p.era_score,"settlers":count("settler"),"builders":count("builder"),
+            "routes":g.active_routes(pid),"cap":g.trade_capacity(pid),"monuments":monuments,
+            "ch":districts("commercial_hub"),"harbor":districts("harbor"),"plaza":districts("government_plaza"),
+            "campus":districts("campus"),"ts":districts("theater_square"),"iz":districts("industrial_zone"),
+            "met":others(&|j|g.has_met(pid,j)),"friends":others(&|j|g.are_friends(pid,j)),
+            "at_war":others(&|j|g.is_at_war(pid,j)),"cities_lost":combat.cities.cities_lost.iter().sum::<u32>(),
+            "trades":self.trades,"swaps":self.swaps
+        });
+        let details = json!({
+            "luxuries":g.empire_luxuries(pid),"imports":g.bought_luxuries(pid),
+            "builder_charges":units.iter().map(|id|&g.units[id]).filter(|u|u.kind=="builder").map(|u|u.charges).sum::<i32>(),
+            "world_era":g.world_era,"normal_threshold":p.normal_age_threshold,"golden_threshold":p.golden_age_threshold,
+            "dedications":p.dedications,"units_lost_to_majors":(0..N).filter(|&j|j!=pid).map(|j|g.units_lost_to_seat(pid,j)).sum::<u32>(),
+            "foreign_tourists":g.foreign_tourists(pid),"domestic_tourists":g.domestic_tourists(pid),
+            "tourism":g.tourism_per_turn(pid),"science_progress":g.science_victory_points(pid),
+            "dvp":p.dvp
+        });
+        sample
+            .as_object_mut()
+            .unwrap()
+            .extend(details.as_object().unwrap().clone());
+        self.samples.push(sample);
+    }
+
+    pub fn committed(&mut self, g: &Game, start: usize, next_id: u32, turn: u32, pid: usize) {
+        let mut founded = g.player_city_ids(pid);
+        founded.retain(|&id| id >= next_id && g.cities[&id].original_owner == pid);
+        founded.sort_unstable();
+        let mut sites = founded.iter().map(|id| g.cities[id].pos);
+        for (who, action) in g.log.since(start) {
+            if let Action::Trade {
+                player,
+                offer,
+                request,
+            } = action
+            {
+                if *who == pid || *player == pid {
+                    self.trades += 1;
+                    if has_luxury(g, offer) && has_luxury(g, request) {
+                        self.swaps += 1;
+                    }
+                }
+                continue;
+            }
+            if *who != pid {
+                continue;
+            }
+            let (kind, choice) = match action {
+                Action::FoundCity { .. } => ("found_city", json!(sites.next()).to_string()),
+                Action::Civic { civic } => ("civic", civic.to_string()),
+                Action::Research { tech } => ("research", tech.to_string()),
+                Action::Government { government } => ("government", government.to_string()),
+                Action::Buy { city, unit, .. } => ("buy", format!("{unit}@{}", location(g, *city))),
+                Action::Improve { improvement, .. } => ("improve", improvement.to_string()),
+                Action::TradeRoute { city, .. } => ("route", location(g, *city)),
+                Action::DeclareWar { player } | Action::DeclareWarWithCasusBelli { player, .. } => {
+                    ("declare_war", player.to_string())
+                }
+                Action::UnslotPolicy { policy } => ("unslot_policy", policy.to_string()),
+                Action::SlotPolicy { policy } => ("slot_policy", policy.to_string()),
+                Action::ChooseDedication { dedication } => ("dedication", dedication.to_string()),
+                Action::ChoosePantheon { belief } => ("pantheon", belief.to_string()),
+                Action::PromoteGovernor {
+                    governor,
+                    promotion,
+                } => ("promote_governor", format!("{governor}/{promotion}")),
+                Action::AppointGovernor { governor, city } => (
+                    "appoint_governor",
+                    format!("{governor}@{}", location(g, *city)),
+                ),
+                Action::Produce { city, item } => {
+                    ("produce", format!("{}@{}", json!(item), location(g, *city)))
+                }
+                _ => continue,
+            };
+            self.decisions
+                .push(json!({"turn":turn,"kind":kind,"choice":choice}));
+        }
+    }
+}
+
+// City ids depend on the number of units built by unrelated players.
+// Coordinates stay meaningful across two runs on the same board.
+fn location(g: &Game, city: u32) -> String {
+    g.cities
+        .get(&city)
+        .map(|c| json!(c.pos).to_string())
+        .unwrap_or_else(|| "lost".to_owned())
+}
