@@ -568,6 +568,13 @@
   .res-head-cta a:hover, .res-head-cta a:focus-visible { text-decoration: underline; }
   .res-head-cta a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .res-cta-sep { color: var(--faint); }
+  @media (max-width: 559px) {
+    .res-head-cta { gap: 4px 14px; }
+    .res-cta-sep { display: none; }
+  }
+  @media (pointer: coarse) {
+    .res-head-cta a { display: inline-flex; align-items: center; min-height: 36px; }
+  }
   .res-side-title { margin: 0; color: #fff; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; }
   .res-block .res-kind:first-of-type { margin-top: 0; }
   /* Over the first chart, what reads every chart on the page: the victory
