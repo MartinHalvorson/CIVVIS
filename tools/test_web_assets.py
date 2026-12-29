@@ -6485,3 +6485,16 @@ class AWorldOfDoctorStrangeAsksOnlyForItsTurns(unittest.TestCase):
         # before it is given a state to draw.
         debugger = (ASSETS / "app_debugger.js").read_text(encoding="utf-8")
         self.assertIn('if (STRANGE_PANE) {\n  document.documentElement.classList.add("strange-pane");', debugger)
+
+
+class SimulatorOnboardingGuidesTest(unittest.TestCase):
+    def test_sidebar_guides_and_watch_as_tooltip_are_clear(self):
+        page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("train and test", page)
+        watch = page.split('<details class="sim-guide watch">', 1)[1].split("</details>", 1)[0]
+        for phrase in ("build and test", "deterministic, no-cheat AI", "(not an LLM)", "<b>Watch as</b>", "fog of war", "<b>AI strategy</b>"):
+            self.assertIn(phrase, watch)
+        play = page.split('<details class="sim-guide play">', 1)[1].split("</details>", 1)[0]
+        for phrase in ("deterministic, no-cheat AI (not an LLM)", "full fog of war", "<b>Civ AI</b>", "<b>Branch</b>"):
+            self.assertIn(phrase, play)
+        self.assertRegex(page, r'<select id="viewplayer"[^>]+title="[^"]*fog-of-war[^"]*"')

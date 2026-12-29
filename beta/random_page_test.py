@@ -128,6 +128,9 @@ class TheCharts(unittest.TestCase):
         for kind, said in (("self_play", "All"), ("ai", "Every game")):
             control = PAGE[PAGE.index(f'id="res-window-{kind}"'):].split("</div>")[0]
             self.assertIn(f'data-window="all" aria-pressed="false">{said}</button>', control)
+            self.assertIn('title="', control)
+        for level in ("5", "6", "7", "8"):
+            self.assertRegex(PAGE, rf'<button type="button" data-level="{level}"[^>]+title="Zero-bonus CIVVIS vs\. Lv {level}')
 
     def test_the_groups_stand_in_the_order_of_charts(self):
         self.assertEqual(re.findall(r'<section class="rnd-group rnd-([a-z]+)"', PAGE), [g[0] for g in GROUPS])

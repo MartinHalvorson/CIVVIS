@@ -234,9 +234,10 @@ impl AdvancedAi {
         // race takes Science before the turn reads its target. See
         // `advanced/religion_lane_hands_over.rs`.
         self.hand_over_a_lost_religion_lane(g, pid);
-        // `deity-culture-lane-takes-science`: at Deity a Culture seat takes
-        // Science. See `advanced/deity_culture_lane_takes_science.rs`.
-        self.hand_over_the_deity_culture_lane(g);
+        // `deity-culture-lane-takes-science`: at Deity, and at a large table
+        // whose rivals hold a bonus, a Culture seat takes Science. See
+        // `advanced/deity_culture_lane_takes_science.rs`.
+        self.hand_over_the_deity_culture_lane(g, pid);
         // `religion-seat-takes-the-faith-beliefs`: read by the founding in
         // `BasicAi`'s ancillary pass, after any hand-over above.
         self.base.founder_takes_the_faith_beliefs = self.founder_takes_the_faith_beliefs(g);

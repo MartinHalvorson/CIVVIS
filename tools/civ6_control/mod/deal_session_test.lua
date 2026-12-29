@@ -1436,6 +1436,40 @@ do
 	applyOrder(latePlayer, 7, { kind = "peace", subject = "31" }, TURN)
 	check("an asked peace still waits out its retry turns", #sessions.requested, requestedBeforeCooldown)
 
+	-- Two enemies asked in one turn share one leader screen. The second
+	-- offer's three seconds start when the first talk is over, however long
+	-- that took, and it still does not hold the turn for ever.
+	TURN = 640
+	local both, bothPlayer = fixture({ atWar = true })
+	trade.ask(7, 31, "PROPOSED", "peace", TURN)
+	trade.ask(7, 32, "PROPOSED", "peace", TURN)
+	onStatement(7, 31, { StatementType = "MAKE_DEAL", SessionID = 1420 })
+	activeClock = activeClock + 5
+	check("a queued peace offer waits out the talk before it", trade.holdsEndTurn(TURN), true)
+	check("…and has not run out of time", trade.sessions[32].end_turn_hold_expired, nil)
+	trade.close(7, 31, "answered")
+	activeClock = activeClock + trade.OPENING_HOLD_SECONDS - 0.1
+	check("its three seconds start when the screen is free", trade.holdsEndTurn(TURN), true)
+	onStatement(7, 32, { StatementType = "MAKE_DEAL", SessionID = 1421 })
+	check("the second enemy hears its offer", trade.sessions[32].sent and trade.sessions[32].unasked, nil)
+	trade.close(7, 32, "answered")
+	TURN = 641
+	trade.ask(7, 31, "PROPOSED", "peace", TURN)
+	trade.ask(7, 32, "PROPOSED", "peace", TURN)
+	trade.close(7, 31, "answered")
+	activeClock = activeClock + trade.OPENING_HOLD_SECONDS + 0.1
+	check("a peace offer the free screen never opened for lets the turn end",
+		trade.holdsEndTurn(TURN), false)
+	trade.close(7, 32, "test_unopened")
+	-- A trade ask is worth no such wait.
+	TURN = 642
+	trade.ask(7, 31, "PROPOSED", "peace", TURN)
+	trade.ask(7, 32, "EQUALIZE", "trade", TURN)
+	activeClock = activeClock + trade.OPENING_HOLD_SECONDS + 0.1
+	trade.close(7, 31, "answered")
+	check("a queued trade ask keeps the shared start", trade.holdsEndTurn(TURN), false)
+	trade.close(7, 32, "test_trade")
+
 	-- The alliance arm the same, and its marker goes back to the turn before.
 	TURN = 611
 	local lateAlly = fixture()

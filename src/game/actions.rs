@@ -4231,9 +4231,11 @@ impl Game {
 
     /// UnitPanel.lua:544-548 exposes operations only with movement left.
     /// Keep the historical zero-movement exceptions outside private FFA,
-    /// including stationary Traders in the live bridge.
+    /// including stationary Traders in the live bridge: its board carries the
+    /// lobby's `duel_trades` too, and reports every waiting Trader with no
+    /// movement, so the profile alone grounded all of them.
     pub(super) fn ffa_operation_lacks_movement(&self, unit: &Unit) -> bool {
-        self.duel_trades == Some(DuelTrades::CplFfa) && unit.moves_left <= 0.0
+        self.simulated_cpl_ffa() && unit.moves_left <= 0.0
     }
 
     pub(super) fn do_fortify(&mut self, pid: usize, uid: u32) -> Result<(), String> {

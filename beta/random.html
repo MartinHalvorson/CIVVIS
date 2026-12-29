@@ -407,6 +407,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
@@ -1048,6 +1055,7 @@
   .rnd-research .rank-table .is-zero { color: var(--faint); }
   .rnd-research .res-details { margin-top: 10px; }
   .rnd-research .res-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .rnd-research .res-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .rnd-research .res-details .rank-table td:first-child { font-weight: 500; }
   /* The table of spans is a group of six columns per column chart, wider
      than the page: its first column, the turns, stays in view as it scrolls. */
@@ -1201,6 +1209,7 @@
   .rnd-perf .rank-table tr.is-counted td:first-child { box-shadow: inset 2px 0 0 var(--series); padding-left: 8px; }
   .rnd-perf .res-details { margin-top: 10px; }
   .rnd-perf .res-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .rnd-perf .res-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .rnd-perf .res-details .rank-table td:first-child { font-weight: 500; }
   .rnd-perf .perf-says { display: block; color: var(--text); font-weight: 600; }
   .rnd-perf .perf-says:empty { display: none; }
@@ -1365,13 +1374,13 @@
       <div class="ins-insight" id="ins-speed" data-index="When games end, and by which victory">
         <div class="ins-rows-head">
           <h3 class="ins-rows-title" id="ins-speed-rows-title">Half the games are over by turn</h3>
-          <button type="button" class="ins-play" id="ins-speed-play" aria-pressed="false" hidden>Play Lv 5 to Lv 8</button>
+          <button type="button" class="ins-play" id="ins-speed-play" aria-pressed="false" title="Animate the game-length histogram from Lv 5 King through Lv 8 Deity" hidden>Play Lv 5 to Lv 8</button>
         </div>
         <div class="ins-levels" id="ins-speed-levels" role="group" aria-labelledby="ins-speed-rows-title">
-          <button type="button" data-level="5" data-rung="King" aria-pressed="true"><span class="ins-level-name"><b>Lv 5</b>King</span><span class="ins-level-track"><span class="ins-level-bar" data-bar></span><span class="ins-level-turn" data-turn></span></span><span class="ins-level-games" data-games></span></button>
-          <button type="button" data-level="6" data-rung="Emperor" aria-pressed="false"><span class="ins-level-name"><b>Lv 6</b>Emperor</span><span class="ins-level-track"><span class="ins-level-bar" data-bar></span><span class="ins-level-turn" data-turn></span></span><span class="ins-level-games" data-games></span></button>
-          <button type="button" data-level="7" data-rung="Immortal" aria-pressed="false"><span class="ins-level-name"><b>Lv 7</b>Immortal</span><span class="ins-level-track"><span class="ins-level-bar" data-bar></span><span class="ins-level-turn" data-turn></span></span><span class="ins-level-games" data-games></span></button>
-          <button type="button" data-level="8" data-rung="Deity" aria-pressed="false"><span class="ins-level-name"><b>Lv 8</b>Deity</span><span class="ins-level-track"><span class="ins-level-bar" data-bar></span><span class="ins-level-turn" data-turn></span></span><span class="ins-level-games" data-games></span></button>
+          <button type="button" data-level="5" data-rung="King" aria-pressed="true" title="Zero-bonus CIVVIS vs. Lv 5 King Firaxis AI (+16% Sci/Cul/Faith, +40% Prod/Gold, +1 Combat, +20% XP)"><span class="ins-level-name"><b>Lv 5</b>King</span><span class="ins-level-track"><span class="ins-level-bar" data-bar></span><span class="ins-level-turn" data-turn></span></span><span class="ins-level-games" data-games></span></button>
+          <button type="button" data-level="6" data-rung="Emperor" aria-pressed="false" title="Zero-bonus CIVVIS vs. Lv 6 Emperor Firaxis AI (+24% Sci/Cul/Faith, +60% Prod/Gold, +2 Combat, +30% XP, +1 Settler)"><span class="ins-level-name"><b>Lv 6</b>Emperor</span><span class="ins-level-track"><span class="ins-level-bar" data-bar></span><span class="ins-level-turn" data-turn></span></span><span class="ins-level-games" data-games></span></button>
+          <button type="button" data-level="7" data-rung="Immortal" aria-pressed="false" title="Zero-bonus CIVVIS vs. Lv 7 Immortal Firaxis AI (+32% Sci/Cul/Faith, +80% Prod/Gold, +3 Combat, +40% XP, +1 Settler)"><span class="ins-level-name"><b>Lv 7</b>Immortal</span><span class="ins-level-track"><span class="ins-level-bar" data-bar></span><span class="ins-level-turn" data-turn></span></span><span class="ins-level-games" data-games></span></button>
+          <button type="button" data-level="8" data-rung="Deity" aria-pressed="false" title="Zero-bonus CIVVIS vs. Lv 8 Deity Firaxis AI (+40% Sci/Cul/Faith, +100% Prod/Gold, +4 Combat, +50% XP, +2 Settlers)"><span class="ins-level-name"><b>Lv 8</b>Deity</span><span class="ins-level-track"><span class="ins-level-bar" data-bar></span><span class="ins-level-turn" data-turn></span></span><span class="ins-level-games" data-games></span></button>
         </div>
 
         <div class="ins-chart">
@@ -1625,8 +1634,8 @@
           <div class="civ-filter" role="group" aria-labelledby="rnd-civ-f-rivals-name" id="rnd-civ-rivals" hidden>
             <span class="civ-filter-name" id="rnd-civ-f-rivals-name">Opponents</span>
             <div class="civ-seg" id="rnd-civ-f-rivals">
-              <button type="button" data-value="own" aria-pressed="true">Civilization VI&#8217;s AI</button>
-              <button type="button" data-value="mods" aria-pressed="false">AI mods</button>
+              <button type="button" data-value="own" aria-pressed="true" title="Zero-bonus CIVVIS games against Civilization VI’s built-in Firaxis AI">Civilization VI&#8217;s AI</button>
+              <button type="button" data-value="mods" aria-pressed="false" title="Games against AI mods rated on ELO Rankings — standard RHAI builds add +1&#9733; extra AI-only bonuses; Fair variants remove them">AI mods</button>
             </div>
           </div>
           <div class="civ-filter" role="group" aria-labelledby="rnd-civ-f-games-name">
@@ -1636,18 +1645,18 @@
           <div class="civ-filter" role="group" aria-labelledby="rnd-civ-f-diplo-name">
             <span class="civ-filter-name" id="rnd-civ-f-diplo-name">Victories allowed</span>
             <div class="civ-seg" id="rnd-civ-f-diplo">
-              <button type="button" data-value="any" aria-pressed="true">All games</button>
-              <button type="button" data-value="on" aria-pressed="false">Every victory</button>
-              <button type="button" data-value="off" aria-pressed="false">Diplomatic off</button>
-              <button type="button" data-value="religion_off" aria-pressed="false">Diplomatic and Religious off</button>
+              <button type="button" data-value="any" aria-pressed="true" title="Include games across all victory rule sets">All games</button>
+              <button type="button" data-value="on" aria-pressed="false" title="Games with all six victory types enabled">Every victory</button>
+              <button type="button" data-value="off" aria-pressed="false" title="Games with Diplomatic victory disabled">Diplomatic off</button>
+              <button type="button" data-value="religion_off" aria-pressed="false" title="Games with Diplomatic and Religious victories disabled">Diplomatic and Religious off</button>
             </div>
           </div>
           <div class="civ-filter" role="group" aria-labelledby="rnd-civ-f-days-name">
             <span class="civ-filter-name" id="rnd-civ-f-days-name">Days</span>
             <div class="civ-seg" id="rnd-civ-f-days">
-              <button type="button" data-value="7" aria-pressed="false">Last 7</button>
-              <button type="button" data-value="30" aria-pressed="false">Last 30</button>
-              <button type="button" data-value="all" aria-pressed="true">All</button>
+              <button type="button" data-value="7" aria-pressed="false" title="Games finished in the last 7 days">Last 7</button>
+              <button type="button" data-value="30" aria-pressed="false" title="Games finished in the last 30 days">Last 30</button>
+              <button type="button" data-value="all" aria-pressed="true" title="All recorded games matching the filters above">All</button>
             </div>
           </div>
         </div>
@@ -2013,26 +2022,26 @@
           <div class="res-control" role="group" aria-label="Games against the AI counted">
             <span>Games vs AI</span>
             <div class="res-seg" id="res-window-ai">
-              <button type="button" data-window="7" aria-pressed="false">Last 7 days</button>
-              <button type="button" data-window="30" aria-pressed="true">Last 30 days</button>
-              <button type="button" data-window="all" aria-pressed="false">Every game</button>
+              <button type="button" title="Civilization VI games against this AI level from the last 7 days" data-window="7" aria-pressed="false">Last 7 days</button>
+              <button type="button" title="Civilization VI games against this AI level from the last 30 days" data-window="30" aria-pressed="true">Last 30 days</button>
+              <button type="button" title="All recorded Civilization VI games against this AI level" data-window="all" aria-pressed="false">Every game</button>
             </div>
           </div>
           <div class="res-control" role="group" aria-label="Self-play games counted">
             <span>Self-play games</span>
             <div class="res-seg" id="res-window-self_play">
-              <button type="button" data-window="1" aria-pressed="false"><span class="res-wide">Last </span>1 day</button>
-              <button type="button" data-window="3" aria-pressed="false"><span class="res-wide">Last </span>3 days</button>
-              <button type="button" data-window="7" aria-pressed="true"><span class="res-wide">Last </span>7 days</button>
-              <button type="button" data-window="30" aria-pressed="false"><span class="res-wide">Last </span>30 days</button>
-              <button type="button" data-window="all" aria-pressed="false">All</button>
+              <button type="button" title="Self-play games from the last 24 hours" data-window="1" aria-pressed="false"><span class="res-wide">Last </span>1 day</button>
+              <button type="button" title="Self-play games from the last 3 days" data-window="3" aria-pressed="false"><span class="res-wide">Last </span>3 days</button>
+              <button type="button" title="Self-play games from the last 7 days" data-window="7" aria-pressed="true"><span class="res-wide">Last </span>7 days</button>
+              <button type="button" title="Self-play games from the last 30 days" data-window="30" aria-pressed="false"><span class="res-wide">Last </span>30 days</button>
+              <button type="button" title="All recorded self-play games" data-window="all" aria-pressed="false">All</button>
             </div>
           </div>
           <div class="res-control" role="group" aria-label="Turns per span">
             <span>Span</span>
             <div class="res-seg" id="res-span">
-              <button type="button" data-span="5" aria-pressed="true">5 turns</button>
-              <button type="button" data-span="10" aria-pressed="false">10 turns</button>
+              <button type="button" title="Group game finish turns into 5-turn bars" data-span="5" aria-pressed="true">5 turns</button>
+              <button type="button" title="Group game finish turns into 10-turn bars" data-span="10" aria-pressed="false">10 turns</button>
             </div>
           </div>
         </header>
@@ -2195,10 +2204,10 @@
           <div class="res-control" role="group" aria-label="Games counted">
             <span>Games</span>
             <div class="res-seg" id="rnd-perf-window">
-              <button type="button" data-window="hour" aria-pressed="true">Newest hour</button>
-              <button type="button" data-window="latest" aria-pressed="false">Newest batch</button>
-              <button type="button" data-window="7" aria-pressed="false">7 days of batches</button>
-              <button type="button" data-window="all" aria-pressed="false">Every batch</button>
+              <button type="button" title="Games from the latest 1-hour self-play speed benchmark on the newest build" data-window="hour" aria-pressed="true">Newest hour</button>
+              <button type="button" title="Games from the most recent completed tournament batch" data-window="latest" aria-pressed="false">Newest batch</button>
+              <button type="button" title="Self-play tournament batches completed across the last 7 days" data-window="7" aria-pressed="false">7 days of batches</button>
+              <button type="button" title="Every recorded self-play tournament batch" data-window="all" aria-pressed="false">Every batch</button>
             </div>
           </div>
         </div>

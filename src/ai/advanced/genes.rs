@@ -1583,10 +1583,6 @@ pub const GENES: &[Gene] = &[
     // turns while the army fought the science leader. See
     // `denial_nearest_finish::DENIAL_FINISH_HORIZON`.
     Gene { tag: "denial-nearest-finish", field: "denial_nearest_finish", kind: Kind::OptIn, enable: AdvancedAi::enable_denial_nearest_finish, disable: AdvancedAi::disable_denial_nearest_finish },
-    // Live King 081800Z mustered for unwalled Helsingborg for 82 turns while
-    // the rally flipped across the city. See
-    // `objective_board::SIEGE_RALLY_SWITCH_MARGIN`.
-    Gene { tag: "siege-rally-holds", field: "siege_rally_holds", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_rally_holds, disable: AdvancedAi::disable_siege_rally_holds },
     Gene { tag: "policy-deck-hysteresis-2", field: "policy_deck_hysteresis_2", kind: Kind::OptIn, enable: AdvancedAi::enable_policy_deck_hysteresis_2, disable: AdvancedAi::disable_policy_deck_hysteresis_2 },
     // Live King 090618Z kept Bhavapura at 43 Loyalty and -6.6 a turn; it
     // revolted at 73, seven turns after the capture, before the moved
@@ -3304,13 +3300,6 @@ pub const GENES: &[Gene] = &[
     // the games before them. Under the gene the lethal test reads the top of
     // the roll in both places. See `advanced/battle_planner.rs`.
     Gene { tag: "slots-survive-the-roll", field: "slots_survive_the_roll", kind: Kind::OptIn, enable: AdvancedAi::enable_slots_survive_the_roll, disable: AdvancedAi::disable_slots_survive_the_roll },
-    // Version three (live Lv 8 Deity Korea Online, 11-04, -af's sizing):
-    // barbarians outclass our line from turns 9-17, and the camps within
-    // eight of our cities stood 32-36 turns with no force on ~60% of their
-    // rows while their need rose 38 -> 70 as their units upgraded. A near
-    // camp now gets version two's premium and armed party in any era, so it
-    // is cleared while it is small. See `advanced/camps_close_the_age.rs`.
-    Gene { tag: "camps-close-the-age-3", field: "camps_close_the_age_3", kind: Kind::OptIn, enable: AdvancedAi::enable_camps_close_the_age_3, disable: AdvancedAi::disable_camps_close_the_age_3 },
     // `luxury-asks-pay-in-strategics`: live Lv 8 Deity Korea Online, 28 games
     // 11-04/05: Amenities cost 6.7% of production at t90-110 (the retire
     // gate's margin); the luxury swap held 74 times with a city short, 51 for
@@ -4937,13 +4926,6 @@ pub const GENES: &[Gene] = &[
     // race open, takes Exodus whenever it is offered. Opt-in; see
     // `advanced/religious_seat_dedicates_to_the_evangelists.rs`.
     Gene { tag: "religious-seat-dedicates-to-the-evangelists", field: "religious_seat_dedicates_to_the_evangelists", kind: Kind::OptIn, enable: AdvancedAi::enable_religious_seat_dedicates_to_the_evangelists, disable: AdvancedAi::disable_religious_seat_dedicates_to_the_evangelists },
-    // Benchmark tourney 2026-11-23 (6 of 40 reviewed games): Settlers stood
-    // 20-40 turns beside their guard while 1-3 raiders held them, and cities
-    // 3-7 came in a t78-t104 wave. The board never hunted those raiders: a
-    // Defend row on the nearby city "covered" them, a raider far from a city
-    // was not on the board at all, and a Destroy row was priced at the
-    // raiders' own worth. Opt-in; see `advanced/raiders_holding_a_settler.rs`.
-    Gene { tag: "raiders-holding-a-settler-are-hunted", field: "raiders_holding_a_settler_are_hunted", kind: Kind::OptIn, enable: AdvancedAi::enable_raiders_holding_a_settler_are_hunted, disable: AdvancedAi::disable_raiders_holding_a_settler_are_hunted },
     // 8 of 40 reviewed Lv 8 tourney games (2026-11-26) kept a land force
     // mustering for a siege ("will muster for Siege Brisbane", 87 lines
     // t41-t81) while the plan read "recovery | at war and losing ground at
@@ -5739,7 +5721,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "buildings-before-projects",
     "byzantium-plays-its-lane",
     "camp-stall-goes-home",
-    "camps-close-the-age-3",
     "campus-above-the-sea",
     "campus-adjacency-threshold-2",
     "campus-unlock-every-lane",
@@ -5991,7 +5972,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "racer-seat-statue-civic-first",
     "racer-spies-search-for-the-pad",
     "racer-spies-steal-while-they-wait",
-    "raiders-holding-a-settler-are-hunted",
     "raids-cut-tourism",
     "ranged-before-melee",
     "rapid-city-expansion-2",
@@ -6083,7 +6063,6 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "siege-members-use-their-moves",
     "siege-positive-damage-budget",
     "siege-promotions-open-the-walls",
-    "siege-rally-holds",
     "slot-kind-tiebreak",
     "solvency-first-trade-slot",
     "solvent-or-hold",
@@ -6313,7 +6292,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("camp-stall-goes-home", [Some(-8), Some(-5), Some(-1)]),
     ("camp-tile-buyout", [Some(5), Some(3), Some(-3)]),
     ("campaign-weighs-the-tourism-leader", [Some(-6), Some(1), Some(2)]),
-    ("camps-close-the-age-3", [Some(11), Some(10), Some(-12)]),
     ("campus-above-the-sea", [Some(-2), Some(-2), Some(0)]),
     ("campus-adjacency-threshold", [Some(-3), Some(-8), Some(2)]),
     ("campus-adjacency-threshold-2", [Some(-4), Some(1), Some(4)]),
@@ -6794,7 +6772,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("racer-wastes-no-late-ballot", [Some(11), Some(6), Some(-7)]),
     ("raid-pillage-prizes", [Some(6), Some(8), Some(-2)]),
     ("raided-city-builds-its-walls", [Some(3), Some(-3), Some(-6)]),
-    ("raiders-holding-a-settler-are-hunted", [Some(-4), Some(-3), Some(3)]),
     ("raids-cut-tourism", [Some(-6), Some(-9), Some(12)]),
     ("ranged-before-melee", [Some(-2), Some(4), Some(-7)]),
     ("ranged-hp-reserve", [Some(1), Some(5), Some(9)]),
@@ -6948,7 +6925,6 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("siege-never-displaces-field-defenders", [Some(-6), Some(2), Some(8)]),
     ("siege-positive-damage-budget", [Some(-1), Some(3), Some(-3)]),
     ("siege-promotions-open-the-walls", [Some(6), Some(-12), Some(7)]),
-    ("siege-rally-holds", [Some(-7), Some(0), Some(0)]),
     ("siege-target-needs-a-road", [Some(-7), Some(3), Some(8)]),
     ("siege-train", [Some(-4), Some(-9), Some(-3)]),
     ("siege-train-upgrades-first", [Some(2), Some(5), Some(5)]),

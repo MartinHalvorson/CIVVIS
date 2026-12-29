@@ -129,6 +129,7 @@ const DEBUG_BAR_STYLE = `
   }
   #debugbar button i { font-style: normal; }
   #debugbar button:hover:not(:disabled) { border-color: var(--gold-bright, #e7c873); }
+  #debugbar :is(button, select, input, a):focus-visible { outline: 2px solid var(--gold-bright, #e7c873); outline-offset: 2px; }
   #debugbar button:disabled { opacity: .36; cursor: default; }
   #debugbar button.on { color: #10140f; background: var(--gold-bright, #e7c873); border-color: transparent; font-weight: 700; }
   /* The turn buttons are the hand on the game, and are the larger for it. */
@@ -6181,6 +6182,9 @@ const STRANGE_STYLE = `
   #strange-hud select { min-width: 0; max-width: 100%; background: #060d0b; }
   #strange-hud button:hover:not(:disabled) { border-color: ${STRANGE_GOLD}; }
   #strange-hud :is(button, select, a):focus-visible { outline: 2px solid ${STRANGE_GOLD}; outline-offset: 2px; }
+  @media (pointer: coarse) {
+    #strange-hud button, #strange-hud select, #strange-hud .strange-title .strange-top > a { height: auto; min-height: 36px; box-sizing: border-box; }
+  }
   #strange-hud button:disabled { opacity: .38; cursor: default; }
   #strange-hud .strange-card { border: 1px solid #35504a; border-radius: 12px; background: #07110fd9; }
   #strange-hud .strange-title {
@@ -11883,6 +11887,12 @@ const MONEYBALL_STYLE = `
   }
   @media (max-width: 420px) {
     .mb-row-list { grid-template-columns: max-content; }
+  }
+  @media (pointer: coarse) {
+    .mb-tools select, .mb-tools button, .mb-rows summary { min-height: 36px; box-sizing: border-box; padding: 6px 10px; }
+    .mb-rows summary { display: inline-flex; align-items: center; }
+    .mb-pick { min-height: 38px; box-sizing: border-box; }
+    .mb-over button { min-height: 36px; box-sizing: border-box; padding: 6px 12px; }
   }
 `;
 

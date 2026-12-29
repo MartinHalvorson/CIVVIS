@@ -393,6 +393,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
@@ -721,8 +728,8 @@
         <div class="chr-list-head">
           <h2 class="chr-card-title" id="chr-list-title">Every milestone</h2>
           <div class="chr-seg" id="chr-order" role="group" aria-label="Order of the list">
-            <button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>
-            <button type="button" data-order="newest" aria-pressed="false">Newest first</button>
+            <button type="button" data-order="oldest" aria-pressed="true" title="List milestones chronologically from project start to today">Oldest first</button>
+            <button type="button" data-order="newest" aria-pressed="false" title="List the most recent milestones first">Newest first</button>
           </div>
         </div>
         <div id="chr-months"></div>
@@ -834,7 +841,7 @@
       button.setAttribute("aria-pressed", String(key === state.category));
       if (key !== "all") button.append(swatch(key));
       button.append(el("span", "", name), el("span", "chr-n", String(count)));
-      if (key !== "all") button.title = named.get(key).says;
+      button.title = key === "all" ? "Show milestones across every category" : named.get(key).says;
       cats.append(button);
     };
     pick("all", "All", milestones.length);

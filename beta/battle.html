@@ -394,6 +394,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro, .bt-setup-hint { max-width: 860px; margin: 6px 0 0; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
@@ -957,6 +964,8 @@
   .foot-link.is-workshop:hover, .foot-link.is-workshop:focus-visible { background: #1b64bf; border-color: #9ad4ff; }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   .site-foot p a { color: var(--muted); }
+  .site-foot p a:hover, .site-foot p a:focus-visible { color: #fff; }
+  .site-foot p a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   @media (pointer: coarse) {
     .bt-workshop .bt-check a { padding: 5px 0; }
     .bt-copy, .foot-link { min-height: 36px; }
@@ -1071,11 +1080,11 @@
       <div class="bt-hero-head">
         <h2 class="bt-title">Battle CIVVIS AI in Civ&nbsp;6&nbsp;<span aria-hidden="true">⚔️</span></h2>
         <nav class="bt-hero-jumps" aria-label="Jump to section">
-          <a class="bt-jump is-primary" href="#steam-workshop">Free Steam Workshop install <span aria-hidden="true">↓</span></a>
-          <a class="bt-jump" href="#strategies">8 strategies <span aria-hidden="true">↓</span></a>
-          <a class="bt-jump" href="#bonus-levels">Bonus tiers <span aria-hidden="true">↓</span></a>
-          <a class="bt-jump" href="#ai-compare">How it compares <span aria-hidden="true">↓</span></a>
-          <a class="bt-jump" href="#desktop-app">Desktop app <span aria-hidden="true">↓</span></a>
+          <a class="bt-jump is-primary" href="#steam-workshop" title="Jump to the 3-step free Steam Workshop install guide">Free Steam Workshop install <span aria-hidden="true">↓</span></a>
+          <a class="bt-jump" href="#strategies" title="Open all 8 built-in CIVVIS AI playbooks and counterplay guides">8 strategies <span aria-hidden="true">↓</span></a>
+          <a class="bt-jump" href="#bonus-levels" title="Open the full table of independent CIVVIS AI bonus levels (Prince to Deity+2)">Bonus tiers <span aria-hidden="true">↓</span></a>
+          <a class="bt-jump" href="#ai-compare" title="Compare CIVVIS AI fix with stock Firaxis AI and weight-tweak mods like RHAI">How it compares <span aria-hidden="true">↓</span></a>
+          <a class="bt-jump" href="#desktop-app" title="Jump to the optional desktop app for faster Gathering Storm turns or Hot Seat">Desktop app <span aria-hidden="true">↓</span></a>
         </nav>
       </div>
       <p class="bt-setup-hint">Replace <cite>Civilization VI</cite>&#8217;s built-in computer opponents with CIVVIS&#8217;s open-source AI engine via the free Steam Workshop mod — no separate app needed for Single Player.</p>
@@ -1163,7 +1172,7 @@
                 <div class="bt-mock-check"><span class="bt-mock-box" aria-hidden="true">✓</span> <span>CIVVIS competition tactics</span></div>
                 <div class="bt-mock-check"><span class="bt-mock-box is-off" aria-hidden="true"></span> <span>CIVVIS open playbooks</span></div>
               </div>
-              <div class="bt-screen-cap">Leave on default or decouple AI opponent handicaps from your own.</div>
+              <div class="bt-screen-cap">Leave on default or set AI bonuses separately from your difficulty.</div>
             </div>
             <div class="bt-screen">
               <div class="bt-screen-bar"><span>Reports → Global</span> <small>Turn 2+</small></div>
@@ -1333,9 +1342,10 @@
         <summary>Quick troubleshooting &amp; FAQ</summary>
         <ul class="bt-list">
           <li><b>Is this an LLM (like ChatGPT)? Does it need internet?</b> No — CIVVIS is a fast, deterministic game-strategy engine built directly into the mod. It needs no API keys, no cloud calls, no internet connection, and no account, and never alters base game files.</li>
+          <li><b>Do CIVVIS AI opponents cheat or get extra bonuses?</b> No — every CIVVIS opponent obeys full fog of war and normal Civ VI rules with zero undocumented cheats. By default, <b>CIVVIS bonuses</b> matches your game difficulty; to remove even Civ VI&#8217;s built-in Prince AI yields (+8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP), pick <b>Lv 4 (Prince) - No bonuses</b> under <b>Advanced Setup → CIVVIS bonuses</b> (see the <a href="#bonus-levels">bonus table above</a>).</li>
           <li><b>Which rulesets, expansions &amp; game modes work?</b> The Steam Workshop mod runs inside Civ VI on <b>Windows, macOS, and Linux / Steam Deck</b> with <b>Standard Rules</b>, <b>Rise and Fall</b>, and <b>Gathering Storm</b> (no expansion required — only the optional desktop app below requires Apple silicon Mac or 64-bit Windows with Gathering Storm). Official game modes such as Barbarian Clans, Secret Societies, Heroes &amp; Legends, and Monopolies work alongside CIVVIS; scenarios and the tutorial keep stock AI.</li>
           <li><b>Missing Choose AI menu?</b> Open <b>Additional Content → Mods</b> from Civ VI&#8217;s main menu, confirm <b>CIVVIS AI fix</b> is enabled, and start a standard ruleset game (scenarios and the tutorial keep stock AI).</li>
-          <li><b>Existing saves &amp; switching back:</b> Start a new game to play with CIVVIS AI fix and keep the mod enabled when reloading that save. To play a regular Firaxis game later without unsubscribing, pick <b>Firaxis (original AI)</b> under <b>Choose AI</b>.</li>
+          <li><b>Existing saves &amp; switching back:</b> Start a new game to play with CIVVIS AI fix and keep the mod enabled when reloading that save — Workshop updates are tested so existing CIVVIS saves keep loading cleanly. To play a regular Firaxis game later without unsubscribing, pick <b>Firaxis (original AI)</b> under <b>Choose AI</b>.</li>
           <li><b>Other mods:</b> UI mods such as Quick Deals, Detailed Map Tacks, and Extended Policy Cards work alongside CIVVIS. Avoid stacking two major AI overhauls at once (disable RHAI, Real Strategy, or AI+).</li>
           <li><b>Report shows CIVVIS ready, CIVVIS partial, or CIVVIS stopped?</b> Seeing <b>CIVVIS ready</b> (or <b>Waiting</b>) is normal on turn 1 before the first computer turn finishes — reopen Reports after ending turn 1 to see <b>CIVVIS active</b>. If it reads <b>CIVVIS partial</b>, one opponent briefly fell back to Civ VI moves with CIVVIS priorities for a turn while other CIVVIS opponents keep using the built-in engine. If <b>CIVVIS stopped</b> appears, Civ VI safely continues with CIVVIS priorities — reload your save to restart the built-in engine, or let Steam finish updating and restart Civ VI.</li>
           <li><b>Turns feel slow late game or HUD flashes between turns?</b> CIVVIS runs a full strategy and unit-planning engine locally inside Civ VI. In <b>Advanced Setup</b>, check <b>Faster CIVVIS turns</b> (skips extra exploration re-checks while keeping full combat planning) and/or <b>Hide HUD between turns</b> (reduces flashing while keeping map viewing, leader screens, and the Escape menu). For even faster native turns in Gathering Storm, you can also try the optional desktop app below.</li>
@@ -1459,11 +1469,11 @@
          opens (the script at the end), and a link can name one with
          #windows or #mac. -->
     <div class="bt-os" role="tablist" aria-label="Your computer">
-      <button type="button" role="tab" id="bt-tab-windows" aria-controls="bt-windows" aria-selected="true" data-os="windows">
+      <button type="button" role="tab" id="bt-tab-windows" aria-controls="bt-windows" aria-selected="true" data-os="windows" title="Show 64-bit Windows 10/11 setup steps for the optional desktop app">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.5 4.4v7.1H3zm8.5-1.2L21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zm8.5 0H21V21l-9.5-1.3z"/></svg>
         Windows
       </button>
-      <button type="button" role="tab" id="bt-tab-mac" aria-controls="bt-mac" aria-selected="false" data-os="mac" tabindex="-1">
+      <button type="button" role="tab" id="bt-tab-mac" aria-controls="bt-mac" aria-selected="false" data-os="mac" tabindex="-1" title="Show Apple silicon macOS setup steps for the optional desktop app">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 5.5h14a1 1 0 0 1 1 1V16H4V6.5a1 1 0 0 1 1-1zM2 16h20l-1.2 2.5H3.2z"/></svg>
         Mac
       </button>
@@ -1497,7 +1507,7 @@
           </div>
           <p class="bt-lead">Paste this into PowerShell. It installs <code>CIVVIS.exe</code> and opens it, with no browser warning.</p>
           <div class="bt-code">
-            <div class="bt-code-head"><span>PowerShell</span><button type="button" class="bt-copy" data-copy="bt-win-line">Copy</button></div>
+            <div class="bt-code-head"><span>PowerShell</span><button type="button" class="bt-copy" data-copy="bt-win-line" title="Copy the PowerShell install command to your clipboard">Copy</button></div>
             <pre id="bt-win-line">&amp; { $ErrorActionPreference="Stop"; $ProgressPreference="SilentlyContinue"; $d="$env:LOCALAPPDATA\CIVVIS"; $z="$env:TEMP\civvis.zip"; $a="x86_64"; if ((Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment").PROCESSOR_ARCHITECTURE -eq "ARM64") { $a="arm64" }; Invoke-WebRequest "https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-$a.zip" -OutFile $z -UseBasicParsing; Get-Process CIVVIS,civvis-hotseat -EA 0 | Stop-Process -Force; Start-Sleep 1; Remove-Item "$d\civvis-hotseat" -Recurse -Force -EA 0; Expand-Archive $z $d -Force; Remove-Item $z; Start-Process "$d\civvis-hotseat\CIVVIS.exe" }</pre>
           </div>
           <div class="bt-actions">
@@ -1557,7 +1567,7 @@
           </div>
           <p class="bt-lead">Paste this into Terminal. It puts <code>CIVVIS.app</code> in Applications and opens it, with no security stop.</p>
           <div class="bt-code">
-            <div class="bt-code-head"><span>Terminal</span> <button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button></div>
+            <div class="bt-code-head"><span>Terminal</span> <button type="button" class="bt-copy" data-copy="bt-mac-line" title="Copy the macOS Terminal install command to your clipboard">Copy</button></div>
             <pre id="bt-mac-line">curl -fSL https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip -o /tmp/civvis.zip &amp;&amp; rm -rf /Applications/CIVVIS.app &amp;&amp; ditto -xk /tmp/civvis.zip /Applications &amp;&amp; rm -f /tmp/civvis.zip &amp;&amp; open -n /Applications/CIVVIS.app</pre>
           </div>
           <div class="bt-actions">
@@ -1625,7 +1635,7 @@
       <a class="foot-link" href="../charts/elo-rankings/">ELO Rankings</a>
       <a class="foot-link" href="../home/?kind=issue#report">Report a Civ VI mod issue</a>
     </nav>
-    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks. <a href="https://civvis.ai/github/blob/main/THANKS.md">Thanks to the people whose reports improved CIVVIS.</a></p>
+    <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks. <a href="https://civvis.ai/github/blob/main/CONTRIBUTING.md#acknowledgements">Thanks to the people whose reports improved CIVVIS.</a></p>
   </footer>
 
   <script data-battle-os>

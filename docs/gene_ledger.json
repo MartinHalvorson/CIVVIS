@@ -76,7 +76,6 @@
       "buildings-before-projects",
       "byzantium-plays-its-lane",
       "camp-stall-goes-home",
-      "camps-close-the-age-3",
       "campus-above-the-sea",
       "campus-adjacency-threshold-2",
       "campus-unlock-every-lane",
@@ -89,7 +88,6 @@
       "chain-payback-window-2",
       "chase-every-boost-2",
       "city-campaign-2",
-      "city-campaign-3",
       "city-state-harvest",
       "city-strike-takes-the-gun",
       "civic-awaits-its-inspiration",
@@ -207,7 +205,6 @@
       "fire-plan",
       "first-launch-keeps-research",
       "first-pad-in-the-forge",
-      "fog-yields-to-a-stranded-settler-2",
       "food-focus-grows-the-small-city",
       "founder-converts-its-own-cities",
       "founding-waits-out-the-raiders",
@@ -330,7 +327,6 @@
       "racer-seat-statue-civic-first",
       "racer-spies-search-for-the-pad",
       "racer-spies-steal-while-they-wait",
-      "raiders-holding-a-settler-are-hunted",
       "raids-cut-tourism",
       "ranged-before-melee",
       "rapid-city-expansion-2",
@@ -422,7 +418,6 @@
       "siege-members-use-their-moves",
       "siege-positive-damage-budget",
       "siege-promotions-open-the-walls",
-      "siege-rally-holds",
       "slot-kind-tiebreak",
       "solvency-first-trade-slot",
       "solvent-or-hold",
@@ -527,7 +522,6 @@
       "builders-improve-the-worked-for-production",
       "buildings-before-projects",
       "camp-stall-goes-home",
-      "camps-close-the-age-3",
       "campus-above-the-sea",
       "campus-adjacency-threshold-2",
       "campus-unlock-every-lane",
@@ -699,7 +693,6 @@
       "racer-keeps-the-spies",
       "racer-spies-search-for-the-pad",
       "racer-spies-steal-while-they-wait",
-      "raiders-holding-a-settler-are-hunted",
       "raids-cut-tourism",
       "ranged-before-melee",
       "recovery-peace-waits",
@@ -754,7 +747,6 @@
       "siege-members-use-their-moves",
       "siege-positive-damage-budget",
       "siege-promotions-open-the-walls",
-      "siege-rally-holds",
       "slot-kind-tiebreak",
       "solvent-or-hold",
       "space-denial-spies-from-rocketry",
@@ -1275,11 +1267,6 @@
         -6,
         1,
         2
-      ],
-      "camps-close-the-age-3": [
-        11,
-        10,
-        -12
       ],
       "campus-above-the-sea": [
         -2,
@@ -3681,11 +3668,6 @@
         -3,
         -6
       ],
-      "raiders-holding-a-settler-are-hunted": [
-        -4,
-        -3,
-        3
-      ],
       "raids-cut-tourism": [
         -6,
         -9,
@@ -4451,11 +4433,6 @@
         -12,
         7
       ],
-      "siege-rally-holds": [
-        -7,
-        0,
-        0
-      ],
       "siege-target-needs-a-road": [
         -7,
         3,
@@ -5206,7 +5183,6 @@
       "camp-stall-goes-home": "off",
       "camp-tile-buyout": "off",
       "campaign-weighs-the-tourism-leader": "off",
-      "camps-close-the-age-3": "off",
       "campus-above-the-sea": "off",
       "campus-adjacency-threshold": "off",
       "campus-adjacency-threshold-2": "off",
@@ -5687,7 +5663,6 @@
       "racer-wastes-no-late-ballot": "off",
       "raid-pillage-prizes": "off",
       "raided-city-builds-its-walls": "off",
-      "raiders-holding-a-settler-are-hunted": "off",
       "raids-cut-tourism": "off",
       "ranged-before-melee": "off",
       "ranged-hp-reserve": "on",
@@ -5841,7 +5816,6 @@
       "siege-never-displaces-field-defenders": "off",
       "siege-positive-damage-budget": "off",
       "siege-promotions-open-the-walls": "off",
-      "siege-rally-holds": "off",
       "siege-target-needs-a-road": "off",
       "siege-train": "off",
       "siege-train-upgrades-first": "on",
@@ -6072,7 +6046,6 @@
       "buildings-before-projects",
       "byzantium-plays-its-lane",
       "camp-stall-goes-home",
-      "camps-close-the-age-3",
       "campus-above-the-sea",
       "campus-adjacency-threshold-2",
       "campus-unlock-every-lane",
@@ -6324,7 +6297,6 @@
       "racer-seat-statue-civic-first",
       "racer-spies-search-for-the-pad",
       "racer-spies-steal-while-they-wait",
-      "raiders-holding-a-settler-are-hunted",
       "raids-cut-tourism",
       "ranged-before-melee",
       "rapid-city-expansion-2",
@@ -6416,7 +6388,6 @@
       "siege-members-use-their-moves",
       "siege-positive-damage-budget",
       "siege-promotions-open-the-walls",
-      "siege-rally-holds",
       "slot-kind-tiebreak",
       "solvency-first-trade-slot",
       "solvent-or-hold",
@@ -7126,7 +7097,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "The immutable 20261229T134354Z-886d continuous result was built from clean d5e22e69097bc324ae0858d2e2756dcbd5ee3ac8. #12701 removed camps-close-the-age-3, raiders-holding-a-settler-are-hunted and siege-rally-holds, which it prices: they were on by default and read only inside objective-board, which is off, so no default or live seat plays differently. Their rows are history."
     },
     {
       "path": "docs/gene_screens/2026-12-29-standard-continuous-60000-total-seats-20261229T093326Z-9a15.json",
@@ -7173,7 +7145,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "The immutable 20261229T093326Z-9a15 continuous result was built from clean b94b073d2a461ec68a31d6959841e6bb0b0d75a8. #12701 removed camps-close-the-age-3, raiders-holding-a-settler-are-hunted and siege-rally-holds, which it prices: they were on by default and read only inside objective-board, which is off, so no default or live seat plays differently. Their rows are history."
     },
     {
       "path": "docs/gene_screens/2026-12-29-standard-continuous-60000-total-seats-20261229T053157Z-4a07.json",
@@ -7220,14 +7193,15 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "The immutable 20261229T053157Z-4a07 continuous result was built from clean bc2381f995f10afcfc753baec3d9b898098b4bf7. #12701 removed camps-close-the-age-3, raiders-holding-a-settler-are-hunted and siege-rally-holds, which it prices: they were on by default and read only inside objective-board, which is off, so no default or live seat plays differently. Their rows are history."
     }
   ],
   "counts": {
     "helps": 14,
     "hurts": 0,
     "unresolved": 36,
-    "default_on": 462
+    "default_on": 459
   },
   "genes": [
     {

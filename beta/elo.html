@@ -404,6 +404,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
@@ -530,6 +537,7 @@
   .elo-tip span.n { margin-left: auto; padding-left: 8px; color: var(--faint); }
   .elo-details { margin-top: 10px; }
   .elo-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .elo-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .elo-say { margin: 4px 0 8px; color: var(--text); font-size: 13.5px; line-height: 1.5; }
   .elo-say b { color: #fff; }
   .elo-scroll { overflow-x: auto; }
@@ -730,16 +738,16 @@
         <p class="rank-sub" id="elo-over-time-floor" hidden></p>
         <div class="elo-controls">
           <div class="res-seg" id="elo-board" role="group" aria-label="Board setup" hidden>
-            <button type="button" data-board="6p" aria-pressed="true">6P Continents</button>
-            <button type="button" data-board="4p" aria-pressed="false">4P Pangaea</button>
+            <button type="button" title="Six-player Continents games at Online speed" data-board="6p" aria-pressed="true">6P Continents</button>
+            <button type="button" title="Four-player Pangaea games at Online speed" data-board="4p" aria-pressed="false">4P Pangaea</button>
           </div>
           <div class="res-seg" id="elo-diplo" role="group" aria-label="Diplomatic victory" hidden>
-            <button type="button" data-diplo="on" aria-pressed="true">Diplo on</button>
-            <button type="button" data-diplo="off" aria-pressed="false">Diplo off</button>
+            <button type="button" title="Games with all six victory types enabled" data-diplo="on" aria-pressed="true">Diplo on</button>
+            <button type="button" title="Games with Diplomatic victory disabled" data-diplo="off" aria-pressed="false">Diplo off</button>
           </div>
           <div class="res-seg" id="elo-ci-toggle" role="group" aria-label="Confidence intervals">
-            <button type="button" data-ci="off" aria-pressed="true">Lines only</button>
-            <button type="button" data-ci="on" aria-pressed="false">95% CI bands</button>
+            <button type="button" title="Show Elo trend lines without shaded confidence bands" data-ci="off" aria-pressed="true">Lines only</button>
+            <button type="button" title="Show shaded 95% confidence interval bands (wider bands mean more uncertainty)" data-ci="on" aria-pressed="false">95% CI bands</button>
           </div>
         </div>
         <ul class="elo-legend" id="elo-legend" aria-label="Lines"></ul>
