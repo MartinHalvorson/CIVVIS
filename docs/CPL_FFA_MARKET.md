@@ -39,21 +39,34 @@ controls. To check these readings, run
 
 ## Quick Deals
 
-The Gathering Storm deal screen lists available luxuries for each party.
-Use `python3 tools/civ6_scripts.py grep PopulateAvailableLuxuryResources`
-to find the function in the installed
-`DLC/Expansion2/UI/Replacements/DiplomacyDealView.lua`.
-The simulator quotes one spare luxury for
-one missing luxury between met, living major civilizations at peace. Each
-side must retain a copy. Only a seat's own uncommitted copies can go out.
+The Gathering Storm deal screen shows how many copies each party
+can offer. A rival can use an imported luxury without having any to sell.
+The resource report makes the same distinction. In the installed game,
+`Base/Assets/UI/Screens/GlobalResourcePopup.lua` lines 115–145 read total
+holdings only for the local player. For a rival they display
+`DealManager.GetPossibleDealItems` and its `MaxAmount`, as does
+`DLC/Expansion2/UI/Replacements/DiplomacyDealView.lua` lines 1711–1730.
+Multiplayer Helper delegates the luxury list to the base screen.
 
-On the usual trade turn, `view.quick_deals(seat)` returns `luxury` offers
-with direction `swap`. The `item` is the luxury coming in. Pass the complete
-`offer` and `request` through `Action::Trade`. Both quoted gains use the
-viewer's own valuation of gaining a first copy for a spare, so the quote
-reveals no rival city count. The simulator checks actual holdings and terms
-again at commitment. A person can accept or decline before anything changes
-hands. The live bridge receives no simulated offers.
+The proposing seat sees its own total, including a city-state's
+contribution. If a city-state supplies one Silk and the proposing seat
+owns another, the seat can offer its local copy. It cannot promise the
+city-state's Silk. Planning a Plantation adds one local copy.
+
+On a trade turn, `view.quick_deals(seat)` lists one-for-one offers of
+type `luxury` and direction `swap`. The seat proposes an exportable
+spare for a luxury it lacks. A living, met major at peace must list at
+least two copies of the requested luxury and none of the proposed
+payment. Both gains use the proposing seat's estimate. Neither number
+predicts the rival's response.
+
+Pass the complete `offer` and `request` through `Action::Trade`. Planning
+reserves the offer across partners and records the attempt. Only the
+committing board checks private holdings and willingness, then exchanges
+goods or asks a person for consent. A rejected order leaves both inventories
+unchanged. The separate practice option that announces a refusal to every
+seat remains visible during planning. A live mirror gets no simulated
+offers.
 
 ## Peace offers
 

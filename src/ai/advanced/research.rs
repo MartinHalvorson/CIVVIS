@@ -1847,7 +1847,8 @@ mod wartime_continuity_tests {
         );
 
         // 5. Tier-2 Museums (Archaeological / Art Museum) remain vetoed on Science
-        //    seats without homeless Great Works (Live Game 6 Spain t96 fix).
+        //    seats without homeless Great Works (Live Game 6 Spain t96 fix),
+        //    while Broadcast Centers stay admitted for late-game Culture pace.
         let arch_museum = Item::Building {
             building: crate::name!("archaeological_museum"),
         };
@@ -1856,9 +1857,20 @@ mod wartime_continuity_tests {
             -10_000.0,
             "Science seat without homeless works must keep Archaeological Museum vetoed"
         );
+        let broadcast = Item::Building {
+            building: crate::name!("broadcast_center"),
+        };
+        let broadcast_live = sci_ai.production_value(&g, 0, cid, &broadcast, &sci_plan, &counts);
+        let broadcast_frozen =
+            frozen_sci.production_value(&g, 0, cid, &broadcast, &sci_plan, &counts);
+        assert!(
+            broadcast_live > 0.0 && broadcast_frozen <= -9_999.0,
+            "BBG Science with open civic tree admits Broadcast Center (live={broadcast_live}, frozen={broadcast_frozen})"
+        );
 
-        // 6. Peacetime Science seats do not pay Niter/Oil strategic bonuses for
-        //    Encampment buildings, while Conquest seats do.
+        // 6. Peacetime Science gates late Niter past Industrial (world_era > 5)
+        //    while still valuing scarce unlocked Oil and Conquest Niter.
+        g.world_era = 6;
         g.players[0]
             .techs
             .insert(crate::name!("military_engineering"));
@@ -1870,7 +1882,7 @@ mod wartime_continuity_tests {
         let armory_frozen = frozen_sci.production_value(&g, 0, cid, &armory, &sci_plan, &counts);
         assert!(
             (armory_peace - armory_frozen).abs() < 1e-6,
-            "Peacetime Science should not add strategic-resource bonus to Armory: peace={armory_peace}, frozen={armory_frozen}"
+            "Late peacetime Science should not add Niter bonus to Armory: peace={armory_peace}, frozen={armory_frozen}"
         );
         let conq_plan = StrategicPlan {
             strategy: GrandStrategy::Conquest,
@@ -1884,9 +1896,8 @@ mod wartime_continuity_tests {
             "Conquest should still value Armory Niter/military bonus: live={armory_conq}, frozen={armory_conq_frozen}"
         );
 
-        // 7. Content BBG city (pop >= 4, surplus 0 < 5) proactively values BBG Sewer
-        //    (+1 Amenity) toward Happy/Ecstatic (+8%/+16% all yields), while frozen
-        //    and Stock GS stay unchanged.
+        // 7. Content BBG city (surplus 0) does not add an unconditional flat
+        //    proactive Amenity bonus to Sewers that diverts production from Labs.
         g.cities.get_mut(&cid).unwrap().pop = 4;
         g.players[0].techs.insert(crate::name!("sanitation"));
         g.board_written();
@@ -1896,8 +1907,8 @@ mod wartime_continuity_tests {
         let sewer_live = sci_ai.production_value(&g, 0, cid, &sewer, &sci_plan, &counts);
         let sewer_frozen = frozen_sci.production_value(&g, 0, cid, &sewer, &sci_plan, &counts);
         assert!(
-            sewer_live > sewer_frozen + 0.5,
-            "BBG Content city should proactively value Sewer (+1 Amenity) toward Ecstatic: live={sewer_live}, frozen={sewer_frozen}"
+            (sewer_live - sewer_frozen).abs() < 1e-6,
+            "Content BBG city should not overpay flat proactive Amenity bonus for Sewer: live={sewer_live}, frozen={sewer_frozen}"
         );
     }
 }
