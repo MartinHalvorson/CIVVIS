@@ -45,7 +45,7 @@
 //!
 //! Off, nothing changes.
 
-use super::{AdvancedAi, StrategicPlan, VictoryTarget};
+use super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
 use crate::game::{Action, Game, Item};
 use crate::name::Name;
 use crate::reasoning::plain;
@@ -74,11 +74,22 @@ pub(super) enum UniqueSource {
 }
 
 impl AdvancedAi {
-    /// On, an active Culture target, and the lane still open.
+    /// On (or auto-armed on a large No-Barbarians planning board), an active
+    /// Culture target (or Adaptive seat pursuing Culture), and the lane still
+    /// open.
     pub(super) fn unique_first_active(&self, g: &Game) -> bool {
-        self.culture_road_takes_the_unique_first
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        let target = self.active_victory_target(g);
+        let culture_lane = target == Some(VictoryTarget::Culture)
+            || (large_nobarb
+                && target.is_none()
+                && self
+                    .plan
+                    .as_ref()
+                    .is_some_and(|p| p.strategy == GrandStrategy::Culture));
+        (self.culture_road_takes_the_unique_first || large_nobarb)
             && !self.lane_lost
-            && self.active_victory_target(g) == Some(VictoryTarget::Culture)
+            && culture_lane
     }
 
     /// The seat's largest per-city Culture source among its civilization's
