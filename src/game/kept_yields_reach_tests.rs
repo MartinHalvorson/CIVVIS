@@ -153,3 +153,50 @@ fn a_kill_that_spreads_a_religion_is_noticed_in_the_cities_about_it() {
     assert_ne!(game.cities[&theirs].pressure, pressure, "Taxis");
     assert!(!kept(&game));
 }
+
+/// Seat 0 is at war with seat 1, one Envoy short of Vilnius's Suzerainty, and Vilnius
+/// asks it for `unit`. Seat 1's Envoy there pays its Capital 1 Culture.
+fn one_envoy_short(unit: &str) -> (Game, u32, u32) {
+    let (mut game, ours, theirs) = neighbours();
+    let vilnius = game.players.len();
+    game.players.push(Player::new(vilnius, "Vilnius", true));
+    game.place_city(vilnius, (30, 5), None);
+    for pid in 0..2 {
+        game.record_contact(pid, vilnius);
+    }
+    game.players[0].envoys = vec![(vilnius, 2)];
+    game.players[1].envoys = vec![(vilnius, 1)];
+    let quest = quests::CityStateQuest {
+        kind: "train_unit_type".into(),
+        target: unit.into(),
+        ..quests::CityStateQuest::default()
+    };
+    game.players[0].quests.insert(vilnius, quest);
+    game.players[0].gold = 10_000.0;
+    game.at_war.insert(pair(0, 1));
+    assert_eq!(game.suzerain_of(vilnius), None);
+    (game, ours, theirs)
+}
+
+/// The new Suzerain brings the city-state into its war, and the enemy's Envoys there stop
+/// paying. What was kept of the enemy's Capital was a Culture too high.
+#[test]
+fn a_unit_a_city_state_asked_for_takes_its_envoys_pay_from_the_enemy() {
+    let (mut game, city, theirs) = one_envoy_short("warrior");
+    keep(&mut game);
+    let buy = Action::Buy {
+        city,
+        unit: crate::name!("warrior"),
+        formation: 0,
+        currency: "gold".to_string(),
+    };
+    read_again_after(&mut game, theirs, &buy);
+
+    let (mut game, city, theirs) = one_envoy_short("archer");
+    game.players[0].techs.insert(crate::name!("archery"));
+    let at = game.cities[&city].pos;
+    let unit = game.spawn_unit("slinger", 0, at);
+    keep(&mut game);
+    let to = "archer".to_string();
+    read_again_after(&mut game, theirs, &Action::Upgrade { unit, to });
+}

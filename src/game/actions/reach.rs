@@ -30,6 +30,9 @@
 //!   and, belt and braces, a city changing hands: either drops
 //!   everything.
 //!
+//! **Envoys, Governors, Alliances and a Religion** reach the cities of others, so any action
+//! after which its seat's are not what they were drops everything (`dealings_stamp`).
+//!
 //! The unit roster's epoch, the city roster's generation and the seats' epoch beyond sight tell
 //! the last two, with the garrison plot at both ends. Anything else a step writes (the unit
 //! itself, sight, trails, zone-of-control flags) no city yield reads.
@@ -123,10 +126,11 @@ fn fold_dealings(p: &Player, mut watch: u64) -> u64 {
 impl Game {
     pub fn apply(&mut self, pid: usize, action: &Action) -> Result<(), String> {
         let watch = self.watch(pid, action);
+        let dealings = self.dealings_stamp(pid);
         self.query_memo.action_begins(watch.meanwhile());
         let may_earn = self.may_earn_a_boost(pid, action);
         let result = self.take(pid, action);
-        self.stop_watching(pid, watch, result.is_ok());
+        self.stop_watching(pid, watch, dealings, result.is_ok());
         if result.is_ok() {
             self.earn_boosts_at_once(pid, may_earn);
         }
@@ -215,6 +219,17 @@ impl Game {
         }
     }
 
+    /// What `pid` has that reaches the cities of others, whatever it does. A unit bought
+    /// or upgraded can be the one a city-state's quest asks for: its Envoy may make `pid`
+    /// the Suzerain, whose wars the city-state joins, and those at war with a city-state
+    /// lose what their own Envoys there pay.
+    fn dealings_stamp(&self, pid: usize) -> u64 {
+        if !self.query_memo.keeps_rival_yields.get() {
+            return 0;
+        }
+        self.players.get(pid).map_or(0, |p| fold_dealings(p, 0))
+    }
+
     fn watch_step(&self, units: [Option<u32>; 2]) -> Watch {
         Watch::Step {
             units,
@@ -294,7 +309,7 @@ impl Game {
     }
 
     /// The action is over, `done` or refused: keep what it did not reach.
-    fn stop_watching(&self, pid: usize, watch: Watch, done: bool) {
+    fn stop_watching(&self, pid: usize, watch: Watch, dealings: u64, done: bool) {
         let memo = &self.query_memo;
         let epoch_now = self.map.tiles.epoch();
         let reach = match watch {
@@ -363,6 +378,10 @@ impl Game {
                 }
                 ActionReach::Board
             }
+        };
+        let reach = match reach {
+            _ if self.dealings_stamp(pid) != dealings => ActionReach::Board,
+            reach => reach,
         };
         memo.action_ends(reach);
         if reach == ActionReach::OwnCities {
