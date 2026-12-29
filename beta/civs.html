@@ -2693,8 +2693,9 @@
         // turn since 2026-12-12): nothing to pick. Its rivals are CIVVIS.
         for (const [id, why] of [["civ-f-diplo", "The self-play figures here are not split by the victories allowed."], ["civ-f-rivals", "In self-play every opponent is CIVVIS."]]) {
           for (const b of document.getElementById(id).querySelectorAll("button")) {
+            if (b.dataset.baseTitle == null) b.dataset.baseTitle = b.title || "";
             b.disabled = pick.games === "self";
-            b.title = b.disabled ? why : "";
+            b.title = b.disabled ? why : b.dataset.baseTitle;
           }
         }
         const c = counted();

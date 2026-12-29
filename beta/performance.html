@@ -491,7 +491,7 @@
     #perf-window button { padding: 6px 8px; line-height: 1.25; white-space: normal; }
   }
   .perf-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
-  @media (max-width: 639px) {
+  @media (max-width: 759px) {
     .perf-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .perf-tiles:not(.speed-gap-facts) > .perf-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
   }
@@ -597,7 +597,8 @@
     .perf-sum-table tr.is-measured td:first-child { padding-left: 0; box-shadow: none; }
   }
   @media (max-width: 639px) {
-    .perf-sum-table tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px 10px; }
+    .perf-sum-table tbody tr { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(92px, 1.25fr); gap: 7px 10px; }
+    .rank-table.perf-sum-table td.perf-times { font-size: 14px; }
     .rank-table.perf-sum-table td.perf-sum { grid-column: 1 / -1; order: 1; }
   }
   /* The headless game: four tiles across (matching its four figures), two by
