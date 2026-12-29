@@ -34,6 +34,9 @@ local quickDealsScreen = set([[AddAIOfferedItemsToDeal AddHumanOfferedItemsToDea
 local techTree = set("BuildTree HasCapability")
 -- ToolTipHelper.lua includes this extension in ProductionPanel.lua (1568,2976).
 local productionPanel = set("OnLocalPlayerChanged")
+-- MapLabelManager.lua:521,643 draws Gathering Storm labels for a revealed plot.
+-- UnitFlagManager.lua:560 handles changes in fog for the same overlay.
+local mapLabels = set("OnPlotVisibilityChanged UnitFlag RevealedState")
 
 -- The names a compiled chunk reads and those it defines: the instructions GETGLOBAL (5) and SETGLOBAL (7) of Lua 5.1.
 local function names(source, label)
@@ -79,6 +82,7 @@ local function unknown(source, label)
     local screen = label:match("^DiplomacyDealView_") and tradeScreen
         or label == "TechFilterFunctions_Civvis.lua" and techTree
         or label == "ToolTipLoader_CivvisProduction.lua" and productionPanel
+        or label == "ToolTipLoader_CivvisMap.lua" and mapLabels
         or (label == "CivvisRivalsQuickDeals.lua" and quickDealsScreen or {})
     for name, line in pairs(reads) do
         if not screen[name] and not writes[name] and not lua[name] and not game[name] then found[#found+1] = name .. " (" .. label .. ":" .. line .. ")" end

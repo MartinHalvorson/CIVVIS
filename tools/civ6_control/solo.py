@@ -38,9 +38,10 @@ SETTINGS_ENV = "CIVVIS_SOLO_SETTINGS"
 #: whole copies would make every subscriber's download eleven times the size.
 BODY = "CivvisSoloBody"
 ADAPTER = "CivvisSoloAdapter"
-# The game's three wildcard imports run in their respective UI contexts.
+# The game's wildcard imports run in their respective UI contexts.
 PANELS = (f"{install.SOLO_NOTIFICATIONS}.lua", "TechFilterFunctions_Civvis.lua",
-          "CityBannerManager_Civvis.lua", "ToolTipLoader_CivvisProduction.lua")
+          "CityBannerManager_Civvis.lua", "ToolTipLoader_CivvisProduction.lua",
+          "ToolTipLoader_CivvisMap.lua")
 MOD_NAME = "CivvisSinglePlayer"
 MOD_ID = "0f5b8a53-6c1e-4d0b-8a77-52f0c1c5e9d4"
 MANIFEST = f"{MOD_NAME}.modinfo"
