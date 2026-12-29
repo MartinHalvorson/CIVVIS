@@ -908,6 +908,10 @@ impl AdvancedAi {
         /// Opt-in gene `palace-makes-room-for-the-music`; see
         /// `advanced/palace_makes_room_for_the_music.rs`.
         palace_makes_room_for_the_music => enable_palace_makes_room_for_the_music, disable_palace_makes_room_for_the_music;
+        /// Opt-in gene `racer-chart-buys-the-passage`: while the racer chart
+        /// hunts an unseen Science racer, the passage gate's military hold is
+        /// waived; see `advanced/racer_chart_buys_the_passage.rs`.
+        racer_chart_buys_the_passage => enable_racer_chart_buys_the_passage, disable_racer_chart_buys_the_passage;
         /// Opt-in gene `raided-city-builds-its-walls`: an unwalled city that
         /// barbarians have struck starts its Walls; see
         /// `advanced/raided_city_builds_its_walls.rs`.

@@ -4979,6 +4979,16 @@ pub const GENES: &[Gene] = &[
     // wall claim skips barbarians. An unwalled city they struck starts its
     // Walls. Opt-in; see `advanced/raided_city_builds_its_walls.rs`.
     Gene { tag: "raided-city-builds-its-walls", field: "raided_city_builds_its_walls", kind: Kind::OptIn, enable: AdvancedAi::enable_raided_city_builds_its_walls, disable: AdvancedAi::disable_raided_city_builds_its_walls },
+    // `racer-chart-buys-the-passage`: of 313 Deity games a rival won on
+    // Science (ledger T7/T8 to 2026-12-04), the seat knew none of the
+    // winner's cities when its first space points landed in 41, so no Spy
+    // could travel to it. In civvis-t7-20261204T154830Z the Aztecs' land lay
+    // behind Gaul's closed border; `passage-waits-past-the-opening` withheld
+    // the purchase of Gaul's passage 36 times t84-t168 for military (1.6-3.2
+    // times ours). This one waives that military clause while
+    // `denial-charts-the-racer` hunts an unseen racer. Opt-in; see
+    // `advanced/racer_chart_buys_the_passage.rs`.
+    Gene { tag: "racer-chart-buys-the-passage", field: "racer_chart_buys_the_passage", kind: Kind::OptIn, enable: AdvancedAi::enable_racer_chart_buys_the_passage, disable: AdvancedAi::disable_racer_chart_buys_the_passage },
     // T11 Lv 8 2026-12-04/05: every Deity seat in a Diplomatic-on game was
     // assigned Science or Religion, so `diplo-seat-claims-the-competition`
     // never acted; losses
@@ -5957,6 +5967,7 @@ pub(super) const DEPLOYMENT_GENOME: &[&str] = &[
     "prophet-race-takes-a-district-slot",
     "quest-camp-errand",
     "racer-blocker-declares",
+    "racer-chart-buys-the-passage",
     "racer-keeps-the-spies",
     "racer-seat-statue-civic-first",
     "racer-spies-search-for-the-pad",
@@ -6750,6 +6761,7 @@ pub(super) const BATCH_COLUMNS: &[(&str, [Option<i32>; 3])] = &[
     ("quest-trade-route", [Some(-10), Some(-2), Some(4)]),
     ("queue-production-cards", [Some(-6), Some(2), Some(6)]),
     ("racer-blocker-declares", [Some(1), Some(-12), Some(-6)]),
+    ("racer-chart-buys-the-passage", [Some(-2), Some(-14), Some(3)]),
     ("racer-keeps-the-spies", [Some(-10), Some(-6), Some(-4)]),
     ("racer-names-the-likely-winner", [Some(-11), Some(1), Some(9)]),
     ("racer-seat-claims-the-competition", [Some(-7), Some(10), Some(2)]),
