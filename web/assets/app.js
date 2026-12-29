@@ -1885,6 +1885,24 @@ function clampMapAreaInsets(insets, width, height) {
   }
   return out;
 }
+// The ground a result card may stand on: the map, less the standings and the
+// tracker where a map area set by hand runs under them. A phone's, or a window
+// so short that they leave less than a card can be read in, is all of it.
+const RESULT_ROOM_MIN = 320;
+function syncResultRoom(insets, width, height) {
+  const card = document.getElementById("winner");
+  if (!card) return;
+  const open = MAP_AREA.auto ? null : uncoveredMapBox(area.getBoundingClientRect(), width, height);
+  let left = Math.max(insets.left, open ? open.left : 0), top = Math.max(insets.top, open ? open.top : 0);
+  let right = width - Math.max(insets.right, open ? width - open.right : 0);
+  let bottom = height - Math.max(insets.bottom, open ? height - open.bottom : 0);
+  if (right - left < Math.min(RESULT_ROOM_MIN, width) || bottom - top < Math.min(RESULT_ROOM_MIN, height))
+    [left, top, right, bottom] = [0, 0, width, height];
+  setCssProp(card.style, "--result-x", `${Math.round((left + right) / 2)}px`);
+  setCssProp(card.style, "--result-y", `${Math.round((top + bottom) / 2)}px`);
+  setCssProp(card.style, "--result-width", `${Math.floor(right - left)}px`);
+  setCssProp(card.style, "--result-height", `${Math.floor(bottom - top)}px`);
+}
 // Put the canvas where the map area says and republish its geometry for the
 // renderers. Returns true when the viewport actually moved or changed size.
 function syncMapViewport() {
@@ -1903,6 +1921,7 @@ function syncMapViewport() {
   setCssProp(style, "--map-area-left", `${left}px`); setCssProp(style, "--map-area-top", `${top}px`);
   setCssProp(style, "--map-area-right", `${right}px`); setCssProp(style, "--map-area-bottom", `${bottom}px`);
   setCssProp(style, "--map-area-width", `${viewWidth}px`); setCssProp(style, "--map-area-height", `${viewHeight}px`);
+  syncResultRoom(insets, width, height);
   const insetOn = left > 0 || top > 0 || right > 0 || bottom > 0;
   if (document.body.classList.contains("map-area-inset") !== insetOn) document.body.classList.toggle("map-area-inset", insetOn);
   // The backing store belongs to the viewport rather than to the container

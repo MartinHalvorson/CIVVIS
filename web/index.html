@@ -3261,9 +3261,16 @@
     display: none; padding: 9px 14px; color: #ffc0bd; background: #3b1e1de8;
     border: 1px solid #8d4a46; border-radius: 10px; box-shadow: var(--shadow);
   }
+  /* The result stands on the map and on nothing else (operator 2026-12-29:
+     "have the end game screen cover just part of the map area, but not the
+     victory tracker or player stats area"). syncResultRoom (app.js) writes
+     the four measurements: the middle of the ground those two leave open, and
+     its size. Every width and height of the card below is a part of that. */
   #winner {
-    position: absolute; z-index: 18; top: 44%; left: 50%; transform: translate(-50%,-50%);
-    display: none; width: min(520px, calc(100% - 2 * var(--workspace-inline-inset)));
+    --result-x: 50%; --result-y: 50%; --result-width: 100%; --result-height: 100%;
+    position: absolute; z-index: 18; top: var(--result-y); left: var(--result-x); transform: translate(-50%,-50%);
+    display: none; width: min(520px, calc(var(--result-width) - 2 * var(--panel-edge)));
+    max-height: calc(var(--result-height) - 2 * var(--panel-edge)); overflow-y: auto;
     min-width: 0; padding: clamp(22px, 4vmin, 34px) clamp(22px, 5vmin, 44px); text-align: center;
     color: var(--gold-bright); font: 600 28px/1.2 Georgia, serif;
     background: radial-gradient(circle at top, #2c3524, #0c1714f7 65%); border: 1px solid var(--gold);
@@ -3292,7 +3299,7 @@
      turn and the time stands on the card's centre line, however long either
      is (operator 2026-12-23: "lets use | instead of dot on the turn and time
      line and have the | centered"): equal columns on its two sides. */
-  .winner-title:has(.winner-turn) { font-size: clamp(21px, 2.5vw, 30px); line-height: 1.15; text-wrap: balance; }
+  .winner-title:has(.winner-turn) { font-size: clamp(21px, calc(var(--result-width) * .027), 30px); line-height: 1.15; text-wrap: balance; }
   .winner-title .winner-turn { display: block; margin-bottom: .3em; color: #cbd3ce; font-size: .68em; font-variant-numeric: tabular-nums; }
   .winner-title .winner-turn:has(.winner-bar) { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: .5em; }
   .winner-turn > :first-child { text-align: right; }
@@ -3311,7 +3318,8 @@
      card's other widths, below), and a map area too narrow or too short for
      them scrolls the table inside the card, its heads held at the top. */
   .winner-content > .final-standings {
-    max-height: min(46vh, 480px); margin-top: 12px; padding-top: 8px; overflow: auto; overscroll-behavior: contain;
+    /* A short map takes its height from the table, never from the menu under it. */
+    max-height: clamp(120px, calc(var(--result-height) - 274px), 480px); margin-top: 12px; padding-top: 8px; overflow: auto; overscroll-behavior: contain;
     border-top: 1px solid #d7b66a55; color: #e6ebe8; text-align: left;
     font: 600 13px/1.2 var(--font-ui); letter-spacing: 0; container: final-standings / inline-size;
   }
@@ -3408,10 +3416,11 @@
     .final-standings tr.final-dead > :is(:first-child, :last-child) { opacity: 1; }
     .final-standings tr.final-dead > :is(:first-child, :last-child) > * { opacity: .55; }
   }
-  /* On a phone the player's name stands under the civilization, and more of
-     the figures fit between the two. */
+  /* Under 937 px the player's name stands under the civilization, and every
+     figure has its room again: the longest ask for 790 px so, and for 875 with
+     the name on one line (measured in Chrome, 2026-12-29). */
   .final-name { display: none; }
-  @media (max-width: 760px) {
+  @container final-standings (max-width: 936px) {
     .final-standings .final-player { display: none; }
     .final-name {
       display: block; max-width: 17em; margin-top: 3px; overflow: hidden;
@@ -3423,6 +3432,11 @@
        is. On one line the held Score covered the end of it: "Diplomatic -13"
        read "Diplomatic -1", another figure. */
     .final-standings td.final-closest { white-space: normal; }
+  }
+  /* With the room, the name is one line and the map keeps the height of another. */
+  @container final-standings (min-width: 876px) {
+    .final-name { max-width: 21em; }
+    .final-name .player-line { display: inline; }
   }
   /* An upright phone has no room for the name's end either: the version, which
      is every row's. The narrowest have none for the Elo. This leaves the
@@ -3455,13 +3469,13 @@
      folds into one band across the top, and the charts share everything
      under the band in a fixed arrangement, so nothing scrolls. */
   #winner:has(.game-stats) {
-    top: 50%; width: min(1680px, calc(100% - 2 * var(--workspace-inline-inset)));
-    height: min(1180px, calc(100% - 24px)); padding: 14px 18px 16px; overflow: hidden;
+    width: min(1680px, calc(var(--result-width) - 2 * var(--panel-edge)));
+    height: min(1180px, calc(var(--result-height) - 2 * var(--panel-edge))); padding: 14px 18px 16px; overflow: hidden;
     container: winner-stats / inline-size;
   }
   /* Up to three civilizations sit in one row, which needs no more height
      than this to read. */
-  #winner:has(.game-stats-one-row) { height: min(600px, calc(100% - 24px)); }
+  #winner:has(.game-stats-one-row) { height: min(600px, calc(var(--result-height) - 2 * var(--panel-edge))); }
   /* The band. Each part of the verdict is a child of the card's content and
      gets a named place: what happened and when on the left, the answers on
      the right. A watched game has the count there and its menu on a line of
@@ -3516,8 +3530,8 @@
   /* A watched result with the final standings under its lines is as wide as
      their columns need, where the map area has the room. */
   #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {
-    top: 47%; width: min(1150px, calc(100% - 2 * var(--workspace-inline-inset)));
-    padding-inline: clamp(12px, 2.2vmin, 24px);
+    width: min(1150px, calc(var(--result-width) - 2 * var(--panel-edge)));
+    padding: clamp(12px, calc(var(--result-height) * .036), 34px) clamp(12px, 2.2vmin, 24px);
   }
   #winner:has(.game-stats) .winner-content > .winner-actions:not(.winner-actions-sim) {
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -3585,7 +3599,7 @@
      the others are back with Hide charts, and the card slides under charts
      tall enough to read. */
   @media (max-width: 640px), (max-height: 480px) {
-    #winner:has(.game-stats) { height: auto; max-height: calc(100% - 12px); padding: 12px 12px 14px; overflow-y: auto; }
+    #winner:has(.game-stats) { height: auto; padding: 12px 12px 14px; overflow-y: auto; }
     #winner:has(.game-stats) .winner-content { height: auto; }
     #winner:has(.game-stats) .winner-content > .winner-actions:not(.winner-actions-sim) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #winner:has(.game-stats) .winner-actions:not(.winner-actions-sim) > .winner-playon:not(#finale-charts) { display: none; }
@@ -7101,21 +7115,15 @@
   /* A phone on its side is wide and very short: the tabs of a screen are one
      row that slides, and what a city can build has the whole height, over
      the corner, as it has on a phone held upright. */
-  @media (max-height: 760px) {
-    #winner.visible:not(:has(.game-stats)),
-    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) {
-      top: 50%; max-height: calc(100% - 16px); overflow-y: auto;
-    }
-  }
   @media (max-height: 480px) {
     #winner:not(:has(.game-stats, .final-standings)) {
-      top: 50%; width: min(680px, calc(100% - 16px)); max-height: calc(100% - 12px); overflow-y: auto; padding: 10px 18px 14px;
+      width: min(680px, calc(var(--result-width) - 16px)); padding: 10px 18px 14px;
     }
     #winner:not(:has(.game-stats, .final-standings)) .reign { margin-top: 8px; padding: 6px 4px; }
     #winner:not(:has(.game-stats, .final-standings)) .reign-stat b { font-size: 16px; }
     #winner:not(:has(.game-stats, .final-standings)) .winner-countdown-choice { margin-top: 8px; }
     #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) {
-      top: 50%; max-height: calc(100% - 12px); overflow-y: auto; padding: 10px 16px;
+      padding: 10px 16px;
     }
     #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-title { font-size: clamp(16px, 2.2vw, 20px); margin-top: 0; }
     #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-title .winner-turn { margin-bottom: .15em; }
@@ -7503,11 +7511,7 @@
     body.civ6-frame .civtop-yield { padding: 3px 6px; gap: 3px; }
     body.civ6-frame .civtop-turn b + small { display: none; }
     body.civ6-frame #trade { top: 42px; }
-    #winner:not(:has(.game-stats, .final-standings)) { max-height: calc(100% - 20px); overflow-y: auto; padding: 18px 16px; }
-    #winner.visible:not(:has(.game-stats)),
-    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) {
-      top: 50%; max-height: calc(100% - 16px); overflow-y: auto;
-    }
+    #winner:not(:has(.game-stats, .final-standings)) { padding: 18px 16px; }
     #winner:not(:has(.game-stats)) .winner-content > .winner-actions:not(.winner-actions-sim) { grid-template-columns: minmax(0, 1fr); gap: 7px; }
     /* What a tile is chosen for, and the way back, within the width. */
     #site-pick { left: 8px; right: 8px; justify-content: space-between; white-space: normal; transform: none; }
@@ -7711,10 +7715,7 @@
   /* Safari zooms the page in on a field whose words are smaller than this. */
   html.phone :is(#side, #winner) :is(select, input:not([type="checkbox"], [type="radio"], [type="range"])) { font-size: 16px; }
   /* A result card taller than the screen scrolls inside itself, and the
-     standings in it do not scroll down again. Named as .visible too, to
-     outweigh the standings' own rule, which left the card's top off the
-     screen. */
-  html.phone-stage #winner.visible:not(:has(.game-stats)) { top: 50%; max-height: calc(100% - 12px); overflow-y: auto; }
+     standings in it do not scroll down again. */
   html.phone-stage .winner-content > .final-standings { max-height: none; }
   /* The bar under the map shows and hides these, one at a time. */
   html.phone-stage .overlay-menu > summary > input:not([data-overlay="lenses"]) { display: none; }
