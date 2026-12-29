@@ -1,6 +1,8 @@
 use super::*;
 use crate::game::{trade_deal_tests::trade_game, Action};
 
+const CASHLESS: [DuelTrades; 2] = [DuelTrades::RoyalRumble, DuelTrades::CplFfa];
+
 fn gold() -> DealItems {
     DealItems {
         gold: 27.0,
@@ -23,7 +25,7 @@ fn offer() -> Action {
 }
 
 #[test]
-fn duel_trades_match_the_two_presets_for_both_parties() {
+fn trade_items_match_each_preset_for_both_parties() {
     let mut game = trade_game();
     let strategic = DealItems {
         resources: [("iron".into(), 2)].into(),
@@ -31,17 +33,17 @@ fn duel_trades_match_the_two_presets_for_both_parties() {
     };
     let allowed = DealItems {
         resources: [("silk".into(), 1)].into(),
-        diplomatic_favor: 3.0,
         great_works: [("writing".into(), 1)].into(),
         open_borders: true,
         ..Default::default()
     };
-    for (item, ppl, rumble) in [
+    for (item, ppl, rumble, ffa) in [
         (
             DealItems {
                 cities: vec![1],
                 ..Default::default()
             },
+            false,
             false,
             false,
         ),
@@ -52,8 +54,9 @@ fn duel_trades_match_the_two_presets_for_both_parties() {
             },
             false,
             true,
+            false,
         ),
-        (gold(), true, false),
+        (gold(), true, false, false),
         (
             DealItems {
                 gold_per_turn: 3.0,
@@ -61,15 +64,26 @@ fn duel_trades_match_the_two_presets_for_both_parties() {
             },
             true,
             false,
+            false,
         ),
-        (strategic, true, false),
-        (allowed, true, true),
+        (
+            DealItems {
+                diplomatic_favor: 3.0,
+                ..Default::default()
+            },
+            true,
+            true,
+            false,
+        ),
+        (strategic, true, false, false),
+        (allowed, true, true, true),
     ] {
         let empty = DealItems::default();
         for (rules, allowed) in [
             (None, true),
             (Some(DuelTrades::Ppl), ppl),
             (Some(DuelTrades::RoyalRumble), rumble),
+            (Some(DuelTrades::CplFfa), ffa),
         ] {
             game.duel_trades = rules;
             for (a, b) in [(&item, &empty), (&empty, &item)] {
@@ -95,10 +109,12 @@ fn duel_trades_reject_gold_gifts_and_proposals_before_transfer() {
     ] {
         let mut game = trade_game();
         let balances = [game.players[0].gold, game.players[1].gold];
-        game.duel_trades = Some(DuelTrades::RoyalRumble);
-        assert!(game.apply(0, &action).is_err());
-        assert!(game.pending_deals.is_empty());
-        assert_eq!(balances, [game.players[0].gold, game.players[1].gold]);
+        for profile in CASHLESS {
+            game.duel_trades = Some(profile);
+            assert!(game.apply(0, &action).is_err());
+            assert!(game.pending_deals.is_empty());
+            assert_eq!(balances, [game.players[0].gold, game.players[1].gold]);
+        }
         game.duel_trades = Some(DuelTrades::Ppl);
         game.apply(0, &action).unwrap();
     }
@@ -110,9 +126,11 @@ fn duel_trades_recheck_an_old_offer_and_allow_its_rejection() {
     game.apply(0, &offer()).unwrap();
     let deal = game.pending_deals.last().unwrap().id;
     game.current = 1;
-    game.duel_trades = Some(DuelTrades::RoyalRumble);
-    assert!(game.apply(1, &Action::AcceptDeal { deal }).is_err());
-    assert_eq!(game.players[0].gold, 500.0);
+    for profile in CASHLESS {
+        game.duel_trades = Some(profile);
+        assert!(game.apply(1, &Action::AcceptDeal { deal }).is_err());
+        assert_eq!(game.players[0].gold, 500.0);
+    }
     game.apply(1, &Action::RejectDeal { deal }).unwrap();
 }
 
@@ -134,9 +152,11 @@ fn duel_trades_reject_paid_peace_in_either_direction() {
         let mut allowed = game.clone();
         allowed.duel_trades = Some(DuelTrades::Ppl);
         allowed.apply(0, &action).unwrap();
-        game.duel_trades = Some(DuelTrades::RoyalRumble);
-        assert!(game.apply(0, &action).is_err());
-        assert!(game.pending_deals.is_empty());
+        for profile in CASHLESS {
+            game.duel_trades = Some(profile);
+            assert!(game.apply(0, &action).is_err());
+            assert!(game.pending_deals.is_empty());
+        }
     }
 }
 
@@ -174,7 +194,6 @@ fn duel_trades_bar_gold_in_each_payment_field_but_leave_free_pacts_alone() {
         let mut amounts = [0.0; 4];
         amounts[slot] = 1.0;
         let mut game = trade_game();
-        game.duel_trades = Some(DuelTrades::RoyalRumble);
         let mut proposal = Action::ProposeDeal {
             player: 1,
             give_gold: amounts[0],
@@ -186,8 +205,11 @@ fn duel_trades_bar_gold_in_each_payment_field_but_leave_free_pacts_alone() {
             peace: false,
             alliance: None,
         };
-        assert!(game.apply(0, &proposal).is_err());
-        assert!(game.pending_deals.is_empty());
+        for profile in CASHLESS {
+            game.duel_trades = Some(profile);
+            assert!(game.apply(0, &proposal).is_err());
+            assert!(game.pending_deals.is_empty());
+        }
         if let Action::ProposeDeal {
             give_gold,
             give_gpt,
@@ -201,6 +223,10 @@ fn duel_trades_bar_gold_in_each_payment_field_but_leave_free_pacts_alone() {
             *request_gold = 0.0;
             *request_gpt = 0.0;
         }
-        game.apply(0, &proposal).unwrap();
+        for profile in CASHLESS {
+            let mut free = game.clone();
+            free.duel_trades = Some(profile);
+            free.apply(0, &proposal).unwrap();
+        }
     }
 }

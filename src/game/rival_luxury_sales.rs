@@ -38,7 +38,7 @@ impl Game {
         if deal.category != "luxury" {
             return true;
         }
-        let (buyer, seller) = if deal.direction == "buy" {
+        let (buyer, seller) = if matches!(deal.direction.as_str(), "buy" | "swap") {
             (viewer, deal.partner)
         } else {
             (deal.partner, viewer)

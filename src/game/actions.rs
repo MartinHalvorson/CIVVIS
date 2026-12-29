@@ -6389,10 +6389,17 @@ impl Game {
             .copied()
             .collect::<BTreeSet<_>>();
         let unique_cities = items.cities.iter().copied().collect::<BTreeSet<_>>();
+        // A leased or city-state luxury supplies Amenities. It gives us
+        // no copy of our own to pledge to a third party.
+        let exports = (self.duel_trades == Some(DuelTrades::CplFfa) && !items.resources.is_empty())
+            .then(|| self.exportable_luxuries(owner));
         items.resources.iter().all(|(resource, amount)| {
             *amount > 0
                 && self.rules.resources.get(resource).is_some_and(|spec| {
                     matches!(spec.class.as_str(), "luxury" | "strategic")
+                        && exports
+                            .as_ref()
+                            .is_none_or(|own| own.of(Name::new(resource)) >= *amount)
                         && self.resource_visible_to(owner, resource)
                         && self.resource_access_count(owner, resource) >= *amount
                 })
@@ -6979,6 +6986,7 @@ impl Game {
         // These sales deliberately count on a declaration cancelling the
         // goods and future payments. Use the ordinary market in league play.
         if viewer >= self.players.len()
+            || self.duel_bars_gold()
             || self.league_trade_limits(viewer)
             || target >= self.players.len()
             || viewer == target
