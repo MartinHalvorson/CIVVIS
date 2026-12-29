@@ -57,7 +57,7 @@ use std::thread::{self, ScopedJoinHandle};
 
 use crate::action_space::kind_name;
 use crate::ai::{run_game, Ai};
-use crate::game::{Action, Game, PlanningRole, UnitDelta};
+use crate::game::{Action, Game, PlanningRole, UnitDelta, UnitSnapshot};
 use crate::rng::Rng;
 use crate::setup::TurnStructure;
 
@@ -65,6 +65,8 @@ mod identity;
 use identity::Bindings;
 mod moves;
 pub use moves::StepRefusals;
+mod observed;
+pub use observed::{step_observed_cycle, step_observed_cycle_with_limit};
 
 /// What became of every action the seats planned, over a whole game.
 ///
@@ -296,8 +298,17 @@ struct PlannedSeat {
 }
 
 impl PlannedSeat {
-    fn record(mut world: Game, seat: usize, ai: &mut impl Ai) -> Self {
+    fn record(world: Game, seat: usize, ai: &mut impl Ai) -> Self {
         let unit_snapshot = world.units.snapshot();
+        Self::record_with_snapshot(world, seat, ai, unit_snapshot)
+    }
+
+    fn record_with_snapshot(
+        mut world: Game,
+        seat: usize,
+        ai: &mut impl Ai,
+        unit_snapshot: UnitSnapshot,
+    ) -> Self {
         let mark = world.log.len();
         ai.take_turn(&mut world, seat);
         let actions = world
