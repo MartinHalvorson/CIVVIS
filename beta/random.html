@@ -491,9 +491,9 @@
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
-    .fine > summary, .res-details summary { padding: 7px 0; }
+    .fine > summary, .res-details summary { padding: 9px 0; }
     .rnd-toc a { display: flex; align-items: center; min-height: 36px; }
-    .rnd-civs .scr-all { min-height: 36px; }
+    .rnd-civs .scr-all, .foot-link { min-height: 36px; }
   }
 
   /* From AI Insights. */
@@ -549,6 +549,9 @@
   @media (max-width: 479px) {
     .rnd-insights .ins-levels button { grid-template-columns: 96px minmax(0, 1fr); padding: 4px 6px; }
     .rnd-insights .ins-level-games { display: none; }
+  }
+  @media (pointer: coarse) {
+    .rnd-insights .ins-play, .rnd-insights .ins-levels button { min-height: 36px; }
   }
   @media (prefers-reduced-motion: reduce) { .rnd-insights .ins-level-bar { transition: none; } }
 

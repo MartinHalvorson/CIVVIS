@@ -1011,10 +1011,13 @@
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
-    .fine > summary, .sp-early summary, .tour-hyper-box > summary { padding: 7px 0; }
+    .fine > summary, .sp-early summary, .tour-hyper-box > summary { padding: 9px 0; }
     .tour-reel-step { min-width: 36px; min-height: 36px; }
     .sp-search, .sp-move { min-height: 36px; box-sizing: border-box; }
-    .tour-elo-more a, .tour-win-rates-more a { display: inline-flex; align-items: center; min-height: 36px; }
+    .sp-show button, .foot-link { min-height: 36px; }
+    .tour-video, .tour-elo-more a, .tour-win-rates-more a { display: inline-flex; align-items: center; min-height: 36px; }
+    summary.tour-kind { padding-block: 8px; }
+    summary.tour-kind::before { top: 12px; }
   }
 </style>
 </head>
