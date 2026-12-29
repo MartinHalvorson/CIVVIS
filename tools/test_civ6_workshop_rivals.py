@@ -405,7 +405,7 @@ class RivalsBuild(unittest.TestCase):
 
     def test_exact_opening_moves_only_complete_stock_packages(self):
         script = rivals.files()["CivvisOpening.sql"]
-        for scenario in ("standard", "expansion", "custom_start", "custom_effect", "custom_tile", "extra_ai",
+        for scenario in ("standard", "expansion", "other_district", "custom_start", "custom_effect", "custom_tile", "extra_ai",
                          "wrong_unit", "missing_era"):
             with self.subTest(scenario=scenario), closing(sqlite3.connect(":memory:")) as db:
                 db.executescript("""
@@ -448,18 +448,21 @@ class RivalsBuild(unittest.TestCase):
                 if scenario == "extra_ai":
                     db.execute("INSERT INTO MajorStartingUnits SELECT * FROM MajorStartingUnits "
                                "WHERE Unit='UNIT_BUILDER'")
+                if scenario == "other_district":
+                    db.execute("INSERT INTO MajorStartingUnits VALUES "
+                               "('UNIT_INFANTRY','ERA_ANCIENT','DISTRICT_SPACEPORT',2,0,1,1,'DIFFICULTY_KING',1)")
                 starts = list(db.execute("SELECT * FROM MajorStartingUnits"))
                 for name in names:
                     stock = "HIGH_DIFFICULTY_" + name
                     db.execute("INSERT INTO TraitModifiers VALUES ('TRAIT_LEADER_MAJOR_CIV', ?)", (stock,))
                     db.execute("INSERT INTO Modifiers VALUES (?)", ("CIVVIS_HANDICAP_0_" + stock,))
                 db.executescript(script)
-                active = scenario in ("standard", "expansion")
+                active = scenario in ("standard", "expansion", "other_district")
                 expected = {"CIVVIS_OPENING_" + era: unit for era, unit in openings.items()}
                 expected["CIVVIS_EXACT_OPENING"] = "1"
                 self.assertEqual(dict(db.execute("SELECT Name, Value FROM GlobalParameters")), expected if active else {})
                 self.assertEqual(list(db.execute("SELECT * FROM MajorStartingUnits")),
-                                 starts[:2] if active else starts)
+                                 starts[:2] + starts[-1:] * (scenario == "other_district") if active else starts)
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM TraitModifiers").fetchone(),
                                  (2,) if active else (2 + len(names),))
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM TraitModifiers WHERE TraitType='TRAIT_LEADER_MINOR_CIV'"
@@ -1157,6 +1160,22 @@ class NativeLists(unittest.TestCase):
                              {("AiOperationTypes", "CITY_ASSAULT"), ("AiOperationTypes", "OP_SETTLE"),
                               ("PerWarOperationTypes", "CITY_ASSAULT")})
             self.assertTrue(all(value < 0 for *_, value in left), left)
+            # Another AI mod's plans, added after that file (RomanHoliday's AI Rework 5).
+            db.executescript("""
+                INSERT INTO AiLists VALUES ('RHLuaSettleOps1','AiOperationTypes',NULL);
+                INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES ('RHLuaSettleOps1','OP_RH_LUA_SETTLE_1',1),
+                    ('BaseOperationsLimits','OP_RH_NUKE_WATCH',1), ('PerWarOperationsLimits','OP_RH_RAID',2);""")
+            late = rivals.files()[rivals.LATE_PLANS]
+            db.executescript(late)
+            after = db.execute("""
+                SELECT Item, sum(Value) FROM AiLists JOIN AiFavoredItems USING(ListType)
+                WHERE System LIKE '%OperationTypes' GROUP BY System, Item""").fetchall()
+            self.assertEqual({item for item, _ in after} - {item for _, item, _ in left},
+                             {"OP_RH_LUA_SETTLE_1", "OP_RH_NUKE_WATCH", "OP_RH_RAID"})
+            self.assertTrue(all(value < 0 for _, value in after), after)
+            changes = db.total_changes
+            db.executescript(late)
+            self.assertEqual(db.total_changes, changes, "each kind once")
 
     def test_ruleset_filter_and_special_replacements(self):
         shipped = set(json.loads((rivals.DATA / "civ6_type_names.json").read_text(encoding="utf-8")))
