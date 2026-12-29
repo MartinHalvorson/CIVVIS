@@ -88,6 +88,10 @@ pub(crate) const SURPRISE_RADIUS: i32 = 7;
 pub(crate) const RAID_RADIUS: i32 = 4;
 /// XXXI: our power over the target's before we declare.
 pub(crate) const EVERY_CHANCE_RATIO: f64 = 1.5;
+/// XXXI: reduced power ratio for an assigned Domination seat on planning
+/// rules so committed conquerors do not hold declarations all game at
+/// 1.15x-1.49x odds.
+pub(crate) const DOMINATION_CHANCE_RATIO: f64 = 1.15;
 /// XVIII: our soldiers near the city over the hostile ones.
 pub(crate) const MEET_IT_RATIO: f64 = 1.3;
 /// XVIII: how near the city counts.
@@ -673,10 +677,18 @@ impl AdvancedAi {
             return false;
         }
         let power = g.military_power(pid);
+        let ratio = if self.plays_planning_rules()
+            && self.active_victory_target(g) == Some(super::VictoryTarget::Domination)
+        {
+            DOMINATION_CHANCE_RATIO
+        } else {
+            EVERY_CHANCE_RATIO
+        };
+        let no_front = self.no_front_rivals(g, pid);
+        let another_front_war = Self::rival_majors(g, pid)
+            .any(|other| other != target && g.is_at_war(pid, other) && !no_front.contains(&other));
         let reason = if self.napoleon_reserves_every_chance
-            && (power < EVERY_CHANCE_RATIO * g.military_power(target)
-                || Self::rival_majors(g, pid)
-                    .any(|other| other != target && g.is_at_war(pid, other)))
+            && (power < ratio * g.military_power(target) || another_front_war)
         {
             Some("XXXI: the odds are not yet ours")
         } else if self.napoleon_turns_to_the_attack_with_care
