@@ -120,3 +120,94 @@ fn units_do_not_score() {
     }
     assert_eq!(game.score(0), before);
 }
+
+fn scored_capitals(base_ruleset: super::BaseRuleset) -> (Game, u32, u32) {
+    let mut g = Game::new_with(super::GameOptions {
+        base_ruleset,
+        randomize_civs: true,
+        civs: vec!["LEADER_TRAJAN".into(), "LEADER_CLEOPATRA".into()],
+        barbarians: false,
+        ..super::GameOptions::new(2, 36, 24, 59011, 250, 0)
+    });
+    let [home, away] = [0, 1].map(|pid| {
+        let uid = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|id| g.units[id].kind == "settler")
+            .unwrap();
+        g.found_city_for(pid, g.units[&uid].pos, None)
+    });
+    (g, home, away)
+}
+
+#[test]
+fn league_score_keeps_each_line_in_tiebreak_order() {
+    use super::BaseRuleset::*;
+    for rules in [Civ6, Bbg, CplPractice] {
+        let (mut g, home, away) = scored_capitals(rules);
+        let city = g.cities.get_mut(&home).unwrap();
+        city.pop = 4;
+        city.buildings = vec![crate::name!("palace"), crate::name!("monument")];
+        city.wonders.insert(crate::name!("pyramids"), city.pos);
+        city.districts.clear();
+        city.districts.insert(crate::name!("campus"), city.pos);
+        let p = &mut g.players[0];
+        p.era_score = 9;
+        p.civics.clear();
+        p.techs.clear();
+        p.civics.insert(crate::name!("future_civic"));
+        p.techs.insert(crate::name!("future_tech"));
+        p.counters.insert("tree_completions:future_civic".into(), 2);
+        p.counters.insert("tree_completions:future_tech".into(), 3);
+        p.great_people = vec!["hypatia".into()];
+        p.religion = Some("Home Faith".into());
+        p.religion_beliefs = vec!["feed_the_world".into(), "tithe".into()];
+        g.cities
+            .get_mut(&away)
+            .unwrap()
+            .pressure
+            .insert("Home Faith".into(), 500.0);
+        let lines = if rules == Civ6 {
+            [3, 2, 9, 6, 5, 2, 4, 5, 10, 6, 15]
+        } else {
+            [3, 1, 0, 8, 2, 2, 8, 3, 10, 9, 4]
+        };
+        assert_eq!(g.score_rank_key(0), (lines.iter().sum(), lines));
+        assert_eq!(g.players[0].era_score, 9);
+        assert_eq!(g.score_parts(0)[5], 10 + lines[1]);
+        assert_eq!(g.score_parts(0)[2], 5);
+    }
+}
+
+#[test]
+fn a_league_opponent_sees_the_total_without_the_underlying_discoveries() {
+    let (mut g, _, _) = scored_capitals(super::BaseRuleset::CplPractice);
+    g.record_contact(0, 1);
+    g.players[1].techs.clear();
+    let before = g.score(1);
+    g.players[1].techs.insert(crate::name!("mining"));
+    g.players[1].era_score += 17;
+    let view = g.player_decision_view(0);
+    assert!(view.players[1].techs.is_empty());
+    assert_eq!(view.score(1), before + 3);
+    assert_eq!(view.score(1), g.score(1));
+    std::sync::Arc::make_mut(&mut g.observed_score).insert(1, 123);
+    assert_eq!(g.score(1), 123);
+}
+
+#[test]
+fn the_turn_limit_uses_the_same_rules_as_the_public_scores() {
+    use super::BaseRuleset::*;
+    for rules in [Civ6, Bbg, CplPractice] {
+        let (mut g, home, _) = scored_capitals(rules);
+        g.cities.get_mut(&home).unwrap().pop = 20;
+        g.players[1].era_score = 100;
+        let winner = if rules == Civ6 { 1 } else { 0 };
+        assert!(g.score(winner) > g.score(1 - winner));
+        g.turn = g.max_turns;
+        g.current = 1;
+        g.do_end_turn();
+        assert_eq!(g.victory_type.as_deref(), Some("score"));
+        assert_eq!(g.winner, Some(winner));
+    }
+}
