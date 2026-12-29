@@ -260,7 +260,8 @@ impl AdvancedAi {
                             || self.science_road_build_holds(g, pid, cid, plan, item)
                             || self.capital_door_defender_holds(g, pid, cid, item)
                             || self.post_peace_defender_holds(g, pid, item)
-                            || (g.item_invested_production(cid, item) > 0.0
+                            || (matches!(lane, MonumentClaimLane::Culture | MonumentClaimLane::Science)
+                                && g.item_invested_production(cid, item) > 0.0
                                 && (matches!(item, Item::Unit { unit } if *unit == "builder")
                                     || matches!(item, Item::Building { building } if *building == "granary")))))
                     // `science-seat-monuments` / `adaptive-and-diplomat-monuments`:
