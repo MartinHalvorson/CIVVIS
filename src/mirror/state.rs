@@ -2049,6 +2049,10 @@ pub struct StateSnapshot {
     /// with the units' movement and attacks as they now stand.
     #[serde(default)]
     pub frame: u32,
+    /// The Single Player controller can still ask twice about empty queues
+    /// this turn. Older controllers need the advance production choices.
+    #[serde(default)]
+    pub production_recheck: bool,
     /// The level of the AI's bonuses this seat plays with (docs/CHEAT_SCALE.md),
     /// read back from the game: 1 to 6, or 0 for what Civ VI's AI gets at
     /// Prince. `None` for a seat given none, which is every ranked game.

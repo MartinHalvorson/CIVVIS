@@ -384,6 +384,7 @@ for _ = 1, 3 do publish() end
 -- ------------------------------------------------------------------ 1 + 2
 -- Turn 9: the opening board has the capital on its Slinger (1 turn left).
 newTurn(9, 7)
+check("ordinary turns keep their forecasts", frames.productionRecheck(0), nil)
 check("1. frame 0's answer is applied", fortify(9, 0) ~= nil, true)
 -- The Slinger finishes: the engine raises the production blocker before
 -- this context reads the emptied queue.
@@ -610,7 +611,9 @@ CityManager.GetDistrictAt = function(x, y)
 	if x == 4 and y == 1 then return { GetID = function() return 327682 end } end
 end
 newTurn(18, 7)
+check("Solo opens with two production repairs", frames.productionRecheck(0), true)
 assert(attack(18, 0) and attack(18, 1))
+check("ordinary replans keep both repairs", frames.productionRecheck(2), true)
 world.cityTarget, world.blocker = 62, UNITS
 assert(attack(18, 2))
 for _ = 1, 14 do step(0.05) end
@@ -621,6 +624,13 @@ world.cityTarget = PID
 local acquired = addCity(851970, 4, 1)
 step()
 check("the acquired city opens a production decision", frames.current, 3)
+check("the repair spends a look", frames.productionRecheck(3), nil)
+-- At export, begin has set the reason, but repairProduction has not yet
+-- advanced its counter. The repair itself must already keep the fallback.
+frames.productionRepairs = 0
+check("the repair board keeps its forecasts", frames.productionRecheck(3), nil)
+frames.productionRepairs = 1
+check("the next opening precedes the reset", frames.productionRecheck(0), true)
 answer(18, 3, { { seq = 0, kind = "produce", subject = acquired.id, verb = "UNIT_ROCKET_ARTILLERY", frame = 3 } })
 until_(function() return endsAsked(18) > 0 end, 12)
 check("the answer reaches the captured city before handoff",
@@ -632,6 +642,7 @@ host.cities = { capital }
 world.quick, world.cityTarget = true, 62
 CivvisControlConfig.CapMovesToReach = false
 newTurn(19, 7)
+check("the opening board renews both looks", frames.productionRecheck(0), true)
 assert(attack(19, 0) and attack(19, 1))
 host.units[69].x = 2
 answer(19, 2, { row(0, 69, "MOVE_TO", 3, 1, 2), row(1, 69, "ATTACK", 4, 1, 2) })

@@ -584,8 +584,11 @@ impl Turn<'_> {
         let (mirror, state) = (self.mirror, self.state);
         let ours = &mut self.memory.ours;
         let orders = &mut self.orders;
-        let hints =
-            append_next_production_hints(self.ai, &self.planned, mirror, state, orders, ours);
+        let hints = if can_wait_for_production(state, orders) {
+            0
+        } else {
+            append_next_production_hints(self.ai, &self.planned, mirror, state, orders, ours)
+        };
         let repairs = native_industrial_repair::prioritize(mirror, state, orders, ours);
         let lijia = native_yongle_lijia::prioritize(mirror, state, orders, ours);
         self.note(
@@ -610,6 +613,37 @@ impl Turn<'_> {
             self.opening.walls_adopted,
         );
     }
+}
+
+/// Normal turn yields arrive after Single Player has handed the seat back,
+/// when the controller has discarded its hints. A same-turn rush can finish
+/// earlier. Keep its fallback, and the fallback on every repair board.
+pub(super) fn can_wait_for_production(state: &StateSnapshot, orders: &[Order]) -> bool {
+    if !state.seat.computer || !state.production_recheck {
+        return false;
+    }
+    // Physical Great Person activations are appended after cross_the_queues.
+    if state.units.iter().any(|unit| {
+        unit.great_person
+            .as_ref()
+            .is_some_and(|person| person.can_activate)
+    }) {
+        return false;
+    }
+    !orders
+        .iter()
+        .any(|order| match (order.kind, order.verb.as_deref()) {
+            ("unit", Some(verb)) => {
+                matches!(
+                    verb,
+                    "REMOVE_FEATURE" | "HARVEST_RESOURCE" | "ACTIVATE_GREAT_PERSON"
+                ) || verb.starts_with("CONTRIBUTE_")
+            }
+            ("purchase" | "purchase_faith", Some(item)) => state.cities.iter().any(|city| {
+                Some(city.id) == order.subject && city.producing.as_deref() == Some(item)
+            }),
+            _ => false,
+        })
 }
 
 // ---- deals, people and peace --------------------------------------------------
