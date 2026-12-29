@@ -600,7 +600,7 @@ fn a_seat_can_leave_auto_armed_rules_off() {
     let mut g = Game::new_full(6, 74, 46, 5_600_000, 250, 0, false);
     g.barb_pid = None;
     let mut ai = AdvancedAi::new();
-    ai.retarget(VictoryTarget::Science);
+    ai.retarget(crate::ai::VictoryTarget::Science);
     assert!(ai.large_no_barbarians_planning_game(&g));
     ai.set_auto_arms_off(7, 1000);
     assert!(
