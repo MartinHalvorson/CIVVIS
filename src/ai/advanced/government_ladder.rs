@@ -92,7 +92,7 @@ impl AdvancedAi {
             objective
         };
         let priorities = Self::government_priorities(ladder_objective, false);
-        let culture_match = Self::culture_government_match(g, pid, ladder_objective);
+        let culture_match = self.culture_government_match(g, pid, ladder_objective);
         let culture: f64 = g
             .player_city_ids(pid)
             .iter()
