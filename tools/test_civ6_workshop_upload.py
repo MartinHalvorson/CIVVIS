@@ -180,7 +180,7 @@ class UploadTest(unittest.TestCase):
         digest = hashlib.sha256(json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         def game(enabled):
             return dict(tested=dict(package_sha256=digest), seats=[1], turns=1, reported_applied=2,
-                        handoffs=dict(seats=[1], restored=1, same_frame=True, yields=enabled))
+                        handoffs=dict(seats=[1], restored=1, without_switch=0, same_frame=True, yields=enabled))
         mixer = game(True)
         mixer["tested"]["mixer_trace"] = True
         mixer["handoffs"].update(checked_frames=17, mixer_writes=0, production_closes=0, normal_playback=True)
@@ -212,6 +212,8 @@ class UploadTest(unittest.TestCase):
                         dict(data, handoffs=dict(data["handoffs"], same_frame=False)),
                         dict(data, resume=data["mixer"]),
                         dict(data, seats=[2]), dict(data, resume=dict(data, resume=None)),
+                        altered(without_switch=1), altered(without_switch=None), altered(without_switch=False),
+                        altered(restored=0), altered(restored=2, without_switch=-1),
                         dict(data, handoffs=dict(seats=[1], restored=0, yields=True))]:
             path.write_text(json.dumps(changed))
             self.refused("handoff", up.upload, self.steam, new, live_copy=self.copy)

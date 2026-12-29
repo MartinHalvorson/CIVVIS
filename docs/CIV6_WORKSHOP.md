@@ -1538,8 +1538,23 @@ Saves are ordinary Single Player saves.
    what it sees to its planner. The built-in planner receives this in memory.
    Only the app path needs to exchange events and orders with another process.
 4. After marking the next rival, the game core finishes the current rival's
-   moves. It makes the rival local and returns both the local player and
-   the observer to the person in one operation. An extra observer change
+   moves. The turn of a computer's seat ends by itself when a diplomacy
+   session it is in closes, so the mod opens one between this rival and
+   another, removes the rival's mark and closes the session in the same
+   update. The local player never changes, so nothing is redrawn or hidden.
+   While the mark is off, Civ VI's own AI has the seat. It spends a spare
+   Governor title and places an idle Governor. A rival with either ends its
+   turn with the switch described next. So does one with a denouncement for
+   another rival (only the local player can send it), and the only rival in
+   a duel. If Civ VI moves a Governor who was already placed, that rival
+   uses the switch for the next 2 turns, then 4, 8 and up to 32.
+   If the turn is still open after a second, the mod marks the seat again
+   and uses the switch.
+5. The switch makes the rival local and returns both the local player and
+   the observer to the person in one operation. Each change makes Civ VI
+   send every tile that player knows, which stops the game for about a
+   tenth of a second on a Huge map and 1.5 seconds once both sides know
+   all of it. An extra observer change
    here would make Civ VI process the map twice, especially costly after
    **Launch Earth Satellite**. Returning control can also change the
    rival's seat back to Computer. If its turn is still active, the mod
@@ -1557,7 +1572,7 @@ Saves are ordinary Single Player saves.
    if you still own it and have no newer selection. The city panel refreshes
    without sliding in again. The mod rebuilds the notification list on
    return only if your alerts changed during the switch.
-5. If a change spans a draw, the mod keeps the view protected. If the
+6. If a change spans a draw, the mod keeps the view protected. If the
    callback never comes or the turn stays open, it checks for outstanding
    diplomacy and can retry with the rival held local. In that case the
    game core separately keeps the person as the observer. During a longer
