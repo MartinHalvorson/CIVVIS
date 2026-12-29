@@ -1,5 +1,14 @@
 # AI bonus levels for real CIVVIS Hot Seat games
 
+> **Playing in Civilization VI with the Steam Workshop mod?** You do **not**
+> need any command below. Subscribe to **CIVVIS AI fix**, pick your rival
+> lineup under **Choose AI**, and set the rival bonus tier in **Advanced Setup
+> → CIVVIS bonuses** (from no bonuses on Prince/Lv 4 up to Deity Lv 8 and
+> beyond to Lv 10). See the [Battle CIVVIS AI in Civ 6 setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)
+> or [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md#choosing-an-ai-difficulty). The
+> sections below document the command-line flags used by maintainers and
+> automated test harnesses.
+
 CIVVIS plays its agent through a human slot in the real Civilization VI
 engine. Choosing Deity in the lobby does not make that agent a Deity AI:
 the shipped high-difficulty modifiers require a computer-controlled player.
@@ -113,9 +122,9 @@ removes its own helper and uses the item's scripts.
 ## In the Steam mod
 
 In a new game choose a CIVVIS lineup and **Advanced Setup → CIVVIS bonuses**.
-Version 10 supports Ancient through Information starts in Single Player and
-Hot Seat. In network games the host can opt in under **Choose AI** in game
-options. Network play is experimental. See
+Recent Workshop releases (v10 and later) support Ancient through Information
+starts in Single Player and Hot Seat. In network games the host can opt in
+under **Choose AI** in game options. Network play is experimental. See
 [Choosing an AI difficulty](CIV6_WORKSHOP.md#choosing-an-ai-difficulty).
 
 Choose **Lv 4 (Prince) - No bonuses** for the base CIVVIS AI. It stores
