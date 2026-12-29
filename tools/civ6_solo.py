@@ -272,18 +272,21 @@ def _contents(folder: Path) -> dict[str, bytes]:
 def _needs_helper(item: Path) -> bool:
     """Check the download and its load instructions before retiring the helper.
     Accept extra files, renamed actions and a different manifest order."""
-    # The packaged app has the seat scripts but no Workshop build sources.
+    # The app and the Workshop update independently. Keep the core seat
+    # imports required even if a broken manifest omits them entirely.
     required = {"CivvisSetup.sql": "FrontEndActions/UpdateDatabase",
                 "CivvisPriorities.sql": "InGameActions/UpdateDatabase",
                 "CivvisVotes.sql": "InGameActions/UpdateDatabase",
                 "CivvisRivals.lua": "InGameActions/AddGameplayScripts",
-                "CivvisReport.xml": "InGameActions/AddUserInterfaces"}
+                "CivvisReport.xml": "InGameActions/AddUserInterfaces",
+                f"{solo.BODY}.lua": "InGameActions/ImportFiles",
+                f"{install.SOLO_NOTIFICATIONS}.lua": "InGameActions/ImportFiles"}
     actions = ET.fromstring(f"<Actions>{solo.actions()}{rivals.BONUS_ACTIONS}</Actions>")
     for action in actions:
+        if action.tag == "ImportFiles":
+            continue
         for file in action.findall("File"):
             required[file.text] = f"InGameActions/{action.tag}"
-    # Each UI context brings its own same-named Lua script.
-    files = set(required) | {name[:-4] + ".lua" for name in required if name.endswith(".xml")}
     try:
         info = ET.parse(item / rivals.MANIFEST)
         if info.getroot().get("id", "").lower() != rivals.MOD_ID:
@@ -312,6 +315,16 @@ def _needs_helper(item: Path) -> bool:
                     m.findtext("Value") for m in rule.findall("ConfigurationValueMatches")
                     if m.findtext("Group") == "Game" and m.findtext("ConfigurationId") == "CIVVIS_BONUSES"
                 }
+        # Released builds have different panels, inline or shared seat
+        # adapters, and different planner page counts. A reference in
+        # either the file list or the actions requires the complete import.
+        for node in info.iter("File"):
+            name = node.text or ""
+            if (name in solo.PANELS or name == f"{solo.ADAPTER}.lua"
+                    or re.fullmatch(r"CivvisPlanner[0-9]*\.lua", name)):
+                required[name] = "InGameActions/ImportFiles"
+        # Each UI context brings its own same-named Lua script.
+        files = set(required) | {name[:-4] + ".lua" for name in required if name.endswith(".xml")}
         listed = [node.text for node in info.findall("Files/File")]
         for name in sorted(files):
             path = item / name
