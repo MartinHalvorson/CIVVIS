@@ -200,3 +200,21 @@ fn a_unit_a_city_state_asked_for_takes_its_envoys_pay_from_the_enemy() {
     let to = "archer".to_string();
     read_again_after(&mut game, theirs, &Action::Upgrade { unit, to });
 }
+
+/// Culture that waited for a civic makes tourists at home once one is chosen, and seat 1's
+/// tourists from everywhere may not outnumber them any more.
+#[test]
+fn a_new_civic_ends_the_gold_a_culturally_dominant_rivals_route_was_paid() {
+    let (mut game, ours, theirs) = neighbours();
+    let at = game.cities[&theirs].pos;
+    let trader = game.place_new_unit("trader", 1, at).unwrap();
+    game.do_trade_route(1, trader, ours).unwrap();
+    Arc::make_mut(&mut game.observed_visiting_tourists).insert((1, 0), 3);
+    game.players[0].culture_lifetime = 590.0;
+    game.players[0].civic_overflow = 12.0;
+    assert!(game.culturally_dominates(1, 0));
+    keep(&mut game);
+    let civic = "code_of_laws".into();
+    read_again_after(&mut game, theirs, &Action::Civic { civic });
+    assert!(!game.culturally_dominates(1, 0));
+}
