@@ -1139,6 +1139,17 @@ impl Turn<'_> {
             &mut self.orders,
         );
         self.note("settler_detour", detours);
+        let game = &self.mirror.game;
+        let held = self.memory.host_move_refusals.hold_uncharted_retries(
+            &mut self.orders,
+            state,
+            self.snapshot,
+            |a, b| {
+                use civvis::hex::offset_to_axial;
+                game.wdist(offset_to_axial(a.0, a.1), offset_to_axial(b.0, b.1))
+            },
+        );
+        self.note("uncharted_firing_retries_held", held);
         let moves = &mut self.memory.host_move_refusals;
         let replays =
             moves.suppress_same_turn_replays(&mut self.orders, state, &mut self.memory.ours);
