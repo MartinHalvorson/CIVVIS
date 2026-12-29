@@ -157,54 +157,144 @@ fn city_states_must_raze_captures_unless_the_city_is_unrazable() {
     assert_eq!(keep.cities[&capital].captured_from, None);
 }
 
-/// Half of the living majors, one technology and one civic a turn, the
-/// cheapest first (`Game::city_state_learns`).
-#[test]
-fn city_states_learn_what_half_the_majors_know() {
+/// Four majors and a city-state, who have learned nothing yet.
+fn four_majors_and_a_city_state() -> (Game, usize) {
     let mut options = GameOptions::new(4, 40, 26, 551_040, 120, 1);
     options.barbarians = false;
     let mut game = Game::new_with(options);
-    let minor = game
-        .players
-        .iter()
+    let minor = (game.players.iter())
         .find(|player| player.is_city_state())
         .unwrap()
         .id;
-    let (mining, pottery) = (crate::name!("mining"), crate::name!("pottery"));
+    for player in game.players.iter_mut() {
+        player.techs.clear();
+        player.civics.clear();
+        player.research = None;
+        player.civic = None;
+    }
+    (game, minor)
+}
+
+/// `pid` learns `node`, by study or in any other way.
+fn learns(game: &mut Game, pid: usize, technology: bool, node: &str) {
+    let player = &mut game.players[pid];
+    let known = if technology {
+        &mut player.techs
+    } else {
+        &mut player.civics
+    };
+    known.insert(Name::new(node));
+    game.apply_tree_completion(pid, technology, node, true);
+}
+
+/// The second of four majors to learn something leaves a city-state one point short of it
+/// at once, whatever it needs first, and however many there are in one turn.
+#[test]
+fn what_half_the_majors_know_is_one_point_from_done_for_a_city_state() {
+    let (mut game, minor) = four_majors_and_a_city_state();
+    let (mining, wheel) = (crate::name!("mining"), crate::name!("wheel"));
     let laws = crate::name!("code_of_laws");
-    game.players[minor].techs.clear();
-    game.players[minor].civics.clear();
-
-    // One major of four is a quarter, however far ahead it is.
-    let every_tech: Vec<Name> = game.rules.techs.iter().map(|(name, _)| *name).collect();
-    game.players[0].techs.extend(every_tech);
-    game.players[0].civics.insert(laws);
-    game.city_state_learns(minor, false, false);
-    assert!(game.players[minor].techs.is_empty());
-    assert!(game.players[minor].civics.is_empty());
-
-    // The second makes it half: one of the two technologies a turn.
-    game.players[1].techs.extend([mining, pottery]);
-    game.players[1].civics.insert(laws);
     game.players[minor].research = Some("mining".into());
-    game.city_state_learns(minor, false, false);
-    assert_eq!(game.players[minor].techs.len(), 1);
-    assert!(game.players[minor].civics.contains(&laws));
 
-    // Nothing on a turn its own research finished one.
-    game.city_state_learns(minor, true, false);
-    assert_eq!(game.players[minor].techs.len(), 1);
-    game.city_state_learns(minor, false, false);
-    assert!(game.players[minor].techs.contains(&mining));
-    assert!(game.players[minor].techs.contains(&pottery));
-    assert_eq!(game.players[minor].research, None);
+    // One major of four is a quarter, and a city-state's own discovery does not count.
+    learns(&mut game, 0, true, "mining");
+    learns(&mut game, 0, true, "wheel");
+    learns(&mut game, 0, false, "code_of_laws");
+    assert_eq!(game.players[minor].research_progress, 0.0);
+    assert!(game.players[minor].banked_eurekas.is_empty());
 
-    // A fallen major is not counted: one of the two left is half.
+    learns(&mut game, 1, true, "mining");
+    learns(&mut game, 1, true, "wheel");
+    learns(&mut game, 1, false, "code_of_laws");
+    let short_of = |game: &Game, node: &str| game.tech_cost(node) - 1.0;
+    let state = &game.players[minor];
+    assert!(state.techs.is_empty() && state.civics.is_empty());
+    assert_eq!(state.research_progress, short_of(&game, "mining"));
+    assert_eq!(state.banked_eurekas[&wheel], short_of(&game, "wheel"));
+    let inspired = state.banked_inspirations[&laws];
+    assert_eq!(inspired, game.civic_cost("code_of_laws") - 1.0);
+
+    // What it cannot study yet waits, and what it can comes before anything else.
+    assert_eq!(game.nearest_study(minor, true), None);
+    assert_eq!(game.nearest_study(minor, false), Some(laws));
+    game.players[minor].research = Some("pottery".into());
+    game.players[minor].research_progress = 0.0;
+    game.players[minor].techs.insert(mining);
+    assert_eq!(game.nearest_study(minor, true), Some(wheel));
+}
+
+/// The help comes with a discovery. A major that falls leaves the rest a larger share, and
+/// nobody learns anything by it.
+#[test]
+fn the_fall_of_a_major_teaches_a_city_state_nothing() {
+    let (mut game, minor) = four_majors_and_a_city_state();
+    learns(&mut game, 0, true, "mining");
     game.players[2].alive = false;
     game.players[3].alive = false;
-    game.players[1].techs.clear();
-    game.city_state_learns(minor, false, false);
-    assert_eq!(game.players[minor].techs.len(), 3);
+    game.check_city_state_quests(0);
+    assert!(game.players[minor].banked_eurekas.is_empty());
+    learns(&mut game, 1, true, "pottery");
+    let state = &game.players[minor];
+    assert!(
+        state.banked_eurekas.contains_key(&crate::name!("pottery")),
+        "one of two"
+    );
+    assert!(!state.banked_eurekas.contains_key(&crate::name!("mining")));
+}
+
+/// The Envoy that costs the Suzerain the city-state costs the army too.
+#[test]
+fn an_army_on_loan_goes_home_with_the_envoy_that_ends_the_levy() {
+    let (mut game, minor) = four_majors_and_a_city_state();
+    let home = game.cities[&game.player_city_ids(minor)[0]].pos;
+    game.players[0].gold = 10_000.0;
+    game.players[0].envoys.push((minor, 3));
+    let spot = (game.wring(home, 2).into_iter())
+        .find(|&pos| {
+            let tile = game.map.get(pos).unwrap();
+            game.rules.is_passable(tile)
+                && !game.rules.is_water(tile)
+                && game.unit_ids_at(pos).is_empty()
+        })
+        .unwrap();
+    let warrior = game.spawn_unit("warrior", minor, spot);
+    game.do_levy_military(0, minor).unwrap();
+    assert_eq!(game.units[&warrior].owner, 0);
+
+    // As many Envoys as the Suzerain has leave the city-state without one.
+    game.set_envoys(1, minor, 3);
+    assert_eq!(game.suzerain_of(minor), None);
+    assert_eq!(game.units[&warrior].owner, minor);
+    assert_eq!(game.players[minor].levy_contract, None);
+}
+
+/// The treasury has to hold more than the price.
+#[test]
+fn a_levy_costs_less_than_the_whole_treasury() {
+    let (mut game, minor) = four_majors_and_a_city_state();
+    game.players[0].envoys.push((minor, 3));
+    let price = game.levy_cost(0, minor).unwrap();
+    assert!(price > 0.0);
+    game.players[0].gold = price;
+    assert!(game.do_levy_military(0, minor).is_err());
+    game.players[0].gold = price + 1.0;
+    game.do_levy_military(0, minor).unwrap();
+}
+
+/// A city-state that is gone asks for nothing, and asks for nothing old if it is freed.
+#[test]
+fn the_quest_of_a_fallen_city_state_ends_with_it() {
+    let (mut game, minor) = four_majors_and_a_city_state();
+    let quest = crate::game::quests::CityStateQuest {
+        kind: "send_trade_route".into(),
+        ..Default::default()
+    };
+    game.players[0].quests.insert(minor, quest);
+    let city = game.player_city_ids(minor)[0];
+    game.capture_city(city, 1);
+    game.check_last_city(minor);
+    assert!(!game.players[minor].alive);
+    assert!(game.players[0].quests.is_empty());
 }
 
 /// `IgnoresUnitStrategicResourceRequirements`: a city-state raises and upgrades

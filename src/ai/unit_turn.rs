@@ -1313,7 +1313,7 @@ impl BasicAi {
         let within_minor_front = |position: Pos| {
             !self.minor
                 || (self.barb && self.barbarian_tactics)
-                || Self::minor_home(g, pid)
+                || Self::minor_home_of(g, uid)
                     .is_some_and(|home| g.wdist(home, position) <= MINOR_DEFENSE_RADIUS)
         };
         let mut best: Option<(f64, Pos)> = None;
@@ -2260,7 +2260,9 @@ impl BasicAi {
             }
         }
         let check_minor_home = self.minor && !(self.barb && self.barbarian_tactics);
-        let minor_home = check_minor_home.then(|| Self::minor_home(g, pid)).flatten();
+        let minor_home = check_minor_home
+            .then(|| Self::minor_home_of(g, uid))
+            .flatten();
         if check_minor_home && minor_home.is_none() {
             return None;
         }
@@ -2356,7 +2358,9 @@ impl BasicAi {
             None => enemy_ids.contains(&owner),
         };
         let check_minor_home = self.minor && !(self.barb && self.barbarian_tactics);
-        let minor_home = check_minor_home.then(|| Self::minor_home(g, pid)).flatten();
+        let minor_home = check_minor_home
+            .then(|| Self::minor_home_of(g, uid))
+            .flatten();
         if check_minor_home && minor_home.is_none() {
             return None;
         }
@@ -3310,7 +3314,7 @@ impl BasicAi {
             return self.fortify_or_stop(g, pid, uid);
         }
         if self.minor && (!self.barb || !self.barbarian_tactics) {
-            let Some(home) = Self::minor_home(g, pid) else {
+            let Some(home) = Self::minor_home_of(g, uid) else {
                 return self.fortify_or_stop(g, pid, uid);
             };
             if g.wdist(g.units[&uid].pos, home) > MINOR_DEFENSE_RADIUS {
@@ -3456,7 +3460,7 @@ impl BasicAi {
                     || !self.is_enemy_tile(g, pos, &enemy_ids)
                     || (self.minor
                         && (!self.barb || !self.barbarian_tactics)
-                        && Self::minor_home(g, pid)
+                        && Self::minor_home_of(g, uid)
                             .is_none_or(|home| g.wdist(home, pos) > MINOR_DEFENSE_RADIUS))
                 {
                     continue;
@@ -3644,7 +3648,7 @@ impl BasicAi {
             .filter_map(|position| {
                 if self.minor
                     && (!self.barb || !self.barbarian_tactics)
-                    && Self::minor_home(g, pid)
+                    && Self::minor_home_of(g, uid)
                         .is_none_or(|home| g.wdist(home, position) > MINOR_DEFENSE_RADIUS)
                 {
                     return None;
@@ -3874,7 +3878,7 @@ impl BasicAi {
         let side_sight = barbarian_hunter.then(|| g.player_vision_frame(pid));
         let barb_rescue: Option<usize> = g.barb_pid;
         let minor_gate = (self.minor && (!self.barb || !self.barbarian_tactics))
-            .then(|| Self::minor_home(g, pid));
+            .then(|| Self::minor_home_of(g, uid));
         let goal = g
             .units
             .values()

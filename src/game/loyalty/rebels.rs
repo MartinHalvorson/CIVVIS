@@ -24,6 +24,20 @@ pub struct Rebels {
     pub turns: u32,
     /// The units that rose, the fallen among them.
     pub units: BTreeSet<u32>,
+    /// It has sent a raid already. It strikes back at the first who hurts it, and once.
+    #[serde(default)]
+    pub struck_back: bool,
+    #[serde(default)]
+    pub raid: Option<Raid>,
+}
+
+/// Soldiers of the Free Cities on their way to a city of whoever hurt one of theirs
+/// (`Free Cities Raid` in `Operations.xml`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Raid {
+    pub target: u32,
+    /// Empty until enough soldiers are free to go.
+    pub party: BTreeSet<u32>,
 }
 
 /// A unit rises on every fifth turn,
@@ -32,8 +46,12 @@ const TURNS_TO_RISE: u32 = 5;
 const MOST_UNITS: usize = 6;
 /// How far from the city they rise, and how far off a ruin calls for a Builder.
 const REACH: i32 = 3;
-/// No Builder rises with an enemy this near.
+/// No Builder rises with a dangerous enemy this near.
 const DANGER: i32 = 5;
+/// `Free Cities Assault Force`: two to six soldiers,
+const PARTY: std::ops::RangeInclusive<usize> = 2..=6;
+/// who may be this much weaker than what awaits them.
+const MAY_BE_WEAKER_BY: f64 = 40.0;
 
 impl Game {
     /// The record of a city about to break away from its owner.
@@ -107,6 +125,7 @@ impl Game {
         if !self.players[pid].is_free_city {
             return;
         }
+        self.send_raids(pid);
         for cid in self.player_city_ids(pid) {
             if self.cities[&cid].rebels.is_none() {
                 continue;
@@ -121,6 +140,7 @@ impl Game {
     }
 
     fn muster_rebels(&mut self, pid: usize, cid: u32) {
+        let away = self.raiders(pid);
         let units = &self.units;
         let city = self.cities.get_mut(&cid).unwrap();
         let Some(rebels) = &mut city.rebels else {
@@ -136,7 +156,11 @@ impl Game {
         let builders = (rebels.units.iter())
             .filter(|uid| units[uid].charges > 0)
             .count();
-        if rebels.units.len() - builders >= MOST_UNITS {
+        // Whoever is away on a raid is not counted either.
+        let soldiers_here = (rebels.units.iter())
+            .filter(|uid| units[uid].charges <= 0 && !away.contains(uid))
+            .count();
+        if soldiers_here >= MOST_UNITS {
             return;
         }
         rebels.turns = 0;
@@ -144,7 +168,7 @@ impl Game {
         let soldiers = [rebels.melee, rebels.ranged, rebels.light_cavalry];
         let wants_a_builder = builders == 0
             && self.lies_in_ruins_near(center)
-            && !self.enemy_soldier_near(pid, center);
+            && !self.dangerous_enemy_near(pid, center);
         let unit = if wants_a_builder {
             builder
         } else {
@@ -161,12 +185,141 @@ impl Game {
         })
     }
 
-    fn enemy_soldier_near(&self, pid: usize, center: Pos) -> bool {
+    /// An enemy within [`DANGER`] that threatens some city of theirs: a gun with the city in
+    /// range, or anybody else less than two turns' walk from it (`4f6190` in the Windows
+    /// library, "Prioritize Units Near My Cities").
+    fn dangerous_enemy_near(&self, pid: usize, center: Pos) -> bool {
+        let homes: Vec<Pos> = (self.player_city_ids(pid).iter())
+            .map(|cid| self.cities[cid].pos)
+            .collect();
         self.units.values().any(|unit| {
+            let spec = &self.rules.units[unit.kind];
             self.wdist(center, unit.pos) <= DANGER
-                && self.rules.units[unit.kind].class == "military"
+                && spec.class == "military"
                 && self.is_at_war(pid, unit.owner)
+                && homes.iter().any(|&home| {
+                    let distance = self.wdist(home, unit.pos);
+                    if spec.ranged_strength > 0.0 {
+                        distance <= spec.range
+                    } else {
+                        f64::from(distance) < 2.0 * spec.moves
+                    }
+                })
         })
+    }
+
+    /// Somebody attacked a Free City or its Encampment, or pillaged on its land. The first
+    /// time, the Free Cities send soldiers to the first city of whoever did it (`19aa00`,
+    /// `19a420`, `19a640` and `19a190` in the Windows library).
+    pub(in crate::game) fn a_free_city_was_hurt(&mut self, cid: u32, by: usize) {
+        let Some(city) = self.cities.get(&cid) else {
+            return;
+        };
+        if by == city.owner || !self.players[city.owner].is_free_city {
+            return;
+        }
+        let Some(&target) = self.player_city_ids(by).first() else {
+            return;
+        };
+        let city = self.cities.get_mut(&cid).unwrap();
+        if let Some(rebels) = city.rebels.as_mut().filter(|rebels| !rebels.struck_back) {
+            rebels.struck_back = true;
+            rebels.raid = Some(Raid {
+                target,
+                party: BTreeSet::new(),
+            });
+        }
+    }
+
+    /// The soldiers of the Free Cities that are away on a raid.
+    fn raiders(&self, pid: usize) -> BTreeSet<u32> {
+        let raids = (self.cities.values())
+            .filter(|city| city.owner == pid)
+            .filter_map(|city| city.rebels.as_ref()?.raid.as_ref());
+        raids.flat_map(|raid| raid.party.iter().copied()).collect()
+    }
+
+    /// Raids whose party is not together yet look for soldiers, and one that is lost, or
+    /// has nothing left to take, is over.
+    fn send_raids(&mut self, pid: usize) {
+        for cid in self.player_city_ids(pid) {
+            let raid = |city: &City| city.rebels.as_ref()?.raid.clone();
+            let Some(mut raid) = raid(&self.cities[&cid]) else {
+                continue;
+            };
+            let set_out = !raid.party.is_empty();
+            raid.party
+                .retain(|uid| self.units.get(uid).is_some_and(|unit| unit.owner == pid));
+            let taken = (self.cities.get(&raid.target)).is_none_or(|city| city.owner == pid);
+            let over = taken || (set_out && raid.party.is_empty());
+            if !over && !set_out {
+                raid.party = self.party_for(pid, cid, raid.target);
+            }
+            if let Some(rebels) = &mut self.cities.get_mut(&cid).unwrap().rebels {
+                rebels.raid = (!over).then_some(raid);
+            }
+        }
+    }
+
+    /// The soldiers nearest to `cid` who are free to go: as many as the smallest party, and
+    /// more until they are a match for the city they go to and the soldiers around it.
+    fn party_for(&self, pid: usize, cid: u32, target: u32) -> BTreeSet<u32> {
+        let away = self.raiders(pid);
+        let strength = |uid: &u32| {
+            let spec = &self.rules.units[self.units[uid].kind];
+            spec.strength.max(spec.ranged_strength)
+        };
+        let fights = |unit: &Unit| self.rules.units[unit.kind].class == "military";
+        let (rally, goal) = (self.cities[&cid].pos, &self.cities[&target]);
+        let mut free: Vec<u32> = (self.units.values())
+            .filter(|unit| unit.owner == pid && fights(unit) && !away.contains(&unit.id))
+            .map(|unit| unit.id)
+            .collect();
+        if free.len() < *PARTY.start() {
+            return BTreeSet::new();
+        }
+        free.sort_by_key(|uid| (self.wdist(rally, self.units[uid].pos), *uid));
+        let guards = (self.units.values())
+            .filter(|unit| unit.owner == goal.owner && fights(unit))
+            .filter(|unit| self.wdist(goal.pos, unit.pos) <= REACH)
+            .map(|unit| strength(&unit.id));
+        let enough = self.city_strength(target) + guards.sum::<f64>() - MAY_BE_WEAKER_BY;
+        let mut party = BTreeSet::new();
+        let mut together = 0.0;
+        for uid in free.into_iter().take(*PARTY.end()) {
+            if party.len() >= *PARTY.start() && together >= enough {
+                break;
+            }
+            together += strength(&uid);
+            party.insert(uid);
+        }
+        party
+    }
+
+    /// Where a unit of the Free Cities belongs: the city it was sent to on a raid, or the
+    /// one it rose in, or the nearest of theirs.
+    pub(crate) fn home_of_a_rebel(&self, uid: u32) -> Option<Pos> {
+        let unit = self.units.get(&uid)?;
+        let mut born = None;
+        let mut nearest = None;
+        for city in self.cities.values().filter(|city| city.owner == unit.owner) {
+            if let Some(rebels) = &city.rebels {
+                let raid = rebels.raid.as_ref();
+                if let Some(raid) = raid.filter(|raid| raid.party.contains(&uid)) {
+                    if let Some(target) = self.cities.get(&raid.target) {
+                        return Some(target.pos);
+                    }
+                }
+                if rebels.units.contains(&uid) {
+                    born = Some(city.pos);
+                }
+            }
+            let here = (self.wdist(unit.pos, city.pos), city.id, city.pos);
+            if nearest.is_none_or(|nearest| here < nearest) {
+                nearest = Some(here);
+            }
+        }
+        born.or(nearest.map(|(_, _, pos)| pos))
     }
 
     fn work_for_rebels(&self, pid: usize, cid: u32) -> Option<Item> {

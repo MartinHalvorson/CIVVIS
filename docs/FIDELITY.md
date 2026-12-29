@@ -5364,6 +5364,14 @@ Issue #11321 named these. Each was read in `GameCore_XP2.dll` before it was chan
   building's tier with that of the government in force, so none can be begun in Anarchy, nor
   one of the second tier after a return to a first-tier government. One that stands stays.
   CIVVIS took the highest tier the player had ever had.
+- **A levy ends in the change that ends it (2026-12-28).** When a city-state's Suzerain is
+  worked out anew and the army's holder is not it, the units go home at once, with no moves
+  left that turn (`2d6bb0`, `2d5e70`). Here they stayed until the holder's next turn, and
+  could be attacked as the holder's (`Game::end_broken_levies`). A levy asks for more Gold
+  than its price, not for as much (`2d21b0`). The game also leaves out soldiers that began
+  with somebody else (`3840c0`). No city-state here can have one.
+- **A quest ends with its city-state (2026-12-28).** `5829c0` cancels what a fallen player
+  asked for and was asked. Here the request stayed, and could be read again after a liberation.
 - **A levy takes the support units too.** `ba6380` asks for any combat, ranged or bombard
   strength, or the class SUPPORT. A city-state's Battering Ram is priced and comes along; its
   Builders do not. CIVVIS left it at home.
@@ -10986,8 +10994,8 @@ train and build under the owner it lost, whether or not the resource for it was 
 |---|---|
 | it breaks away | 2 of the best melee unit it could train |
 | every fifth turn after (`560794`) | 1 more: the best melee, ranged or light cavalry unit, each as likely |
-| the same, with a pillaged improvement within 3 tiles, no enemy within 5 and no Builder of its own | a Builder instead |
-| six of them stand, Builders aside | none, until one falls |
+| the same, with a pillaged improvement within 3 tiles, no dangerous enemy within 5 and no Builder of its own | a Builder instead |
+| six of them stand, Builders and those on a raid aside | none, until one falls |
 | it joins anybody or is taken (`5605e4`) | all of them are gone, wherever they are |
 
 "Best" is the most Combat Strength, so the Field Cannon goes before the Ranger, and a
@@ -11013,9 +11021,29 @@ which show a unit of theirs:
 CIVVIS handed the Free Cities every technology and civic of whoever lost a city, placed
 two melee units (the first in the city, if nobody was there), and raised no more: they
 trained modern armies with the city's Production. When a city joined somebody, only the
-units inside it went, and with the last city every unit they had. 🟡 Which
-enemies count as near is the computer player's list of targets in the game, and any
-soldier at war with them here.
+units inside it went, and with the last city every unit they had.
+
+**A Free City strikes back, and its soldiers know their city.** (2026-12-28) A visitor listed
+these (#12155). The addresses are the Windows library's.
+
+| Rule | In the game |
+|---|---|
+| Whoever first attacks a Free City or its Encampment, or pillages an improvement, a building or a district on its land, is raided in turn | `Free Cities Raid`, started by `19aa00`, `19a420`, `19a640` and `19a190` |
+| Once for each city that breaks away, whatever comes of it | the player struck is noted and never cleared |
+| The raid goes to the first city of whoever did it, and a player without a city is spared | `TARGET_ENEMY_COMBAT_DISTRICT` with that target |
+| A raid from the sea calls for none | the game asks whose unit stands on the pillaged tile |
+| 2 to 6 soldiers, the nearest to the hurt city first, until they are at most 40 weaker than what awaits them | `Free Cities Assault Force`, `InitialStrengthAdvantage` -40; `4be7e0`, `4bf0d0` |
+| Those on a raid are not among the six | `560794` skips units that belong to an operation |
+| An enemy is dangerous with some city of theirs in its range, or less than two turns' walk from it | `4f6190`, "Prioritize Units Near My Cities" |
+
+A soldier that rose in a city stays by that city, up to 6 tiles from it. All of them gathered
+at the oldest Free City here, so a second one stood empty. One that a city trained goes to
+the nearest (`Game::home_of_a_rebel`). 🟡 What awaits a raid is the city and the soldiers
+within 3 tiles of it here, and the game's own map of influence there.
+
+The Walls a revolt keeps are right as they were: `5602ec` in the newest library asks for each
+wall without the one before it, so Medieval Walls are kept by a city that has no Ancient Walls,
+and only building them later goes in order.
 
 **A city taken from the Free Cities is not occupied.** (2026-12-26) "Keep" marks a city as
 occupied only if whoever lost it is still in the game and is not the Free Cities (`c5d644`;
@@ -15000,8 +15028,21 @@ three of the six majors is the city-state's own, 1.8 to 2.6 technologies apart o
 average from turn 60 to 180; with two majors the gap is twice that, and with four
 it grows from 1.3 to 9.5. It is the Barbarians' rule (`BARBARIAN_TECH_PERCENT`
 50). At most one technology and one civic come on a turn: two on one turn are 1%
-of 69,000 steps, and what it is owed arrives on consecutive turns. The shipped rule is compiled, so the share
-and the pace are read from the games (`Game::city_state_learns`).
+of 69,000 steps, and what it is owed arrives on consecutive turns.
+
+**How it comes about (2026-12-28).** A visitor read the compiled rule (#12155), and the
+Windows library agrees (`31bc80` for a technology, `26d2d0` for a civic). It is no gift of a
+technology. When a major discovers something that half of the living majors then know, every
+city-state gets all but 1 point of its cost, in the same moment, whether or not it knows what
+that needs, and studies the last point itself. Two in one turn leave it one point short of
+both. Nobody is helped when a major falls and the rest become a larger share, and no
+discovery of a city-state counts. The Free Cities are helped alike. Their seat stands from
+the first turn in the game and from the first revolt here, where it is given all that was due
+(`Game::others_are_helped_to`, `Game::free_cities_catch_up`). Which study comes first is the
+computer player's own choice: the nearest to done (`BasicAi::minor_research`).
+
+This engine used to hand over the cheapest one each turn, finished, and the gap under "Still
+off" was measured with that.
 
 **No strategic resources.** `CivilizationLevels` gives a city-state
 `IgnoresUnitStrategicResourceRequirements` (`Civilizations.xml:189`; the Free
@@ -15023,6 +15064,14 @@ Their armies fit too. A city-state we lead, whose units the log lists in full,
 has 5.8 soldiers at turn 60, 3.0 at turn 100 and 2.3 at turn 120, mostly
 Men-at-Arms; here 4.8, 3.7 and 3.0, where it was 5.5 Warriors, Archers and
 Spearmen at turn 120.
+
+**Six units are enough (2026-12-28).** At war with no major, a city-state that has six units
+gives every other the value of something it cannot build (`5130f0` in the Windows library).
+All its units count, Builders too, and Free Cities are always at war. So does this one
+(`BasicAi::minor_has_units_enough`). Below six, a city asks for the whole root of its
+population as defenders (`3c0210`): three for a city of nine, four for one of sixteen. Here it
+trains that many in peace, and never fewer than three, which fits what the led city-states
+above have. The game may want more still, as it weighs soldiers against other work.
 
 **Still off.** They know about 2.5 technologies too many against what half of
 the majors know (0.9 more here, 1.6 fewer live), and simulated majors learn

@@ -452,6 +452,16 @@ impl Game {
         player.counters.insert(Self::quest_ended_key(minor), ended);
     }
 
+    /// Whatever a city-state asked for ends with it (`5829c0` in the Windows library), so
+    /// it asks for nothing old if it is liberated.
+    pub(super) fn cancel_quests_of(&mut self, minor: usize) {
+        for pid in 0..self.players.len() {
+            if self.players[pid].quests.contains_key(&minor) {
+                self.end_quest(pid, minor);
+            }
+        }
+    }
+
     /// Issue the quest `minor` asks `pid` for, unless its last one ended in
     /// this same world era.
     fn roll_quest(&mut self, pid: usize, minor: usize) {
@@ -491,8 +501,7 @@ impl Game {
             .collect();
         for minor in minors {
             if !self.has_met_city_state(pid, minor) {
-                // A city-state that has been destroyed, or that this
-                // civilization has not met, holds no request.
+                // A city-state this civilization has not met holds no request.
                 self.players[pid].quests.remove(&minor);
                 continue;
             }

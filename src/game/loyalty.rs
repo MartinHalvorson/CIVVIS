@@ -190,6 +190,7 @@ impl Game {
         player.is_barbarian = true;
         player.is_free_city = true;
         self.players.push(player);
+        self.free_cities_catch_up(pid);
         pid
     }
 
