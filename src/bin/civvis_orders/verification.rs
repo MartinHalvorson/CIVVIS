@@ -80,15 +80,15 @@ pub(super) struct PendingOrders {
     pub(super) before: StateSnapshot,
 }
 
-/// A replan can reopen a strike the host dropped from the queue.
-/// Keep that first order out of combat matching and refusal memory,
+/// A replan can reopen a strike or rebase the host dropped from the queue.
+/// Keep that first order out of receipt matching and refusal memory,
 /// but include it once in the turn's issued and unverifiable counts.
 /// In a Single Player save a Submarine's discarded shot and its retry
 /// were both sent on turn 183. Only the retry could have fired.
 #[derive(Default)]
-pub(super) struct DiscardedStrikes(BTreeMap<u32, Vec<IssuedOrder>>);
+pub(super) struct DiscardedOrders(BTreeMap<u32, Vec<IssuedOrder>>);
 
-impl DiscardedStrikes {
+impl DiscardedOrders {
     pub(super) fn record(&mut self, previous: &mut PendingOrders, index: usize) {
         let order = previous.orders.remove(index);
         self.0.entry(previous.turn).or_default().push(order);
@@ -356,7 +356,7 @@ pub(super) fn settle_pending_orders(
         after,
         tiles,
         refusals,
-        &mut DiscardedStrikes::default(),
+        &mut DiscardedOrders::default(),
     )
     .0
 }
@@ -367,7 +367,7 @@ pub(super) fn settle_pending_orders_with_moves(
     after: &StateSnapshot,
     tiles: &Snapshot,
     refusals: &mut HostOrderRefusals,
-    discarded: &mut DiscardedStrikes,
+    discarded: &mut DiscardedOrders,
 ) -> (Vec<Order>, host_move_refusal::Readbacks) {
     let mut rows = Vec::new();
     let mut moves = host_move_refusal::Readbacks::new();

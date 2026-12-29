@@ -245,6 +245,10 @@ pub(super) fn audit_player_turn(
     // The next player's upkeep closed this call. It touches that player's own
     // units, and Gran Colombia's Ribas, retired there, those of its enemies.
     let upkeep_could = |owner: usize| owner == next || g.is_at_war(next, owner);
+    // A levied soldier may have gone home before that, so its city-state's upkeep may
+    // have hurt it, or dismissed it for want of Gold.
+    let upkeep_could_reach =
+        |was: &UnitBefore| upkeep_could(was.owner) || was.levied_from.is_some_and(upkeep_could);
 
     for (id, was) in &before.units {
         // Theological combat is legal at peace.
@@ -266,7 +270,7 @@ pub(super) fn audit_player_turn(
                     );
                 }
             }
-            Some(unit) if unit.hp < was.hp && !world_ran && !upkeep_could(was.owner) => found
+            Some(unit) if unit.hp < was.hp && !world_ran && !upkeep_could_reach(was) => found
                 .violation(
                     "a unit was hurt at peace",
                     format!(
@@ -274,7 +278,7 @@ pub(super) fn audit_player_turn(
                         was.kind, was.hp, unit.hp
                     ),
                 ),
-            None if !world_ran && !upkeep_could(was.owner) => found.violation(
+            None if !world_ran && !upkeep_could_reach(was) => found.violation(
                 "a unit was lost at peace",
                 format!(
                     "t{turn} {civ}: {} {id} of {victim} at {:?}",
@@ -1133,6 +1137,20 @@ mod tests {
         assert_eq!(violations(&g, &before), ["a unit was hurt at peace"]);
         // Player 1 up next: its own upkeep has run and may explain the loss.
         g.current = 1;
+        assert!(violations(&g, &before).is_empty());
+    }
+
+    #[test]
+    fn a_levied_soldier_may_be_dismissed_at_home() {
+        let mut g = Game::new_with(GameOptions::new(3, 24, 16, 6_106, 250, 0));
+        let theirs = g.player_unit_ids(1)[0];
+        g.current = 0;
+        g.units.get_mut(&theirs).unwrap().levied_from = Some(2);
+        let before = Before::read(&g, 0);
+        g.units.remove(&theirs);
+        assert_eq!(violations(&g, &before), ["a unit was lost at peace"]);
+        // Its city-state up next: the levy ended, and the upkeep there has run.
+        g.current = 2;
         assert!(violations(&g, &before).is_empty());
     }
 

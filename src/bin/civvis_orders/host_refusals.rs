@@ -15,6 +15,9 @@
 
 use super::*;
 
+#[path = "host_refusals/discarded_rebase.rs"]
+mod discarded_rebase;
+
 /// Plots the host will not walk a unit onto, learned from moves that went
 /// nowhere.
 ///

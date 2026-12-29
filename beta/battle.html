@@ -762,7 +762,7 @@
     font: 11.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   .bt-copy {
-    padding: 3px 10px;
+    min-height: 28px; padding: 3px 10px;
     border: 1px solid var(--border-strong); border-radius: 5px; background: var(--panel-raised); color: #fff;
     font: 700 11.5px var(--sans); letter-spacing: normal; text-transform: none; cursor: pointer;
     transition: background 140ms ease, border-color 140ms ease;
@@ -784,9 +784,11 @@
   .bt-play-title { margin: 0 0 12px; color: #fff; font-size: 19px; font-weight: 800; }
   .bt-after { margin: 12px 0 0; color: var(--muted); font-size: 13.5px; line-height: 1.55; }
 
-  .bt-more { margin: 16px 0 0; padding: 12px 18px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
-  .bt-more summary { color: #fff; font-weight: 700; cursor: pointer; }
-  .bt-more[open] summary { margin-bottom: 10px; }
+  .bt-more { margin: 16px 0 0; padding: 6px 18px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
+  .bt-more summary { padding: 6px 0; color: #fff; font-weight: 700; cursor: pointer; }
+  .bt-more summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .bt-more[open] summary { margin-bottom: 6px; }
+  .bt-more[open] { padding-bottom: 12px; }
   .bt-more .bt-list { color: var(--muted); font-size: 13.5px; }
 
   .site-foot { margin-top: 8px; }
@@ -810,6 +812,9 @@
   .foot-link.is-workshop { border-color: #6cbcf4; background: #1555ad; color: #fff; }
   .foot-link.is-workshop:hover, .foot-link.is-workshop:focus-visible { background: #1b64bf; border-color: #9ad4ff; }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  @media (pointer: coarse) {
+    .bt-workshop .bt-check a { padding: 5px 0; }
+  }
 </style>
 <noscript><style>.bt-panel[hidden] { display: block; } .bt-panel + .bt-panel { margin-top: 18px; } .bt-os, .bt-copy { display: none; }</style></noscript>
 </head>
@@ -916,7 +921,7 @@
   </header>
   <main class="shell" id="bt-setup">
     <div class="bt-hero">
-      <h2 class="bt-title">Battle CIVVIS AI in Civ 6 <span aria-hidden="true">⚔️</span></h2>
+      <h2 class="bt-title">Battle CIVVIS AI in Civ&nbsp;6&nbsp;<span aria-hidden="true">⚔️</span></h2>
       <p class="bt-setup-hint">Replace <cite>Civilization VI</cite>&#8217;s built-in computer opponents with CIVVIS&#8217;s open-source AI engine via the free Steam Workshop mod — no separate app needed for Single Player.</p>
       <ul class="bt-pillars" aria-label="How CIVVIS AI works">
         <li class="bt-pillar">
@@ -1037,7 +1042,7 @@
           <li><b>Lineups:</b> The <b>civvis.ai lineup</b> weights rivals toward the highest-ranked strategies on this site, and each rival keeps its strategy when you reload a save. Choose <b>Mixed AI Strategies</b> with at least <b>five Computer opponents</b> and <b>all victory types</b> in Gathering Storm to meet all five specialists (Culture, Religion, Science, Diplomacy and Domination). Choose <b>CIVVIS + Firaxis</b> with at least two <b>Computer</b> opponents to alternate slot by slot (starting with CIVVIS), or <b>Firaxis (original AI)</b> to turn CIVVIS off for a game.</li>
           <li><b>Bonuses &amp; difficulty:</b> From Prince up, <b>Match game difficulty</b> gives CIVVIS and Firaxis opponents the same difficulty bonuses. To set CIVVIS separately, open <b>Advanced Setup → CIVVIS bonuses</b> (extending two levels past Deity to Lv 10). From <b>version 10</b> onward, pick <b>Lv 4 (Prince) - No bonuses</b> or <b>Lv 8 (Deity)</b> in any regular starting era; Version 9 needs Ancient Era starts and uses Prince&#8217;s usual Firaxis bonuses.</li>
           <li><b>Built-in victory warnings:</b> Stock Civ VI only warns about Culture Victory. CIVVIS AI fix also adds fair World-Rankings alerts when a rival nears a Religious, Science, or Diplomatic victory — click an alert to jump straight to the decisive city or seen capital.</li>
-          <li><b>Competition tactics &amp; optional visibility:</b> <b>CIVVIS competition tactics</b> is on by default in Single Player and adds economic and military rules tuned for competitive Civ VI games (uncheck it for baseline civvis.ai strategy settings). Check <b>Show CIVVIS strategies</b> below <b>Choose AI</b> to see a met rival&#8217;s strategy by hovering its portrait, pause the game (Escape) for an early offline <b>Your Elo</b> pace estimate (from turn 10 on Online speed or turn 20 on Standard), or open <b>Reports → Global → CIVVIS AI fix</b> for the full breakdown and victory-pace chart.</li>
+          <li><b>Competition tactics &amp; optional visibility:</b> <b>CIVVIS competition tactics</b> is on by default in Single Player and adds economic and military rules tuned for competitive Civ VI games (uncheck it for baseline civvis.ai strategy settings). Check <b>Show CIVVIS strategies</b> below <b>Choose AI</b> to see a met leader&#8217;s strategy and bonuses by hovering its portrait, or check <b>CIVVIS open playbooks</b> in Advanced Setup to see met leaders&#8217; recent decisions in Reports. You can also pause the game (Escape) for an early offline <b>Your Elo</b> pace estimate (from turn 10 on Online speed or turn 20 on Standard), or click <b>CIVVIS active</b> under <b>Reports → Global</b> for the full breakdown and victory-pace chart.</li>
           <li><b>Multiplayer:</b> For <b>Local Hot Seat</b>, leave at least one Computer opponent. In Internet, LAN and Play by Cloud games, Firaxis is the default. In multiplayer the mod sets priorities for CIVVIS rivals and leaves combat to the game. From version 10 onward, the host can opt into experimental network play under <b>Choose AI</b> and set <b>CIVVIS bonuses</b> (everyone needs the same mod version; keep the desktop app off).</li>
         </ul>
       </details>
@@ -1234,7 +1239,7 @@
             <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M16 10v28l22-14z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>
           </div>
           <p class="bt-mode-label">Single Player</p>
-          <p>Choose <span class="bt-ui">Single Player</span> in the CIVVIS window, press Play, then start or load your game in Civ 6.</p>
+          <p>Choose <span class="bt-ui">Single Player</span> in the CIVVIS window, press Play, then start or load your game in Civ&nbsp;6.</p>
           <p class="bt-mode-label">Hot Seat</p>
           <p>Press Play with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
           <ul class="bt-list">
@@ -1293,7 +1298,7 @@
             <svg class="bt-art" viewBox="0 0 48 48" aria-hidden="true"><path d="M16 10v28l22-14z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>
           </div>
           <p class="bt-mode-label">Single Player</p>
-          <p>Choose <span class="bt-ui">Single Player</span> in the CIVVIS window, press Play, then start or load your game in Civ 6.</p>
+          <p>Choose <span class="bt-ui">Single Player</span> in the CIVVIS window, press Play, then start or load your game in Civ&nbsp;6.</p>
           <p class="bt-mode-label">Hot Seat</p>
           <p>Press Play with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
           <ul class="bt-list">
@@ -1341,7 +1346,7 @@
       <a class="foot-link" href="../">Watch live simulator</a>
       <a class="foot-link" href="../debugger">Open AI Debugger</a>
       <a class="foot-link" href="../charts/elo-rankings/">ELO Rankings</a>
-      <a class="foot-link" href="../home/#report">Report a Civ VI mod issue</a>
+      <a class="foot-link" href="../home/?kind=issue#report">Report a Civ VI mod issue</a>
     </nav>
     <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
   </footer>

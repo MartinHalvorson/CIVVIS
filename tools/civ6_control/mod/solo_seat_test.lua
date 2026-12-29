@@ -951,6 +951,64 @@ do
 	assert(h.camera[2]==5, "ignore a battle outside the person's sight")
 	h.shutdown(); h.camera=nil; move(); assert(not h.camera)
 end
+-- Combat is a temporary camera target. A missing end notification on
+-- one seat must not silence the next seat's visible movement.
+do
+	local h = game(0, {embedded=true, lineup="site"})
+	local hidden, style, restore
+	local zoom = .45
+	h.shared.Options = {GetUserOption=function(_, key)
+		if key == "LookAtPlayerOffTurnCombatZoomLevel" then return .77 end
+		return style
+	end}
+	h.shared.UserConfiguration = {IsQuickMovement=function() return false end, IsQuickCombat=function() return false end}
+	h.shared.ComponentType = {UNIT=7}
+	h.shared.PlayersVisibility = {[0]={IsVisible=function() return true end,
+		IsUnitVisible=function(_,unit) return unit.id ~= hidden end}}
+	h.shared.UnitManager.GetUnit=function(_,id)
+		return {id=id, GetX=function() return 8 end, GetY=function() return 3 end}
+	end
+	h.shared.UI.GetMapZoom=function() return zoom end
+	h.shared.UI.SetRestoreMapZoom=function(value) restore = value end
+	h.shared.UI.RestoreMapZoom=function() zoom, restore = restore, nil end
+	fire(h.hooks.loaded); h.toFirst(); h.frame(.01)
+	local function fight(defender)
+		h.camera = nil
+		fire(h.hooks.attack,{{playerID=1,componentType=7,componentID=42},
+			{playerID=defender,componentType=7,componentID=43},x=6,y=4})
+		return h.camera
+	end
+	style = 2
+	assert(fight(2))
+	zoom = h.camera[3] or zoom
+	-- No CombatVisEnd for this first seat. Reserve the next rival
+	-- directly, as the first seat left without its normal End Turn.
+	h.close(1); h.X.CivvisSoloMark(2, true); h.open(2); h.frame(.01)
+	assert(h.X.CivvisSoloOpen and h.X.CivvisSoloOpen.seat == 2)
+	h.camera=nil; fire(h.hooks.move,2,44,8,3)
+	assert(h.camera and h.camera[1]==8, "an old fight blocked movement on the next seat")
+	assert(zoom == .45 and not restore, "an unfinished fight left the camera zoomed")
+	fire(h.hooks.done); h.close(2); h.toFirst(); h.frame(.01)
+	style = 1
+	hidden = 42
+	assert(not fight(2), "a hidden attacker must not direct the camera")
+	fire(h.hooks.done)
+	hidden = 43
+	assert(not fight(2), "a hidden defender must not direct the camera")
+	fire(h.hooks.done)
+	assert(fight(0), "a player still sees an attack against their own unit")
+	fire(h.hooks.done)
+	hidden, style = nil, 2
+	assert(fight(2) and h.camera[3] == .77 and restore == .45, "use off-turn combat zoom and preserve the original")
+	fire(h.hooks.done)
+	h.agent.UI.RequestAction("end")
+	for _=1,12 do h.frame(.1) end
+	assert(h.localPlayer==1 and h.observer==0)
+	assert(fight(2)); fire(h.hooks.camera)
+	assert(h.camera[3] == .77, "the handoff must keep combat zoom until playback ends")
+	fire(h.hooks.done); fire(h.hooks.camera)
+	assert(h.camera[3] == .45, "return to the person's zoom after combat")
+end
 -- The camera leaves a person who looks around alone. The map glides one tile
 -- a frame to where LookAtPlot sent it, unless `now` asks for a jump.
 do

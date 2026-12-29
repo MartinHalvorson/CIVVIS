@@ -310,7 +310,7 @@ local function holdsEnoughArt(player)
     return false
 end
 
-local function betterCards(player, culture, job, asleep)
+local function betterCards(player, culture, job, asleep, previous)
     local slots, held, total = {}, {}, read(culture, "GetNumPolicySlots")
     if type(total) ~= "number" or total <= 0 then return nil end
     for i = 0, total - 1 do
@@ -405,12 +405,27 @@ local function betterCards(player, culture, job, asleep)
         local card = GameInfo.Policies.POLICY_COLONIZATION
         if canSlot(culture, card) then settlerSlot.row, changed = card, true end
     end
-    if not changed and not asleep then return nil end
+    -- A change in slot count can stop the other cards working, even under
+    -- the same government. A civic can also replace an obsolete card in
+    -- place. Both can leave a correct-looking deck with missing effects.
+    local replacement = false
+    if previous and not changed and not asleep then
+        replacement = previous.count ~= total
+        for i = 0, total - 1 do
+            local old, row = previous.bySlot[i], slots[i].row
+            if old and row and old ~= row.Hash and read(culture, "IsPolicyObsolete", nil, old) == true then
+                replacement = true
+                break
+            end
+        end
+    end
+    if not changed and not asleep and not replacement then return nil end
     local clear, add = {}, {}
     for i = 0, total - 1 do
         -- Confirm is disabled until every slot is filled. Leave the whole
         -- choice to Civ VI when we cannot complete the set ourselves.
         if not (slots[i].row and slots[i].row.Hash) then return nil end
+        if replacement and not canSlot(culture, slots[i].row) then return nil end
         clear[#clear+1] = i
         add[i] = slots[i].row.Hash
     end
@@ -446,12 +461,16 @@ end
 -- AI changes one card and leaves the rest: in 384 recorded games a quarter of all
 -- card turns were lost. So this is the government of each rival's last whole set,
 -- and under another the set goes out again, also where it stays as it is.
-local sentUnder = {}
+local sentUnder, previousCards = {}, {}
 local function sendCards(id, player, culture, job)
     local government = read(culture, "GetCurrentGovernment")
-    local clear, add = betterCards(player, culture, job, sentUnder[id] ~= government)
+    local clear, add = betterCards(player, culture, job, sentUnder[id] ~= government, previousCards[id])
     if not clear then return end
-    culture:RequestPolicyChanges(clear, add)
+    local result = culture:RequestPolicyChanges(clear, add)
+    if civvisGame and not GameConfiguration.IsAnyMultiplayer() then
+        if result == false then return end
+        previousCards[id] = {count = #clear, bySlot = add}
+    end
     sentUnder[id] = government
 end
 

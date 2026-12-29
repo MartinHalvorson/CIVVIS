@@ -294,7 +294,7 @@ class Charts(Page):
         unreviewed = page("random.html")
         self.holds(unreviewed, (
             '<script type="application/json" id="insights-data">null</script>',
-            '<p class="rnd-from" id="rnd-insights-from">From AI Insights</p>',
+            '<h2 class="rnd-from" id="rnd-insights-from">From AI Insights</h2>',
         ))
         self.lacks(unreviewed, (
             'class="ins-title"',
