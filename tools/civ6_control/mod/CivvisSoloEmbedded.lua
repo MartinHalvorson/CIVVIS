@@ -222,10 +222,28 @@ do
 		local firstLow, firstHigh, fallbackDraw, recovered;
 		local unconfirmedDraw, smallBatches;
 		local previousDt, previousLimit;
-		local budget, deadline, decisionBudget;
+		-- On Mac, UI.GetElapsedTime can stay fixed for a whole callback.
+		-- SQLite's clock advances inside it. Read only the time at the
+		-- edges and every 32 checkpoints. Keep the usual clock and caps.
+		local query = DB and DB.Query;
+		local function seconds()
+			if not query then return; end
+			local ok, rows = pcall(query, "SELECT (julianday('now') - 2440587.5) * 86400 AS seconds");
+			local row = ok and type(rows) == "table" and rows[1];
+			local t = type(row) == "table" and tonumber(row.seconds);
+			if t and t > 0 and t < math.huge then return t; end
+			query = nil;
+		end
+		local budget, deadline, decisionBudget, wallDeadline;
+		local wallTarget, lastFrame;
 		local function checkpoint()
 			budget = budget - 1;
-			if budget <= 0 or (budget % 4 == 0 and clock() >= deadline) then co.yield(); end
+			if budget <= 0 or (budget % 4 == 0 and clock() >= deadline) then
+				co.yield();
+			elseif wallDeadline and (limit - budget) % 32 == 0 then
+				local t = seconds();
+				if t and t >= wallDeadline then co.yield(); end
+			end
 		end
 		local function run(request)
 			local w = request.owner;
@@ -255,6 +273,7 @@ do
 			-- Require three quiet frames to raise the allowance above 60 Hz
 			-- timing, so a pause or a single slow draw cannot inflate it.
 			if not open or not pending then
+				lastFrame = nil;
 				shortSlices, sampling, samples, measured = 0, 0, 0, false;
 				fallbackDraw, unconfirmedDraw, recovered = nil, nil, false;
 			end
@@ -307,7 +326,7 @@ do
 				-- A slow refresh rate alone must not starve every later seat.
 				-- Pair consecutive updates. The host can report a short
 				-- draw and then account for both callbacks in the next one.
-				local cost, target, faster = charged, slice, false;
+				local cost, target, faster = charged, wallTarget or slice, false;
 				if charged == 0 then
 					-- Confirm a slow idle draw against the first pair with
 					-- work. Rendering may have recovered as the turn opened.
@@ -421,6 +440,13 @@ do
 			if sampling > 0 then return true; end
 			local begin = clock();
 			budget, deadline = limit, begin + slice * scale;
+			-- Use unscaled seconds. On slow displays allow a quiet draw
+			-- or half a busy frame, at most 36 ms. A single late update
+			-- cannot extend the next batch. Restart after a clock jump.
+			local wall = seconds();
+			local busyFrame = math.min(dt, lastFrame or 0);
+			local window = math.max(0.018, math.min(0.036, math.max(draw, busyFrame / 2)));
+			lastFrame, wallDeadline = dt, wall and wall + window;
 			-- Startup uses the same slice and timeout. Counting it toward
 			-- Quick Turns could skip a replan after loading a saved game.
 			decisionBudget = request.owner.engine and limit;
@@ -436,7 +462,16 @@ do
 				times.looks = times.looks + 1;
 				request.owner.answer = request;
 			else
-				charged = (clock() - begin) / scale;
+				-- On a busy Mac we spent 1.3 seconds planning over 39 seconds
+				-- of draws. Charge only the work we could time. Leave frozen
+				-- clocks and large jumps to the original frame estimate.
+				charged, wallTarget = (clock() - begin) / scale, nil;
+				if charged == 0 and wall then
+					local t = seconds();
+					if t and t > wall and t - wall < 0.5 then
+						charged, wallTarget = t - wall, window;
+					end
+				end
 			end
 			return true;
 		end

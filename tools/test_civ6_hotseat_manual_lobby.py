@@ -1321,7 +1321,7 @@ class ManualLobbyEndToEndTest(unittest.TestCase):
         log = result["log"]
         self.assertIn("row 1 dev (you) (human, DIFFICULTY_KING, LEADER_0)", log)
         self.assertIn("row 2 CIVVIS LeapOfFaith", log)
-        self.assertIn("row 3 CIVVIS TouristTrap", log)
+        self.assertIn("row 3 CIVVIS CultureShock", log)
         # Each seat plays its own agent's lane, as the install names it.
         self.assertEqual(result["lanes"], [{"1": "religious", "2": "culture"}])
         # Posted at the decision, before Civ VI closed, and again at the end

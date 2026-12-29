@@ -630,7 +630,7 @@ if canPair then
 			-- An embassy or denouncement queued with the switch can end
 			-- this turn itself. The UI can still say active after Civ VI
 			-- has disabled End Turn (ActionPanel.lua:152).
-			if X.CivvisSoloOpen == open and open.paired and open.presses == 1 and not open.submitted
+			if X.CivvisSoloOpen == open and open.paired and open.presses == open.pairPress and not open.submitted
 					and Players[id]:IsTurnActive() and Players[id]:IsTurnActiveComplete() then
 				open.submitted = true;
 				-- Even a late submission gets the normal wait for acceptance.
@@ -644,8 +644,18 @@ local function press(open, waking)
 	if open.asked ~= nil or open.prepared ~= nil or leaving(open) then return; end
 	if not waking then
 		if X.CivvisSoloHandoff and X.CivvisSoloHandoff ~= open then return; end
-		if canPair and not open.presses and not open.borrowed and Game.GetLocalPlayer() == open.person then
+		-- A turn may still be active after a successful round trip.
+		-- Retry once without muting, only if this UI saw the return and
+		-- the person has both the map and control again. A lost change
+		-- or a second refusal still needs the covered path.
+		local retry = open.presses == 1 and thisMark and open.returned == thisMark
+			and not view and Game.GetLocalObserver and Game.GetLocalObserver() == open.person
+			and not UI.IsProcessingMessages() and not UI.IsGameCoreBusy()
+			and Players[open.seat]:IsTurnActive() and Players[open.seat]:IsTurnActiveComplete();
+		if canPair and (not open.presses or retry) and not open.borrowed and Game.GetLocalPlayer() == open.person then
 			if view then endView(); end
+			open.pairPress = (open.presses or 0) + 1;
+			open.submitted, open.returned, open.waits = nil, nil, nil;
 			pcall(inspect, open);
 			X.CivvisSoloHandoff, open.paired = open, true;
 			X.CivvisSoloViewer, X.CivvisSoloRestore = open.person, restore;
@@ -664,8 +674,8 @@ local function pressing(open, dt)
 	if UI.IsGameCoreBusy() or UI.IsProcessingMessages() or X.CivvisSoloOpen ~= open then return true; end
 	if phase == "prepared" and open.paired then
 		-- A lost callback or a refusal still goes through finish's
-		-- session checks and the protected frame-by-frame retry. A
-		-- slow draw before publication is not a lost callback.
+		-- session checks before another attempt. Allow several updates
+		-- for the game to publish a slow draw.
 		if not open.submitted then
 			open.waits = (open.waits or 0) + 1;
 			if open.waits <= 3 or open.prepared < 0.35 then return true; end
@@ -1157,7 +1167,7 @@ local function finish(open, dt)
 	-- changes of visibility on a Huge map took 2.7 s, charged to the
 	-- next frame. One slow draw cannot tell us the core refused our
 	-- End Turn. Give it several updates before covering a retry.
-	if open.submitted and open.presses == 1 then dt = math.min(dt, 0.1); end
+	if open.submitted and open.presses == open.pairPress then dt = math.min(dt, 0.1); end
 	open.ending = (open.ending or 0.5) + dt;
 	if open.marked == nil then
 		if open.ending < 0.5 then return; end

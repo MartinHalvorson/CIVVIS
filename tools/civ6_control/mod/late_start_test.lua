@@ -63,6 +63,19 @@ late.CivvisSurvey()
 check("the engine hears the era", late.heard("seat").start_era, "ERA_INFORMATION")
 check("and the turns there are from the start", late.heard("seat").max_turns, 250)
 
+-- Another mod's speed goes by the shipped one that costs nearest to it.
+for _, case in ipairs({ { "GAMESPEED_ONLINE", 50, "ONLINE" }, { "GAMESPEED_QUICK", 67, "QUICK" }, { "GAMESPEED_STANDARD", 100, "STANDARD" },
+		{ "GAMESPEED_EPIC", 150, "EPIC" }, { "GAMESPEED_MARATHON", 300, "MARATHON" }, { "GAMESPEED_LASTERAMED", 50, "ONLINE" },
+		{ "GAMESPEED_HISTORIC", 1000, "MARATHON" }, { "GAMESPEED_BLITZ", 20, "ONLINE" }, { "GAMESPEED_LONG", 200, "EPIC" } }) do
+	late.GameInfo.GameSpeeds = { [77] = { GameSpeedType = case[1] }, [case[1]] = { GameSpeedType = case[1], CostMultiplier = case[2] } }
+	late.GameConfiguration.GetGameSpeedType = function() return 77 end
+	late.CivvisSurvey()
+	check(case[1] .. " at " .. case[2], late.heard("seat").speed, "GAMESPEED_" .. case[3])
+end
+late.GameInfo.GameSpeeds = { [77] = { GameSpeedType = "GAMESPEED_NO_COST" } }
+late.CivvisSurvey()
+check("a speed without a cost keeps its name", late.heard("seat").speed, "GAMESPEED_NO_COST")
+
 -- What the game dates itself.
 late.ExposedMembers.CivvisSoloOpen = { seat = 3, turn = 215, surprises = { [2] = true } }
 late.CivvisK.surpriseWars(3, 8, { { player = 2, at_war = true } })
