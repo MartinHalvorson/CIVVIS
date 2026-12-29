@@ -381,19 +381,43 @@ impl AdvancedAi {
         // `combustion`, `combined_arms`). Still keep `steel` (Urban Defenses)
         // ahead when at war without Steel and either Steel is immediately
         // available or a wartime rival fields >= 2x our military power.
+        let raw_modernization = self
+            .wartime_modernization_tech(g, pid)
+            .filter(|tech| !self.modernization_yields_to_the_breaker(g, pid, *tech));
+        let modernization_missing_steps = raw_modernization.map_or(0, |tech| {
+            g.rules
+                .tech_ancestors
+                .get(tech.as_str())
+                .into_iter()
+                .flatten()
+                .map(|node| Name::new(node))
+                .chain(std::iter::once(tech))
+                .filter(|node| !g.players[pid].techs.contains(node))
+                .count()
+        });
+        let has_steel = g.players[pid].techs.contains(&crate::name!("steel"));
+        // Live Series 4 Game 5 (MoonshotMaven t113-t144): even with Steel
+        // (400-HP Urban Defenses empire-wide), Industrialization, and
+        // Scientific Theory already known, a recently attacked border city
+        // handed the research slot to a 7-tech `guidance_systems` army upgrade
+        // chain instead of finishing Chemistry (Research Labs) and Rocketry.
+        // Keep short (1-2 step) upgrades active when a city is under fire, but
+        // never let a >= 3-tech Information-Era chain hijack Chemistry/Rocketry
+        // once Steel already secures Urban Defenses.
         let science_war_needs_steel_or_defense = g.at_war_with_a_major(pid)
-            && (g.player_city_ids(pid).into_iter().any(|cid| {
+            && ((g.player_city_ids(pid).into_iter().any(|cid| {
                 let city = &g.cities[&cid];
                 city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 6
-            }) || (!g.players[pid].techs.contains(&crate::name!("steel"))
-                && (g.available_techs(pid).contains(&crate::name!("steel"))
-                    || g.players.iter().any(|rival| {
-                        rival.id != pid
-                            && rival.alive
-                            && rival.is_major()
-                            && g.is_at_war(pid, rival.id)
-                            && g.military_power(rival.id) >= g.military_power(pid) * 2.0
-                    }))));
+            }) && !(has_steel && modernization_missing_steps >= 3))
+                || (!has_steel
+                    && (g.available_techs(pid).contains(&crate::name!("steel"))
+                        || g.players.iter().any(|rival| {
+                            rival.id != pid
+                                && rival.alive
+                                && rival.is_major()
+                                && g.is_at_war(pid, rival.id)
+                                && g.military_power(rival.id) >= g.military_power(pid) * 2.0
+                        }))));
         let science_near_rocketry_preempts_modernization = self.plays_planning_rules()
             && (objective == GrandStrategy::Science
                 || self.active_victory_target(g) == Some(VictoryTarget::Science))
@@ -411,11 +435,7 @@ impl AdvancedAi {
             && !science_war_needs_steel_or_defense;
         let modernization = (!culture_tourism_preempts_modernization
             && !science_near_rocketry_preempts_modernization)
-            .then(|| {
-                self.wartime_modernization_tech(g, pid)
-                    .filter(|tech| !self.modernization_yields_to_the_breaker(g, pid, *tech))
-                    .map(Name::as_str)
-            })
+            .then_some(raw_modernization.map(Name::as_str))
             .flatten();
         let wartime_defense_lifeline = self.wartime_defense_lifeline_goal(g, pid, plan);
         let wartime_recovery = self.plays_planning_rules()
@@ -794,7 +814,7 @@ impl AdvancedAi {
         // strike 25, Iron Working + Machinery = 2-3t of Science) and 20/57
         // filmed seats hitting Industrial without Machinery: when
         // `standing_archers_machinery` is already active (which gates on
-        // `plays_planning_rules()`, >= 3 Archers or >= 2 with Engineering,
+        // `plays_planning_rules()`, >= 3 Archers or 2 with Machinery ready,
         // city strike < 40, Apprenticeship/Engineering/war, and an active
         // threat) and Machinery is a short detour, take it ahead of long
         // multi-tech `air_surge` and `Industrialization` chains instead of
@@ -1426,8 +1446,19 @@ impl AdvancedAi {
             return None;
         }
         let archers = Self::archers_for_crossbows(g, pid);
-        let one_step = player.techs.contains(&crate::name!("engineering"));
-        if archers < 3 && !(archers >= 2 && one_step) {
+        if archers < 2 {
+            return None;
+        }
+        // Engineering alone still left Iron Working in the way at t70 of
+        // civvis-20261224T012700Z. Count one step only when the seat could
+        // pick Machinery itself, including on a host with a different tree.
+        let one_step = g
+            .rules
+            .techs
+            .get(machinery.as_str())
+            .is_some_and(|spec| spec.requires.iter().all(|tech| player.techs.contains(tech)))
+            && Self::host_offers_research(g, pid, machinery);
+        if archers == 2 && !one_step {
             return None;
         }
         // If our cities already carry Crossbowman-or-better ranged strike, do
@@ -2040,13 +2071,41 @@ mod culture_tourism_tests {
             "unthreatened planning Science seat with Steel + Industrialization + Chemistry finishes Rocketry ahead of optional wartime modernization"
         );
 
-        // Once a home city was attacked recently, wartime modernization takes back priority.
+        // Once a home city was attacked recently, a short (1-2 step) wartime
+        // modernization upgrade takes back priority.
         g.cities.get_mut(&home).unwrap().last_attacked = g.turn - 2;
         g.board_written();
         assert_ne!(
             ai.technology_to_research(&g, 0, &plan),
             Some(crate::name!("rocketry")),
-            "recently attacked home city restores wartime modernization priority"
+            "recently attacked home city restores short wartime modernization priority"
+        );
+
+        // Live Game 5 MoonshotMaven regression: if the wartime upgrade is a
+        // deep (>= 3 missing techs) Information-Era chain like Guidance Systems
+        // while Steel already secures Urban Defenses, Rocketry/Chemistry stays
+        // ahead of the multi-decade detour.
+        for uid in g.player_unit_ids(0) {
+            g.remove_unit(uid);
+        }
+        g.players[0].techs.remove(&crate::name!("guidance_systems"));
+        g.players[0]
+            .techs
+            .remove(&crate::name!("synthetic_materials"));
+        g.players[0].techs.remove(&crate::name!("plastics"));
+        g.players[0].techs.remove(&crate::name!("combustion"));
+        g.spawn_test_unit("artillery", 0, g.cities[&home].pos);
+        g.spawn_test_unit("artillery", 0, (7, 8));
+        g.board_written();
+        assert_eq!(
+            ai.wartime_modernization_tech(&g, 0),
+            Some(crate::name!("guidance_systems")),
+            "fixture: standing Artillery at war asks for multi-step Guidance Systems"
+        );
+        assert_eq!(
+            ai.technology_to_research(&g, 0, &plan),
+            Some(crate::name!("rocketry")),
+            "Science seat with Steel already securing Urban Defenses keeps Rocketry ahead of 3+ step Guidance Systems detour"
         );
     }
 }

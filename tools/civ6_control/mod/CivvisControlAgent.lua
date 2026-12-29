@@ -675,6 +675,7 @@ CivvisPolicy.carried = function(pid, culture, government, current, slots)
 	if last.government ~= nil and last.government ~= government then return true; end
 	if not slots then return false; end
 	if last.slots ~= slots then return true; end
+	if last.unbound and current[last.unbound] then return true; end
 	for _, name in ipairs(last.names) do
 		local card = GameInfo.Policies[name];
 		if card and not current[card.Index] then
@@ -699,7 +700,14 @@ end;
 -- filling a newly opened slot) so the later retirement of a card no
 -- longer held does not trigger a request. Keep an unresolved transition
 -- across locked turns and never replace a submission with a same-tick read.
-CivvisPolicy.observe = function(pid, culture, names, turn)
+CivvisPolicy.observe = function(pid, culture, names, turn, slots)
+	local full = slots > 0 and #names == slots;
+	-- Each embedded seat observes its own first board. A later era
+	-- still starts at turn 1 in this context (CivvisSolo.counted).
+	if CivvisPolicy.savedHand == nil then
+		CivvisPolicy.savedHand = cfg.SoloEmbedded == true and turn > 1 and full and names or false;
+	end
+	if not full then return; end
 	local last = CivvisPolicy.full_deck;
 	if last and last.turn == turn then return; end
 	local ok, government = pcall(function() return culture:GetCurrentGovernment(); end);
@@ -10086,14 +10094,18 @@ end;
 CivvisMenus.buildable = function(city)
 	local queue = city:GetBuildQueue();
 	if queue == nil then return nil; end
+	-- Resolve the host method once for this queue. Protect each probe
+	-- separately so a single bad item cannot hide the rest of the menu.
+	local canProduce = try(function() return queue.CanProduce; end);
+	if not canProduce then return {}; end
 	local function listed(arg)
-		return try(function() return queue:CanProduce(arg, true); end, false) == true;
+		local ok, shown = pcall(canProduce, queue, arg, true);
+		if not ok then CivvisK.noteError(shown, "try"); end
+		return ok and shown == true;
 	end
 	-- The three-argument form returns (can, results); a raise is "no".
 	local function startable(arg)
-		local ok, can, results = pcall(function()
-			return queue:CanProduce(arg, false, true);
-		end);
+		local ok, can, results = pcall(canProduce, queue, arg, false, true);
 		if ok and can == true then return true, results; end
 		return false, nil;
 	end
@@ -10200,26 +10212,26 @@ CivvisMenus.purchasable = function(city)
 	if gold == nil or faith == nil then return nil; end
 	local wallet = try(function() return city:GetGold(); end);
 	if wallet == nil then return nil; end
+	local canStart = try(function() return CityManager.CanStartCommand; end);
+	local purchaseCost = try(function() return wallet.GetPurchaseCost; end);
+	if not canStart or not purchaseCost then return {}; end
+	local unitFaith = CivvisMenus.nodeReader(wallet, "IsUnitFaithPurchaseEnabled");
+	local buildingFaith = CivvisMenus.nodeReader(wallet, "IsBuildingFaithPurchaseEnabled");
+	local purchase, yieldType = CityCommandTypes.PURCHASE, CityCommandTypes.PARAM_YIELD_TYPE;
 	-- `ComposeUnitForPurchase`: UNIT_TYPE and YIELD_TYPE only. The purchase
 	-- actuator below records why the formation parameter must stay off the
 	-- eligibility question.
 	local function price(param, hash, currency)
-		local params = {};
-		params[param] = hash;
-		params[CityCommandTypes.PARAM_YIELD_TYPE] = currency;
-		local shown = try(function()
-			return CityManager.CanStartCommand(
-				city, CityCommandTypes.PURCHASE, true, params, false);
-		end, false);
+		local params = { [param] = hash, [yieldType] = currency };
+		local listed, shown = pcall(canStart, city, purchase, true, params, false);
+		if not listed then CivvisK.noteError(shown, "try"); return nil; end
 		if shown ~= true then return nil; end
-		local ok, can = pcall(function()
-			return CityManager.CanStartCommand(
-				city, CityCommandTypes.PURCHASE, false, params, true);
-		end);
+		local ok, can = pcall(canStart, city, purchase, false, params, true);
 		if not ok or can ~= true then return nil; end
-		local cost = try(function() return wallet:GetPurchaseCost(currency, hash); end);
-		if type(cost) ~= "number" or cost < 0 then return nil; end
-		return cost;
+		local priced, cost = pcall(purchaseCost, wallet, currency, hash);
+		if not priced then CivvisK.noteError(cost, "try"); return nil; end
+		if type(cost) == "number" and cost >= 0 and cost < math.huge then return cost; end
+		return nil;
 	end
 	local out, seen = {}, {};
 	local function record(name, g, f)
@@ -10237,38 +10249,39 @@ CivvisMenus.purchasable = function(city)
 	-- Use the purchase arm's rule here too so the planner can spend its
 	-- Faith elsewhere. A missing owner leaves the engine menu intact.
 	local owner = cfg.Hotseat == true and try(function() return city:GetOwner(); end) or nil;
+	local unitType = CityCommandTypes.PARAM_UNIT_TYPE;
 	for row in GameInfo.Units() do
+		local hash, currency = row.Hash, row.PurchaseYield;
 		local g, f = nil, nil;
-		if row.PurchaseYield == "YIELD_GOLD" then
-			g = price(CityCommandTypes.PARAM_UNIT_TYPE, row.Hash, gold);
+		if currency == "YIELD_GOLD" then
+			g = price(unitType, hash, gold);
 		end
-		if row.PurchaseYield == "YIELD_FAITH" or try(function()
-			return wallet:IsUnitFaithPurchaseEnabled(row.Hash);
-		end, false) == true then
-			f = price(CityCommandTypes.PARAM_UNIT_TYPE, row.Hash, faith);
+		if currency == "YIELD_FAITH" or unitFaith(hash) == true then
+			f = price(unitType, hash, faith);
 		end
 		if (g ~= nil or f ~= nil)
 			and (owner == nil or not CivvisHotseatSpreaderRefused(owner, city, row.UnitType)) then
 			record(row.UnitType, g, f);
 		end
 	end
+	local buildingType = CityCommandTypes.PARAM_BUILDING_TYPE;
 	for row in GameInfo.Buildings() do
+		local hash, currency = row.Hash, row.PurchaseYield;
 		local g, f = nil, nil;
-		if row.PurchaseYield == "YIELD_GOLD" then
-			g = price(CityCommandTypes.PARAM_BUILDING_TYPE, row.Hash, gold);
+		if currency == "YIELD_GOLD" then
+			g = price(buildingType, hash, gold);
 		end
-		if row.PurchaseYield == "YIELD_FAITH" or try(function()
-			return wallet:IsBuildingFaithPurchaseEnabled(row.Hash);
-		end, false) == true then
-			f = price(CityCommandTypes.PARAM_BUILDING_TYPE, row.Hash, faith);
+		if currency == "YIELD_FAITH" or buildingFaith(hash) == true then
+			f = price(buildingType, hash, faith);
 		end
 		record(row.BuildingType, g, f);
 	end
+	local districtType = CityCommandTypes.PARAM_DISTRICT_TYPE;
 	for row in GameInfo.Districts() do
 		if not row.InternalOnly then
 			record(row.DistrictType,
-				price(CityCommandTypes.PARAM_DISTRICT_TYPE, row.Hash, gold),
-				price(CityCommandTypes.PARAM_DISTRICT_TYPE, row.Hash, faith));
+				price(districtType, row.Hash, gold),
+				price(districtType, row.Hash, faith));
 		end
 	end
 	return out;
@@ -14294,9 +14307,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 				slot = i, slot_type = slot_type, policy = policy_type,
 			};
 		end
-		if policy_slots > 0 and #policies == policy_slots then
-			CivvisPolicy.observe(pid, pcult, policies, turn);
-		end
+		CivvisPolicy.observe(pid, pcult, policies, turn, policy_slots);
 	end
 	-- A same-tick read is not a verdict: Firaxis applies policy changes after
 	-- this Lua context returns.  The next opening export is the first reliable
@@ -25016,6 +25027,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			if result == false then return false, "policy_deck_rejected"; end
 			CivvisPolicy.sent_signature = signature;
 			CivvisPolicy.sent_turn = turn;
+			CivvisPolicy.savedHand = false;
 			if mode == "full" then
 				CivvisPolicy.full_deck = {
 					pid = pid, government = government, names = desiredNames, slots = slots, turn = turn,
@@ -41012,6 +41024,56 @@ CivvisQueue.settleReturned = function(turn)
 	return true;
 end;
 
+-- On reload IsPolicyActive was true for all four slotted cards, but
+-- only Discipline still had a modifier. Check the original hand once
+-- when a free change is available. Only inspect our own player objects.
+-- A bound modifier can be inactive by design. Count it as present.
+CivvisPolicy.unbound = function(pid, names)
+	local held, source, want = {}, {}, {};
+	for _, name in ipairs(names) do held[name] = GameInfo.Policies[name].Index; end
+	for link in GameInfo.PolicyModifiers() do
+		local id = link.ModifierId;
+		if source[id] == nil then source[id] = link.PolicyType; else source[id] = false; end
+	end
+	local function off(v) return v == false or v == 0; end
+	for id, name in pairs(source) do
+		if held[name] then
+			local rule = GameInfo.Modifiers[id];
+			if rule and off(rule.RunOnce) and off(rule.Permanent) and off(rule.NewOnly)
+					and not rule.OwnerRequirementSetId then want[id] = held[name]; end
+		end
+	end
+	if not next(want) then return; end
+	local api = GameEffects;
+	local keys = api.GetModifiers();
+	if #keys ~= api.GetModifierCount() then return; end
+	local matched = false;
+	for _, key in ipairs(keys) do
+		local owner = api.GetModifierOwner(key);
+		if not owner then return; end
+		local kind = api.GetObjectType(owner);
+		if not kind then return; end
+		if kind == "LOC_MODIFIER_OBJECT_PLAYER" then
+			local seat = api.GetObjectsPlayerId(owner);
+			if type(seat) ~= "number" then return; end
+			if seat == pid then
+				local id = api.GetModifierDefinition(key).Id;
+				if not id then return; end
+				if want[id] then
+					matched, want[id] = true, nil;
+					if not next(want) then return; end
+				end
+			end
+		end
+	end
+	-- Require a positive control from this very hand. Keep the same
+	-- witness for a refused request regardless of table traversal order.
+	if not matched then return; end
+	local missing;
+	for _, index in pairs(want) do if not missing or index < missing then missing = index; end end
+	return missing;
+end;
+
 -- A plan that keeps every observed card contains no policy order. At End
 -- Turn check for a confirmed replacement in a free window on our own seat.
 -- Reuse the deck transaction so the host gets the same checks and readback.
@@ -41042,7 +41104,16 @@ CivvisPolicy.refreshHeld = function(turn)
 		if not card or not card.PolicyType then return false; end
 		names[i + 1], current[index] = card.PolicyType, true;
 	end
-	if not CivvisPolicy.carried(pid, culture, government, current, slots) then return false; end
+	if not CivvisPolicy.carried(pid, culture, government, current, slots) then
+		local saved = CivvisPolicy.savedHand;
+		if not saved then return false; end
+		CivvisPolicy.savedHand = false;
+		if #saved ~= slots then return false; end
+		for i, name in ipairs(names) do if saved[i] ~= name then return false; end end
+		local ok, unbound = pcall(CivvisPolicy.unbound, pid, names);
+		if not ok or not unbound then return false; end
+		last.unbound = unbound;
+	end
 	local ok, reason = applyOrder(player, pid,
 		{ kind = "policy_deck", verb = table.concat(names, ","), confirmHeld = true }, turn);
 	return ok and reason == "policy_deck";

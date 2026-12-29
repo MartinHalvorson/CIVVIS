@@ -15,6 +15,7 @@
 use super::*;
 use crate::leaders::{self, Leader};
 
+mod ffa;
 mod league_minor_sites;
 mod premier;
 
@@ -98,16 +99,27 @@ impl Game {
     /// The one real constructor. Everything the setup screen can choose lives
     /// in [`GameOptions`]; the older positional constructors delegate here.
     pub fn new_with(options: GameOptions) -> Game {
+        Self::generate_board(options, None)
+    }
+
+    fn generate_board(options: GameOptions, trade_profile: Option<DuelTrades>) -> Game {
         let leaders = options.leaders_by_name();
         let (options, rules, majors, city_states) = options.roster_and_rules();
         let mut rng = Rng::new(options.seed);
-        let (map, mut starts) = options.generate_the_world(&rules, &majors, &city_states, &mut rng);
+        let resources = if trade_profile == Some(DuelTrades::CplFfa) {
+            mapgen::ResourceProfile::CplFfa
+        } else {
+            mapgen::ResourceProfile::Standard
+        };
+        let (map, mut starts) =
+            options.generate_the_world(&rules, &majors, &city_states, resources, &mut rng);
         // After the world, deliberately: a ruleset with nothing on the Moon
         // draws no numbers here, so a classic game rolls exactly the map it
         // always did from a given seed.
         let moon_deposits = Self::roll_moon_deposits(&rules, &mut rng);
 
         let mut g = options.empty_board(rules, map, rng);
+        g.duel_trades = trade_profile;
         g.moon_deposits = moon_deposits.into();
         g.forest_at_start = g.forest_tiles();
         let stationed = options.players.min(starts.len());
@@ -310,6 +322,7 @@ impl GameOptions {
         rules: &Rules,
         majors: &[String],
         city_states: &[usize],
+        resources: mapgen::ResourceProfile,
         rng: &mut Rng,
     ) -> (WorldMap, Vec<Pos>) {
         // Premier maps draw sites from the board, including for leaders
@@ -343,6 +356,7 @@ impl GameOptions {
             &leader_starts,
             &minor_starts,
             mapgen::MapOptions {
+                resources,
                 start_position: self.start_position,
                 start_era: self.start_era,
                 world_age: self.world_age,
@@ -560,8 +574,13 @@ impl Game {
         self.create_majors(options, majors);
         // The imported Premier layout already has its verified river edges.
         // Balance only a generated map, before any unit can see it.
+        if self.duel_trades == Some(DuelTrades::CplFfa) {
+            ffa::check_land_sites(self, starts);
+        }
         premier::coast::balance(self, options, starts);
-        if options.premier_minor_spacing() && options.start_position == StartPosition::Balanced {
+        if (options.premier_minor_spacing() || self.duel_trades == Some(DuelTrades::CplFfa))
+            && options.start_position == StartPosition::Balanced
+        {
             mapgen::balance_premier_resources(&mut self.map, &self.rules, starts, self.seed);
         }
         self.deploy_majors(options, starts);
@@ -690,8 +709,9 @@ impl Game {
             let mut rng = self.rng.clone();
             mapgen::assign_city_states_by_bias(&self.rules, &self.map, starts, &seating, &mut rng);
         }
-        let premier = options.premier_minor_spacing();
-        let settlers = options.premier_first_settlers();
+        let ffa = self.duel_trades == Some(DuelTrades::CplFfa);
+        let spacing = options.premier_minor_spacing() || ffa;
+        let settlers = options.premier_first_settlers() || ffa;
         // A Settler reserves the same site as its future city, but owns no tiles.
         let mut reserved = major_starts.to_vec();
         for (index, &pos) in starts.iter().enumerate() {
@@ -704,7 +724,7 @@ impl Game {
             let Some(pos) = self.city_state_site(pos, &reserved) else {
                 continue;
             };
-            let pos = if premier {
+            let pos = if spacing {
                 let pending = [&reserved[major_starts.len()..], &starts[index + 1..]].concat();
                 self.premier_minor_site(pos, major_starts, &pending)
             } else {
