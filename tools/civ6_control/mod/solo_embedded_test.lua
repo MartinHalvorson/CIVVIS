@@ -433,6 +433,12 @@ local function pace(fps, perTick, scale, capped, warm, report, loads, shift, pat
         local frame = index-1
         h.response, h.work = "118\t"..frame.."\t0\n", work
         agent.send("state", {turn=118,frame=frame})
+        if frame == 0 and type(warm) == "table" and warm.delivery then
+            assert(h.scheduler.advance(h.X.CivvisSoloOpen, warm.delivery*scale))
+            assert(not h.ticks and #h.inputs == 0)
+            elapsed = elapsed + warm.delivery
+            h.now = elapsed*scale
+        end
         repeat
             local before = h.ticks or 0
             local shown = dt
@@ -647,6 +653,18 @@ for _, scale in ipairs({1,3}) do
         local elapsed, slice, quiet = pace(4,0.00008,scale,false,warm,report,{50000})
         assert(elapsed < 80 and slice < 0.043 and quiet == 0)
     end
+    -- A board delivered before advance gets one extra draw. Delivery
+    -- confirms the rebound, even though planning starts a draw later.
+    warm.delivery = 0.25
+    for _, report in ipairs({"late","uneven"}) do
+        local elapsed, slice, quiet = pace(4,0.00008,scale,false,warm,report,{50000})
+        assert(elapsed < 80 and slice < 0.043 and quiet == 0, "lost the draw measured before delivery")
+    end
+    -- A small uptick has not reached the slower pair. Take a fresh sample.
+    warm.delivery = 0.222
+    local _, _, checks = pace(4,0.00008,scale,false,warm,"late",{9000})
+    assert(checks == 5)
+    warm.delivery = nil
     local _, slice, quiet = pace(4,0.00008,scale,false,warm,"fine",{50000})
     assert(slice < 0.025 and quiet == 0)
     -- Here the mean was right. Raising it on a late report of an
