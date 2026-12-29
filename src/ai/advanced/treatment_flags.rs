@@ -1172,6 +1172,9 @@ impl AdvancedAi {
         /// home starts on the Settler's first turn; see
         /// `advanced/settler_founds_close_to_home.rs`.
         settler_turns_home_at_once => enable_settler_turns_home_at_once, disable_settler_turns_home_at_once;
+        /// Take Feudalism earlier on Science seats and time Serfdom for queued Builders.
+        /// Opt-in `science-feudalism-for-builders`. See `advanced/science_feudalism.rs`.
+        science_feudalism_for_builders => enable_science_feudalism_for_builders, disable_science_feudalism_for_builders;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `temple-claim-outranks-builders`: the Mahabodhi Temple's
         /// claim takes a queue held only by a backlog Builder or a bound city's
@@ -1885,9 +1888,6 @@ impl AdvancedAi {
         /// See `AdvancedAi::expansion_hall_district`.
         expansion_hall_district => enable_expansion_hall_district, disable_expansion_hall_district;
         builder_charge_window => enable_builder_charge_window, disable_builder_charge_window;
-        /// Take Feudalism earlier on Science seats and time Serfdom for queued Builders.
-        /// Opt-in `science-feudalism-for-builders`. See `advanced/science_feudalism.rs`.
-        science_feudalism_for_builders => enable_science_feudalism_for_builders, disable_science_feudalism_for_builders;
         trade_growth_to_district => enable_trade_growth_to_district, disable_trade_growth_to_district;
         /// `builders-work-through-raiders`: the live capture lessons' reach holds
         /// keep Settlers only. See `AdvancedAi::builder_reach_safety_on`.

@@ -4616,9 +4616,6 @@ pub struct AdvancedAi {
     builders_work_through_raiders: bool,
     /// Slot Serfdom while a queued Builder is close to completion.
     builder_charge_window: bool,
-    /// Time Feudalism and Serfdom to a Science seat's early Builders.
-    /// See `advanced/science_feudalism.rs`. Off by default.
-    science_feudalism_for_builders: bool,
     /// Opt-in bottleneck reservation; see `higher_level_strategy`.
     builder_workforce_recovery: bool,
     /// Accepted replacement Builder reservation, retained through replanning
@@ -9014,6 +9011,9 @@ pub struct AdvancedAi {
     /// starts on the Settler's first turn. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
+    /// Time Feudalism and Serfdom to a Science seat's early Builders.
+    /// See `advanced/science_feudalism.rs`. Off by default.
+    science_feudalism_for_builders: bool,
     // ---- append: t-z ------------------------------------------------
     /// `temple-claim-outranks-builders`: the Mahabodhi Temple's claim takes a
     /// queue held only by a backlog Builder or a bound city's Granary. See
