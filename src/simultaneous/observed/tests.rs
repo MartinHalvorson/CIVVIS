@@ -1,13 +1,15 @@
 //! Checks at the controller boundary and again after real simultaneous commitment.
 use super::*;
 use crate::game::{Action, DuelTrades, GameOptions, TurnStats};
-use crate::setup::{BaseRuleset, TurnStructure};
+use crate::setup::{BaseRuleset, GameSpeed, TurnStructure};
 
 fn table(majors: usize, minors: usize) -> Game {
     let (width, height) = if majors == 10 { (96, 60) } else { (42, 28) };
     let mut g = Game::new_with(GameOptions {
         base_ruleset: BaseRuleset::CplPractice,
         turn_structure: TurnStructure::Simultaneous,
+        speed: GameSpeed::Online.id().to_owned(),
+        disaster_intensity: 0,
         barbarians: false,
         seat_cheat_levels: (0..majors).map(|i| (i, 0)).collect(),
         ..GameOptions::new(majors, width, height, 33021, 250, minors)
@@ -65,6 +67,7 @@ fn competing_third_envoys_cannot_reveal_a_minor_army_before_commit() {
         .take(2)
         .collect::<Vec<_>>();
     let marker = hidden[0];
+    let public = base.player_decision_view(1);
     let mut decisions = Vec::new();
     for (i, &at) in hidden.iter().enumerate() {
         let mut g = base.clone();
@@ -87,6 +90,10 @@ fn competing_third_envoys_cannot_reveal_a_minor_army_before_commit() {
         let counts = play(&mut g, |v, pid| {
             assert!(v.units_at(marker).is_empty());
             assert_eq!(v.envoys_at(pid, minor), 2);
+            if pid == 1 {
+                assert_eq!(v.seed, public.seed);
+                assert_eq!(v.rng, public.rng);
+            }
             v.apply(pid, &send).unwrap();
             assert_eq!(v.suzerain_of(minor), Some(pid));
             if pid == 1 {
@@ -140,6 +147,7 @@ fn a_tied_move_withholds_the_next_ring_until_the_order_really_lands() {
             v.apply(pid, &Action::Move { unit, to: target }).unwrap();
             if pid == 1 {
                 let next = v.player_decision_view(pid);
+                assert_eq!(next.map.get(beyond).unwrap().terrain, "unknown");
                 assert_eq!(next.map.get(beyond).unwrap().resource, None);
             }
         });
@@ -151,15 +159,43 @@ fn a_tied_move_withholds_the_next_ring_until_the_order_really_lands() {
 }
 
 #[test]
+fn a_hidden_training_cost_does_not_make_a_combat_conflict() {
+    let mut g = table(2, 0);
+    let target = (17, 12);
+    for pos in g.map.disk(target, 3) {
+        *g.map.tiles.get_mut(&pos).unwrap() = crate::world::Tile::new(pos);
+        g.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("grassland");
+    }
+    g.players[0].met.insert(1);
+    g.players[1].met.insert(0);
+    g.at_war.insert((0, 1));
+    let unit = g.spawn_unit("archer", 0, (16, 12));
+    let defender = g.spawn_unit("warrior", 1, target);
+    g.units.get_mut(&defender).unwrap().production_cost = 123.;
+    g.board_written();
+    let counts = play(&mut g, |v, pid| {
+        if pid == 0 {
+            assert_eq!(v.units[&defender].production_cost, 0.);
+            v.apply(pid, &Action::Ranged { unit, target }).unwrap();
+        }
+    });
+    assert_eq!((counts.applied, counts.unit_conflicts), (1, 0));
+    assert!(g.units[&defender].hp < 100);
+}
+
+#[test]
 fn ten_majors_keep_public_totals_and_no_private_trees_or_history() {
     let mut g = table(10, 15);
     for pid in 0..10 {
+        g.current = pid;
+        settle(&mut g, pid);
         let peer = (pid + 1) % 10;
         g.players[pid].met.insert(peer);
         g.players[peer].met.insert(pid);
         g.players[pid].techs.insert(crate::name!("mining"));
         g.players[pid].civics.insert(crate::name!("code_of_laws"));
     }
+    g.current = 0;
     let tech = g.available_techs(0)[0];
     g.apply(0, &Action::Research { tech }).unwrap();
     g.chronicle.turn_stats_mut().push(TurnStats {
@@ -185,6 +221,7 @@ fn ten_majors_keep_public_totals_and_no_private_trees_or_history() {
         assert_eq!(again.score(peer), v.score(peer));
         assert_eq!(again.player_visibility(pid), v.player_visibility(pid));
         assert_eq!(again.empire_reading(pid), v.empire_reading(pid));
+        assert_eq!(again.empire_reading(peer), v.empire_reading(peer));
         assert!(again.players[peer].techs.is_empty() && again.players[peer].civics.is_empty());
     });
     assert_eq!(counts.planned, 0);

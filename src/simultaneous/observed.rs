@@ -35,11 +35,15 @@ fn record_observed(world: Game, seat: usize, ai: &mut impl Ai) -> PlannedSeat {
     // Keep the executor's own receipts out of the planner. The view has an
     // empty log but normally carries the graphs for the end-of-game screen.
     let upkeep = Bindings::from_plan(&world, seat, world.log.len());
+    // Compare touched ids against their original records at commit. A
+    // visible opponent has private fields blanked in the view, which alone
+    // would make a hit on an untouched defender look like a conflict.
+    let before = world.units.snapshot();
     let mut view = world.player_decision_view(seat);
     drop(world);
     view.chronicle = Default::default();
     view.log.track_creations();
-    let mut plan = PlannedSeat::record(view, seat, ai);
+    let mut plan = PlannedSeat::record_with_snapshot(view, seat, ai, before);
     plan.bindings.include_upkeep(upkeep);
     plan
 }
