@@ -1188,6 +1188,40 @@ class Drawn(unittest.TestCase):
             self.assertNotIn(bg, ("rgba(0, 0, 0, 0)", "transparent"))
         self.assertEqual(self.dev.console, [])
 
+    def test_bonus_comparison_hint_shows_until_cheating_is_checked(self):
+        for page in PAGES:
+            self.scored("dev_first", 1280, page)
+            before = self.dev.evaluate("""(() => {
+              const hint = document.querySelector('[data-fair-cheat-hint]');
+              const btn = document.querySelector('[data-fair-show-cheat]');
+              return {hidden: hint.hidden, text: btn.textContent};
+            })()""")
+            self.assertFalse(before["hidden"], page)
+            self.assertEqual(before["text"], "Compare with King–Deity Firaxis AI & AI mods (★+) →", page)
+            self.dev.evaluate("document.querySelector('[data-fair-play=self]').click()")
+            self.assertTrue(self.dev.evaluate("document.querySelector('[data-fair-cheat-hint]').hidden"), page)
+            self.dev.evaluate("document.querySelector('[data-fair-play=firaxis]').click()")
+            self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').click()")
+            after = self.dev.evaluate("""(() => ({
+              hintHidden: document.querySelector('[data-fair-cheat-hint]').hidden,
+              fair: document.querySelector('[data-fair-check=fair]').checked,
+              cheat: document.querySelector('[data-fair-check=cheat]').checked,
+              hasDeity: [...document.querySelectorAll('.fair-elo tbody tr')].some(r => r.textContent.includes('Lv 8 (Deity) Firaxis')),
+            }))()""")
+            self.assertEqual(after, {"hintHidden": True, "fair": True, "cheat": True, "hasDeity": True}, page)
+            self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
+            self.assertFalse(self.dev.evaluate("document.querySelector('[data-fair-cheat-hint]').hidden"), page)
+        self.scored("hotseat", 1280, "home")
+        self.assertEqual(
+            self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').textContent"),
+            "Compare with King–Deity Firaxis AI & RHAI (★+) →")
+        self.scored("floors", 1280, "home")
+        self.dev.evaluate("document.querySelector('[data-fair-play=self]').click()")
+        self.assertEqual(
+            self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').textContent"),
+            "Compare with King–Deity Firaxis stand-ins (★+) →")
+        self.assertEqual(self.dev.console, [])
+
 
 if __name__ == "__main__":
     unittest.main()
