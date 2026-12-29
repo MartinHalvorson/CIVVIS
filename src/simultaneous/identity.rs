@@ -16,6 +16,14 @@ struct Expected {
 pub(super) struct Bindings(Vec<Expected>);
 
 impl Bindings {
+    /// The observed plan starts with an empty journal. A creation in the
+    /// preceding upkeep still needs to bind before the first order, even
+    /// when another seat used its provisional id in the meantime.
+    pub(super) fn include_upkeep(&mut self, upkeep: Self) {
+        self.0
+            .extend(upkeep.0.into_iter().filter(|item| item.after == 0));
+    }
+
     pub(super) fn from_plan(world: &Game, seat: usize, mark: usize) -> Self {
         Self(
             world
