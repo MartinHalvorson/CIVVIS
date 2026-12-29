@@ -12262,9 +12262,9 @@ pub struct Game {
     /// visibility sweeps that no caller can read.
     visibility_suppressed: bool,
     /// The mirror rebuilds this board and writes seat 0's memory of it when it
-    /// stands. What its cities and units see on their way there is explored and
-    /// counted for the turn, but not remembered: not by seat 0, whose memory
-    /// follows, and not by another seat, which plans nothing on such a board.
+    /// stands. During placement no seat has to remember terrain. With exported
+    /// sight our own pieces also skip their founding and birth views. The
+    /// host supplies that seat's turn sight once all its observations are in.
     memory_follows: bool,
     pub rng: Rng,
     pub seed: u64,
