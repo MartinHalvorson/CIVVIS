@@ -1020,6 +1020,13 @@
        ground fills the gap to the next label: the stack paints as one band. */
     background: var(--deck-band); box-shadow: 0 0 0 var(--stop-gap) var(--deck-band);
   }
+  /* When the newcomer guide is open above the command card, let closed
+     section headers flow naturally below it instead of sticking over the
+     guide's links and colliding with the command card. */
+  html[data-guide="watch"] body:not(.watching-tactics) #side.deck-stops .side-scroll:has(> .sim-guide.watch[open]) > .sidebar-section:not([open]),
+  html[data-guide="play"] #side.deck-stops .side-scroll:has(> .sim-guide.play[open]) > .sidebar-section:not([open]) {
+    position: static; box-shadow: none;
+  }
   /* Below the last stuck label there is only the deck's own bottom inset, and
      the open section's text was showing through it. Each label under the open
      section paints the band down over that inset too; a later label covers
@@ -7588,6 +7595,7 @@
     #pedialist button { min-height: 36px; box-sizing: border-box; }
     #treehead button, #pediahead button, .trade-head button { min-height: 36px; box-sizing: border-box; }
     #side .section-back { min-width: 36px; min-height: 36px; box-sizing: border-box; }
+    .sim-guide summary { padding: 10px 4px; }
     #side select, #side button.mini, .save-entry button,
     #side input:not([type="checkbox"], [type="radio"], [type="range"]) { min-height: 36px; box-sizing: border-box; }
     #side :is(.victory-option, .mod-option, .overlay-option, .setting-row, .hud-column-item label) { min-height: 36px; box-sizing: border-box; }
@@ -8341,14 +8349,14 @@
   </div>
   <div class="side-scroll">
     <details class="sim-guide watch">
-      <summary>What is this? · How to watch</summary>
+      <summary title="Expand or collapse a quick guide to watching and inspecting this live AI simulator">What is this? · How to watch</summary>
       <p>This live browser simulator runs fast, fair <cite>Civilization VI</cite> rules games to build and test CIVVIS&#8217;s deterministic, no-cheat AI opponents (not an LLM) &#8212; no install needed.</p>
       <p>Click <b>Watch as</b> beside any civilization to see through its fog of war, or press <b>Pause</b> and open <b>AI strategy</b> to inspect its turn-by-turn plan and reasoning. <b>Game setup</b> starts a custom world.</p>
       <p class="by-finger">Press and hold a button to read what it does.</p>
       <p><a href="/battle-civvis-ai-in-civ-6" target="_top">Play this AI in Civ 6 (free Steam mod)</a> · <a href="debugger" target="_top">AI Debugger</a> · <a href="/home" target="_top">Home &amp; Elo</a></p>
     </details>
     <details class="sim-guide play">
-      <summary>AI Debugger · First steps</summary>
+      <summary title="Expand or collapse a quick guide to playing, delegating turns, and branching timelines">AI Debugger · First steps</summary>
       <p>You play one civilization while CIVVIS&#8217;s deterministic, no-cheat AI (not an LLM) runs the rest under full fog of war. Choose a strategy under <b>Civ AI</b> and pick a turn on the timeline to let it play your seat up to that turn.</p>
       <p>Jump back to any earlier turn and choose <b>Branch</b> to compare two AI strategies side by side from the exact same board.</p>
       <p class="by-finger">Press and hold a button to read what it does.</p>
@@ -8379,7 +8387,7 @@
           <button type="button" id="league-game" title="Practice 4v4 in CPL seat order with no difficulty bonuses. Watch simultaneous AI planning or take a seat for sequential turns. Standard map, Online speed, Balanced starts, New world, no Barbarians, minimum disasters and CPL practice rules."><span class="lbl">8P League 4v4</span> <span class="sub">New Game</span></button>
         </div>
         <div class="spec-controls">
-          <button class="primary" id="specpause">⏸&#xFE0E; Pause</button>
+          <button class="primary" id="specpause" title="Pause or resume the live AI simulation to inspect the map, cities, and AI reasoning">⏸&#xFE0E; Pause</button>
           <button id="restart-sim" title="Start a new game with the same settings, on a fresh map"><span class="lbl">Restart sim</span><span class="sub">same settings</span></button>
         </div>
         <script>
@@ -8433,7 +8441,7 @@
          closing the open one leaves the column folded. `initSidebarSections`
          holds the same rule where the attribute is not understood yet. -->
     <details class="sidebar-section" id="setupsec" data-section="game-settings" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Configure player count, map type, speed, AI strategies, rules, and difficulty bonuses, then start a new world">
         <span class="section-title"><span class="section-icon" aria-hidden="true">⚙</span><span>Game setup</span></span>
         <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8824,7 +8832,7 @@
          deck while the section opened by itself saved it open, and a saved
          value beats the markup. -->
     <details class="sidebar-section" id="politicssec" data-section="world-politics-v4" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="View diplomatic relations, friendships, alliances, grievances, and active wars between all civilizations">
         <span class="section-title"><span class="section-icon" aria-hidden="true">⚖</span><span>World politics</span></span>
         <span class="section-meta"><span class="event-scope" id="politicsscope"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8841,7 +8849,7 @@
          record of what happened. Reading downward follows a decision from its
          active plan through the evidence that changed or carried it forward. -->
     <details class="sidebar-section" id="strategysec" data-section="active-strategy" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Inspect any civilization&#8217;s active victory plan, turn-by-turn reasoning, and decision weights">
         <span class="section-title"><span class="section-icon" aria-hidden="true">◆</span><span id="strategytitle">AI strategy</span></span>
         <span class="section-meta"><span class="event-scope" id="strategyscope"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8891,7 +8899,7 @@
     </details>
 
     <details class="sidebar-section" id="warsec" data-section="war-log" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Track war declarations, battles, city captures, and peace treaties turn by turn">
         <span class="section-title"><span class="section-icon" aria-hidden="true">⚔</span><span>War log</span></span>
         <span class="section-meta"><span class="event-scope" id="warscope"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8915,7 +8923,7 @@
     </details>
 
     <details class="sidebar-section" id="eventsec" data-section="event-log" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Browse major world events: founded cities, completed wonders, religions, eras, and victories">
         <span class="section-title"><span class="section-icon" aria-hidden="true">☷</span><span>Game event log</span></span>
         <span class="section-meta"><span class="event-scope" id="eventscope"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8937,7 +8945,7 @@
     </details>
 
     <details class="sidebar-section" id="govsec" data-section="government" style="display:none" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Inspect the current civilization&#8217;s government tier, slotted policy cards, and legacy bonuses">
         <span class="section-title"><span class="section-icon" aria-hidden="true">♜</span><span>Government</span></span>
         <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -8949,7 +8957,7 @@
          sections sit together near the foot of the deck, under the game's own
          record. -->
     <details class="sidebar-section" data-section="display-settings" name="deck-section">
-      <summary class="section-label" id="display-settings-header">
+      <summary class="section-label" id="display-settings-header" title="Adjust simulator speed, camera, tile overlays, HUD columns, and interface text size">
         <span class="section-title"><span class="section-icon" aria-hidden="true">◈</span><span>Display Settings</span></span>
         <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -9141,7 +9149,7 @@
       </div>
     </details>
     <details class="sidebar-section" id="maplensessec" data-section="map-lenses" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="Overlay settler desirability, religion, appeal, continent, empire, or power views on the map">
         <span class="section-title"><span class="section-icon" aria-hidden="true">◎</span><span>Map lenses</span></span>
         <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>
@@ -9225,7 +9233,7 @@
     </details>
 
     <details class="sidebar-section" id="shortcutsec" data-section="keyboard-shortcuts" name="deck-section">
-      <summary class="section-label">
+      <summary class="section-label" title="See hotkeys for pausing, stepping turns, camera controls, lenses, and dialogs">
         <span class="section-title"><span class="section-icon" aria-hidden="true">⌨</span><span>Keyboard shortcuts</span></span>
         <span class="section-meta"><span class="rule"></span><span class="section-chevron" aria-hidden="true"></span></span>
       </summary>

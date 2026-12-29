@@ -6526,3 +6526,24 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
             )
             done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)
             self.assertEqual(done.returncode, 0, done.stderr.strip())
+
+    def test_open_sim_guide_releases_sticky_section_stops_and_deck_tooltips(self):
+        page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertIn(
+            'html[data-guide="watch"] body:not(.watching-tactics) #side.deck-stops '
+            '.side-scroll:has(> .sim-guide.watch[open]) > .sidebar-section:not([open]),\n'
+            '  html[data-guide="play"] #side.deck-stops '
+            '.side-scroll:has(> .sim-guide.play[open]) > .sidebar-section:not([open]) {\n'
+            '    position: static; box-shadow: none;\n'
+            '  }',
+            page,
+        )
+        self.assertIn(".sim-guide summary { padding: 10px 4px; }", page)
+        self.assertRegex(page, r'<button class="primary" id="specpause" title="[^"]+">')
+        summaries = re.findall(r'<summary class="section-label"([^>]*)>', page)
+        self.assertEqual(len(summaries), 9)
+        for attrs in summaries:
+            self.assertIn('title="', attrs)
+        for guide_cls in ("watch", "play"):
+            block = page.split(f'<details class="sim-guide {guide_cls}">', 1)[1].split("</details>", 1)[0]
+            self.assertRegex(block, r'<summary title="[^"]+">')
