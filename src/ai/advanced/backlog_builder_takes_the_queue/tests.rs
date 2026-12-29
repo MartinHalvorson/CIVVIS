@@ -1394,3 +1394,70 @@ fn planning_spares_factory_and_producer_claims_from_backlog_builder() {
         "frozen rival chair preserves pre-fix selection"
     );
 }
+
+#[test]
+fn large_no_barbarians_board_arms_science_multiplier_payoff_and_restores_prod_builders_flag() {
+    let mut g = Game::new_full(6, 74, 46, 811_005, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+    }
+    let cid = g.found_city_for(0, (10, 10), None);
+    for pid in 1..6 {
+        g.found_city_for(pid, (10 + ((pid - 1) as i32) * 10, 20), None);
+    }
+    g.current = 0;
+    g.players[0].techs.insert(crate::name!("writing"));
+    g.players[0].policies.insert(crate::name!("rationalism"));
+    let campus_pos = (11, 10);
+    g.map.tiles.get_mut(&campus_pos).unwrap().district = Some(crate::name!("campus"));
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.pop = 15;
+    city.districts.insert(crate::name!("campus"), campus_pos);
+    g.board_written();
+
+    let library = Item::Building {
+        building: crate::name!("library"),
+    };
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    let mut ai = AdvancedAi::new();
+    assert!(!ai.science_multiplier_payoff);
+    assert!(!ai.base.prod_tiles_call_the_builders);
+    let counts = ai.counts(&g, 0);
+    let planning_val = ai.production_value(&g, 0, cid, &library, &plan, &counts);
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    let frozen_val = frozen.production_value(&g, 0, cid, &library, &plan, &counts);
+    assert!(
+        planning_val > frozen_val,
+        "large No-Barbarians planning seat prices Rationalism Campus multiplier ({planning_val} > {frozen_val})"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    let barb_val = ai.production_value(&with_barbs, 0, cid, &library, &plan, &counts);
+    assert!(
+        (barb_val - frozen_val).abs() < 1e-6,
+        "Barbarian-active board keeps explicit opt-in parity ({barb_val} vs {frozen_val})"
+    );
+
+    ai.take_turn_inner(&mut g, 0);
+    assert!(
+        !ai.base.prod_tiles_call_the_builders,
+        "turn-scoped prod-tiles-call-the-builders override restores caller flag after turn"
+    );
+}

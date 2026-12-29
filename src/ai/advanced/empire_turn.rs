@@ -86,6 +86,10 @@ impl AdvancedAi {
             self.base.take_turn(g, pid);
             return;
         }
+        let prev_prod_builders = self.base.prod_tiles_call_the_builders;
+        if self.large_no_barbarians_planning_game(g) {
+            self.base.prod_tiles_call_the_builders = true;
+        }
         // `duel-grows-first-then-guards`: no Walls in this turn's builds and
         // purchases; given back in `close_the_turn`.
         let early_walls = self.hold_the_early_walls(g, pid);
@@ -128,6 +132,7 @@ impl AdvancedAi {
         self.move_the_units(g, pid, plan);
         self.settle_the_last_heads(g, pid, plan, openings);
         self.close_the_turn(g, pid, reviews, early_walls);
+        self.base.prod_tiles_call_the_builders = prev_prod_builders;
     }
 
     // ---- what the turn starts from
