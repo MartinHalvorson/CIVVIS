@@ -65,7 +65,8 @@ impl AdvancedAi {
             || (self.plays_planning_rules()
                 && self.victory_target.is_none()
                 && (self.science_drive_active() || self.space_race_lane(g, pid)));
-        self.science_victory_drive_2
+        (self.science_victory_drive_2
+            || (self.plays_planning_rules() && self.science_victory_drive))
             && science_driver
             && g.players[pid].techs.contains(&crate::name!("rocketry"))
             && !Self::our_cities_falling(g, pid)

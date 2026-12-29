@@ -65,8 +65,11 @@ impl Game {
         // Seeding in neighbour order preserves the first minimum on ties.
         let access = self.unit_territory_access(unit);
         let cities = self.city_by_pos.slots().as_slice();
+        let blocked = self.encampment_blocks(unit);
         let open = |i| {
-            zones[i] != 0 && self.can_path_through_index(unit.owner, i, access.as_slice(), cities)
+            zones[i] != 0
+                && self.can_path_through_index(unit.owner, i, access.as_slice(), cities)
+                && !blocked(tiles[i].pos)
         };
         let mut seen = crate::world::TileBits::with_capacity(tiles.len());
         let mut scratch = self.route_scratch.borrow_mut();

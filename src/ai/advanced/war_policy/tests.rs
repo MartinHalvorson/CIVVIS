@@ -598,3 +598,14 @@ fn heavily_outgunned_non_domination_seat_offers_board_peace_before_losses_with_f
         "frozen rival preserves legacy war-policy peace terms"
     );
 }
+
+#[test]
+fn peaceful_lane_exits_moderately_outgunned_unfeasible_board_war() {
+    let (g, mut ai) = defended_front(3_810);
+    // 3 warriors vs 6 warriors (~0.50x power, below 0.62x peaceful threshold).
+    ai.retarget(VictoryTarget::Science);
+    assert!(
+        ai.war_policy_peace(&g, 0, 1).is_some(),
+        "planning Science seat offers peace at ~0.50x power when no siege is feasible"
+    );
+}

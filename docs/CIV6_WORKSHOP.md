@@ -72,6 +72,19 @@ in Gathering Storm with five computer opponents and all victories enabled. If a 
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead.
 
+If Steam shows **Subscribed** but the version is older than the
+[Workshop change notes](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201),
+close Civ VI and check that Steam is online and signed in on this computer.
+Steam can show an older installed copy while signed out. Let **Downloads**
+finish, then reopen Civ VI and check the version in **Additional Content → Mods**.
+Keep a single copy. Copying another version into Mods can load two controllers.
+
+If Civ VI reports a startup script error, keep the save and its required mods.
+Try a separate new game with just AI fix enabled among your community mods.
+If it starts, restore the other mods in small groups to identify which
+combination needs attention. Restore the original selection before loading
+the save.
+
 The tutorial, the scenarios and the rulesets of other mods keep their own
 opponents. Their screens show none of these choices and the CIVVIS report stays
 away, whatever a saved game says. Up to version 12 CIVVIS played there too: in a
@@ -741,6 +754,15 @@ and checks the size on disk. It reads the entry for this library's
 installed files even if Steam already lists a newer download. A stale
 or unconfirmed installation fails this check. Omit the option to compare
 the local files without contacting Steam.
+
+With Civ VI closed, the following command asks the signed-in Steam client
+to download the item without changing subscriptions. It exits with an error
+if any requested item fails. Check delivery again with `--public-steam`
+afterwards, especially on older Steam libraries that can only poll local state.
+
+```sh
+python3 tools/civ6_control/steam_workshop.py download 3859997201
+```
 
 `installed.exact` compares every filename and SHA-256. A completed upload
 receipt suffices for this check, including version 12. To compare the
@@ -1626,6 +1648,24 @@ rounds of games on other maps, 160 a level and round, counted as above:
 SwingVote founded one on Deity for its Mahabodhi Temple. It no longer does beside a rival that
 plays for Religion. The stand-in hardly attacks, so these games do not show what the settings do
 for a rival's defence.
+
+One of the settings turned the rivals on their own crusade. `faith-war-at-match-point-2` fights
+a religion that is close to winning: no friendship with its founder, and war once its
+Missionaries are about to turn our cities. The rival that plays for Religion got that from the
+other four. Since 2026-12-28 rivals that know their table leave its religion alone and still
+fight the person's. Where Civilization VI plays some of the rivals itself, they fight every
+religion as before. On 160 new maps, half of them on Pangaea, each played with all three, 40
+games to a figure:
+
+| | Deity: strong stand-in wins | Rivals win on turn | Prince: strong stand-in wins | Rivals win on turn |
+|---|---:|---:|---:|---:|
+| Strategies of civvis.ai | 0 of 40 | 83 | 1 of 40 | 103 |
+| Competition tactics, before | 4 of 40 | 98 | 4 of 40 | 111 |
+| **Competition tactics, now** | **0 of 40** | **95** | **2 of 40** | **108** |
+
+Over all 160 maps the game ends 4.1 turns sooner than before (standard error 1.2) and still 5.5
+later than with the strategies of civvis.ai, most of that on Pangaea. Other settings must cost
+the rest.
 
 The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
 126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as

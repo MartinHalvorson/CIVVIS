@@ -73,3 +73,32 @@ class SearchBuild(unittest.TestCase):
                 for n=1,32 do assert(X.memcmp(m,a,128-n,n)==0) end
             end
         """], cwd=release.planner.HERE, check=True)
+
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_memcmp_preserves_every_signed_byte_difference_after_an_equal_prefix(self):
+        subprocess.run(["lua5.1", "-e", """
+            M,X = {},{}
+            dofile("Memory.lua")
+            dofile("Natives.lua")
+            -- The last word ends at the memory boundary. Equal low bytes
+            -- are nonzero and later bytes differ in the opposite direction.
+            local m = setmetatable({}, {__index=function() error("past memory") end})
+            for i=0,7 do m[i]=4294967295 end
+            for offset=0,3 do
+                for i=0,3 do
+                    local a,b = offset,24
+                    for j=0,7 do
+                        M.store8(m,a+j,255-j)
+                        M.store8(m,b+j,255-j)
+                    end
+                    if i<3 then M.store8(m,a+5+i,0) end
+                    for d=1,255 do
+                        M.store8(m,a+4+i,255)
+                        M.store8(m,b+4+i,255-d)
+                        assert(X.memcmp(m,a,b,4+i)==0)
+                        assert(X.memcmp(m,a,b,8)==d)
+                        assert(X.memcmp(m,b,a,8)==4294967296-d)
+                    end
+                end
+            end
+        """], cwd=release.planner.HERE, check=True)

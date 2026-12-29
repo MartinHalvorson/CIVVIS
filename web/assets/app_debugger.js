@@ -3753,10 +3753,12 @@ function drawDebugSplit() {
   host.querySelector("[data-dbg-until]").placeholder = String(reached + 25);
   const run = host.querySelector('[data-dbg-split="versus-run"]');
   run.textContent = debugSplit.running > 0 ? "⏹\uFE0E" : "▶▶";
+  run.setAttribute("aria-label", debugSplit.running > 0 ? "Stop playing both halves" : "Play both halves to turn");
   run.classList.toggle("on", debugSplit.running > 0);
   // The same start again, for another pair of Civ AIs.
   const back = host.querySelector('[data-dbg-split="versus-back"]');
   back.title = `Put both halves back on turn ${debugSplit.from}, where they split, to play it again with other Civ AIs`;
+  back.setAttribute("aria-label", "Return both halves to the split turn");
   back.disabled = debugSplit.busy || debugSplit.running > 0 || debugSplit.from === null ||
     ["a", "b"].every(letter => debugSplit.panes[letter].turn === debugSplit.from);
 }
@@ -3901,9 +3903,9 @@ function debugSplitOpen(dir, versus = null, seat = null, fresh = false, again = 
         <div class="dbg-vs-parted" data-dbg-parted></div>
         <canvas class="dbg-vs-chart" data-dbg-chart width="252" height="96"></canvas>
         <div class="dbg-vs-line" title="Play both halves, each with its own Civ AI, until this turn opens or a breakpoint stops one">
-          <button data-dbg-split="versus-back">↺</button>
+          <button type="button" data-dbg-split="versus-back" aria-label="Return both halves to the split turn">↺</button>
           <input type="text" data-dbg-until inputmode="numeric" maxlength="4" aria-label="Play both to turn">
-          <button data-dbg-split="versus-run"></button>
+          <button type="button" data-dbg-split="versus-run" aria-label="Play both halves to turn"></button>
         </div>
       </div>
       <span class="dbg-gap"></span>
@@ -11056,6 +11058,7 @@ const TOMORROW_STYLE = `
   #tmr-jump { grid-area: jump; }
   #tmr-wake { grid-area: wake; }
   #tomorrowbar button { font: inherit; cursor: pointer; white-space: nowrap; }
+  #tomorrowbar :is(button, select):focus-visible { outline: 2px solid #f5a742; outline-offset: 2px; }
   #tomorrowbar button:disabled { cursor: default; opacity: .38; }
   #tmr-jump {
     display: grid; justify-items: center; gap: 1px; width: 100%; min-width: 0; height: 40px; padding: 0 12px; border-radius: 10px;
@@ -11120,8 +11123,12 @@ const TOMORROW_STYLE = `
     #tomorrowbar .tmr-acts #tmr-jump, #tomorrowbar .tmr-acts #tmr-wake, #tomorrowbar .tmr-acts #autoplaybtn {
       height: 42px; margin: 0; padding: 0 5px; white-space: normal; line-height: 1.2;
     }
+    #tomorrowbar .tmr-acts #tmr-jump { padding: 3px 4px; }
     #tmr-jump span { letter-spacing: 0; }
     #tomorrowbar .tmr-said { min-height: 28px; }
+  }
+  @media (max-width: 380px) {
+    #tmr-jump span { font-size: 10.5px; white-space: nowrap; }
   }
   /* A phone held sideways has the width and not the height: the loop, the
      pickers and the buttons are one row, over a lower line. The bar took 161
@@ -12918,7 +12925,7 @@ function frontsDraw() {
     (shape.since !== null || shape.was ? ` <small>${shape.since !== null ? `Since turn ${shape.since}` : ""}${shape.was ? `${shape.since !== null ? " · " : ""}before that, ${esc(shape.was === "No wars" ? "no wars" : shape.was)}` : ""}</small>` : "") : "");
   const lineList = (lines, most) => lines.length ? `<ol class="fr-lines">${lines.slice(-most).reverse().map(line =>
     `<li><span class="fr-t">T${line.turn}</span> <span class="${line.big ? "is-big" : ""}">${esc(line.text)}</span> ` +
-    (Array.isArray(line.at) ? `<button type="button" class="fr-at" data-fr-at="${line.at[0]},${line.at[1]}" title="Show this place on the map">⌖</button>` : "<span></span>") +
+    (Array.isArray(line.at) ? `<button type="button" class="fr-at" data-fr-at="${line.at[0]},${line.at[1]}" aria-label="Show this place on the map" title="Show this place on the map">⌖</button>` : "<span></span>") +
     `</li>`).join("")}</ol>` : "";
   const me = majors.find(player => player.id === seat);
   const cards = majors.filter(player => player.id !== seat).map(rival => {
@@ -13081,8 +13088,9 @@ const WORLDSEND_STYLE = `
   #worldsend.is-folded .we-head { border-bottom: 0; }
   #worldsend .we-title { margin: 0; font: 700 14px/1 var(--font-display, Georgia, serif); color: #d8c27a; letter-spacing: .02em; white-space: nowrap; }
   #worldsend .we-turn { color: var(--muted, #a9bbb4); font-size: 11px; white-space: nowrap; margin-right: auto; }
-  #worldsend button { font: inherit; color: var(--muted, #a9bbb4); cursor: pointer; background: none; border: 1px solid #2a5560; border-radius: 6px; padding: 1px 7px; }
+  #worldsend button { font: inherit; color: var(--muted, #a9bbb4); cursor: pointer; background: none; border: 1px solid #2a5560; border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
   #worldsend button:hover, #worldsend button:focus-visible { color: #fff; border-color: #d8c27a; }
+  #worldsend button:focus-visible { outline: 2px solid #d8c27a; outline-offset: 2px; }
   #worldsend .we-body { overflow-y: auto; padding: 7px 9px 9px; display: grid; gap: 7px; align-content: start; }
   #worldsend .we-how { margin: 0; color: var(--muted, #a9bbb4); font-size: 11px; }
   #worldsend .we-tally { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -13202,7 +13210,7 @@ function worldsendDraw() {
   round.textContent = worldsend.round ? `Turn ${worldsend.round.turn}: ${worldsend.round.text}` : "";
   panel.querySelector(".we-log").innerHTML = lines.length
     ? `<ol class="we-lines">${lines.map(line => `<li><span class="we-t">T${line.turn}</span> <span>${esc(line.text)}</span> ` +
-        `<button type="button" class="we-at" data-we-at="${line.at[0]},${line.at[1]}" title="Show this place on the map">⌖</button></li>`).join("")}</ol>`
+        `<button type="button" class="we-at" data-we-at="${line.at[0]},${line.at[1]}" aria-label="Show this place on the map" title="Show this place on the map">⌖</button></li>`).join("")}</ol>`
     : `<div class="we-none">Nobody has been seen going round to the other side yet.</div>`;
 }
 
@@ -13239,7 +13247,7 @@ function worldsendMount() {
   // The standings gain a row as rivals are met, and either card can be put
   // away or pulled taller between two turns.
   const sized = new ResizeObserver(() => worldsendPlace());
-  for (const id of WORLDSEND_OVER) {
+  for (const id of [...WORLDSEND_OVER, "maparea"]) {
     const card = document.getElementById(id);
     if (card) sized.observe(card);
   }

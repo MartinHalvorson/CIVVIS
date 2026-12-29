@@ -120,11 +120,11 @@ pub(super) struct RoadGround<'a> {
 }
 
 impl<'a> RoadGround<'a> {
-    pub(super) fn new(g: &Game, owner: usize, zones: &'a [u32], access: &'a [bool]) -> Self {
+    pub(super) fn new(g: &Game, unit: &Unit, zones: &'a [u32], access: &'a [bool]) -> Self {
         let any_denied = access.iter().any(|&open| !open);
-        let masks = g.build_route_city_masks(owner, access, any_denied);
+        let masks = g.unit_route_masks(unit, access, any_denied);
         Self {
-            owner,
+            owner: unit.owner,
             zones,
             access,
             any_denied,

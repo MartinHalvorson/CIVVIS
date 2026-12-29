@@ -443,6 +443,7 @@
   }
   @media (max-width: 359px) { #res-window-self_play button, #res-window-ai button { padding: 0 4px; font-size: 11.5px; } }
   .res-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  @media (pointer: coarse) { .res-seg button { min-height: 36px; } }
   /* The level of Civilization VI's AI: a slider over the games against
      it, Lv 4 Prince to Lv 8 Deity (operator, 2026-11-22: "civvis vs lv 8
      deity ai chart should have a lv 1 to lv 8 slider at the top. defaults
@@ -698,6 +699,10 @@
     border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
+  @media (pointer: coarse) {
+    .fine > summary { padding: 7px 0; }
+    .res-key button { padding-block: 6px; }
+  }
 </style>
 </head>
 <body>

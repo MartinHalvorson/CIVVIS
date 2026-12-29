@@ -704,6 +704,41 @@ do
     same(replace(false), {"LEVEE_EN_MASSE", "CIVIL_PRESTIGE", "DIPLOMATIC_LEAGUE"})
     same(replace(true), {"CONSCRIPTION", "CIVIL_PRESTIGE", "DIPLOMATIC_LEAGUE"})
 end
+-- A slot gained or lost without a government change can also stop
+-- the retained cards working. Never leave a hole or pay to confirm.
+do
+    local function resize(multiplayer)
+        local slots = {{MIL, "CONSCRIPTION"}, {ECO, "CIVIL_PRESTIGE"}}
+        local opts = {under = 3, multiplayer = multiplayer, most = 3,
+            known = {"CONSCRIPTION", "CIVIL_PRESTIGE", "DIPLOMATIC_LEAGUE"}}
+        opts.drive = function(pick, _, _, culture, _, asks)
+            culture.GetNumPolicySlots = function() return #slots end
+            pick(1)
+            slots[3] = {WILD}
+            pick(1)
+            assert(asks() == 1, "no partial deck for a new slot")
+            slots[3][2] = "DIPLOMATIC_LEAGUE"
+            culture.GetCostToUnlockPolicies = constant(20)
+            pick(1)
+            assert(asks() == 1, "wait for a free window")
+            culture.GetCostToUnlockPolicies = constant(0)
+            opts.banned = "DIPLOMATIC_LEAGUE"
+            pick(1)
+            assert(asks() == 1, "do not refresh a banned card")
+            opts.banned = nil
+            pick(1)
+            pick(1)
+            assert(asks() == (multiplayer and 1 or 2), "one complete local request after a slot is added")
+            slots[3] = nil
+            pick(1)
+            pick(1)
+            assert(asks() == (multiplayer and 1 or 3), "one complete local request after a slot is lost")
+        end
+        same(choose(slots, {}, opts), {"CONSCRIPTION", "CIVIL_PRESTIGE"})
+    end
+    resize(false)
+    resize(true)
+end
 do
     local held = {{ECO, "LIBERALISM"}}
     same(choose(held, {}, {job = "STATUE", known = {"SKYSCRAPERS"}}), {"SKYSCRAPERS"})

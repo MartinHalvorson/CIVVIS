@@ -190,8 +190,9 @@ impl AdvancedAi {
         // score-share points in its 24-game directional block. Off, preserve
         // the historical board-wide maximum. V2 differs in Recovery's economic
         // weights, not in whom the war reading sees or when the posture starts.
+        let front_wartime_majors = self.without_faith_war(g, pid, wartime_majors.clone());
         let recovery_opponent_power = if self.recovery_reads_the_war {
-            strongest(&wartime_majors)
+            strongest(&front_wartime_majors)
         } else {
             strongest_rival
         };

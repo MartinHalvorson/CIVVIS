@@ -270,12 +270,36 @@ class Jobs(Scratch):
     def test_one_broken_game_does_not_end_the_others(self) -> None:
         jobs = self.lab / "jobs.txt"
         jobs.parent.mkdir(parents=True)
-        jobs.write_text("d1_t4 main 5 d1/main\nnonsense\nd2_t4 main 5 d2/main\n")
-        endings = iter(["turn 6", "stuck on turn 3"])
+        jobs.write_text("d1_t4 main 5 d1/main\nnonsense\nd2_t4 main 5 d2/main\nd3_t4 main 5 d3/main\n")
+        endings = iter(["start failed (MOD_CONFIG)", "stuck on turn 3", "turn 6"])
         with mock.patch.object(lab.Game, "play", lambda game: next(endings)), mock.patch("builtins.print") as said:
-            self.assertEqual(lab.run(jobs, 1), 2)
+            self.assertEqual(lab.run(jobs, 1), 3)
+        self.assertIn("d1_t4 main", said.call_args.args[0])
         self.assertIn("d2_t4 main", said.call_args.args[0])
+        self.assertNotIn("d3_t4 main", said.call_args.args[0])
         self.assertIn("nonsense", said.call_args.args[0])
+
+    def test_stop_before_turn_one_only_on_a_complete_lab_error(self) -> None:
+        game = lab.job(1, "+d1 -")
+        game.logs.mkdir(parents=True)
+        log = game.logs / "Automation.log"
+        self.assertIsNone(game.start_error())
+        log.write_bytes(b'CIVVISLAB menu tries=0 error=nil\r\nother: CIVVISLAB start failed=HOST_LUA\n'
+                        b'{"kind":"victory"}\nCIVVISLAB start failed=MOD_CON')
+        self.assertIsNone(game.start_error())
+        self.assertTrue(game.won(), "the menu reader must leave the event stream alone")
+        with log.open("ab") as stream:
+            stream.write(b"TENT\r\nCIVVISLAB .\r\n")
+        with mock.patch.object(lab.subprocess, "Popen") as launch, mock.patch.object(lab.subprocess, "run") as usage, \
+                mock.patch.object(game, "wait", side_effect=[None]), mock.patch.object(game, "say"), \
+                mock.patch.object(game, "stop") as stop:
+            usage.return_value.stdout = "00:01"
+            launch.return_value.pid = 999
+            launch.return_value.poll.return_value = None
+            self.assertEqual(game._play(mock.Mock()), "start failed (MOD_CONTENT)")
+        stop.assert_called_once()
+        self.assertEqual((game.out / "Automation.log").read_bytes(), log.read_bytes())
+        self.assertEqual(json.loads((game.out / "lab.json").read_text())["ending"], "start failed (MOD_CONTENT)")
 
 
 class Mods(Scratch):
@@ -310,6 +334,14 @@ class Mods(Scratch):
             lab.menu_modinfo("<Mod/>")
 
     @unittest.skipIf(LuaRuntime is None, "needs lupa")
+    def test_menu_additions_compile_after_a_call_with_or_without_a_semicolon(self) -> None:
+        lua = LuaRuntime()
+        for name, hook in (("My2K", lab.NOTICE), ("MainMenu", lab.MENU % "{}")):
+            for last in ("FiraxisLive.SetUIReady()", "Initialize();"):
+                with self.subTest(script=name, last=last):
+                    lua.compile(last + "\n" + hook)
+
+    @unittest.skipIf(LuaRuntime is None, "needs lupa")
     def test_only_the_connection_notice_is_acknowledged(self) -> None:
         text = "TXT_KEY_MY2K_ADDITION_FIRAXIS_LIVE_NOT_CONNECTED"
         for message, pressed in ((text, 1), ("Please accept the updated terms", 0), (None, 0)):
@@ -325,6 +357,107 @@ class Mods(Scratch):
             lua.execute(lab.NOTICE)
             lua.execute("CreateMessageDialog() for _ = 1, 10 do if update then update(0.2) end end")
             self.assertEqual(lua.globals().pressed, pressed, message)
+
+    @unittest.skipIf(LuaRuntime is None, "needs lupa")
+    def test_a_failed_launch_is_logged_before_the_menu_can_post_a_dialog_or_retry(self) -> None:
+        for fault, reason in ((1544755159, "SCRIPT_PROCESSING"), (-44, "MOD_CONFIG"), (777, "777")):
+            with self.subTest(fault=fault):
+                lua = LuaRuntime(unpack_returned_tuples=True)
+                lua.globals().fault = fault
+                lua.execute("""
+                    log = ""
+                    Automation = {Log=function(s) log=log..s end, GetLocalParameter=function() return 1 end}
+                    Modding = {GetLastLoadError=function() return fault end}
+                    DB = {MakeHash=function(k) return ({SCRIPT_PROCESSING=1544755159, MOD_CONFIG=-44})[k] end}
+                    ContextPtr = {SetShowHandler=function(_,f) show=f end, SetUpdate=function() error("retry") end}
+                    function OnShow() error("dialog") end
+                """)
+                lua.execute(lab.MENU % "{}")
+                lua.execute("show()")
+                self.assertIn(f"CIVVISLAB start failed={reason}\n", lua.globals().log)
+
+    @unittest.skipIf(LuaRuntime is None, "needs lupa")
+    def test_play_now_fills_missing_map_options_before_the_lab_applies_overrides(self) -> None:
+        for options, explicit, hotseat, refresh in ((True, {}, False, True),
+                                                   (True, {"BBMMinAttempts": 2}, False, False),
+                                                   (True, {}, True, False), (False, {}, False, False)):
+            with self.subTest(options=options, explicit=explicit, hotseat=hotseat):
+                lua = LuaRuntime(unpack_returned_tuples=True)
+                lua.globals().options, lua.globals().hotseat = options, hotseat
+                lua.execute("""
+                    local function noop() end
+                    OnShow, steps, map, values = noop, "", {existing=0}, {}
+                    ContextPtr = {SetShowHandler=function(_,f) show=f end, SetUpdate=function(_,f) tick=f end,
+                                  ClearUpdate=noop}
+                    GameInfo, ServerType = {Maps={[10]={DefaultPlayers=4}}}, {}
+                    MapConfiguration = {SetScript=noop, SetMapSize=noop, GetMapSize=function() return 10 end,
+                        SetMaxMajorPlayers=noop, GetValue=function(k) return map[k] end,
+                        SetValue=function(k,v) map[k]=v end}
+                    GameConfiguration = setmetatable({GetHiddenPlayerCount=function() return 0 end,
+                        IsHotseat=function() return hotseat end, SetValue=function(k,v) values[k]=v end},
+                        {__index=function() return noop end})
+                    DB = {ConfigurationQuery=function(q)
+                        assert(q:find("FROM Parameters") and q:find("SupportsSinglePlayer"))
+                        if options then return {{ConfigurationId="existing"}, {ConfigurationId="disabled"},
+                            {ConfigurationId="BBMMinAttempts"}, {ConfigurationId="BBMMinAttempts"}} end
+                        return {}
+                    end}
+                    function BuildHeadlessGameSetup() steps=steps.."B" end
+                    function RebuildPlayerParameters(fresh) assert(fresh) steps=steps.."P" end
+                    function GameSetup_RefreshParameters()
+                        steps=steps.."R"
+                        map.BBMMinAttempts, map.disabled, values.lineup = 5, true, "default"
+                    end
+                    function ReleasePlayerParameters() steps=steps.."L" end
+                    function HideGameSetup() steps=steps.."H" end
+                    Network = {HostGame=function() steps=steps.."X" end}
+                """)
+                config = dict(MapValues={"disabled": False, **explicit}, GameValues={"lineup": "site"},
+                              GameSeed=42, MapSeed=43)
+                lua.execute(lab.MENU % lab.install.lua_value(config))
+                lua.execute("show() tick(1.1)")
+                self.assertEqual(lua.globals().steps, "BPRLHX" if refresh else "X")
+                self.assertEqual(lua.eval("map.BBMMinAttempts"), 5 if refresh else explicit.get("BBMMinAttempts"))
+                self.assertIs(lua.eval("map.disabled"), False)
+                self.assertEqual(lua.eval("values.lineup"), "site")
+                self.assertEqual(lua.eval("map.RANDOM_SEED"), 43)
+                self.assertEqual(lua.eval("values.GAME_SYNC_RANDOM_SEED"), 42)
+
+    @unittest.skipIf(LuaRuntime is None, "needs lupa")
+    def test_menu_uses_configuration_for_modded_sizes_and_reports_setup_errors(self) -> None:
+        for size, expected in (("ENORMOUS", None), ("ABSENT", "MAP_SIZE"), ("BROKEN", "HOST_LUA")):
+            with self.subTest(size=size):
+                lua = LuaRuntime(unpack_returned_tuples=True)
+                lua.execute("""
+                    local function noop() end
+                    log, shown = "", 0
+                    OnShow = function() shown=shown+1 end
+                    Automation = {Log=function(s) log=log..s end}
+                    ContextPtr = {SetShowHandler=function(_,f) show=f end, SetUpdate=function(_,f) tick=f end,
+                                  ClearUpdate=noop}
+                    GameInfo, ServerType = {Maps={}}, {}
+                    MapConfiguration = {SetScript=noop, SetMapSize=noop, GetMapSize=function() return 99 end,
+                                        SetMaxMajorPlayers=function(n) players=n end}
+                    GameConfiguration = setmetatable({GetHiddenPlayerCount=function() return 0 end},
+                                                     {__index=function() return noop end})
+                    DB = {ConfigurationQuery=function(q, domain, kind)
+                        if q:find("FROM Parameters") then return {} end
+                        assert(domain=="StandardMapSizes" and q:find("MapSizes"))
+                        if kind=="MAPSIZE_BROKEN" then error("bad setup") end
+                        if kind=="MAPSIZE_ENORMOUS" then return {{DefaultPlayers=16}} end
+                        return {}
+                    end}
+                    Network = {HostGame=function() hosted=players end}
+                """)
+                lua.execute(lab.MENU % lab.install.lua_value({"MapSize": "MAPSIZE_" + size}))
+                lua.execute("show() tick(1.1)")
+                self.assertEqual(lua.globals().shown, 1)
+                if expected:
+                    self.assertIsNone(lua.globals().hosted)
+                    self.assertIn(f"CIVVISLAB start failed={expected}\n", lua.globals().log)
+                else:
+                    self.assertEqual(lua.globals().hosted, 16)
+                    self.assertNotIn("start failed", lua.globals().log)
 
     @unittest.skipIf(LuaRuntime is None, "needs lupa")
     def test_the_menu_loads_the_save_twice_at_most(self) -> None:

@@ -547,7 +547,7 @@
   .civ-tiles.civ-stand-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   @media (max-width: 719px) { .civ-tiles.civ-stand-row { grid-template-columns: minmax(0, 1fr); } }
   /* What a chart answers, said over what it counts. */
-  .rank-name .civ-given { margin-left: 3px; color: var(--series-2, #d95926); font-weight: 700; }
+  .rank-name .civ-given { margin-left: 3px; color: #eb7a47; font-weight: 700; }
   .civ-says { display: block; margin-bottom: 2px; color: var(--text); font-weight: 600; }
   @media (max-width: 479px) { .civ-tiles.civ-stand { grid-template-columns: minmax(0, 1fr); } }
 
@@ -624,13 +624,12 @@
   .civ-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; }
   .civ-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
   .civ-filter-name { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
-  .civ-seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; background: rgba(16, 22, 31, 0.55); }
-  .civ-seg button { min-height: 30px; padding: 0 11px; border: 0; border-left: 1px solid var(--border-strong); background: transparent; color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: background-color 120ms ease, color 120ms ease; }
-  .civ-seg button:first-child { border-left: 0; }
-  .civ-seg button:hover { background: var(--panel-raised); color: #fff; }
+  .civ-seg { display: inline-flex; flex-wrap: wrap; gap: 1px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; background: var(--border-strong); }
+  .civ-seg button { flex: 1 0 auto; min-height: 30px; padding: 0 11px; border: 0; background: #10161f; color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: background-color 120ms ease, color 120ms ease; }
+  .civ-seg button:hover:not(:disabled) { background: var(--panel-raised); color: #fff; }
   .civ-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .civ-seg button[aria-pressed="true"] { background: linear-gradient(180deg, var(--action-hover) 0%, var(--action-bg) 100%); color: #fff; box-shadow: inset 0 -2px 0 var(--accent), inset 0 1px 0 rgba(255, 255, 255, 0.14); }
-  .civ-seg button:disabled { color: var(--faint); cursor: default; background: transparent; box-shadow: none; }
+  .civ-seg button:disabled { color: var(--faint); cursor: default; background: #10161f; box-shadow: none; }
 
   /* A chart of win rate by turn (operator, 2026-11-23: "a 2nd city down vs
      win rate graph by lv default lv 8 and 3rd city down turn win rate"): a
@@ -764,7 +763,7 @@
   .civ-heat .is-up { color: #8ec2ff; }
   .civ-heat .is-down { color: #f2a07c; }
   .civ-heat .is-unsure { color: var(--muted); font-weight: 600; }
-  .civ-heat .is-few, .civ-heat .is-few .civ-heat-any { color: var(--faint); font-weight: 600; }
+  .civ-heat .is-few, .civ-heat .is-few .civ-heat-any { color: #b4c4d6; font-weight: 600; }
   .civ-heat tr.is-base td { color: var(--muted); font-weight: 600; }
   .civ-heat tr.is-base .civ-heat-name { color: var(--muted); font-style: italic; }
   .civ-heat tr:hover .civ-heat-name { color: #fff; }
@@ -854,7 +853,11 @@
     border-color: #ff9c9f; background: linear-gradient(135deg, #9a121b 35%, #e8454b); color: #fff;
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
-
+  @media (pointer: coarse) {
+    .fine > summary, .civ-table summary { padding: 7px 0; }
+    .civ-seg button, .civ-search { min-height: 36px; box-sizing: border-box; }
+    .civ-heat th button { min-height: 32px; }
+  }
 </style>
 </head>
 <body>

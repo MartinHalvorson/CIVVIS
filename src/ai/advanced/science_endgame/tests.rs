@@ -981,3 +981,34 @@ fn besieged_pad_keeps_active_siege_defense_ahead_of_laser_station() {
         frozen_g.cities[&a].queue.first()
     );
 }
+
+#[test]
+fn planning_science_drive_locks_post_rocketry_research_before_moon_landing() {
+    let (mut g, _, _) = board();
+    g.players[0].science_projects.clear();
+    for tech in [
+        "satellites",
+        "nanotechnology",
+        "smart_materials",
+        "offworld_mission",
+    ] {
+        g.players[0].techs.remove(&Name::new(tech));
+    }
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_victory_drive();
+    assert!(!ai.science_victory_drive_2);
+    assert_eq!(
+        ai.science_endgame_research_goal(&g, 0),
+        Some("satellites"),
+        "planning science-victory-drive locks post-Rocketry space techs before Moon Landing"
+    );
+    assert!(ai.science_endgame_research_preempts_wartime(&g, 0, Some("satellites")));
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.science_endgame_research_goal(&g, 0),
+        None,
+        "frozen rival seat retains pre-Moon deferral"
+    );
+}
