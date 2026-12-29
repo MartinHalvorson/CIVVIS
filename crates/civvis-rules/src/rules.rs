@@ -4744,6 +4744,22 @@ impl Rules {
         &mut rules.sheet
     }
 
+    /// A host board needs the impassable terrain of plots its seat has yet to see.
+    pub fn with_unknown_terrain(self: Arc<Self>) -> Arc<Self> {
+        // Rolling the Future trees already gave this board a private sheet.
+        // Keep the old address occupied until the replacement is allocated.
+        // As in edit(), both a new identity and empty derived tables matter.
+        let old = Arc::downgrade(&self);
+        let mut sheet = match Arc::try_unwrap(self) {
+            Ok(rules) => rules.sheet,
+            Err(shared) => shared.sheet.clone(),
+        };
+        sheet.enable_unknown_terrain();
+        let rules = Arc::new(Self::from(sheet));
+        drop(old);
+        rules
+    }
+
     /// A number no other rules of this process have had, for a store that keeps
     /// what it read in them. An address is used again once its rules are gone.
     #[inline]

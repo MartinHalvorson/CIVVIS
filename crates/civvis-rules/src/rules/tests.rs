@@ -55,6 +55,33 @@ fn changed_rules_forget_what_was_worked_out_from_the_old_ones() {
 }
 
 #[test]
+fn unknown_ground_keeps_a_private_sheet_but_never_its_derived_tables() {
+    let table = |rules: &Rules| {
+        *rules
+            .movement_tables
+            .get_or_init(|| rules.terrains.contains_key("unknown"))
+    };
+    let rules = Arc::new(Rules::shipped());
+    assert!(!table(&rules));
+    let shared = Arc::clone(&rules).with_unknown_terrain();
+    assert!(table(&shared));
+    assert!(!rules.terrains.contains_key("unknown"));
+    assert!(!table(&rules));
+
+    let first = rules.id();
+    let old = Arc::as_ptr(&rules);
+    assert!(!rules.rocketry_path.is_empty());
+    let path = rules.rocketry_path.as_ptr();
+    let private = rules.with_unknown_terrain();
+    assert!(table(&private));
+    assert!(private.terrains["unknown"].unknown);
+    assert!(!private.terrains["unknown"].passable);
+    assert_ne!(Arc::as_ptr(&private), old);
+    assert_eq!(BTreeSet::from([first, shared.id(), private.id()]).len(), 3);
+    assert_eq!(private.rocketry_path.as_ptr(), path);
+}
+
+#[test]
 #[should_panic(expected = "DerivedAnyCache type mismatch")]
 fn derived_any_cache_panics_on_type_mismatch() {
     let cache = DerivedAnyCache::default();

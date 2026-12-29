@@ -68,8 +68,8 @@ impl Game {
     /// even after erasing every tile. Start with player slots and unknown
     /// terrain. Install its rules before any player keeps a copy of them.
     pub(crate) fn empty_mirror(options: GameOptions) -> Game {
-        let (options, mut rules, majors, city_states) = options.roster_and_rules();
-        Rules::edit(&mut rules).enable_unknown_terrain();
+        let (options, rules, majors, city_states) = options.roster_and_rules();
+        let rules = rules.with_unknown_terrain();
         let mut map = WorldMap::new(options.width, options.height);
         let unknown = Name::new("unknown");
         for tile in map.tiles.values_mut() {
