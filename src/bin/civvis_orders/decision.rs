@@ -18,6 +18,8 @@ use super::*;
 
 #[path = "decision/incoming_peace.rs"]
 mod incoming_peace;
+#[path = "decision/plot_upkeep.rs"]
+mod plot_upkeep;
 #[path = "decision/production_focus.rs"]
 mod production_focus;
 
@@ -113,7 +115,15 @@ fn play_turn<'a>(
     ai.expect_standing_production(arm.roster_plan && memory.last_look == look);
     memory.last_look = look;
 
-    let mut turn = Turn::plan(mirror_state, ai, snapshot, state, memory, told);
+    let mut turn = Turn::plan(
+        mirror_state,
+        ai,
+        snapshot,
+        state,
+        memory,
+        told,
+        arm.roster_plan,
+    );
     let work = turn.cross_the_plan(arm.withheld);
     turn.cross_the_queues();
     let plan = turn.ai.plan_report();
@@ -246,6 +256,7 @@ impl<'a> Turn<'a> {
         state: &'a StateSnapshot,
         memory: &'a mut DecisionMemory,
         told: bool,
+        roster_plan: bool,
     ) -> Self {
         let game = &mirror.game;
         let ours = &mut memory.ours;
@@ -270,6 +281,9 @@ impl<'a> Turn<'a> {
             });
 
         let mut planned = game.clone_for_live_orders();
+        if roster_plan {
+            plot_upkeep::reserve(&mut planned, state);
+        }
         // Of the `EndTurn` a plan closes with only whose turn comes next is read.
         planned.close_without_a_next_turn();
         // A hostile seen as the frame opened stays known while our own units walk out
@@ -1613,7 +1627,15 @@ mod tests {
         let mut ai = AdvancedAi::new();
         ai.enable_live_bridge();
         let mut memory = DecisionMemory::default();
-        let turn = Turn::plan(&mirror, &mut ai, &snapshot, &state, &mut memory, false);
+        let turn = Turn::plan(
+            &mirror,
+            &mut ai,
+            &snapshot,
+            &state,
+            &mut memory,
+            false,
+            false,
+        );
 
         let rival = |game: &Game| {
             let city = game.cities.values().find(|city| city.owner == 1).unwrap();
@@ -1666,7 +1688,15 @@ mod tests {
         state.frame = 1;
         let mut ai = AdvancedAi::new();
         ai.enable_live_bridge();
-        let mut turn = Turn::plan(&mirror, &mut ai, &snapshot, &state, &mut memory, false);
+        let mut turn = Turn::plan(
+            &mirror,
+            &mut ai,
+            &snapshot,
+            &state,
+            &mut memory,
+            false,
+            false,
+        );
         turn.orders = vec![
             order(10, "MOVE_TO", (5, 4)),
             order(10, "RANGE_ATTACK", (5, 5)),
