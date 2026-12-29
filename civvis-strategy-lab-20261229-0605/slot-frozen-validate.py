@@ -1,6 +1,6 @@
 from trades_exact import *
 import hashlib
-root=lab/'slot-probe'
+root=lab/'slot-frozen-probe'
 changes=[];total=0;direct=set()
 for p in sorted(root.glob('[0-9]*.json')):
  rec=json.loads(p.read_text());s=rec['summary'];total+=1

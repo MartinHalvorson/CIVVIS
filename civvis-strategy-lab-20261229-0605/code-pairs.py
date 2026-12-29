@@ -28,10 +28,10 @@ set_once(d/'manifest.json',json.dumps(meta,sort_keys=True,indent=1)+'\n')
 rows=[];proof=[];changes=[];t0=time.monotonic()
 for i in range(0,total,16):
  if os.environ.get('READ_SEALED') and not all((d/f'{k}-{i:03}.sha256').exists() for k in ['base','test']):sys.exit(0)
- seeds=range(start+i,start+i+16);arms={};head={};journals={}
+ seeds=range(start+i//16,start+total,total//16);arms={};head={};journals={}
  for which in ([0,1] if i//16%2==0 else [1,0]):
   mode=['base','test'][which];exe=[base,cand][which];dest=d/f'{mode}-{i:03}.jsonl'
-  cmd=[str(exe),'--games','16','--start-seed',str(seeds.start),'--jobs','1','--deployment-genome','--live-genome',str(gen),'--out',str(dest),'--quiet','--journal',','.join(map(str,seeds)),*settings]
+  cmd=[str(exe),'--games',str(total),'--start-seed',str(start),'--slice',f'{i//16}/{total//16}','--jobs','1','--deployment-genome','--live-genome',str(gen),'--out',str(dest),'--quiet','--journal',','.join(map(str,seeds)),*settings]
   set_once(dest.with_suffix('.cmd'),json.dumps(cmd)+'\n')
   seal=dest.with_suffix('.sha256')
   if not seal.exists():
@@ -46,6 +46,7 @@ for i in range(0,total,16):
  assert all(a[k]==b[k] for k in a if k not in ['batch','build']),(list(k for k in a if a[k]!=b[k]))
  for s in seeds:
   x,y=arms[0][s],arms[1][s]
+  assert x['game']==y['game']==s-start
   for k in ('seed','seat','civ','player_target','genome','starting_land'):
    assert x[k]==y[k],(s,k,x[k],y[k])
   rows.append((x,y));delta=sorted(k for k in x.keys()|y.keys() if k not in ['cpu_secs','secs','game'] and (k not in x or k not in y or x[k]!=y[k]))
