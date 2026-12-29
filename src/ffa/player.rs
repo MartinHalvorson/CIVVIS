@@ -1,0 +1,205 @@
+//! Two opt-in players for local matches. Both get the same public view
+//! and order limit as their opponents. Only the postgame observer can
+//! match a proposed action to its outcome.
+use super::review::Notes;
+use civvis::ai::{ffa_tactics, AdvancedAi, Ai};
+use civvis::game::{Action, Game};
+use civvis::strategies;
+
+mod ages;
+mod cards;
+mod clock;
+mod commerce;
+mod growth;
+mod opening;
+mod races;
+mod sites;
+mod table;
+
+pub(super) fn names() -> &'static [&'static str] {
+    &["ffa", "ffa-raid"]
+}
+
+pub(super) fn build(
+    name: &str,
+    notes: Option<Notes>,
+    limit: Option<usize>,
+) -> Result<Box<dyn Ai + Send>, String> {
+    let (strategy, raid) = match name {
+        "ffa" => (
+            concat!(
+                "moonshot+builder-charge-window+first-luxury-first-2+trade-growth-to-district",
+                "+denial-nearest-finish+faith-war-at-match-point-2+religious-match-point-defence"
+            ),
+            false,
+        ),
+        "ffa-raid" => ("siege", true),
+        _ => return Err(format!("unknown FFA player {name:?}")),
+    };
+    let (mut ai, _) = strategies::planner_named(strategy)?;
+    ai.set_fog_honest(true);
+    Ok(Box::new(Player {
+        ai,
+        raid,
+        notes,
+        limit: limit.unwrap_or(usize::MAX),
+        trends: Default::default(),
+        borders: Default::default(),
+    }))
+}
+
+struct Player {
+    ai: AdvancedAi,
+    raid: bool,
+    limit: usize,
+    notes: Option<Notes>,
+    trends: races::Trends,
+    borders: table::Borders,
+}
+
+struct Order {
+    action: Action,
+    reason: &'static str,
+}
+
+impl Order {
+    fn new(action: Action, reason: &'static str) -> Self {
+        Self { action, reason }
+    }
+
+    fn spends(&self) -> bool {
+        matches!(
+            self.action,
+            Action::BuyPlot { .. }
+                | Action::BuyBuilding { .. }
+                | Action::Buy { .. }
+                | Action::PatronizeGreatPerson { .. }
+        )
+    }
+}
+
+impl Player {
+    fn available(&self, g: &Game) -> usize {
+        self.limit.saturating_sub(g.log.len())
+    }
+
+    fn note_moves(&self, g: &Game, start: usize, reason: &'static str) {
+        if let Some(notes) = &self.notes {
+            for (i, (_, action)) in g.log.since(start).enumerate() {
+                notes.record(g.turn, start + i, reason, action.clone(), Ok(()));
+            }
+        }
+    }
+
+    fn plan(&mut self, v: &Game, pid: usize, budget: usize) -> (table::Terms, Vec<Order>) {
+        let clocks = self.trends.read(v, pid);
+        let (terms, mut orders) = self.borders.review(v, pid, &clocks, self.raid, budget);
+        if !self.raid {
+            let finishing = clocks
+                .iter()
+                .filter_map(|(&i, f)| f.closing.then_some(i))
+                .collect();
+            orders.extend(growth::spare(v, pid, &finishing, &terms.no_exchange));
+            orders.extend(races::respond(v, pid, &clocks));
+            orders.extend(ages::window(v, pid));
+            orders.extend(opening::civic(v, pid));
+            if !orders
+                .iter()
+                .any(|o| matches!(o.action, Action::Produce { .. }))
+            {
+                orders.extend(commerce::prepare(v, pid));
+            }
+            let spent = orders.iter().any(Order::spends);
+            orders.extend(
+                growth::orders(v, pid)
+                    .into_iter()
+                    .filter(|o| !spent || !o.spends()),
+            );
+            if !orders.iter().any(Order::spends) {
+                orders.extend(sites::invest(v, pid));
+            }
+        }
+        (terms, orders)
+    }
+
+    fn press(&self, g: &mut Game, pid: usize, recapture: Option<u32>, assault: bool) {
+        let at = g.log.len();
+        let available = self.available(g);
+        if available == 0 || g.is_finished() {
+            return;
+        }
+        if let Some(city) = recapture {
+            ffa_tactics::recover(g, pid, city, available);
+            self.note_moves(g, at, "recover_city");
+        } else if assault {
+            ffa_tactics::assault(g, pid, available);
+            self.note_moves(g, at, "press_frontier");
+        }
+    }
+
+    fn play(&mut self, g: &mut Game, pid: usize, orders: Vec<Order>) {
+        for order in orders {
+            if self.available(g) == 0 || g.is_finished() {
+                break;
+            }
+            let index = g.log.len();
+            let result = g.apply(pid, &order.action);
+            if result.is_err() {
+                self.borders.refused(g.turn, &order.action);
+            }
+            if let Some(notes) = &self.notes {
+                notes.record(g.turn, index, order.reason, order.action, result);
+            }
+        }
+    }
+}
+
+impl Ai for Player {
+    fn uses_player_observation(&self) -> bool {
+        self.ai.uses_player_observation()
+    }
+
+    fn set_fog_honest(&mut self, _: bool) {
+        self.ai.set_fog_honest(true);
+    }
+
+    fn take_turn(&mut self, g: &mut Game, pid: usize) {
+        let turn = g.turn;
+        let mark = g.log.len();
+        let available = self.available(g);
+        let defense = ffa_tactics::defend(g, pid, available);
+        self.note_moves(g, mark, "defend");
+        if g.is_finished() || !g.players[pid].alive {
+            return;
+        }
+
+        let (terms, orders) = self.plan(&g.player_decision_view(pid), pid, self.available(g));
+        let (recapture, assault) = (terms.recover_city, terms.assault);
+        terms.apply(g);
+        if defense.refused == 0 {
+            self.press(g, pid, recapture, assault);
+        }
+        self.play(g, pid, orders);
+        if !g.is_finished() {
+            if self.raid {
+                self.ai.take_turn(g, pid);
+            } else {
+                clock::fit(g, pid, &mut self.ai, self.limit);
+            }
+        }
+        table::Terms::restore(g);
+        // Record our own submitted approaches, including those from
+        // the regular planner. No response or receipt is assumed.
+        for (_, action) in g
+            .log
+            .since(mark)
+            .take(available)
+            .take_while(|(owner, _)| *owner == pid)
+        {
+            self.borders.attempted(turn, action);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

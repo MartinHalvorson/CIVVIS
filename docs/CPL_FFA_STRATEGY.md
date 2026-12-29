@@ -1,0 +1,82 @@
+# Play the FFA practice seat
+
+Use `ffa` in a [private simulator comparison](CPL_FFA.md). This controller
+starts from Moonshot. To isolate the added decisions, play the same seat
+as `moonshot` on the other side. For a comparison against the general
+player, use `jack`. Rotate the measured seat as well as the map.
+
+```sh
+cargo build --locked --profile games --bin civvis
+target/games/civvis ffa --reference moonshot --candidate ffa \
+    --seed 503221 --map lakes --seat 6 --measure-time > "$private/open.jsonl"
+```
+
+Set `private` to a directory outside the repository. Keep game records
+there. Inspect the [openings](CPL_FFA_OPENINGS.md) together with first
+places. Turns 30, 50 and 80 can show a delayed settler, a weak theater
+opening or the first route that failed to launch. A game stopped at an
+opening checkpoint cannot establish who would have won.
+
+## Put the economy under pressure
+
+`ffa-raid` is a practice opponent. It uses Siege and leaves itself free to
+attack nearby players between turns 32 and 65. From turn 45 through 65,
+it can initiate a war against a nearby known neighbor on the legal menu.
+It has no information about which seat we are measuring. It may target
+a different neighbor or never get the opportunity.
+
+```sh
+target/games/civvis ffa --reference jack --candidate ffa \
+    --opponents ffa-raid,foundry,moonshot,holy,ffa-raid,jack,tourist,siege,foundry \
+    --refuse both --order-limit 16 --measure-time \
+    --seed 503222 --seat 2 --map highlands > "$private/pressure.jsonl"
+```
+
+Every major is subject to the same refusals and submission limit. These
+conditions test the value of a scarce input. A count of 16 orders has
+no established equivalence to a human turn timer. Inspect actual wars,
+who was attacked, resulting cities held and the strongest bystander.
+Repeat with only one condition changed at a time before attributing a
+difference to that condition.
+
+## Decisions to review
+
+| Situation | What to look for |
+| --- | --- |
+| An unhappy city | Price an extra amenity from its effect on yields and growth. Look for a missing luxury that a Builder can reach, a city-state relationship that can deliver it, or a legal swap of spare copies. Prefer a partner further from winning when offers have equal value. |
+| The first government | Once Political Philosophy is in, consider Feudalism while no other civic is in progress. With a weak Culture economy, open Drama and Poetry first. Check both the turn Serfdom was slotted and the Builders it benefited. |
+| A recent settlement | Compare a visible domestic route, an improved worked tile and a local purchase. Reserve Gold for mobilization. Only start a trade district or building with capacity in demand, a free queue and a short construction time. Check population, useful production and district capacity after founding. |
+| An age transition | Price the next reachable threshold in the final two turns. Try a useful Envoy or earned Great Person first. Spend only when it crosses the line in the current view and leaves a reserve. Recompute the benefit of each remaining Heroic choice. |
+| A pact ending | Reassess nearby forces and victory progress. Cover an empty border city from a reserve. Renew a useful flank, or turn down a lock that would prevent a needed defense. A pause on a repeated swap does not block peace. |
+| Combat | Use critical shots and retreats first. Look for a recently lost home city that is visible and recoverable. Price reachable objectives against setbacks, time since progress and stronger outsiders. Offer a plain exit when it is available and the campaign has stalled. |
+| A closing race | Track the gap between foreign tourists and their moving target. Consider protecting domestic tourists, denying access, launching projects and sending a Spy to a known Spaceport while there is time to act. Preserve the regular response to a religious threat. |
+| A crowded turn | Under an order cap, conserve inputs by joining steps only along an identical visible, unoccupied route. Favor city founding, research, production and Builder work. Replay any rearranged plan on the player's copy, falling back to the original on failure. |
+
+## From a proposed decision to a result
+
+`reviews` covers extra decisions by the measured practice seat. It does
+not repeat the regular planner's entire log. Use `planning` with
+`--measure-time` for that seat's counts and changes.
+
+* `reason` names the decision and `order` is the proposed action.
+  A local refusal has an `error`, no index and no host outcome.
+* A planned action has a zero-based `index` within the seat's turn.
+  Only submitted actions can get a host outcome. The recorder checks
+  the turn, seat, index and planned action against the actual receipt.
+* `bound` can have different identifiers when the host resolves a plan.
+  Read `outcome` for a commitment, drop or skip. A missing outcome
+  cannot be counted as success. Even a committed proposal can go
+  unanswered. Check the resulting deal, war or next city observation.
+
+Both practice players run only inside the simulator's `ffa` command.
+They receive the same post-upkeep player view as their opponents. Each
+keeps its own history of public observations and attempted approaches.
+The recorder receives decisions in one direction. It never supplies a
+player with board identifiers, results or other players' orders. The
+host resolves conflicts once. A failed commitment gets no extra attempt
+on the real board.
+
+The regular player list, live seats, Workshop and network games do not
+select these practice players. Use separate, authorized host evidence
+for any comparison with people. Keep the reference settings and their
+[limits](CPL_FFA.md#limits-of-the-exercise) attached to the results.

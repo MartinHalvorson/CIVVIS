@@ -1,0 +1,976 @@
+//! Synthetic starting positions for the practice controllers. Every order
+//! below is issued through the normal game interface on the acting turn.
+use super::races::Finish;
+use super::*;
+use civvis::game::{ActionGate, DealItems, GameOptions};
+use civvis::setup::{BaseRuleset, TurnStructure};
+use std::collections::BTreeMap;
+
+pub(super) fn situation() -> Game {
+    with_minors(0)
+}
+
+fn with_minors(minors: usize) -> Game {
+    let mut g = Game::new_with(GameOptions {
+        base_ruleset: BaseRuleset::CplPractice,
+        turn_structure: TurnStructure::Simultaneous,
+        barbarians: false,
+        seat_cheat_levels: (0..3).map(|pid| (pid, 0)).collect(),
+        ..GameOptions::new(3, 42, 28, 33021, 250, minors)
+    });
+    g.duel_trades = Some(civvis::game::DuelTrades::CplFfa);
+    for tile in g.map.tiles.values_mut() {
+        *tile = civvis::world::Tile::new(tile.pos);
+        tile.terrain = civvis::name!("grassland");
+    }
+    for (id, pos) in [
+        (0, (2, 10)),
+        (0, (2, 16)),
+        (0, (7, 13)),
+        (1, (14, 11)),
+        (2, (32, 18)),
+    ] {
+        g.place_city(id, pos, None);
+    }
+    g.players[0].met.extend([1, 2]);
+    g.players[1].met.insert(0);
+    g.players[2].met.insert(0);
+    g.turn = 42;
+    g.current = 0;
+    g
+}
+
+#[test]
+fn every_practice_profile_is_a_player_view_even_if_full_access_was_requested() {
+    for &name in names() {
+        let mut player = build(name, None, None).unwrap();
+        player.set_fog_honest(false);
+        assert!(player.uses_player_observation(), "{name}");
+    }
+}
+
+#[test]
+fn protect_theaters_on_a_weak_culture_start_and_do_not_discard_progress() {
+    let mut g = situation();
+    let skip = [
+        "feudalism",
+        "drama_poetry",
+        "games_recreation",
+        "defensive_tactics",
+    ];
+    let open = g
+        .rules
+        .civics
+        .iter()
+        .filter_map(|(&name, c)| (c.era <= 1 && !skip.contains(&name.as_str())).then_some(name))
+        .collect::<Vec<_>>();
+    g.players[0].civics.extend(open);
+    g.players[0].civic = None;
+    let first = opening::civic(&g.player_decision_view(0), 0);
+    assert_eq!(
+        first.as_ref().map(|o| o.reason),
+        Some("theater_before_builders")
+    );
+    g.apply(0, &first.unwrap().action).unwrap();
+    assert_eq!(g.players[0].civic.as_deref(), Some("drama_poetry"));
+    assert!(opening::civic(&g.player_decision_view(0), 0).is_none());
+}
+
+#[test]
+fn imminent_winner_has_no_access_flank_can_trade_or_offer_peace() {
+    let mut g = situation().player_decision_view(0);
+    let clocks = BTreeMap::from([
+        (0, Finish::default()),
+        (
+            1,
+            Finish {
+                tourism: true,
+                closing: true,
+                soon: true,
+                ..Default::default()
+            },
+        ),
+        (2, Finish::default()),
+    ]);
+    let (mut terms, _) = table::Borders::default().review(&g, 0, &clocks, false, usize::MAX);
+    let borders = |player| Action::Trade {
+        player,
+        offer: Box::new(DealItems {
+            open_borders: true,
+            ..Default::default()
+        }),
+        request: Box::default(),
+    };
+    let pact = |player| Action::ProposeDeal {
+        player,
+        give_gold: 0.,
+        give_gpt: 0.,
+        request_gold: 0.,
+        request_gpt: 0.,
+        open_borders: false,
+        friendship: true,
+        peace: false,
+        alliance: None,
+    };
+    for ask in [borders(1), pact(1), Action::DeclareWar { player: 2 }] {
+        assert!(terms.refuses(&mut g, 0, &ask).is_some());
+    }
+    for ask in [borders(2), pact(2), Action::offer_peace(1)] {
+        assert!(terms.refuses(&mut g, 0, &ask).is_none());
+    }
+    g.host_gate = Some(Box::new(super::super::refusals::Refusal::Pacts));
+    terms.apply(&mut g);
+    assert!(g.check_host_gate(0, &pact(2)).is_some());
+    table::Terms::restore(&mut g);
+    assert!(g.check_host_gate(0, &pact(2)).is_some());
+    assert!(g.check_host_gate(0, &borders(1)).is_none());
+}
+
+#[test]
+fn an_unmet_rivals_private_ledger_and_rng_never_change_our_turn() {
+    let mut a = situation();
+    a.players[0].met.remove(&2);
+    a.players[2].met.remove(&0);
+    let mut b = a.clone();
+    b.seed = 601331;
+    b.rng = civvis::rng::Rng::new(1960288);
+    b.players[2].gold += 7024.;
+    b.players[2].faith += 1024.;
+    b.players[2].civic_progress += 88.;
+    b.players[2].research_progress += 99.;
+    let play = |g: &mut Game| {
+        let mut ai = build("ffa", None, None).unwrap();
+        let start = g.log.len();
+        ai.take_turn(g, 0);
+        let log = g
+            .log
+            .since(start)
+            .filter(|(seat, _)| *seat == 0)
+            .map(|(_, a)| a.clone())
+            .collect::<Vec<_>>();
+        assert!(!log.is_empty());
+        log
+    };
+    assert_eq!(play(&mut a), play(&mut b));
+}
+
+#[test]
+fn attack_is_price_sensitive_when_a_city_is_in_sight() {
+    let mut g = situation();
+    g.turn = 86;
+    for pos in [(13, 11), (14, 10), (13, 12), (12, 11)] {
+        g.spawn_unit("infantry", 0, pos);
+    }
+    let cid = g.city_at((14, 11)).unwrap();
+    g.cities.get_mut(&cid).unwrap().hp = 55;
+    let mut view = g.player_decision_view(0);
+    let clocks = (0..3)
+        .map(|i| (i, Finish::default()))
+        .collect::<BTreeMap<_, _>>();
+    let mut borders = table::Borders::default();
+    let (mut policy, _) = borders.review(&view, 0, &clocks, false, usize::MAX);
+    assert!(policy
+        .refuses(&mut view, 0, &Action::DeclareWar { player: 1 })
+        .is_none());
+    assert!(policy
+        .refuses(&mut view, 0, &Action::DeclareWar { player: 2 })
+        .is_some());
+}
+
+#[test]
+fn treasury_does_not_go_to_a_distant_patronage_goal() {
+    let mut g = situation();
+    g.world_era_countdown_end = Some(44);
+    g.players[0].age = "dark".into();
+    g.players[0].era_score = 12;
+    g.players[0].normal_age_threshold = 15;
+    g.players[0].golden_age_threshold = 20;
+    g.players[0].gold = 2500.;
+    assert!(ages::window(&g, 0).is_empty());
+}
+
+#[test]
+fn immediate_trade_has_the_same_rules_for_each_receiver() {
+    for pid in 0..2 {
+        let mut g = situation().player_decision_view(pid);
+        let other = 1 - pid;
+        let leaders = BTreeMap::from([
+            (pid, Finish::default()),
+            (
+                other,
+                Finish {
+                    tourism: true,
+                    closing: true,
+                    ..Default::default()
+                },
+            ),
+        ]);
+        let (policy, _) = table::Borders::default().review(&g, pid, &leaders, false, usize::MAX);
+        let request = Box::new(DealItems {
+            open_borders: true,
+            ..Default::default()
+        });
+        let their_trade = Action::Trade {
+            player: pid,
+            request: request.clone(),
+            offer: Box::default(),
+        };
+        let ours = Action::Trade {
+            player: other,
+            request: Box::default(),
+            offer: request,
+        };
+        assert!(g.check_host_gate(other, &their_trade).is_none());
+        policy.apply(&mut g);
+        assert!(g.check_host_gate(pid, &ours).is_some());
+        table::Terms::restore(&mut g);
+        assert!(g.host_gate.is_none());
+        assert!(g.check_host_gate(other, &their_trade).is_none());
+    }
+}
+
+#[test]
+fn a_worker_can_reach_a_missing_luxury_two_tiles_away_in_one_order() {
+    let mut g = situation();
+    let id = g.city_at((2, 10)).unwrap();
+    let home = (2, 10);
+    let silk = (4, 10);
+    let t = g.map.tiles.get_mut(&silk).unwrap();
+    t.owner_city = Some(id);
+    t.resource = Some(civvis::name!("silk"));
+    g.players[0].techs.insert(civvis::name!("irrigation"));
+    let uid = g.spawn_unit("builder", 0, home);
+    assert_eq!(g.map.distance(home, silk), 2);
+    let v = g.player_decision_view(0);
+    let request = super::growth::connect(&v, 0, &[uid]).expect("a reachable first copy");
+    g.apply(0, &request.action).unwrap();
+    assert_eq!(g.units[&uid].pos, silk);
+}
+
+#[test]
+fn met_enemies_in_fog_cannot_reveal_an_army_city_or_private_bargain() {
+    let mut a = with_minors(1);
+    let home = (2, 10);
+    let target = a.city_at(home).unwrap();
+    a.cities.get_mut(&target).unwrap().hp = 25;
+    a.at_war.insert((0, 1));
+    a.spawn_unit("crossbowman", 0, home);
+    let here = (3, 10);
+    let visible = a.spawn_unit("warrior", 1, here);
+    a.units.get_mut(&visible).unwrap().hp = 25;
+    let plot = (2, 11);
+    a.spawn_unit("builder", 0, plot);
+    a.map.tiles.get_mut(&plot).unwrap().owner_city = Some(target);
+    let minor = a.players.iter().find(|p| p.is_city_state()).unwrap().id;
+    a.players[0].met.remove(&minor);
+    a.players[minor].met.remove(&0);
+    assert!(a.has_met(0, 1) && a.unit_visible_to(visible, 0));
+    assert!(!a.resource_visible_to(0, "oil"));
+    let mut b = a.clone();
+    for (game, city, army) in [(&mut a, (23, 10), (21, 10)), (&mut b, (25, 10), (27, 10))] {
+        assert!(!game.player_can_see(0, city));
+        assert!(!game.player_can_see(0, army));
+        game.place_city(1, city, None);
+        game.spawn_unit("infantry", 1, army);
+    }
+    b.seed = 85332;
+    b.rng = civvis::rng::Rng::new(81238);
+    b.map.tiles.get_mut(&plot).unwrap().resource = Some(civvis::name!("oil"));
+    b.players[1].envoys.push((minor, 1));
+    b.players[minor]
+        .strategic_resources
+        .insert(civvis::name!("iron"), 60.);
+    let v = a.player_decision_view(0);
+    let w = b.player_decision_view(0);
+    assert!(v.units.contains_key(&visible) && w.units.contains_key(&visible));
+    assert_eq!(v.player_city_ids(1), w.player_city_ids(1));
+    assert!(v.city_at((23, 10)).is_none() && w.city_at((25, 10)).is_none());
+    assert!(v.units_at((21, 10)).is_empty() && w.units_at((27, 10)).is_empty());
+    assert_eq!(
+        v.map.get(plot).unwrap().resource,
+        w.map.get(plot).unwrap().resource
+    );
+    assert_eq!(v.envoys_at(1, minor), w.envoys_at(1, minor));
+    assert_eq!(v.military_power(1), w.military_power(1));
+    assert_eq!(v.score(1), w.score(1));
+    assert_eq!(v.player_visibility(0), w.player_visibility(0));
+    let plan = |mut g: Game, style| {
+        let (notes, review) = super::super::review::channel();
+        let mut ai = build(style, Some(notes.clone()), None).unwrap();
+        ai.set_fog_honest(true);
+        let mark = g.log.len();
+        ai.take_turn(&mut g, 0);
+        let log = g
+            .log
+            .since(mark)
+            .filter(|(p, _)| *p == 0)
+            .map(|(_, a)| a.clone())
+            .collect::<Vec<_>>();
+        assert!(!log.is_empty());
+        let receipts = log
+            .iter()
+            .enumerate()
+            .map(|(index, a)| civvis::simultaneous::OrderReceipt {
+                seat: 0,
+                turn: v.turn,
+                index,
+                planned: a.clone(),
+                bound: Some(a.clone()),
+                outcome: civvis::simultaneous::OrderOutcome::Committed,
+            })
+            .collect::<Vec<_>>();
+        (log, review.cycle(&receipts, 0, None).unwrap())
+    };
+    for &style in names() {
+        assert_eq!(plan(a.clone(), style), plan(b.clone(), style), "{style}");
+    }
+}
+
+#[test]
+fn a_plot_has_to_change_the_worked_tiles_and_repay_its_price() {
+    let mut g = situation();
+    let city = g.city_at((2, 10)).unwrap();
+    let valuable = (4, 10);
+    let poor = (2, 12);
+    g.players[0].gold = 500.;
+    g.players[0].gold_per_turn = 12.;
+    g.map.tiles.get_mut(&poor).unwrap().terrain = civvis::name!("desert");
+    let tile = g.map.tiles.get_mut(&valuable).unwrap();
+    tile.hills = true;
+    tile.feature = Some(civvis::name!("forest"));
+    tile.resource = Some(civvis::name!("deer"));
+    let v = g.player_decision_view(0);
+    let bid = |pos| {
+        let cost = v.plot_purchase_cost(0, city, pos).unwrap();
+        let order = Order::new(Action::BuyPlot { city, pos, cost }, "exercise");
+        sites::assess(&v, 0, &v.cities[&city], &order, cost)
+    };
+    assert!(bid(valuable).is_some());
+    assert!(bid(poor).is_none());
+    let funds = g.players[0].gold;
+    let land = sites::invest(&v, 0).unwrap();
+    assert!(
+        matches!(land.action,Action::BuyPlot{pos,..} if pos==valuable),
+        "{:?}",
+        land.action
+    );
+    assert!(g.map.get(valuable).unwrap().owner_city.is_none());
+    assert_eq!(g.players[0].gold, funds);
+    g.apply(0, &land.action).unwrap();
+    assert!(g.city_citizen_plan(city).worked_tiles.contains(&valuable));
+    assert!(g.players[0].gold < funds);
+    g.players[0].gold = 80.;
+    assert!(sites::invest(&g.player_decision_view(0), 0).is_none());
+}
+
+#[test]
+fn repeated_approaches_wait_but_the_other_side_can_still_end_the_war() {
+    let mut g = situation();
+    g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
+    let table = (0..3)
+        .map(|j| (j, Finish::default()))
+        .collect::<BTreeMap<_, _>>();
+    let mut desk = table::Borders::default();
+    let mut see = |turn: u32, desk: &mut table::Borders| {
+        g.turn = turn;
+        desk.review(&g.player_decision_view(0), 0, &table, false, usize::MAX)
+    };
+    let (mut terms, early) = see(42, &mut desk);
+    assert!(early.iter().all(|m| m.reason != "offer_exit"));
+    let mut dummy = situation();
+    assert!(terms
+        .refuses(&mut dummy, 0, &Action::offer_peace(1))
+        .is_some());
+    let (_, later) = see(53, &mut desk);
+    let peace = later
+        .iter()
+        .find(|o| o.reason == "offer_exit")
+        .expect("stalled, behind, no objective");
+    desk.attempted(53, &peace.action);
+    let (mut terms, repeat) = see(54, &mut desk);
+    assert!(repeat.iter().all(|o| o.reason != "offer_exit"));
+    assert!(terms.refuses(&mut dummy, 0, &peace.action).is_some());
+    assert!(terms
+        .refuses(&mut dummy, 0, &Action::AcceptDeal { deal: 38 })
+        .is_none());
+    assert!(see(58, &mut desk)
+        .1
+        .iter()
+        .any(|o| o.reason == "offer_exit"));
+}
+
+#[test]
+fn watch_the_expiring_pact_without_vacating_another_city() {
+    let mut g = situation();
+    let home = (2, 10);
+    let unit = g.spawn_unit("swordsman", 0, (2, 11));
+    g.spawn_unit("infantry", 0, (2, 16));
+    g.spawn_unit("horseman", 1, (3, 10));
+    g.spawn_unit("warrior", 1, (3, 11));
+    g.players[0].friends_until.insert(1, 45);
+    g.players[1].friends_until.insert(0, 45);
+    let clocks = (0..3)
+        .map(|j| (j, Finish::default()))
+        .collect::<BTreeMap<_, _>>();
+    let mut desk = table::Borders::default();
+    assert!(desk
+        .review(&g.player_decision_view(0), 0, &clocks, false, usize::MAX)
+        .1
+        .iter()
+        .all(|o| o.reason != "pact_expiring"));
+    g.turn = 43;
+    let orders = desk
+        .review(&g.player_decision_view(0), 0, &clocks, false, usize::MAX)
+        .1;
+    let cover = orders
+        .iter()
+        .find(|o| o.reason == "pact_expiring")
+        .expect("army at the gates");
+    assert!(matches!(cover.action,Action::MoveTo{unit:u,to} if u==unit && to==home));
+    g.apply(0, &cover.action).unwrap();
+    assert_eq!(g.units[&unit].pos, home);
+    assert!(g.are_friends(0, 1));
+    assert!(desk
+        .review(&g.player_decision_view(0), 0, &clocks, false, usize::MAX)
+        .1
+        .iter()
+        .all(|o| o.reason != "pact_expiring"));
+}
+
+fn district(g: &mut Game, id: u32, pos: civvis::Pos, key: &str) {
+    let name = civvis::name::Name::new(key);
+    let t = g.map.tiles.get_mut(&pos).unwrap();
+    assert_eq!(t.owner_city, Some(id));
+    t.district = Some(name);
+    t.pillaged = false;
+    g.cities.get_mut(&id).unwrap().districts.insert(name, pos);
+}
+
+#[test]
+fn heroic_patronage_crosses_the_line_and_protects_a_defense_reserve() {
+    let mut g = situation();
+    let id = g.city_at((2, 10)).unwrap();
+    district(&mut g, id, (2, 11), "campus");
+    g.world_era = 1;
+    g.world_era_countdown_end = Some(44);
+    let cost = g.gp_cost(0, "scientist");
+    g.players[0].age = "dark".into();
+    g.players[0].era_score = 19;
+    g.players[0].normal_age_threshold = 15;
+    g.players[0].golden_age_threshold = 20;
+    g.players[0].gold = 500.;
+    g.players[0].faith = 0.;
+    g.players[0].gpp.insert("scientist".into(), cost - 5.);
+    let quote = g
+        .great_person_patronage_price(0, "scientist", "gold")
+        .unwrap();
+    let mut tight = g.clone();
+    tight.players[0].gold = quote + 70.;
+    assert!(ages::window(&tight.player_decision_view(0), 0).is_empty());
+    let order = ages::window(&g.player_decision_view(0), 0)
+        .into_iter()
+        .next()
+        .expect("within reach of a Heroic Age");
+    assert_eq!(order.reason, "reach_heroic");
+    g.apply(0, &order.action).unwrap();
+    assert!(g.players[0].era_score >= 20);
+    assert_eq!(g.players[0].gold, 500. - quote);
+    assert!(ages::window(&g.player_decision_view(0), 0)
+        .into_iter()
+        .next()
+        .is_none());
+}
+
+#[test]
+fn dedication_is_a_choice_on_the_real_menu_and_spent_once() {
+    let mut g = situation();
+    g.world_era = 1;
+    g.players[0].age = "golden".into();
+    g.players[0].dedication_choices = 1;
+    g.players[0].faith = 320.;
+    let order = ages::window(&g.player_decision_view(0), 0)
+        .into_iter()
+        .next()
+        .unwrap();
+    assert!(
+        matches!(&order.action,Action::ChooseDedication{dedication} if dedication=="monumentality")
+    );
+    g.apply(0, &order.action).unwrap();
+    assert_eq!(g.players[0].dedication_choices, 0);
+    assert!(ages::window(&g.player_decision_view(0), 0)
+        .into_iter()
+        .next()
+        .is_none());
+}
+
+#[test]
+fn protect_domestic_tourists_in_a_race_but_keep_cash_for_an_attack() {
+    let mut g = situation();
+    let mut table = BTreeMap::from([(0, Finish::default()), (1, Finish::default())]);
+    g.players[0].civ = "Greece".into();
+    for id in g.player_city_ids(0) {
+        g.cities.get_mut(&id).unwrap().buildings.clear();
+    }
+    g.players[0].gold = 600.;
+    g.players[0].gold_per_turn = 10.;
+    assert!(races::respond(&g.player_decision_view(0), 0, &table).is_none());
+    table.get_mut(&1).unwrap().tourism = true;
+    let buy = races::respond(&g.player_decision_view(0), 0, &table).expect("defensive monument");
+    assert_eq!(buy.reason, "defend_tourism");
+    let mut fighting = g.clone();
+    fighting.at_war.insert((0, 1));
+    assert!(races::respond(&fighting.player_decision_view(0), 0, &table).is_none());
+    let old = g.empire_reading(0).culture;
+    g.apply(0, &buy.action).unwrap();
+    assert!(g.empire_reading(0).culture > old);
+}
+
+#[test]
+fn space_plan_uses_a_real_port_and_will_not_duplicate_a_project() {
+    let mut g = situation();
+    let table = BTreeMap::from([(
+        0,
+        Finish {
+            space: true,
+            closing: true,
+            ..Default::default()
+        },
+    )]);
+    let city = g.city_at((2, 10)).unwrap();
+    assert!(races::respond(&g.player_decision_view(0), 0, &table).is_none());
+    district(&mut g, city, (3, 10), "spaceport");
+    g.players[0].techs.insert(civvis::name!("rocketry"));
+    let order =
+        races::respond(&g.player_decision_view(0), 0, &table).expect("a free launch window");
+    assert_eq!(order.reason, "finish_space");
+    g.apply(0, &order.action).unwrap();
+    assert!(
+        matches!(g.cities[&city].queue.first(), Some(civvis::game::Item::Project{project}) if project=="launch_earth_satellite")
+    );
+    assert!(races::respond(&g.player_decision_view(0), 0, &table).is_none());
+}
+
+#[test]
+fn an_adjacent_capture_requires_support_a_free_border_and_time_to_spare() {
+    let mut g = situation();
+    g.turn = 84;
+    let site = (14, 11);
+    let id = g.city_at(site).unwrap();
+    g.cities.get_mut(&id).unwrap().hp = 9;
+    let mut table = (0..3)
+        .map(|i| (i, Finish::default()))
+        .collect::<BTreeMap<_, _>>();
+    let order = |g: &Game, clocks: &BTreeMap<usize, Finish>| {
+        table::Borders::default()
+            .review(&g.player_decision_view(0), 0, clocks, false, usize::MAX)
+            .1
+    };
+    let strike = |g: &Game, clocks: &BTreeMap<usize, Finish>| {
+        order(g, clocks)
+            .iter()
+            .any(|ask| ask.reason == "war_for_city")
+    };
+    g.spawn_unit("infantry", 0, (13, 11));
+    assert!(!strike(&g, &table));
+    g.spawn_unit("infantry", 0, (14, 10));
+    let mut blocked = g.clone();
+    blocked.players[0].friends_until.insert(1, 100);
+    blocked.players[1].friends_until.insert(0, 100);
+    assert!(!strike(&blocked, &table));
+    table.get_mut(&2).unwrap().closing = true;
+    assert!(!strike(&g, &table));
+    table.get_mut(&2).unwrap().closing = false;
+    let (mut terms, refused) =
+        table::Borders::default().review(&g.player_decision_view(0), 0, &table, false, 1);
+    assert!(!refused.iter().any(|a| a.reason == "war_for_city"));
+    assert!(terms
+        .refuses(&mut g, 0, &Action::DeclareWar { player: 1 })
+        .is_some());
+    let plan = order(&g, &table);
+    assert_eq!(
+        plan.iter().map(|o| o.reason).collect::<Vec<_>>(),
+        vec!["war_for_city", "take_city"]
+    );
+    for o in plan {
+        g.apply(0, &o.action).unwrap();
+    }
+    assert_eq!(g.cities[&id].owner, 0);
+}
+
+#[test]
+fn an_observed_missionary_keeps_the_defensive_option_open_but_cannot_force_a_war() {
+    let mut g = situation();
+    g.players[1].religion = Some("buddhism".to_owned());
+    let u = g.spawn_unit("missionary", 1, (3, 10));
+    let clocks = (0..3)
+        .map(|i| (i, Finish::default()))
+        .collect::<BTreeMap<_, _>>();
+    let barred = |g: &Game| {
+        let mut view = g.player_decision_view(0);
+        let (mut terms, orders) = table::Borders::default().review(&view, 0, &clocks, false, 16);
+        assert!(!orders
+            .iter()
+            .any(|o| matches!(o.action, Action::DeclareWar { .. })));
+        let pact = Action::ProposeDeal {
+            player: 1,
+            give_gold: 0.,
+            give_gpt: 0.,
+            request_gold: 0.,
+            request_gpt: 0.,
+            open_borders: false,
+            friendship: true,
+            peace: false,
+            alliance: None,
+        };
+        (
+            terms.refuses(&mut view, 0, &pact).is_some(),
+            terms
+                .refuses(&mut view, 0, &Action::DeclareWar { player: 1 })
+                .is_some(),
+        )
+    };
+    g.units.get_mut(&u).unwrap().religion = Some("buddhism".to_owned());
+    g.units.get_mut(&u).unwrap().charges = 2;
+    assert_eq!(barred(&g), (true, false));
+    g.units.get_mut(&u).unwrap().charges = 0;
+    assert_eq!(barred(&g), (false, true));
+}
+
+#[test]
+fn pause_a_refused_swap_with_one_partner_without_denying_peace_or_other_trades() {
+    let mut g = situation();
+    let mut desk = table::Borders::default();
+    let offer = Box::new(DealItems {
+        resources: [("silk".to_owned(), 1)].into(),
+        ..Default::default()
+    });
+    let request = Box::new(DealItems {
+        resources: [("diamonds".to_owned(), 1)].into(),
+        ..Default::default()
+    });
+    let trade = |player| Action::Trade {
+        player,
+        offer: offer.clone(),
+        request: request.clone(),
+    };
+    let table = (0..3).map(|i| (i, Finish::default())).collect();
+    desk.refused(42, &trade(1));
+    g.turn = 48;
+    let mut policy = desk
+        .review(&g.player_decision_view(0), 0, &table, false, 16)
+        .0;
+    assert!(policy.refuses(&mut g, 0, &trade(1)).is_some());
+    assert!(policy.refuses(&mut g, 0, &trade(2)).is_none());
+    assert!(policy.refuses(&mut g, 0, &Action::offer_peace(1)).is_none());
+    g.turn = 57;
+    let mut policy = desk
+        .review(&g.player_decision_view(0), 0, &table, false, 16)
+        .0;
+    assert!(policy.refuses(&mut g, 0, &trade(1)).is_none());
+}
+
+#[test]
+fn a_recent_visible_home_loss_precedes_an_ordinary_frontier_attack() {
+    let mut g = situation();
+    g.at_war.insert((0, 1));
+    let pos = (7, 13);
+    let id = g.city_at(pos).unwrap();
+    let clocks = (0..3).map(|n| (n, Finish::default())).collect();
+    let mut desk = table::Borders::default();
+    let target = |d: &mut table::Borders, g: &Game| {
+        d.review(&g.player_decision_view(0), 0, &clocks, false, 8)
+            .0
+            .recover_city
+    };
+    assert_eq!(target(&mut desk, &g), None);
+    g.current = 1;
+    g.cities.get_mut(&id).unwrap().hp = 0;
+    let unit = g.spawn_unit("warrior", 1, (8, 13));
+    g.apply(1, &Action::Attack { unit, target: pos }).unwrap();
+    g.apply(1, &Action::KeepCity { city: id }).unwrap();
+    assert_eq!(g.cities[&id].owner, 1);
+    g.current = 0;
+    g.turn += 1;
+    assert_eq!(target(&mut desk, &g), None);
+    g.spawn_unit("knight", 0, (6, 13));
+    g.spawn_unit("crossbowman", 0, (5, 13));
+    assert_eq!(target(&mut table::Borders::default(), &g), None);
+    assert_eq!(target(&mut desk, &g), Some(id));
+    let mut peace = g.clone();
+    peace.at_war.clear();
+    assert_eq!(target(&mut desk, &peace), None);
+    g.turn += 7;
+    assert_eq!(target(&mut desk, &g), None);
+}
+
+#[test]
+fn a_first_observation_can_be_late_in_an_existing_war() {
+    let mut g = situation();
+    g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
+    g.turn = g.peace_available_at(0, 1).unwrap();
+    let v = g.player_decision_view(0);
+    assert!(v.wars.is_empty());
+    assert!(v
+        .legal_actions_within(0, civvis::game::ActionFamilies::DIPLOMACY)
+        .contains(&Action::offer_peace(1)));
+    let clocks = BTreeMap::from([
+        (0, Finish::default()),
+        (1, Finish::default()),
+        (
+            2,
+            Finish {
+                closing: true,
+                ..Default::default()
+            },
+        ),
+    ]);
+    let (_terms, orders) = table::Borders::default().review(&v, 0, &clocks, false, usize::MAX);
+    assert!(orders.iter().any(|o| o.reason == "offer_exit"));
+}
+
+#[test]
+fn a_won_heroic_age_spends_each_choice_on_a_distinct_available_dedication() {
+    let mut g = situation();
+    g.world_era = 2;
+    g.players[0].age = "heroic".into();
+    g.players[0].dedication_choices = 3;
+    let choices = ages::window(&g.player_decision_view(0), 0);
+    assert_eq!(choices.len(), 3);
+    for order in choices {
+        g.apply(0, &order.action).unwrap();
+    }
+    assert_eq!(g.players[0].dedication_choices, 0);
+    assert_eq!(g.players[0].dedications.len(), 3);
+    assert!(g.players[0].dedications.contains("monumentality"));
+    assert!(ages::window(&g.player_decision_view(0), 0).is_empty());
+}
+
+#[test]
+fn a_free_envoy_is_enough_when_one_point_would_complete_a_heroic_recovery() {
+    let mut g = with_minors(1);
+    let minor = 3;
+    g.players[0].met.insert(minor);
+    g.players[minor].met.insert(0);
+    g.players[0].envoys_free = 1;
+    g.players[0].envoys = vec![(minor, 2)];
+    g.world_era = 1;
+    g.players[0].age = "dark".into();
+    g.players[0].era_score = 19;
+    g.players[0].golden_age_threshold = 20;
+    g.players[0].normal_age_threshold = 12;
+    g.world_era_countdown_end = Some(44);
+    let gold = g.players[0].gold;
+    g.board_written();
+    assert_eq!(g.envoys_at(0, minor), 2);
+    let mut short = g.clone();
+    short.players[0].envoys = vec![(minor, 1)];
+    short.board_written();
+    assert!(ages::window(&short.player_decision_view(0), 0).is_empty());
+    let plan = ages::window(&g.player_decision_view(0), 0);
+    assert_eq!(plan.len(), 1);
+    assert_eq!(plan[0].reason, "era_envoy");
+    g.apply(0, &plan[0].action).unwrap();
+    assert_eq!(g.players[0].gold, gold);
+    assert!(g.players[0].era_score >= 20);
+    assert_eq!(g.suzerain_of(minor), Some(0));
+}
+
+// A route slot has value only when the existing capacity is spoken for.
+// Protect a settled queue and a city under pressure, even with an open Hub.
+#[test]
+fn finish_a_market_without_interrupting_the_city_or_duplicating_a_slot() {
+    use civvis::game::Item;
+    use civvis::name;
+    use std::sync::Arc;
+    let mut g = situation();
+    let city = g.player_city_ids(0)[0];
+    district(&mut g, city, (2, 11), "commercial_hub");
+    g.players[0].techs.insert(name!("currency"));
+    g.players[0].civics.insert(name!("foreign_trade"));
+    Arc::make_mut(&mut g.observed_trade_capacity).insert(0, 1);
+    Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        city,
+        civvis::rules::Yields {
+            production: 35.,
+            ..Default::default()
+        },
+    );
+    let build = commerce::prepare(&g, 0).expect("high production Market");
+    assert_eq!(build.reason, "open_route");
+    assert_eq!(
+        build.action,
+        Action::Produce {
+            city,
+            item: Item::Building {
+                building: name!("market")
+            }
+        }
+    );
+    let mut spare = g.clone();
+    Arc::make_mut(&mut spare.observed_trade_capacity).insert(0, 3);
+    assert!(commerce::prepare(&spare, 0).is_none());
+    let mut siege = g.clone();
+    siege.cities.get_mut(&city).unwrap().hp = 100;
+    assert!(commerce::prepare(&siege, 0).is_none());
+    g.apply(0, &build.action).unwrap();
+    assert!(commerce::prepare(&g, 0).is_none());
+}
+
+#[test]
+fn a_public_satellite_cannot_locate_the_hidden_spaceport() {
+    use civvis::game::Spy;
+    let mut g = situation();
+    g.turn = 124;
+    let target = g.player_city_ids(1)[0];
+    let spy = g.next_id;
+    g.next_id += 1;
+    let home = g.player_city_ids(0)[0];
+    g.spies.insert(
+        spy,
+        Spy {
+            id: spy,
+            owner: 0,
+            level: 0,
+            promotions: Default::default(),
+            city: Some(home),
+            ready_turn: g.turn,
+            mission: None,
+            sources_city: None,
+            sources_until: 0,
+            captured_by: None,
+        },
+    );
+    let pad = (14, 12);
+    district(&mut g, target, pad, "spaceport");
+    g.players[1]
+        .science_projects
+        .insert("launch_earth_satellite".to_string());
+    let decide = |g: &Game| {
+        let view = g.player_decision_view(0);
+        let clocks = races::Trends::default().read(&view, 0);
+        races::respond(&view, 0, &clocks)
+    };
+    assert!(!g.player_can_see(0, pad));
+    assert!(decide(&g).is_none());
+    g.spawn_unit("scout", 0, (13, 12));
+    g.players[0].explored.extend([pad, g.cities[&target].pos]);
+    assert!(g.player_can_see(0, pad));
+    let order = decide(&g).expect("the scout sees a launch site");
+    assert_eq!(order.action, Action::AssignSpy { spy, city: target });
+    g.apply(0, &order.action).unwrap();
+    assert!(decide(&g).is_none());
+    g.turn = g.spies[&spy].ready_turn;
+    let mission = decide(&g).expect("already in a known launch city");
+    assert!(
+        matches!(&mission.action,Action::SpyMission{target,mission,..}
+        if target==&pad && mission=="disrupt_rocketry")
+    );
+    g.apply(0, &mission.action).unwrap();
+    assert!(decide(&g).is_none());
+}
+
+#[test]
+fn a_lost_city_or_emergency_cannot_force_a_civic_detour() {
+    use civvis::name;
+    let mut g = situation();
+    let open = g
+        .rules
+        .civics
+        .iter()
+        .filter_map(|(&key, rule)| {
+            (rule.era <= 1
+                && !matches!(
+                    key.as_str(),
+                    "feudalism" | "drama_poetry" | "games_recreation" | "defensive_tactics"
+                ))
+            .then_some(key)
+        })
+        .collect::<Vec<_>>();
+    g.players[0].civics.extend(open);
+    g.players[0].civic = None;
+    let id = g.player_city_ids(0)[0];
+    g.cities.get_mut(&id).unwrap().hp = 60;
+    assert!(opening::civic(&g.player_decision_view(0), 0).is_none());
+    g.players[0].boosted_civics.insert(name!("feudalism"));
+    let order =
+        opening::civic(&g.player_decision_view(0), 0).expect("an earned boost is worth using");
+    assert_eq!(order.reason, "builder_civic");
+    g.apply(0, &order.action).unwrap();
+    assert_ne!(g.players[0].civic.as_deref(), Some("drama_poetry"));
+}
+
+// Exercise persistent players, including their memories of refused orders.
+// Advance only the original history. On each turn the counterfactual host
+// starts with the same player observations and different private state.
+#[test]
+fn decisions_over_multiple_turns_do_not_depend_on_hidden_ledgers_or_host_randomness() {
+    use civvis::ai::BasicAi;
+    use civvis::rng::Rng;
+    use civvis::simultaneous::{
+        remember_refused_settlements, step_observed_cycle_with_receipts, SimultaneousCensus,
+    };
+    use std::num::NonZeroUsize;
+    let cap = NonZeroUsize::new(6);
+    let mut g = Game::new_with(GameOptions {
+        base_ruleset: BaseRuleset::CplPractice,
+        turn_structure: TurnStructure::Simultaneous,
+        seat_cheat_levels: (0..3).map(|pid| (pid, 0)).collect(),
+        barbarians: false,
+        ..GameOptions::new(3, 42, 28, 713037, 250, 0)
+    });
+    g.duel_trades = Some(civvis::game::DuelTrades::CplFfa);
+    g.set_fog_memory(true);
+    let controllers = || {
+        let ours = build("ffa", None, cap.map(NonZeroUsize::get)).unwrap();
+        let mut seats = vec![remember_refused_settlements(ours, cap)];
+        seats.resize_with(g.players.len(), || Box::new(BasicAi::new()));
+        seats
+    };
+    let mut real = controllers();
+    let mut other = controllers();
+    let play = |game: &mut Game, players: &mut Vec<Box<dyn Ai + Send>>| {
+        let mut receipts = vec![];
+        let mut counts = SimultaneousCensus::default();
+        assert!(step_observed_cycle_with_receipts(
+            game,
+            players,
+            &mut counts,
+            cap,
+            &mut receipts
+        ));
+        assert!(!counts.aborted);
+        receipts
+            .into_iter()
+            .filter(|r| r.seat == 0)
+            .map(|r| r.planned)
+            .collect::<Vec<_>>()
+    };
+    let mut changed = 0;
+    let mut submitted = 0;
+    for _ in 0..12 {
+        // Seat zero has finished upkeep. Later seats may have events
+        // depending on host randomness before they ever get to decide.
+        assert_eq!(g.current, 0);
+        let mut twin = g.clone();
+        twin.seed += 192;
+        twin.rng = Rng::new(94 + u64::from(g.turn));
+        for pid in [1, 2] {
+            twin.players[pid].faith += 812.;
+            twin.players[pid].research_progress += 13.;
+            twin.players[pid].civic_progress += 12.;
+            for unit in g.player_unit_ids(pid) {
+                if !g.player_can_see(0, g.units[&unit].pos) {
+                    let u = twin.units.get_mut(&unit).unwrap();
+                    u.xp += 23;
+                    u.moves_left = 0.;
+                    changed += 1;
+                }
+            }
+        }
+        twin.board_written();
+        let plan = play(&mut g, &mut real);
+        assert_eq!(plan, play(&mut twin, &mut other));
+        submitted += plan.len();
+    }
+    assert!(changed >= 12 && submitted >= 12);
+}

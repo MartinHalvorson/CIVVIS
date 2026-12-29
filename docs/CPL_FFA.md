@@ -20,6 +20,9 @@ conclusions.
 
 * `--candidate` is required. `--reference` defaults to `jack`. Use
   [player names](../src/strategies.rs) that support the player view.
+  The [practice players](CPL_FFA_STRATEGY.md) `ffa` and `ffa-raid`
+  can also occupy any seat. Inspect `reviews` in the results to see
+  the reasons and host outcomes for their extra decisions.
 * `--seat` counts from zero through nine. Seat zero is the default. The
   default opponents, in order skipping that seat, are
   `tourist,siege,moonshot,holy,jack,holy,moonshot,siege,tourist`.

@@ -15,8 +15,10 @@ use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 
 mod fronts;
+mod player;
 mod record;
 mod refusals;
+mod review;
 mod stacks;
 mod watch;
 use refusals::Refusal;
@@ -33,7 +35,11 @@ const VICTORIES: VictoryConditions = VictoryConditions {
 };
 const FIELD: &str = "tourist,siege,moonshot,holy,jack,holy,moonshot,siege,tourist";
 
-type Seat = &'static PlayerStrategy;
+#[derive(Clone, Copy)]
+struct Seat {
+    id: &'static str,
+    script: Option<&'static PlayerStrategy>,
+}
 
 struct Practice {
     seed: u64,
@@ -51,7 +57,18 @@ struct Practice {
 }
 
 fn agent(id: &str) -> Result<Seat, String> {
-    strategies::find(id).ok_or_else(|| format!("unknown player {id:?}"))
+    if let Some(row) = strategies::find(id) {
+        return Ok(Seat {
+            id: row.id,
+            script: Some(row),
+        });
+    }
+    let id = player::names()
+        .iter()
+        .copied()
+        .find(|&name| name == id)
+        .ok_or_else(|| format!("unknown player {id:?}"))?;
+    Ok(Seat { id, script: None })
 }
 
 fn leader(game: &Game, seat: usize) -> Option<&str> {
@@ -264,10 +281,19 @@ impl Practice {
         lineup.insert(self.seat, focal);
         let mut ais = Vec::<Box<dyn Ai + Send>>::new();
         let mut separation = Vec::new();
+        let (notes, records) = review::channel();
+        let mut reviews = Vec::new();
         let (reports, check) = std::sync::mpsc::channel();
         let (tx, rx) = std::sync::mpsc::channel();
         for (pid, row) in lineup.iter().enumerate() {
-            let mut ai = row.build();
+            let mut ai = match row.script {
+                Some(script) => script.build(),
+                None => player::build(
+                    row.id,
+                    (pid == self.seat).then(|| notes.clone()),
+                    self.order_limit.map(NonZeroUsize::get),
+                )?,
+            };
             ai.set_fog_honest(true);
             if !ai.uses_player_observation() {
                 return Err(format!("{} requires full-board access", row.id));
@@ -276,6 +302,9 @@ impl Practice {
                 inner: ai,
                 reports: reports.clone(),
             });
+            if row.script.is_none() {
+                ai = civvis::simultaneous::remember_refused_settlements(ai, self.order_limit);
+            }
             if self.order_limit.is_some() || (self.measure && pid == self.seat) {
                 ai = Box::new(watch::Watch {
                     inner: ai,
@@ -333,6 +362,11 @@ impl Practice {
                     }
                 }
             }
+            reviews.extend(records.cycle(
+                &receipts,
+                self.seat,
+                self.order_limit.map(NonZeroUsize::get),
+            )?);
             trace.committed(&g, start, next_id, turn, self.seat);
             fronts.after(&g, turn, self.seat);
         }
@@ -344,7 +378,7 @@ impl Practice {
             .then(|| record::field(&g, g.reported_turn()));
         Ok(json!({
             "separation":separation,"submissions":submissions,"calls_per_seat":self.order_limit.map(|_|calls_per_seat),"field":trace.field,"ending":ending,
-            "arm":arm,"agent":focal.id,"roster":lineup.iter().map(|r|r.id).collect::<Vec<_>>(),
+            "arm":arm,"agent":focal.id,"reviews":reviews,"roster":lineup.iter().map(|r|r.id).collect::<Vec<_>>(),
             "wars":fronts.events,"samples":trace.samples,"towns":trace.towns,"payback":trace.payback,"milestones":trace.milestones,"decisions":trace.decisions,
             "orders":counts,"planning":planning,"trades":trace.trades,"swaps":trace.swaps,"result":{"finished":g.is_finished(),"turn":if g.is_finished(){g.reported_turn()}else{g.turn},
                 "winner":g.winner,"victory":g.victory_label(),"first":g.winner.map(|pid|pid==self.seat)}
