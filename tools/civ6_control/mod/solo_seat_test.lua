@@ -680,6 +680,100 @@ for _, mode in ipairs({"pair", "publish", "frame", "early", "new", "refresh", "m
 	assert(#h.sent == 1 and h.sent[1].as == 1 and h.alpha == .7)
 end
 
+-- On Mac, returning the person to the map also changed the departing
+-- local player's slot to SS_COMPUTER. Its turn was still active. The
+-- game ran its own tactical pass before the interface could end it.
+for _, embedded in ipairs({true, false}) do
+	for _, mode in ipairs({"changed", "unchanged", "gone", "offer", "session"}) do
+		local settings = embedded and {embedded=true, lineup="site"} or {app=true, age=1, lineup="mixed"}
+		settings.changes = true
+		local h = game(0, settings)
+		fire(h.hooks.loaded); h.toFirst()
+		local open = h.X.CivvisSoloOpen
+		local shared, restored, switches = h.shared, 0, 0
+		local switch, tell = shared.PlayerManager.SetLocalPlayerAndObserver, shared.Network.BroadcastPlayerInfo
+		shared.PlayerManager.SetLocalPlayerAndObserver = function(id)
+			assert(h.core)
+			switches = switches + 1
+			switch(id)
+			if id ~= 0 or mode == "unchanged" then return end
+			h.human[1], h.slot[1] = false, 1
+			if mode == "gone" then h.close(1) end
+			if mode == "offer" then h.pending = "0>1" end
+			if mode == "session" then h.sessions["1>0"] = 87 end
+		end
+		shared.Network.BroadcastPlayerInfo = function(id)
+			if id == 1 and h.slot[1] == 3 then
+				assert(h.core and h.localPlayer == 0 and h.observer == 0)
+				restored, h.human[1] = restored + 1, true
+			end
+			tell(id)
+		end
+		h.agent.UI.RequestAction("end")
+		for _ = 1, 15 do h.frame(.05); if open.prepared then break end end
+		assert(open.paired and switches == 2 and h.observer == 0 and #h.sent == 0, mode)
+		assert(restored == (mode == "changed" and 1 or 0), "slot after paired switch: " .. mode)
+		if mode == "changed" or mode == "unchanged" then
+			assert(h.human[1] and h.slot[1] == 3)
+			h.localPlayer = 1; fire(h.hooks.changed, 1)
+			h.localPlayer = 0; fire(h.hooks.changed, 0)
+			assert(h.over and #h.sent == 1 and h.sent[1].as == 1 and h.slot[1] == 3)
+			h.close(1); h.open(2)
+			assert(h.slot[1] == 1 and h.slot[0] == 3 and h.observer == 0)
+		else assert(h.slot[1] == 1) end
+	end
+end
+
+-- The slot table can be a network message ahead of the game core.
+-- The restored seat stays human until deactivation. Its release needs
+-- to reach gameplay by the next turn, when the close is recorded.
+for _, mode in ipairs({"normal", "lost", "repeated", "other", "refused", "stale", "late", "borrowed"}) do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	fire(h.hooks.loaded); h.toFirst()
+	local open = h.X.CivvisSoloOpen
+	local switch = h.shared.PlayerManager.SetLocalPlayerAndObserver
+	h.shared.PlayerManager.SetLocalPlayerAndObserver = function(id)
+		switch(id)
+		if id == 0 then h.human[1], h.slot[1] = false, 1 end
+	end
+	local requests = {}
+	h.shared.Network.BroadcastPlayerInfo = function(id)
+		if id == 1 then requests[#requests + 1] = h.slot[id] end
+	end
+	h.agent.UI.RequestAction("end")
+	for _ = 1, 12 do h.frame(.05); if open.prepared then break end end
+	assert(open.paired and h.slot[1] == 3 and #requests == 1)
+	h.human[1] = true
+	h.localPlayer = 1; fire(h.hooks.changed, 1)
+	h.localPlayer = 0; fire(h.hooks.changed, 0)
+	if mode == "other" then fire(h.hooks.deactivated, 3) end
+	if mode == "refused" then fire(h.hooks.deactivated, 1) end
+	assert(h.slot[1] == 3 and #requests == 1, mode)
+	if mode == "lost" or mode == "stale" or mode == "borrowed" then
+		h.active = nil
+		if mode == "borrowed" then
+			open.borrowed = true
+			fire(h.hooks.deactivated, 1)
+			open.borrowed = nil
+		elseif mode == "stale" then
+			local old = h.X.CivvisSoloMark
+			h.X.CivvisSoloMark = function() error("old context changed another game's slot") end
+			fire(h.hooks.deactivated, 1)
+			h.X.CivvisSoloMark = old
+		end
+		assert(h.slot[1] == 3 and #requests == 1)
+	else
+		h.close(1)
+		if mode == "repeated" then fire(h.hooks.deactivated, 1) end
+		assert(h.slot[1] == 1 and #requests == 2, "late slot release: " .. mode)
+		if mode ~= "late" then h.human[1] = false end
+	end
+	h.open(2)
+	assert(h.X.CivvisSoloOpen ~= open and h.slot[1] == 1 and #requests == (mode == "late" and 3 or 2), mode)
+	assert(requests[1] == 3 and requests[2] == 1 and (mode ~= "late" or requests[3] == 1), mode)
+	assert(h.slot[0] == 3 and h.slot[3] == 1 and h.localPlayer == 0 and h.observer == 0)
+end
+
 -- The last seat has no slot change to separate its last order from
 -- End Turn. On turn 214 the UI said idle before eight movement updates.
 for _, busy in ipairs({false, "brief", "stuck"}) do

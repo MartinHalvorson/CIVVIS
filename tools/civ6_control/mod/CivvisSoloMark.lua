@@ -609,6 +609,17 @@ end
 local canPair = cfg.RequireHarness == true and Events.LocalPlayerChanged ~= nil;
 local moving, combat;
 if canPair then
+	-- A restored slot takes a network update to change. Once the
+	-- turn really ends, request its release in time for the next
+	-- activation. The core still checks it there and closes the turn.
+	if Events.PlayerTurnDeactivated then
+		Events.PlayerTurnDeactivated.Add(function(id)
+			local open = X.CivvisSoloOpen;
+			if not open or id ~= open.seat or not open.reclaimed or open.unmarked or open.borrowed
+					or not thisMark or X.CivvisSoloMark ~= thisMark or Players[id]:IsTurnActive() then return; end
+			open.unmarked = X.CivvisSoloMark(id, false);
+		end);
+	end
 	-- UnitMoveComplete can precede the animation by seconds. On Huge
 	-- t215 it arrived with UnitMoved, then three more seconds of the
 	-- march played while both busy flags were false. Wait for the same
