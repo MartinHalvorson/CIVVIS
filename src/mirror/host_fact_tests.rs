@@ -3181,15 +3181,32 @@ fn live_mirror_sync_matches_rebuild_for_stand_ins_water_units_and_barbarian_clan
     }))
     .unwrap();
     mirror.sync(&snapshot, &state, 0);
-    assert!(mirror.uid_of.contains_key(&101), "newly spawned naval unit on water must sync");
-    assert!(mirror.uid_of.contains_key(&102), "newly spawned Hero stand-in must sync");
-    assert!(mirror.foreign_uid_of.contains_key(&201), "newly spawned Zombie stand-in must sync");
+    assert!(
+        mirror.uid_of.contains_key(&101),
+        "newly spawned naval unit on water must sync"
+    );
+    assert!(
+        mirror.uid_of.contains_key(&102),
+        "newly spawned Hero stand-in must sync"
+    );
+    assert!(
+        mirror.foreign_uid_of.contains_key(&201),
+        "newly spawned Zombie stand-in must sync"
+    );
     assert_eq!(
-        mirror.game.players.iter().filter(|p| p.is_city_state()).count(),
+        mirror
+            .game
+            .players
+            .iter()
+            .filter(|p| p.is_city_state())
+            .count(),
         2,
         "Barbarian Clans mid-game city-state must allocate a seat on sync"
     );
-    assert!(mirror.game.decided.is_some(), "played_on must propagate on sync");
+    assert!(
+        mirror.game.decided.is_some(),
+        "played_on must propagate on sync"
+    );
 }
 
 #[test]
@@ -3209,7 +3226,10 @@ fn heroes_and_products_do_not_wipe_vanilla_great_work_slots() {
     }))
     .unwrap();
     let open = live_open_great_work_slots(&rules, &state).expect("known slots");
-    assert!(open.contains("any"), "Palace slot must remain open: {open:?}");
+    assert!(
+        open.contains("any"),
+        "Palace slot must remain open: {open:?}"
+    );
 
     // Amphitheater has 2 writing slots; two writings fill both and leave none open.
     let full: StateSnapshot = serde_json::from_value(serde_json::json!({
@@ -3225,7 +3245,10 @@ fn heroes_and_products_do_not_wipe_vanilla_great_work_slots() {
     }))
     .unwrap();
     let full_open = live_open_great_work_slots(&rules, &full).expect("known slots");
-    assert!(full_open.is_empty(), "two writings fill Amphitheater: {full_open:?}");
+    assert!(
+        full_open.is_empty(),
+        "two writings fill Amphitheater: {full_open:?}"
+    );
 }
 
 #[test]
@@ -3248,12 +3271,26 @@ fn comet_lake_and_impassable_modded_features_stay_impassable() {
     }]);
     let built = rebuild_from_state(&snapshot, &StateSnapshot::default(), 2, 1, 250, 0);
     for (x, y) in [(2, 2), (3, 2)] {
-        let tile = built.game.map.get(crate::hex::offset_to_axial(x, y)).unwrap();
+        let tile = built
+            .game
+            .map
+            .get(crate::hex::offset_to_axial(x, y))
+            .unwrap();
         let feat = tile.feature.expect("impassable feature stand-in");
-        assert!(built.game.rules.features[&feat].impassable, "({x},{y}) must be impassable");
+        assert!(
+            built.game.rules.features[&feat].impassable,
+            "({x},{y}) must be impassable"
+        );
     }
-    let open = built.game.map.get(crate::hex::offset_to_axial(4, 2)).unwrap();
-    assert_eq!(open.feature, None, "passable unknown feature must stay passable");
+    let open = built
+        .game
+        .map
+        .get(crate::hex::offset_to_axial(4, 2))
+        .unwrap();
+    assert_eq!(
+        open.feature, None,
+        "passable unknown feature must stay passable"
+    );
 }
 
 #[test]
@@ -3261,7 +3298,10 @@ fn modded_unit_names_avoid_unique_suffix_collisions_and_stand_ins_cover_all_comb
     let rules = crate::rules::Rules::embedded();
     assert_eq!(resolved_civvis_unit_name(&rules, "UNIT_MOD_RAIDER"), None);
     assert_eq!(resolved_civvis_unit_name(&rules, "UNIT_ST_WARRIOR"), None);
-    assert_eq!(resolved_civvis_unit_name(&rules, "UNIT_CUSTOM_HUSSAR"), None);
+    assert_eq!(
+        resolved_civvis_unit_name(&rules, "UNIT_CUSTOM_HUSSAR"),
+        None
+    );
     assert_eq!(
         resolved_civvis_unit_name(&rules, "UNIT_EGYPTIAN_CHARIOT_ARCHER").as_deref(),
         Some("maryannu_chariot_archer")
@@ -3328,8 +3368,15 @@ fn sanguine_pact_and_partial_specialists_work_cleanly() {
         .all(|u| !u.contains("GOVERNOR_SANGUINE_PACT")));
     let cid = *built.game.cities.keys().next().unwrap();
     assert_eq!(
-        built.game.observed_city_specialists.get(&cid).map(Vec::as_slice),
+        built
+            .game
+            .observed_city_specialists
+            .get(&cid)
+            .map(Vec::as_slice),
         Some(&["campus".to_string()][..])
     );
-    assert!(built.unmapped.iter().any(|u| u == "DISTRICT_MOD_ACADEMY:specialist"));
+    assert!(built
+        .unmapped
+        .iter()
+        .any(|u| u == "DISTRICT_MOD_ACADEMY:specialist"));
 }

@@ -118,7 +118,8 @@ pub(super) fn apply_seat_rules(game: &mut crate::game::Game, seat: &Seat) {
         game.game_modes.remove("monopolies");
     }
     if seat.modes.iter().any(|id| id == "GAMEMODE_TREE_RANDOMIZER") {
-        game.game_modes.insert("GAMEMODE_TREE_RANDOMIZER".to_owned());
+        game.game_modes
+            .insert("GAMEMODE_TREE_RANDOMIZER".to_owned());
     } else {
         game.game_modes.remove("GAMEMODE_TREE_RANDOMIZER");
     }

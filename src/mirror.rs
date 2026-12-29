@@ -10675,11 +10675,9 @@ impl LiveMirror {
                     }
                 }
                 _ => {
-                    let Some(name) = resolve_mirrored_unit_name(
-                        &self.game.rules,
-                        unit,
-                        &mut self.dropped_units,
-                    ) else {
+                    let Some(name) =
+                        resolve_mirrored_unit_name(&self.game.rules, unit, &mut self.dropped_units)
+                    else {
                         if !is_great_person(&unit.kind) && !self.unmapped.contains(&unit.kind) {
                             self.unmapped.push(unit.kind.clone());
                         }
