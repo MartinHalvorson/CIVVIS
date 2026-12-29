@@ -69,7 +69,7 @@ class Templates(unittest.TestCase):
         assert(L[23][3]({},r,7)==7 and r[1]==481)
         assert(L[23][0]({},r,8)==8 and r[2]==40)
         """
-        subprocess.run(["lua5.1", "-"], input=lua, text=True, check=True, timeout=10)
+        subprocess.run([bench.LUA, "-"], input=lua, text=True, check=True, timeout=10)
 
     def test_entire_numbers_repeat_only_when_every_copy_agrees(self):
         sources = functions(lambda i: f"v78+{i}*F[{i}](m,v)+1.25e-{i}+{i if i % 2 else 47}")
@@ -99,7 +99,7 @@ class Templates(unittest.TestCase):
         local m={[72]=7}
         assert(F[20](m)==54 and F[60](m)==56 and F[21](m)==66 and F[55](m)==124)
         """
-        subprocess.run(["lua5.1", "-"], input=lua, text=True, check=True, timeout=10)
+        subprocess.run([bench.LUA, "-"], input=lua, text=True, check=True, timeout=10)
 
     def test_keep_data_aliases_and_unsafe_or_unprofitable_functions(self):
         self.assertLessEqual(len(planner._ALIASES) + 10 + CAPTURES, 60)
@@ -128,7 +128,7 @@ class Templates(unittest.TestCase):
                 for n=1,{CAPTURES} do assert(values[{len(bindings)}+n]==i+n-1) end
             end
         """
-        subprocess.run(["lua5.1", "-"], input=program, text=True, check=True, timeout=10)
+        subprocess.run([bench.LUA, "-"], input=program, text=True, check=True, timeout=10)
 
     @bench.TOOLS
     def test_void_fallthrough_preserves_early_returns_and_values(self):
