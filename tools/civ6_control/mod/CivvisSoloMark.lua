@@ -132,13 +132,14 @@ end
 -- it, so watch the tile it is over while a rival thinks. On its way to where
 -- we or CameraManager sent it, it never gets farther from there. Any other
 -- move is the person's. Following waits until they have let the map rest for
--- PAUSE seconds, and while a city they opened meanwhile stays selected.
+-- PAUSE seconds, and while a city or unit they inspected stays selected.
 local gaze = { left = 0, PAUSE = 8 };
--- False means the player had no city selected. Nil means we
--- have not seen their selection yet, for example during a reload.
+-- False means nothing selected. Nil means we have not seen the
+-- selection yet, for example during a reload.
 function gaze.selected()
 	local city = UI.GetHeadSelectedCity and UI.GetHeadSelectedCity();
-	return city and city:GetID() or false;
+	local unit = UI.GetHeadSelectedUnit and UI.GetHeadSelectedUnit();
+	return city and city:GetID() or false, unit and unit:GetID() or false;
 end
 function gaze.watch(open, dt)
 	gaze.left = math.max(0, gaze.left - dt);
@@ -155,9 +156,10 @@ function gaze.watch(open, dt)
 	end
 	local wx, wy = UI.GetMapLookAtWorldTarget();
 	local x, y = UI.GetPlotCoordFromWorld(wx, wy);
-	local id = gaze.selected();
+	local id, unit = gaze.selected();
 	if id ~= gaze.city then gaze.opened = id and gaze.city ~= nil; end
-	gaze.city = id;
+	if unit ~= gaze.unit then gaze.picked = unit and gaze.unit ~= nil; end
+	gaze.city, gaze.unit = id, unit;
 	if gaze.x and x and (x ~= gaze.x or y ~= gaze.y) then
 		local goal, far = gaze.goal, Map.GetPlotDistance;
 		-- The last tile may be off by one, for the tilt of the camera.
@@ -245,10 +247,17 @@ local function shows(view)
 	local screen = ContextPtr:LookUpControl("/InGame/" .. view);
 	return screen ~= nil and not screen:IsHidden();
 end
--- SelectedUnit.lua:407-428 clears city selection on both player changes.
--- Remember only the id while the person can still change their mind.
+-- SelectedUnit.lua:109-139,193-201 opens lenses for these units.
+-- Reopening a special lens could repeat its sounds on every handoff.
+function gaze.ordinary(unit, person)
+	if not unit or unit:GetOwner() ~= person or unit:IsDead() or unit:IsDelayedDeath() then return false; end
+	local row, great = GameInfo.Units[unit:GetUnitType()], unit:GetGreatPerson();
+	return row and not row.FoundCity and unit:GetReligiousStrength() == 0 and not (great and great:IsGreatPerson());
+end
+-- SelectedUnit.lua:407-428 clears the selection on both player changes.
+-- Remember only an id while the person can still change their mind.
 local function inspect(open)
-	open.inspected, open.paint = nil, nil;
+	open.inspected, open.inspectedUnit, open.paint = nil, nil, nil;
 	local city = UI.GetHeadSelectedCity and UI.GetHeadSelectedCity();
 	if city and city:GetOwner() == open.person and UI.GetInterfaceMode() == InterfaceModeTypes.SELECTION then
 		open.inspected = city:GetID();
@@ -262,7 +271,13 @@ local function inspect(open)
 		local layer = yields[name] or UILens.CreateLensLayerHash(name);
 		if layer and UILens.IsLayerOn(layer) then paint[layer] = true; end
 	end
-	if next(paint) then open.paint = paint; end
+	if next(paint) then open.paint = paint; return; end
+	-- Leave the unit selected at End Turn to the game's usual cleanup.
+	-- A new pick can also arrive before the next camera sample.
+	local unit = UI.GetHeadSelectedUnit and UI.GetHeadSelectedUnit();
+	if unit and gaze.unit ~= nil and (gaze.picked or unit:GetID() ~= gaze.unit) and gaze.ordinary(unit, open.person) then
+		open.inspectedUnit = unit:GetID();
+	end
 end
 local function mapCovered()
 	return menuUp() or shows("DiplomacyActionView") or shows("DiplomacyDealView") or shows("EndGameMenu");
@@ -274,14 +289,23 @@ end
 local function refocus(open, previous)
 	if not open.paired or not previous.wx or not previous.wy or not UI.LookAtPosition
 			or previous.me ~= open.person or Game.GetLocalObserver() ~= open.person or mapCovered() then return; end
-	local city = gaze.selected();
+	local city, unit = gaze.selected();
 	if city and city ~= open.inspected then return; end
-	if open.inspected and UI.GetHeadSelectedUnit and UI.GetHeadSelectedUnit() then return; end
+	if unit and (open.inspected or (open.inspectedUnit and unit ~= open.inspectedUnit)) then return; end
 	UI.LookAtPosition(previous.wx, previous.wy, true);
 end
 local function reselect(open)
 	if UI.GetHeadSelectedCity() or UI.GetHeadSelectedUnit() or UI.GetInterfaceMode() ~= InterfaceModeTypes.SELECTION
 			or mapCovered() then return; end
+	if open.inspectedUnit then
+		if not open.paired or Game.GetLocalObserver() ~= open.person or not UILens.IsLensActive("Default") then return; end
+		local unit = UnitManager.GetUnit(open.person, open.inspectedUnit);
+		if gaze.ordinary(unit, open.person) and unit:GetID() == open.inspectedUnit then
+			X.CivvisSoloReselect = open;
+			if not pcall(UI.SelectUnit, unit) then X.CivvisSoloReselect = nil; end
+		end
+		return;
+	end
 	-- A city may have fallen in the meantime. Do not move the camera.
 	local city = CityManager.GetCity(open.person, open.inspected);
 	if city and city:GetOwner() == open.person then
@@ -557,7 +581,7 @@ if cfg.RequireHarness == true then
 		end
 		-- CameraManager shows the person a fight of their own all the same.
 		pcall(gaze.watch, open, 0);
-		if not own and (gaze.left > 0 or gaze.opened) then return; end
+		if not own and (gaze.left > 0 or gaze.opened or gaze.picked) then return; end
 		gaze.goal = { x = x, y = y };
 		-- CameraManager.lua:37-61 remembers the prior zoom for the
 		-- person's own battles and restores it at CombatVisEnd. Do the
@@ -745,7 +769,7 @@ if canPair then
 			-- This pair can arrive after the callback wait. If diplomacy
 			-- disabled End Turn, start the wait for acceptance here too.
 			if open.paired and not open.prepared and not open.submitted then open.ending = -0.35; end
-			if open.inspected then pcall(reselect, open); end
+			if open.inspected or open.inspectedUnit then pcall(reselect, open); end
 			pcall(refocus, open, previous);
 		elseif id == open.seat then
 			-- Between callbacks in a single publication keep the person's
@@ -1416,7 +1440,7 @@ local since, seat, peeked, pulsed, drawn = nil, nil, 0, 0, 0;
 ContextPtr:SetUpdate(function(dt)
 	-- Load Game can replace the shared turn before this context shuts down.
 	if X.CivvisSoloMark ~= thisMark then return; end
-	-- Never use a missed city-selection event for a later player click.
+	-- Never use a missed selection event for a later player click.
 	X.CivvisSoloReselect = nil;
 	-- No frame takes longer than five seconds but the one after the computer
 	-- slept. What it slept is not this seat's waiting.
@@ -1518,8 +1542,8 @@ local function endPerson(expected)
 	-- Only the interface can read selection. A click can precede
 	-- the first camera sample while the next rival is thinking.
 	if expected == nil and cfg.RequireHarness == true then
-		local ok, city = pcall(gaze.selected);
-		if ok then gaze.city, gaze.opened = city, false; end
+		local ok, city, unit = pcall(gaze.selected);
+		if ok then gaze.city, gaze.unit, gaze.opened, gaze.picked = city, unit, false, false; end
 	end
 end
 X.CivvisSoloEndPerson = endPerson;
@@ -1539,7 +1563,7 @@ Events.LocalPlayerTurnBegin.Add(function()
 	end
 	local me = home();
 	if me == nil then return; end
-	gaze.city, gaze.opened = nil, nil;
+	gaze.city, gaze.unit, gaze.opened, gaze.picked = nil, nil, nil, nil;
 	if waitHUD then betweenTurns(nil); end
 	local nextSeat = X.CivvisSoloAfter(me);
 	if nextSeat ~= nil and PlayerConfigurations[nextSeat]:GetSlotStatus() == SlotStatus.SS_TAKEN then

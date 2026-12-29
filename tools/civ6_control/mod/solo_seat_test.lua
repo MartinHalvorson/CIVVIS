@@ -1166,6 +1166,68 @@ for _, mode in ipairs({"own", "changed", "closed", "foreign", "lost", "captured"
 	end
 end
 
+-- Selecting a unit during the wait is an inspection. The unit that
+-- happened to be selected at End Turn is not. Let its normal dismissal run.
+for _, mode in ipairs({"inspect", "old", "already", "changed", "closed", "captured", "dead", "dying", "gone",
+		"settler", "faith", "great", "lens", "mode", "menu", "talk", "observer", "unit", "city", "error"}) do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	local ui, selected, current, city, returning = h.shared.UI
+	local function unit(id)
+		return {
+			GetID=function() return id end,
+			GetOwner=function() return (returning and mode == "captured") and 1 or 0 end,
+			IsDead=function() return returning and mode == "dead" end,
+			IsDelayedDeath=function() return returning and mode == "dying" end,
+			GetUnitType=function() return 4 end,
+			GetReligiousStrength=function() return mode == "faith" and 1 or 0 end,
+			GetGreatPerson=function() return {IsGreatPerson=function() return mode == "great" end} end,
+		}
+	end
+	h.shared.GameInfo = {Units={[4]={FoundCity=mode == "settler"}}}
+	h.shared.UILens = {IsLensActive=function(lens) return lens == "Default" and mode ~= "lens" end,
+		CreateLensLayerHash=function() return 1 end, IsLayerOn=function() return false end}
+	ui.GetHeadSelectedCity = function() return city end
+	ui.GetHeadSelectedUnit = function() return current end
+	ui.GetInterfaceMode = function() return mode == "mode" and "move" or "selection" end
+	h.shared.UnitManager.GetUnit = function(owner, id)
+		if owner == 0 and mode ~= "gone" then return unit(id) end
+	end
+	ui.SelectUnit = function(u)
+		if mode == "error" then error("selection unavailable") end
+		selected, current = u:GetID(), u
+	end
+	fire(h.hooks.loaded)
+	if mode == "old" or mode == "already" then current = unit(5) end
+	h.toFirst()
+	if mode == "already" then h.frame(.05) end
+	if mode ~= "old" then current = unit(8) end
+	h.agent.UI.RequestAction("end")
+	local open = h.X.CivvisSoloOpen
+	for _ = 1, 12 do h.frame(.05); if open.prepared then break end end
+	assert(open.prepared and open.paired)
+	if mode == "closed" or mode == "changed" then
+		current = mode == "changed" and unit(9) or nil
+		h.frame(.05)
+	end
+	current, h.localPlayer = nil, 1
+	fire(h.hooks.changed, 1)
+	assert(not selected)
+	returning, h.localPlayer = true, 0
+	if mode == "unit" then current = unit(10) end
+	if mode == "city" then city = {GetID=function() return 10 end} end
+	if mode == "menu" then h.menu = {IsHidden=function() return false end} end
+	if mode == "talk" then h.sessions["0:2"] = 1 end
+	if mode == "observer" then h.observer = 2 end
+	fire(h.hooks.changed, 0)
+	if mode == "inspect" or mode == "changed" or mode == "already" then
+		assert(selected == (mode == "changed" and 9 or 8) and h.X.CivvisSoloReselect == open, mode)
+		h.frame(.05)
+		assert(not h.X.CivvisSoloReselect)
+	else
+		assert(not selected and not h.X.CivvisSoloReselect, mode)
+	end
+end
+
 -- If gameplay already advanced and no UI change arrives, keep the
 -- notification filter until playback drains, then discard it. The
 -- person can still use the map throughout, without another End Turn.
@@ -1185,22 +1247,23 @@ do
 	assert(not h.cover and #h.sent == 0 and h.active == 2)
 end
 
--- Skip the stock city panel's second entrance only on automatic
--- reselection. A real click on that very same city must still animate.
-do
+-- Repeat selection of an inspected item skips its entrance only.
+-- A real click on that same city or unit must still animate.
+for _, kind in ipairs({"City", "Unit"}) do
 	local playing, changed, calls = {}, {}, 0
 	local state = {CivvisSoloMark=function() end}
 	local hidden, production, current = false, false, 8
+	local panel, unit = kind .. "Panel", kind == "Unit"
 	local function finish() calls = calls + 1 end
 	local env = setmetatable({
-		ContextPtr={GetID=function() return "CityPanel" end, IsHidden=function() return hidden end,
+		ContextPtr={GetID=function() return panel end, IsHidden=function() return hidden end,
 			LookUpControl=function() return {IsHidden=function() return not production end} end},
-		Controls={CityPanelAlpha={SetToEnd=finish}, CityPanelSlide={SetToEnd=finish}},
-		UI={GetHeadSelectedCity=function()
+		Controls={[panel.."Alpha"]={SetToEnd=finish}, [panel.."Slide"]={SetToEnd=finish}},
+		UI={["GetHeadSelected"..kind]=function()
 			return current and {GetID=function() return current end, GetOwner=function() return 0 end}
 		end},
 		Game={GetLocalPlayer=function() return 0 end},
-		LuaEvents={CivvisSoloPlaying=event(playing)}, Events={CitySelectionChanged=event(changed)},
+		LuaEvents={CivvisSoloPlaying=event(playing)}, Events={[kind.."SelectionChanged"]=event(changed)},
 		ExposedMembers=state,
 	}, {__index=_G})
 	local name = "ToolTipLoader_CivvisProduction.lua"
@@ -1209,22 +1272,28 @@ do
 	fire(playing); fire(playing)
 	assert(#changed == 1)
 	local function restoring()
-		state.CivvisSoloReselect = {person=0, inspected=8, returned=state.CivvisSoloMark, paired=true}
+		state.CivvisSoloReselect = {person=0, [unit and "inspectedUnit" or "inspected"]=8,
+			returned=state.CivvisSoloMark, paired=true}
 	end
 	local function pick(id, owner) fire(changed, owner or 0, id, 0, 0, 0, true) end
 	pick(8); assert(calls == 0)
 	restoring(); fire(changed, 0, 8, 0, 0, 0, false)
+	-- On the second handoff the game reported the previous unit
+	-- before delivering the event for the actual head selection.
+	if unit then pick(7) end
 	pick(8); pick(8)
 	assert(calls == 2 and not state.CivvisSoloReselect)
-	restoring(); pick(9); pick(8)
+	if not unit then
+		restoring(); pick(9); pick(8)
+		restoring(); production = true; pick(8); production = false
+	end
 	restoring(); pick(8, 1)
 	restoring(); hidden = true; pick(8); hidden = false
-	restoring(); production = true; pick(8); production = false
 	restoring(); current = 9; pick(8); current = 8
 	restoring(); state.CivvisSoloMark = function() end; pick(8)
 	restoring(); state.CivvisSoloReselect.paired = nil; pick(8)
-	restoring(); env.Controls.CityPanelSlide = nil; pick(8)
-	assert(calls == 2, "do not skip other city panel animations")
+	restoring(); env.Controls[panel.."Slide"] = nil; pick(8)
+	assert(calls == 2, "do not skip other " .. kind .. " panel animations")
 end
 
 -- The tooltip extension loads several times before the production
@@ -1602,28 +1671,32 @@ do
 	assert(at[1]==33 and at[2]==20, "the handoff keeps the person's place")
 end
 -- A click can arrive before the first update of a rival's turn.
--- A city carried over from our own turn still permits following.
-for _, mode in ipairs({"carried", "first", "changed", "closed", "late"}) do
+-- A selection carried over from our own turn still permits following.
+local function inspection(kind, mode)
 	local h = game(0, {embedded=true, lineup="site"})
-	local city = (mode == "carried" or mode == "changed" or mode == "closed") and 7 or nil
+	local item = (mode == "carried" or mode == "changed" or mode == "closed") and 7 or nil
 	h.shared.Options = {GetUserOption=function() return 1 end}
 	h.shared.UserConfiguration = {IsQuickMovement=function() return false end}
 	h.shared.PlayersVisibility = {[0]={IsVisible=function() return true end, IsUnitVisible=function() return true end}}
 	h.shared.UnitManager.GetUnit = function() return {GetX=function() return 8 end, GetY=function() return 5 end} end
-	h.shared.UI.GetHeadSelectedCity = function() return city and {GetID=function() return city end} end
+	h.shared.UI["GetHeadSelected"..kind] = function() return item and {GetID=function() return item end} end
 	fire(h.hooks.loaded); h.toFirst()
 	if mode == "late" then h.frame(.04) end
-	if mode == "closed" then city = nil
-	elseif mode ~= "carried" then city = 8 end
+	if mode == "closed" then item = nil
+	elseif mode ~= "carried" then item = 8 end
 	h.frame(.04)
 	local function follows()
 		h.camera = nil
 		fire(h.hooks.move, 1, 42, 8, 5)
 		return h.camera ~= nil
 	end
-	assert(follows() == (mode == "carried" or mode == "closed"), "inspecting city at first update: " .. mode)
-	city = nil; h.frame(.04)
-	assert(follows(), "following after city closed")
+	assert(follows() == (mode == "carried" or mode == "closed"), "inspecting " .. kind .. " at first update: " .. mode)
+	item = nil; h.frame(.04)
+	assert(follows(), "following after closing " .. kind)
+end
+for _, mode in ipairs({"carried", "first", "changed", "closed", "late"}) do
+	inspection("City", mode)
+	inspection("Unit", mode)
 end
 -- The remaining fixtures use desktop, missing-app and scripted seats
 -- that the Workshop loader does not create. Let the source harness set
