@@ -87,3 +87,37 @@ fn a_culture_seat_at_a_large_table_plays_science() {
         crate::game::VictoryConditions::parse("culture,domination,score").unwrap();
     assert_eq!(lane(&g), Some(VictoryTarget::Culture), "no Science");
 }
+
+/// Beside other CIVVIS rivals in Civilization VI it goes on level terms and
+/// with Barbarians too, from eight players on. A seat alone among the game's
+/// own computers, a smaller table and teams keep Culture.
+#[test]
+fn a_culture_rival_of_the_mod_at_a_large_table_plays_science() {
+    let lane = |players: usize, seats: usize, live: bool, teams: bool| {
+        let mut g = Game::new_full(players, 96, 60, 936_812, 250, 0, true);
+        g.difficulty = "prince".into();
+        if teams {
+            for player in g.players.iter_mut().take(players) {
+                player.team = Some(player.id % 2);
+            }
+        }
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        if live {
+            ai.set_keeps_its_assignment();
+        }
+        let seat = TableSeat {
+            victory: Some(VictoryTarget::Culture),
+            names_it_late: false,
+            no_prophet: false,
+        };
+        ai.sit_at(vec![seat; seats], 0);
+        ai.hand_over_the_deity_culture_lane(&g, 0);
+        ai.victory_target
+    };
+    let culture = Some(VictoryTarget::Culture);
+    assert_eq!(lane(8, 7, true, false), Some(VictoryTarget::Science));
+    assert_eq!(lane(7, 6, true, false), culture, "seven players");
+    assert_eq!(lane(8, 1, true, false), culture, "alone of ours");
+    assert_eq!(lane(8, 7, false, false), culture, "on civvis.ai");
+    assert_eq!(lane(8, 7, true, true), culture, "in teams");
+}
