@@ -35,7 +35,7 @@ local function fire(list, ...) for _, f in ipairs(list) do f(...) end end
 -- acts without the CIVVIS program (`set.age`: its last beat, nil for none).
 local function game(refuse, set, X0)
 	local g = { pacts = {}, slot = {}, human = {}, active = nil, localPlayer = 0, refuse = refuse or 0,
-		sent = {}, closed = {}, sessions = {}, finished = 0, log = {}, talks = {}, deals = {}, acts = {}, tables = {}, purse = 1000, saved = {}, titles = {} }
+		sent = {}, closed = {}, sessions = {}, finished = 0, log = {}, talks = {}, deals = {}, acts = {}, tables = {}, purse = 1000 }
 	function g.table(a, b)
 		local key = a .. ">" .. b
 		g.tables[key] = g.tables[key] or {}
@@ -104,11 +104,9 @@ local function game(refuse, set, X0)
 				SetHasAllied = function(_, to, kind) assert(type(kind) == "number" and g.core); g.pacts[#g.pacts + 1] = id .. "+" .. to .. " " .. kind end,
 			} end,
 			GetUnits = function() return { Members = function() return pairs({ {}, {} }) end } end,
-			GetProperty = function(_, key) return g.saved[id .. key] end,
-			SetProperty = function(_, key, value) assert(g.core or not g.active or g.starting); g.saved[id .. key] = value end,
 			GetGovernors = function() return {
-				GetGovernorPoints = function() return g.titles[id] or 0 end, GetGovernorPointsSpent = function() return 1 end,
-				ChangeGovernorPoints = function(_, n) g.titles[id] = (g.titles[id] or 0) + n end,
+				GetGovernorPoints = function() return g.titles or 2 end, GetGovernorPointsSpent = function() return 2 end,
+				GetGovernorList = function() return true, { { GetAssignedCity = function() return not g.idle and {} or nil end } } end,
 			} end,
 		}
 	end
@@ -401,8 +399,7 @@ local function game(refuse, set, X0)
 	-- The game opens a turn: as a person's when the seat was marked before it.
 	function g.open(id)
 		g.active, g.over, g.human[id] = id, nil, g.slot[id] == 3
-		g.starting = true; fire(hooks.started, id); g.starting = nil
-		fire(hooks.complete, id); fire(hooks.activated, id)
+		fire(hooks.started, id); fire(hooks.complete, id); fire(hooks.activated, id)
 		if id == 0 then fire(hooks.begin) end
 		-- What waited for the person comes up while the core opens their turn.
 		if g.unheard and not g.deaf then local from = g.unheard; g.unheard = nil; fire(hooks.said, from, 0, g.saying) end
@@ -914,13 +911,12 @@ end
 -- change stops the game while it sends the whole known map again. The seat is let go
 -- and its talk closed in one update, and End Turn stays the way out of all the rest.
 for _, embedded in ipairs({true, false}) do
-	for _, mode in ipairs({"quiet", "deaf", "refused", "words", "marked", "talking", "early"}) do
+	for _, mode in ipairs({"quiet", "deaf", "refused", "words", "marked", "talking", "early", "title", "idle"}) do
 		local settings = embedded and {embedded=true, lineup="site"} or {app=true, age=1, lineup="mixed"}
 		settings.changes, settings.quiet = true, true
 		local h = game(0, settings)
 		fire(h.hooks.loaded); h.toFirst()
 		local open, shared = h.X.CivvisSoloOpen, h.shared
-		h.titles[1] = 3
 		local switches, settled = 0, 0
 		local switch, close = shared.PlayerManager.SetLocalPlayerAndObserver, shared.DiplomacyManager.CloseSession
 		shared.PlayerManager.SetLocalPlayerAndObserver = function(id) switches = switches + 1; switch(id) end
@@ -928,8 +924,6 @@ for _, embedded in ipairs({true, false}) do
 			assert(h.core and pid == 1 and h.slot[1] == 3 and #h.closed == 0); settled = settled + 1
 		end
 		shared.DiplomacyManager.CloseSession = function(id)
-			-- Civ VI's own AI spends a title it finds, and moves Governors to suit.
-			if id ~= 77 then assert(h.titles[1] == 1, "no title in its hands") end
 			if id ~= 77 then assert(h.slot[1] == (mode == "deaf" and 3 or 1), "let go in the update that closes the talk") end
 			if mode == "refused" then
 				h.closed[#h.closed + 1] = id
@@ -941,6 +935,9 @@ for _, embedded in ipairs({true, false}) do
 		if mode == "marked" then for id = 3, 5 do h.slot[id], h.human[id] = 3, true end end
 		if mode == "talking" then for id = 3, 5 do h.sessions[id .. ">1"] = 77 end end
 		if mode == "early" then h.changing = true end
+		-- Civ VI's own AI would spend the title, or place the Governor.
+		if mode == "title" then h.titles = 3 end
+		if mode == "idle" then h.idle = true end
 		h.agent.UI.RequestAction("end")
 		for _ = 1, 60 do
 			h.frame(.05)
@@ -952,7 +949,6 @@ for _, embedded in ipairs({true, false}) do
 			assert(h.slot[2] == 3 and h.localPlayer == 0 and h.observer ~= 1, "the seat after it is ready")
 			h.close(1); h.open(2)
 			assert(h.slot[1] == 1 and h.X.CivvisSoloOpen ~= open)
-			assert(h.titles[1] == 3, "and has its titles back")
 		else
 			assert(open.paired and open.presses == 1 and switches == 2 and h.slot[1] == 3, "End Turn as before: " .. mode)
 			assert(#h.talks == ((mode == "deaf" or mode == "refused") and 1 or 0), mode)
@@ -961,7 +957,6 @@ for _, embedded in ipairs({true, false}) do
 			h.localPlayer = 1; fire(h.hooks.changed, 1)
 			h.localPlayer = 0; fire(h.hooks.changed, 0)
 			assert(h.over and #h.sent == 1 and h.sent[1].as == 1, mode)
-			h.close(1); h.open(2); assert(h.titles[1] == 3, mode)
 		end
 	end
 end

@@ -146,19 +146,8 @@ X.CivvisSoloRelease = function(expected)
 	clear(open.seat);
 end
 
--- Give back the Governor titles set aside while a seat was let go (`CivvisSoloSettle`).
-local function returnTitles()
-	for _, id in ipairs(PlayerManager.GetAliveMajorIDs()) do
-		local left = Players[id]:GetProperty("CivvisTitles") or 0;
-		if left > 0 then
-			Players[id]:SetProperty("CivvisTitles", 0);
-			Players[id]:GetGovernors():ChangeGovernorPoints(left);
-		end
-	end
-end
 GameEvents.PlayerTurnStarted.Add(function(pid)
 	-- A turn that has started can no longer be handed to the engine.
-	pcall(returnTitles);
 	active = pid;
 	local loading = X.CivvisSoloLoading;
 	if loading then loading.active, loading.ended = pid, nil; end
@@ -386,17 +375,6 @@ GameEvents.CivvisSoloSettle.Add(function(pid)
 	local open = X.CivvisSoloOpen;
 	if type(open) ~= "table" or open.seat ~= pid or open.quiet ~= "asked" or not Players[pid]:IsTurnActive() then return; end
 	settle(open);
-	-- For the moment the seat is a computer's, Civ VI's own AI spends a Governor title that
-	-- is left and moves the others round to suit (18 of 80 turns on a Huge map). With no
-	-- title it has no such turn to play. The count is a saved property, so a save made
-	-- now still gives the titles back.
-	pcall(function()
-		local governors = Players[pid]:GetGovernors();
-		local left = governors:GetGovernorPoints() - governors:GetGovernorPointsSpent();
-		if left <= 0 then return; end
-		Players[pid]:SetProperty("CivvisTitles", (Players[pid]:GetProperty("CivvisTitles") or 0) + left);
-		governors:ChangeGovernorPoints(-left);
-	end);
 	open.quiet = "settled";
 end);
 

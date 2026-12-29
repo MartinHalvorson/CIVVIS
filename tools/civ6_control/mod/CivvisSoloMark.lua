@@ -1447,6 +1447,25 @@ end
 -- opens a talk with another rival, met or not, lets go of the seat and closes the talk,
 -- both in the same update. City-states do not talk. Whatever stands in the way leaves the turn to End Turn (`press`),
 -- and so does `CivvisSoloSwitch`, which only a test sets, to compare the two on one build.
+--
+-- For that moment Civ VI's own AI has the seat. It has no plans (CivvisSolo.sql) and no
+-- moves, and left cities, cards and 5,000 gold alone, but it spends a Governor title that
+-- is left, places an idle Governor and moves the others round to suit: 14 of the 17 turns
+-- that had one. So a seat with either ends its turn the old way. A title cannot be set
+-- aside: `ChangeGovernorPoints` ignores a negative number.
+local function governed(seat)
+	local ok, busy = pcall(function()
+		local governors = Players[seat]:GetGovernors();
+		if governors == nil then return false; end
+		if governors:GetGovernorPoints() > governors:GetGovernorPointsSpent() then return true; end
+		local _, list = governors:GetGovernorList();
+		for _, governor in ipairs(list or {}) do
+			if governor:GetAssignedCity() == nil then return true; end
+		end
+		return false;
+	end);
+	return ok and not busy;
+end
 local function partner(open)
 	for _, id in ipairs(PlayerManager.GetAliveMajorIDs()) do
 		if id ~= open.seat and id ~= open.person and id ~= open.marked and not Players[id]:IsHuman()
@@ -1459,7 +1478,7 @@ local function quietly(open, dt)
 	local seat = open.seat;
 	if open.quiet == nil then
 		if not canPair or X.CivvisSoloSwitch == true or open.presses or open.borrowed or open.words or open.close ~= "agent"
-				or not Players[seat]:IsTurnActiveComplete() then return false; end
+				or not Players[seat]:IsTurnActiveComplete() or not governed(seat) then return false; end
 		open.partner = partner(open);
 		if open.partner == nil then return false; end
 		open.quiet, open.quietFor = "asked", 0;
