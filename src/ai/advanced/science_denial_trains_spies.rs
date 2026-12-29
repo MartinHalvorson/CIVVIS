@@ -104,7 +104,9 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        if self.spaceport_guard_spy_committed(g, pid, cid, plan, item) {
+        if self.spaceport_guard_spy_committed(g, pid, cid, plan, item)
+            || self.planning_space_denial_spy_committed(g, pid, cid, plan, item)
+        {
             return true;
         }
         if !self.science_denial_trains_spies
