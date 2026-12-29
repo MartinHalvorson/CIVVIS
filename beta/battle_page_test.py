@@ -182,9 +182,13 @@ class SetupPage(unittest.TestCase):
             "select a unit",
             "HUD and audio normally stay steady",
             "Fair trades & turn speed tips",
+            "push back against runaway leaders",
             "Faster CIVVIS turns",
             "Built-in victory threat alerts",
+            "Germany Needs One More Launch",
             "Portrait hover & offline Your Elo",
+            "Lv 4 (Prince) CIVVIS MoonshotMaven",
+            "Your Elo · 1580",
         ):
             self.assertIn(note, visible)
         source = (ROOT / "src" / "strategies.rs").read_text(encoding="utf-8")
