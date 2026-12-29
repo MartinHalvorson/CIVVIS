@@ -92,3 +92,40 @@ fn no_pillage_is_worth_more_than_its_bound_and_the_same_target_wins() {
         .map(|(value, target, _)| (value, target));
     assert_eq!(chosen, brute);
 }
+
+/// One raid takes one thing, and the bound says which: the dearest building of the district,
+/// then the next, then the district. What stands elsewhere in the city adds nothing.
+#[test]
+fn a_district_is_bounded_by_the_one_thing_the_raid_takes() {
+    let (mut game, bomber) = front();
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    let campus = crate::name!("campus");
+    let (id, target) = (game.cities.values())
+        .find_map(|city| Some((city.id, *city.districts.get(&campus)?)))
+        .unwrap();
+    let city = game.cities.get_mut(&id).unwrap();
+    for building in ["university", "monument", "granary", "water_mill"] {
+        city.buildings.push(crate::name::Name::new(building));
+    }
+    game.board_written();
+    let price = |game: &Game, building: &str| 80.0 + game.rules.buildings[building].cost * 0.32;
+    let worth = [price(&game, "university"), price(&game, "library"), 175.0];
+    for (taken, worth) in worth.into_iter().enumerate() {
+        let value = ai.air_pillage_value(&game, 0, bomber, target);
+        let bound = ai.air_pillage_bound(&game, 0, target);
+        assert!(
+            (value - worth).abs() < 1e-9,
+            "raid {taken}: {value}, not {worth}"
+        );
+        assert!(
+            (bound - worth - 1.0).abs() < 1e-9,
+            "raid {taken}: {bound} for {worth}"
+        );
+        let unit = bomber;
+        game.apply(0, &Action::AirPillage { unit, target }).unwrap();
+        let sortie = game.units.get_mut(&bomber).unwrap();
+        (sortie.moves_left, sortie.attacks_left) = (1.0, 1);
+        game.board_written();
+    }
+    assert_eq!(ai.air_pillage_bound(&game, 0, target), 1.0);
+}
