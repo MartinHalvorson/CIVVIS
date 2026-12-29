@@ -594,6 +594,12 @@ impl AdvancedAi {
             {
                 return true;
             }
+            if matches!(card, "resource_management" | "military_command_center")
+                && slot == "military"
+                && matches!(current, "military_research" | "logistics")
+            {
+                return true;
+            }
         }
         // Late core Science multipliers (`five_year_plan`,
         // `rationalism`) may displace a lower-ranked ordinary

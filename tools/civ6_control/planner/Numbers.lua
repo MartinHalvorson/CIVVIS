@@ -30,18 +30,24 @@ do
     -- form 256*x + y from successively longer low portions of x and y.
     -- Subtracting consecutive sums cancels both lower portions, including
     -- any carry. Even the last sum is below 2^41, exact in a Lua number.
+    -- For AND and OR, compute the shared bits a half word at a time.
+    -- If either input fits in 16 bits the high bytes have no bits in
+    -- common. Keep the lookup table in a register for repeated reads.
     function N.band(x, y)
         if x == 0 or y == 0 then return 0 end
         if x == y then return x end
         if x < 256 then return O[x * 256 + y % 256] end
         if y < 256 then return O[x % 256 * 256 + y] end
+        local bytes = O
         local z = x * 256
         local a = z % 65536 + y % 256
         local b = z % 16777216 + y % 65536
+        local low = bytes[a] + bytes[(b - a) / 256] * 256
+        if x < 65536 or y < 65536 then return low end
         local c = z % 4294967296 + y % 16777216
-        return O[a] + O[(b - a) / 256] * 256
-            + O[(c - b) / 65536] * 65536
-            + O[(z + y - c) / 16777216] * 16777216
+        return low
+            + bytes[(c - b) / 65536] * 65536
+            + bytes[(z + y - c) / 16777216] * 16777216
     end
     -- (x OR y) AND 0x80808080. Only the top bit of each byte is
     -- needed. Keep the full numeric result even outside a branch.
@@ -74,13 +80,16 @@ do
         if x == 0 then return y end
         if y < 256 then return x + y - O[x % 256 * 256 + y] end
         if x < 256 then return x + y - O[x * 256 + y % 256] end
+        local bytes = O
         local z = x * 256
         local a = z % 65536 + y % 256
         local b = z % 16777216 + y % 65536
+        local low = bytes[a] + bytes[(b - a) / 256] * 256
+        if x < 65536 or y < 65536 then return x + y - low end
         local c = z % 4294967296 + y % 16777216
-        return x + y - (O[a] + O[(b - a) / 256] * 256
-            + O[(c - b) / 65536] * 65536
-            + O[(z + y - c) / 16777216] * 16777216)
+        return x + y - (low
+            + bytes[(c - b) / 65536] * 65536
+            + bytes[(z + y - c) / 16777216] * 16777216)
     end
     -- Only the zero test of (a XOR b) OR (c XOR d). Evaluate both
     -- pairs even if the first differs. An out-of-bounds load gives nil.
@@ -89,19 +98,21 @@ do
         return a == b and c == d and 0 or 1
     end
     function N.bxor(x, y)
-        if x == y then return 0 end
-        if y == 0 then return x end
         if x == 0 then return y end
-        if y == 4294967295 then return 4294967295 - x end
+        if y == 0 then return x end
+        if x == y then return 0 end
         if x < 256 then return x + y - 2 * O[x * 256 + y % 256] end
         if y < 256 then return x + y - 2 * O[x % 256 * 256 + y] end
+        if y == 4294967295 then return 4294967295 - x end
+        if x == 4294967295 then return 4294967295 - y end
+        local bytes = O
         local z = x * 256
         local a = z % 65536 + y % 256
         local b = z % 16777216 + y % 65536
         local c = z % 4294967296 + y % 16777216
-        return x + y - (O[a] + O[(b - a) / 256] * 256
-            + O[(c - b) / 65536] * 65536
-            + O[(z + y - c) / 16777216] * 16777216) * 2
+        return x + y - (bytes[a] + bytes[(b - a) / 256] * 256
+            + bytes[(c - b) / 65536] * 65536
+            + bytes[(z + y - c) / 16777216] * 16777216) * 2
     end
 
     -- Lookup indices often take just a few bits of a pair of XORed

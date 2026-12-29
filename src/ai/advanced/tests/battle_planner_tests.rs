@@ -8525,3 +8525,163 @@ fn the_vanguard_stays_in_place_and_counts_for_the_same_city() {
     ai.disable_vanguard_holds_the_opening();
     assert_eq!(ai.staged_campaign_units(&g, 0, 1, at), vec![rear]);
 }
+
+#[test]
+fn bbg_great_people_affinity_and_patronage_cover_bbg_science_culture_and_answering_domination() {
+    let mut bbg_opts = crate::game::GameOptions::new(2, 24, 16, 4201, 250, 0);
+    bbg_opts.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    let mut bbg = Game::new_with(bbg_opts);
+    let mut gs = Game::new(2, 24, 16, 4201, 250, 0);
+
+    // 1. Live affinity prices BBG-buffed Great People while keeping Stock GS unchanged.
+    for (kind, person, expected_bbg, expected_gs) in [
+        ("scientist", "ibn_khaldun", 3.2, 0.85),
+        ("scientist", "dmitri_mendeleev", 3.1, 2.3),
+        ("scientist", "margaret_mead", 2.8, 0.85),
+        ("general", "sudirman", 2.6, 0.85),
+        ("engineer", "mimar_sinan", 1.6, 0.15),
+    ] {
+        bbg.players[0]
+            .live_great_person_offer_individuals
+            .insert(kind.into(), person.into());
+        gs.players[0]
+            .live_great_person_offer_individuals
+            .insert(kind.into(), person.into());
+        assert_eq!(
+            AdvancedAi::science_live_great_person_affinity(&bbg, 0, kind),
+            Some(expected_bbg),
+            "BBG live affinity for {kind}/{person}"
+        );
+        assert_eq!(
+            AdvancedAi::science_live_great_person_affinity(&gs, 0, kind),
+            Some(expected_gs),
+            "Stock GS live affinity for {kind}/{person}"
+        );
+    }
+
+    // 2. BBG Science seat snipes live Sudirman (+2 Aluminum/turn) with Faith,
+    // and BBG Culture seat snipes Jamsetji Tata (+50 Campus Tourism) in the
+    // Industrial Era while Stock GS Culture holds Faith for creators.
+    let cap_pos = bbg.units[&bbg.player_unit_ids(0)[0]].pos;
+    let cap = bbg.found_city_for(0, cap_pos, None);
+    let free: Vec<Pos> = bbg.cities[&cap]
+        .owned_tiles
+        .iter()
+        .copied()
+        .filter(|pos| *pos != cap_pos && bbg.map.tiles[pos].district.is_none())
+        .collect();
+    for (idx, district) in [
+        crate::name!("campus"),
+        crate::name!("commercial_hub"),
+        crate::name!("encampment"),
+        crate::name!("spaceport"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let pos = free[idx];
+        bbg.map.tiles.get_mut(&pos).unwrap().district = Some(district);
+        bbg.cities
+            .get_mut(&cap)
+            .unwrap()
+            .districts
+            .insert(district, pos);
+    }
+    bbg.world_era = 5;
+    bbg.players[0].gold = 0.0;
+    bbg.players[0].techs.insert(crate::name!("rocketry"));
+    bbg.players[0].civics.insert(crate::name!("conservation"));
+
+    // BBG Science seat patronizes Sudirman with Faith.
+    let mut g_sudirman = bbg.clone();
+    g_sudirman.players[0].live_great_person_offers =
+        Some(["general".to_string()].into_iter().collect());
+    g_sudirman.players[0]
+        .live_great_person_offer_individuals
+        .clear();
+    g_sudirman.players[0]
+        .live_great_person_offer_individuals
+        .insert("general".into(), "sudirman".into());
+    let gen_price = g_sudirman
+        .great_person_patronage_price(0, "general", "faith")
+        .unwrap();
+    g_sudirman.players[0].faith = gen_price + 400.0;
+    let sci_ai = AdvancedAi::targeting(VictoryTarget::Science);
+    sci_ai.advanced_great_people(&mut g_sudirman, 0, GrandStrategy::Science);
+    assert_eq!(
+        g_sudirman.players[0]
+            .gp_claimed
+            .get("general")
+            .copied()
+            .unwrap_or(0),
+        1,
+        "BBG Science seat must patronize Sudirman (+2 Aluminum/turn) with Faith"
+    );
+
+    // BBG Culture seat patronizes Jamsetji Tata (+50 Campus Tourism) in Era 5
+    // even past Conservation, whereas frozen legacy does not.
+    let mut g_tata = bbg.clone();
+    g_tata.players[0].live_great_person_offers =
+        Some(["merchant".to_string()].into_iter().collect());
+    g_tata.players[0]
+        .live_great_person_offer_individuals
+        .clear();
+    g_tata.players[0]
+        .live_great_person_offer_individuals
+        .insert("merchant".into(), "jamsetji_tata".into());
+    let merch_price = g_tata
+        .great_person_patronage_price(0, "merchant", "faith")
+        .unwrap();
+    g_tata.players[0].faith = merch_price + 2_000.0;
+    let cul_ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    cul_ai.advanced_great_people(&mut g_tata, 0, GrandStrategy::Culture);
+    assert_eq!(
+        g_tata.players[0]
+            .gp_claimed
+            .get("merchant")
+            .copied()
+            .unwrap_or(0),
+        1,
+        "BBG Culture seat must patronize Jamsetji Tata (+50 Campus Tourism)"
+    );
+
+    // 3. Answering Domination seat (`raced_target() == Some(Science)`) snipes
+    // Wernher von Braun from zero GPP just like a dedicated Science seat.
+    let mut g_dom = bbg;
+    g_dom.players[0].live_great_person_offers =
+        Some(["engineer".to_string()].into_iter().collect());
+    g_dom.players[0].live_great_person_offer_individuals.clear();
+    g_dom.players[0]
+        .live_great_person_offer_individuals
+        .insert("engineer".into(), "wernher_von_braun".into());
+    let eng_price = g_dom
+        .great_person_patronage_price(0, "engineer", "faith")
+        .unwrap();
+    g_dom.players[0].faith = eng_price + 400.0;
+    let mut dom_ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    dom_ai.domination_joins_the_race = true;
+    dom_ai.science_drive = Some(crate::ai::advanced::science_victory_drive::ScienceDrive {
+        since: 100,
+        reviewed: 100,
+        standing: crate::ai::advanced::science_victory_drive::ScienceStanding {
+            own_science: 400.0,
+            best_rival_science: 300.0,
+            own_techs: 50,
+            best_rival_techs: 45,
+        },
+        launch_city: Some(cap),
+        assigned: false,
+        answering: true,
+    });
+    assert_eq!(dom_ai.raced_target(), Some(VictoryTarget::Science));
+    dom_ai.advanced_great_people(&mut g_dom, 0, GrandStrategy::Conquest);
+    assert_eq!(
+        g_dom.players[0]
+            .gp_claimed
+            .get("engineer")
+            .copied()
+            .unwrap_or(0),
+        1,
+        "answering Domination seat racing Science must snipe Wernher von Braun"
+    );
+}

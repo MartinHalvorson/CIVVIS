@@ -4531,7 +4531,7 @@ impl AdvancedAi {
     }
 
     /// Versions two and three lay out the positions plan.
-    fn positions_plan_on(&self) -> bool {
+    pub(super) fn positions_plan_on(&self) -> bool {
         self.battle_planner_2 || self.battle_planner_3
     }
 
@@ -4665,7 +4665,7 @@ impl AdvancedAi {
     /// is off — so a melee capture is threatened on the next turn. When
     /// `defend-force-holds-the-city-2` is on, broken-wall cities (`wall_hp == 0`)
     /// stay owned by that hold system instead.
-    fn wall_breach_imminent(&self, g: &Game, city: &crate::game::City) -> bool {
+    pub(super) fn wall_breach_imminent(&self, g: &Game, city: &crate::game::City) -> bool {
         let max_wall_hp = g.city_max_wall_hp(city).max(city.wall_hp);
         if max_wall_hp <= 0 {
             return false;

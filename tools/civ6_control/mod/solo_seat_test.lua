@@ -1149,6 +1149,50 @@ for _, mode in ipairs({"closing", "gone", "delayed", "pending", "active", "settl
 	end
 end
 
+-- The final camera target is already right while the map still slides
+-- under it. Do not jump straight to that target in the middle of a glide.
+local function glide(mode)
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	local ui = h.shared.UI
+	local px, zoom, calls = 364, .51, 0
+	ui.GetMapZoom = function() return zoom end
+	ui.GetWorldFromNormalizedScreenPos_NoWrap = function()
+		if mode == "unavailable" then error("no projection") end
+		return px, 274
+	end
+	ui.LookAtPosition = function(x,y,now)
+		assert(x == 117 and y == 34 and now and h.localPlayer == 0)
+		calls = calls + 1
+	end
+	fire(h.hooks.loaded); h.toFirst(); h.frame(.05)
+	h.agent.UI.RequestAction("end")
+	local open = h.X.CivvisSoloOpen
+	if mode == "timeout" then open.close = "timeout" end
+	for i = 1, 25 do
+		if mode == "pan" or mode == "timeout" or (mode == "glide" and i < 8) then px = px + 5 end
+		if mode == "zoom" and i < 8 then zoom = zoom - .01 end
+		if mode == "jitter" then px = px - .002 end
+		h.frame(.05)
+		if open.prepared then
+			assert(open.paired and open.presses == 1 and calls == 0)
+			h.localPlayer = 1; fire(h.hooks.changed, 1)
+			h.localPlayer = 0; fire(h.hooks.changed, 0)
+			assert(calls == 1, mode)
+			return i
+		end
+	end
+	error("pan blocked turn end")
+end
+do
+	local still = glide("still")
+	assert(glide("glide") == 8, "wait until the projected map stops")
+	assert(glide("zoom") == 8, "wait through zoom")
+	assert(glide("pan") == still + 14, "a continuous drag gets a bounded wait")
+	for _,mode in ipairs({"jitter", "unavailable", "timeout"}) do
+		assert(glide(mode) == still, mode)
+	end
+end
+
 -- The native camera queues a trip to the capital during a paired
 -- return. Reassert the last world target even if it still looks right.
 for _, mode in ipairs({"still", "moved", "split", "follow", "attack", "advanced", "menu", "city", "observer", "reload", "missing"}) do
@@ -1706,41 +1750,53 @@ do
 	assert(release(4, 322) == 2, "never defer 192 MB of new allocations")
 	assert(release(2, 194) == 3, "apply the normal limit after startup")
 end
--- A completed incremental sweep moves the baseline, a partial or
--- unsupported one must still let the end-of-turn collection run.
+-- The first turn allows more growth. Only a completed sweep moves the
+-- baseline, including across the sign change and the 4 GiB wrap.
+local function cleanup(stays, mode, first)
+	local h = game(0, {embedded=true, lineup="site"})
+	fire(h.hooks.loaded)
+	h.stays = stays
+	if first then
+		-- Set the baseline from a different seat so seat 1 is new.
+		h.X.CivvisSoloOpen = {seat=2, person=0, turn=6}
+		h.X.CivvisSoloRelease()
+	else
+		h.toFirst(); h.close(1)
+	end
+	h.toFirst()
+	assert(h.cleared == 1 and h.X.CivvisSoloOpen.seat == 1)
+	local function frame(mb)
+		h.memory = stays + mb
+		h.frame(.01)
+	end
+	local limit = first and 192 or 16
+	frame(-1); frame(limit - 1 / 1024)
+	h.processing = true; frame(limit); h.processing = nil
+	h.busy = .005; frame(limit)
+	assert(not h.steps)
+	h.noStep = mode == "unavailable"
+	if mode == "done" then h.swept = stays + 9 end
+	frame(limit)
+	assert(h.steps == 1 and h.stepSize == 64 * 1024, "step once at the idle threshold")
+	frame(limit + 7)
+	assert(h.steps == (mode == "partial" and 2 or 1))
+	h.X.CivvisSoloClose(1, "agent")
+	local before = h.steps
+	frame(first and 192 or 64)
+	assert(h.steps == before)
+	h.X.CivvisSoloRelease()
+	assert(h.cleared == (mode == "done" and 1 or 2))
+end
 for _, stays in ipairs({130, 2040, 4090}) do
 	for _, mode in ipairs({"done", "partial", "unavailable"}) do
-		local h = game(0, {embedded=true, lineup="site"})
-		fire(h.hooks.loaded); h.toFirst()
-		assert(not h.X.CivvisSoloOpen.sweep)
-		h.stays = stays
-		h.close(1); h.toFirst()
-		assert(h.cleared == 1 and h.X.CivvisSoloOpen.sweep)
-		local function frame(mb)
-			h.memory = stays + mb
-			h.frame(.01)
-		end
-		frame(-1); frame(15)
-		h.processing = true; frame(16); h.processing = nil
-		h.busy = .005; frame(16)
-		assert(not h.steps)
-		h.noStep = mode == "unavailable"
-		if mode == "done" then h.swept = stays + 9 end
-		frame(16)
-		assert(h.steps == 1 and h.stepSize == 64 * 1024)
-		frame(23)
-		assert(h.steps == (mode == "partial" and 2 or 1))
-		h.X.CivvisSoloClose(1, "agent")
-		local before = h.steps
-		frame(64)
-		assert(h.steps == before)
-		h.X.CivvisSoloRelease()
-		assert(h.cleared == (mode == "done" and 1 or 2))
+		cleanup(stays, mode, true)
+		cleanup(stays, mode, false)
 	end
 end
 do
 	local h = game(0, {app=true, age=1, lineup="mixed"})
 	fire(h.hooks.loaded); h.toFirst()
+	assert(not h.X.CivvisSoloOpen.sweep)
 	h.close(1); h.toFirst()
 	assert(not h.X.CivvisSoloOpen.sweep)
 end
@@ -1769,7 +1825,15 @@ do
 	zoom = .51; draw(true)
 	draw(false)
 	x = x + 0.00001; draw(false)
-	h.localPlayer = 1; y = 64; draw(false)
+	-- The target reaches its final hex before the camera gets there.
+	-- Sample one point on the map, offset from that target by the tilt.
+	local wx, wy = 364, 274
+	h.shared.UI.GetWorldFromNormalizedScreenPos_NoWrap = function() return wx, wy end
+	draw(false)
+	wx = wx + 12; draw(true)
+	wy = wy - 3; draw(true)
+	wx = wx + .002; draw(false)
+	h.localPlayer = 1; y, wy = 64, 500; draw(false)
 	h.localPlayer = 0; draw(false)
 end
 
@@ -3145,16 +3209,9 @@ g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 offers(g, 0); g.agent.DiplomacyManager.RequestSession(1, 0, "DENOUNCE")
 assert(#g.talks == 0); theirs(g)
 assert(g.talks[1] == "1>0 DENOUNCE" and table.concat(g.acts, ",") == "1>0 denounces", "said, and done")
--- A busy diplomacy screen stopped a legal declaration on the Cree at
--- t90 (single-20261225T040308Z). Exercise the complete order path, including
--- the Solo adapter and the game core's handler, while the session stays open.
+-- Exercise the complete order path, including the installed agent and Solo adapter.
 do
-	local function busyWar(target, verb, setup)
-		local h = game(0, person)
-		fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
-		h.shared.WarTypes.FORMAL_WAR = "formal"
-		local key = target .. ">1"
-		h.sessions[key] = 42
+	local function controller(h)
 		local function stub()
 			return setmetatable({}, {
 				__index = function() return stub() end, __call = function() return stub() end,
@@ -3166,11 +3223,56 @@ do
 				HotseatSeat = 1, HotseatSeats = {1, 2}, HotseatSeatsNeverWar = false },
 			CivvisSolo = h.agent.CivvisSolo, Players = h.shared.Players,
 			DiplomacyManager = h.agent.DiplomacyManager,
+			DealManager = h.agent.DealManager, DealDirection = h.shared.DealDirection,
+			DealItemTypes = h.shared.DealItemTypes, DealProposalAction = h.shared.DealProposalAction,
 			PlayerOperations = { PARAM_PLAYER_ONE = "one", PARAM_PLAYER_TWO = "two" },
 			Game = { GetCurrentGameTurn = function() return 90 end },
 			Automation = { Log = function() end }, print = function() end,
 		}, { __index = function(_, k) if _G[k] ~= nil then return _G[k] end; return stub() end })
 		run("CivvisControlAgent.lua", agent)
+		return agent
+	end
+	-- No session is opened if the working deal fails validation. The
+	-- person must find neither a proposal nor its unsent Gold on return.
+	for _, mode in ipairs({"invalid", "interrupted", "valid"}) do
+		local h = game(0, person)
+		fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
+		local agent = controller(h)
+		local get = h.shared.DealManager.GetWorkingDeal
+		h.shared.DealManager.GetWorkingDeal = function(direction, from, to)
+			local d = get(direction, from, to)
+			local add = d.AddItemOfType
+			function d:AddItemOfType(...)
+				local item = add(self, ...)
+				function item:GetMaxAmount() return 500 end
+				function item:IsValid() return true end
+				return item
+			end
+			function d:IsValid() return mode == "valid" end
+			return d
+		end
+		local checked
+		h.validate = function(items)
+			checked = items[1]:GetAmount()
+			if mode == "interrupted" then error("validation interrupted") end
+		end
+		agent.Players[1].GetTreasury = function() return { GetGoldBalance = function() return 500 end } end
+		local ok, why = agent.CivvisApplyOrder(agent.Players[1], 1, {
+			kind = "aid_gift", subject = 0, verb = "TRIBUTE", x = 40,
+		}, 90)
+		assert(checked == 40 and ok == (mode == "valid"), tostring(why))
+		theirs(h)
+		assert(#h.table(1, 0) == 0 and #h.deals == 0, mode .. " tribute left on the table")
+	end
+	-- A busy diplomacy screen stopped a legal declaration on the Cree at
+	-- t90 (single-20261225T040308Z). Keep the session open through the order.
+	local function busyWar(target, verb, setup)
+		local h = game(0, person)
+		fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
+		h.shared.WarTypes.FORMAL_WAR = "formal"
+		local key = target .. ">1"
+		h.sessions[key] = 42
+		local agent = controller(h)
 		if setup then setup(h, agent) end
 		local ok, why = agent.CivvisApplyOrder(agent.Players[1], 1, {
 			kind = "war", subject = target, verb = verb,

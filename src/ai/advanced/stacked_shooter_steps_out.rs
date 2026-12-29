@@ -52,6 +52,8 @@
 //!    while the city stands, the operator's "archer in city is solid".
 //!    A breached native Deity duel capital about to fall instead keeps its
 //!    materially stronger melee garrison before tactical passes can move it.
+//!    In larger native games, a city within reach of a capturer also keeps
+//!    that garrison if its walls are failing under the positions plan.
 //! 2. **Who steps out.** Every other soldier on the centre that is no guard
 //!    and still has movement steps once onto a passable tile beside the
 //!    centre, dry land for a land unit and water for a ship, that holds no
@@ -316,8 +318,15 @@ impl AdvancedAi {
         };
         let multiplayer_breach = self.plays_planning_rules()
             && majors >= 3
-            && ((has_walls_record && city.wall_hp <= NEAR_BREACH_WALL_HP)
-                || (!has_walls_record && city.hp <= UNWALLED_BREACH_GARRISON_HP));
+            && if has_walls_record {
+                // At Lixus (civvis-20261223T170821Z t74) the Horseman stepped
+                // out at 115 HP and 38 wall HP. The city went from 48 to 38
+                // defence before the positions plan could see the breach.
+                city.wall_hp <= NEAR_BREACH_WALL_HP
+                    || (self.positions_plan_on() && self.wall_breach_imminent(g, city))
+            } else {
+                city.hp <= UNWALLED_BREACH_GARRISON_HP
+            };
         if !duel_breach && !multiplayer_breach {
             return None;
         }

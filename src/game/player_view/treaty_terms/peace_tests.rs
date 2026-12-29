@@ -88,6 +88,104 @@ fn the_menu_reopens_on_the_first_legal_turn_for_both_sides() {
     }
 }
 
+fn existing_war() -> Game {
+    let mut game = table();
+    for seat in 0..3 {
+        let settler = game
+            .player_unit_ids(seat)
+            .into_iter()
+            .find(|id| game.units[id].kind == "settler")
+            .unwrap();
+        game.current = seat;
+        game.apply(seat, &Action::FoundCity { unit: settler })
+            .unwrap();
+    }
+    game.turn = 55;
+    game.current = 0;
+    game.board_written();
+    game.apply(0, &Action::DeclareWar { player: 2 }).unwrap();
+    game
+}
+
+#[test]
+fn a_second_front_closes_only_its_own_peace_menu() {
+    for turn in [62, 63] {
+        let mut game = existing_war();
+        game.turn = turn;
+        game.current = 2;
+        game.board_written();
+        for mut board in [game.clone(), game.player_decision_view(2)] {
+            let next = board.next_id;
+            board.sync_war_log();
+            assert_eq!(board.next_id, next);
+            check(&board, &Action::offer_peace(0), turn == 63);
+            board.apply(2, &Action::DeclareWar { player: 1 }).unwrap();
+            assert!(board.is_at_war(2, 1));
+            check(&board, &Action::offer_peace(0), turn == 63);
+            check(&board, &Action::offer_peace(1), false);
+            if board.observed_by.is_some() {
+                assert!(board.wars.is_empty());
+                assert_eq!(board.peace_available_at(2, 0), None);
+                assert_eq!(board.peace_available_at(2, 1), None);
+                assert!(board.view_blocks_peace(1, 2));
+            } else {
+                assert_eq!(board.wars[&(0, 2)].started, 55);
+                assert_eq!(board.peace_available_at(2, 1), Some(turn + 8));
+                board.turn += 8;
+                board.board_written();
+                check(&board, &Action::offer_peace(1), true);
+            }
+        }
+    }
+}
+
+#[test]
+fn fighting_on_an_existing_front_preserves_an_incoming_peace_decision() {
+    for (kill, open) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut game = existing_war();
+        game.set_war_ledger(false);
+        game.turn = 63;
+        game.board_written();
+        game.apply(0, &Action::offer_peace(2)).unwrap();
+        let accept = Action::AcceptDeal {
+            deal: game.pending_deals.last().unwrap().id,
+        };
+        if !open {
+            game.wars.get_mut(&(0, 2)).unwrap().joint_war_until = Some(64);
+        }
+        game.current = 2;
+        let (origin, target) = ((6, 12), (7, 12));
+        for pos in [origin, target] {
+            let tile = game.map.tiles.get_mut(&pos).unwrap();
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+        }
+        let unit = game.spawn_test_unit("archer", 2, origin);
+        let enemy = game.spawn_test_unit("warrior", 0, target);
+        if kill {
+            game.units.get_mut(&enemy).unwrap().hp = 1;
+        }
+        game.board_written();
+        let first = game.player_decision_view(2);
+        let nested = first.player_decision_view(2);
+        for mut board in [game.clone(), first, nested] {
+            board.apply(2, &Action::Ranged { unit, target }).unwrap();
+            assert_eq!(board.units.contains_key(&enemy), !kill);
+            assert!(board.players[0].alive);
+            check(&board, &accept, open);
+            if board.observed_by.is_some() {
+                assert!(board.wars.is_empty());
+                assert_eq!(board.peace_available_at(2, 0), None);
+            }
+            let refreshed = board.player_decision_view(2);
+            assert!(refreshed.chronicle.concluded_wars.is_empty());
+            assert!(refreshed.players[0].combat_ledger.is_empty());
+            assert!(refreshed.players[0].unit_lifetimes.is_empty());
+        }
+    }
+}
+
 #[test]
 fn hidden_war_details_and_other_seats_commitments_stay_private() {
     let mut game = joint_war();
@@ -214,10 +312,16 @@ fn ordinary_practice_duels_and_live_boards_get_no_extra_treaty_information() {
     for profile in [None, Some(DuelTrades::Ppl), Some(DuelTrades::RoyalRumble)] {
         game.duel_trades = profile;
         game.board_written();
-        assert!(game.player_decision_view(2).treaty_terms.is_none());
+        let mut view = game.player_decision_view(2);
+        assert!(view.treaty_terms.is_none());
+        view.sync_war_log();
+        assert!(view.wars.contains_key(&(0, 2)));
     }
     game.duel_trades = Some(DuelTrades::CplFfa);
     let seen = game.units[&game.player_unit_ids(0)[0]].pos;
     Arc::make_mut(&mut game.host_observed).insert(seen);
     assert!(game.shown_treaty_terms(0).is_none());
+    let mut mirror = game.player_decision_view(0);
+    mirror.sync_war_log();
+    assert!(mirror.wars.contains_key(&(0, 2)));
 }

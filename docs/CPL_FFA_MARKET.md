@@ -63,3 +63,8 @@ and signing with a city-state. The simulator checks again on commitment.
 The seat gets no war record, expiry turn or reason for the delay. Refresh the
 decision view each turn. The full board keeps the timing rules, including
 the minimum war duration and Joint War commitments.
+
+Fighting on an existing front or declaring war on a different rival leaves
+an open peace option available. A new declaration or Joint War commitment
+blocks immediate peace on the affected front. The planning seat tracks
+only that change to its own menu, with no start date or combat history.
