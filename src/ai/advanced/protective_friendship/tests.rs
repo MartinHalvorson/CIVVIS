@@ -659,3 +659,54 @@ fn the_other_team_cannot_buy_a_pact_but_can_still_trade() {
     g.record_contact(0, 4);
     assert!(value(&g, &offer) > 0.0, "a second front is possible");
 }
+
+#[test]
+fn large_nobarb_peaceful_seats_befriend_weaker_rivals_despite_stronger_only_gene_with_parity() {
+    use crate::ai::advanced::VictoryTarget;
+
+    let mut g = Game::new_full(6, 74, 46, 7_935, 250, 0, false);
+    g.barb_pid = None;
+    g.units.clear();
+    g.record_contact(0, 1);
+    g.spawn_test_unit("knight", 0, (10, 10));
+    g.spawn_test_unit("knight", 0, (11, 10));
+    g.spawn_test_unit("warrior", 1, (20, 10));
+    assert!(g.military_power(1) < g.military_power(0));
+    g.turn = 30;
+    g.current = 0;
+
+    // Peaceful Culture seat on large No-Barbarians board offers friendship
+    // to a weaker neighbor even with `friendship-only-with-the-stronger` ON.
+    let mut cul = AdvancedAi::targeting(VictoryTarget::Culture);
+    cul.enable_befriend_the_strongest();
+    cul.enable_friendship_only_with_the_stronger();
+    let mut live_g = g.clone();
+    cul.propose_protective_friendship(&mut live_g, 0);
+    assert!(
+        live_g
+            .pending_deals
+            .iter()
+            .any(|deal| deal.from == 0 && deal.to == 1 && deal.friendship),
+        "large No-Barbarians Culture seat befriends peaceful weaker rival"
+    );
+
+    // Domination seat still blocks weaker rivals.
+    let mut dom = AdvancedAi::targeting(VictoryTarget::Domination);
+    dom.enable_befriend_the_strongest();
+    dom.enable_friendship_only_with_the_stronger();
+    let mut dom_g = g.clone();
+    dom.propose_protective_friendship(&mut dom_g, 0);
+    assert!(dom_g.pending_deals.is_empty());
+
+    // Frozen rival and Barbarian-on board keep the stronger-only block.
+    let mut frozen = cul.clone();
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = g.clone();
+    frozen.propose_protective_friendship(&mut frozen_g, 0);
+    assert!(frozen_g.pending_deals.is_empty());
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(5);
+    cul.propose_protective_friendship(&mut with_barbs, 0);
+    assert!(with_barbs.pending_deals.is_empty());
+}

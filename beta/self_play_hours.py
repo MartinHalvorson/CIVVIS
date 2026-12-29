@@ -150,7 +150,8 @@ def hour(row: dict) -> dict | None:
     if out["thin"]:
         for name in OF_A_GAME:
             out[name] = None
-    out["full"] = bool(out["games"] >= FULL_GAMES and out["running"] and out["machine_cores"]
+    # Nor is an hour that held ten-seat CPL games, each about four of the others.
+    out["full"] = bool(not row.get("cpl_games") and out["games"] >= FULL_GAMES and out["running"] and out["machine_cores"]
                        and out["running"] >= FULL_SHARE * out["machine_cores"])
     return out
 

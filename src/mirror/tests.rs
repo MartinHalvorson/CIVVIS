@@ -7350,6 +7350,8 @@ fn a_plot_the_host_shows_is_in_the_mirrored_seats_sight() {
     let at = |x: i32, y: i32| crate::hex::offset_to_axial(x, y);
     let recon = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
     assert!(recon.game.host_observed.contains(&at(15, 15)));
+    assert!(recon.game.players[0].turn_visible.contains(&at(15, 15)));
+    assert!(!recon.game.players[0].turn_visible.contains(&at(16, 15)));
     assert!(
         recon.game.player_can_see(0, at(15, 15)),
         "the host's sight reaches the seat's vision frame"
@@ -7362,6 +7364,13 @@ fn a_plot_the_host_shows_is_in_the_mirrored_seats_sight() {
     // The live path: a delta that drops the flag drops the sight.
     let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
     assert!(mirror.game.player_can_see(0, at(15, 15)));
+    let mut other = fogged.clone();
+    other.vis = true;
+    let moved = Snapshot::from_chunks(&[chunk(30, vec![other])]);
+    mirror.sync(&moved, &state, 0);
+    assert!(mirror.game.players[0].turn_visible.contains(&at(15, 15)));
+    assert!(mirror.game.players[0].turn_visible.contains(&at(16, 15)));
+    assert!(!mirror.game.host_observed.contains(&at(15, 15)));
     let later = Snapshot::from_chunks(&[chunk(
         31,
         vec![
@@ -7380,6 +7389,66 @@ fn a_plot_the_host_shows_is_in_the_mirrored_seats_sight() {
     );
     assert!(!mirror.game.player_can_see(0, at(15, 15)));
     assert!(!mirror.game.host_observed.contains(&at(15, 15)));
+    assert!(!mirror.game.players[0].turn_visible.contains(&at(15, 15)));
+    assert!(!mirror.game.players[0].turn_visible.contains(&at(16, 15)));
+}
+
+#[test]
+fn a_fresh_host_turn_counts_exported_enemies_and_never_invents_a_founding_view() {
+    let at = |x| crate::hex::offset_to_axial(x, 4);
+    let mut centre = plot(4, 4, "TERRAIN_PLAINS");
+    centre.vis = true;
+    let mut chunk = TilesChunk {
+        turn: 3,
+        width: 16,
+        height: 12,
+        chunk: 1,
+        plots: vec![
+            centre,
+            plot(5, 4, "TERRAIN_PLAINS"),
+            plot(9, 4, "TERRAIN_PLAINS"),
+        ],
+    };
+    let snapshot = Snapshot::from_chunks(std::slice::from_ref(&chunk));
+    let state = StateSnapshot {
+        turn: 3,
+        cities: vec![StateCity {
+            id: 65_536,
+            x: 4,
+            y: 4,
+            pop: 2,
+            ..StateCity::default()
+        }],
+        hostiles: vec![StateUnit {
+            id: 131_072,
+            kind: "UNIT_WARRIOR".into(),
+            x: 9,
+            y: 4,
+            hp: 100.0,
+            ..StateUnit::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let mut board = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
+    let game = &mut board.game;
+    assert!(game.city_at(at(4)).is_some());
+    assert!(game.host_observed.contains(&at(9)));
+    let ours = &game.players[0];
+    assert!(ours.turn_visible.contains(&at(4)));
+    assert!(ours.turn_visible.contains(&at(9)));
+    assert!(ours.explored.contains(&at(5)));
+    assert!(!ours.turn_visible.contains(&at(5)));
+    assert!(!ours.turn_visible.contains(&at(6)));
+
+    // A later simulated action still adds sight normally.
+    game.spawn_unit("warrior", 0, at(4));
+    assert!(game.players[0].turn_visible.contains(&at(5)));
+
+    // Without any plot flags old exports still derive the founding view.
+    chunk.plots[0].vis = false;
+    let legacy = Snapshot::from_chunks(&[chunk]);
+    let old = rebuild_from_state(&legacy, &state, 4, 1, 250, 0);
+    assert!(old.game.players[0].turn_visible.contains(&at(5)));
 }
 
 /// The host prices every route a Trader could start while a slot is open;

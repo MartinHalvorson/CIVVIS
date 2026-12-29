@@ -85,6 +85,34 @@ class Memory(unittest.TestCase):
         self.assertNotIn("trap", answers)
 
     @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
+    def test_loop_replaces_only_the_requested_half(self):
+        module = bench.Builder(bytes(range(256)) * 16)
+        requests = []
+        for opcode, value, hint, offset in (
+            (0x3b, get(1) + b"\xa7", 1, 0),  # wrap i64 to i32
+            (0x3d, get(1), 1, 2),
+            (0x3b, i32(0), 1, 4),
+            (0x3d, get(1), 0, 1),            # unaligned, including across words
+        ):
+            # Seven consecutive stores leave a neighbor at one end of
+            # the run. Start in both halves to check both neighbors.
+            code = (i32(7) + b"\x21\x04\x03\x40"
+                    + get(0) + value + access(opcode, hint, offset)
+                    + get(0) + i32(2) + b"\x6a\x21\x00"
+                    + get(4) + i32(1) + b"\x6b\x22\x04\x0d\x00\x0b" + get(1))
+            root = module.add(ROOT, I64, [I32], code)
+            for n, v in enumerate((0, 0xffff, 0x8000, 0x10000, 0xdeadbeef, 2**64 - 1)):
+                addr = bench.DATA + 256 * root + 24 * n + (n % 2) * 2
+                requests.append((n % 2, struct.pack("<IIQ", root + 1, addr, v) + bytes(16)))
+        requests.extend([(0, bytes(32)), (1, bytes(32))])
+        answers, pages = bench.compare_pages(bench.finish(module), requests)
+        self.assertNotIn("trap", answers)
+        generated = "".join(body for name, body in pages.items() if name != "CivvisPlanner.lua")
+        self.assertIn("if z==0 then m[x]=", generated)
+        self.assertNotIn("z=W[z]", generated)
+        self.assertIn("M.store16(", generated)
+
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_new_seats_fill_gaps_and_apply_overlapping_segments_in_order(self):
         from civ6_control import planner
         from types import SimpleNamespace

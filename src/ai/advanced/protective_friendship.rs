@@ -283,8 +283,19 @@ impl AdvancedAi {
             return Some("only conquest wins this game, and a friend cannot be attacked");
         }
         // `friendship-only-with-the-stronger`: a weaker rival is a conquest to
-        // make, not a war to forestall.
+        // make, not a war to forestall. On large No-Barbarians planning boards,
+        // peaceful Science, Culture, Religion, and non-Conquest Adaptive seats
+        // may still befriend weaker neighbors (keeping Open Borders, Alliances,
+        // and peace), while Domination/Conquest, small, Barbarian-active, and
+        // frozen seats keep the existing gate.
+        let conquest_aim = !self.large_no_barbarians_planning_game(g)
+            || self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            || self
+                .plan
+                .as_ref()
+                .is_some_and(|plan| plan.strategy == GrandStrategy::Conquest);
         if self.friendship_only_with_the_stronger
+            && conquest_aim
             && !keeps_the_peace
             && g.military_power(other) < g.military_power(pid)
         {

@@ -96,6 +96,68 @@ fn land_reservation_precedes_unlock_and_never_changes_real_terrain() {
 }
 
 #[test]
+fn large_no_barbarians_board_arms_tourism_land_reservation_with_parity() {
+    let mut g = Game::new_full(6, 74, 46, 91_121, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    let home = g.found_city_for(0, (4, 4), None);
+    g.current = 0;
+    g.turn = 80;
+    let site = park(&mut g, home);
+    g.players[0].civics.insert(crate::name!("humanism"));
+
+    let mut culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert!(!culture.tourism_land_reservation);
+    culture.plan_tourism_land(&g, 0);
+    assert!(
+        site.iter().all(|p| culture.conversion.parks.contains(p)),
+        "Culture seat auto-arms tourism-land-reservation on large No-Barbarians board"
+    );
+    assert!(culture.conversion_land_penalty(&g, site[0], "farm") < 0.0);
+
+    let mut adaptive = AdvancedAi::new();
+    adaptive.plan = Some(StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    });
+    adaptive.plan_tourism_land(&g, 0);
+    assert!(
+        site.iter().all(|p| adaptive.conversion.parks.contains(p)),
+        "Adaptive seat pursuing Culture auto-arms tourism-land-reservation on large No-Barbarians board"
+    );
+
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Culture);
+    frozen.rival_rules_frozen = true;
+    frozen.plan_tourism_land(&g, 0);
+    assert!(
+        frozen.conversion.parks.is_empty(),
+        "frozen rival keeps explicit opt-in parity"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    let mut barbs_culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    barbs_culture.plan_tourism_land(&with_barbs, 0);
+    assert!(
+        barbs_culture.conversion.parks.is_empty(),
+        "Barbarian-active board keeps explicit opt-in parity"
+    );
+}
+
+#[test]
 fn siege_budget_rejects_an_archer_only_train_and_accepts_a_capable_force() {
     let (mut g, mut ai, _, enemy) = board(VictoryTarget::Domination);
     g.at_war.insert((0, 1));

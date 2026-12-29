@@ -552,7 +552,8 @@ impl Turn<'_> {
             ai.food_focus_grows_the_small_city(),
             citizen_growth::ProductionLeans {
                 settler_pump: ai.settler_pump_leans_on_production(),
-                space_city: ai.space_city_leans_on_production(),
+                space_city: ai.space_city_leans_on_production()
+                    || ai.space_city_focus_auto_armed(&self.mirror.game),
                 diplo_wonder: ai.diplo_wonder_leans_on_production(),
                 capped_city: ai.capped_city_leans_on_production(),
             },
@@ -1139,6 +1140,17 @@ impl Turn<'_> {
             &mut self.orders,
         );
         self.note("settler_detour", detours);
+        let game = &self.mirror.game;
+        let held = self.memory.host_move_refusals.hold_uncharted_retries(
+            &mut self.orders,
+            state,
+            self.snapshot,
+            |a, b| {
+                use civvis::hex::offset_to_axial;
+                game.wdist(offset_to_axial(a.0, a.1), offset_to_axial(b.0, b.1))
+            },
+        );
+        self.note("uncharted_firing_retries_held", held);
         let moves = &mut self.memory.host_move_refusals;
         let replays =
             moves.suppress_same_turn_replays(&mut self.orders, state, &mut self.memory.ours);
@@ -1566,7 +1578,8 @@ impl Turn<'_> {
         let kept = production_focus::keep_for_launch(
             &mut self.orders,
             state,
-            self.ai.space_city_leans_on_production(),
+            self.ai.space_city_leans_on_production()
+                || self.ai.space_city_focus_auto_armed(&mirror.game),
         );
         self.note("production_focus_kept_for_launch", kept);
         repeated_orders::drop_repeated_orders(

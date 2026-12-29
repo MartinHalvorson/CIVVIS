@@ -197,3 +197,74 @@ fn the_library_comes_before_the_university() {
     assert!(has(&g, fastest, "library"), "the Library first");
     assert!(ranked.iter().all(|cid| !has(&g, *cid, "university")));
 }
+
+#[test]
+fn large_no_barbarians_board_arms_library_gold_purchase_for_science_and_adaptive_with_parity() {
+    let mut g = Game::new_full(6, 74, 46, 61_131, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+    }
+    g.current = 0;
+    let cid = g.found_city_for(0, (10, 10), None);
+    g.players[0].techs.insert(crate::name!("writing"));
+    let campus_pos = g.nbrs((10, 10))[0];
+    g.map.tiles.get_mut(&campus_pos).unwrap().district = Some(crate::name!("campus"));
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .districts
+        .insert(crate::name!("campus"), campus_pos);
+    let price = library_price(&g, cid);
+    let plan = calm_plan(&g);
+
+    let science = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(!science.science_gold_buys_the_library);
+    let floor = science.science_library_gold_floor(&g, 0, &plan);
+    g.players[0].gold = floor + price + 20.0;
+
+    let adaptive = AdvancedAi::new();
+    let mut science_plan = plan.clone();
+    science_plan.strategy = GrandStrategy::Science;
+    let culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    let mut frozen = science.clone();
+    frozen.rival_rules_frozen = true;
+
+    assert!(
+        science
+            .science_library_purchase_pick(&g, 0, &plan)
+            .is_some(),
+        "Science seat auto-arms Library gold purchase on large No-Barbarians board"
+    );
+    assert!(
+        adaptive
+            .science_library_purchase_pick(&g, 0, &science_plan)
+            .is_some(),
+        "Adaptive seat pursuing Science auto-arms Library gold purchase on large No-Barbarians board"
+    );
+    assert!(
+        culture
+            .science_library_purchase_pick(&g, 0, &plan)
+            .is_none(),
+        "Culture seat does not buy Campus buildings via science-gold-buys-the-library"
+    );
+    assert!(
+        frozen.science_library_purchase_pick(&g, 0, &plan).is_none(),
+        "frozen rival preserves explicit opt-in parity"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        science
+            .science_library_purchase_pick(&with_barbs, 0, &plan)
+            .is_none(),
+        "Barbarian-active board preserves explicit opt-in parity"
+    );
+}

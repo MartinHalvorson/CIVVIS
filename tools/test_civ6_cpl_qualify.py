@@ -32,6 +32,25 @@ class Qualification(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing Premier Lua fixtures"):
             q.run_lua(self.root)
 
+    def test_lua_checks_launch_the_discovered_executables(self):
+        for name in q.LUA | {"cpl_board.lua"}:
+            (self.root / name).touch()
+        tools = {name: str(self.root / f"{name}.exe") for name in ("lua5.1", "luac5.1")}
+        with patch("shutil.which", side_effect=tools.get), patch.object(subprocess, "run") as run:
+            self.assertEqual(q.run_lua(self.root), len(q.LUA))
+        scripts = sorted(self.root.glob("*.lua"))
+        expected = [[tools["luac5.1"], "-p", script] for script in scripts]
+        expected.extend([tools["lua5.1"], script] for script in scripts if script.name in q.LUA)
+        self.assertEqual([call.args[0] for call in run.call_args_list], expected)
+
+        for present in tools:
+            only_one = {present: tools[present]}
+            with (self.subTest(present=present), patch("shutil.which", side_effect=only_one.get),
+                  patch.object(subprocess, "run") as run):
+                with self.assertRaisesRegex(ValueError, "Lua 5.1"):
+                    q.run_lua(self.root)
+                run.assert_not_called()
+
     def test_native_output_cannot_trail_the_receipt(self):
         program = """
 import os
