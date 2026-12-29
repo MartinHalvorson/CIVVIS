@@ -250,7 +250,7 @@ to be movable.
 | `.github/workflows/to-prod-auto-6h.yml` | The other: every six hours (00:12, 06:12, 12:12, 18:12 UTC) it moves the tag to the commit `/test` is serving, then runs to-test-auto-30. On for now; disabling the workflow switches it off and leaves the rest alone. |
 | `.github/workflows/site-back-manual-only.yml` | Puts the build civvis.ai had before this one back in about a minute, with `tools/site_back.py`: Cloudflare serves the older deployment again, `site-stable` names its commit, and the tag `site-held` keeps to-prod-auto-6h from promoting until somebody runs to-prod-manual-only. `dry_run` only says which build it would be. |
 | `.github/workflows/safari-auto-6h.yml` | Half an hour before each promotion opens `/test` in Safari's engine on one of GitHub's Macs with `tools/safari_check.py`, and is red when an element stands in the wrong place, a script fails or the game stands still. Every other check of the pages runs in Chrome. It holds nothing up. |
-| `beta/promotion_test.py` | Runs to-prod-auto-6h's own tag step against a small repository (the two lanes' `build.json` stood in for) and holds what it promotes and what it leaves alone, that its deployments are counted against the month, and that it and to-prod-manual-only take turns. Run on every pull request. |
+| `beta/promotion_test.py` | Runs to-prod-auto-6h's own tag step against a small repository (the two lanes' `build.json` stood in for) and holds what it promotes and what it leaves alone, when the half-hourly check publishes, and that the two promotion workflows take turns. Run on every pull request. |
 | `.github/workflows/site-prune-auto-daily.yml` | Once a day (09:41 UTC) deletes old Cloudflare Pages deployments with `tools/site_deployments_prune.py`. A deployment is not replaced by the next one: it stays served at its own `<id>.civvis.pages.dev` address, which the run log prints, so a page taken off the site stays public there. Publishing reads none of them (both lanes are rebuilt from git on every deploy). The newest 20 are kept for the dashboard's rollback, and the newest, the one being served and the project's latest are never deleted. Run workflow only counts unless `dry_run` is unticked; `before` also deletes everything made before a time. |
 | `.github/workflows/engine-profile-auto-daily.yml` | Once a day (10:23 UTC) plays two games in an engine that counts which of its code runs (`tools/engine_profile.py`) and keeps the record in the Actions cache. The compiler builds each lane's engine from the newest one: the same games in 7% less engine time, from a module 13% smaller. Nothing waits for it. A compiler that has no record yet gets its first from the publish itself (to-test-auto-30, six minutes). |
 | `beta/publish.sh` | Assembles one complete lane into `beta/dist/` from a named revision and from nothing else — viewer at the root, the pages that revision has beside it, each at the address it states and filled by that revision's script, every inter-page link lane-relative and landing on something the lane has. |
@@ -813,27 +813,28 @@ pins those values to the viewer's own.
 
 ## Publishing
 
-Nobody cuts test builds. `to-test-auto-30` fires **every half hour** (and on the
-Actions button), and a gate decides in seconds whether a deploy is worth
-twenty minutes of building: if `/test` already serves the current head it
-skips, and scheduled runs pace themselves against **320 of Cloudflare's 500
-deployments a month**, earned continuously rather than refilled at midnight.
-A run past that pace still deploys when a change under `web/` or `beta/` has
-landed since `/test` was built, up to a second line of **470 a month plus 20**,
-also earned continuously. The same second line lets a run through when a
-promotion is waiting: `site-stable` names a commit `/` is not serving, because
-a tick took the place of the promotion's own deploy in the queue. Promotions
-and manual runs are never gated. When it
-does run, it rebuilds both lanes — `/test` from the head of `main`, `/` from
-the `site-stable` tag — checks that each plays, and deploys them as one site.
+Every half hour, `to-test-auto-30` compares the published revisions with
+`main`, the game ledger and the `site-stable` tag. It skips a run if all
+three are current. A pending promotion or a change under `web/` or `beta/`
+goes out on the next check. For other changes, including fresh game results,
+the first check at least two hours after the last test build starts a new
+build. This groups routine updates to save runner time. An unreadable build
+time or directory comparison lets a pending update through. Manual runs
+and promotion jobs skip the wait.
 
-The effect: a change to the site is on `/test` within about half an hour of
-merging plus the build; a commit that touches only the engine waits for the
-pace, and in a week of round-the-clock merging that spacing stretches toward
-~2¼ hours instead of exhausting the month. The arithmetic that
-forces a governor at all: this repository has merged several hundred commits a
-day, and an ungoverned half-hour cadence is ~1,440 deployments a month against
-a cap of 500.
+GitHub Actions builds both versions and checks that each plays. Wrangler
+sends the finished site to Pages using
+[Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/).
+Cloudflare lists a [monthly build allowance](https://developers.cloudflare.com/pages/platform/limits/#builds).
+Counting successful GitHub publish jobs cannot measure the remaining
+allowance. The old calculation blocked scheduled test updates after 489
+publishes in December 2026.
+
+For a read-only check of recent deployments, run `site-prune-auto-daily`
+with **dry_run** checked. The log counts how many retained deployments
+show a Cloudflare build that started, an idle build stage, or insufficient
+information. That sample excludes earlier deletions and other projects on
+the account.
 
 **Promoting** by hand: when `main` is in a state worth being the
 front page: **Actions → to-prod-manual-only → Run workflow**, ref = the sha you have
@@ -850,10 +851,9 @@ what `/` serves or the commit somebody last put the tag on, when `/test`
 serves something that is not on `main`, and when it cannot read either lane.
 If its deploy fails it puts the tag back on the commit `/` is serving, so a
 commit that cannot be deployed never holds both lanes; if its deploy is
-cancelled the tag stays, and the next scheduled run publishes it. It spends at
-most four deployments a day (~120 a month) from the same 500, none when there
-is nothing to promote. **Run workflow** on it is "test to prod now". To stop
-it: **Actions → to-prod-auto-6h → Disable workflow** (or `gh workflow disable
+cancelled the tag stays, and the next scheduled run publishes it. Up to
+four scheduled promotions run each day. **Run workflow** on it is "test to
+prod now". To stop it: **Actions → to-prod-auto-6h → Disable workflow** (or `gh workflow disable
 to-prod-auto-6h.yml`); manual promotion and the `/test` schedule carry on.
 
 By hand, the equivalent of one scheduled run:
