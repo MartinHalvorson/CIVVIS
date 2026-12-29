@@ -410,7 +410,8 @@ impl AdvancedAi {
     /// small 1-3 player test fixtures that omit barbarians for test setup
     /// isolated under their existing opt-in contracts.
     pub(super) fn large_no_barbarians_planning_game(&self, g: &Game) -> bool {
-        self.plays_planning_rules()
+        false
+            && self.plays_planning_rules()
             && g.barb_pid.is_none()
             && g.map.width >= 74
             && g.players.iter().filter(|p| p.is_major()).count() >= 6
