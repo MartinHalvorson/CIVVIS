@@ -512,7 +512,7 @@ impl RouteReach {
         while let Some(current) = self.queue.pop_front() {
             if self.searched >= NEAR_TILES && !from_there {
                 from_there = true;
-                if let Some(open) = self.from_the_target(g, &beside, &blocked) {
+                if let Some(open) = self.seen_from_the_target(g, &beside, &blocked) {
                     self.queue.push_front(current);
                     return open;
                 }
@@ -560,7 +560,7 @@ impl RouteReach {
     /// over every tile a route could come in by. A target shut in by units, borders or water
     /// has few, and the search from the unit goes over its whole region to find that out.
     /// `None` when there are more than [`POCKET_TILES`].
-    fn from_the_target(
+    fn seen_from_the_target(
         &self,
         g: &Game,
         beside: &[Pos],
