@@ -1066,7 +1066,8 @@ impl AdvancedAi {
         // modded equivalent receives the same protection without moving
         // the frozen controller's historical wonder choices.
         let spent_religion_founding_site = self.live_wonder_race
-            && g.players[pid].religion.is_some()
+            && (g.players[pid].religion.is_some()
+                || (self.plays_planning_rules() && g.religions_founded() >= g.max_religions()))
             && spec
                 .effects
                 .get("religion_founding_site")

@@ -79,3 +79,81 @@ fn fallback_projects_skip_send_aid_when_diplo_off_and_prefer_goal_over_cheaper_p
         "carbon_recapture must be excluded from fallback_projects when Diplomatic Victory is off"
     );
 }
+
+#[test]
+fn science_goal_fallback_wonder_skips_spent_stonehenge_and_off_lane_wonders_while_keeping_science_wonders(
+) {
+    let mut g = Game::new_full(8, 84, 54, 140_819, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+    }
+    let city = g.found_city_for(0, (10, 10), None);
+    // Give flat stone next to city so Stonehenge is legal, and a Campus + Library
+    // so Great Library is legal once Writing is known.
+    let stone_pos = (11, 10);
+    g.map.tiles.get_mut(&stone_pos).unwrap().resource = Some(crate::name!("stone"));
+    for pos in g.wdisk((10, 10), 2) {
+        if pos != (10, 10) {
+            let owned = &mut g.cities.get_mut(&city).unwrap().owned_tiles;
+            if !owned.contains(&pos) {
+                owned.push(pos);
+            }
+            if let Some(t) = g.map.tiles.get_mut(&pos) {
+                t.owner_city = Some(city);
+            }
+        }
+    }
+    g.players[0].techs.insert(crate::name!("astrology"));
+    g.players[0].techs.insert(crate::name!("masonry"));
+    g.players[0].techs.insert(crate::name!("writing"));
+    g.players[0].civics.insert(crate::name!("recorded_history"));
+    install_test_district(&mut g, city, "campus");
+    let c = g.cities.get_mut(&city).unwrap();
+    c.buildings.push(crate::name!("library"));
+    c.buildings.push(crate::name!("granary"));
+    c.buildings.push(crate::name!("monument"));
+    // Exhaust all Great Prophets so Stonehenge is dead.
+    let max_rel = g.max_religions();
+    for pid in 1..=max_rel.min(g.players.len() - 1) {
+        g.players[pid].religion = Some(format!("faith_{pid}"));
+    }
+    g.board_written();
+
+    let stonehenge_legal = BasicAi::available_wonders(&g, 0, city)
+        .iter()
+        .any(|item| matches!(item, Item::Wonder { wonder, .. } if wonder.as_str() == "stonehenge"));
+    assert!(stonehenge_legal, "fixture: Stonehenge is legally buildable");
+
+    // Without a goal project (legacy/smaller-board parity), cheapest fallback picks Stonehenge.
+    assert!(matches!(
+        BasicAi::fallback_wonder_for_goal(&g, 0, city, None),
+        Some(Item::Wonder { wonder, .. }) if wonder.as_str() == "stonehenge"
+    ));
+
+    // With Science goal project, dead Stonehenge is skipped in favor of a Science wonder (Great Library).
+    let picked = BasicAi::fallback_wonder_for_goal(&g, 0, city, Some("campus_research_grants"));
+    assert!(
+        !matches!(picked, Some(Item::Wonder { wonder, .. }) if wonder.as_str() == "stonehenge"),
+        "Science goal must never build spent Stonehenge; got {picked:?}"
+    );
+    assert!(
+        matches!(picked, Some(Item::Wonder { wonder, .. }) if wonder.as_str() == "great_library"),
+        "Science goal keeps genuine Science wonders like Great Library; got {picked:?}"
+    );
+
+    // On a large No-Barbarians planning board, AdvancedAi::goal_project lends
+    // `campus_research_grants` to Science seats, while Barbarian-active boards stay None.
+    let sci_ai = crate::ai::AdvancedAi::targeting(crate::ai::VictoryTarget::Science);
+    assert_eq!(
+        sci_ai.goal_project_for_test(&g, 0),
+        Some("campus_research_grants")
+    );
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(8);
+    assert_eq!(sci_ai.goal_project_for_test(&with_barbs, 0), None);
+}
