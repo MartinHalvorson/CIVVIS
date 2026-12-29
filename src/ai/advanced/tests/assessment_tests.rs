@@ -461,3 +461,65 @@ fn domination_column_takes_a_damaged_open_foothold_before_a_fresh_walled_target(
         "an already breached objective keeps its own invested assault"
     );
 }
+
+#[test]
+fn large_nobarb_keeps_wide_city_horizon_past_ten_when_rival_founds_religion() {
+    let mut g = Game::new_with(GameOptions {
+        speed: "online".to_string(),
+        barbarians: false,
+        ..GameOptions::new(10, 96, 60, 91_599, 250, 0)
+    });
+    g.current = 0;
+    for pid in 0..10 {
+        if let Some(settler) = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+        {
+            let pos = g.units[&settler].pos;
+            g.found_city_for(pid, pos, None);
+            g.remove_unit(settler);
+        }
+    }
+    // A rival founds a religion around turn 35; previously this collapsed wide_map
+    // to 9->10 on large No-Barbarians boards.
+    g.players[1].religion = Some("buddhism".to_string());
+    g.turn = 140;
+
+    let mut adaptive = AdvancedAi::new();
+    adaptive.wide_map_capacity = true;
+    adaptive.plan_city_target = true;
+    adaptive.shared_city_target = true;
+    adaptive.era_paced_expansion = true;
+    adaptive.enable_rapid_city_expansion_2();
+    let adaptive_plan = adaptive.assess(&g, 0);
+    assert!(
+        adaptive_plan.desired_cities >= 13,
+        "large No-Barbarians adaptive seat keeps wide city horizon past 10 despite rival religion (got {})",
+        adaptive_plan.desired_cities
+    );
+
+    let mut sci = adaptive.clone();
+    sci.retarget(VictoryTarget::Science);
+    let sci_plan = sci.assess(&g, 0);
+    assert_eq!(
+        sci_plan.desired_cities, 13,
+        "large No-Barbarians specialized Science seat lifts its cap floor to 13"
+    );
+
+    // Barbarian-active and frozen boards preserve pre-fix 10-city collapse.
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(10);
+    assert_eq!(
+        adaptive.assess(&with_barbs, 0).desired_cities,
+        SHARED_CITY_TARGET_FLOOR,
+        "Barbarian-active board preserves conversion_race_live clamp"
+    );
+    let mut frozen = adaptive;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.assess(&g, 0).desired_cities,
+        SHARED_CITY_TARGET_FLOOR,
+        "frozen rival preserves conversion_race_live clamp"
+    );
+}
