@@ -41,6 +41,16 @@ Steam Workshop subscription, with no external app required.
 | **Eight distinct AI strategies** | **Trained in our simulator, verified in real Civ VI** |
 | ![Eight distinct strategies](workshop_gallery/03-eight-strategies.jpg) | ![Real Civ VI and live browser simulator](workshop_gallery/04-real-civ6-and-simulator.jpg) |
 
+### Version 17 in Single Player
+
+* A rival's turn ends without the short switch to that rival's seat. The map
+  no longer flickers or drops frames there, and the sounds of rivals' units
+  no longer play while you wait.
+* Late in a long game, a rival's trade routes and build menus are read over
+  several draws, so the interface no longer stops for them.
+* The End Turn button no longer names the rival whose turn it is.
+* The strategies are those of version 16. Saves carry over.
+
 ### Version 16 in Single Player
 
 * The interface, map view and sound stay steady as each rival ends its turn.
@@ -676,7 +686,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 16. The interface and sound stay steady while opponents play. Opponents follow through on more orders and answer a player who runs away with the game. New names: LeapOfFaith, CultureShock and HammerTime. Saves carry over."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 17. Smoother waits between your turns: no flicker when an opponent ends its turn, far fewer pauses late in the game, and no sounds from opponents' units. The End Turn button no longer names leaders. Saves carry over."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
@@ -1068,9 +1078,10 @@ and verify the first steps, links, formatting and version against Change Notes.
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
    from the revision that built the item.
 
-   Steam published **version 16** on [December 29, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
-   The downloaded copy of build `26d88ff9b2c8` holds 98 files, totaling
-   46,280,843 bytes under Steam manifest `507079328123001769`. Use the
+   Steam published **version 17** on [December 29, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
+   The downloaded copy of build `7c3053fe5903` holds 98 files, totaling
+   46,288,317 bytes under Steam manifest `7350010900974364739`. It keeps the
+   version 16 planners and adds only the fixes for rivals' turns. Use the
    preserved release package for comparison.
 
    To check just the files after the build artifacts expire, run this from
@@ -1088,11 +1099,14 @@ and verify the first steps, links, formatting and version against Change Notes.
            raise SystemExit(f"Unexpected entry: {path.name}")
        files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
    encoded = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
-   if hashlib.sha256(encoded).hexdigest() != "215205f3538abcd8ee570cabc1c58baa6409d4e671dbb88cbbdae6e51e872f54":
-       raise SystemExit("Files differ from the published version 16")
-   print("Verified all 98 files of version 16 (26d88ff9b2c8)")
+   if hashlib.sha256(encoded).hexdigest() != "9e27d093cbac05fa95eea895c0ea63ad0116fd7313e17097a342d47a3dd91207":
+       raise SystemExit("Files differ from the published version 17")
+   print("Verified all 98 files of version 17 (7c3053fe5903)")
    PYTHON
    ```
+
+   For **version 16** (build `26d88ff9b2c8`), use digest
+   `215205f3538abcd8ee570cabc1c58baa6409d4e671dbb88cbbdae6e51e872f54`.
 
    For **version 15** (build `b3e587603b17`), use digest
    `030d84297a21563f737aedcff67f86db3755d3dce35292915a3a996b6737f50f`.
