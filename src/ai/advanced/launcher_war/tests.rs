@@ -216,3 +216,29 @@ fn a_bomber_out_of_range_rebases_toward_the_pad() {
         "rebased in range of the pad"
     );
 }
+
+#[test]
+fn large_no_barbarians_board_arms_war_raids_the_pads_with_parity() {
+    let mut g = Game::new_full(6, 74, 46, 811_004, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    let ai = AdvancedAi::new();
+    assert!(!ai.war_raids_the_pads);
+    assert!(
+        ai.war_raids_the_pads_on(&g),
+        "large No-Barbarians planning seat auto-arms war-raids-the-pads"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        !frozen.war_raids_the_pads_on(&g),
+        "frozen rival preserves explicit opt-in gating"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        !ai.war_raids_the_pads_on(&with_barbs),
+        "Barbarian-active board preserves explicit opt-in gating"
+    );
+}
