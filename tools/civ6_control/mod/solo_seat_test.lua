@@ -1000,17 +1000,17 @@ end
 
 -- The native camera queues a trip to the capital during a paired
 -- return. Reassert the last world target even if it still looks right.
-for _, mode in ipairs({"still", "moved", "split", "follow", "advanced", "menu", "observer", "reload", "missing"}) do
+for _, mode in ipairs({"still", "moved", "split", "follow", "attack", "advanced", "menu", "city", "observer", "reload", "missing"}) do
 	local h = game(0, {embedded=true, lineup="site", changes=true})
 	local ui = h.shared.UI
 	local x, y, calls = 117.25, 34.75, {}
 	ui.GetMapLookAtWorldTarget = function() return x, y end
 	ui.GetPlotCoordFromWorld = function() return 11, 3 end
 	if mode ~= "missing" then
-		ui.FocusMap = function(a,b) calls[#calls + 1] = {a,b,h.localPlayer} end
+		ui.LookAtPosition = function(a,b,now) calls[#calls + 1] = {a,b,h.localPlayer,now} end
 	end
 	h.shared.Options = {GetUserOption=function() return 1 end}
-	h.shared.UserConfiguration = {IsQuickMovement=function() return false end}
+	h.shared.UserConfiguration = {IsQuickMovement=function() return false end, IsQuickCombat=function() return false end}
 	h.shared.PlayersVisibility = {[0]={IsVisible=function() return true end, IsUnitVisible=function() return true end}}
 	h.shared.UnitManager.GetUnit = function() return {GetX=function() return 8 end, GetY=function() return 5 end} end
 	fire(h.hooks.loaded); h.toFirst()
@@ -1027,6 +1027,11 @@ for _, mode in ipairs({"still", "moved", "split", "follow", "advanced", "menu", 
 		fire(h.hooks.move, 1, 42, 8, 5)
 		assert(h.camera and h.camera[1] == 8)
 	end
+	if mode == "attack" then
+		fire(h.hooks.attack, {{playerID=1}, {playerID=0}, x=6, y=5})
+		assert(h.camera and h.camera[1] == 6)
+	end
+	if mode == "city" then ui.GetHeadSelectedCity = function() return {GetID=function() return 9 end} end end
 	if mode == "advanced" then h.close(1); h.open(2) end
 	if mode == "menu" then h.menu = {IsHidden=function() return false end} end
 	if mode == "observer" then h.observer = 2 end
@@ -1036,7 +1041,8 @@ for _, mode in ipairs({"still", "moved", "split", "follow", "advanced", "menu", 
 	x, y = 87, 22
 	fire(h.hooks.camera); fire(h.hooks.changed, 0)
 	if mode == "still" or mode == "moved" or mode == "split" or mode == "advanced" then
-		assert(#calls == 1 and calls[1][1] == 117.25 and calls[1][2] == 34.75 and calls[1][3] == 0, mode)
+		assert(#calls == 1 and calls[1][1] == 117.25 and calls[1][2] == 34.75 and calls[1][3] == 0
+			and calls[1][4] == true, "preserve the first draw and exact target: " .. mode)
 	else
 		assert(#calls == 0, mode)
 	end
@@ -1044,7 +1050,7 @@ end
 
 -- Inspecting a city while waiting should survive the stock UI's
 -- DeselectAllCities on both changes. Re-read the city on the return.
-for _, mode in ipairs({"own", "changed", "closed", "foreign", "lost", "captured", "unit", "city", "menu", "talk", "lens"}) do
+for _, mode in ipairs({"own", "changed", "closed", "foreign", "lost", "captured", "unit", "city", "menu", "talk", "lens", "error"}) do
 	local h = game(0, {embedded=true, lineup="site", changes=true})
 	fire(h.hooks.loaded); h.toFirst()
 	local ui = h.shared.UI
@@ -1058,7 +1064,10 @@ for _, mode in ipairs({"own", "changed", "closed", "foreign", "lost", "captured"
 	h.shared.CityManager = {GetCity = function(person, id)
 		if person == 0 and mode ~= "lost" then return city(id, mode == "captured" and 2 or 0) end
 	end}
-	ui.SelectCity = function(c, center) selected = {c:GetID(), center, h.localPlayer} end
+	ui.SelectCity = function(c, center)
+		if mode == "error" then error("lost selection") end
+		selected = {c:GetID(), center, h.localPlayer}
+	end
 	h.agent.UI.RequestAction("end")
 	local open = h.X.CivvisSoloOpen
 	for _ = 1, 12 do h.frame(.05); if open.prepared then break end end
@@ -1082,7 +1091,7 @@ for _, mode in ipairs({"own", "changed", "closed", "foreign", "lost", "captured"
 		h.frame(.05)
 		assert(not h.X.CivvisSoloReselect, "a missing event must not change the next click")
 	else
-		assert(not selected, mode)
+		assert(not selected and not h.X.CivvisSoloReselect, mode)
 	end
 end
 

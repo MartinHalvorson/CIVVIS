@@ -252,11 +252,15 @@ local function mapCovered()
 end
 -- Returning to the person can queue a pan to the capital. It can run
 -- after LocalPlayerChanged, even if the target still looks unchanged.
--- FocusMap (MinimapPanel.lua:863) keeps the fractional position and zoom.
+-- FocusMap retains the target but can spend a draw at the capital.
+-- Use the immediate move from NaturalDisasterPopup.lua:151 instead.
 local function refocus(open, previous)
-	if not open.paired or not previous.wx or not previous.wy or not UI.FocusMap
+	if not open.paired or not previous.wx or not previous.wy or not UI.LookAtPosition
 			or previous.me ~= open.person or Game.GetLocalObserver() ~= open.person or mapCovered() then return; end
-	UI.FocusMap(previous.wx, previous.wy);
+	local city = gaze.selected();
+	if city and city ~= open.inspected then return; end
+	if open.inspected and UI.GetHeadSelectedUnit and UI.GetHeadSelectedUnit() then return; end
+	UI.LookAtPosition(previous.wx, previous.wy, true);
 end
 local function reselect(open)
 	if UI.GetHeadSelectedCity() or UI.GetHeadSelectedUnit() or UI.GetInterfaceMode() ~= InterfaceModeTypes.SELECTION
@@ -266,7 +270,7 @@ local function reselect(open)
 	if city and city:GetOwner() == open.person then
 		-- CitySelectionChanged can arrive after gameplay opens the next seat.
 		X.CivvisSoloReselect = open;
-		UI.SelectCity(city, false);
+		if not pcall(UI.SelectCity, city, false) then X.CivvisSoloReselect = nil; end
 	end
 end
 -- A new UI context may load before the old one's shutdown. Retire the
