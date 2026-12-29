@@ -5,6 +5,7 @@ use crate::setup::{BaseRuleset, GameSpeed, TurnStructure};
 
 mod limit;
 mod menus;
+mod receipts;
 
 fn table(majors: usize, minors: usize) -> Game {
     let (width, height) = if majors == 10 { (96, 60) } else { (42, 28) };

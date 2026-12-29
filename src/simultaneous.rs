@@ -1105,15 +1105,19 @@ mod tests {
         assert!(g.is_embarked(&g.units[&replacement]));
         let mut census = SimultaneousCensus::default();
         let log = g.log.len();
+        let mut rows = Vec::new();
+        receipts::submit(&mut rows, g.turn, 0, std::slice::from_ref(&order));
         census.commit_orders(
             &mut g,
             0,
             &mut [order.clone()],
             Bindings::default(),
             u32::MAX,
-            &mut [],
+            &mut rows,
         );
         assert_eq!((census.applied, census.dropped), (0, 1));
+        assert_eq!(rows[0].outcome, OrderOutcome::Dropped);
+        assert_eq!(rows[0].bound.as_ref(), Some(&order));
         assert_eq!(g.log.len(), log);
         assert_eq!(g.units[&replacement].hp, 100);
         g.apply(0, &order).unwrap();
