@@ -2405,8 +2405,9 @@
               if (c - r > even) { td.classList.add("is-up"); up += allowed; }
               else if (c + r < even) { td.classList.add("is-down"); down += allowed; }
               const delta = 100 * (win - even);
+              const deltaTxt = Math.abs(delta) < 0.05 ? "+0.0" : (delta > 0 ? "+" : "\u2212") + Math.abs(delta).toFixed(1);
               tipText += " (" + (100 * win).toFixed(1) + "%, 95% CI " + lo + "%–" + hi + "% · "
-                + (delta >= 0 ? "+" : "") + delta.toFixed(1) + " pp vs " + parPct + " par)";
+                + deltaTxt + " pp vs " + parPct + " par)";
             }
             if (off.includes(lane)) {
               tipText += ". " + LANE[lane] + " is off in these games";
