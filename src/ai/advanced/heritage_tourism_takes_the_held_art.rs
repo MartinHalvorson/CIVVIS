@@ -39,9 +39,9 @@ const HERITAGE_MIN_TOURISM: f64 = 8.0;
 impl AdvancedAi {
     /// `Some("heritage_tourism")` while the gene wants the card first.
     pub(super) fn heritage_tourism_card(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        if !self.heritage_tourism_takes_the_held_art
-            || self.lane_lost
-            || self.active_victory_target(g) != Some(VictoryTarget::Culture)
+        let armed =
+            self.heritage_tourism_takes_the_held_art || self.large_no_barbarians_planning_game(g);
+        if !armed || self.lane_lost || self.active_victory_target(g) != Some(VictoryTarget::Culture)
         {
             return None;
         }
@@ -231,5 +231,34 @@ mod tests {
             "base policy review must not drop incumbent Heritage Tourism when housed art pays for it: {:?}",
             g.players[0].policies
         );
+    }
+
+    #[test]
+    fn large_no_barbarians_planning_auto_arms_heritage_tourism() {
+        let mut g = Game::new_full(6, 74, 46, 79_217, 250, 0, false);
+        g.current = 0;
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .unwrap();
+        g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        g.players[0].civics = g.rules.civics.keys().copied().collect();
+        let city = g.player_city_ids(0)[0];
+        crate::game::install_test_district(&mut g, city, "theater_square");
+        g.cities.get_mut(&city).unwrap().buildings.extend([
+            crate::name!("amphitheater"),
+            Name::new("archaeological_museum"),
+        ]);
+        for _ in 0..3 {
+            g.grant_great_work(0, "artifact", 4, "Heritage auto fixture");
+        }
+        let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        assert!(!ai.heritage_tourism_takes_the_held_art);
+        assert_eq!(ai.heritage_tourism_card(&g, 0), Some("heritage_tourism"));
+
+        // Barbarian-enabled boards stay opt-in.
+        g.barb_pid = Some(5);
+        assert_eq!(ai.heritage_tourism_card(&g, 0), None);
     }
 }

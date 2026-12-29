@@ -418,3 +418,100 @@ fn bbg_moksha_prioritizes_connoisseur_curator_and_third_anchor_timing() {
         "BBG Science appoints Moksha as 3rd anchor after Pingala + Magnus foundations"
     );
 }
+
+#[test]
+fn bbg_planning_slots_collectivization_for_domestic_routes_and_raj_for_cs_routes() {
+    let mut options = crate::game::GameOptions::new(2, 24, 16, 132_081, 250, 1);
+    options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    let mut g = Game::new_with(options);
+    let c1 = g.found_city_for(0, (5, 5), None);
+    let c2 = g.found_city_for(0, (11, 5), None);
+    let c3 = g.found_city_for(0, (17, 5), None);
+    let cs_pid = g
+        .players
+        .iter()
+        .find(|p| p.is_city_state())
+        .map(|p| p.id)
+        .expect("one city-state");
+    let cs_city = g.player_city_ids(cs_pid)[0];
+
+    g.turn = 110;
+    g.players[0].gold = 500.0;
+    g.players[0].gold_per_turn = 40.0;
+    g.players[0].government = Some("democracy".into());
+    g.players[0].civics.extend(
+        [
+            "ideology",
+            "suffrage",
+            "capitalism",
+            "globalization",
+            "colonialism",
+            "professional_sports",
+        ]
+        .into_iter()
+        .map(Name::new),
+    );
+    // Two domestic routes (Democracy is NOT Communism, valid under BBG 7.5.1)
+    // and two City-State routes.
+    g.routes.push(crate::game::TradeRoute {
+        origin: c2,
+        dest: c1,
+        owner: 0,
+        ends: 150,
+    });
+    g.routes.push(crate::game::TradeRoute {
+        origin: c3,
+        dest: c1,
+        owner: 0,
+        ends: 150,
+    });
+    g.routes.push(crate::game::TradeRoute {
+        origin: c1,
+        dest: cs_city,
+        owner: 0,
+        ends: 150,
+    });
+    g.routes.push(crate::game::TradeRoute {
+        origin: c2,
+        dest: cs_city,
+        owner: 0,
+        ends: 150,
+    });
+    // Democracy has 1 Military, 3 Economic, 2 Diplomatic, 2 Wildcard = 8 slots.
+    g.players[0].policies = [
+        "levee_en_masse",
+        "five_year_plan",
+        "rationalism",
+        "ecommerce",
+        "gunboat_diplomacy",
+        "cryptography",
+        "new_deal",
+        "market_economy",
+    ]
+    .into_iter()
+    .map(Name::new)
+    .collect();
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("collectivization")),
+        "BBG Democracy Science seat with 2 domestic routes slots Collectivization: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        g.players[0].policies.contains(&crate::name!("raj")),
+        "BBG seat with 2 City-State routes slots Raj over diplomatic filler: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("five_year_plan"))
+            && g.players[0].policies.contains(&crate::name!("rationalism")),
+        "Core Science multipliers remain protected: {:?}",
+        g.players[0].policies
+    );
+}

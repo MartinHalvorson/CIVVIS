@@ -21,6 +21,7 @@
 //! and the recon claims, and takes the idle city that trains the Builder
 //! soonest. Off, nothing runs.
 
+use super::gold_buys_the_backlog_builder::BACKLOG_BUILDER_END_STANDARD;
 use super::*;
 
 impl AdvancedAi {
@@ -32,9 +33,21 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        let armed = self.base.builders_cover_the_worked_backlog
-            || self.large_no_barbarians_planning_game(g);
+        let explicit_opt_in = self.base.builders_cover_the_worked_backlog;
+        let nobarbs_auto = !explicit_opt_in && self.large_no_barbarians_planning_game(g);
+        let armed = explicit_opt_in || nobarbs_auto;
         if !armed {
+            return;
+        }
+        // When auto-armed on large No-Barbarians planning games, stop claiming
+        // and Gold-buying backlog Builders once the late-game window closes
+        // (`BACKLOG_BUILDER_END_STANDARD`, t112 Online) or Rocketry is known
+        // so Spaceport, Research Lab, Power Plant, and Royal Society Builder
+        // queues/budgets are never preempted.
+        if nobarbs_auto
+            && (g.turn > g.standard_duration(BACKLOG_BUILDER_END_STANDARD)
+                || g.players[pid].techs.contains(&crate::name!("rocketry")))
+        {
             return;
         }
         let counts = self.counts(g, pid);
@@ -76,6 +89,15 @@ impl AdvancedAi {
                 if !g.cities[&city].queue.is_empty() || plan.threatened_city == Some(city) {
                     continue;
                 }
+                // On an auto-armed Science seat, let cities that owe a Campus
+                // building (Library, University, Research Lab) build it instead
+                // of preempting them with a backlog Builder.
+                if nobarbs_auto
+                    && self.active_victory_target(g) == Some(VictoryTarget::Science)
+                    && BasicAi::campus_building_item(g, pid, city).is_some()
+                {
+                    continue;
+                }
                 let Some(turns) = self.base.worked_backlog_claim_turns_when_armed(
                     armed,
                     g,
@@ -96,13 +118,18 @@ impl AdvancedAi {
             }
         }
         let Some((turns, city)) = best else {
-            self.base.buy_worked_backlog_builder_when_armed(
-                armed,
-                g,
-                pid,
-                &city_ids,
-                counts.builders,
-            );
+            let hold_late_science_gold = nobarbs_auto
+                && self.active_victory_target(g) == Some(VictoryTarget::Science)
+                && g.world_era >= 4;
+            if !hold_late_science_gold {
+                self.base.buy_worked_backlog_builder_when_armed(
+                    armed,
+                    g,
+                    pid,
+                    &city_ids,
+                    counts.builders,
+                );
+            }
             return;
         };
         let item = Item::Unit {
@@ -397,9 +424,21 @@ mod tests {
 
         // Legacy/frozen controller stays quiet even on a large No-Barbarians map.
         let legacy = AdvancedAi::legacy();
-        let mut leg_game = game;
+        let mut leg_game = game.clone();
         let p = plan(&legacy, &leg_game);
         legacy.claim_idle_queue_for_worked_backlog(&mut leg_game, 0, &p);
         assert_eq!(builders_queued(&leg_game), 0);
+
+        // Auto-armed No-Barbarians backlog stops once Rocketry is known or past
+        // the late-game window so late Science queues stay uninterrupted.
+        let mut rocketry = game;
+        rocketry.players[0].techs.insert(crate::name!("rocketry"));
+        let p = plan(&planning, &rocketry);
+        planning.claim_idle_queue_for_worked_backlog(&mut rocketry, 0, &p);
+        assert_eq!(
+            builders_queued(&rocketry),
+            0,
+            "auto-armed backlog Builder yields once Rocketry is unlocked"
+        );
     }
 }
