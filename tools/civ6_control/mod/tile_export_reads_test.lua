@@ -70,7 +70,10 @@ local function fixture(code, width, height)
 	local env = setmetatable({
 		cfg = { ExportState = true, TileYields = false },
 		try = function(f, fallback) local ok, v = pcall(f); if ok then return v end; return fallback end,
-		Map = { GetGridSize = function() return width, height end, GetPlot = function(x, y) return rowAt(x, y).plot end },
+		Map = {
+			GetGridSize = function() return width, height end,
+			GetPlot = counted("plot", function(x, y) return rowAt(x, y).plot end),
+		},
 		CityManager = { GetDistrictAt = counted("districtAt", function(x, y)
 			local row = rowAt(x, y); return row.district == 1 and row.districtObject or nil
 		end) },
@@ -109,6 +112,18 @@ local function fixture(code, width, height)
 		return env.CivvisTiles.sweep(player or {}, 0, t, 1)
 	end
 	return s, sweep, env
+end
+
+do
+	local s, sweep = fixture(current, 3, 1)
+	s.rows[1].revealed = false
+	s.rows[2].plot = nil
+	sweep(1, true)
+	assert(s.reads.plot == 2, "do not fetch unrevealed plots")
+	assert(s.sent == 1 and s.events[1][2].plots[1].x == 2)
+	s.rows[1].revealed = true
+	assert(sweep(2) == 1 and s.events[1][2].plots[1].x == 0)
+	assert(sweep(3) == 0)
 end
 
 local function exercise(code)
