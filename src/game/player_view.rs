@@ -1269,7 +1269,7 @@ impl Game {
         if !closed_to_bands.is_empty() {
             view.rock_band_barred_hosts = closed_to_bands;
         }
-        view.deal_quotes = self.quoted_deals(pid);
+        self.post_deal_quotes(pid, &mut view);
         view.treaty_terms = self.shown_treaty_terms(pid);
         view
     }

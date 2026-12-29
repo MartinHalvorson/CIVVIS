@@ -3027,8 +3027,16 @@ class Page(unittest.TestCase):
         self.assertEqual({label: (one["games"], one.get("other_losses")) for label, one in held.items() if one}, {"7": (1, 1), "30": (1, 1), "all": (2, 2)})
         # Back from its own last game it reaches the older ones.
         groups = [{"day": day, "games": 1, "turns": {}} for day in ("2026-11-20", "2026-12-16")]
-        self.assertEqual([research_page.window(groups, 30)["games"], research_page.window(groups, 30, "2026-12-22")["games"]], [2, 1])
+        self.assertEqual(
+            [research_page.window(groups, 30)["games"], research_page.window(groups, 30, "2026-12-22")["games"]],
+            [2, 1],
+        )
         self.assertIsNone(research_page.window(groups, 7, "2027-01-30"))
+
+    def test_ai_mods_toggle_and_note_explain_rhai_extra_bonuses(self):
+        self.assertIn('data-rivals="mods" aria-pressed="false" title="Games against AI mods rated on ELO Rankings', PAGE)
+        self.assertIn("standard RHAI builds add +1&#9733; extra AI-only bonuses", PAGE)
+        self.assertIn('href="../tournaments/#bench-mods"', PAGE)
 
 
 if __name__ == "__main__":

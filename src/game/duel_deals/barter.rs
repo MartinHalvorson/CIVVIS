@@ -13,6 +13,18 @@ impl Game {
             && self.has_met(viewer, partner)
             && !self.is_at_war(viewer, partner)
             && !self.waits_for_an_answer(viewer, partner, false)
+            && (self.observed_by.is_none()
+                || (self.items_are_valid(viewer, &deal.offer)
+                    && deal
+                        .offer
+                        .resources
+                        .keys()
+                        .all(|kind| self.resource_access_count(viewer, kind) >= 2)
+                    && deal
+                        .request
+                        .resources
+                        .keys()
+                        .all(|kind| self.resource_access_count(viewer, kind) == 0)))
             && (!self.is_human_seat(partner)
                 || !self.offers_too_soon(
                     viewer,
@@ -24,12 +36,38 @@ impl Game {
                 ))
     }
 
+    /// An observed seat can request exactly the listed goods. Reserve the
+    /// offered copy across all partners and on subsequent looks at this plan.
+    /// It receives neither goods nor a reply until the board resolves orders.
+    pub(in crate::game) fn plan_ffa_swap(
+        &mut self,
+        from: usize,
+        to: usize,
+        offer: &DealItems,
+        request: &DealItems,
+    ) -> Result<(), String> {
+        let listed = self.standing_deal_quotes(from).is_some_and(|quotes| {
+            quotes.iter().any(|q| {
+                q.direction == "swap"
+                    && q.partner == to
+                    && q.offer == *offer
+                    && q.request == *request
+            })
+        });
+        if !listed {
+            return Err("luxury exchange unavailable".into());
+        }
+        self.drop_spent_deal_quotes(from, to, offer, request);
+        Ok(())
+    }
+
     /// Only the board can supply a quote. A seat uses the offers posted to
     /// its decision view, even when some rival resource tiles are in sight.
     pub(in crate::game) fn ffa_luxury_swaps(
         &self,
         viewer: usize,
         partners: &[usize],
+        check_response: bool,
     ) -> Vec<QuickDeal> {
         if self.observed_by.is_some() || !self.host_observed.is_empty() {
             return Vec::new();
@@ -46,10 +84,17 @@ impl Game {
 
         let mut deals = Vec::new();
         for &partner in partners {
-            let theirs = self.holdings(partner);
+            // The other column of the deal screen shows MaxAmount. A rival
+            // can use a copy from a city-state or a deal without listing it.
+            let listed = self.exportable_luxuries(partner);
+            let actual = check_response.then(|| self.holdings(partner));
+            let copies = |kind| match &actual {
+                Some(stock) => stock.copies(kind),
+                None => listed.of(kind),
+            };
             for receive in self.luxuries_of_their_own(partner) {
                 if ours.copies(receive) > 0
-                    || theirs.copies(receive) < 2
+                    || copies(receive) < 2
                     || !self.resource_visible_to(partner, receive)
                     || !self.resource_visible_to(viewer, receive)
                 {
@@ -58,18 +103,25 @@ impl Game {
                 let mut request = DealItems::default();
                 request.resources.insert(receive.to_string(), 1);
                 for &send in &give {
-                    if theirs.copies(send) > 0 || !self.resource_visible_to(partner, send) {
+                    if copies(send) > 0
+                        || (check_response && !self.resource_visible_to(partner, send))
+                    {
                         continue;
                     }
                     let mut offer = DealItems::default();
                     offer.resources.insert(send.to_string(), 1);
-                    let Ok((my_value, _)) = self.validate_trade(viewer, partner, &offer, &request)
-                    else {
-                        continue;
+                    let my_value = if check_response {
+                        let Ok((value, _)) = self.validate_trade(viewer, partner, &offer, &request)
+                        else {
+                            continue;
+                        };
+                        value
+                    } else {
+                        // Estimate both gains on our own scale. Even the sign
+                        // of their gain could tell us about a private import.
+                        self.resource_receive_value(viewer, receive.as_str(), 1)
+                            - self.resource_give_cost(viewer, send.as_str(), 1)
                     };
-                    // Both trade a spare for a first copy. Price that gain
-                    // on our own scale for each party. The rival's exact
-                    // value would disclose how many cities they have.
                     let deal = QuickDeal {
                         partner,
                         category: "luxury".into(),

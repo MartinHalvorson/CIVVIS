@@ -21781,6 +21781,9 @@ impl AdvancedAi {
                 "aluminum" if conquest_or_war => 85.0,
                 "aluminum" => 25.0,
                 "oil" | "uranium" if conquest_or_war => 75.0,
+                "oil" if g.players[pid].techs.contains(&crate::name!("refining")) && rate < 2.0 => {
+                    40.0
+                }
                 "uranium"
                     if g.players[pid]
                         .techs
@@ -21790,6 +21793,15 @@ impl AdvancedAi {
                     40.0
                 }
                 "niter" | "coal" if conquest_or_war => 55.0,
+                "niter"
+                    if g.world_era <= 5
+                        && g.players[pid]
+                            .techs
+                            .contains(&crate::name!("military_engineering"))
+                        && rate < 2.0 =>
+                {
+                    30.0
+                }
                 "coal"
                     if g.players[pid]
                         .techs
@@ -22576,28 +22588,29 @@ impl AdvancedAi {
                 // from building the Temples that unlock Apostles. Likewise,
                 // when a non-Culture city already holds a Theater Square and
                 // still has core late-game civics (`globalization` or
-                // `synthetic_technocracy`) to finish, allow only the cheap
-                // Tier-1 Culture building (Amphitheater / Marae) on BBG while
-                // keeping 290-Prod Museums and Broadcast Centers vetoed unless
-                // homeless Great Works actually need a slot.
+                // `synthetic_technocracy`) to finish, allow Tier-1 Amphitheaters
+                // and late-game Broadcast Centers on BBG while keeping 290-Prod
+                // Art/Archaeological Museums vetoed unless homeless Great Works
+                // actually need a slot.
                 let civic_tree_open = !g.players[pid]
                     .civics
                     .contains(&crate::name!("globalization"))
                     || !g.players[pid]
                         .civics
                         .contains(&crate::name!("synthetic_technocracy"));
+                let bbg_non_museum_theater_culture = g.base_ruleset.uses_bbg()
+                    && theater_square_building
+                    && spec.yields.culture > 0.0
+                    && civic_tree_open
+                    && ((spec.requires.is_empty() && spec.requires_any.is_empty())
+                        || g.building_is_family(*building, crate::name!("broadcast_center")));
                 let great_work_vetoed = !spec.great_work_slots.is_empty()
                     && !(self.plays_planning_rules()
                         && (city_center_building
                             || (holy_site_building
                                 && (self.victory_target == Some(VictoryTarget::Religion)
                                     || g.players[pid].religion.is_some()))
-                            || (g.base_ruleset.uses_bbg()
-                                && theater_square_building
-                                && spec.requires.is_empty()
-                                && spec.requires_any.is_empty()
-                                && spec.yields.culture > 0.0
-                                && civic_tree_open)));
+                            || bbg_non_museum_theater_culture));
                 let homeless_works = if self.plays_planning_rules() {
                     Self::unserved_great_work_needs(g, pid, cid)
                 } else {
@@ -22840,7 +22853,7 @@ impl AdvancedAi {
                 // not what this building will earn. Valued at the same 42 a
                 // point as `spec.yields` above, through the lane's own
                 // price of a beaker.
-                let power_unlock = if self.plant_reads_the_grid {
+                let power_unlock = if self.plant_reads_the_grid_active(g) {
                     self.yield_value(self.plant_grid_yields(g, city, spec), plan.strategy) * 42.0
                 } else if self.power_the_laboratory_on() {
                     self.yield_value(Self::power_switched_on(g, city, spec), plan.strategy) * 42.0
@@ -22849,14 +22862,15 @@ impl AdvancedAi {
                 };
                 // See `power_the_laboratory_2`: a building whose powered
                 // half would be on the day it stands is worth that half.
-                let powered_now = if self.power_the_laboratory_2 {
-                    self.yield_value(
-                        Self::powered_yields_if_powered(g, city, spec),
-                        plan.strategy,
-                    ) * 42.0
-                } else {
-                    0.0
-                };
+                let powered_now =
+                    if self.power_the_laboratory_2 || self.large_no_barbarians_planning_game(g) {
+                        self.yield_value(
+                            Self::powered_yields_if_powered(g, city, spec),
+                            plan.strategy,
+                        ) * 42.0
+                    } else {
+                        0.0
+                    };
                 let multiplied_science = if self.science_multiplier_payoff {
                     let extra = Self::campus_multiplier_science(g, city, spec);
                     self.yield_value(
@@ -22873,22 +22887,6 @@ impl AdvancedAi {
                     Self::building_adjacency_yields(g, city, spec),
                     plan.strategy,
                 ) * 42.0;
-                let bbg_proactive_amenity = if self.plays_planning_rules()
-                    && g.base_ruleset.uses_bbg()
-                    && spec.amenity > 0.0
-                    && city.pop >= 4
-                    && plan.threatened_city != Some(cid)
-                {
-                    let surplus = g.city_amenity_surplus(city);
-                    if (0..5).contains(&surplus) {
-                        let steps = ((5 - surplus) as f64).min(spec.amenity);
-                        steps * 36.0
-                    } else {
-                        0.0
-                    }
-                } else {
-                    0.0
-                };
                 self.yield_value(spec.yields, plan.strategy) * 42.0
                     + adjacency_yields
                     + power_unlock
@@ -22901,7 +22899,6 @@ impl AdvancedAi {
                     + expansion_hall
                     + spec.housing * (22.0 + housing_need * 18.0)
                     + spec.amenity * (30.0 + amenity_need * 22.0 + regional_amenity_reach)
-                    + bbg_proactive_amenity
                     + great_work_slots
                         * if plan.strategy == GrandStrategy::Culture {
                             180.0

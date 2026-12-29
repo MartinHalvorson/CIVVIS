@@ -2186,6 +2186,8 @@ class Drawn(unittest.TestCase):
             self.assertTrue(text("#civ-left").startswith("1 of the 41 finished games at this level are left out"))
             # Those met, and not every mod that is rated.
             self.assertIn("ELO Rankings rates: One and Two.", text("#civ-modded"))
+            self.assertIn("standard RHAI builds add +1\u2605 extra AI-only bonuses", text("#civ-modded"))
+            self.assertIn('href="../tournaments/#bench-mods"', PAGE)
             self.assertTrue(self.dev.evaluate("document.documentElement.scrollWidth <= innerWidth"), width)
             # Nothing to pick in self-play, and the pick holds on the way back.
             self.press("civ-f-rivals", "own")
