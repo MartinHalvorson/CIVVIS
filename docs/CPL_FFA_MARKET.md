@@ -49,9 +49,9 @@ holdings only for the local player. For a rival they display
 Multiplayer Helper delegates the luxury list to the base screen.
 
 The proposing seat sees its own total, including a city-state's
-contribution. A local copy can be spare when its suzerain also enjoys
-that luxury from the city-state. Only a copy the seat can export may
-be pledged. Building a Plantation adds one local copy on the plan.
+contribution. If a city-state supplies one Silk and the proposing seat
+owns another, the seat can offer its local copy. It cannot promise the
+city-state's Silk. Planning a Plantation adds one local copy.
 
 On a trade turn, `view.quick_deals(seat)` lists one-for-one offers of
 type `luxury` and direction `swap`. The seat proposes an exportable

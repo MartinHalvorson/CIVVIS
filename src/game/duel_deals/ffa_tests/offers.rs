@@ -244,3 +244,112 @@ fn a_mirrored_host_never_supplies_simulated_offers() {
         assert!(offers(g).is_empty());
     }
 }
+
+#[test]
+fn a_suzerain_sees_the_extra_copy_once_and_can_offer_only_its_own() {
+    let mut g = Game::new_full(2, 40, 24, 774_261, 250, 1, false);
+    g.turn = 12;
+    g.duel_trades = Some(DuelTrades::CplFfa);
+    let client = g.players.iter().find(|p| p.is_city_state()).unwrap().id;
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    let minor = g.player_city_ids(client)[0];
+    let center = g.cities[&minor].pos;
+    let far = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .max_by_key(|&p| g.wdist(p, center))
+        .unwrap();
+    let away = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .max_by_key(|&p| g.wdist(p, center).min(g.wdist(p, far)))
+        .unwrap();
+    let home = g.found_city_for(0, far, None);
+    let rival = g.found_city_for(1, away, None);
+    let silk = crate::name!("silk");
+    let plant = crate::name!("plantation");
+    for _ in 0..2 {
+        g.cities
+            .get_mut(&rival)
+            .unwrap()
+            .keepsakes
+            .send_home(crate::name!("wine"));
+    }
+    g.record_contact(0, 1);
+    g.record_contact(0, client);
+    g.players[0].envoys.retain(|(minor, _)| *minor != client);
+    g.players[0].envoys.push((client, 3));
+    g.players[0].techs.insert(crate::name!("irrigation"));
+    let plot = g.nbrs(center)[0];
+    let tile = g.map.tiles.get_mut(&plot).unwrap();
+    tile.owner_city = Some(minor);
+    tile.resource = Some(silk);
+    tile.improvement = Some(plant);
+    let owned = &mut g.cities.get_mut(&minor).unwrap().owned_tiles;
+    if !owned.contains(&plot) {
+        owned.push(plot);
+    }
+    let next = g.cities[&home]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|p| *p != far)
+        .unwrap();
+    g.map.tiles.get_mut(&next).unwrap().resource = Some(silk);
+    let builder = g.spawn_unit("builder", 0, next);
+    g.board_written();
+    assert_eq!(g.suzerain_of(client), Some(0));
+    let alone = g.player_decision_view(0);
+    assert_eq!(alone.resource_access_count(0, "silk"), 1);
+    assert!(alone.quick_deals(0).is_empty());
+
+    g.cities.get_mut(&home).unwrap().keepsakes.send_home(silk);
+    g.board_written();
+    let mut v = g.player_decision_view(0);
+    assert_eq!(g.resource_access_count(0, "silk"), 2);
+    assert!(!v.cities[&minor].owned_tiles.contains(&plot));
+    assert_eq!(v.exportable_luxuries(0).of(silk), 1);
+    assert!(v
+        .player_decision_view(1)
+        .observed_luxury_adjustments
+        .is_empty());
+    let swap = trade(&v.quick_deals(0)[0]);
+    for copies in [2, 3] {
+        for _ in 0..2 {
+            v = v.player_decision_view(0);
+            assert_eq!(v.resource_access_count(0, "silk"), copies);
+            assert_eq!(v.observed_luxury_adjustments.get(&(0, silk)), Some(&1));
+            assert_eq!(offers(&v), [trade(&v.quick_deals(0)[0])]);
+        }
+        let mut attempt = v.clone();
+        attempt.apply(0, &swap).unwrap();
+        let later = attempt.player_decision_view(0);
+        assert_eq!(later.resource_access_count(0, "silk"), copies);
+        assert_eq!(later.resource_access_count(0, "wine"), 0);
+        assert!(later.quick_deals(0).is_empty());
+        if copies == 2 {
+            v.apply(
+                0,
+                &Action::Improve {
+                    unit: builder,
+                    improvement: plant,
+                },
+            )
+            .unwrap();
+        }
+    }
+    g.apply(0, &swap).unwrap();
+    assert_eq!(g.resource_access_count(0, "silk"), 1);
+    assert_eq!(g.exportable_luxuries(0).of(silk), 0);
+    assert_eq!(g.resource_access_count(0, "wine"), 1);
+}
