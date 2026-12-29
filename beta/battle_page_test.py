@@ -147,7 +147,7 @@ class SetupPage(unittest.TestCase):
     def test_workshop_help_names_the_menu_choices_and_fallback(self):
         card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
         extra = card.split('<details class="bt-ai-help">', 1)[1].split("</details>", 1)[0]
-        self.assertIn("<summary>", extra)
+        self.assertRegex(extra, r"<summary\b[^>]*>")
         for label in ("Advanced Setup", "Choose AI above Game Difficulty", "Standard Rules", "Rise and Fall",
                       "From Prince up", "CIVVIS and Firaxis opponents the same difficulty bonuses",
                       "Firaxis (original AI)", "CIVVIS + Firaxis", "at least two",
@@ -233,6 +233,11 @@ class SetupPage(unittest.TestCase):
         self.assertIn("What you'll see inside Civilization VI", visible)
         self.assertIn("all 8 strategy playbooks", visible)
         self.assertIn("Match its city count early, watch which districts it stacks to spot its pivot, and keep pace in Science.", said(card))
+        self.assertIn("Victory/Defeat", visible)
+        self.assertIn("win/loss stakes", visible)
+        self.assertIn("Win 1720 / Loss 1390", visible)
+        self.assertIn('title="Expand playbooks and counterplay tips for all eight built-in CIVVIS AI strategies"', card)
+        self.assertIn('title="Expand answers on LLM/offline myths, fair play, rulesets, mod compatibility, and Reports statuses"', card)
         self.assertIn('title="Open CIVVIS AI fix (Steam Workshop ID 3859997201) in a new tab"', card)
         self.assertIn('title="Jump to the optional Windows and macOS desktop app install steps"', PAGE)
         compare = said(PAGE.split('id="ai-compare"', 1)[1].split("</section>", 1)[0])

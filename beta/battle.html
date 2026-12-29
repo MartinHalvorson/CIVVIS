@@ -1208,20 +1208,20 @@
           </div>
           <div class="bt-proof-card">
             <b>Portrait hover &amp; offline Your Elo</b>
-            <span>Hover any met leader&#8217;s top-right portrait to see their strategy and bonus tier (on by default), or press Escape / open <b>Reports → Global → CIVVIS active</b> for an offline <b>Your Elo</b> estimate (from turn 10 Online / turn 20 Standard, updated through game end):</span>
+            <span>Hover any met leader&#8217;s top-right portrait to see their strategy and bonus tier (on by default). Press Escape, open <b>Reports → Global → CIVVIS active</b>, or check the <b>Victory/Defeat</b> screen for your offline <b>Your Elo</b> estimate with live win/loss stakes (starts turn 10 Online / turn 20 Standard):</span>
             <div class="bt-mini-ui" aria-label="Example leader portrait tooltip and offline Your Elo estimate">
               <div class="bt-mini-hover">
                 <span class="bt-mini-badge"><span class="bt-mini-crest" aria-hidden="true">R</span>Rome</span>
                 <div class="bt-mini-tip"><b>Trajan (Rome)</b><span>Lv 4 (Prince) CIVVIS MoonshotMaven</span></div>
               </div>
-              <div class="bt-mini-elo"><b>Your Elo · 1580</b><span>Closest to Emperor · Offline</span></div>
+              <div class="bt-mini-elo"><b>Your Elo · 1580</b><span>Closest to Emperor · Win 1720 / Loss 1390</span></div>
             </div>
           </div>
         </div>
         <p class="bt-check">
-          <a href="../charts/elo-rankings/">See live ELO Rankings →</a>
+          <a href="../charts/elo-rankings/" title="Compare no-cheat CIVVIS strategies against Prince–Deity Firaxis AI and AI mods">See live ELO Rankings →</a>
           <span class="bt-sep" aria-hidden="true">·</span>
-          <a href="../charts/win-analytics/">Win Analytics →</a>
+          <a href="../charts/win-analytics/" title="See CIVVIS win rates by AI difficulty level and victory timing charts">Win Analytics →</a>
           <span class="bt-sep" aria-hidden="true">·</span>
           <a href="../charts/tournaments/" title="Browse CIVVIS tournament results against Firaxis AI and AI mods such as RomanHoliday&#8217;s AI Rework (RHAI)">Tournaments (vs. Firaxis &amp; RHAI) →</a>
           <span class="bt-sep" aria-hidden="true">·</span>
@@ -1229,7 +1229,7 @@
         </p>
       </div>
       <details class="bt-ai-help">
-        <summary>Other AI choices and setup help</summary>
+        <summary title="Expand lineup options, Advanced Setup switches, Your Elo details, and multiplayer notes">Other AI choices and setup help</summary>
         <ul class="bt-list">
           <li><b>Finding the menu:</b> In <b>Advanced Setup</b>, look for <b>Choose AI</b> above <b>Game Difficulty</b>. Because the Steam Workshop mod is pure SQL/Lua inside Civ VI, it runs on Windows, macOS, and Linux / Steam Deck with Standard Rules, Rise and Fall, and Gathering Storm (primarily tested on macOS). If the menu is missing, open <b>Additional Content → Mods</b> from the main menu and make sure <b>CIVVIS AI fix</b> is enabled.</li>
           <li><b>Mod versions &amp; defaults:</b> Steam keeps the mod up to date, and <b>Additional Content → Mods</b> shows your version. From version 12 the default is <b>CIVVIS - civvis.ai lineup</b>. In earlier versions it is <b>CIVVIS - Mixed AI Strategies</b>.</li>
@@ -1240,12 +1240,12 @@
           <li><b>CIVVIS competition tactics</b> is on by default in Single Player and adds economic and military rules tuned for competitive Civ VI games (uncheck it for baseline civvis.ai strategy settings).</li>
           <li><b>CIVVIS last sightings</b> (optional in Advanced Setup) lets CIVVIS opponents remember plot details and foreign cities as they last saw them under fog of war — after reloading a save, they must scout those places again.</li>
           <li><b>Show CIVVIS strategies</b> is on by default in new Single Player and Hot Seat games. Hover over the portrait of a CIVVIS leader you&#8217;ve met to see their strategy and bonuses. To hide them, uncheck the box below <b>Choose AI</b>. If your version leaves it off, check it before starting. To see recent decisions in Reports, turn on <b>CIVVIS open playbooks</b> in Advanced Setup.</li>
-          <li>You can also pause the game (Escape) for an early offline <b>Your Elo</b> estimate (from turn 10 on Online speed or turn 20 on Standard, tracking how strongly your match is going through victory or defeat), or click <b>CIVVIS active</b> under <b>Reports → Global</b> for the full breakdown and victory-pace chart.</li>
+          <li>You can also pause the game (Escape) for an early offline <b>Your Elo</b> estimate with live win/loss stakes (starts turn 10 on Online speed or turn 20 on Standard), see your final match Elo on the <b>Victory/Defeat</b> screen, or click <b>CIVVIS active</b> under <b>Reports → Global</b> for the full breakdown and victory-pace chart.</li>
           <li><b>Multiplayer:</b> For <b>Local Hot Seat</b>, leave at least one Computer opponent. In Internet, LAN and Play by Cloud games, Firaxis is the default. In multiplayer the mod sets priorities for CIVVIS opponents and leaves combat to the game (for full native CIVVIS turns in Hot Seat, use the <a href="#desktop-app">optional desktop app</a> below). From version 10 onward, the host can opt into experimental network play under <b>Choose AI</b> and set <b>CIVVIS bonuses</b> (everyone needs the same mod version; keep the desktop app off).</li>
         </ul>
       </details>
       <details class="bt-ai-help" id="strategies">
-        <summary>Meet the 8 CIVVIS AI strategies</summary>
+        <summary title="Expand playbooks and counterplay tips for all eight built-in CIVVIS AI strategies">Meet the 8 CIVVIS AI strategies</summary>
         <p class="bt-roster-lead">Hover over any met leader&#8217;s top-right portrait in Civ VI to see their strategy and bonus tier (<b>Show CIVVIS strategies</b> is on by default), or open <b>Reports → Global → CIVVIS active</b> for these playbooks in-game. <a href="../charts/elo-rankings/">Compare live Elo ratings →</a></p>
         <ul class="bt-roster">
           <li><b>JackOfAllTrades</b> <em>Adaptive</em> <span>Reads the table and pivots toward whichever victory path is most open.</span> <small class="bt-counter"><b>Counterplay:</b> Watch which districts it stacks first to spot its pivot early, and keep pace in cities and Science.</small></li>
@@ -1260,7 +1260,7 @@
         <p class="bt-bonus-note">Watching older videos? <b>LeapOfFaith</b> was formerly HolyRoller, <b>CultureShock</b> was TouristTrap, and <b>HammerTime</b> was ProdMaxxer.</p>
       </details>
       <details class="bt-ai-help" id="bonus-levels">
-        <summary>Compare independent CIVVIS bonus levels (zero-bonus Prince to Deity+2)</summary>
+        <summary title="Expand the full table of independent CIVVIS AI yield, XP, combat, and starting-unit tiers">Compare independent CIVVIS bonus levels (zero-bonus Prince to Deity+2)</summary>
         <p class="bt-roster-lead">Set <b>Advanced Setup → CIVVIS bonuses</b> independently of your game difficulty (defaults to <b>Match game difficulty</b>). Human players, city-states, and stock Firaxis opponents keep their normal rules.</p>
         <div class="bt-cmp-scroll">
           <table class="bt-bonus-tbl">
@@ -1345,7 +1345,7 @@
         <p class="bt-bonus-note">Lv 1 (Settler) &#8211; Lv 3 (Warlord) also give 0% AI bonuses. In Standard Rules, tiers from stock Prince up also include tech and civic boosts.</p>
       </details>
       <details class="bt-ai-help" id="faq">
-        <summary>Quick troubleshooting &amp; FAQ</summary>
+        <summary title="Expand answers on LLM/offline myths, fair play, rulesets, mod compatibility, and Reports statuses">Quick troubleshooting &amp; FAQ</summary>
         <ul class="bt-list">
           <li><b>Is this an LLM (like ChatGPT)? Does it need internet?</b> No — CIVVIS is a fast, deterministic game-strategy engine built directly into the mod. It needs no API keys, no cloud calls, no internet connection, and no account, and never alters base game files.</li>
           <li><b>Do CIVVIS AI opponents cheat or get extra bonuses?</b> No — every CIVVIS opponent obeys full fog of war and normal Civ VI rules with zero undocumented cheats. By default, <b>CIVVIS bonuses</b> matches your game difficulty; to remove even Civ VI&#8217;s built-in Prince AI yields (+8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP), pick <b>Lv 4 (Prince) - No bonuses</b> under <b>Advanced Setup → CIVVIS bonuses</b> (see the <a href="#bonus-levels">bonus table above</a>).</li>
@@ -1421,7 +1421,7 @@
               <th scope="row">In-game tools &amp; alerts</th>
               <td data-col="Stock Firaxis AI">Culture Victory warning only</td>
               <td data-col="Weight-tweak AI mods">Standard Civ VI UI</td>
-              <td class="is-civvis" data-col="CIVVIS AI fix"><b>Offline Your Elo</b> estimate, <b>Victory pace</b> chart, <b>Religious/Science/Diplomatic</b> threat alerts, and <b>all 8 playbooks</b> in Reports</td>
+              <td class="is-civvis" data-col="CIVVIS AI fix"><b>Offline Your Elo</b> (pause, Reports &amp; end screen), <b>Victory pace</b> chart, <b>Religious/Science/Diplomatic</b> threat alerts, and <b>all 8 playbooks</b></td>
             </tr>
             <tr>
               <th scope="row">Setup &amp; cost</th>
@@ -1458,7 +1458,7 @@
         </div>
       </div>
       <details class="bt-ai-help">
-        <summary>Fair play, saves and closing the app</summary>
+        <summary title="Expand fair-play guarantees, save compatibility, and how to switch back to the built-in mod planner">Fair play, saves and closing the app</summary>
         <ul class="bt-list">
           <li><b>Fair play:</b> The engine adds no extra bonuses and sees only what each opponent can see. Opponents get your game difficulty (or your <b>CIVVIS bonuses</b> choice), make alliances, and offer trades and friendship on the usual leader screen.</li>
           <li><b>Saves &amp; switching back:</b> Saves are ordinary Single Player saves. Closing the app hands moves back to Civ VI; on version 13 or later, leave the app closed and reload the save to switch to the built-in planner.</li>
