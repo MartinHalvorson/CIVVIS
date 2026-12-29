@@ -19,7 +19,8 @@ local env = {
  unitClass = function() return "PROMOTION_CLASS_HEAVY_CAVALRY" end,
  CivvisMilitaryFormation = function() return 0 end,
  CivvisK = { seenGreatPerson = function() return nil end,
-  heroStrength = function(_, _, printed) return printed end },
+  heroStrength = function(_, _, printed) return printed end,
+  unitCombat = function(_, _, r) return r and r.Combat or 0 end },
  try = function(fn, fallback)
   local ok, value = pcall(fn); if ok then return value end; return fallback
  end,

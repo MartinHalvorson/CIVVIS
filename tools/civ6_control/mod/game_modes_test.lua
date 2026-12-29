@@ -148,7 +148,7 @@ env.PlayerManager.GetWasEverAliveMajorsCount = nil
 check("nor does a missing call", K.zombieGrowth("UNIT_MODE_ZOMBIE"), 0)
 local hostile = assert(source:match("\n\tlocal function addUnitsOf%(bid, isFree%)\n(.-)\n\tend\n"))
 for _, field in ipairs({ "base = unitBaseType(name),", "class = unitClass(name),",
-        "combat = row ~= nil and (row.Combat or 0) + CivvisK.zombieGrowth(name) or 0," }) do
+        "combat = CivvisK.unitCombat(unit, name, row)," }) do
     check("a hostile unit's row says " .. field, hostile:find(field, 1, true) ~= nil, true)
 end
 
