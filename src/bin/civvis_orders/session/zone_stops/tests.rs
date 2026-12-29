@@ -380,31 +380,30 @@ fn religious_step(actor: &str, other: &str) -> Walk {
 
 #[test]
 fn religious_stop_at_peace_preserves_an_attack_in_place() {
+    fn check(walk: Walk) {
+        assert!(faith::possible(&walk.now));
+        let (snapshot, mut board) = walk.board();
+        let uid = board.uid_of[&ACTOR];
+        let again = at(12, 13);
+        let strike = Action::TheologicalAttack {
+            unit: uid,
+            target: at(13, 13),
+        };
+        assert!(board.game.can_move(uid, again));
+        assert!(!board.game.in_enemy_zoc(0, at(13, 14)));
+        let stops = walk.apply(&snapshot, &mut board);
+        assert!(matches!(
+            stops.0.get(&ACTOR),
+            Some(Source::Religious(1, 2031626))
+        ));
+        assert!(!board.game.can_move(uid, again));
+        assert_eq!(board.game.units[&uid].moves_left, 1.0);
+        assert!(board.game.legal_actions(0).contains(&strike));
+        board.game.apply(0, &strike).unwrap();
+    }
     for kind in ["UNIT_APOSTLE", "UNIT_INQUISITOR"] {
-        for walk in [
-            religious_step(kind, "UNIT_MISSIONARY"),
-            approach(religious_step(kind, "UNIT_MISSIONARY"), 11, 15),
-        ] {
-            assert!(faith::possible(&walk.now));
-            let (snapshot, mut board) = walk.board();
-            let uid = board.uid_of[&ACTOR];
-            let again = at(12, 13);
-            let strike = Action::TheologicalAttack {
-                unit: uid,
-                target: at(13, 13),
-            };
-            assert!(board.game.can_move(uid, again));
-            assert!(!board.game.in_enemy_zoc(0, at(13, 14)));
-            let stops = walk.apply(&snapshot, &mut board);
-            assert!(matches!(
-                stops.0.get(&ACTOR),
-                Some(Source::Religious(1, 2031626))
-            ));
-            assert!(!board.game.can_move(uid, again));
-            assert_eq!(board.game.units[&uid].moves_left, 1.0);
-            assert!(board.game.legal_actions(0).contains(&strike));
-            board.game.apply(0, &strike).unwrap();
-        }
+        check(religious_step(kind, "UNIT_MISSIONARY"));
+        check(approach(religious_step(kind, "UNIT_MISSIONARY"), 11, 15));
     }
 }
 
