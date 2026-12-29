@@ -433,9 +433,44 @@ mod under_fire_tests {
     fn large_no_barbarians_board_arms_idle_route_trader_with_parity() {
         let mut g = Game::new_full(6, 74, 46, 811_202, 250, 0, false);
         assert!(g.barb_pid.is_none());
-        let cid = g.found_city_for(0, (10, 10), None);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .expect("starting settler");
+        g.apply(0, &Action::FoundCity { unit: settler })
+            .expect("found capital");
+        let cid = g.player_city_ids(0)[0];
+        let cap_pos = g.cities[&cid].pos;
+        let second_pos = g
+            .map
+            .tiles
+            .iter()
+            .filter(|(pos, tile)| {
+                (5..=10).contains(&g.wdist(**pos, cap_pos))
+                    && tile.owner_city.is_none()
+                    && g.rules.is_passable(tile)
+                    && !g.rules.is_water(tile)
+            })
+            .map(|(pos, _)| *pos)
+            .min()
+            .expect("second city site near capital");
+        let second = g.spawn_test_unit("settler", 0, second_pos);
         g.current = 0;
+        g.apply(0, &Action::FoundCity { unit: second })
+            .expect("found second city");
+        for uid in g.player_unit_ids(0) {
+            g.remove_unit(uid);
+        }
         g.players[0].civics.insert(crate::name!("foreign_trade"));
+        g.turn = 60;
+        g.cities.get_mut(&cid).unwrap().pop = 6;
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("workshop"));
+        g.cities.get_mut(&cid).unwrap().queue.clear();
         let plan = StrategicPlan {
             strategy: GrandStrategy::Expansion,
             target_player: None,
@@ -444,7 +479,8 @@ mod under_fire_tests {
             desired_cities: 6,
             assessed_turn: g.turn,
         };
-        let ai = AdvancedAi::new();
+        let mut ai = AdvancedAi::new();
+        ai.victory_planning = true;
         assert!(!ai.trader_fills_the_idle_route);
         assert!(
             ai.idle_route_trader_item(&g, 0, cid, &plan).is_some(),
