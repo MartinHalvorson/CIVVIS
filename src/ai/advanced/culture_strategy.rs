@@ -327,20 +327,15 @@ impl AdvancedAi {
     ///
     /// Smaller and Barbarian-active boards keep the stock 50% threshold
     /// (`world_era >= 4`, 25 foreign tourists for trade-route redirection). On
-    /// large No-Barbarians planning boards, accelerates activation to 35%
-    /// (`world_era >= 3`, 15 tourists) — and 25% (`world_era >= 3`, 12
-    /// tourists) under BBG 7.5.1 where Culture victories close an era earlier
-    /// — so trade denial, heist spies, and domestic Culture defense wake
-    /// 15–20 turns before the rival crosses the bar.
+    /// large No-Barbarians planning boards, nudges activation modestly earlier
+    /// to 45% (`world_era >= 4`, 20 foreign tourists) so trade denial, heist
+    /// spies, and domestic Culture defense engage before the 50% mark without
+    /// triggering Renaissance false alarms on Science/adaptive empires.
     pub(super) fn culture_trade_threat_thresholds(&self, g: &Game) -> (usize, i64, i32) {
         if !self.large_no_barbarians_planning_game(g) {
             return (4, CULTURE_THREAT_MIN_TOURISTS, CULTURE_THREAT_PRESSURE);
         }
-        if g.base_ruleset.uses_bbg() {
-            (3, 12, 25)
-        } else {
-            (3, 15, CULTURE_OPEN_BORDERS_PRESSURE)
-        }
+        (4, 20, 45)
     }
 
     fn is_early_large_nobarb_culture_threat(&self, g: &Game, rival: usize, pressure: i32) -> bool {
@@ -601,8 +596,6 @@ impl AdvancedAi {
         if !self.victory_planning || !g.victory_conditions.culture {
             return 0.0;
         }
-        let large_nobarb = self.large_no_barbarians_planning_game(g);
-        let min_share = if large_nobarb { 0.65 } else { 0.75 };
         let ours = g.domestic_tourists(pid).max(0) as f64;
         self.rival_culture_pressures(g)
             .into_iter()
@@ -626,7 +619,7 @@ impl AdvancedAi {
                             .unwrap_or(1)
                             .max(1)
                     }) as f64;
-                if ours < bar * min_share {
+                if ours < bar * 0.75 {
                     0.0
                 } else {
                     pressure as f64 / 100.0
@@ -746,15 +739,15 @@ impl AdvancedAi {
         // non-Culture seat, redirect international trade routes away from a
         // rival major threatening a Culture victory (stock: Industrial+, >= 50%,
         // >= 25 foreign tourists; large No-Barbarians planning boards:
-        // Renaissance+, >= 35% / 15 tourists or >= 25% / 12 tourists under BBG,
-        // and even across an existing Research Alliance once >= 50%).
+        // Industrial+, >= 45% / 20 tourists, and across an existing Research
+        // Alliance once >= 55%).
         if objective != GrandStrategy::Culture {
             let (min_era, min_tourists, min_pressure) = self.culture_trade_threat_thresholds(g);
             let research_alliance = g
                 .alliance_with(pid, target)
                 .is_some_and(|alliance| alliance.kind == "research");
             let sever_alliance_route = self.large_no_barbarians_planning_game(g)
-                && self.is_culture_threat_at(g, pid, target, CULTURE_THREAT_PRESSURE);
+                && self.is_culture_threat_at(g, pid, target, 55);
             return if g.world_era >= min_era
                 && g.foreign_tourists(target) >= min_tourists
                 && (!research_alliance || sever_alliance_route)

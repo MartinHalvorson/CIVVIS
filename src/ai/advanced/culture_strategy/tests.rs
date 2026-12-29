@@ -1221,7 +1221,7 @@ fn bbg_culture_routes_neighborhood_capitalism_social_media_and_admits_steel_earl
 
 #[test]
 fn large_no_barbarians_culture_defense_wakes_early_in_stock_and_bbg_with_parity() {
-    let make_board = |bbg: bool, barb: bool| {
+    let make_board = |bbg: bool, barb: bool, era: usize, domestic: usize, foreign: usize| {
         let mut options = crate::game::GameOptions::new(6, 76, 48, 44_998, 250, 0);
         options.barbarians = barb;
         if bbg {
@@ -1231,11 +1231,11 @@ fn large_no_barbarians_culture_defense_wakes_early_in_stock_and_bbg_with_parity(
         for other in 1..6 {
             g.record_contact(0, other);
         }
-        g.world_era = 3;
+        g.world_era = era;
         let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
-        stats.entry(0).or_default().domestic_tourists = Some(68);
+        stats.entry(0).or_default().domestic_tourists = Some(domestic);
         stats.entry(2).or_default().domestic_tourists = Some(100);
-        stats.entry(1).or_default().foreign_tourists = Some(28);
+        stats.entry(1).or_default().foreign_tourists = Some(foreign);
         g
     };
 
@@ -1243,63 +1243,70 @@ fn large_no_barbarians_culture_defense_wakes_early_in_stock_and_bbg_with_parity(
     let mut frozen = sci.clone();
     frozen.set_rival_rules_frozen();
 
-    // 1. BBG large No-Barbarians: 28% pressure in Renaissance wakes trade
-    //    threats, international trade-route denial, and domestic urgency even
-    //    at 68% of the domestic bar (between 0.65 and 0.75).
-    let bbg = make_board(true, false);
-    assert_eq!(sci.culture_trade_threats(&bbg, 0), BTreeSet::from([1]));
-    assert!(sci.culture_defense_urgency(&bbg, 0) >= 0.25);
-    assert!(sci.culture_route_bonus(&bbg, 0, 1, GrandStrategy::Science) < -50.0);
-
-    // Parity: Barbarian-active boards and frozen rivals remain silent at 28%.
-    let bbg_barbs = make_board(true, true);
-    assert!(sci.culture_trade_threats(&bbg_barbs, 0).is_empty());
-    assert_eq!(sci.culture_defense_urgency(&bbg_barbs, 0), 0.0);
+    // 1. Renaissance low-pressure (28%) stays quiet in both BBG and stock so
+    //    Science/adaptive empires do not false-trigger domestic Culture shifts.
+    let renaissance = make_board(true, false, 3, 80, 28);
+    assert!(sci.culture_trade_threats(&renaissance, 0).is_empty());
+    assert_eq!(sci.culture_defense_urgency(&renaissance, 0), 0.0);
     assert_eq!(
-        sci.culture_route_bonus(&bbg_barbs, 0, 1, GrandStrategy::Science),
-        0.0
-    );
-    assert!(frozen.culture_trade_threats(&bbg, 0).is_empty());
-    assert_eq!(frozen.culture_defense_urgency(&bbg, 0), 0.0);
-    assert_eq!(
-        frozen.culture_route_bonus(&bbg, 0, 1, GrandStrategy::Science),
+        sci.culture_route_bonus(&renaissance, 0, 1, GrandStrategy::Science),
         0.0
     );
 
-    // 2. Stock GS large No-Barbarians: quiet at 28%, wakes at 36% in era 3.
-    let mut stock = make_board(false, false);
-    assert!(sci.culture_trade_threats(&stock, 0).is_empty());
-    assert_eq!(sci.culture_defense_urgency(&stock, 0), 0.0);
-    Arc::make_mut(&mut stock.observed_public_empire_stats)
-        .get_mut(&1)
-        .unwrap()
-        .foreign_tourists = Some(36);
-    assert_eq!(sci.culture_trade_threats(&stock, 0), BTreeSet::from([1]));
-    assert!(sci.culture_defense_urgency(&stock, 0) >= 0.35);
-    assert!(sci.culture_route_bonus(&stock, 0, 1, GrandStrategy::Science) < -50.0);
+    // 2. Industrial+ at 46% pressure with >= 75% domestic share wakes trade
+    //    denial, domestic urgency, and international trade-route redirection
+    //    ahead of the stock 50% threshold in both BBG and stock GS.
+    for bbg in [true, false] {
+        let board = make_board(bbg, false, 4, 80, 46);
+        assert_eq!(sci.culture_trade_threats(&board, 0), BTreeSet::from([1]));
+        assert!(sci.culture_defense_urgency(&board, 0) >= 0.45);
+        assert!(sci.culture_route_bonus(&board, 0, 1, GrandStrategy::Science) < -50.0);
 
-    // 3. Even an existing Research Alliance redirects trade routes once the
-    //    Culture leader hits >= 50% on a large No-Barbarians planning board.
-    stock.players[0].alliances.insert(
+        // Below 75% of the domestic tourist bar (68/100), domestic defense
+        // stays quiet rather than pulling a non-bar seat off its lane.
+        let low_bar = make_board(bbg, false, 4, 68, 46);
+        assert_eq!(sci.culture_defense_urgency(&low_bar, 0), 0.0);
+
+        // Parity: Barbarian-active boards and frozen rivals remain silent at 46%.
+        let with_barbs = make_board(bbg, true, 4, 80, 46);
+        assert!(sci.culture_trade_threats(&with_barbs, 0).is_empty());
+        assert_eq!(sci.culture_defense_urgency(&with_barbs, 0), 0.0);
+        assert_eq!(
+            sci.culture_route_bonus(&with_barbs, 0, 1, GrandStrategy::Science),
+            0.0
+        );
+        assert!(frozen.culture_trade_threats(&board, 0).is_empty());
+        assert_eq!(frozen.culture_defense_urgency(&board, 0), 0.0);
+        assert_eq!(
+            frozen.culture_route_bonus(&board, 0, 1, GrandStrategy::Science),
+            0.0
+        );
+    }
+
+    // 3. An existing Research Alliance keeps its trade route open through 52%
+    //    and redirects once the Culture leader reaches >= 55% on a large
+    //    No-Barbarians planning board.
+    let mut allied = make_board(false, false, 4, 80, 52);
+    allied.players[0].alliances.insert(
         1,
         crate::game::AllianceState {
             kind: "research".into(),
             level: 1,
             points: 1.0,
-            ends: stock.turn + 20,
+            ends: allied.turn + 20,
         },
     );
     assert_eq!(
-        sci.culture_route_bonus(&stock, 0, 1, GrandStrategy::Science),
+        sci.culture_route_bonus(&allied, 0, 1, GrandStrategy::Science),
         0.0
     );
-    Arc::make_mut(&mut stock.observed_public_empire_stats)
+    Arc::make_mut(&mut allied.observed_public_empire_stats)
         .get_mut(&1)
         .unwrap()
-        .foreign_tourists = Some(55);
-    assert!(sci.culture_route_bonus(&stock, 0, 1, GrandStrategy::Science) < -50.0);
+        .foreign_tourists = Some(56);
+    assert!(sci.culture_route_bonus(&allied, 0, 1, GrandStrategy::Science) < -50.0);
     assert_eq!(
-        frozen.culture_route_bonus(&stock, 0, 1, GrandStrategy::Science),
+        frozen.culture_route_bonus(&allied, 0, 1, GrandStrategy::Science),
         0.0
     );
 }

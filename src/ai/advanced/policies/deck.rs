@@ -695,13 +695,14 @@ impl AdvancedAi {
         }
 
         // On large No-Barbarians planning boards, when defending the Domestic
-        // Tourist bar (`culture_defense_urgency > 0`), slot high-multiplier
-        // Culture cards into spare Diplomatic/Economic/Wildcard slots strictly
-        // behind core Science multipliers (`five_year_plan`, `rationalism`,
-        // `international_space_agency`, `integrated_space_cell`) and ahead of
-        // routine tail filler.
+        // Tourist bar against an advanced threat (`culture_defense_urgency >=
+        // 0.50`), slot high-multiplier Culture cards into spare
+        // Diplomatic/Economic/Wildcard slots strictly behind core Science
+        // multipliers and high-value Economic cards (`ecommerce`,
+        // `market_economy`, `new_deal`, `medina_quarter`, `economic_union`,
+        // `cryptography`), displacing only routine tail filler.
         if self.large_no_barbarians_planning_game(g)
-            && self.culture_defense_urgency(g, now.pid) > 0.0
+            && self.culture_defense_urgency(g, now.pid) >= 0.50
         {
             let suzerains = g
                 .players
@@ -720,12 +721,11 @@ impl AdvancedAi {
                     g.city_has_district_family(&g.cities[cid], crate::name!("theater_square"))
                 })
                 .count();
-            let theater_adj = Self::raw_district_adjacency_total(g, &now.cities, "theater_square");
             let mut defense_econ = Vec::new();
             if theater_cities >= 2 && offered("grand_opera") {
                 defense_econ.push("grand_opera");
             }
-            if theater_cities >= 2 || theater_adj >= 3.0 {
+            if theater_cities >= 2 {
                 if offered("sports_media") {
                     defense_econ.push("sports_media");
                 } else if offered("aesthetics") {
@@ -740,12 +740,10 @@ impl AdvancedAi {
                     .position(|card| {
                         matches!(
                             *card,
-                            "ecommerce"
-                                | "market_economy"
-                                | "triangular_trade"
-                                | "new_deal"
+                            "triangular_trade"
+                                | "caravansaries"
+                                | "urban_planning"
                                 | "gunboat_diplomacy"
-                                | "cryptography"
                                 | "communications_office"
                                 | "wars_of_religion"
                                 | "logistics"

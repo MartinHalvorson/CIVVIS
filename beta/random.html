@@ -434,6 +434,7 @@
   .rnd-from { margin: 0 0 -6px; color: var(--gold); font-size: 11.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
   .rnd-from a { color: inherit; text-decoration: none; border-bottom: 1px solid rgba(215, 182, 106, 0.45); }
   .rnd-from a:hover, .rnd-from a:focus-visible { color: #fff; border-bottom-color: #fff; }
+  .rnd-from a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   /* A table wider than its box, on a phone first of all, is laid out down
      instead of across: a row takes a line, and its figures stand under it,
      each below its column's name (`data-label`). The script that measures
@@ -500,6 +501,9 @@
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
     .fine > summary, .res-details summary { padding: 9px 0; }
+    .rnd-from:has(a) { margin: -8px 0 -14px; }
+    .rnd-from a { display: inline-flex; align-items: center; min-height: 36px; border-bottom: 0; text-decoration: underline; text-decoration-color: rgba(215, 182, 106, 0.45); text-underline-offset: 3px; }
+    .rnd-from a:hover, .rnd-from a:focus-visible { text-decoration-color: #fff; }
     .rnd-toc a { display: flex; align-items: center; min-height: 36px; }
     .rnd-civs .scr-all, .foot-link { min-height: 36px; }
   }
@@ -2414,7 +2418,19 @@
         box.classList.add("is-stacked");
       }
     };
-    const resized = new ResizeObserver((entries) => fit(entries.filter(({ target, contentRect }) => widths.get(target) !== contentRect.width && widths.set(target, contentRect.width)).map((one) => one.target)));
+    const queued = new Set();
+    let frame = 0;
+    const defer = (boxes) => {
+      for (const box of boxes) if (box) queued.add(box);
+      if (!queued.size || frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const batch = [...queued];
+        queued.clear();
+        fit(batch);
+      });
+    };
+    const resized = new ResizeObserver((entries) => defer(entries.filter(({ target, contentRect }) => widths.get(target) !== contentRect.width && widths.set(target, contentRect.width)).map((one) => one.target)));
     const refilled = new MutationObserver((records) => fit(records.map((one) => one.target.closest(".rnd-fit"))));
     document.addEventListener("toggle", () => fit([...waiting].filter((box) => !shut(box))), true);
     for (const box of document.querySelectorAll(".civ-gap-wide, .res-scroll")) {

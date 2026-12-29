@@ -96,7 +96,11 @@ pub(crate) struct YieldFloorFrame {
     turn: Option<u32>,
     pid: usize,
     cities: usize,
-    culture: f64,
+    /// The strongest rival's culture, which is most of the walk.
+    best: f64,
+    /// `None` where only the rivals were read: see
+    /// `AdvancedAi::keep_the_rivals_culture`.
+    culture: Option<f64>,
 }
 
 /// `1 − ours / (ratio × best)`, clamped to `0..=1`; zero when nobody sets a
@@ -117,10 +121,14 @@ impl AdvancedAi {
             return 0.0;
         }
         let cities = g.player_city_ids(pid).len();
+        let mut known = None;
         {
             let frame = self.yield_floor_frame.borrow();
             if frame.turn == Some(g.turn) && frame.pid == pid && frame.cities == cities {
-                return frame.culture;
+                if let Some(culture) = frame.culture {
+                    return culture;
+                }
+                known = Some(frame.best);
             }
         }
         // A seat's culture a turn is what its cities make plus the host's
@@ -138,20 +146,39 @@ impl AdvancedAi {
                     .get(&seat)
                     .map_or(0.0, |adjustment| adjustment.culture)
         };
-        let best = g
-            .players
-            .iter()
-            .filter(|player| player.id != pid && player.alive && player.is_major())
-            .map(|player| culture_per_turn(player.id))
-            .fold(0.0_f64, f64::max);
+        let best = known.unwrap_or_else(|| {
+            g.players
+                .iter()
+                .filter(|player| player.id != pid && player.alive && player.is_major())
+                .map(|player| culture_per_turn(player.id))
+                .fold(0.0_f64, f64::max)
+        });
         let culture = culture_shortfall_from(culture_per_turn(pid), best);
         *self.yield_floor_frame.borrow_mut() = YieldFloorFrame {
             turn: Some(g.turn),
             pid,
             cities,
-            culture,
+            best,
+            culture: Some(culture),
         };
         culture
+    }
+
+    /// Take over what a production preview read of the rivals. The next
+    /// build of each city that finishes one is asked of a controller of its
+    /// own, and in a late war each walked every city in the world again: 264
+    /// of the 870 yields of a decision (2026-12-29). Our own culture is left
+    /// for each to read, for each clears another queue.
+    pub(super) fn keep_the_rivals_culture(&self, preview: &Self) {
+        let read = preview.yield_floor_frame.borrow();
+        let mut frame = self.yield_floor_frame.borrow_mut();
+        let place = |frame: &YieldFloorFrame| (frame.turn, frame.pid, frame.cities);
+        if read.turn.is_some() && place(&read) != place(&frame) {
+            *frame = YieldFloorFrame {
+                culture: None,
+                ..read.clone()
+            };
+        }
     }
 
     /// How far the empire's culture is under the floor, `0..=1`; zero while
@@ -273,6 +300,46 @@ mod tests {
             ai.culture_floor_district_bonus(&g, 0, crate::name!("theater_square")),
             0.0
         );
+    }
+
+    #[test]
+    fn a_preview_leaves_the_next_one_the_rivals_and_not_our_own_culture() {
+        let mut g = board();
+        let culture = |g: &mut Game, seat: usize, culture: f64| {
+            let yields = crate::rules::Yields {
+                culture,
+                ..crate::rules::Yields::default()
+            };
+            std::sync::Arc::make_mut(&mut g.observed_yield_adjustments).insert(seat, yields);
+            g.board_written();
+        };
+        culture(&mut g, 1, 100.0);
+        let mut seat = AdvancedAi::new();
+        seat.enable_culture_floor();
+        let asked = |seat: &AdvancedAi, g: &Game| {
+            let preview = seat.clone();
+            let shortfall = preview.culture_floor_shortfall(g, 0);
+            seat.keep_the_rivals_culture(&preview);
+            shortfall
+        };
+        assert_eq!(asked(&seat, &g), 1.0);
+        let best = seat.yield_floor_frame.borrow().best;
+        assert!(best >= 100.0);
+
+        // Ours is read again, theirs once a turn.
+        culture(&mut g, 0, 35.0);
+        culture(&mut g, 1, 1_000.0);
+        assert_eq!(asked(&seat, &g), culture_shortfall_from(35.0, best));
+        assert_eq!(
+            seat.culture_floor_shortfall(&g, 0),
+            culture_shortfall_from(35.0, best)
+        );
+        g.turn += 1;
+        assert!(asked(&seat, &g) > culture_shortfall_from(35.0, best));
+        // What the seat itself read this turn stands.
+        let own = seat.culture_floor_shortfall(&g, 0);
+        culture(&mut g, 0, 70.0);
+        assert_eq!(asked(&seat, &g), own);
     }
 
     #[test]

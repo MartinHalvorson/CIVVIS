@@ -7362,6 +7362,7 @@
   @media (pointer: coarse) {
     .fd-step { min-height: 38px; box-sizing: border-box; }
     .fd-create-foot .fd-link { min-height: 36px; box-sizing: border-box; }
+    #fd-rivals-note .fd-link { min-height: 36px; display: inline-flex; align-items: center; padding: 6px 0; box-sizing: border-box; }
   }
   #fd-begin {
     padding: 13px 44px; border-radius: 10px; cursor: pointer; font-size: 17px; font-weight: 700;
@@ -7619,13 +7620,23 @@
     #zoomctl .overlay-close { flex: 0 0 36px; width: 36px; min-height: 36px; }
     .hud-fold:not(.turn-plate-fold) { position: relative; }
     .hud-fold::after { content: ""; position: absolute; inset: -9px -4px -9px -14px; }
-    #playerhud .ribbon-stat-heading { min-height: 30px; }
+    #playerhud .ribbon-stat-heading { min-height: 38px; }
     #playerhud .spectator-view-link { height: 28px; position: relative; overflow: visible; }
-    #playerhud .spectator-view-link::after { content: ""; position: absolute; inset: -4px 0; }
+    #playerhud .spectator-view-link::after { content: ""; position: absolute; inset: -5px 0; }
+    #playerhud .lock-toggle { position: relative; }
+    #playerhud .lock-toggle::after { content: ""; position: absolute; inset: -12px; }
+    #playerhud .watch-as-link { position: relative; overflow: visible; }
+    #playerhud .watch-as-link::after { content: ""; position: absolute; inset: -8px 0; }
+    #playerhud .diplomacy-identity { position: relative; }
+    #playerhud .diplomacy-identity::after { content: ""; position: absolute; inset: -7px 0; }
     html.phone-stage body:not(.playing-solo) #maparea #playerhud .ribbon-stat-heading { min-height: 38px; }
     html.phone-stage body:not(.playing-solo) #maparea #playerhud .spectator-view-link { height: 36px; font-size: var(--type-small); }
     #victoryhud .sim-stats-clear { min-height: 36px; display: inline-flex; align-items: center; padding: 0 10px; box-sizing: border-box; }
     #victoryhud .sim-stats-controls .sim-stats-view { min-height: 36px; display: inline-flex; align-items: center; box-sizing: border-box; }
+  }
+  @media (max-width: 900px) and (pointer: coarse) {
+    .map-search-entry { gap: 3px; padding-right: 34px; }
+    #map-search-input { font-size: 12px; }
   }
   /* The timeline is open over a phone's game, and held sideways the next
      action reaches up over the turn that puts it away. */

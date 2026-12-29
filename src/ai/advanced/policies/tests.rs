@@ -653,11 +653,11 @@ fn large_no_barbarians_culture_defense_slots_spare_culture_cards_behind_science_
             "levee_en_masse",
             "five_year_plan",
             "rationalism",
-            "ecommerce",
+            "triangular_trade",
             "international_space_agency",
-            "cryptography",
+            "gunboat_diplomacy",
             "new_deal",
-            "market_economy",
+            "ecommerce",
         ]
         .into_iter()
         .map(Name::new)
@@ -677,21 +677,49 @@ fn large_no_barbarians_culture_defense_slots_spare_culture_cards_behind_science_
         g.players[0]
             .policies
             .contains(&crate::name!("collective_activism")),
-        "spare Diplomatic slot should take Collective Activism under Culture urgency: {:?}",
+        "spare Diplomatic filler should yield to Collective Activism under >=50% Culture urgency: {:?}",
         g.players[0].policies
     );
     assert!(
         g.players[0].policies.contains(&crate::name!("grand_opera")),
-        "spare Economic/Wildcard slot should take Grand Opera under Culture urgency: {:?}",
+        "spare Economic filler should yield to Grand Opera under >=50% Culture urgency: {:?}",
         g.players[0].policies
     );
     assert!(
         g.players[0]
             .policies
             .contains(&crate::name!("international_space_agency"))
-            && g.players[0].policies.contains(&crate::name!("rationalism")),
-        "Science core cards must stay protected: {:?}",
+            && g.players[0].policies.contains(&crate::name!("rationalism"))
+            && g.players[0].policies.contains(&crate::name!("ecommerce"))
+            && g.players[0].policies.contains(&crate::name!("new_deal")),
+        "Science core and high-value Economic cards must stay protected: {:?}",
         g.players[0].policies
+    );
+
+    // High-value Diplomatic/Economic cards (`cryptography`, `ecommerce`,
+    // `market_economy`, `new_deal`) must never be evicted for Culture defense.
+    let mut protected = make_board(false);
+    protected.players[0].policies = [
+        "levee_en_masse",
+        "five_year_plan",
+        "rationalism",
+        "ecommerce",
+        "international_space_agency",
+        "cryptography",
+        "new_deal",
+        "market_economy",
+    ]
+    .into_iter()
+    .map(Name::new)
+    .collect();
+    ai.strategic_policies(&mut protected, 0, GrandStrategy::Science);
+    assert!(
+        protected.players[0].policies.contains(&crate::name!("cryptography"))
+            && protected.players[0].policies.contains(&crate::name!("ecommerce"))
+            && protected.players[0].policies.contains(&crate::name!("market_economy"))
+            && protected.players[0].policies.contains(&crate::name!("new_deal")),
+        "Culture defense must never evict Cryptography, Ecommerce, Market Economy, or New Deal: {:?}",
+        protected.players[0].policies
     );
 
     // Parity: Barbarian-active boards and frozen rivals do not pull these cards
