@@ -44,6 +44,7 @@ local function game(refuse, set, X0)
 	local queue = {}
 	hooks.CivvisSoloCheckMark = {}
 	hooks.move, hooks.attack, hooks.done = {}, {}, {}
+	hooks.moved, hooks.playback = {}, {}
 	hooks.coreEnd, hooks.coreDeactivated = {}, {}
 	local function core(f) if (g.busy or 0) > 0 then queue[#queue + 1] = f else f() end end
 	function g.work(dt)
@@ -306,6 +307,8 @@ local function game(refuse, set, X0)
 		Events = { PlayerTurnActivated = event(hooks.activated),
 			LocalPlayerChanged = set and set.changes and event(hooks.changed),
 			GameCoreEventPublishComplete = set and set.changes and event(hooks.published),
+			GameCoreEventPlaybackComplete = set and set.changes and event(hooks.playback),
+			UnitMoved = event(hooks.moved),
 			UnitMoveComplete = event(hooks.move), CombatVisBegin = event(hooks.attack), CombatVisEnd = event(hooks.done), PlayerTurnDeactivated = event(hooks.deactivated),
 			PlayerDefeat = event(hooks.defeat), PlayerRestored = event(hooks.restored),
 			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), Camera_Updated = event(hooks.camera), LensLayerOn = event(hooks.layer), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
@@ -627,9 +630,44 @@ for _, busy in ipairs({false, "brief", "stuck"}) do
 	end
 	assert(open.prepared and open.presses == 1 and #h.sent == 0)
 end
+-- With Quick Movement off, turn 215 still had three seconds of playback
+-- after the final order. UnitMoveComplete and publishing are both too early.
+for _, mode in ipairs({"move", "combat", "both", "lost", "other", "settled"}) do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	fire(h.hooks.loaded); h.toFirst()
+	if mode == "move" then h.X.CivvisSoloAfter = function() end end
+	local open = h.X.CivvisSoloOpen
+	if mode ~= "combat" then
+		fire(h.hooks.moved, mode == "other" and 2 or 1, 12, 78, 40, true)
+		fire(h.hooks.move, 1, 12, 78, 40)
+	end
+	if mode == "settled" then fire(h.hooks.playback) end
+	if mode == "combat" or mode == "both" then fire(h.hooks.attack, {}) end
+	h.agent.UI.RequestAction("end")
+	if mode ~= "other" and mode ~= "settled" then
+		for _ = 1, 32 do
+			h.frame(.1)
+			fire(h.hooks.published)
+			assert(not open.asked and not open.prepared and not open.presses, mode)
+			assert(h.X.CivvisSoloViewer == nil and h.localPlayer == 0 and #h.sent == 0)
+		end
+		if mode == "lost" then
+			for _ = 1, 24 do h.frame(.1); if open.prepared then break end end
+		else
+			fire(h.hooks.playback)
+			if mode ~= "move" then
+				h.frame(.1)
+				assert(not open.presses)
+				fire(h.hooks.done)
+			end
+		end
+	end
+	for _ = 1, 6 do if open.prepared then break end; h.frame(.05) end
+	assert(open.paired and open.prepared and open.presses == 1, mode)
+end
 -- Lost, rejected, delayed and obsolete callbacks cannot strand a seat
 -- or close the person's turn. A client with no event uses privacy above.
-for _, mode in ipairs({"lost", "refused", "split", "already", "reload", "inactive", "changing"}) do
+for _, mode in ipairs({"lost", "refused", "split", "early", "already", "reload", "inactive", "changing"}) do
 	local set = { embedded = true, lineup = "site", changes = true }
 	local h = game(mode == "refused" and 1 or 0, set)
 	fire(h.hooks.loaded); h.toFirst()
@@ -649,6 +687,11 @@ for _, mode in ipairs({"lost", "refused", "split", "already", "reload", "inactiv
 			fire(h.hooks.published)
 			assert(not h.alpha and not h.input(nil, 65))
 		end
+		if mode == "early" then
+			fire(h.hooks.published)
+			for _ = 1, 31 do h.frame(.1) end
+			assert(open.presses == 1 and open.paired and #h.sent == 0 and h.alpha == 0)
+		end
 		fire(h.hooks.changed, 1)
 		if mode == "split" then
 			h.frame(.05)
@@ -661,7 +704,7 @@ for _, mode in ipairs({"lost", "refused", "split", "already", "reload", "inactiv
 		for _ = 1, 20 do h.frame(.1); if h.over then break end end
 		assert(h.over and #h.sent == (mode == "lost" and 1 or 2) and open.borrowed and h.alpha == 0, mode)
 		for _, request in ipairs(h.sent) do assert(request.as == 1) end
-	elseif mode == "split" then
+	elseif mode == "split" or mode == "early" then
 		assert(#h.sent == 1 and h.over and h.alpha == .7)
 	else
 		assert(#h.sent == 0, mode)

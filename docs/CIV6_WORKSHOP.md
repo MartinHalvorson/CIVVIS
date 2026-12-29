@@ -825,7 +825,7 @@ Run this on the Mac used for the [isolated game check](CIV6_PLANNER.md#isolated-
 Keep the report beside the staged content. A new build needs a new report.
 
 ```sh
-python3 tools/workshop_trial.py ~/AI-fix-stage/content --map-size MAPSIZE_HUGE --turns 5 --live-rules --reload --check-handoffs > ~/AI-fix-stage/handoffs.json
+python3 tools/workshop_trial.py ~/AI-fix-stage/content --map-size MAPSIZE_HUGE --turns 5 --clock 1 --live-rules --reload --check-handoffs > ~/AI-fix-stage/handoffs.json
 ```
 
 The simulated human samples the HUD, both yield layers, three saved sound
@@ -837,16 +837,23 @@ reload. The lab enables the mixer with master output muted in the disposable
 profile. With audio disabled the game reports 100 for all three levels.
 
 Civ VI reads back saved levels even during temporary volume changes. A
-third game traces the controller's mixer calls in a separate disposable
-copy. Any write fails the check. On every controller update during a
-rival's turn, the human must still be local and observing, with a fully
-visible HUD and their yield setting intact. All three reports must cover
+third game repeats the requested era and rounds in a separate disposable
+copy with the map rendered, Quick Movement off and Quick Combat off.
+The trace checks those settings inside the game. It also records every
+controller call to change the mixer. Any write fails the check.
+On every controller update during a rival's turn, the human must still
+be local and observing, with a fully visible HUD and their yield setting
+intact. All three reports must cover
 the same rivals and identify the same input package. For comparisons on
 the same machine and save, `mixer.handoffs.frame_ms` gives the 95th and
 99th percentiles, the longest frame and the count above 100 ms.
 
-Repeat the check from a late save with active diplomacy. The last rival
-can finish a move just as the local player changes. If the new ID arrives
+To stress movement and diplomacy, repeat with `--start-era ERA_INFORMATION`
+and `--turns 12`. Keep that report separately as `late-handoffs.json`.
+The last rival can finish a move just as the local player changes. Civ VI can report
+the move complete while the unit is still walking. The controller
+waits for movement playback and visible combat to finish, with a
+five-second limit if an event goes missing. If the new ID arrives
 before the event, the controller protects the map immediately. A longer
 delay also triggers the temporary sound guard. Either interruption fails
 the release check. A deal can also advance the turn before the interface

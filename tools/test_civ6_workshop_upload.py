@@ -174,7 +174,7 @@ class UploadTest(unittest.TestCase):
                         handoffs=dict(seats=[1], restored=1, same_frame=True, yields=enabled))
         mixer = game(True)
         mixer["tested"]["mixer_trace"] = True
-        mixer["handoffs"].update(checked_frames=17, mixer_writes=0)
+        mixer["handoffs"].update(checked_frames=17, mixer_writes=0, normal_playback=True)
         data = dict(game(True), resume=game(False), mixer=mixer)
         path = self.stage / "handoffs.json"
         path.write_text(json.dumps(data))
@@ -195,6 +195,8 @@ class UploadTest(unittest.TestCase):
                         dict(data, mixer=dict(data["mixer"], handoffs=dict(seats=[1], restored=1, quiet_switches=0))),
                         dict(data, mixer=dict(data["mixer"], handoffs=dict(seats=[1], restored=0, quiet_switches=1))),
                         altered(checked_frames=0), altered(mixer_writes=1), altered(mixer_writes=False),
+                        altered(normal_playback=False), altered(normal_playback=1), altered(normal_playback=None),
+                        dict(data, turns=2, handoffs=dict(data["handoffs"], restored=2)),
                         altered(same_frame=False), altered(yields=False), altered(restored=2),
                         dict(data, turns=2), dict(data, resume=dict(data["resume"], turns=True)),
                         dict(data, handoffs=dict(data["handoffs"], same_frame=False)),

@@ -8,7 +8,7 @@ password, makes a new item or changes who can see one.
 
     python3 tools/civ6_control/workshop.py vdf OUT --item 3859997201 --public-beta --note "Version 9. ..."
     python3 tools/civ6_control/workshop.py verify OUT/content --play --after THE_LIVE_BUILD
-    python3 tools/workshop_trial.py OUT/content --map-size MAPSIZE_HUGE --turns 5 --live-rules --reload --check-handoffs > OUT/handoffs.json
+    python3 tools/workshop_trial.py OUT/content --map-size MAPSIZE_HUGE --turns 5 --clock 1 --live-rules --reload --check-handoffs > OUT/handoffs.json
     python3 tools/civ6_control/workshop_upload.py site OUT --build ID      # compares the site, without Steam
     python3 tools/civ6_control/workshop_upload.py check OUT --build ID     # asks Steam, changes nothing
     python3 tools/civ6_control/workshop_upload.py upload OUT --build ID    # players get it within minutes
@@ -211,7 +211,8 @@ def checked_trial(new: dict) -> str:
                 and game["turns"] == proof["restored"] >= len(seats),
                 "incomplete handoff coverage")
         if trace:
-            require(type(proof.get("mixer_writes")) is int and proof["mixer_writes"] == 0
+            require(game["turns"] == trial["turns"] and proof.get("normal_playback") is True
+                    and type(proof.get("mixer_writes")) is int and proof["mixer_writes"] == 0
                     and type(proof.get("checked_frames")) is int and proof["checked_frames"] >= len(seats),
                     "incomplete handoff mixer coverage")
     return hashlib.sha256(body).hexdigest()
