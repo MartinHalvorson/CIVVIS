@@ -1,9 +1,11 @@
-//! Emergency orders for an opt-in, private simultaneous FFA planning seat.
+//! Timed combat for an opt-in, private simultaneous FFA planning seat.
 //!
 //! A short turn can end before the ordinary army plan gets to a besieged city.
 //! Use stationary shots and one-step retreats while orders remain. Decide on
-//! a new player observation after each result. The regular turn planner owns
-//! further movement, upgrades, purchases, diplomacy and end of turn.
+//! a new player observation after each result. In an existing war the caller
+//! may then ask for a short assault on a visible frontier city, including
+//! a legal ground pillage underfoot. The ordinary seat owns the remaining
+//! orders, city dispositions, diplomacy and end of turn.
 
 use crate::game::{wounded_penalty, Action, ActionFamilies, Game, Unit};
 use crate::shared_sort::SharedSort;
@@ -11,7 +13,15 @@ use crate::Pos;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod assault;
+pub use assault::{assault, AssaultReport};
+
 const MAX_ORDERS: usize = 4;
+
+fn seat_view(game: &mut Game, pid: usize) -> Game {
+    game.flush_deferred_visibility_if_pending();
+    game.player_decision_view(pid)
+}
 
 /// Receipts on this seat's planning board. Simultaneous commit can still
 /// drop a planned order after another seat moves.
@@ -36,8 +46,7 @@ pub fn defend(game: &mut Game, pid: usize, remaining: usize) -> DefenseReport {
         {
             break;
         }
-        game.flush_deferred_visibility_if_pending();
-        let Some(order) = choose(&game.player_decision_view(pid), pid, left, &refused) else {
+        let Some(order) = choose(&seat_view(game, pid), pid, left, &refused) else {
             break;
         };
         report.attempted += 1;
