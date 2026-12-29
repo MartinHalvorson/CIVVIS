@@ -1,6 +1,6 @@
 # Fidelity: making CIVVIS an exact match for Civilization VI
 
-> **Plain-English overview:** Because CIVVIS trains and evaluates strategies in
+> **Plain-English overview:** Because CIVVIS builds and tests strategies in
 > its fast open-source simulator before running them in real Civilization VI
 > matches, the simulator's rules must closely match Civ VI's real game database
 > (unit costs, district rules, combat math, and victory conditions). Want to see

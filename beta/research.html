@@ -568,6 +568,13 @@
   .res-head-cta a:hover, .res-head-cta a:focus-visible { text-decoration: underline; }
   .res-head-cta a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .res-cta-sep { color: var(--faint); }
+  @media (max-width: 559px) {
+    .res-head-cta { gap: 4px 14px; }
+    .res-cta-sep { display: none; }
+  }
+  @media (pointer: coarse) {
+    .res-head-cta a { display: inline-flex; align-items: center; min-height: 36px; }
+  }
   .res-side-title { margin: 0; color: #fff; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; }
   .res-block .res-kind:first-of-type { margin-top: 0; }
   /* Over the first chart, what reads every chart on the page: the victory
@@ -651,6 +658,12 @@
     .res-rates td small { display: block; font-size: 11.5px; }
     .res-rates .res-wide { display: none; }
   }
+  @media (max-width: 359px) {
+    .res-rates { border-spacing: 1px; }
+    .res-rates th { padding-right: 3px; font-size: 11px; }
+    .res-rates td { padding: 5px 3px; font-size: 12.5px; }
+    .res-rates td small { font-size: 10.5px; }
+  }
   .res-scale-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
   .res-scale-key span { display: inline-flex; align-items: center; gap: 5px; }
   .res-scale-swatch { width: 11px; height: 11px; border-radius: 3px; flex: none; }
@@ -701,8 +714,10 @@
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
-    .fine > summary { padding: 7px 0; }
-    .res-key button { padding-block: 6px; }
+    .fine > summary { padding: 9px 0; }
+    .res-key button, .res-legend button, .res-allowed .res-seg button, .foot-link { min-height: 36px; }
+    #res-level { height: 36px; }
+    .res-level > label { line-height: 36px; }
   }
 </style>
 </head>

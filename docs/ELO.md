@@ -1478,8 +1478,8 @@ A player whose rating is hidden is placed within 286 points of it at turns 5
 to 25, 184 at turns 75 to 100 and about 175 after that (root mean square).
 
 The weakest spots are duels before turn 50, where nothing on the board says
-much more than the ratings do, and tables without a Domination victory, whose
-openings are read no better than before.
+much more than the ratings do, and tables without a Diplomatic victory, whose
+first 50 turns are read slightly worse than before.
 
 ### Where it does not apply
 

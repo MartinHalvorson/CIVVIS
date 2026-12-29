@@ -15,12 +15,15 @@ use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 
 mod fronts;
+mod hand;
+mod inputs;
 mod player;
 mod record;
 mod refusals;
 mod review;
 mod stacks;
 mod watch;
+use inputs::Inputs;
 use refusals::Refusal;
 
 const N: usize = 10;
@@ -54,7 +57,7 @@ struct Practice {
     through: Option<u32>,
     measure: bool,
     audit_builders: bool,
-    order_limit: Option<NonZeroUsize>,
+    inputs: Inputs,
 }
 
 fn agent(id: &str) -> Result<Seat, String> {
@@ -89,6 +92,7 @@ impl Practice {
         let mut measure = false;
         let mut audit_builders = false;
         let mut order_limit = None;
+        let mut seconds = None;
         let mut refuse = None;
         let mut seen = BTreeSet::new();
         let mut args = args.iter().map(String::as_str);
@@ -108,6 +112,13 @@ impl Practice {
                 .next()
                 .ok_or_else(|| format!("missing value for {key}"))?;
             match key {
+                "--seconds-per-order" => {
+                    seconds = Some(
+                        value
+                            .parse::<NonZeroUsize>()
+                            .map_err(|_| "need 1 to 24 seconds per order")?,
+                    );
+                }
                 "--order-limit" => {
                     order_limit = Some(
                         value
@@ -181,7 +192,7 @@ impl Practice {
             through,
             measure,
             audit_builders,
-            order_limit,
+            inputs: Inputs::parse(order_limit, seconds)?,
         })
     }
 
@@ -294,11 +305,14 @@ impl Practice {
         let (tx, rx) = std::sync::mpsc::channel();
         for (pid, row) in lineup.iter().enumerate() {
             let mut ai = match row.script {
-                Some(script) => script.build(),
+                Some(script) => Box::new(hand::Script {
+                    inner: script.build(),
+                    inputs: self.inputs,
+                }) as Box<dyn Ai + Send>,
                 None => player::build(
                     row.id,
                     (pid == self.seat).then(|| notes.clone()),
-                    self.order_limit.map(NonZeroUsize::get),
+                    self.inputs,
                 )?,
             };
             ai.set_fog_honest(true);
@@ -310,9 +324,13 @@ impl Practice {
                 reports: reports.clone(),
             });
             if row.script.is_none() {
-                ai = civvis::simultaneous::remember_refused_settlements(ai, self.order_limit);
+                let inputs = self.inputs;
+                ai = civvis::simultaneous::remember_refused_settlements_on_schedule(
+                    ai,
+                    move |turn| inputs.at(turn),
+                );
             }
-            if self.order_limit.is_some() || (self.measure && pid == self.seat) {
+            if self.inputs.limited() || (self.measure && pid == self.seat) {
                 ai = Box::new(watch::Watch {
                     inner: ai,
                     readings: tx.clone(),
@@ -331,7 +349,7 @@ impl Practice {
         let mut counts = SimultaneousCensus::default();
         let mut receipts = Vec::new();
         let mut planning = self.measure.then(Vec::new);
-        let mut submissions = self.order_limit.map(|_| Vec::new());
+        let mut submissions = self.inputs.limited().then(Vec::new);
         let mut calls_per_seat = [0u32; N];
         g.set_fog_memory(true);
         g.set_war_ledger(false);
@@ -344,6 +362,7 @@ impl Practice {
                 break;
             }
             let turn = g.turn;
+            let limit = self.inputs.at(turn);
             let clock = self.measure.then(|| review::clock_seconds(&g));
             let start = g.log.len();
             let next_id = g.next_id;
@@ -352,36 +371,31 @@ impl Practice {
                 &mut g,
                 &mut ais,
                 &mut counts,
-                self.order_limit,
+                limit,
                 &mut receipts,
             );
             if !ran || counts.aborted {
                 return Err(format!("aborted {arm} on seed {}, turn {turn}", g.seed));
             }
             market.read(&g, self.seat, &receipts)?;
-            separation.extend(
-                check
-                    .try_iter()
-                    .map(|r| r.confirm(&receipts, self.order_limit)),
-            );
+            separation.extend(check.try_iter().map(|r| r.confirm(&receipts, limit)));
             for call in rx.try_iter() {
                 calls_per_seat[call.seat] += 1;
-                if let (Some(rows), Some(limit)) = (&mut submissions, self.order_limit) {
-                    rows.push(call.submission(limit));
+                if let (Some(rows), Some(n)) = (&mut submissions, limit) {
+                    let mut row = call.submission(n);
+                    self.inputs.record(&mut row, limit);
+                    rows.push(row);
                 }
                 if call.seat == self.seat {
                     if let Some(row) = &mut planning {
-                        let mut reading = call.finish(&receipts, self.order_limit)?;
+                        let mut reading = call.finish(&receipts, limit)?;
+                        self.inputs.record(&mut reading, limit);
                         reading["clock_seconds"] = json!(clock);
                         row.push(reading);
                     }
                 }
             }
-            reviews.extend(records.cycle(
-                &receipts,
-                self.seat,
-                self.order_limit.map(NonZeroUsize::get),
-            )?);
+            reviews.extend(records.cycle(&receipts, self.seat, limit.map(NonZeroUsize::get))?);
             trace.committed(&g, start, next_id, turn, self.seat);
             fronts.after(&g, turn, self.seat);
         }
@@ -395,7 +409,7 @@ impl Practice {
             .map(|start| review::builders(start, &g, self.seat))
             .transpose()?;
         Ok(json!({
-            "builders":builders,"separation":separation,"submissions":submissions,"calls_per_seat":self.order_limit.map(|_|calls_per_seat),"field":trace.field,"ending":ending,
+            "builders":builders,"separation":separation,"submissions":submissions,"calls_per_seat":self.inputs.limited().then_some(calls_per_seat),"field":trace.field,"ending":ending,
             "arm":arm,"agent":focal.id,"reviews":reviews,"roster":lineup.iter().map(|r|r.id).collect::<Vec<_>>(),
             "pacts":observed.pacts,"ages":observed.ages,"market":market.totals(),
             "wars":fronts.events,"samples":trace.samples,"towns":trace.towns,"payback":trace.payback,"milestones":trace.milestones,"decisions":trace.decisions,
@@ -408,7 +422,7 @@ impl Practice {
         let g = self.opening(seed)?;
         let mut bytes = Vec::new();
         civvis::protocol::write_save(&g, None, &mut bytes).map_err(|e| e.to_string())?;
-        let settings = json!({
+        let mut settings = json!({
             "binary_sha256":executable_digest()?,
             "profile":g.base_ruleset.id(),"fingerprint":g.rules.source_fingerprint(),"terms":g.duel_trades,
             "map":g.map_script.id(),"grid":[g.map.width,g.map.height],"start":g.start_position,
@@ -417,8 +431,9 @@ impl Practice {
             "speed":g.game_speed.id(),"limit":g.max_turns,"turn_structure":g.turn_structure.id(),
             "majors":N,"minors":MINORS,"teams":false,
             "victories":g.victory_conditions,"difficulty":g.difficulty,"bonuses":g.seat_cheat_levels,
-            "order_limit":self.order_limit,"observation":"player","visibility":"after_upkeep","refuse":self.refuse.map(Refusal::id),
+            "observation":"player","visibility":"after_upkeep","refuse":self.refuse.map(Refusal::id),
         });
+        self.inputs.settings(&mut settings);
         let meta = json!({
             "format":"civvis-ffa-1","seed":seed,"map":self.map.id(),"seat":self.seat,
             "leaders":(0..N).map(|pid|leader(&g,pid)).collect::<Vec<_>>(),

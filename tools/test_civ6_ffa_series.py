@@ -52,6 +52,31 @@ def sample(plan, i=0):
     return rows
 
 
+def paced_sample(plan):
+    """Five seconds per order. The same fifth order first fits on turn six."""
+    rows = sample(plan)
+    for row in rows:
+        row["settings"]["seconds_per_order"] = 5
+        row["rules_id"] = series.audit.fingerprint(row["settings"])
+        first = row["planning"].pop()
+        row["submissions"] = []
+        for turn, cap in ((1, 4), (5, 4), (6, 5), (11, 7)):
+            n = min(cap, 6)
+            row["submissions"].extend(dict(turn=turn, seat=i, planned=6, submitted=n, input_limit=cap)
+                                      for i in range(10))
+            row["planning"].append(dict(first, turn=turn, clock_seconds=120, elapsed_us=1_000_000,
+                                        input_limit=cap, submitted=n, committed=n,
+                                        committed_by_kind={"move": n}))
+        row["orders"].update(planned=190, applied=190)
+        row["calls_per_seat"] = [4] * 10
+        move = dict(type="move", unit=12)
+        held = dict(turn=5, index=4, reason="defend", order=move, planned=True, submitted=False,
+                    committed=None, outcome=None, bound=None, error=None)
+        row["reviews"] = [held, dict(held, turn=6, submitted=True, committed=True,
+                                    outcome="committed", bound=move)]
+    return rows
+
+
 class Series(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory()
@@ -66,6 +91,114 @@ class Series(unittest.TestCase):
 
     def review(self):
         return series.review(self.root, self.expected)
+
+    def test_pacing_applies_the_public_base_time_only_at_every_boundary(self):
+        for first, last, seconds in ((1, 5, 30), (6, 10, 35), (11, 20, 45), (21, 30, 65),
+                                     (31, 50, 70), (51, 75, 75), (76, 100, 80), (101, 250, 85)):
+            for turn in (first, last):
+                for cost in (1, 5, 24):
+                    self.assertEqual((seconds - 6) // cost, series.turn_limit(turn, None, cost))
+
+    def test_paced_cli_submits_the_announced_limit_and_accounts_for_each_turn(self):
+        args = ["prepare", str(self.root), str(self.binary), "--candidate", "trial", "--seed", "1",
+                "--pairs", "1", "--seconds-per-order", "5"]
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            series.main([*args, "--order-limit", "4"])
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(0, series.main(args))
+        self.expected = out.getvalue().strip()
+        plan = series.load(self.root, self.expected)
+        self.assertEqual(5, plan["options"]["seconds_per_order"])
+        rows = paced_sample(plan)
+        rows[1]["planning"][2]["elapsed_us"] += 1
+
+        def fake(command, stdout, stderr, check):
+            self.assertEqual("5", command[command.index("--seconds-per-order") + 1])
+            self.assertNotIn("--order-limit", command)
+            stdout.write(encode(rows))
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch.object(series.subprocess, "run", side_effect=fake):
+            series.play_one(self.root, 0, self.binary, plan["games"][0], plan["executable"])
+        result = self.review()
+        self.assertEqual({"committed": 1, "withheld": 1}, result["decisions"]["candidate"]["defend"])
+        self.assertEqual(19, result["focal_orders"]["candidate"]["submitted"])
+        self.assertEqual(0, result["planning_us"]["reference"]["over_one_second"])
+        self.assertEqual(1, result["planning_us"]["candidate"]["over_one_second"])
+
+    def test_paced_receipts_require_correct_limits_for_all_seats_and_the_planner(self):
+        plan = self.create(seconds_per_order=5)
+        for location, key, value in (("submissions", "input_limit", None), ("submissions", "input_limit", 4.0),
+                                     ("submissions", "submitted", 5), ("planning", "input_limit", None),
+                                     ("planning", "input_limit", 5), ("planning", "submitted", 3),
+                                     ("reviews", "submitted", True)):
+            rows = paced_sample(plan)
+            item = rows[1][location][9 if location == "submissions" else 0]
+            if value is None:
+                item.pop(key)
+            else:
+                item[key] = value
+            with self.subTest(location=location, key=key, value=value), self.assertRaises(ValueError):
+                series.read_pair(encode(rows), plan["games"][0], plan["executable"])
+        # A different budget applied consistently to one opponent still violates the drill.
+        rows = paced_sample(plan)
+        rows[0]["submissions"][9].update(input_limit=5, submitted=5)
+        rows[0]["orders"]["planned"] += 1
+        with self.assertRaisesRegex(ValueError, "per-turn"):
+            series.read_pair(encode(rows), plan["games"][0], plan["executable"])
+        for name in ("submissions", "calls_per_seat", "planning"):
+            rows = paced_sample(plan)
+            del rows[1][name]
+            with self.subTest(missing=name), self.assertRaises(ValueError):
+                series.read_pair(encode(rows), plan["games"][0], plan["executable"])
+        for field, value in (("seconds_per_order", 5.0), ("seconds_per_order", 4), ("order_limit", 4),
+                             ("seconds_per_order", None), ("order_limit", None)):
+            rows = paced_sample(plan)
+            for row in rows:
+                if value is None:
+                    row["settings"].pop(field)
+                else:
+                    row["settings"][field] = value
+                row["rules_id"] = series.audit.fingerprint(row["settings"])
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                series.read_pair(encode(rows), plan["games"][0], plan["executable"])
+
+    def test_paced_equal_players_can_differ_in_elapsed_time_and_truncate_separation(self):
+        plan = self.create(seconds_per_order=5, reference="trial")
+        row = paced_sample(plan)[0]
+        entry = dict(turn=5, seat=8, orders=[dict(type="move")] * 5, submitted=4,
+                     cleared_in_plan=True, matched_prefix=True, review=True)
+        row["separation"] = [entry, dict(entry, turn=6, submitted=5, review=False)]
+        other = deepcopy(row)
+        other["arm"] = "candidate"
+        other["planning"][0]["elapsed_us"] += 1
+        path = series.receipt(self.root, 0)
+        path.write_bytes(encode([row, other]))
+        self.assertEqual([5, 5], [item["turn"] for item in self.review()["review"]])
+        other["separation"][0]["submitted"] = 5
+        path.write_bytes(encode([row, other]))
+        with self.assertRaisesRegex(ValueError, "separation"):
+            self.review()
+
+    def test_default_records_neither_add_nor_accept_pacing_fields(self):
+        plan = self.create()
+        self.assertNotIn("seconds_per_order", plan["options"])
+        self.assertNotIn("seconds-per-order", plan["games"][0])
+        rows = sample(plan)
+        path = series.receipt(self.root, 0)
+        path.write_bytes(encode(rows))
+        self.assertNotIn("over_one_second", self.review()["planning_us"]["candidate"])
+        rows[1]["planning"][0]["input_limit"] = None
+        path.write_bytes(encode(rows))
+        with self.assertRaises(ValueError):
+            self.review()
+        rows = sample(plan)
+        for row in rows:
+            row["settings"]["seconds_per_order"] = None
+            row["rules_id"] = series.audit.fingerprint(row["settings"])
+        path.write_bytes(encode(rows))
+        with self.assertRaises(ValueError):
+            self.review()
 
     def test_available_time_uses_the_submitted_count_and_skips_empty_plans(self):
         rows = sample(self.create(order_limit=3))
@@ -540,7 +673,9 @@ class Series(unittest.TestCase):
         self.assertEqual(1, report["focal_victories"]["candidate"][rows[1]["result"]["victory"]])
 
     def test_out_of_range_fixtures_are_never_prepared(self):
-        for option in (dict(order_limit=0), dict(seed=2**64), dict(pairs=0), dict(through=251),
+        for option in (dict(seconds_per_order=0), dict(seconds_per_order=25), dict(seconds_per_order=True),
+                       dict(seconds_per_order=2.0), dict(order_limit=4, seconds_per_order=2),
+                       dict(order_limit=0), dict(seed=2**64), dict(pairs=0), dict(through=251),
                        dict(candidate="--something"), dict(reference="one,two"), dict(field="edited")):
             with self.assertRaises(ValueError):
                 series.plan("a" * 64, **(dict(candidate="ffa", seed=1, pairs=2) | option))

@@ -69,7 +69,9 @@ impl AdvancedAi {
             && self.plays_planning_rules()
             && no_city_requested
             && plan.strategy == GrandStrategy::Recovery
-            && self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            && (self.active_victory_target(g) != Some(VictoryTarget::Domination)
+                || (self.large_no_barbarians_planning_game(g)
+                    && plan.target_player != Some(deal.from)))
             && (g.military_power(pid) < g.military_power(deal.from) * 0.65
                 || g.player_city_ids(pid)
                     .iter()

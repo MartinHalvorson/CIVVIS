@@ -4434,6 +4434,10 @@ pub struct AdvancedAi {
     // verified by merging rather than asserted.
 
     // ---- append: a-b ------------------------------------------------
+    /// `gene_screen --auto-arms-off`: the seat's draw and how many in a
+    /// thousand of the rules a large game without Barbarians arms by itself it
+    /// leaves off. See [`AdvancedAi::set_auto_arms_off`].
+    auto_arms_off: Option<(u64, u32)>,
     /// Opt-in gene `adaptive-and-diplomat-monuments`: locally-held three-city
     /// Monument claim for adaptive (`civvis`) and Diplomatic seats, plus
     /// post-Prophet Holy Site discipline on adaptive seats. See
@@ -9014,6 +9018,9 @@ pub struct AdvancedAi {
     /// Time Feudalism and Serfdom to a Science seat's early Builders.
     /// See `advanced/science_feudalism.rs`. Off by default.
     science_feudalism_for_builders: bool,
+    /// Consider Machiavellianism during an observed space race.
+    /// See `advanced/policies/deck/spy_time.rs`. Off by default.
+    spies_take_machiavellianism: bool,
     // ---- append: t-z ------------------------------------------------
     /// `temple-claim-outranks-builders`: the Mahabodhi Temple's claim takes a
     /// queue held only by a backlog Builder or a bound city's Granary. See
@@ -19987,15 +19994,15 @@ impl AdvancedAi {
                 && committed.is_none()
                 && science_targeted
                 && self.idle_production_recovery_due(cid, g.turn);
+            let never_empty_queue =
+                self.never_an_empty_queue_2 || self.large_no_barbarians_planning_game(g);
             let chosen = match chosen {
                 Some(found) => Some(found),
-                None if (self.never_an_empty_queue_2 || persistent_idle_recovery)
-                    && committed.is_none() =>
-                {
+                None if (never_empty_queue || persistent_idle_recovery) && committed.is_none() => {
                     // See `never_an_empty_queue_2`: version two will not answer
                     // an idle turn with a soldier the empire did not want and
                     // then owes upkeep on, and would rather stay idle.
-                    let civilian_only = self.never_an_empty_queue_2 || persistent_idle_recovery;
+                    let civilian_only = never_empty_queue || persistent_idle_recovery;
                     let fallback = {
                         let _memo = g.query_memo();
                         let items = g.producible_items(pid, cid);
@@ -20043,7 +20050,7 @@ impl AdvancedAi {
                             // Keep this escape hatch civilian and useful. In
                             // particular, never manufacture a Settler whose
                             // site scan already said there is nowhere to go.
-                            if !self.never_an_empty_queue_2 {
+                            if !never_empty_queue {
                                 return None;
                             }
                             let civilian_fallback = |item: &Item| match item {
@@ -20124,7 +20131,7 @@ impl AdvancedAi {
                     think!(self.journal(), Cities, Detail,
                            "{} builds nothing", g.cities[&cid].name;
                            "two distinct idle turns reached, but no civilian candidate cleared the hard veto");
-                } else if self.never_an_empty_queue_2 {
+                } else if never_empty_queue {
                     think!(self.journal(), Cities, Detail,
                            "{} builds nothing", g.cities[&cid].name;
                            "the idle-queue gene was armed, but no legal civilian fallback survived the host/model menu");
@@ -22871,7 +22878,9 @@ impl AdvancedAi {
                     } else {
                         0.0
                     };
-                let multiplied_science = if self.science_multiplier_payoff {
+                let multiplied_science = if self.science_multiplier_payoff
+                    || self.large_no_barbarians_planning_game(g)
+                {
                     let extra = Self::campus_multiplier_science(g, city, spec);
                     self.yield_value(
                         Yields {

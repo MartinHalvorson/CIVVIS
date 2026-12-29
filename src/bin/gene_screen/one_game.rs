@@ -358,7 +358,14 @@ impl<'a> Table<'a> {
         if self.profile.seat_pace {
             ai.set_seat_city_pace();
         }
-        self.target(index).give(&mut ai);
+        let plan = self.target(index);
+        if let Some(tags) = LANE_GENES.get().and_then(|lanes| lanes.get(plan.as_str())) {
+            give_genes(tags, &mut ai);
+        }
+        plan.give(&mut ai);
+        if let Some(&permille) = AUTO_ARMS_OFF.get() {
+            ai.set_auto_arms_off(auto_arm_key(self.seed, index), permille);
+        }
         if ASSIGNED_LANES_STAY.get().is_some() {
             ai.set_keeps_its_assignment();
         }
@@ -399,7 +406,16 @@ impl<'a> Table<'a> {
     }
 
     fn target(&self, index: usize) -> SeatPlan {
-        replay::target_for(self.seed, index, &self.profile.target_mix, self.change)
+        let mix = &self.profile.target_mix;
+        if self.change.is_none() && ONE_OF_EACH_LANE.get().is_some() {
+            let measured =
+                |seat: usize| self.rival_chair(seat).is_none() && self.pinned_lane(seat).is_none();
+            if measured(index) {
+                let rank = (0..index).filter(|&seat| measured(seat)).count();
+                return lane_in_turn(self.seed, rank, mix);
+            }
+        }
+        replay::target_for(self.seed, index, mix, self.change)
     }
 
     /// Play the game to its end and say what the rival chairs did in it.

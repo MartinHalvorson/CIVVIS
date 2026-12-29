@@ -439,6 +439,15 @@
   .elo-leaderboard-cta a:hover, .elo-leaderboard-cta a:focus-visible { text-decoration: underline; }
   .elo-leaderboard-cta a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .elo-cta-sep { color: var(--faint); }
+  @media (max-width: 559px) {
+    .elo-leaderboard-cta { gap: 6px 8px; }
+    .elo-leaderboard-cta a { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: rgba(32, 43, 59, 0.72); }
+    .elo-leaderboard-cta a:hover, .elo-leaderboard-cta a:focus-visible { border-color: var(--accent); background: var(--panel-raised); text-decoration: none; }
+    .elo-cta-sep { display: none; }
+  }
+  @media (pointer: coarse) {
+    .elo-leaderboard-cta a { display: inline-flex; align-items: center; min-height: 36px; }
+  }
   /* scoreboard: rules */
   .rank-swatch { display: inline-block; width: 12px; height: 0; margin-right: 6px; border-top: 2px solid; vertical-align: 3px; }
   .rank-swatch.is-dotted { border-top-style: dotted; }
@@ -479,6 +488,7 @@
   .elo-legend li { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 0; border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
   .elo-legend .rank-swatch { width: 14px; margin-right: 0; }
   .elo-legend li:hover { background: var(--panel-raised); }
+  .elo-legend li:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .elo-legend li[aria-pressed="true"] { border-color: var(--border-strong); background: var(--panel-raised); color: #fff; }
   .elo-legend li[data-dim] { opacity: 0.36; }
   .elo-key-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
@@ -570,7 +580,8 @@
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
-    .fine > summary, .elo-details summary { padding: 7px 0; }
+    .fine > summary, .elo-details summary { padding: 9px 0; }
+    .elo-legend li, .foot-link { min-height: 36px; }
   }
 </style>
 </head>

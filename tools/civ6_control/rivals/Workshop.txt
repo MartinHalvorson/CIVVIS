@@ -52,3 +52,5 @@ The AI waits longer before proposing friendship. Rejected trades no longer leave
 [url=https://civvis.ai/battle-civvis-ai-in-civ-6/]Setup guide and optional app[/url]  •  [url=https://civvis.ai/battle-civvis-ai-in-civ-6/#faq]FAQ[/url]  •  [url=https://civvis.ai/]Watch CIVVIS play[/url]  •  [url=https://civvis.ai/charts/elo-rankings/]Live Elo leaderboard[/url]  •  [url=https://civvis.ai/charts/win-analytics/]AI win rates[/url]
 
 Public beta. Your subscription and saves carry over.
+
+Thanks to Smeagol136, Moniker and [url=https://civvis.ai/github/blob/main/THANKS.md]everyone whose reports improved CIVVIS[/url]. Tell us what you find in Discussions.

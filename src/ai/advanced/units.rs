@@ -1806,7 +1806,7 @@ impl AdvancedAi {
         // `war-raids-the-pads`: a decisive space racer's standing pads are
         // pillaged from the air or on foot. Nothing with the gene off. See
         // `advanced/launcher_war.rs`.
-        let pad_raiders = if self.war_raids_the_pads {
+        let pad_raiders = if self.war_raids_the_pads_on(g) {
             self.owned_pass(g, OrderStep::Raids, |ai, g| {
                 ai.plan_pad_raids(g, pid, plan, &air_assault_units)
             })
