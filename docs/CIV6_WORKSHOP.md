@@ -977,6 +977,15 @@ person, and Civ VI's own panel would say **WAITING FOR** and that rival's name,
 even for a rival the player has not met. The mod puts back **PLEASE WAIT** and
 its tooltip. In Hot Seat and network games the panel keeps its names.
 
+Judge stutter late in a game, not only in its opening. Reading a board cost
+7 ms at turn 8 of a Large game and 135 ms at turn 88, up to three times a
+rival's turn, in one update. Two reads made up nearly all of it: every
+possible trade route (up to 1,356 pairs of cities, each a search for a path)
+and what each city can build and buy. The mod reads both ahead of the board,
+about 16 ms a draw. Before adding a read to the board, time it on a late save.
+Continue the same save with the original Firaxis AI for comparison: that
+stopped for 45 ms or more two or three times a round.
+
 A deal can also advance the turn before the interface
 hears about the switch. Check that your tech and civics trees keep their
 scroll positions and that city banners and alerts still update.
