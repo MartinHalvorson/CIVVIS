@@ -572,6 +572,11 @@ impl AdvancedAi {
                 .filter_map(|action| match action {
                     Action::EvangelizeBelief { unit, belief } if *unit == uid => {
                         let lane = match (objective, belief.as_str()) {
+                            (GrandStrategy::Religion, name)
+                                if self.zeal_before_holy_order(g, name) =>
+                            {
+                                320
+                            }
                             (GrandStrategy::Science, "wat")
                             | (GrandStrategy::Culture, "cathedral")
                             | (GrandStrategy::Diplomacy, "pagoda")
