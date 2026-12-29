@@ -41,7 +41,7 @@ ADAPTER = "CivvisSoloAdapter"
 # The game's wildcard imports run in their respective UI contexts.
 PANELS = (f"{install.SOLO_NOTIFICATIONS}.lua", "TechFilterFunctions_Civvis.lua",
           "CityBannerManager_Civvis.lua", "ToolTipLoader_CivvisProduction.lua",
-          "ToolTipLoader_CivvisMap.lua")
+          "ToolTipLoader_CivvisMap.lua", "MapSearchPanel_Civvis.lua")
 MOD_NAME = "CivvisSinglePlayer"
 MOD_ID = "0f5b8a53-6c1e-4d0b-8a77-52f0c1c5e9d4"
 MANIFEST = f"{MOD_NAME}.modinfo"
