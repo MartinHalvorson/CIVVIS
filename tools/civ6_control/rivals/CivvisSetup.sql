@@ -8,9 +8,9 @@ INSERT INTO Parameters
 VALUES
   ('CivvisLineup', 'Choose AI', 'Choose CIVVIS AI fix (full custom Single Player AI engine), original Firaxis AI, or both. Set independent AI bonuses under Advanced Setup -> CIVVIS bonuses.',
    'CivvisLineups', 'site', 'Game', 'CIVVIS_LINEUP', 'BasicGameOptions', 45, 0, 0, 0),
-  ('CivvisShowStrategies', 'Show CIVVIS strategies', 'Hover over a leader portrait in the top right to see the strategy of a CIVVIS opponent you have met.',
-   'bool', 0, 'Game', 'CIVVIS_SHOW_STRATEGIES', 'BasicGameOptions', 46, 0, 0, 0),
-  ('CivvisOpenBook', 'CIVVIS open playbooks', 'See how rivals you have met change plans in Reports. Leave off to keep their decisions secret.',
+  ('CivvisShowStrategies', 'Show CIVVIS strategies', 'Hover over a leader portrait in the top right to see the strategy and bonus level of a CIVVIS opponent you have met.',
+   'bool', 1, 'Game', 'CIVVIS_SHOW_STRATEGIES', 'BasicGameOptions', 46, 0, 0, 0),
+  ('CivvisOpenBook', 'CIVVIS open playbooks', 'See how CIVVIS opponents you have met change plans under Reports -> Global. Leave off to keep their decisions secret.',
    'bool', 0, 'Game', 'CIVVIS_OPEN_BOOK', 'GameOptions', 216, 0, 0, 0);
 
 -- Only Single Player runs the planner inside Civ VI. A missing setting
@@ -22,9 +22,9 @@ INSERT INTO Parameters
 VALUES
   ('CivvisQuickTurns', 'Faster CIVVIS turns', 'Speeds up long late-game Single Player turns by skipping extra re-checks after exploring new tiles (combat still re-plans). Leave off for full planning. The optional desktop app always uses full planning.',
    'bool', 0, 'Game', 'CIVVIS_QUICK_TURNS', 'GameOptions', 217, 0, 0, 0, 0),
-  ('CivvisLiveRules', 'CIVVIS competition tactics', 'Recommended. Adds economic and military rules tuned for competitive Civ VI games (e.g., aggressive rivals attack sooner with an army lead). Turn off for baseline civvis.ai simulator settings.',
+  ('CivvisLiveRules', 'CIVVIS competition tactics', 'Recommended. Adds economic and military rules tuned for competitive Civ VI games (e.g., aggressive opponents attack sooner with an army lead). Turn off for baseline civvis.ai simulator settings.',
    'bool', 1, 'Game', 'CIVVIS_LIVE_RULES', 'GameOptions', 218, 0, 0, 0, 0),
-  ('CivvisLastSeen', 'CIVVIS last sightings', 'CIVVIS rivals remember plot details and foreign cities as they last saw them. After loading a save they must see those places again to recover their detail.',
+  ('CivvisLastSeen', 'CIVVIS last sightings', 'CIVVIS opponents remember plot details and foreign cities as they last saw them. After loading a save they must see those places again to recover their detail.',
    'bool', 0, 'Game', 'CIVVIS_LAST_SEEN', 'GameOptions', 219, 0, 0, 0, 0);
 
 -- Like GameSpeeds in SetupParameters.xml, two mutually exclusive rows
@@ -68,7 +68,7 @@ INSERT INTO DomainValues (Domain, Value, Name, Description, SortIndex) VALUES
   ('CivvisLineups', 'split',    'CIVVIS + Firaxis', 'Alternate CIVVIS and original Firaxis opponents in computer slot order, starting with CIVVIS. Use at least two opponents to face both.', 12),
   ('CivvisLineups', 'strong',   'Strongest', 'Opponents race for Science and Culture. In Single Player with three or five opponents and all victories enabled, one can also pursue Religion.', 15),
   ('CivvisLineups', 'site',     'CIVVIS - civvis.ai lineup', 'Recommended default. Mixes top-rated CIVVIS strategies (ranked at civvis.ai) so each opponent follows a real plan and keeps it when you reload.', 9),
-  ('CivvisLineups', 'jack',     'JackOfAllTrades', 'Every rival weighs its position and chooses its own path.', 20),
+  ('CivvisLineups', 'jack',     'JackOfAllTrades', 'Every opponent weighs its position and chooses its own path.', 20),
   ('CivvisLineups', 'forward',  'ForwardSettle', 'Play the adaptive strategy with expansion wherever a new city can repay its cost.', 21),
   ('CivvisLineups', 'foundry',  'HammerTime', 'Build industry first, then choose a victory that is still open.', 22),
   ('CivvisLineups', 'holy',     'LeapOfFaith', 'Race for a Great Prophet, then spread a religion.', 30),

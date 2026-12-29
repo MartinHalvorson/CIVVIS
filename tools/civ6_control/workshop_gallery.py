@@ -345,7 +345,7 @@ def card_three_step_setup() -> str:
         <div class="step-body">
           <div class="mock-row is-dim"><span>Game Modes</span><span class="select">Optional</span></div>
           <div class="mock-row is-focus"><span>Choose AI</span><span class="select">CIVVIS - civvis.ai lineup ▾</span></div>
-          <div class="check"><span class="box is-off"></span><span>Show CIVVIS strategies (portrait hover)</span></div>
+          <div class="check"><span class="box">✓</span><span>Show CIVVIS strategies (portrait hover)</span></div>
           <div class="mock-row"><span>Opponents</span><span class="select">Computer</span></div>
           <div class="info-box"><b>Pre-selected by default.</b> Pick your leader &amp; difficulty as usual, then start.</div>
         </div>
@@ -357,8 +357,8 @@ def card_three_step_setup() -> str:
           <span class="step-tag">Optional</span>
         </div>
         <div class="step-body">
-          <div class="mock-row is-focus"><span>CIVVIS bonuses</span><span class="select">Lv 4 (Prince) - No bonuses ▾</span></div>
-          <div class="info-box">Keep <b>Match game difficulty</b> or decouple AI cheats independently — from <b>zero-bonus Prince</b> up to <b>Lv 10 (Deity+2)</b>.</div>
+          <div class="mock-row is-focus"><span>CIVVIS bonuses</span><span class="select">Match game difficulty ▾</span></div>
+          <div class="info-box">Defaults to <b>Match game difficulty</b> — or set AI bonuses independently from <b>zero-bonus Prince</b> up to <b>Lv 10 (Deity+2)</b>.</div>
           <div class="check"><span class="box">✓</span><span>CIVVIS competition tactics</span></div>
           <div class="check"><span class="box is-off"></span><span>CIVVIS open playbooks (in Reports)</span></div>
         </div>
@@ -610,6 +610,9 @@ def main() -> int:
     sizes = render_all()
     for name, nbytes in sizes.items():
         print(f"wrote docs/workshop_gallery/{name} ({nbytes:,} bytes)")
+    battle_card = ROOT / "beta" / "assets" / "battle-civ6-card.jpg"
+    battle_card.write_bytes((OUT_DIR / "01-how-civvis-works.jpg").read_bytes())
+    print(f"synced beta/assets/{battle_card.name} ({battle_card.stat().st_size:,} bytes)")
     return 0
 
 

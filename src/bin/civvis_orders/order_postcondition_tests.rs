@@ -1851,6 +1851,75 @@ fn governors_are_verified_by_the_seat_they_hold() {
 }
 
 #[test]
+fn moving_amani_between_capitals_needs_the_right_city_owner() {
+    let amani = "GOVERNOR_THE_AMBASSADOR";
+    let assign = order("governor_assign", Some(65_536), Some(amani), Some((5, -1)));
+    let capital = |turn, owner| StateSnapshot {
+        governors: Some(vec![StateGovernor {
+            kind: amani.to_string(),
+            city: 65_536,
+            city_player: owner,
+            ..StateGovernor::default()
+        }]),
+        ..frame(turn)
+    };
+    let before = capital(189, 9);
+    let verify = |owner| check(&assign, &before, &capital(190, owner), &[]);
+    assert_eq!(verify(9), failed("not_assigned"));
+    assert_eq!(verify(-1), Verdict::Unverifiable);
+    assert_eq!(verify(5), Verdict::Verified);
+}
+
+#[test]
+fn a_governor_can_arrive_and_be_replaced_before_the_next_turn() {
+    let cardinal = "GOVERNOR_THE_CARDINAL";
+    let assign = order(
+        "governor_assign",
+        Some(131_073),
+        Some(cardinal),
+        Some((2, -1)),
+    );
+    let mut before = frame(4);
+    before.frame = 1;
+    before.seat.local_player = 2;
+    let mut seated = before.clone();
+    seated.frame = 2;
+    seated.governors = Some(vec![StateGovernor {
+        kind: cardinal.to_string(),
+        city: 131_073,
+        city_player: 2,
+        ..StateGovernor::default()
+    }]);
+    let mut after = seated.clone();
+    after.turn = 5;
+    after.frame = 0;
+    after.governors.as_mut().unwrap()[0].kind = "GOVERNOR_THE_DEFENDER".to_string();
+    let verify = |states| {
+        verify_order_later(
+            &assign,
+            before.turn,
+            &before,
+            &after,
+            &no_tiles(),
+            &[],
+            Later {
+                states,
+                ..Default::default()
+            },
+        )
+    };
+    let mut unrelated = vec![seated.clone(); 6];
+    unrelated[0].frame = 1;
+    unrelated[1].turn += 1;
+    unrelated[2].governors.as_mut().unwrap()[0].city_player = 5;
+    unrelated[3].governors.as_mut().unwrap()[0].city += 1;
+    unrelated[4].governors.as_mut().unwrap()[0].kind = "GOVERNOR_THE_DEFENDER".to_string();
+    unrelated[5].seat.local_player = 1;
+    assert_eq!(verify(&unrelated), failed("not_assigned"));
+    assert_eq!(verify(&[seated]), Verdict::Verified);
+}
+
+#[test]
 fn recruits_consumed_before_next_turn_are_verified_from_later_frames() {
     for kind in ["gp_recruit", "gp_patronize", "gp_patronize_faith"] {
         for case in [

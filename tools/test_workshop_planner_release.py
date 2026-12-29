@@ -262,15 +262,20 @@ class Package(unittest.TestCase):
     @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
     def test_driver_compares_every_byte_and_starts_new_seats(self):
         (self.folder / "CivvisPlanner.lua").write_text(
-            'function decide(self,req) self.i=self.i+1; return req..self.i end\n'
+            'function decide(self,req)\n'
+            '    if self.i==0 then assert(req=="a\\n\\tb~r\\026\\r\\n") end\n'
+            '    self.i=self.i+1; return req..self.i\nend\n'
             'CivvisPlanner={new=function(seat) return {i=seat,decide=decide} end}\n')
-        data = b"reset 0 0\none 4 5\na\n\tba\n\tb1two 1 2\ncc2reset 2 0\nthree 1 2\ndd3"
-        reading = subprocess.check_output(["lua5.1", "-e", "local measure=true\n" + release.DRIVER],
+        first = release.worker.lua_request(b"a\n\tb~r\x1a\r\n")
+        data = (f"reset 0 0\none {len(first)} {len(first)+1}\n".encode()
+                + first + first + b"1two 1 2\ncc2reset 2 0\nthree 1 2\ndd3")
+        cli = release.worker.lua_command()
+        reading = subprocess.check_output([cli, "-e", "local measure=true\n" + release.DRIVER],
                                           cwd=self.folder, input=data, timeout=5)
         self.assertEqual(len(reading.splitlines()), 6)
         self.assertTrue(all(int(n) >= 0 for n in reading.splitlines()))
         for stream, passed in ((data, True), (data[:-1] + b"4", False)):
-            proc = subprocess.run(["lua5.1", "-e", release.DRIVER], input=stream, cwd=self.folder,
+            proc = subprocess.run([cli, "-e", release.DRIVER], input=stream, cwd=self.folder,
                                   capture_output=True, timeout=5)
             self.assertEqual(proc.returncode == 0, passed, proc.stderr)
             self.assertEqual(proc.stdout, b"")

@@ -680,6 +680,17 @@ CivvisPolicy.carried = function(pid, culture, government, current, slots)
 		if card and not current[card.Index] then
 			local ok, obsolete = pcall(function() return culture:IsPolicyObsolete(card.Hash); end);
 			if ok and obsolete == true then return true; end
+		elseif card and last.checkDiscount and (name == "POLICY_CONSCRIPTION" or name == "POLICY_LEVEE_EN_MASSE") then
+			-- A save can contain the cards without their effects. There
+			-- is no earlier government to compare on the first read.
+			-- ReportScreen.lua:306 exposes the per-unit discount even
+			-- for a free army. Read it again when editing becomes free.
+			local ok, discount = pcall(function()
+				if GameConfiguration.IsAnyMultiplayer() == false then
+					return Players[pid]:GetTreasury():GetMaintDiscountPerUnit();
+				end
+			end);
+			if ok and discount == 0 then return true; end
 		end
 	end
 	return false;
@@ -702,7 +713,8 @@ CivvisPolicy.observe = function(pid, culture, names, turn)
 		end
 		if CivvisPolicy.carried(pid, culture, government, current, #names) then return; end
 	end
-	CivvisPolicy.full_deck = { pid = pid, government = government, names = names, slots = #names, turn = turn };
+	CivvisPolicy.full_deck = { pid = pid, government = government, names = names, slots = #names, turn = turn,
+		checkDiscount = last == nil };
 end;
 -- Match GovernmentScreen_Expansion2.lua:IsPolicyAvailable. Unlocked is not
 -- sufficient: government exclusives and Congress bans can still reject a card.
@@ -964,6 +976,10 @@ local function emit(kind, payload)
 	-- The person-facing install writes nothing without a live harness.
 	if cfg.RequireHarness == true and not CivvisHarness.live() then return; end
 	payload = payload or {};
+	if cfg.SoloEmbedded == true then
+		local discards = CivvisSolo.channel.discards;
+		if discards and discards(kind, payload) then return; end
+	end
 	payload.kind = kind;
 	payload.ctx = "agent";
 	payload.run = cfg.RunTag or "unset";
@@ -3238,6 +3254,48 @@ function CivvisK.mirrorCities(subject, row)
 	end
 end
 
+-- These names belong only to the observer's standings. Never ask the
+-- gameplay script to deal a seat, or send its current plan to a decider.
+function CivvisK.mirrorStrategy(id, player, row)
+	if cfg.Hotseat then
+		-- Dev Playtesting has the launcher's full assignment. A seat's own
+		-- context has only its own VictoryLane, even at a mixed table.
+		if cfg.HotseatPersonBoard and cfg.HotseatSeat == nil then
+			for _, seat in ipairs(cfg.HotseatSeats or {}) do
+				if tonumber(seat) == id then
+					row.hotseat_lane = (cfg.HotseatSeatLanes or {})[tostring(id)] or cfg.VictoryLane;
+					return;
+				end
+			end
+		end
+		return;
+	end
+	-- Only unattended games supply AiFixSeats. A trial and the published
+	-- mod can share a game, with separate properties and disjoint seats.
+	if not cfg.AiFixSeats or cfg.AiFixSeats == "" then return; end
+	local function listed(seats)
+		return seats and ("," .. seats .. ","):find("," .. id .. ",", 1, true);
+	end
+	local asked = listed(cfg.AiFixSeats);
+	if not asked and not (cfg.AiFixTrial and listed(cfg.AiFixRest)) then return; end
+	if player:IsHuman() then return; end
+	local prefix = cfg.AiFixTrial and asked and "CivvisTrialRivals" or "CivvisRivals";
+	-- Same identity as rivals/StrategyNames.lua. The site draw survives
+	-- reloads. The first field of Memory1 is the opening, the second can
+	-- change, and ForwardSettle shares JackOfAllTrades' opening.
+	local lineup = try(function() return GameConfiguration.GetValue("CIVVIS_LINEUP"); end, nil);
+	if lineup == "site" or not lineup then
+		local deal = try(function() return Game:GetProperty(prefix .. "Site1"); end, nil);
+		if type(deal) == "string" then
+			row.civvis_opening = ("," .. deal .. ","):match("," .. id .. "=(%a+),");
+			if row.civvis_opening then return; end
+		end
+	end
+	local memory = player:GetProperty(prefix .. "Memory1");
+	local opening = type(memory) == "string" and memory:match("^(%a+)|");
+	if opening then row.civvis_opening = lineup == "forward" and "forward" or opening; end
+end
+
 function CivvisK.mirrorStandings(pid, alive, stats, rivals, publicEmpireStats, suzerains)
 	local public = { [pid] = stats };
 	for _, rival in ipairs(rivals) do public[rival.player] = rival.public_stats; end
@@ -3277,6 +3335,7 @@ function CivvisK.mirrorStandings(pid, alive, stats, rivals, publicEmpireStats, s
 		local roster = id == pid and totals or try(function() return CivvisK.unitTotals(player); end, nil);
 		if roster then row.unit_count, row.military_unit_count = roster.unit_count, roster.military_unit_count; end
 		pcall(CivvisK.mirrorCities, player, row);
+		if id ~= pid then pcall(CivvisK.mirrorStrategy, id, player, row); end
 		rows[#rows + 1] = row;
 	end
 	for _, id in ipairs(alive) do pcall(record, id, Players[id]); end
@@ -5319,6 +5378,17 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 				end
 			end
 		end);
+		stackState = {
+			pid = pid, slotCounts = slotCounts, plotCounts = plotCounts,
+			nonSettlerMovers = nonSettlerMovers,
+		};
+		return stackState;
+	end
+	-- Most failed holds have no illegal stack. Look for threats only when
+	-- a unit actually has an exit to evaluate, once per parking pass.
+	local function visibleHostiles(st)
+		if st.hostiles ~= nil then return st.hostiles; end
+		local pid = st.pid;
 		local hostiles = {};
 		if pid ~= nil and type(PlayerManager) == "table"
 				and type(PlayerManager.GetAliveIDs) == "function"
@@ -5334,15 +5404,11 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 					);
 					if hostile then
 						eachUnit(other, function(ou)
+							-- WorldInput.lua:1041 requires both the plot and the unit.
+							if not CivvisUnitVisible(pid, ou) then return; end
 							local ox = try(function() return ou:GetX(); end, -1);
 							local oy = try(function() return ou:GetY(); end, -1);
 							if type(ox) ~= "number" or type(oy) ~= "number" or ox < 0 or oy < 0 then return; end
-							local vis = (type(CivvisUnitVisible) == "function" and CivvisUnitVisible(pid, ou) == true)
-								or try(function()
-									return PlayersVisibility ~= nil and PlayersVisibility[pid] ~= nil
-										and PlayersVisibility[pid]:IsVisible(ox, oy) == true;
-								end, false) == true;
-							if not vis then return; end
 							local outype = try(function() return ou:GetUnitType(); end, nil);
 							local oinfo = outype ~= nil and GameInfo.Units[outype] or nil;
 							local combat = (oinfo ~= nil and ((tonumber(oinfo.Combat) or 0) > 0
@@ -5356,11 +5422,8 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 				end
 			end
 		end
-		stackState = {
-			pid = pid, slotCounts = slotCounts, plotCounts = plotCounts,
-			nonSettlerMovers = nonSettlerMovers, hostiles = hostiles,
-		};
-		return stackState;
+		st.hostiles = hostiles;
+		return hostiles;
 	end
 	local function unstackUnit(unit, id)
 		if not cfg.CivvisDecides
@@ -5416,7 +5479,7 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 						and not impassable and domainOk and ownerOk
 						and (st.slotCounts[nskey] or 0) == 0 then
 					local safe, minDist = true, 10;
-					for _, h in ipairs(st.hostiles) do
+					for _, h in ipairs(visibleHostiles(st)) do
 						local d = type(plotDistance) == "function" and plotDistance(nx, ny, h.x, h.y)
 							or try(function() return Map.GetPlotDistance(nx, ny, h.x, h.y); end, 0);
 						if d <= 0 then safe = false; break; end
@@ -9821,24 +9884,68 @@ end
 -- Lua's 200-local ceiling.
 CivvisMenus = {};
 
+-- CivicsTree.lua:2407 checks the live capability. Some rulesets expose
+-- only the setup flag or the capability row. Check them independently.
+CivvisMenus.treeShuffled = function()
+	local mode = try(function()
+		return GameConfiguration and GameConfiguration.GetValue
+			and GameConfiguration.GetValue("GAMEMODE_TREE_RANDOMIZER");
+	end);
+	if mode == true or mode == 1 then return true; end
+	local active = try(function()
+		return GameCapabilities and GameCapabilities.HasCapability
+			and GameCapabilities.HasCapability("CAPABILITY_TREE_RANDOMIZER");
+	end);
+	if active == true or active == 1 then return true; end
+	return try(function()
+		return GameInfo ~= nil and GameInfo.Capabilities ~= nil
+			and GameInfo.Capabilities["CAPABILITY_TREE_RANDOMIZER"] ~= nil;
+	end, false) == true;
+end
+
+-- Resolve each stable player manager method once per observation. Keep
+-- every invocation protected so one bad node loses just that answer.
+CivvisMenus.nodeReader = function(manager, method)
+	local read = try(function() return manager[method]; end);
+	return function(index)
+		if not read then return nil; end
+		local ok, value = pcall(read, manager, index);
+		if ok then return value; end
+		CivvisK.noteError(value, "try");
+		return nil;
+	end
+end
+
+-- A prerequisite often appears in several paths. Keep both true and
+-- false answers within one seat's one observation. The graph's outer try
+-- still drops the whole graph if its visibility API is unavailable.
+CivvisMenus.treeVisibility = function(manager, method)
+	local shown = {};
+	return function(index)
+		if index == nil then return false; end
+		if shown[index] == nil then shown[index] = manager[method](manager, index) == true; end
+		return shown[index];
+	end
+end
+
+-- An unreadable shuffled node cannot be named by its price or boost.
+CivvisMenus.shown = function(visible, index)
+	local ok, answer = pcall(visible, index);
+	return ok and answer == true;
+end
+
 -- TechTree.lua:1112/1114 reads these for every node, including locked and
 -- non-current technologies. The host progress already includes earned boosts.
 -- Under Tech & Civic Shuffle (`GAMEMODE_TREE_RANDOMIZER` /
 -- `CAPABILITY_TREE_RANDOMIZER`), never export unrevealed nodes
 -- (`TechTree.lua:1248`, `IsTechRevealed == false`) so hidden shuffled costs
 -- cannot leak through the state snapshot.
-CivvisMenus.research_quote = function(techs, row)
+CivvisMenus.research_quote = function(techs, row, visible)
 	if techs == nil then return nil; end
-	local shuffle = try(function()
-		local m = GameConfiguration.GetValue("GAMEMODE_TREE_RANDOMIZER");
-		if m == true or m == 1 then return true; end
-		return GameInfo ~= nil and GameInfo.Capabilities ~= nil
-			and GameInfo.Capabilities["CAPABILITY_TREE_RANDOMIZER"] ~= nil;
-	end, false) == true;
-	if shuffle and techs.IsTechRevealed ~= nil
-			and try(function() return techs:IsTechRevealed(row.Index); end, true) == false then
-		return nil;
+	if visible == nil and CivvisMenus.treeShuffled() then
+		visible = CivvisMenus.treeVisibility(techs, "IsTechRevealed");
 	end
+	if visible and not CivvisMenus.shown(visible, row.Index) then return nil; end
 	local quote = try(function()
 		return { t = row.TechnologyType,
 			c = techs:GetResearchCost(row.Index),
@@ -9854,28 +9961,30 @@ end
 -- CivilopediaPage_Technology.lua:15/49 reads the live graph, whose future-era
 -- prerequisites can differ from the database. Observe only revealed nodes and
 -- revealed prerequisites. This diagnostic does not choose or queue research.
-CivvisMenus.research_tree = function(techs)
+CivvisMenus.research_tree = function(techs, visible)
 	if techs == nil then return nil; end
 	return try(function()
 		local nodes = Game.GetTechs():GetActiveTechNodes();
 		if type(nodes) ~= "table" then return nil; end
-		local out = {};
+		local eligible = CivvisMenus.nodeReader(techs, "CanResearch");
+		visible = visible or CivvisMenus.treeVisibility(techs, "IsTechRevealed");
+		local rows, out = GameInfo.Technologies, {};
 		for _, node in ipairs(nodes) do
-			local row = GameInfo.Technologies[node.TechType];
-			if row ~= nil and techs:IsTechRevealed(row.Index) == true
+			local row = rows[node.TechType];
+			if row ~= nil and visible(row.Index)
 				and type(node.PrereqTechTypes) == "table" then
 				local prereqs, complete = {}, true;
 				for _, index in ipairs(node.PrereqTechTypes) do
-					local prereq = GameInfo.Technologies[index];
-					if prereq == nil or techs:IsTechRevealed(prereq.Index) ~= true then
+					local prereq = rows[index];
+					if prereq == nil or not visible(prereq.Index) then
 						complete = false;
 						break;
 					end
 					prereqs[#prereqs + 1] = prereq.TechnologyType;
 				end
 				if complete then
-					table.sort(prereqs);
-					local can = try(function() return techs:CanResearch(row.Index); end);
+					if #prereqs > 1 then table.sort(prereqs); end
+					local can = eligible(row.Index);
 					local record = { t = row.TechnologyType, requires = prereqs };
 					if type(can) == "boolean" then record.can_research = can; end
 					out[#out + 1] = record;
@@ -9890,28 +9999,30 @@ end
 -- CivilopediaPage_Civic.lua:15/45 reads the live civic graph, whose future-era
 -- or Tech & Civic Shuffle prerequisites can differ from the database. Observe
 -- only revealed nodes and revealed prerequisites without leaking hidden civics.
-CivvisMenus.civic_tree = function(culture)
+CivvisMenus.civic_tree = function(culture, visible)
 	if culture == nil then return nil; end
 	return try(function()
 		local nodes = Game.GetCulture():GetActiveCivicNodes();
 		if type(nodes) ~= "table" then return nil; end
-		local out = {};
+		local eligible = CivvisMenus.nodeReader(culture, "CanProgress");
+		visible = visible or CivvisMenus.treeVisibility(culture, "IsCivicRevealed");
+		local rows, out = GameInfo.Civics, {};
 		for _, node in ipairs(nodes) do
-			local row = GameInfo.Civics[node.CivicType];
-			if row ~= nil and culture:IsCivicRevealed(row.Index) == true
+			local row = rows[node.CivicType];
+			if row ~= nil and visible(row.Index)
 				and type(node.PrereqCivicTypes) == "table" then
 				local prereqs, complete = {}, true;
 				for _, index in ipairs(node.PrereqCivicTypes) do
-					local prereq = GameInfo.Civics[index];
-					if prereq == nil or culture:IsCivicRevealed(prereq.Index) ~= true then
+					local prereq = rows[index];
+					if prereq == nil or not visible(prereq.Index) then
 						complete = false;
 						break;
 					end
 					prereqs[#prereqs + 1] = prereq.CivicType;
 				end
 				if complete then
-					table.sort(prereqs);
-					local can = try(function() return culture:CanProgress(row.Index); end);
+					if #prereqs > 1 then table.sort(prereqs); end
+					local can = eligible(row.Index);
 					local record = { t = row.CivicType, requires = prereqs };
 					if type(can) == "boolean" then record.can_progress = can; end
 					out[#out + 1] = record;
@@ -13718,17 +13829,19 @@ local function exportState(player, pid, turn, frame, eventKind)
 	local research_quotes = {};
 	CivvisExportClock.mark("minors");
 	local ptechs = try(function() return player:GetTechs(); end);
+	local shuffle = CivvisMenus.treeShuffled();
+	local techVisible = shuffle and CivvisMenus.treeVisibility(ptechs, "IsTechRevealed");
 	if ptechs ~= nil then
+		local completed = CivvisMenus.nodeReader(ptechs, "HasTech");
+		local boosted = CivvisMenus.nodeReader(ptechs, "HasBoostBeenTriggered");
 		for row in GameInfo.Technologies() do
-			if try(function() return ptechs:HasTech(row.Index); end, false) then
+			if completed(row.Index) then
 				techs[#techs + 1] = row.TechnologyType;
-			else
-				if try(function()
-					return ptechs:HasBoostBeenTriggered(row.Index);
-				end, false) then
+			elseif not shuffle or CivvisMenus.shown(techVisible, row.Index) then
+				if boosted(row.Index) then
 					boosted_techs[#boosted_techs + 1] = row.TechnologyType;
 				end
-				local quote = CivvisMenus.research_quote(ptechs, row);
+				local quote = CivvisMenus.research_quote(ptechs, row, techVisible);
 				if quote ~= nil then research_quotes[#research_quotes + 1] = quote; end
 			end
 		end
@@ -13748,13 +13861,14 @@ local function exportState(player, pid, turn, frame, eventKind)
 	end
 	local inspiration_progress;
 	local pculture = try(function() return player:GetCulture(); end);
+	local civicVisible = shuffle and CivvisMenus.treeVisibility(pculture, "IsCivicRevealed");
 	if pculture ~= nil then
+		local completed = CivvisMenus.nodeReader(pculture, "HasCivic");
+		local boosted = CivvisMenus.nodeReader(pculture, "HasBoostBeenTriggered");
 		for row in GameInfo.Civics() do
-			if try(function() return pculture:HasCivic(row.Index); end, false) then
+			if completed(row.Index) then
 				civics[#civics + 1] = row.CivicType;
-			elseif try(function()
-				return pculture:HasBoostBeenTriggered(row.Index);
-			end, false) then
+			elseif (not shuffle or CivvisMenus.shown(civicVisible, row.Index)) and boosted(row.Index) then
 				boosted_civics[#boosted_civics + 1] = row.CivicType;
 				-- CivicsTree.lua:1288-1289 reads both fields on each node.
 				-- The progress already includes the Inspiration, even if
@@ -14350,10 +14464,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 		research = research,
 		research_progress = research_progress,
 		research_quotes = research_quotes,
-		research_tree = CivvisMenus.research_tree(ptechs),
+		research_tree = CivvisMenus.research_tree(ptechs, techVisible),
 		civic = civic,
 		civic_progress = civic_progress,
-		civic_tree = CivvisMenus.civic_tree(pculture),
+		civic_tree = CivvisMenus.civic_tree(pculture, civicVisible),
 		government = government,
 		used_governments = used_governments,
 		pantheon = pantheon,

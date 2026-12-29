@@ -7,6 +7,15 @@
 <title>Battle CIVVIS AI in Civ 6 · CIVVIS.ai</title>
 <meta name="description" content="Replace Civilization VI&#8217;s built-in AI in Single Player with CIVVIS&#8217;s full custom, no-cheat AI engine — free 1-click Steam Workshop mod, zero hidden cheats, 8 AI strategies, no app needed.">
 <link rel="canonical" href="https://civvis.ai/battle-civvis-ai-in-civ-6/">
+<meta property="og:site_name" content="CIVVIS.ai">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://civvis.ai/battle-civvis-ai-in-civ-6/">
+<meta property="og:title" content="Battle CIVVIS AI in Civ 6 · CIVVIS.ai">
+<meta property="og:description" content="Replace Civilization VI&#8217;s built-in AI in Single Player with CIVVIS&#8217;s full custom, no-cheat AI engine — free 1-click Steam Workshop mod, zero hidden cheats, 8 AI strategies, no app needed.">
+<meta property="og:image" content="https://civvis.ai/home/assets/battle-civ6-card.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="720">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
   /* The home page's own palette, header and cards (`beta/landing.html`), as
@@ -994,7 +1003,7 @@
               <div class="bt-screen-body">
                 <div class="bt-mock-row is-dim"><span class="bt-mock-label">Game Modes</span> <span class="bt-mock-select">Optional</span></div>
                 <div class="bt-mock-row is-focus"><span class="bt-mock-label">Choose AI</span> <span class="bt-mock-select">CIVVIS - civvis.ai lineup ▾</span></div>
-                <div class="bt-mock-check"><span class="bt-mock-box is-off" aria-hidden="true"></span> <span>Show CIVVIS strategies</span></div>
+                <div class="bt-mock-check"><span class="bt-mock-box" aria-hidden="true">✓</span> <span>Show CIVVIS strategies</span></div>
                 <div class="bt-mock-row"><span class="bt-mock-label">Opponents</span> <span class="bt-mock-select">Computer</span></div>
               </div>
               <div class="bt-screen-cap">Pre-selected by default — just pick your civ and start.</div>
@@ -1002,8 +1011,8 @@
             <div class="bt-screen">
               <div class="bt-screen-bar"><span>Advanced Setup</span> <small>Optional</small></div>
               <div class="bt-screen-body">
-                <div class="bt-mock-row is-focus"><span class="bt-mock-label">CIVVIS bonuses</span> <span class="bt-mock-select">Match difficulty ▾</span></div>
-                <div class="bt-mock-sub">Or pick independently: zero-bonus Prince up to Deity+2.</div>
+                <div class="bt-mock-row is-focus"><span class="bt-mock-label">CIVVIS bonuses</span> <span class="bt-mock-select">Match game difficulty ▾</span></div>
+                <div class="bt-mock-sub">Defaults to game difficulty — or pick independently from zero-bonus Prince up to Deity+2.</div>
                 <div class="bt-mock-check"><span class="bt-mock-box" aria-hidden="true">✓</span> <span>CIVVIS competition tactics</span></div>
                 <div class="bt-mock-check"><span class="bt-mock-box is-off" aria-hidden="true"></span> <span>CIVVIS open playbooks</span></div>
               </div>
@@ -1044,9 +1053,11 @@
           <li><b>Mod versions &amp; defaults:</b> Steam keeps the mod up to date, and <b>Additional Content → Mods</b> shows your version. From version 12 the default is <b>CIVVIS - civvis.ai lineup</b>. In earlier versions it is <b>CIVVIS - Mixed AI Strategies</b>.</li>
           <li><b>Built-in planner (version 13+):</b> In Single Player, the mod runs cities, research, deals and unit orders inside Civ VI — leave the app closed to use it. If the report says <b>CIVVIS stopped</b>, Civ VI takes over moves; reload the save to try again.</li>
           <li><b>Lineups:</b> The <b>civvis.ai lineup</b> weights opponents toward the highest-ranked strategies on this site, and each opponent keeps its strategy when you reload a save. Choose <b>Mixed AI Strategies</b> with at least <b>five Computer opponents</b> and <b>all victory types</b> in Gathering Storm to meet all five specialists (Culture, Religion, Science, Diplomacy and Domination). Choose <b>CIVVIS + Firaxis</b> with at least two <b>Computer</b> opponents to alternate slot by slot (starting with CIVVIS), or <b>Firaxis (original AI)</b> to turn CIVVIS off for a game.</li>
-          <li><b>Bonuses &amp; difficulty:</b> From Prince up, <b>Match game difficulty</b> gives CIVVIS and Firaxis opponents the same difficulty bonuses. To set CIVVIS separately, open <b>Advanced Setup → CIVVIS bonuses</b> (extending two levels past Deity to Lv 10). From <b>version 10</b> onward, pick <b>Lv 4 (Prince) - No bonuses</b> or <b>Lv 8 (Deity)</b> in any regular starting era; Version 9 needs Ancient Era starts and uses Prince&#8217;s usual Firaxis bonuses.</li>
+          <li><b>Bonuses &amp; difficulty:</b> <b>CIVVIS bonuses</b> defaults to <b>Match game difficulty</b> — From Prince up, it gives CIVVIS and Firaxis opponents the same difficulty bonuses. To set CIVVIS separately, open <b>Advanced Setup → CIVVIS bonuses</b> (extending two levels past Deity to Lv 10). From <b>version 10</b> onward, pick <b>Lv 4 (Prince) - No bonuses</b> or <b>Lv 8 (Deity)</b> in any regular starting era; Version 9 needs Ancient Era starts and uses Prince&#8217;s usual Firaxis bonuses.</li>
           <li><b>Built-in victory warnings:</b> Stock Civ VI only warns about Culture Victory. CIVVIS AI fix also adds fair World-Rankings alerts when an opponent nears a Religious, Science, or Diplomatic victory — click an alert to jump straight to the decisive city or seen capital.</li>
-          <li><b>Competition tactics &amp; optional visibility:</b> <b>CIVVIS competition tactics</b> is on by default in Single Player and adds economic and military rules tuned for competitive Civ VI games (uncheck it for baseline civvis.ai strategy settings). Check <b>Show CIVVIS strategies</b> below <b>Choose AI</b> to see a met leader&#8217;s strategy and bonuses by hovering its portrait, or check <b>CIVVIS open playbooks</b> in Advanced Setup to see met leaders&#8217; recent decisions in Reports. You can also pause the game (Escape) for an early offline <b>Your Elo</b> pace estimate (from turn 10 on Online speed or turn 20 on Standard), or click <b>CIVVIS active</b> under <b>Reports → Global</b> for the full breakdown and victory-pace chart.</li>
+          <li><b>CIVVIS competition tactics</b> is on by default in Single Player and adds economic and military rules tuned for competitive Civ VI games (uncheck it for baseline civvis.ai strategy settings).</li>
+          <li><b>Show CIVVIS strategies</b> is on by default in new Single Player and Hot Seat games. Hover over the portrait of a CIVVIS leader you&#8217;ve met to see their strategy and bonuses. To hide them, uncheck the box below <b>Choose AI</b>. If your version leaves it off, check it before starting. To see recent decisions in Reports, turn on <b>CIVVIS open playbooks</b> in Advanced Setup.</li>
+          <li>You can also pause the game (Escape) for an early offline <b>Your Elo</b> pace estimate (from turn 10 on Online speed or turn 20 on Standard), or click <b>CIVVIS active</b> under <b>Reports → Global</b> for the full breakdown and victory-pace chart.</li>
           <li><b>Multiplayer:</b> For <b>Local Hot Seat</b>, leave at least one Computer opponent. In Internet, LAN and Play by Cloud games, Firaxis is the default. In multiplayer the mod sets priorities for CIVVIS opponents and leaves combat to the game. From version 10 onward, the host can opt into experimental network play under <b>Choose AI</b> and set <b>CIVVIS bonuses</b> (everyone needs the same mod version; keep the desktop app off).</li>
         </ul>
       </details>
@@ -1171,7 +1182,7 @@
       <details class="bt-ai-help">
         <summary>Fair play, saves and closing the app</summary>
         <ul class="bt-list">
-          <li><b>Fair play:</b> The engine adds no extra bonuses and sees only what each opponent can see. Rivals get your game difficulty (or your <b>CIVVIS bonuses</b> choice), make alliances, and offer trades and friendship on the usual leader screen.</li>
+          <li><b>Fair play:</b> The engine adds no extra bonuses and sees only what each opponent can see. Opponents get your game difficulty (or your <b>CIVVIS bonuses</b> choice), make alliances, and offer trades and friendship on the usual leader screen.</li>
           <li><b>Saves &amp; switching back:</b> Saves are ordinary Single Player saves. Closing the app hands moves back to Civ VI; on version 13 or later, leave the app closed and reload the save to switch to the built-in planner.</li>
           <li><b>Startup tips:</b> On a Mac, tick <b>Start by itself with Civ VI from now on</b> (listed under Login Items). If Civ 6 was already open the first time you pressed Play, restart Civ 6 once. If Steam offers Remote Play, choose <b>This device</b> beside Play.</li>
           <li><b>Platform status:</b> Full games have finished on Apple silicon Macs. On Windows the engine is newer (tested to turn 57 on a Snapdragon laptop; not yet tested on Intel or AMD).</li>

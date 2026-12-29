@@ -71,7 +71,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             "Single Player → Create Game",
             "Choose AI",
             "CIVVIS - civvis.ai lineup",
-            "Show CIVVIS strategies",
+            '<span class="box">✓</span><span>Show CIVVIS strategies',
             "Computer",
             "CIVVIS bonuses",
             "Lv 4 (Prince) - No bonuses",
@@ -111,6 +111,14 @@ class WorkshopGalleryTest(unittest.TestCase):
             self.assertGreater(len(data), 10_000, filename)
             self.assertLessEqual(len(data), gallery.MAX_BYTES, filename)
             self.assertEqual(jpeg_dimensions(data), (gallery.WIDTH, gallery.HEIGHT), filename)
+
+        battle_card = ROOT / "beta" / "assets" / "battle-civ6-card.jpg"
+        self.assertTrue(battle_card.is_file(), f"missing {battle_card}")
+        self.assertEqual(
+            battle_card.read_bytes(),
+            (gallery.OUT_DIR / "01-how-civvis-works.jpg").read_bytes(),
+            "beta/assets/battle-civ6-card.jpg must stay synced with 01-how-civvis-works.jpg",
+        )
 
 
 if __name__ == "__main__":

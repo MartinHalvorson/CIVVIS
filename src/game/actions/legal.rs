@@ -1450,11 +1450,15 @@ impl Game {
         }
         if self.active_routes(pid) < self.trade_capacity(pid) {
             for uid in self.player_unit_ids(pid) {
-                // One that a zone of control stopped has no Movement to set out with (`bce110`).
-                if self.units[&uid].kind != "trader" || self.noncombat_action_blocked_by_zoc(uid) {
+                // A zone of control can stop departure too (`bce110`).
+                let unit = &self.units[&uid];
+                if unit.kind != "trader"
+                    || self.noncombat_action_blocked_by_zoc(uid)
+                    || self.ffa_operation_lacks_movement(unit)
+                {
                     continue;
                 }
-                let origin = match self.city_at(self.units[&uid].pos) {
+                let origin = match self.city_at(unit.pos) {
                     Some(cid) if self.cities[&cid].owner == pid => cid,
                     _ => continue,
                 };

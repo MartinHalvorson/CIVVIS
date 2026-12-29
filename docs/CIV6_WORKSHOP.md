@@ -29,8 +29,17 @@ Steam Workshop subscription, with no external app required.
   [How opponents choose strategies](#what-opponents-do)
 * **For maintainers & contributors:**
   [Building & verifying the Workshop item](#building-and-checking-the-item) ·
+  [Steam Workshop visual gallery](workshop_gallery/README.md) ·
   [Full Single Player engine architecture](#the-full-engine-in-single-player) ·
   [Desktop Hot Seat companion](#desktop-hot-seat-companion)
+
+### At a glance
+
+| How CIVVIS works vs. Firaxis & weight-tweak mods | Start in 3 steps inside Civ VI |
+| --- | --- |
+| ![How CIVVIS AI fix works](workshop_gallery/01-how-civvis-works.jpg) | ![Start your first game in 3 steps](workshop_gallery/02-three-step-setup.jpg) |
+| **Eight distinct AI strategies** | **Trained in our simulator, verified in real Civ VI** |
+| ![Eight distinct strategies](workshop_gallery/03-eight-strategies.jpg) | ![Real Civ VI and live browser simulator](workshop_gallery/04-real-civ6-and-simulator.jpg) |
 
 ### Version 15 in Single Player
 
@@ -98,13 +107,17 @@ army can go to war earlier. Uncheck **CIVVIS competition tactics**
 in **Single Player → Advanced Setup** for the civvis.ai settings.
 **Faster CIVVIS turns** works independently.
 
-In Single Player or Hot Seat, check **Show CIVVIS strategies** below
-**Choose AI** to identify opponents as you meet them. Hover over a leader
-portrait at the top right. Below the usual name you’ll see a line like
+New Single Player and Hot Seat games have **Show CIVVIS strategies** on
+by default. After you meet a CIVVIS opponent, hover over their leader portrait
+at the top right. Below the usual name you’ll see a line like
 **Lv 8 (Deity) CIVVIS LeapOfFaith 20261224**. The date identifies the mod
-build. The name identifies the assigned strategy even if the rival changes
-its immediate goal. **CIVVIS open playbooks** controls recent decisions
-separately. Leave the box unchecked for the usual tooltips.
+build. The name identifies the assigned strategy even if the opponent
+changes their immediate goal.
+
+To hide the names, uncheck **Show CIVVIS strategies** below **Choose AI**
+before starting. On older builds you may need to check the box to see them.
+Existing saves keep their setting. **CIVVIS open playbooks** controls recent
+decisions separately and starts off.
 
 In Single Player, **CIVVIS active** under **Reports → Global** confirms that the game received the
 built-in planner's orders for a rival. Civ VI can decline individual orders.
@@ -252,7 +265,9 @@ Network games have none.
 ### Checking a CIVVIS opponent
 
 After playing a turn, open **Reports** (the scroll icon at the top right)
-and select **CIVVIS AI fix** under **Global**. The top line shows
+and click the CIVVIS button under **Global** (it reads **CIVVIS active** once
+the built-in planner is running, or **CIVVIS ready**, **CIVVIS app**, or
+**CIVVIS AI fix** depending on status). The top line shows
 your lineup. **Connected** means the game has asked AI fix for a strategy
 and received an answer in this session. Hover for the turn or a setup hint.
 No logs or additional downloads are needed.
@@ -297,8 +312,8 @@ local game with an Ancient Era start, the first reading depends on speed.
 **Early Elo** uses a small sample. Both readings measure how fast your
 empire is developing. Early leads often reverse.
 
-For a breakdown, open **Reports → Global → CIVVIS AI fix → Your Elo**.
-The CIVVIS button may show the engine status, such as **CIVVIS active**.
+For a breakdown, open **Reports → Global**, click **CIVVIS active**
+(or **CIVVIS AI fix**), and select **Your Elo**.
 It compares your score, Science and Culture with Prince and Deity AI at
 the same stage and highlights your strongest measure. You can check before
 meeting anyone. Reopening either screen recalculates the estimate, including
@@ -966,9 +981,14 @@ and verify the first steps, links, formatting and version against Change Notes.
    `~/AI-fix-stage/upload-BUILD.json` records the upload. If it ends without an answer,
    run `check` before anything else: a second upload is a second update for every player.
 
-   An upload leaves the page's picture alone. `check` says whether there is one
-   (`"picture"`), and `workshop_upload.py cover` sends `rivals/preview.jpg` when there
-   is none. That makes no new version, so no player downloads anything.
+   An upload leaves the page's picture and preview gallery alone. `check` says
+   whether there is a cover picture (`"picture"`) and how many additional carousel
+   previews exist (`"gallery_count"`). Run `workshop_upload.py cover` to send
+   `rivals/preview.jpg` when there is no cover, and `workshop_upload.py gallery`
+   to attach the four visual explainer cards in `docs/workshop_gallery/`
+   (regenerated via `python3 tools/civ6_control/workshop_gallery.py`) when the
+   item has no gallery previews yet. Neither makes a new mod version, so no
+   player downloads anything.
    Use the checked uploader for public updates. Submitting the VDF directly
    with SteamCMD bypasses the release checks.
 2. Subscribe with no local copy or desktop controller.
@@ -1465,10 +1485,9 @@ Saves are ordinary Single Player saves.
    it takes precedence. Otherwise, the subscription loads its own Lua
    planner. If a controller stops mid-game, the mod's strategy priorities
    take over. Reload the save with the app closed to start the built-in planner.
-2. Just before a rival's turn its seat is marked as a person's, so Civ VI opens the turn
-   and gives no orders of its own. The mark stays until the next player's turn has begun:
-   taken off sooner, Civ VI's own AI played the rival a second time, from its government
-   and policy cards to its units and Governors.
+2. Just before a rival's turn the mod marks its seat as human. Civ VI
+   opens the turn and leaves the orders to the rival. Losing that mark
+   while the turn is active can let Civ VI run its own tactics as well.
 3. The rival's agent (`CivvisSoloBody.lua`, the same agent as in our own games) sends
    what it sees to its planner. The built-in planner receives this in memory.
    Only the app path needs to exchange events and orders with another process.
@@ -1476,7 +1495,12 @@ Saves are ordinary Single Player saves.
    moves. It makes the rival local and returns both the local player and
    the observer to the person in one operation. An extra observer change
    here would make Civ VI process the map twice, especially costly after
-   **Launch Earth Satellite**. The UI handles the two changes in order. It sends
+   **Launch Earth Satellite**. Returning control can also change the
+   rival's seat back to Computer. If its turn is still active, the mod
+   restores the mark after checking for pending deals and conversations.
+   It releases that mark when Civ VI confirms the turn has ended and
+   checks the seat again when the next turn begins.
+   The UI handles the two player changes in order. It sends
    **End Turn** during the first change, when the right rival is local
    and still active. The mod filters rival notifications before the request,
    covers the rival's HUD and yield layers during the switch, and restores
@@ -1710,6 +1734,18 @@ Over those maps the game ends 4.7 turns sooner than with the first alone (standa
 1.2 later than with the strategies of civvis.ai (standard error 1.2): 3.9 later on Pangaea and 1.4
 sooner on Continents. In Civilization VI the second setting may matter less than here, because the
 game casts the rivals' votes itself.
+
+Since 2026-12-29 they leave it out in two more places. `friendship-spares-the-converter` no longer
+refuses its founder a friendship, and the reading of how close a rival is to winning
+(`rival_victory_pressure`), which trades, alliances and war plans ask, passes over that race. On
+480 further maps this made the game end 1.3 turns sooner (standard error 0.4), and the strong
+stand-in won 14 of 240 games instead of 19. On the 160 of them that the strategies of civvis.ai
+played as well, the two were level: 0.2 turns sooner with competition tactics (standard error 1.2).
+
+With four civilizations or fewer a rival answers every religion once it has met the person's, by a
+rule of its own (`table_guards_its_faith.rs`), and that one leaves out the table's religion too. Two
+rounds of 160 maps with four players: the game ends 3.7 and 1.5 turns sooner (standard errors 1.0
+and 0.7), and the strong stand-in won 6 and 8 of 80 games instead of 8 and 11.
 
 The price is variety. Of the games the rivals won, religion decided 138 of 157 on Deity (32 of
 126 before) and 123 of 158 on Prince (84 of 134). With Deity's bonuses a religion spreads as
