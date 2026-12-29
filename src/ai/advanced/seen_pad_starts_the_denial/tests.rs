@@ -595,8 +595,10 @@ fn public_spaceport_and_tech_count_activate_denial_spies_under_observed_view() {
     set_science(&mut g, 1, 300.0);
     g.board_written();
 
-    let mut ai = AdvancedAi::default();
-    ai.victory_planning = true;
+    let mut ai = AdvancedAi {
+        victory_planning: true,
+        ..Default::default()
+    };
     ai.enable_science_threat_denial();
     let mut frozen = ai.clone();
     frozen.set_rival_rules_frozen();
