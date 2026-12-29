@@ -2552,12 +2552,7 @@ mod first_campus_theater_credit_tests {
             city.buildings.push(crate::name!("workshop"));
             city.buildings.push(crate::name!("factory"));
         }
-        g.players[0]
-            .counters
-            .insert("project:terrestrial_laser_station".to_string(), 1);
-        g.players[0]
-            .counters
-            .insert(format!("terrestrial_laser:{cid}"), 1);
+        g.host_laser_power_shortfalls.insert(cid);
         // Enemy military gap puts `strategic_land_force_gap = true` and opens
         // nuclear war demand against rival 1.
         let rival_city = g.found_city_for(1, (20, 12), None);
