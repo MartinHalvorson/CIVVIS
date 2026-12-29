@@ -6416,19 +6416,40 @@ end
 -- ⚠ Returns nil rather than guessing a plot. An illegal plot is another silent
 -- no-op, and a district we cannot place should fall through to the ladder so the
 -- city builds something real this turn.
-local function productionPlot(city, param, hash, requestedX, requestedY)
-	local probe = {};
-	probe[param] = hash;
-	local results = try(function()
-		return CityManager.GetOperationTargets(city, CityOperationTypes.BUILD, probe);
+function CivvisK.placementTargets(city, param, hash)
+	local plots = try(function()
+		local results = CityManager.GetOperationTargets(city, CityOperationTypes.BUILD, { [param] = hash });
+		return results and results[CityOperationResults.PLOTS];
 	end);
-	-- ⚠ The SECOND return is how many plots the engine offered, and it is the whole
-	-- difference between "this wonder is gone from the world" and "not on that tile".
-	-- Zero is a real answer and must be distinguishable from the nil-results case, so
-	-- both early exits return an explicit 0 rather than falling off the end.
-	if results == nil then return nil, 0; end
-	local plots = results[CityOperationResults.PLOTS];
-	if plots == nil then return nil, 0; end
+	if type(plots) == "table" then return plots; end
+end
+
+do
+	local function coordinates(index)
+		local plot = Map.GetPlotByIndex(index);
+		if plot then return plot:GetX(), plot:GetY(); end
+	end
+	function CivvisK.placementXY(index)
+		local ok, x, y = pcall(coordinates, index);
+		if not ok then CivvisK.noteError(x, "try"); return nil; end
+		if type(x) == "number" and type(y) == "number" and x >= 0 and y >= 0
+				and x % 1 == 0 and y % 1 == 0 then return x, y; end
+	end
+end
+
+function CivvisK.reportPlacementFailure(row)
+	if row.offered == nil then
+		emit("build_plot_unreadable", row);
+	else
+		emit("build_no_plot", row);
+	end
+end
+
+local function productionPlot(city, param, hash, requestedX, requestedY)
+	-- Only an explicit empty list proves zero offers. A false zero retires
+	-- this wonder in every city for the remainder of the game.
+	local plots = CivvisK.placementTargets(city, param, hash);
+	if plots == nil then return nil, nil; end
 	local offered = 0;
 	local first = nil;
 	-- ★★★★★ AND KEEP THE COORDINATES. This loop already asks the engine for every
@@ -6450,23 +6471,20 @@ local function productionPlot(city, param, hash, requestedX, requestedY)
 	-- Taken by iteration, not `plots[1]`: the shipped UI counts these with
 	-- `table.count`, so the result is not promised to be a dense array.
 	for _, plotIndex in pairs(plots) do
-		local plot = try(function() return Map.GetPlotByIndex(plotIndex); end);
-		if plot ~= nil then
-			local px = try(function() return plot:GetX(); end, -1);
-			local py = try(function() return plot:GetY(); end, -1);
-			if px >= 0 and py >= 0 then
-				offered = offered + 1;
-				if #offeredPlots < (cfg.OfferedPlotsReported or 8) then
-					offeredPlots[#offeredPlots + 1] = { x = px, y = py };
-				end
-				if requestedX ~= nil and requestedY ~= nil
-						and px == requestedX and py == requestedY then
-					return { x = px, y = py }, offered, offeredPlots;
-				end
-				if first == nil then first = { x = px, y = py }; end
+		local px, py = CivvisK.placementXY(plotIndex);
+		if px ~= nil then
+			offered = offered + 1;
+			if #offeredPlots < (cfg.OfferedPlotsReported or 8) then
+				offeredPlots[#offeredPlots + 1] = { x = px, y = py };
 			end
+			if requestedX ~= nil and requestedY ~= nil
+					and px == requestedX and py == requestedY then
+				return { x = px, y = py }, offered, offeredPlots;
+			end
+			if first == nil then first = { x = px, y = py }; end
 		end
 	end
+	if offered == 0 and next(plots) ~= nil then return nil, nil; end
 	-- A direct CIVVIS order names a plot. Substituting another legal plot would
 	-- actuate a different decision; only the emergency ladder may take the first.
 	if requestedX ~= nil or requestedY ~= nil then return nil, offered, offeredPlots; end
@@ -6806,14 +6824,14 @@ local function buildParams(row, city, requestedX, requestedY)
 					return city:GetBuildQueue():CanProduce(row.Hash, false, true);
 				end);
 				if ok then reasons = productionFailureReasons(results); end
-				emit("build_no_plot", {
+				CivvisK.reportPlacementFailure({
 					city = try(function() return city:GetID(); end, -1),
 					building = row.Type or tostring(row.Hash),
 					-- Same reason as the district emit below: without a turn,
 					-- every filter downstream is a no-op.
 					turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
 					x = requestedX, y = requestedY,
-					offered = offered or 0,
+					offered = offered,
 					-- A positive offer names the host-valid alternatives for this
 					-- specific wonder. Keep those coordinates just as we do for a
 					-- district so the next CIVVIS decision can choose one instead of
@@ -6877,7 +6895,7 @@ local function buildParams(row, city, requestedX, requestedY)
 				return city:GetBuildQueue():CanProduce(row.Hash, false, true);
 			end);
 			if ok then reasons = productionFailureReasons(results); end
-			emit("build_no_plot", {
+			CivvisK.reportPlacementFailure({
 				city = try(function() return city:GetID(); end, -1),
 				district = row.Type or tostring(row.Hash),
 			-- ⚠⚠⚠ THE TURN, WITHOUT WHICH EVERY FILTER ON THIS EVENT IS A NO-OP.
@@ -6894,7 +6912,7 @@ local function buildParams(row, city, requestedX, requestedY)
 			-- which is what four other emitters in this file already do.
 			turn = try(function() return Game.GetCurrentGameTurn(); end, -1),
 
-				offered = offered or 0,
+				offered = offered,
 				-- ⚠ WHERE, not just how many. `offered` proves the district is
 				-- placeable in this city and can never say where, so CIVVIS goes
 				-- on naming the plot the engine refuses -- 55 times for one
@@ -10091,24 +10109,17 @@ end
 -- `AdjacencyBonusSupport.lua:280`: the engine's own placement offer for a
 -- district. Returns the count and up to sixteen of the plots.
 CivvisMenus.plots = function(city, param, hash)
-	local plots = try(function()
-		local probe = {};
-		probe[param] = hash;
-		local results = CityManager.GetOperationTargets(
-			city, CityOperationTypes.BUILD, probe);
-		return results and results[CityOperationResults.PLOTS] or nil;
-	end);
+	local plots = CivvisK.placementTargets(city, param, hash);
 	if plots == nil then return nil, nil; end
 	local offered, out = 0, {};
 	for _, plotIndex in pairs(plots) do
-		local plot = try(function() return Map.GetPlotByIndex(plotIndex); end);
-		local px = plot and try(function() return plot:GetX(); end, -1) or -1;
-		local py = plot and try(function() return plot:GetY(); end, -1) or -1;
-		if px >= 0 and py >= 0 then
+		local px, py = CivvisK.placementXY(plotIndex);
+		if px ~= nil then
 			offered = offered + 1;
 			if #out < 16 then out[#out + 1] = { x = px, y = py }; end
 		end
 	end
+	if offered == 0 and next(plots) ~= nil then return nil, nil; end
 	return offered, out;
 end;
 
@@ -10144,15 +10155,24 @@ CivvisMenus.buildable = function(city)
 	-- separately so a single bad item cannot hide the rest of the menu.
 	local canProduce = try(function() return queue.CanProduce; end);
 	if not canProduce then return {}; end
+	-- ProductionPanel.lua:2121,2160,2172 changes the formation on a
+	-- synchronous query. Reset both keys, even after the Army check.
+	-- Never lend a query table to an order or another city.
+	local form = {};
+	local function formation(hash, tier)
+		form.UnitType, form.MilitaryFormationType = hash, tier;
+		return form;
+	end
 	local function listed(arg)
 		local ok, shown = pcall(canProduce, queue, arg, true);
-		if not ok then CivvisK.noteError(shown, "try"); end
+		if not ok then form = {}; CivvisK.noteError(shown, "try"); end
 		return ok and shown == true;
 	end
 	-- The three-argument form returns (can, results); a raise is "no".
 	local function startable(arg)
 		local ok, can, results = pcall(canProduce, queue, arg, false, true);
 		if ok and can == true then return true, results; end
+		if not ok then form = {}; end
 		return false, nil;
 	end
 	local out = {};
@@ -10193,7 +10213,8 @@ CivvisMenus.buildable = function(city)
 		if not row.MustPurchase then
 			local arg = row.Hash;
 			if standard ~= nil then
-				arg = { UnitType = row.Hash, MilitaryFormationType = standard };
+				form.UnitType, form.MilitaryFormationType = row.Hash, standard;
+				arg = form;
 			end
 			if listed(arg) then
 				local can, results = startable(arg);
@@ -10213,7 +10234,7 @@ CivvisMenus.buildable = function(city)
 						return results[CityOperationResults.CAN_TRAIN_CORPS] == true;
 					end, false);
 					if corps ~= nil and canCorps
-							and startable({ UnitType = row.Hash, MilitaryFormationType = corps }) then
+							and startable(formation(row.Hash, corps)) then
 						out[#out + 1] = {
 							t = row.UnitType,
 							f = 1,
@@ -10226,7 +10247,7 @@ CivvisMenus.buildable = function(city)
 						return results[CityOperationResults.CAN_TRAIN_ARMY] == true;
 					end, false);
 					if army ~= nil and canArmy
-							and startable({ UnitType = row.Hash, MilitaryFormationType = army }) then
+							and startable(formation(row.Hash, army)) then
 						out[#out + 1] = {
 							t = row.UnitType,
 							f = 2,
@@ -32226,9 +32247,9 @@ end;
 
 -- A Guru's patient can be on the way. In single-20261225T185725Z-p3
 -- t126 the host refused the heal, then reported the wounded Inquisitor's
--- two steps to the adjacent plot. Only wait on an earlier accepted walk
--- of our own. A legal heal always goes first. Never keep a unit handle.
-CivvisQueue.waitForPatient = function(pid, guru)
+-- two steps to the adjacent plot. A legal heal always goes first.
+-- Keep only an ID for combat. Never keep a unit handle across polls.
+CivvisQueue.waitForPatient = function(pid, guru, earlier)
 	local heal = OP.UNITOPERATION_RELIGIOUS_HEAL;
 	if not guru or not heal or canOperate(guru, heal) then return false; end
 	return try(function()
@@ -32239,6 +32260,12 @@ CivvisQueue.waitForPatient = function(pid, guru)
 		for _, id in ipairs(CivvisQueue.order) do
 			local walk = CivvisQueue.pending[id];
 			local to = walk and walk.opening_verb == "MOVE_TO" and walk.expect;
+			-- T89: a wounded Apostle was already queued behind another
+			-- unit. It gets a landing watch only once the tile clears.
+			if not to and walk and walk.departure_wait and walk.departure_wait.move then
+				local row = walk.rows[walk.next];
+				if row and row.verb == "MOVE_TO" then to = CivvisQueue.expectFor(row); end
+			end
 			if to and Map.GetPlotDistance(x, y, to.x, to.y) == 1 then
 				local other = liveUnit(pid, id);
 				if other and (other:GetDamage() or 0) > 0 and other:GetReligionType() == faith
@@ -32246,6 +32273,26 @@ CivvisQueue.waitForPatient = function(pid, guru)
 					return true;
 				end
 			end
+		end
+		-- T117: the adjacent Inquisitor had attacked, but combat had
+		-- not yet registered its wound. Only an accepted, earlier
+		-- attack can start this wait. A later order cannot extend it.
+		if earlier == true then return false; end
+		local function adjacent(id)
+			local other = liveUnit(pid, id);
+			if not other then return false; end
+			local kind = unitTypeName(other);
+			return (kind == "UNIT_APOSTLE" or kind == "UNIT_INQUISITOR")
+				and other:GetReligionType() == faith
+				and Map.GetPlotDistance(x, y, other:GetX(), other:GetY()) == 1;
+		end
+		if type(earlier) == "number" then return adjacent(earlier); end
+		if type(earlier) == "table" then
+			local patient;
+			for id, action in pairs(earlier) do
+				if action.attacked and (not patient or id < patient) and adjacent(id) then patient = id; end
+			end
+			return patient;
 		end
 		return false;
 	end, false);
@@ -34180,7 +34227,10 @@ CivvisQueue.drain = function(player, pid, turn)
 				-- At the ordinary grace limit, let applyOrder ask the host
 				-- one last time. A refusal still cancels the Guru's tail.
 				if ready and entry.patient_wait then
-					if entry.wait < grace and CivvisQueue.waitForPatient(pid, unit) then
+					-- A possible combat wound cannot keep an otherwise
+					-- idle Guru for the whole movement grace.
+					local limit = type(entry.patient_wait) == "number" and math.min(grace, 12) or grace;
+					if entry.wait < limit and CivvisQueue.waitForPatient(pid, unit, entry.patient_wait) then
 						ready = false;
 					else
 						emit("queue_guru_wait_ended", { turn = turn, unit = subject, waited = entry.wait });
@@ -38641,7 +38691,7 @@ local function applyOrders(player, pid, turn, rows)
 		if not ordered[index] and not (visits and row.kind == "delegation") and not CivvisTrade.sessionOrder(row) then
 			local subject = tonumber(row.subject);
 			local isUnit = tostring(row.kind or "") == "unit" and subject ~= nil;
-			local departureWait, sentryWake, exchange, healBeforeWalk, partnerWait, envoyBorder;
+			local departureWait, sentryWake, exchange, healBeforeWalk, partnerWait, envoyBorder, patient;
 			local hold = isUnit and CivvisBoard.civilianHoldReason(row);
 			if queueOn and isUnit and firstRun[subject] == nil and not hold then
 				if reciprocalFirsts ~= nil then
@@ -38660,6 +38710,8 @@ local function applyOrders(player, pid, turn, rows)
 						partnerWait = CivvisQueue.partnerWait(pid, turn, row);
 					elseif movingGurus and departureWait == nil and row.verb == "MOVE_TO" then
 						healBeforeWalk = CivvisQueue.healBeforeWalk(pid, subject, rows, index, movingGurus);
+					elseif row.verb == "RELIGIOUS_HEAL" then
+						patient = CivvisQueue.waitForPatient(pid, liveUnit(pid, subject), firstRun);
 					end
 				end
 			end
@@ -38703,11 +38755,10 @@ local function applyOrders(player, pid, turn, rows)
 						movingGurus[#movingGurus + 1] = subject;
 					end
 				end
-			elseif queueOn and isUnit and row.verb == "RELIGIOUS_HEAL"
-					and CivvisQueue.waitForPatient(pid, liveUnit(pid, subject)) then
+			elseif patient then
 				ordered[index] = true;
 				CivvisQueue.push(subject, row, nil);
-				CivvisQueue.pending[subject].patient_wait = true;
+				CivvisQueue.pending[subject].patient_wait = patient;
 				CivvisQueue.pending[subject].paced_first = true;
 				firstRun[subject] = {};
 				emit("queue_guru_wait", { turn = turn, unit = subject });
@@ -38817,6 +38868,7 @@ local function applyOrders(player, pid, turn, rows)
 						exited = ok and row.verb == "EXIT_FORMATION",
 						transfer = ok and (why == "gp_transfer_requested" or row._civvis_admiral_ship ~= nil),
 						activates = ok and row.verb == "ACTIVATE_GREAT_PERSON" };
+					if ok and row.verb == "ATTACK" then firstRun[subject].attacked = true; end
 					if not ok then firstRefused[subject] = true; end
 					if ok and (row.verb == "MOVE_TO" or row.verb == "REBASE"
 							or row.verb == "PARADROP" or row.verb == "MOVE_JUMP") then

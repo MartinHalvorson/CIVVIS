@@ -111,6 +111,12 @@ impl AdvancedAi {
         })
     }
 
+    /// Whether `faith-bank-raises-the-chapel` is active on `g`: explicitly
+    /// armed, or auto-armed on large No-Barbarians planning boards.
+    fn faith_bank_raises_chapel_on(&self, g: &Game) -> bool {
+        self.faith_bank_raises_the_chapel || self.large_no_barbarians_planning_game(g)
+    }
+
     /// The Plaza building `faith-bank-raises-the-chapel` would put at the head
     /// of a queue this turn: its city, the item and its turns. `None` with
     /// the gene off.
@@ -120,7 +126,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<(u32, Item, f64)> {
-        if !self.faith_bank_raises_the_chapel || self.base.minor || self.base.barb {
+        if !self.faith_bank_raises_chapel_on(g) || self.base.minor || self.base.barb {
             return None;
         }
         if !matches!(
@@ -211,7 +217,7 @@ impl AdvancedAi {
         // The production valuation asks this of every item through the upkeep
         // wait, so the item's kind is read before anything else.
         let plaza = crate::name!("government_plaza");
-        if !self.faith_bank_raises_the_chapel
+        if !self.faith_bank_raises_chapel_on(g)
             || !matches!(item, Item::Building { building }
                 if g.rules.buildings.get(building).is_some_and(|spec| spec.district == Some(plaza)))
             || !matches!(

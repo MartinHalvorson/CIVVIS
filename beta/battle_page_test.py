@@ -119,7 +119,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn("below Game Modes", said(guide))
         self.assertIn("Gathering Storm", said(guide))
         self.assertIn('href="../charts/unreviewed-gen-ai-charts/#civ-fix"', guide)
-        self.assertIn("See CIVVIS vs. Firaxis results", said(guide))
+        self.assertIn("Early mod benchmarks (v4–v8)", said(guide))
         self.assertNotIn('class="bt-copy"', top)  # reserved for the two desktop Copy buttons
         self.assertNotIn(RELEASE, guide)
         self.assertIn("Hot Seat", said(top[stop:]))
