@@ -302,3 +302,55 @@ fn a_tree_that_was_kept_is_the_one_a_board_works_out_alone() {
         assert_eq!(play(true), alone, "{first} {second} again: {one_board}");
     }
 }
+
+/// Another mod's civic stands between two of ours.
+#[test]
+fn civics_of_another_mod_do_not_cost_the_rest_of_the_tree() {
+    let mut g = game();
+    let mut gaps = Vec::new();
+    let shown = state(serde_json::json!([
+        {"t": "CIVIC_CODE_OF_LAWS", "requires": [], "can_progress": false},
+        {"t": "CIVIC_ELSEWHERE", "requires": ["CIVIC_CODE_OF_LAWS"], "can_progress": true},
+        {"t": "CIVIC_CRAFTSMANSHIP", "requires": ["CIVIC_ELSEWHERE"], "can_progress": false},
+        {"t": "CIVIC_FOREIGN_TRADE", "requires": ["CIVIC_CODE_OF_LAWS"], "can_progress": true},
+        {"t": "CIVIC_EARLY_EMPIRE", "requires": ["CIVIC_ELSEWHERE", "CIVIC_FOREIGN_TRADE"], "can_progress": false}
+    ]));
+    apply(&mut g, &shown, &mut gaps);
+    assert_eq!(gaps, ["civic_tree:unknown_node:CIVIC_ELSEWHERE"]);
+    let [laws, trade] = [crate::name!("code_of_laws"), crate::name!("foreign_trade")];
+    assert_eq!(g.rules.civics["craftsmanship"].requires, vec![laws]);
+    assert_eq!(g.rules.civics["early_empire"].requires, vec![laws, trade]);
+    let offers = |civic| AdvancedAi::host_offers_civic(&g, 0, civic);
+    assert!(
+        offers(crate::name!("craftsmanship")),
+        "by way of the other one"
+    );
+    assert!(offers(trade));
+    assert!(!offers(crate::name!("early_empire")), "Foreign Trade first");
+}
+
+/// Real Era Stop deletes the civics after the last era of the game too.
+#[test]
+fn a_civic_the_host_does_not_have_is_not_ordered() {
+    let mut g = game();
+    let [laws, craft] = [crate::name!("code_of_laws"), crate::name!("craftsmanship")];
+    let mut rows = serde_json::json!([
+        {"t": "CIVIC_CODE_OF_LAWS", "requires": [], "can_progress": false},
+        {"t": "CIVIC_FOREIGN_TRADE", "requires": ["CIVIC_CODE_OF_LAWS"], "can_progress": true}
+    ]);
+    apply(&mut g, &state(rows.clone()), &mut Vec::new());
+    assert!(
+        AdvancedAi::host_offers_civic(&g, 0, craft),
+        "Code of Laws is missing"
+    );
+    g.players[0].civics.insert(laws);
+    assert!(
+        !AdvancedAi::host_offers_civic(&g, 0, craft),
+        "the host would list it by now"
+    );
+    rows.as_array_mut().unwrap().push(serde_json::json!(
+        {"t": "CIVIC_CRAFTSMANSHIP", "requires": ["CIVIC_CODE_OF_LAWS"], "can_progress": true}
+    ));
+    apply(&mut g, &state(rows), &mut Vec::new());
+    assert!(AdvancedAi::host_offers_civic(&g, 0, craft));
+}

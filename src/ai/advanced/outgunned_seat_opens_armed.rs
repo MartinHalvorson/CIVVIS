@@ -52,9 +52,10 @@ use crate::think;
 pub(crate) const OUTGUNNED_BY: f64 = 4.0;
 
 /// Under No Barbarians (`g.barb_pid.is_none()`), zero barbarian alarms trigger
-/// early ranged units, so Immortal (`+3` difficulty Combat Strength) also needs
-/// the opening Archer screen to avoid sitting on a single Warrior at turn 40.
-pub(crate) const OUTGUNNED_NO_BARBS_BY: f64 = 3.0;
+/// early ranged units, so Emperor+ (`+2` difficulty Combat Strength, including
+/// Immortal `+3` and Deity `+4`) also needs the opening Archer screen when
+/// locally threatened to avoid sitting on a single Warrior at turn 40.
+pub(crate) const OUTGUNNED_NO_BARBS_BY: f64 = 2.0;
 
 /// Land shooters the opening holds.
 pub(crate) const OPENING_ARCHERS: usize = 4;
@@ -153,16 +154,17 @@ impl AdvancedAi {
         })
     }
 
-    /// Whether the opening Archer screen should arm: at Deity (`>= 4` CS) as
-    /// before, or at Immortal+ (`>= 3` CS) when Barbarians are disabled and we
-    /// have already met a non-friendly major rival holding at least twice our
-    /// public military power (so peaceful No-Barbarians openings do not sit on
-    /// a single Warrior while a stronger Immortal neighbor marches in).
+    /// Whether the opening Archer screen should arm: at Deity (`>= 4` CS) under
+    /// `outgunned-seat-opens-armed`, or on planning rules under No Barbarians
+    /// at Emperor+ (`>= 2` CS) when at war with a major or facing a met
+    /// non-friendly 2x neighbor within 10 tiles (matching `early_archers.rs`,
+    /// so peaceful No-Barbarians openings do not sit on a single Warrior while
+    /// a stronger rival marches in).
     pub(super) fn outgunned_for_opening_archers(&self, g: &Game, pid: usize) -> bool {
         if self.outgunned_by_the_difficulty(g, pid) {
             return true;
         }
-        self.outgunned_seat_opens_armed && self.no_barbarians_threatened_for_archery(g, pid)
+        self.no_barbarians_threatened_for_archery(g, pid)
     }
 
     /// The government `strategic_government` should pursue given `choice`:
@@ -321,13 +323,27 @@ impl AdvancedAi {
         if held + training >= OPENING_ARCHERS {
             return;
         }
+        let peaceful_prophet_race = self.plays_planning_rules()
+            && !g.at_war_with_a_major(pid)
+            && self.active_victory_target(g) == Some(super::VictoryTarget::Religion)
+            && g.players[pid].religion.is_none();
         let longest = f64::from(g.standard_duration(ARCHER_MAX_BUILD_STANDARD));
         let pick = cities
             .into_iter()
             .filter(|cid| {
                 let settler = Name::from("settler");
                 let kept = g.cities[cid].queue.first().is_some_and(|head| {
-                    *head == item || matches!(head, Item::Unit { unit } if *unit == settler)
+                    *head == item
+                        || matches!(head, Item::Unit { unit } if *unit == settler)
+                        || (peaceful_prophet_race
+                            && match head {
+                                Item::District { district, .. } => {
+                                    g.district_family(*district) == "holy_site"
+                                }
+                                Item::Building { building } => *building == "shrine",
+                                Item::Project { project } => *project == "holy_site_prayers",
+                                _ => false,
+                            })
                 });
                 !kept && g.can_produce(pid, *cid, &item)
             })
@@ -477,6 +493,72 @@ mod no_barbarians_and_bbg_tests {
                 .as_deref(),
             Some("classical_republic"),
             "BBG Oligarchy lacks flat melee CS and must not displace Classical Republic"
+        );
+    }
+
+    #[test]
+    fn planning_no_barbarians_arms_at_emperor_without_opt_in_and_spares_prophet_race() {
+        let mut ai = AdvancedAi::new();
+        ai.victory_planning = true;
+
+        // King (+1 CS) stays below OUTGUNNED_NO_BARBS_BY even with a stronger neighbor.
+        let mut king = founded_game("king", false, BaseRuleset::Bbg);
+        meet_stronger_rival(&mut king);
+        ai.claim_opening_archer(&mut king, 0);
+        let kcity = king.player_city_ids(0)[0];
+        assert_ne!(
+            king.cities[&kcity].queue.first(),
+            Some(&Item::Unit {
+                unit: crate::name!("archer")
+            }),
+            "King No-Barbarians must not arm the opening Archer override"
+        );
+
+        // Emperor (+2 CS) under No Barbarians arms on planning rules even when
+        // `outgunned_seat_opens_armed` is off.
+        let mut emperor = founded_game("emperor", false, BaseRuleset::Bbg);
+        meet_stronger_rival(&mut emperor);
+        ai.claim_opening_archer(&mut emperor, 0);
+        let ecity = emperor.player_city_ids(0)[0];
+        assert_eq!(
+            emperor.cities[&ecity].queue.first(),
+            Some(&Item::Unit {
+                unit: crate::name!("archer")
+            }),
+            "Emperor No-Barbarians with a local 2x rival arms planning Archers without the opt-in gene"
+        );
+
+        // Peaceful Religion seat chasing its Prophet preserves its Holy Site queue;
+        // once at war with a major, Archers still take the queue.
+        let rel = AdvancedAi::targeting(super::super::VictoryTarget::Religion);
+        let mut rel_g = founded_game("immortal", false, BaseRuleset::Bbg);
+        meet_stronger_rival(&mut rel_g);
+        let rcity = rel_g.player_city_ids(0)[0];
+        let site = rel_g
+            .nbrs(rel_g.cities[&rcity].pos)
+            .into_iter()
+            .find(|p| !rel_g.rules.is_water(&rel_g.map.tiles[p]))
+            .unwrap();
+        let holy = Item::District {
+            district: crate::name!("holy_site"),
+            pos: site,
+        };
+        rel_g.cities.get_mut(&rcity).unwrap().queue = vec![holy.clone()];
+        rel.claim_opening_archer(&mut rel_g, 0);
+        assert_eq!(
+            rel_g.cities[&rcity].queue.first(),
+            Some(&holy),
+            "peaceful unfound Religion seat keeps its Holy Site ahead of opening Archers"
+        );
+
+        rel_g.at_war.insert((0, 1));
+        rel.claim_opening_archer(&mut rel_g, 0);
+        assert_eq!(
+            rel_g.cities[&rcity].queue.first(),
+            Some(&Item::Unit {
+                unit: crate::name!("archer")
+            }),
+            "active major war overrides the peaceful Prophet-race hold"
         );
     }
 }
