@@ -713,7 +713,7 @@ fn large_nobarb_peaceful_seats_befriend_weaker_rivals_despite_stronger_only_gene
     // Without explicit opt-in flags, large No-Barbarians planning seats
     // auto-arm protective friendships, and a Domination seat in Recovery or
     // answering Science can also befriend a weaker neighbor.
-    let mut plain_sci = AdvancedAi::targeting(VictoryTarget::Science);
+    let plain_sci = AdvancedAi::targeting(VictoryTarget::Science);
     assert!(!plain_sci.befriend_the_strongest);
     let mut plain_g = g.clone();
     plain_sci.propose_protective_friendship(&mut plain_g, 0);
