@@ -4445,7 +4445,7 @@ At `--difficulty deity` the chairs add the Deity opening rush (2026-12-15).
 The logit gains `OPENING` (+2.1, about eight times the odds) through raw
 turn 45. The live 6-player Deity ladder had a rival at war with our seat by
 turn 45 in 21% of games, against 3% in the proxy without the term. Later
-turns were already in step. See `src/bin/gene_screen/rival_war_pace.rs`.
+turns were already in step. See `src/rival_war_pace.rs`.
 
 #### ⭐ The field races for the Great Prophet (2026-12-16)
 
