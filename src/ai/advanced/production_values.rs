@@ -678,7 +678,6 @@ impl AdvancedAi {
         // Campus Research Grants. Keep the score strictly above the hard veto
         // floor so truly idle fallback cities and Recovery contracts stay intact.
         if self.plays_planning_rules()
-            && self.victory_planning
             && Self::victory_specialization_active(g)
             && self.active_victory_target(g) == Some(VictoryTarget::Science)
             && plan.strategy == GrandStrategy::Recovery
