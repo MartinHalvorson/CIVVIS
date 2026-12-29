@@ -204,6 +204,39 @@ impl AdvancedAi {
         !city_under_fire && !Self::repair_site_threatened(g, pid, *pos)
     }
 
+    /// After the Expedition launched, Qusqu had a one-turn Campus repair
+    /// and then a one-turn Library repair. It spent four of its last five
+    /// research turns repairing other districts. Offworld Mission unlocks
+    /// the lasers. Until then, restore Science while it can speed that up.
+    /// The host quotes the district or building, never a separate repair.
+    fn quick_campus_repair(g: &Game, cid: u32, item: &Item) -> bool {
+        let Item::Repair { repair, pos } = item else {
+            return false;
+        };
+        let offer = if *repair == "district" {
+            let Some(district) = g.map.tiles[pos].district else {
+                return false;
+            };
+            if g.district_family(district) != "campus" {
+                return false;
+            }
+            Item::District {
+                district,
+                pos: *pos,
+            }
+        } else {
+            let Some(district) = g.rules.buildings.get(repair).and_then(|spec| spec.district)
+            else {
+                return false;
+            };
+            if g.district_family(district) != "campus" {
+                return false;
+            }
+            Item::Building { building: *repair }
+        };
+        g.host_production_turns(cid, &offer) == Some(1.0)
+    }
+
     /// The repair `cid` should produce now. `None` with the gene off, with
     /// no repair on offer, when every site has a hostile soldier near it, or
     /// when the head is already a repair (a ruined City Center's goes before
@@ -223,6 +256,20 @@ impl AdvancedAi {
                 || (g.victory_conditions.science
                     && self.active_victory_target(g) == Some(VictoryTarget::Science)
                     && g.players[pid].techs.contains(&crate::name!("rocketry"))));
+        // The planning board can already credit the technology under
+        // research. Use the seat's actual remaining cost when available.
+        let needs_lasers = g.host_buildable.contains_key(&cid)
+            && g.players[pid]
+                .science_projects
+                .contains("exoplanet_expedition")
+            && {
+                let tech = crate::name!("offworld_mission");
+                g.host_research_quotes
+                    .get(&pid)
+                    .and_then(|quotes| quotes.get(&tech))
+                    .and_then(|quote| quote.remaining())
+                    .map_or_else(|| !g.players[pid].techs.contains(&tech), |left| left > 0.0)
+            };
         g.producible_repairs(pid, cid)
             .into_iter()
             .filter(|item| match item {
@@ -235,6 +282,9 @@ impl AdvancedAi {
             .min_by(|left, right| {
                 let rank = |item: &Item| match item {
                     item if ruin(item) => 0,
+                    // Fast Campus work joins the Campus priority. The
+                    // launch pad and ruined center keep first claim.
+                    item if needs_lasers && Self::quick_campus_repair(g, cid, item) => 2,
                     Item::Repair { repair, pos } if prioritize_science && *repair == "district" => {
                         match g.map.tiles.get(pos).and_then(|t| t.district) {
                             Some(d) if d == "spaceport" => 1,
