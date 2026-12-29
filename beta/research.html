@@ -1022,11 +1022,11 @@
                      finished, which the line under the title then says.
                      Five choices are wider than a phone, so there each
                      loses its "Last", as the benchmark's headings do. -->
-                <button type="button" data-window="1" aria-pressed="false"><span class="res-wide">Last </span>1 day</button>
-                <button type="button" data-window="3" aria-pressed="false"><span class="res-wide">Last </span>3 days</button>
-                <button type="button" data-window="7" aria-pressed="true"><span class="res-wide">Last </span>7 days</button>
-                <button type="button" data-window="30" aria-pressed="false"><span class="res-wide">Last </span>30 days</button>
-                <button type="button" data-window="all" aria-pressed="false">All</button>
+                <button type="button" title="Self-play games from the last 24 hours" data-window="1" aria-pressed="false"><span class="res-wide">Last </span>1 day</button>
+                <button type="button" title="Self-play games from the last 3 days" data-window="3" aria-pressed="false"><span class="res-wide">Last </span>3 days</button>
+                <button type="button" title="Self-play games from the last 7 days" data-window="7" aria-pressed="true"><span class="res-wide">Last </span>7 days</button>
+                <button type="button" title="Self-play games from the last 30 days" data-window="30" aria-pressed="false"><span class="res-wide">Last </span>30 days</button>
+                <button type="button" title="All recorded self-play games" data-window="all" aria-pressed="false">All</button>
               </div>
             </div>
           </header>
@@ -1037,10 +1037,10 @@
             <div class="res-control res-allowed" id="res-allowed-control" role="group" aria-label="Victories the self-play games allowed" hidden>
               <span>Victories allowed</span>
               <div class="res-seg" id="res-allowed-self_play">
-                <button type="button" data-allowed="any" aria-pressed="true">All games <small></small></button>
-                <button type="button" data-allowed="none" aria-pressed="false">Every victory <small></small></button>
-                <button type="button" data-allowed="diplomatic" aria-pressed="false">Diplomatic off <small></small></button>
-                <button type="button" data-allowed="diplomatic+religious" aria-pressed="false">Diplomatic and Religious off <small></small></button>
+                <button type="button" data-allowed="any" aria-pressed="true" title="Combine self-play games across all victory rule sets">All games <small></small></button>
+                <button type="button" data-allowed="none" aria-pressed="false" title="Self-play games with all six victory types enabled">Every victory <small></small></button>
+                <button type="button" data-allowed="diplomatic" aria-pressed="false" title="Self-play games with Diplomatic victory disabled">Diplomatic off <small></small></button>
+                <button type="button" data-allowed="diplomatic+religious" aria-pressed="false" title="Self-play games with Diplomatic and Religious victories disabled">Diplomatic and Religious off <small></small></button>
               </div>
             </div>
             <div class="res-key">
@@ -1048,8 +1048,8 @@
               <div class="res-control" role="group" aria-label="Turns per column">
                 <span>Span</span>
                 <div class="res-seg" id="res-span">
-                  <button type="button" data-span="5" aria-pressed="true">5 turns</button>
-                  <button type="button" data-span="10" aria-pressed="false">10 turns</button>
+                  <button type="button" data-span="5" aria-pressed="true" title="Group game finish turns into 5-turn bars">5 turns</button>
+                  <button type="button" data-span="10" aria-pressed="false" title="Group game finish turns into 10-turn bars">10 turns</button>
                 </div>
               </div>
             </div>
@@ -1098,9 +1098,9 @@
             <div class="res-control" role="group" aria-label="Games against the AI counted">
               <span>Games</span>
               <div class="res-seg" id="res-window-ai">
-                <button type="button" data-window="7" aria-pressed="false">Last 7 days</button>
-                <button type="button" data-window="30" aria-pressed="true">Last 30 days</button>
-                <button type="button" data-window="all" aria-pressed="false">Every game</button>
+                <button type="button" title="Civilization VI games against this AI level from the last 7 days" data-window="7" aria-pressed="false">Last 7 days</button>
+                <button type="button" title="Civilization VI games against this AI level from the last 30 days" data-window="30" aria-pressed="true">Last 30 days</button>
+                <button type="button" title="All recorded Civilization VI games against this AI level" data-window="all" aria-pressed="false">Every game</button>
               </div>
             </div>
           </header>
@@ -1112,17 +1112,17 @@
             <div class="res-control res-allowed" id="res-rivals-control" role="group" aria-label="Whose AI the opponents played" hidden>
               <span>Opponents</span>
               <div class="res-seg" id="res-rivals">
-                <button type="button" data-rivals="own" aria-pressed="true">Civilization VI&#8217;s AI <small></small></button>
+                <button type="button" data-rivals="own" aria-pressed="true" title="Zero-bonus CIVVIS games against Civilization VI’s built-in Firaxis AI">Civilization VI&#8217;s AI <small></small></button>
                 <button type="button" data-rivals="mods" aria-pressed="false" title="Games against AI mods rated on ELO Rankings — standard RHAI builds add +1&#9733; extra AI-only bonuses; see Tournaments for each mod separately">AI mods <small></small></button>
               </div>
             </div>
             <div class="res-control res-allowed" id="res-allowed-ai-control" role="group" aria-label="Victories the games against the AI allowed" hidden>
               <span>Victories allowed</span>
               <div class="res-seg" id="res-allowed-ai">
-                <button type="button" data-allowed="any" aria-pressed="true">All games <small></small></button>
-                <button type="button" data-allowed="none" aria-pressed="false">Every victory <small></small></button>
-                <button type="button" data-allowed="diplomatic" aria-pressed="false">Diplomatic off <small></small></button>
-                <button type="button" data-allowed="diplomatic+religious" aria-pressed="false">Diplomatic and Religious off <small></small></button>
+                <button type="button" data-allowed="any" aria-pressed="true" title="Combine Civilization VI games across all victory rule sets">All games <small></small></button>
+                <button type="button" data-allowed="none" aria-pressed="false" title="Civilization VI games with all six victory types enabled">Every victory <small></small></button>
+                <button type="button" data-allowed="diplomatic" aria-pressed="false" title="Civilization VI games with Diplomatic victory disabled">Diplomatic off <small></small></button>
+                <button type="button" data-allowed="diplomatic+religious" aria-pressed="false" title="Civilization VI games with Diplomatic and Religious victories disabled">Diplomatic and Religious off <small></small></button>
               </div>
             </div>
             <p class="res-say" id="res-say-ai" hidden></p>

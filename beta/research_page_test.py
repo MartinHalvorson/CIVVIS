@@ -2193,11 +2193,11 @@ class Page(unittest.TestCase):
         # the script counts each kind by its own choice.
         windows = re.findall(
             r'<div class="res-seg" id="res-window-(\w+)">\s*(?:<!--.*?-->\s*'
-            r'<button type="button" data-window="1" aria-pressed="false">(?:Last |<span class="res-wide">Last </span>)1 day</button>\s*'
-            r'<button type="button" data-window="3" aria-pressed="false">(?:Last |<span class="res-wide">Last </span>)3 days</button>\s*)?'
-            r'<button type="button" data-window="7" aria-pressed="(true|false)">(?:Last |<span class="res-wide">Last </span>)7 days</button>\s*'
-            r'<button type="button" data-window="30" aria-pressed="(true|false)">(?:Last |<span class="res-wide">Last </span>)30 days</button>\s*'
-            r'<button type="button" data-window="all" aria-pressed="(true|false)">(?:Every game|All)</button>\s*</div>',
+            r'<button type="button"(?: title="[^"]*")? data-window="1" aria-pressed="false">(?:Last |<span class="res-wide">Last </span>)1 day</button>\s*'
+            r'<button type="button"(?: title="[^"]*")? data-window="3" aria-pressed="false">(?:Last |<span class="res-wide">Last </span>)3 days</button>\s*)?'
+            r'<button type="button"(?: title="[^"]*")? data-window="7" aria-pressed="(true|false)">(?:Last |<span class="res-wide">Last </span>)7 days</button>\s*'
+            r'<button type="button"(?: title="[^"]*")? data-window="30" aria-pressed="(true|false)">(?:Last |<span class="res-wide">Last </span>)30 days</button>\s*'
+            r'<button type="button"(?: title="[^"]*")? data-window="all" aria-pressed="(true|false)">(?:Every game|All)</button>\s*</div>',
             PAGE,
             re.S,
         )
@@ -2231,7 +2231,7 @@ class Page(unittest.TestCase):
         def offered(kind: str) -> list:
             control = PAGE[PAGE.index(f'<div class="res-seg" id="res-window-{kind}">') :]
             control = control[: control.index("</div>")]
-            found = re.findall(r'<button type="button" data-window="(\w+)" aria-pressed="(?:true|false)">(.+?)</button>', control)
+            found = re.findall(r'<button type="button"(?: title="[^"]*")? data-window="(\w+)" aria-pressed="(?:true|false)">(.+?)</button>', control)
             # Self-play's five lose their "Last" on a phone, so it stands in
             # a span of its own there; read, a choice says the same.
             return [(window, said.replace('<span class="res-wide">Last </span>', "Last ")) for window, said in found]
