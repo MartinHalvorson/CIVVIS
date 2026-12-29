@@ -162,6 +162,43 @@ fn malformed_duplicate_unknown_and_cyclic_snapshots_restore_the_baseline() {
     }
 }
 
+/// Another mod's technologies (Harmony in Diversity, Extended Eras) stand
+/// between ours. The rest of the tree is the host's all the same.
+#[test]
+fn technologies_of_another_mod_do_not_cost_the_rest_of_the_tree() {
+    let mut g = game();
+    let baseline = g.rules.clone();
+    let mut shown = state(serde_json::json!([
+        {"t":"TECH_ELSEWHERE","requires":["TECH_MINING"],"can_research":true},
+        {"t":"TECH_MINING","requires":[],"can_research":false},
+        {"t":"TECH_POTTERY","requires":[],"can_research":true},
+        {"t":"TECH_WHEEL","requires":["TECH_ELSEWHERE"],"can_research":false},
+        {"t":"TECH_WRITING","requires":["TECH_ELSEWHERE","TECH_POTTERY"],"can_research":false}
+    ]));
+    shown.techs = vec!["TECH_MINING".into()];
+    let mut gaps = Vec::new();
+    apply(&mut g, &shown, &mut gaps);
+    assert_eq!(gaps, ["research_tree:unknown_node:TECH_ELSEWHERE"]);
+    let [mining, pottery] = [crate::name!("mining"), crate::name!("pottery")];
+    assert_eq!(g.rules.techs["writing"].requires, vec![mining, pottery]);
+    assert_eq!(g.rules.techs["wheel"].requires, vec![mining]);
+    let can = |g: &Game, tech: &str| g.host_can_research(0, Name::new(tech));
+    assert_eq!(can(&g, "wheel"), Some(true), "by way of the other one");
+    assert_eq!(can(&g, "writing"), Some(false), "Pottery is missing too");
+    assert_eq!(can(&g, "pottery"), Some(true));
+
+    // The next board shows the same tree and shares its rules.
+    let mut next = Game::new_full(2, 8, 8, 1, 250, 0, false);
+    next.rules = baseline.clone();
+    apply(&mut next, &shown, &mut Vec::new());
+    assert!(Arc::ptr_eq(&next.rules, &g.rules));
+    assert_eq!(can(&next, "wheel"), Some(true));
+
+    // An ordinary tree after it is laid over the original rules.
+    apply(&mut g, &state(serde_json::json!([])), &mut Vec::new());
+    assert!(Arc::ptr_eq(&baseline, &g.rules));
+}
+
 #[test]
 fn native_graph_round_trip_keeps_a_valid_generated_layout_and_observed_differences() {
     let mut g = game();
