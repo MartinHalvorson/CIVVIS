@@ -326,7 +326,7 @@ class TheOrderOfThePage(unittest.TestCase):
         # rate when early; the cards by the part of their edge that is
         # outside its margin, or best win rate first by the column picked.
         for sort in ("order", "before", "ahead", "early"):
-            self.assertIn(f'<button type="button" data-value="{sort}"', part)
+            self.assertRegex(part, rf'<button type="button" data-value="{sort}" aria-pressed="(?:true|false)" title="[^"]+">')
         self.assertIn('const sorts = { cards: "edge", techs: "order" };', PAGE)
         self.assertIn('key === "edge" ? r.sure', PAGE)
         self.assertIn("rows.sort((a, b) => tier(a) - tier(b) || valueOf(b) - valueOf(a)", PAGE)

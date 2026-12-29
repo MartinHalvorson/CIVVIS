@@ -98,13 +98,17 @@ def read(folder: Path, expected: str) -> tuple[dict, dict]:
     return match, dict(winner=winner, won=winner in seats, victory=end["victory_type"], turn=end["turn"], faults=faults)
 
 
-def tally(pairs: list[dict]) -> dict:
+def sign_test(gains: int, losses: int) -> float:
     """Exact two-sided paired sign test on the maps where the result changed."""
-    gains = sum(p["arm"]["won"] and not p["base"]["won"] for p in pairs)
-    losses = sum(p["base"]["won"] and not p["arm"]["won"] for p in pairs)
     changed = gains + losses
     tail = sum(math.comb(changed, i) for i in range(min(gains, losses) + 1))
-    totals = dict(maps=len(pairs), gains=gains, losses=losses, p=min(1.0, 2 * tail / (1 << changed)))
+    return min(1.0, 2 * tail / (1 << changed))
+
+
+def tally(pairs: list[dict]) -> dict:
+    gains = sum(p["arm"]["won"] and not p["base"]["won"] for p in pairs)
+    losses = sum(p["base"]["won"] and not p["arm"]["won"] for p in pairs)
+    totals = dict(maps=len(pairs), gains=gains, losses=losses, p=sign_test(gains, losses))
     for side in ("base", "arm"):
         totals[side] = dict(wins=sum(p[side]["won"] for p in pairs),
                             slot_zero=sum(p[side]["winner"] == 0 for p in pairs),

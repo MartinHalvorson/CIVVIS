@@ -232,7 +232,7 @@ class TheChart(unittest.TestCase):
         # as the page opens and the chart named for it.
         switch = CHART[CHART.index('<div class="ins-levels" id="ins-speed-levels"'):]
         switch = switch[:switch.index("</div>")]
-        rows = re.findall(r'<button type="button" data-level="(\d)" data-rung="([A-Za-z]+)" aria-pressed="(true|false)">'
+        rows = re.findall(r'<button type="button" data-level="(\d)" data-rung="([A-Za-z]+)" aria-pressed="(true|false)" title="[^"]+">'
                           r'<span class="ins-level-name"><b>Lv (\d)</b>([A-Za-z]+)</span>', switch)
         self.assertEqual([int(level) for level, *_ in rows], [5, 6, 7, 8])
         self.assertEqual([int(level) for level, *_ in rows], insights_page.LEVELS)
@@ -281,7 +281,7 @@ class TheChart(unittest.TestCase):
     def test_play_runs_the_levels_weakest_first_and_stops(self):
         # The button plays Lv 5 to Lv 8, so the endings are seen to come
         # sooner as the AI gets stronger; it is not shown with one level.
-        self.assertIn('<button type="button" class="ins-play" id="ins-speed-play" aria-pressed="false" hidden>Play Lv 5 to Lv 8</button>', PAGE)
+        self.assertIn('<button type="button" class="ins-play" id="ins-speed-play" aria-pressed="false" title="Animate the game-length histogram from Lv 5 King through Lv 8 Deity" hidden>Play Lv 5 to Lv 8</button>', PAGE)
         self.assertIn("const climb = played.slice().sort((a, b) => Number(a) - Number(b));", PAGE)
         self.assertIn("if (climb.length > 1) {", PAGE)
         self.assertIn("if (state.playing) stop();", PAGE)

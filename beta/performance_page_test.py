@@ -1141,7 +1141,7 @@ class ThePage(unittest.TestCase):
         for gone in ('id="perf-path-steps"', 'id="perf-spans-plot"', 'id="perf-spans-table"', 'id="perf-batches"', "drawSpans", "drawBatches"):
             self.assertNotIn(gone, PAGE)
         # The page opens on the newest benchmark hour, then the batches.
-        buttons = re.findall(r'<button type="button" data-window="(\w+)" aria-pressed="(\w+)">([^<]+)</button>', PAGE)
+        buttons = re.findall(r'<button type="button" data-window="(\w+)" aria-pressed="(\w+)" title="[^"]+">([^<]+)</button>', PAGE)
         self.assertEqual(buttons, [("hour", "true", "Newest hour"), ("latest", "false", "Newest batch"), ("7", "false", "7 days of batches"),
                                    ("all", "false", "Every batch")])
         self.assertEqual([key for key, _, _ in buttons], ["hour", *performance_page.WINDOWS])

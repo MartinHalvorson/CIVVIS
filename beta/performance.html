@@ -399,6 +399,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
@@ -537,6 +544,7 @@
   .perf-sum-table td:first-child { min-width: 240px; max-width: 360px; white-space: normal; }
   .perf-sum-table td small { display: block; color: var(--faint); font-size: 11.5px; font-weight: 400; line-height: 1.4; }
   .perf-sum-table td.perf-times { color: #fff; font-size: 15px; font-weight: 700; }
+  .perf-sum-table td.perf-times small { text-wrap: balance; }
   .perf-sum-table th.perf-sum, .perf-sum-table td.perf-sum { padding-left: 6px; color: var(--muted); text-align: left; }
   .perf-sum-table td.perf-sum { min-width: 170px; white-space: normal; }
   /* What a row of the throughput table is, beside its name: a run, a
@@ -736,6 +744,7 @@
   .rank-table td a:hover { text-decoration: underline; }
   .res-details { margin-top: 10px; }
   .res-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .res-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .res-details .rank-table td:first-child { font-weight: 500; }
 
   /* The speed timeline, the part under the tables of sums: the same
@@ -1585,8 +1594,8 @@
           <div class="res-control" role="group" aria-label="What the chart times">
             <span>Time of</span>
             <div class="res-seg" id="perf-control-measure">
-              <button type="button" data-measure="game" aria-pressed="true">A game</button>
-              <button type="button" data-measure="turn" aria-pressed="false">A turn</button>
+              <button type="button" data-measure="game" aria-pressed="true" title="Compare total end-to-end time per Civilization VI game">A game</button>
+              <button type="button" data-measure="turn" aria-pressed="false" title="Compare average seconds per turn so shorter and longer games stay comparable">A turn</button>
             </div>
           </div>
         </div>
@@ -1949,10 +1958,10 @@
           <div class="res-control" role="group" aria-label="Games counted">
             <span>Games</span>
             <div class="res-seg" id="perf-window">
-              <button type="button" data-window="hour" aria-pressed="true">Newest hour</button>
-              <button type="button" data-window="latest" aria-pressed="false">Newest batch</button>
-              <button type="button" data-window="7" aria-pressed="false">7 days of batches</button>
-              <button type="button" data-window="all" aria-pressed="false">Every batch</button>
+              <button type="button" data-window="hour" aria-pressed="true" title="Games from the latest 1-hour self-play speed benchmark on the newest build">Newest hour</button>
+              <button type="button" data-window="latest" aria-pressed="false" title="Games from the most recent completed tournament batch">Newest batch</button>
+              <button type="button" data-window="7" aria-pressed="false" title="Self-play tournament batches completed across the last 7 days">7 days of batches</button>
+              <button type="button" data-window="all" aria-pressed="false" title="Every recorded self-play tournament batch">Every batch</button>
             </div>
           </div>
         </div>
@@ -2132,7 +2141,7 @@
       for (const row of speedGames) {
         const tr = el("tr");
         const times = el("td", "perf-times", text(row.times));
-        if (row.was) times.append(el("small", "", "was " + text(row.was)));
+        if (row.was) times.append(el("small", "", "was " + text(row.was).replace(/\b([A-Z][a-z]{2}) (\d{1,2})\b/g, "$1\u00a0$2")));
         const name = named(row, (WAYS[row.key] || [])[1]);
         // A reading worked out from other measurements and not timed itself.
         if (row.worked) name.firstChild.after(" ", el("span", "perf-kind is-estimate", "Worked out, not timed"));

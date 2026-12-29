@@ -53,4 +53,4 @@ The AI waits longer before proposing friendship. Rejected trades no longer leave
 
 Public beta. Your subscription and saves carry over.
 
-Thanks to Smeagol136, Moniker and [url=https://civvis.ai/github/blob/main/THANKS.md]everyone whose reports improved CIVVIS[/url]. Tell us what you find in Discussions.
+Thanks to Smeagol136, Moniker and [url=https://civvis.ai/github/blob/main/CONTRIBUTING.md#acknowledgements]everyone whose reports improved CIVVIS[/url]. Tell us what you find in Discussions.

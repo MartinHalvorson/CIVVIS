@@ -6665,11 +6665,12 @@
   .civtop-timeline::after { content: ""; position: absolute; inset: -9px -3px; }
   .civtop-timeline i { color: var(--gold-bright); font-style: normal; font-size: 13px; }
   .civtop-btn {
-    flex: none; width: 27px; height: 27px; padding: 0; margin: 0; border-radius: 50%;
+    position: relative; flex: none; width: 27px; height: 27px; padding: 0; margin: 0; border-radius: 50%;
     display: grid; place-items: center; font-size: 14px; font-weight: 800;
     color: var(--gold-bright); border: 1px solid #4d685f; background: #0a1512c0;
   }
   .civtop-btn:hover { border-color: var(--gold); background: #12201c; transform: none; }
+  .civtop-btn:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
 
   /* ---- the launch bar (LaunchBar.xml) ------------------------------- */
   /* Upper left, under the standings masthead, read left to right: the two
@@ -6996,11 +6997,12 @@
   .ubar-deed { width: fit-content; max-width: 328px; margin: -3px auto 8px; font-size: 12.5px; line-height: 1.45; }
   body.civ6-frame .ubar-deed { margin-left: 0; }
   .ubar-next {
-    flex: none; width: 26px; height: 26px; padding: 0; margin: 0 0 0 auto;
+    position: relative; flex: none; width: 26px; height: 26px; padding: 0; margin: 0 0 0 auto;
     display: grid; place-items: center; border-radius: 8px; font-size: 13px;
     color: var(--gold-bright); border: 1px solid #4d685f; background: #0d1a16;
   }
   .ubar-next:hover { transform: none; border-color: var(--gold); background: #16241f; }
+  .ubar-next:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
 
   /* ---- the minimap (MinimapPanel.xml, `Anchor="L,B"`) --------------- */
   /* Civ 6 keeps the minimap and the buttons that drive it together in that
@@ -7539,6 +7541,15 @@
     /* What a lens says stands between the lens button and the notices, and
        ran on under both. */
     body.civ6-frame #modeline { left: 8px; right: 60px; bottom: calc(var(--above-unit) + 58px); width: auto; max-width: none; transform: none; border-radius: 14px; }
+  }
+  @media (pointer: coarse) {
+    .civtop-btn::after { content: ""; position: absolute; inset: -6px -3px; }
+    .ubar-next::after { content: ""; position: absolute; inset: -5px; }
+    body.civ6-frame #ubar > button { min-height: 36px; min-width: 36px; box-sizing: border-box; }
+    .lens-choice { min-height: 38px; box-sizing: border-box; }
+    .empire-tabs button { min-height: 36px; box-sizing: border-box; }
+    #pediaq { min-height: 36px; box-sizing: border-box; }
+    body.civ6-frame #actionpanel .action-option { min-height: 36px; box-sizing: border-box; }
   }
   /* The timeline is open over a phone's game, and held sideways the next
      action reaches up over the turn that puts it away. */
@@ -8248,14 +8259,14 @@
   <div class="side-scroll">
     <details class="sim-guide watch">
       <summary>What is this? · How to watch</summary>
-      <p>This live browser simulator runs fast, fair <cite>Civilization VI</cite> rules games to train and test CIVVIS AI opponents — no install needed.</p>
-      <p>Press <b>Pause</b>, then open <b>AI strategy</b> and select any civilization to inspect its decisions and reasoning. <b>Game setup</b> starts a custom world.</p>
+      <p>This live browser simulator runs fast, fair <cite>Civilization VI</cite> rules games to build and test CIVVIS&#8217;s deterministic, no-cheat AI opponents (not an LLM) &#8212; no install needed.</p>
+      <p>Click <b>Watch as</b> beside any civilization to see through its fog of war, or press <b>Pause</b> and open <b>AI strategy</b> to inspect its turn-by-turn plan and reasoning. <b>Game setup</b> starts a custom world.</p>
       <p class="by-finger">Press and hold a button to read what it does.</p>
       <p><a href="/battle-civvis-ai-in-civ-6" target="_top">Play this AI in Civ 6 (free Steam mod)</a> · <a href="debugger" target="_top">AI Debugger</a> · <a href="/home" target="_top">Home &amp; Elo</a></p>
     </details>
     <details class="sim-guide play">
       <summary>AI Debugger · First steps</summary>
-      <p>You play one civilization while CIVVIS AI runs the rest under full fog of war. Choose a strategy under <b>Civ AI</b> and pick a turn on the timeline to let it play your seat up to that turn.</p>
+      <p>You play one civilization while CIVVIS&#8217;s deterministic, no-cheat AI (not an LLM) runs the rest under full fog of war. Choose a strategy under <b>Civ AI</b> and pick a turn on the timeline to let it play your seat up to that turn.</p>
       <p>Jump back to any earlier turn and choose <b>Branch</b> to compare two AI strategies side by side from the exact same board.</p>
       <p class="by-finger">Press and hold a button to read what it does.</p>
       <p><a href="/battle-civvis-ai-in-civ-6" target="_top">Play this AI in Civ 6 (free Steam mod)</a> · <a href="./" target="_top">Watch AI vs. AI</a> · <a href="/home" target="_top">Home &amp; Elo</a></p>
@@ -8863,7 +8874,7 @@
       <div class="utility-group">
         <div class="observer-settings" id="observer-settings">
           <div class="view-row"><span>Watch as</span>
-            <select id="viewplayer" aria-label="Observation perspective">
+            <select id="viewplayer" aria-label="Observation perspective" title="Switch between full Spectator map visibility and any individual civilization’s fog-of-war view">
               <option value="spectator">Spectator - Full Map Visibility</option>
             </select>
           </div>
