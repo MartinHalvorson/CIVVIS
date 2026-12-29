@@ -5063,6 +5063,50 @@ fn drop_noop_opening_moves(
     drop_indices.len()
 }
 
+/// A local retry sends each waypoint as a separate host operation. In a
+/// Single Player war, the first Guru reached (45,30) and the other never
+/// started its five-step walk. Cross the claimed tile as we would one
+/// already held on the board. Only bypass an opening waypoint, with a
+/// separate onward step and an earlier unit making just one plain move.
+fn walk_continues_past_claim(
+    orders: &[Order],
+    index: usize,
+    unit: i64,
+    earlier: i64,
+    state: &civvis::mirror::StateSnapshot,
+) -> bool {
+    let Some(next) = orders.get(index + 1) else {
+        return false;
+    };
+    let Some(actor) = own_unit(state, unit) else {
+        return false;
+    };
+    if next.kind != "unit"
+        || next.subject != Some(unit)
+        || next.pos == orders[index].pos
+        || next.pos == Some((actor.x, actor.y))
+    {
+        return false;
+    }
+    let mut claims = 0;
+    for (i, order) in orders.iter().enumerate() {
+        if order.kind != "unit" {
+            continue;
+        }
+        if order.subject == Some(earlier) {
+            claims += 1;
+        } else if order.subject != Some(unit) {
+            continue;
+        } else if i < index {
+            return false;
+        }
+        if order.verb.as_deref() != Some("MOVE_TO") || order.pos.is_none() {
+            return false;
+        }
+    }
+    claims == 1
+}
+
 /// Prevent two friendly units on the same stacking layer from ending `MOVE_TO`
 /// on the exact same destination hex in a single frame.
 ///
@@ -5104,22 +5148,24 @@ fn resolve_same_frame_move_collisions(
     let mut claimed: Vec<(u32, (i32, i32))> = Vec::new();
     let mut drop_indices: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
     let mut resolved = 0usize;
-    for (index, order) in orders.iter_mut().enumerate() {
+    for index in 0..orders.len() {
+        let order = &orders[index];
         if order.kind != "unit" {
             continue;
         }
         let Some(unit) = order.subject else {
             continue;
         };
-        if last_move_index.get(&unit) != Some(&index) {
+        let last = last_move_index.get(&unit) == Some(&index);
+        let is_plain_move = order.verb.as_deref() == Some("MOVE_TO");
+        if !last && !is_plain_move {
             continue;
         }
         let (Some(dest), Some(&mirror_uid)) = (order.pos, mirror_of.get(&unit)) else {
             continue;
         };
-        let is_plain_move = order.verb.as_deref() == Some("MOVE_TO");
-        let collides = |hex: (i32, i32), claimed: &[(u32, (i32, i32))]| -> bool {
-            claimed.iter().any(|&(other_uid, pos)| {
+        let occupant = |hex: (i32, i32), claimed: &[(u32, (i32, i32))]| {
+            claimed.iter().copied().find(|&(other_uid, pos)| {
                 other_uid != mirror_uid
                     && pos == hex
                     && mirror_state
@@ -5127,16 +5173,33 @@ fn resolve_same_frame_move_collisions(
                         .units_share_stacking_layer(mirror_uid, other_uid)
             })
         };
-        if is_plain_move && collides(dest, &claimed) {
+        let conflict = if is_plain_move {
+            occupant(dest, &claimed)
+        } else {
+            None
+        };
+        if !last {
+            if let Some((other, _)) = conflict {
+                let earlier = mirror_state.civ6_of[&other];
+                if walk_continues_past_claim(orders, index, unit, earlier, state) {
+                    drop_indices.insert(index);
+                    resolved += 1;
+                }
+            }
+            continue;
+        }
+        if conflict.is_some() {
             let start = own_unit(state, unit).map(|actor| (actor.x, actor.y));
             let fallback = walk_steps.get(&unit).and_then(|steps| {
                 let end_pos = steps.iter().rposition(|&hex| hex == dest)?;
                 steps[..end_pos].iter().rev().copied().find(|&hex| {
-                    Some(hex) != start && !collides(hex, &claimed) && !collides(hex, &stationary)
+                    Some(hex) != start
+                        && occupant(hex, &claimed).is_none()
+                        && occupant(hex, &stationary).is_none()
                 })
             });
             if let Some(free_hex) = fallback {
-                order.pos = Some(free_hex);
+                orders[index].pos = Some(free_hex);
                 claimed.push((mirror_uid, free_hex));
             } else {
                 drop_indices.insert(index);

@@ -4526,6 +4526,75 @@ fn same_frame_duplicate_move_collision_and_stacked_ranged_deferral() {
 }
 
 #[test]
+fn walk_past_a_claimed_stop_only_at_the_head_of_an_unbroken_walk() {
+    let snapshot = grass_snapshot(188, 12, 12);
+    let mut state = frame(188);
+    state.units = vec![
+        unit(1, "UNIT_GURU", 5, 3),
+        unit(2, "UNIT_GURU", 4, 4),
+        unit(3, "UNIT_ARCHER", 5, 5),
+        unit(4, "UNIT_HORSEMAN", 4, 5),
+    ];
+    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let stop = (5, 4);
+    let onward = (4, 3);
+    let step = |id, pos| Order {
+        kind: "unit",
+        subject: Some(id),
+        verb: Some("MOVE_TO".into()),
+        pos: Some(pos),
+    };
+    let resolve = |orders: &mut Vec<Order>| {
+        resolve_same_frame_move_collisions(orders, &Default::default(), &mirror, &state)
+    };
+    // On turn 188 one Guru landed at (45,30). The other tried to
+    // stop there first and lost all four remaining steps.
+    for (first, second) in [(1, 2), (3, 4)] {
+        let mut walk = vec![
+            step(first, stop),
+            step(second, stop),
+            step(second, onward),
+            step(second, (4, 2)),
+        ];
+        assert_eq!(resolve(&mut walk), 1);
+        assert_eq!(walk.len(), 3);
+        assert_eq!(walk[0].subject, Some(first));
+        assert_eq!(walk[0].pos, Some(stop));
+        assert_eq!(walk[1].subject, Some(second));
+        assert_eq!(walk[1].pos, Some(onward));
+        assert_eq!(walk[2].pos, Some((4, 2)));
+    }
+    let capture = |id| Order {
+        verb: Some("CAPTURE".into()),
+        ..step(id, stop)
+    };
+    for mut keep in [
+        vec![step(1, stop), step(4, stop), step(4, onward)],
+        vec![step(2, stop), step(2, onward), step(1, stop)],
+        vec![capture(3), step(4, stop), step(4, onward)],
+        vec![step(3, stop), capture(4), step(4, onward)],
+        vec![step(3, stop), step(4, stop), step(4, (4, 5))],
+        vec![
+            step(3, stop),
+            step(4, (4, 4)),
+            step(4, stop),
+            step(4, onward),
+        ],
+        vec![
+            step(3, (5, 6)),
+            step(3, stop),
+            step(4, stop),
+            step(4, onward),
+        ],
+        vec![step(3, stop), step(4, stop), step(4, onward), capture(4)],
+    ] {
+        let count = keep.len();
+        assert_eq!(resolve(&mut keep), 0);
+        assert_eq!(keep.len(), count);
+    }
+}
+
+#[test]
 fn default_bridge_drops_post_move_fortify_same_and_cross_frame_while_keeping_stationary() {
     // Even with `fortify-waits-a-turn` OFF (default live bridge), post-move
     // FORTIFY cannot stick in Civ VI (`not_fortified` 96.8% across 30 live
