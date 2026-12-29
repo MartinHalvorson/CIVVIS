@@ -432,7 +432,7 @@
       "date": "2026-12-17",
       "category": "capability",
       "title": "Three CIVVIS agents beat three of the RHAI mod",
-      "detail": "Hot Seat at Prince, three against three: after a loss in the first match, the second is won by a Science victory on turn 212. By Dec 22 CIVVIS leads the series 13 to 4.",
+      "detail": "Hot Seat at Prince against RomanHoliday’s AI Rework (RHAI), three against three: after a loss in the first match, the second is won by a Science victory on turn 212. By Dec 22 CIVVIS leads the series 13 to 4.",
       "sources": [{"kind": "ledger", "ref": "rhai5-match-20261217T051110Z"}, {"kind": "ledger", "ref": "hotseat_testing.jsonl", "says": "every match"}]
     },
     {

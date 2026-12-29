@@ -48,6 +48,7 @@ import contextlib
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import shutil
@@ -765,15 +766,19 @@ class Trial(lab.Game):
 @contextlib.contextmanager
 def profile(shared_lab: bool = False):
     old = lab.LAB, lab.SEAT
+    # The mixer check opens its own profile inside the trial's. The process has the
+    # seat already, and asking for it under a second name would refuse itself.
+    nested = (gamelock._holder() or {}).get("pid") == os.getpid()
     with tempfile.TemporaryDirectory(prefix="civvis-trial-") as temp:
         logs = Path(temp).resolve()
         if not shared_lab:
-            lab.LAB, lab.SEAT = logs, logs.name
+            lab.LAB, lab.SEAT = logs, lab.SEAT if nested else logs.name
         try:
             with contextlib.ExitStack() as stack:
                 yield SharedHomes(logs, stack) if shared_lab else None
         finally:
-            lab.leave_seat()
+            if not nested:
+                lab.leave_seat()
             lab.LAB, lab.SEAT = old
 
 

@@ -245,6 +245,12 @@ bias):
   100 / game end (lower is better; sign-inverted when computing `signed_z` and
   `P(beneficial)`).
 - **`score_ratio`**: our final score divided by the highest rival's final score.
+- **`finish_pp`**: the share of rivals we finished ahead of: `100` for a win, else by how
+  close to winning the last board had each player (`civvis::game_elo::finish`). Rows from
+  before 2026-12-29 do not carry it, and the final score stands in.
+- **`game_elo`**: `220` for a win and `160` times the finish, which is what the game adds
+  to the seat's [Game Elo](ELO.md#in-self-play). Both stand beside every profile's own
+  metrics and count toward no composite.
 - **`turn_margin`**: unified signed clock margin in exact game turns relative to
   turn limit `L`: `+(L - win_turn)` when we win (earlier win is more positive),
   `-(L - death_turn)` when eliminated (later death is less negative), and

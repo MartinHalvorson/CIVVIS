@@ -259,24 +259,7 @@ pub fn table(
     }
     let model = model();
     let turn = f64::from(game.turn) / stretch(game);
-    let mut seats: Vec<Seat> = game
-        .players
-        .iter()
-        .filter(|player| player.is_major())
-        .map(|player| {
-            let pid = player.id;
-            let position =
-                odds::still_playing(game, pid, true).then(|| position(game, pid, &clocks(pid)));
-            Seat {
-                pid,
-                side: player.team.map_or(Side::Alone(pid), Side::Team),
-                position,
-                own: rating(pid),
-                rated: rating(pid).is_some(),
-                bonus: odds::handicap_elo(game, pid),
-            }
-        })
-        .collect();
+    let mut seats = seated(game, rating, clocks);
     let of = &model.tables[&kind(game, &seats)];
     let error = at_turn(&model.unsure, turn);
     let trust = model.newcomer.powi(2) / (model.newcomer.powi(2) + error.powi(2));
@@ -339,6 +322,64 @@ pub fn table(
         (seat.pid, forecast)
     };
     Some((0..seats.len()).map(read).collect())
+}
+
+/// The share of its rivals each major finished ahead of, keyed by seat: all of them
+/// for whoever won, then by how close to winning the last board had each. A tie counts
+/// half and whoever was out of the game is behind everybody left in it. No rating
+/// comes into it. A game stopped with no winner is told by its last board alone.
+/// `None` where [`table`] has nothing to say.
+///
+/// A finished game says more this way than by its winner alone: a table of six has
+/// one winner and five players who may have been a turn or an age away from it.
+pub fn finish(game: &Game, clocks: impl Fn(usize) -> Vec<Clock>) -> Option<BTreeMap<usize, f64>> {
+    if !covers(game) || !odds::any_victory_enabled(game) {
+        return None;
+    }
+    let seats = seated(game, |_| None, clocks);
+    let field = Field::new(game, &seats, f64::from(game.turn) / stretch(game));
+    let order = field.places(
+        &model().tables[&kind(game, &seats)],
+        &game.winning_players(),
+    );
+    let ahead = |at: usize| ahead_of(&seats, at, |other| placed_ahead(order[at] - order[other]));
+    let pids = seats.iter().map(|seat| seat.pid);
+    Some(pids.zip((0..seats.len()).map(ahead)).collect())
+}
+
+/// The majors at the table with what they are rated and what they hold.
+fn seated(
+    game: &Game,
+    rating: impl Fn(usize) -> Option<f64>,
+    clocks: impl Fn(usize) -> Vec<Clock>,
+) -> Vec<Seat> {
+    let majors = game.players.iter().filter(|player| player.is_major());
+    majors
+        .map(|player| {
+            let pid = player.id;
+            let position =
+                odds::still_playing(game, pid, true).then(|| position(game, pid, &clocks(pid)));
+            Seat {
+                pid,
+                side: player.team.map_or(Side::Alone(pid), Side::Team),
+                position,
+                own: rating(pid),
+                rated: rating(pid).is_some(),
+                bonus: odds::handicap_elo(game, pid),
+            }
+        })
+        .collect()
+}
+
+/// The mean of `of` over the rivals of the seat at `at`.
+fn ahead_of(seats: &[Seat], at: usize, of: impl Fn(usize) -> f64) -> f64 {
+    let rivals = (0..seats.len()).filter(|other| seats[*other].side != seats[at].side);
+    mean(rivals.map(of)).unwrap_or(0.0)
+}
+
+/// Whether so much between two finishers puts the first ahead.
+fn placed_ahead(gap: f64) -> f64 {
+    f64::from(gap > 0.0) + 0.5 * f64::from(gap == 0.0)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -453,6 +494,22 @@ impl Field<'_> {
         out
     }
 
+    /// Where a finished game leaves each seat against the others: whoever won ahead of
+    /// everybody, the rest by how close the last board had them.
+    fn places(&self, of: &Table, winners: &[usize]) -> Vec<f64> {
+        let order = self.price(&of.win, None);
+        let seats = self.seats.iter().zip(order);
+        seats
+            .map(|(seat, place)| {
+                if winners.contains(&seat.pid) {
+                    BEYOND
+                } else {
+                    place
+                }
+            })
+            .collect()
+    }
+
     fn outlook(&self, elo: &[f64], of: &Table, won: Option<&[usize]>) -> Outlook {
         let seats = self.seats;
         let [rating, bonus, scale] = of.strength;
@@ -466,15 +523,10 @@ impl Field<'_> {
         let start = side_shares(seats, &everybody, &worth);
         let ramp = ((self.turn - 1.0) / model().ramp).clamp(0.0, 1.0);
         let (order, chance, ramp) = if let Some(winners) = won {
-            // Those who did not win stand by how close the last board had them.
-            let mut order = self.price(&of.win, None);
-            let mut chance = vec![0.0; seats.len()];
-            for (at, seat) in seats.iter().enumerate() {
-                if winners.contains(&seat.pid) {
-                    (order[at], chance[at]) = (BEYOND, 1.0);
-                }
-            }
-            (order, chance, 1.0)
+            let chance = seats
+                .iter()
+                .map(|seat| f64::from(winners.contains(&seat.pid)));
+            (self.places(of, winners), chance.collect(), 1.0)
         } else {
             let fitted = side_shares(seats, &self.living, &self.price(&of.win, Some(&parts)));
             (self.price(&of.order, Some(&parts)), fitted, ramp)
@@ -483,25 +535,20 @@ impl Field<'_> {
         let ahead = |at: usize, other: usize| {
             let gap = order[at] - order[other];
             if won.is_some() {
-                f64::from(gap > 0.0) + 0.5 * f64::from(gap == 0.0)
+                placed_ahead(gap)
             } else {
                 sigmoid(gap)
             }
         };
         let expected = |at: usize, other: usize| sigmoid((worth[at] - worth[other]) * scale);
         let rows = (0..seats.len()).map(|at| {
-            let rivals: Vec<usize> = (0..seats.len())
-                .filter(|other| seats[*other].side != seats[at].side)
-                .collect();
-            let share = |of: &dyn Fn(usize, usize) -> f64| {
-                mean(rivals.iter().map(|other| of(at, *other))).unwrap_or(0.0)
-            };
-            let stood = share(&expected);
+            let stood = ahead_of(seats, at, |other| expected(at, other));
+            let stands = ahead_of(seats, at, |other| ahead(at, other));
             [
                 start[at],
                 stood,
                 start[at] + ramp * (chance[at] - start[at]),
-                stood + ramp * (share(&ahead) - stood),
+                stood + ramp * (stands - stood),
             ]
         });
         Outlook(rows.collect())
