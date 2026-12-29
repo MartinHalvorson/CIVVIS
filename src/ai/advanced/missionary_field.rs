@@ -653,18 +653,34 @@ impl AdvancedAi {
         }) {
             return None;
         }
-        let untouched_beside = targets.iter().any(|target| {
+        let planning_religion = self.plays_planning_rules()
+            && self.active_victory_target(g) == Some(super::VictoryTarget::Religion);
+        let adjacent_target = targets.iter().any(|target| {
             g.wdist(current, *target) <= 1
-                && g.city_at(*target).is_some_and(|city| {
-                    g.cities[&city]
-                        .pressure
-                        .get(religion)
-                        .copied()
-                        .unwrap_or(0.0)
-                        <= 0.0
-                })
+                && (planning_religion
+                    || g.city_at(*target).is_some_and(|city| {
+                        g.cities[&city]
+                            .pressure
+                            .get(religion)
+                            .copied()
+                            .unwrap_or(0.0)
+                            <= 0.0
+                    }))
         });
-        if untouched_beside {
+        if adjacent_target {
+            return None;
+        }
+        let unmet_or_uncharted_major = g.players.iter().any(|other| {
+            other.id != pid
+                && other.alive
+                && other.is_major()
+                && (!g.has_met(pid, other.id)
+                    || !g
+                        .player_city_ids(other.id)
+                        .into_iter()
+                        .any(|cid| g.players[pid].explored.contains(&g.cities[&cid].pos)))
+        });
+        if planning_religion && !targets.is_empty() && !unmet_or_uncharted_major {
             return None;
         }
         let threats = self.religious_raider_threats(g, pid);
@@ -803,6 +819,67 @@ mod large_map_tests {
             frozen.last_charge_missionary_explores(&mut frozen_g, 0, missionary, "buddhism", &[]),
             None,
             "frozen rival preserves legacy 10-tile v1 cap"
+        );
+    }
+
+    #[test]
+    fn planning_religion_spends_last_charge_on_adjacent_and_all_charted_targets() {
+        let mut g = crate::game::Game::new_full(2, 84, 30, 51_210, 250, 0, false);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.resource = None;
+        }
+        let cap = g.found_city_for(0, (4, 15), None);
+        g.cities
+            .get_mut(&cap)
+            .unwrap()
+            .pressure
+            .insert("buddhism".to_string(), 400.0);
+        g.players[0].religion = Some("buddhism".to_string());
+        let rival_pos = (16, 15);
+        let rival_city = g.found_city_for(1, rival_pos, None);
+        // Partially converted city (already has some Buddhism pressure).
+        g.cities
+            .get_mut(&rival_city)
+            .unwrap()
+            .pressure
+            .insert("buddhism".to_string(), 100.0);
+        g.cities
+            .get_mut(&rival_city)
+            .unwrap()
+            .pressure
+            .insert("hinduism".to_string(), 300.0);
+        g.record_contact(0, 1);
+        g.players[0].explored.clear();
+        g.players[0].explored.insert((4, 15));
+        g.players[0].explored.insert(rival_pos);
+        g.players[0].explored.insert((15, 15));
+
+        let adjacent = g.spawn_test_unit("missionary", 0, (15, 15));
+        g.units.get_mut(&adjacent).unwrap().charges = 1;
+        g.units.get_mut(&adjacent).unwrap().religion = Some("buddhism".to_string());
+        let far = g.spawn_test_unit("missionary", 0, (10, 15));
+        g.units.get_mut(&far).unwrap().charges = 1;
+        g.units.get_mut(&far).unwrap().religion = Some("buddhism".to_string());
+        g.board_written();
+
+        let mut ai = AdvancedAi::targeting(crate::ai::advanced::VictoryTarget::Religion);
+        ai.enable_missionary_last_charge_explores();
+
+        assert_eq!(
+            ai.last_charge_missionary_explores(&mut g, 0, adjacent, "buddhism", &[rival_pos]),
+            None,
+            "planning Religion missionary standing beside a partially converted target spends its charge"
+        );
+        assert_eq!(
+            ai.last_charge_missionary_explores(&mut g, 0, far, "buddhism", &[rival_pos]),
+            None,
+            "once every living major is met and charted, last-charge missionary converts targets instead of exploring fog"
         );
     }
 }

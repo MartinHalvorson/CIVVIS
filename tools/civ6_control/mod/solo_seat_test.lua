@@ -471,6 +471,15 @@ local function privacy(embedded, yields, volume, quit, changes)
 		h.frame(.5); h.frame(.5)
 		assert(h.X.CivvisSoloViewer == 0 and #h.sent == 0 and writes == 0, "slow pending publication")
 		local previous = h.X.CivvisSoloOpen
+		if changes == "delayed" then
+			-- On Windows turn 93 the first change arrived with no guard.
+			-- Publish after the callback wait and before the next request.
+			for _ = 1, 3 do h.frame(.04) end
+			assert(previous.presses == 1 and not previous.prepared)
+			assert(h.X.CivvisSoloViewer == 0 and h.X.CivvisSoloHandoff == previous,
+				"lost the guard before the late player change")
+			assert((h.alpha or .7) == .7 and on == yields and writes == 0)
+		end
 		if changes == "late" then
 			-- A queued embassy finished the turn in gameplay. Six updates
 			-- into the next seat the UI finally published the old changes.
@@ -529,6 +538,7 @@ local function privacy(embedded, yields, volume, quit, changes)
 			-- time to publish its visibility events on the NEXT update,
 			-- before the accepted End Turn reached gameplay.
 			h.frame(.007); h.frame(2.7)
+			if changes == "delayed" then h.frame(.09) end
 			assert(previous.presses == 1 and not previous.asked and h.alpha == .7 and #h.sent == 1)
 			h.close(1); h.open(2); h.frame(.05)
 		end
@@ -602,6 +612,7 @@ for _, embedded in ipairs({true, false}) do
 	for _, initial in ipairs({true, false}) do
 		privacy(embedded, initial, 73, false, true)
 		privacy(embedded, initial, 73, false, "late")
+		privacy(embedded, initial, 73, false, "delayed")
 		privacy(embedded, initial, 73, false, "early")
 		privacy(embedded, initial, 73, false, "lasting")
 		for _, quit in ipairs({true, false}) do
@@ -610,6 +621,65 @@ for _, embedded in ipairs({true, false}) do
 		end
 	end
 end
+-- MinimapPanel plays a sound on each change. An independent map layer
+-- left on between turns used to give two sounds per opponent. Cover it
+-- before any separate publication or draw. Yields are always private.
+for _, mode in ipairs({"pair", "publish", "frame", "early", "new", "refresh", "modal", "no hook", "observer", "city"}) do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	local hooks, ui = h.hooks, h.shared
+	local static = {"Hex_Coloring_Continent", "Hex_Coloring_Appeal_Level",
+		"Hex_Coloring_Owning_Civ", "Hex_Coloring_Government"}
+	local other = {"Yield_Icons", "City_Yields", "Hex_Coloring_Water_Availablity", "Hex_Coloring_Religion"}
+	local on, changes = {}, {}
+	for _, list in ipairs({static, other}) do
+		for _, name in ipairs(list) do on[name], changes[name] = true, 0 end
+	end
+	local function toggle(name, value)
+		changes[name] = changes[name] + 1
+		on[name] = value
+		if value then fire(hooks.layer, name) end
+	end
+	ui.UILens = {
+		CreateLensLayerHash = function(name) if changes[name] then return name end end,
+		IsLensActive = function(name) return name == "Default" and mode ~= "modal" end,
+		IsLayerOn = function(name) return on[name] end,
+		ToggleLayerOff = function(name) toggle(name, false) end,
+		ToggleLayerOn = function(name) toggle(name, true) end,
+	}
+	ui.UI.GetInterfaceMode = function() return "selection" end
+	if mode == "no hook" then ui.Events.GameCoreEventPublishComplete = nil end
+	if mode == "observer" then ui.Game.GetLocalObserver = function() return 3 end end
+	if mode == "city" then ui.UI.GetHeadSelectedCity = function() return {GetOwner=function() return 2 end} end end
+	if mode == "new" then on[static[1]] = false end
+	fire(hooks.loaded); h.toFirst()
+	h.agent.UI.RequestAction("end")
+	local open = h.X.CivvisSoloOpen
+	for _ = 1, 12 do h.frame(.05); if open.prepared then break end end
+	assert(open.paired and open.prepared and #h.sent == 0)
+	h.localPlayer = 1
+	if mode == "early" then fire(hooks.published) end
+	fire(hooks.changed, 1)
+	if mode == "publish" then fire(hooks.published) end
+	if mode == "frame" then h.frame(.05) end
+	if mode == "new" or mode == "refresh" then
+		toggle(static[1], true)
+		assert(not on[static[1]], "a new layer while the rival is local")
+	end
+	for _, name in ipairs(other) do assert(not on[name] and changes[name] == 1, mode .. name) end
+	local cover = mode ~= "pair" and mode ~= "new" and mode ~= "refresh"
+	if cover then for _, name in ipairs(static) do assert(not on[name], mode .. name) end end
+	h.localPlayer = 0
+	fire(hooks.changed, 0)
+	for _, name in ipairs(other) do assert(on[name] and changes[name] == 2, mode .. name) end
+	for i, name in ipairs(static) do
+		local count = cover and 2 or 0
+		if i == 1 and mode == "new" then count = 2 end
+		if i == 1 and mode == "refresh" then count = 3 end
+		assert(on[name] == (i ~= 1 or mode ~= "new") and changes[name] == count, mode .. name)
+	end
+	assert(#h.sent == 1 and h.sent[1].as == 1 and h.alpha == .7)
+end
+
 -- The last seat has no slot change to separate its last order from
 -- End Turn. On turn 214 the UI said idle before eight movement updates.
 for _, busy in ipairs({false, "brief", "stuck"}) do
@@ -824,6 +894,57 @@ do
 	for _ = 1, 12 do h.frame(.5) end
 	assert(not h.X.CivvisSoloHandoff and not h.X.CivvisSoloViewer and (h.alpha or .7) == .7)
 	assert(not h.cover and #h.sent == 0 and h.active == 2)
+end
+
+-- The tooltip extension loads several times before the production
+-- panel finishes registering its player-change listener.
+do
+	local playing, changed, calls = {}, {}, {}
+	local hidden, city = true, nil
+	local state = {CivvisSoloMark=function() end}
+	local env = setmetatable({
+		ContextPtr={GetID=function() return "ProductionPanel" end, IsHidden=function() return hidden end},
+		UI={GetHeadSelectedCity=function() return city end},
+		LuaEvents={CivvisSoloPlaying=event(playing)},
+		Events={LocalPlayerChanged=event(changed)},
+		ExposedMembers=state,
+	}, {__index=_G})
+	local name = "ToolTipLoader_CivvisProduction.lua"
+	run(name, {ContextPtr={GetID=function() return "Other" end}})
+	run(name, env); run(name, env)
+	local function refresh(id) calls[#calls + 1] = id end
+	env.OnLocalPlayerChanged = refresh
+	env.Events.LocalPlayerChanged.Add(refresh)
+	env.Events.LocalPlayerChanged.Remove = function(f)
+		assert(f == changed[1]); table.remove(changed, 1)
+	end
+	local pair = {paired=true, seat=3, person=1}
+	state.CivvisSoloHandoff, state.CivvisSoloViewer = pair, 1
+	fire(changed, 3) -- untouched without an active CIVVIS controller
+	fire(playing); fire(playing)
+	assert(#changed == 1)
+	fire(changed, 1) -- no outbound event
+	fire(changed, 3); fire(changed, 1)
+	fire(changed, 3)
+	pair.returned = state.CivvisSoloMark
+	state.CivvisSoloHandoff, state.CivvisSoloViewer = nil, nil
+	state.CivvisSoloOpen = {seat=4, person=1}
+	fire(changed, 1) -- control has already passed to the next rival
+	assert(table.concat(calls, ",") == "3,1", "a hidden panel closed during End Turn")
+	state.CivvisSoloHandoff, state.CivvisSoloViewer = pair, 1
+	fire(changed, 3)
+	state.CivvisSoloMark, state.CivvisSoloHandoff = function() end, nil
+	fire(changed, 1) -- a reload between callbacks
+	state.CivvisSoloHandoff = pair
+	hidden = false
+	fire(changed, 3); fire(changed, 1)
+	hidden, city = true, {}
+	fire(changed, 3); fire(changed, 1)
+	city, state.CivvisSoloViewer = nil, nil
+	fire(changed, 3)
+	state.CivvisSoloViewer, pair.paired = 1, nil
+	fire(changed, 3); fire(changed, 1)
+	assert(table.concat(calls, ",") == "3,1,1,3,1,3,1,3,3,1")
 end
 
 for _, screen in ipairs({"TechTree", "CivicsTree"}) do

@@ -1915,6 +1915,54 @@ local function typeName(kindTable, hash)
 	end);
 end
 
+-- The game's speed under the name the planner prices it by. It knows Civ VI's own five
+-- and takes any other for Standard, but other mods add speeds ("until the Medieval era",
+-- Real Era Stop) and change what one costs. So the seat names the shipped speed whose
+-- cost is nearest: `GameSpeeds.CostMultiplier`, Base/Assets/Gameplay/Data/GameSpeeds.xml.
+CivvisK.SPEED_COSTS = { { "ONLINE", 50 }, { "QUICK", 67 }, { "STANDARD", 100 }, { "EPIC", 150 }, { "MARATHON", 300 } };
+function CivvisK.gameSpeed(name)
+	local cost = tonumber(try(function()
+		local row = name ~= "?" and GameInfo.GameSpeeds[name];
+		return row and row.CostMultiplier or nil;
+	end, nil));
+	if cost == nil or cost <= 0 then return name; end
+	local best, apart = name, nil;
+	for _, speed in ipairs(CivvisK.SPEED_COSTS) do
+		local ratio = math.max(cost / speed[2], speed[2] / cost);
+		if apart == nil or ratio < apart then best, apart = "GAMESPEED_" .. speed[1], ratio; end
+	end
+	return best;
+end
+
+-- Another mod can move a governor's promotions about: `GovernorPromotionSets`, which the
+-- stock screen reads (GovernorDetailsPanel.lua:159). The planner knows the shipped ones, and
+-- would ask for one this governor no longer has all game, with the title unspent. Then name
+-- the lowest promotion there that is open (`CanEarnPromotion`, :186), and with none left the
+-- lowest of the seat's other governors. Nil for a promotion this governor has.
+function CivvisK.governorPromotion(governors, governor, wanted)
+	return try(function()
+		local appointed, who, open, first = {}, nil, nil, nil;
+		local _, list = governors:GetGovernorList();
+		for _, held in ipairs(list or {}) do
+			local row = GameInfo.Governors[held:GetType()];
+			if row ~= nil then appointed[row.GovernorType] = row; end
+		end
+		for set in GameInfo.GovernorPromotionSets() do
+			local own = set.GovernorType == governor.GovernorType;
+			if own and set.GovernorPromotion == wanted then return nil; end
+			local holder = own and governor or appointed[set.GovernorType];
+			local row = holder and GameInfo.GovernorPromotions[set.GovernorPromotion];
+			if row and row.Level ~= 0 then
+				local order = row.Level + (own and 0 or 100);
+				if (first == nil or order < first) and governors:CanEarnPromotion(holder.Hash, row.Hash) then
+					who, open, first = holder, row, order;
+				end
+			end
+		end
+		return open and { governor = who, promotion = open };
+	end, nil);
+end
+
 -- What a city is CURRENTLY building, as a name rather than a hash.
 --
 -- ★★★★ `GetCurrentProductionTypeHash()` returns a signed hash, and the export
@@ -2068,8 +2116,8 @@ local function survey()
 		end, "?") or "?",
 		difficulty = typeName(GameInfo.Difficulties,
 			try(function() return GameConfiguration.GetHandicapType(); end)) or "?",
-		speed = typeName(GameInfo.GameSpeeds,
-			try(function() return GameConfiguration.GetGameSpeedType(); end)) or "?",
+		speed = CivvisK.gameSpeed(typeName(GameInfo.GameSpeeds,
+			try(function() return GameConfiguration.GetGameSpeedType(); end)) or "?"),
 		-- What a later start gives lasts all game: a new city comes with buildings,
 		-- districts are cheaper. Read as in LoadScreen.lua:256.
 		start_era = try(function()
@@ -2095,14 +2143,20 @@ local function survey()
 			try(function() return GameConfiguration.GetRuleSet(); end)) or "?",
 		-- Better Balanced Game (BBG) runs under RULESET_EXPANSION_2 while changing
 		-- governor trees, dedications, policies and yields. Detect the public mod id
-		-- (`BetterBalancedGame.modinfo`) or its signature promotion row so the live
-		-- mirror loads the BBG rules overlay instead of stock Gathering Storm.
+		-- (`BetterBalancedGame.modinfo`), or for a build with another id its signature
+		-- promotion row, so the live mirror loads the BBG rules overlay instead of stock
+		-- Gathering Storm. A governor mod can carry that row alone (AfireBao's has BBG's
+		-- governors and no other rule of it), so a policy of BBG's own has to be there too.
 		bbg = try(function()
 			local active = Modding ~= nil and Modding.IsModActive ~= nil
 				and Modding.IsModActive("cb84075d-5007-4207-b662-c35a5f7be260") == true;
 			local row = GameInfo ~= nil and GameInfo.GovernorPromotions ~= nil
 				and GameInfo.GovernorPromotions["BBG_AGRICULTURE_PROMOTION"] ~= nil;
-			return (active or row) or nil;
+			if active or not row then return active or nil; end
+			for policy in GameInfo.Policies() do
+				if string.find(policy.PolicyType, "^BBG_") then return true; end
+			end
+			return nil;
 		end, nil),
 		-- Public lobby settings (`SetupParameters.xml`, MPH league presets): nil
 		-- when standard so non-league logs stay unchanged.
@@ -8034,9 +8088,12 @@ function CivvisReligionState.takenPantheons(pantheon)
 	return try(function()
 		local religion = Game.GetReligion();
 		if religion == nil then return nil; end
-		local taken = {};
+		local taken, off = {}, CivvisReligionState.offMenu;
+		for name in pairs(off.names) do taken[#taken + 1] = name; end
 		for row in GameInfo.Beliefs() do
-			if row.BeliefClassType == "BELIEF_CLASS_PANTHEON" then
+			if off.classes[row.BeliefClassType] and not off.names[row.BeliefType] then
+				taken[#taken + 1] = row.BeliefType;
+			elseif row.BeliefClassType == "BELIEF_CLASS_PANTHEON" then
 				-- An unavailable API is not proof of a permanent claim.
 				if try(function() return religion:IsInSomePantheon(row.Index); end) == true
 					or try(function() return religion:IsInSomeReligion(row.Index); end) == true then
@@ -8048,6 +8105,25 @@ function CivvisReligionState.takenPantheons(pantheon)
 		table.sort(taken);
 		return taken;
 	end);
+end
+-- ★★★★ A MOD CAN TAKE A PANTHEON OFF THE MENU. The shipped chooser lists
+-- `kBeliefDef.BeliefClassType == "BELIEF_CLASS_PANTHEON"` and nothing else
+-- (PantheonChooser.lua:72). Create Pantheon moves all of them to a class of its
+-- own, others delete a few, and the game then drops our order without a word: two
+-- rivals asked for Religious Settlements every turn to t25 and had none. Remember
+-- it, with whatever shares its new class, and the board above lists them as taken,
+-- which is what makes the planner name another one.
+CivvisReligionState.offMenu = { names = {}, classes = {} };
+CivvisReligionState.shippedClasses = { BELIEF_CLASS_FOLLOWER = true, BELIEF_CLASS_FOUNDER = true,
+	BELIEF_CLASS_ENHANCER = true, BELIEF_CLASS_WORSHIP = true };
+function CivvisReligionState.onPantheonMenu(name, row)
+	local class = row ~= nil and row.BeliefClassType or nil;
+	if class == "BELIEF_CLASS_PANTHEON" then return true; end
+	CivvisReligionState.offMenu.names[name] = true;
+	if class ~= nil and not CivvisReligionState.shippedClasses[class] then
+		CivvisReligionState.offMenu.classes[class] = true;
+	end
+	return false;
 end
 -- END pantheon choice menu
 
@@ -23046,9 +23122,14 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		local promotion, promotionName = resolveType(
 			GameInfo.GovernorPromotions, promotionType);
 		if governor == nil then return false, "unknown_" .. governorType; end
-		if promotion == nil then return false, "unknown_" .. promotionType; end
 		local governors = try(function() return player.GetGovernors and player:GetGovernors(); end);
 		if governors == nil then return false, "no_governors"; end
+		local instead = CivvisK.governorPromotion(governors, governor, promotionName);
+		if instead ~= nil then
+			governor, promotion = instead.governor, instead.promotion;
+			governorName, promotionName = governor.GovernorType, promotion.GovernorPromotionType;
+		end
+		if promotion == nil then return false, "unknown_" .. promotionType; end
 		if not try(function()
 			return governors:CanEarnPromotion(governor.Hash, promotion.Hash);
 		end, false) then
@@ -25060,7 +25141,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 
 	if kind == "pantheon" then
 		local row2, resolved = resolveType(GameInfo.Beliefs, verb);
-		if row2 == nil then return false, "unknown_" .. verb; end
+		if not CivvisReligionState.onPantheonMenu(verb, row2) then return false, "taken_" .. verb; end
 		-- ★★★★★ WE ALREADY HAVE ONE, AND `pcall` WOULD NOT HAVE SAID SO.
 		--
 		-- `IsInSomePantheon` asks whether SOMEBODY has taken that belief. It does not

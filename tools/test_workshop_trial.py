@@ -422,6 +422,7 @@ class TrialTests(unittest.TestCase):
                            return uiOnly
                        end}
             Automation = {Log=function(line) log=log..line end}
+            LuaEvents = {ProductionPanel_Close={Add=function(f) closed=f end}}
             ContextPtr = {SetUpdate=function(_,f) tick=f end,
                           LookUpControl=function() return {GetAlpha=function() return alpha end} end}
         """)
@@ -454,6 +455,10 @@ class TrialTests(unittest.TestCase):
                     "CIVVISLAB frame playback changed", "CIVVISLAB frame playback changed",
                     "CIVVISLAB frame 2 500.000"])
 
+        lua.execute('log=""; closed(); ExposedMembers.CivvisSoloOpen=nil; closed(); '
+                    'ExposedMembers.CivvisSoloHandoff={}; closed()')
+        self.assertEqual(lua.globals().log.splitlines(), ["CIVVISLAB production closed"] * 2)
+
     def test_trace_catches_one_muted_bus_or_one_bad_frame(self):
         script = self.root / "CivvisSoloMark.lua"
         script.write_bytes(b"ContextPtr:SetUpdate(function(dt)\nend)\n")
@@ -474,6 +479,7 @@ class TrialTests(unittest.TestCase):
         trace = w.handoff_report(log, [1], True, trace=True)
         self.assertEqual(trace["checked_frames"], 2)
         self.assertEqual(trace["mixer_writes"], 0)
+        self.assertEqual(trace["production_closes"], 0)
         self.assertIs(trace["normal_playback"], True)
         with self.assertRaisesRegex(ValueError, "playback"):
             log.write_text(good.removeprefix(playback))
@@ -484,6 +490,7 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(trace["frame_ms"], dict(p95=103, p99=103, maximum=103, over_100=1))
         for bad in (away + home, away + frame + home, good.replace(frame, "CIVVISLAB frame 2 9.000\n"),
                     good + "CIVVISLAB frame error\n", good + "CIVVISLAB frame interrupted\n",
+                    good + "CIVVISLAB production closed\n",
                     good + "CIVVISLAB mixer Sound SFX Volume 0 0 0 nil\n",
                     frame + "CIVVISLAB mixer Sound Music Volume 80 1 0 true\n" + away + home,
                     good.replace("73 42 61", "0 0 0")):

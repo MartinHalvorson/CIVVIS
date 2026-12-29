@@ -247,7 +247,8 @@ impl BasicAi {
             }
         }
         if g.players[pid].civic.is_none() {
-            let avail = g.available_civics(pid);
+            let mut avail = g.available_civics(pid);
+            avail.retain(|civic| AdvancedAi::host_offers_civic(g, pid, *civic));
             if !avail.is_empty() {
                 let great_person_goal = Self::live_great_person_civic_goal(g, pid);
                 let pick = Self::civic_step_toward(g, &avail, great_person_goal.as_deref())

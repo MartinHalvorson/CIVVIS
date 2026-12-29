@@ -553,14 +553,30 @@ impl AdvancedAi {
         }
         let blocked = self.culture_embargo_unlocated_or_blocked(g, pid, rival);
         let far = !blocked && Self::culture_embargo_far_across_map(g, pid, rival);
-        if !blocked && !far {
-            return false;
-        }
         let living_majors = g.players.iter().filter(|p| p.alive && p.is_major()).count();
         if living_majors < 3 {
             return false;
         }
         let my_power = g.military_power(pid);
+        let progress = self.rival_culture_progress(g, rival);
+        let imminent_match_point = !blocked
+            && !far
+            && progress >= 85
+            && g.foreign_tourists(rival) >= 15
+            && (my_power >= 0.70 * g.military_power(rival) || {
+                let rival_cities = g.player_city_ids(rival);
+                let our_cities = g.player_city_ids(pid);
+                !rival_cities.is_empty()
+                    && !our_cities.is_empty()
+                    && rival_cities.iter().all(|rcid| {
+                        our_cities
+                            .iter()
+                            .all(|ocid| g.wdist(g.cities[ocid].pos, g.cities[rcid].pos) >= 12)
+                    })
+            });
+        if !blocked && !far && !imminent_match_point {
+            return false;
+        }
         let outgunned_in_active_war = g.players.iter().any(|other| {
             other.id != pid
                 && other.alive
@@ -571,15 +587,15 @@ impl AdvancedAi {
         if outgunned_in_active_war {
             return false;
         }
-        let progress = self.rival_culture_progress(g, rival);
         if self.active_victory_target(g) == Some(VictoryTarget::Culture)
             && progress <= self.rival_culture_progress(g, pid)
         {
             return false;
         }
         let min_progress = if blocked { 65 } else { 75 };
-        (self.urgent_victory_threat(g, rival)
-            && progress >= super::culture_strategy::CULTURE_THREAT_PRESSURE)
+        imminent_match_point
+            || (self.urgent_victory_threat(g, rival)
+                && progress >= super::culture_strategy::CULTURE_THREAT_PRESSURE)
             || (progress >= min_progress && g.foreign_tourists(rival) >= 15)
     }
 
@@ -1148,8 +1164,22 @@ impl AdvancedAi {
         let Some(theirs) = Self::rival_production_reading(g, target) else {
             return true;
         };
+        let large_planning_board = self.plays_planning_rules()
+            && g.map.width >= 80
+            && g.players
+                .iter()
+                .filter(|player| player.alive && player.is_major())
+                .count()
+                >= 6;
+        if large_planning_board
+            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            && g.military_power(pid)
+                >= DECLARATION_EDGE_RATIO * self.steady_rival_power(g, target).max(1.0)
+        {
+            return true;
+        }
         let ours = crate::ai::BasicAi::seat_production_per_turn(g, pid);
-        if self.parity_reads_the_front {
+        if self.parity_reads_the_front || large_planning_board {
             if let Some(front) = Self::rival_front_production(g, pid, target, objective, theirs) {
                 if ours >= DECLARATION_PRODUCTION_PARITY * front.production {
                     if ours < DECLARATION_PRODUCTION_PARITY * theirs {
