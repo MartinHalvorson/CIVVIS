@@ -172,3 +172,40 @@ fn a_second_shooter_finishes_the_knight_even_if_the_forecast_changes() {
     assert!(!g.units.contains_key(&knight));
     assert_eq!(g.units[&gun].hp, 100);
 }
+
+#[test]
+fn the_recorder_separates_interception_from_the_rest_of_the_emergency_pass() {
+    use civvis::simultaneous::{OrderOutcome, OrderReceipt};
+    let (mut g, _, _) = board(false, 27);
+    g.log = Default::default();
+    let turn = g.turn;
+    let (notes, review) = super::super::super::review::channel();
+    let limit = Some(4);
+    super::super::build("ffa", Some(notes), limit)
+        .unwrap()
+        .take_turn(&mut g, 0);
+    let receipts = g
+        .log
+        .since(0)
+        .take(4)
+        .enumerate()
+        .map(|(index, (_, action))| OrderReceipt {
+            seat: 0,
+            turn,
+            index,
+            planned: action.clone(),
+            bound: Some(action.clone()),
+            outcome: if index == 0 {
+                OrderOutcome::Dropped
+            } else {
+                OrderOutcome::Committed
+            },
+        })
+        .collect::<Vec<_>>();
+    let events = review.cycle(&receipts, 0, limit).unwrap();
+    assert_eq!(events[0]["reason"], "intercept");
+    assert_eq!(events[0]["outcome"], "dropped");
+    assert_eq!(events[1]["reason"], "defend");
+    assert_eq!(events[1]["outcome"], "committed");
+    assert!(events.iter().skip(1).all(|e| e["reason"] != "intercept"));
+}

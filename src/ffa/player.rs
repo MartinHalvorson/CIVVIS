@@ -142,6 +142,25 @@ impl Player {
         (terms, orders)
     }
 
+    // Interception and ordinary defense share the same four inputs.
+    // If an order fails on the planning copy, do not chase a new target.
+    fn defend(&self, g: &mut Game, pid: usize, available: usize) -> bool {
+        let mut left = available.min(4);
+        if !self.raid {
+            let at = g.log.len();
+            let shots = intercept::defend(g, pid, left);
+            self.note_moves(g, at, "intercept");
+            if shots.refused > 0 {
+                return false;
+            }
+            left -= shots.attempted;
+        }
+        let at = g.log.len();
+        let defense = ffa_tactics::defend(g, pid, left);
+        self.note_moves(g, at, "defend");
+        defense.refused == 0
+    }
+
     fn press(&self, g: &mut Game, pid: usize, recapture: Option<u32>, assault: bool) {
         let at = g.log.len();
         // A melee unit can take a city. Keep a slot for its mandatory
@@ -202,12 +221,7 @@ impl Ai for Player {
         let turn = g.turn;
         let mark = g.log.len();
         let available = self.available(g);
-        let defense = if self.raid {
-            ffa_tactics::defend(g, pid, available)
-        } else {
-            intercept::defend(g, pid, available)
-        };
-        self.note_moves(g, mark, "defend");
+        let can_press = self.defend(g, pid, available);
         if g.is_finished() || !g.players[pid].alive {
             return;
         }
@@ -215,12 +229,12 @@ impl Ai for Player {
         let (terms, orders) = self.plan(&g.player_decision_view(pid), pid, self.available(g));
         let (recapture, assault) = (terms.recover_city, terms.assault);
         terms.apply(g);
-        if defense.refused == 0 {
+        if can_press {
             self.press(g, pid, recapture, assault);
         }
         let drill = self.raid && orders.iter().any(|o| o.reason == "raid_drill");
         self.play(g, pid, orders);
-        if drill && defense.refused == 0 && g.at_war_with_a_major(pid) {
+        if drill && can_press && g.at_war_with_a_major(pid) {
             self.press(g, pid, None, true);
         }
         if !g.is_finished() {

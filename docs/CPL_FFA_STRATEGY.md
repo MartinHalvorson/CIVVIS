@@ -91,6 +91,8 @@ town takes precedence. When one or two legal shots can kill the incoming
 unit, focus both on it as needed. Recheck the view before each shot.
 Any of the four inputs left are available to the usual defense.
 
+Look for `intercept` in `reviews` to identify these shots. The other
+emergency orders use `defend`. Check each host outcome.
 Review which side acted first and whether the capital stayed in our
 hands. A planned interception can arrive too late. The simulator cannot
 establish who would win a simultaneous click in a human match.

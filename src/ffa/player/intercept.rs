@@ -1,7 +1,7 @@
 //! Stop a visible landing or a rider that can follow a bombardment into
 //! the capital. The ordinary emergency pass handles adjacent land attacks,
 //! towns already reduced to zero and the rest of the same four inputs.
-use civvis::ai::ffa_tactics::{self, DefenseReport};
+use civvis::ai::ffa_tactics::DefenseReport;
 use civvis::game::{
     blow_scale, wounded_penalty, Action, ActionFamilies, City, DuelTrades, Game, Unit,
 };
@@ -14,7 +14,7 @@ fn threatened(c: &City) -> bool {
 }
 
 pub(super) fn defend(g: &mut Game, pid: usize, remaining: usize) -> DefenseReport {
-    let limit = remaining.min(4);
+    let limit = remaining.min(2);
     if limit == 0
         || g.current != pid
         || g.is_finished()
@@ -26,12 +26,12 @@ pub(super) fn defend(g: &mut Game, pid: usize, remaining: usize) -> DefenseRepor
             .iter()
             .any(|id| threatened(&g.cities[id]))
     {
-        return ffa_tactics::defend(g, pid, remaining);
+        return DefenseReport::default();
     }
 
     let mut spent = 0;
     let mut focus = None;
-    for left in (1..=limit.min(2)).rev() {
+    for left in (1..=limit).rev() {
         let Some((unit, target)) = shot(&g.player_decision_view(pid), pid, left, focus) else {
             break;
         };
@@ -49,10 +49,11 @@ pub(super) fn defend(g: &mut Game, pid: usize, remaining: usize) -> DefenseRepor
             break;
         }
     }
-    let mut report = ffa_tactics::defend(g, pid, limit - spent);
-    report.attempted += spent;
-    report.applied += spent;
-    report
+    DefenseReport {
+        attempted: spent,
+        applied: spent,
+        refused: 0,
+    }
 }
 
 // Reach alone admits blockers that might move away. Require a clear,
