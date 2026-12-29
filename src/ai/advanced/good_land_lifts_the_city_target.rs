@@ -77,9 +77,9 @@
 //! is the exception and not the rule.
 //!
 //! Off (the default) nothing here runs.
-use super::holdable_land_keeps_settling::{
-    HOLDABLE_LAND_PAYBACK_STANDARD_TURNS, HOLDABLE_LAND_RIVAL_CITY_TILES,
-};
+use super::holdable_land_keeps_settling::HOLDABLE_LAND_PAYBACK_STANDARD_TURNS;
+#[cfg(test)]
+use super::holdable_land_keeps_settling::HOLDABLE_LAND_RIVAL_CITY_TILES;
 use super::settler_admission_journal::SETTLER_ADMISSION_JOURNAL_STRIDE;
 use super::*;
 use crate::shared_sort::SharedSort;
@@ -197,14 +197,16 @@ impl AdvancedAi {
         }
         // The dearer tests run only on sites already worth the bar.
         // Check cheap rival-city hex distance before loyalty/unpriceable checks.
+        let min_rival_tiles = self.holdable_land_rival_city_tiles(g);
         let mut seats: Vec<(Pos, f64)> = best
             .into_iter()
             .filter(|(site, _)| {
                 rival_cities
                     .iter()
-                    .all(|city| g.wdist(*city, *site) >= HOLDABLE_LAND_RIVAL_CITY_TILES)
+                    .all(|city| g.wdist(*city, *site) >= min_rival_tiles)
                     && self.exhaustion_site_unpriceable(g, pid, *site).is_none()
-                    && !Self::inside_rival_sphere(g, pid, *site)
+                    && !self.holdable_land_site_rival_sphere_blocks(g, pid, *site)
+                    && !self.crowded_midline_loyalty_refuses(g, pid, &rival_cities, *site)
                     && !self.holdable_land_loyalty_refuses(g, pid, *site)
             })
             .collect();
