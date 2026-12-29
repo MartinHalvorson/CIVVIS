@@ -1403,7 +1403,12 @@ the same at all of them:
 
 | Table | What a point of rating is worth |
 | --- | --- |
-@@WORTH@@
+| Two players | 0.8 |
+| Four players | 1.4 |
+| Six players | 2.6 |
+| Eight players | 2.7 |
+| Six players, a difficulty's bonuses in play | 2.3 |
+| Six players, no Religious victory | 0.9 |
 
 (1 is the textbook Elo curve.) The published ratings were earned at tables
 where faith can win, and say little about a game where it cannot. A kind of
@@ -1433,7 +1438,48 @@ no published rating. The fit gives it one from the tables it sat at.
 
 ### How it was checked
 
-@@CHECK@@
+Every figure here is for games the fit was not shown: a fifth of the games is
+held out at a time. There are 5,236 of them, at two to eight players, on two
+kinds of map, with and without a difficulty's bonuses, and with each victory
+turned off in some.
+
+How well the chances foretell the winner, as log loss (lower is better, and
+certainty about the right winner is 0). "Before" is the forecast the NOW
+column used until this one:
+
+| Online turns | Before | Now |
+| --- | --- | --- |
+| 5 to 25 | 1.32 | 1.14 |
+| 25 to 50 | 1.29 | 1.05 |
+| 50 to 75 | 1.26 | 0.96 |
+| 75 to 100 | 1.19 | 0.87 |
+| 100 to 125 | 1.11 | 0.82 |
+| 125 to 150 | 1.08 | 0.80 |
+| 150 and later | 0.87 | 0.61 |
+
+What the reading says when a game ends, against the formula it replaced (that
+one on 481 of the six-player games):
+
+| At the end of the game | Before | Now |
+| --- | --- | --- |
+| Losers who finish above their own rating | 62% | none |
+| Winners who finish above their own rating | not measured | all |
+| A winner's average gain | not measured | 190 |
+| A loser's average change | not measured | -49 |
+| Players rated 1400 to 1600 who finish above 2000 | 16% | none |
+| Farthest anybody finishes from their rating | not measured | 375 |
+
+A reading is also a fair guess at the final one: on average the final reading
+moves 0.83 to 1.14 points for each point that the reading during the game
+stands away from the player's rating. In five Online turns it moves 5 points
+at the median and 90 at the 99th of 100.
+
+A player whose rating is hidden is placed within 286 points of it at turns 5
+to 25, 184 at turns 75 to 100 and about 175 after that (root mean square).
+
+The weakest spots are duels before turn 50, where nothing on the board says
+much more than the ratings do, and tables without a Domination victory, whose
+openings are read no better than before.
 
 ### Where it does not apply
 

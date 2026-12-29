@@ -133,8 +133,11 @@ class Corpus:
                            not game["victories"].get("religious", False)) for index, game in enumerate(games)]
         #: Every game counts once, however long it went on.
         self.weight = 10.0 / np.bincount(self.game, minlength=count)[self.game]
-        #: The seat whose rating is hidden where that is measured, another each game.
-        self.seated = np.array([game["seed"] // FOLDS % game["players"] for game in games])[self.game]
+        #: The seat whose rating is hidden where that is measured: the person's, where one
+        #: rated agent sits with house rivals, and otherwise another each game.
+        rated = [[at for at, seat in enumerate(game["seats"]) if seat != "house"] for game in games]
+        self.seated = np.array([seats[0] if len(seats) == 1 else game["seed"] // FOLDS % game["players"]
+                                for game, seats in zip(games, rated)])[self.game]
         self.fold = np.array([game["seed"] % FOLDS for game in games])
 
     def boards(self, rows: list[tuple]) -> dict[str, np.ndarray]:
@@ -167,14 +170,11 @@ class Corpus:
         first = np.where(alive, soon, FAR).min(1)
         phase = turn / (turn + np.maximum(first, 1.0))
         # How much the Score decides: more as the limit nears, if nobody wins before it.
-        limit = scored * LIMIT(left) * np.exp((first - left) / 15.0) * (left < FAR)
+        limit = scored * np.sqrt(10.0 / (10.0 + left)) * np.exp((first - left) / 15.0) * (left < FAR)
         clocks = np.stack([-np.log(soon + 3.0), -soon / 25.0], -1)
         inputs = np.concatenate([logs * counts[:, None], clocks, (logs[..., 0] * limit[:, None])[..., None]], -1)
         return {"inputs": inputs, "plain": np.concatenate([logs, clocks], -1), "alive": alive, "turn": turn,
                 "phase": phase}
-
-
-LIMIT = lambda left: np.sqrt(10.0 / (10.0 + left))
 
 
 def sigmoid(x: np.ndarray) -> np.ndarray:
