@@ -20,6 +20,14 @@ class TrialTests(unittest.TestCase):
         self.enterContext(patch.object(w.lab, "LAB", self.root))
         self.trial = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 1)
 
+    def test_the_scripted_player_cannot_play_past_defeat(self):
+        self.trial.logs = self.root
+        (self.root / "Automation.log").write_text(
+            'CIVVISJSON {"ctx":"agent","defeat":0,"kind":"defeat","local_player":0,'
+            '"ours":true,"player":0,"run":"civ6-lab","turn":192}\n')
+        with patch.object(w.gamelock, "operator_halt_description", return_value=None):
+            self.assertEqual(self.trial.result(191), "defeated on turn 192")
+
     def test_cpu_clock_and_unavailable_samples(self):
         with patch.object(w.subprocess, "run", return_value=SimpleNamespace(stdout=" 01:20.45\n")) as ps:
             self.assertEqual(w.process_cpu(71), 80.45)

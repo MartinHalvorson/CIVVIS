@@ -675,7 +675,7 @@ class Trial(lab.Game):
         }
 
     def result(self, turn: int) -> str | None:
-        return gamelock.operator_halt_description() or super().result(turn)
+        return gamelock.operator_halt_description() or super().result(turn, stop_on_defeat=True)
 
     def board(self, records: Path, human: dict) -> dict:
         """Check the human seat's map against Civ VI's own start and wrap queries."""
