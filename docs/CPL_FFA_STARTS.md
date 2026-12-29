@@ -29,7 +29,10 @@ smaller adjacency penalty for both luxuries and strategics.
 This procedure uses the same [starting resource and water checks](CPL_MAPS.md)
 as the team simulator, with no assignments to a front or rear line.
 
-1. Assign sites using start biases. For a dry coast, look for a short
+1. Assign sites using start biases. If a land start falls on a passable
+   wonder, try legal sites within two tiles on the same continent.
+   A major without a legal land start or a designated sea start fails
+   the setup. For a dry coast, look for a short
    river or a suitable neighboring plot. Retain saltwater starts for
    leaders with that preference.
 2. Move deposits off capital sites where possible, check Horses and Iron

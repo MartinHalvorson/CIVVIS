@@ -133,3 +133,15 @@ fn the_same_script_using_the_ordinary_constructor_still_opens_with_minor_cities(
     assert_eq!(g.duel_trades, None);
     assert_eq!(g.cities.len(), MINORS);
 }
+
+#[test]
+fn a_passable_wonder_does_not_take_the_place_of_a_capital() {
+    // The first draw for China placed the Settler on Chocolate Hills.
+    // The neighboring fresh site had a resource before the balance pass.
+    let g = Game::new_ffa_practice(721_479, MapScript::TiltedAxis, &[]).unwrap();
+    for seat in 0..MAJORS {
+        let site = spawn(&g, seat);
+        assert!(g.has_full_opening_water(seat, site), "seat {seat}");
+        assert!(g.map.tiles[&site].resource.is_none());
+    }
+}

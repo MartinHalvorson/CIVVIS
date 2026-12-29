@@ -574,6 +574,9 @@ impl Game {
         self.create_majors(options, majors);
         // The imported Premier layout already has its verified river edges.
         // Balance only a generated map, before any unit can see it.
+        if self.duel_trades == Some(DuelTrades::CplFfa) {
+            ffa::check_land_sites(self, starts);
+        }
         premier::coast::balance(self, options, starts);
         if (options.premier_minor_spacing() || self.duel_trades == Some(DuelTrades::CplFfa))
             && options.start_position == StartPosition::Balanced

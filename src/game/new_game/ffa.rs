@@ -69,6 +69,57 @@ impl Game {
         {
             return Err("map did not fit the requested FFA table".into());
         }
+        for seat in 0..MAJORS {
+            let settler = game
+                .player_unit_ids(seat)
+                .into_iter()
+                .find(|id| game.units[id].kind == "settler")
+                .ok_or_else(|| format!("FFA seat {seat} has no initial Settler"))?;
+            let site = &game.map.tiles[&game.units[&settler].pos];
+            if !game.rules.is_water(site) && !game.can_found_city(settler) {
+                return Err(format!("no legal land start for FFA seat {seat}"));
+            }
+        }
         Ok(game)
+    }
+}
+
+/// A passable wonder can win the terrain lottery but cannot host a city.
+/// Before adding coastal rivers and moving deposits, look for a nearby
+/// legal plot on the same continent. Keep sea starts, normal land starts
+/// and the other majors' space. A deposit on a new site is cleared in the
+/// usual resource pass. It cannot influence the choice of plot.
+pub(super) fn check_land_sites(game: &Game, sites: &mut [Pos]) {
+    for seat in 0..sites.len() {
+        let at = sites[seat];
+        let center = &game.map.tiles[&at];
+        if game.rules.is_water(center) || game.terrain_allows_founding(center) {
+            continue;
+        }
+        let coast = game.city_site_water(seat, at).1;
+        let replacement = game
+            .wdisk(at, 2)
+            .into_iter()
+            .filter(|&pos| {
+                let tile = &game.map.tiles[&pos];
+                tile.continent == center.continent
+                    && tile.improvement.is_none()
+                    && game.terrain_allows_founding(tile)
+                    && sites.iter().enumerate().all(|(other, &site)| {
+                        seat == other || game.wdist(pos, site) >= 10.min(game.wdist(at, site))
+                    })
+            })
+            .max_by_key(|&pos| {
+                (
+                    std::cmp::Reverse(game.wdist(at, pos)),
+                    game.has_full_opening_water(seat, pos),
+                    game.city_site_water(seat, pos).1 == coast,
+                    game.map.tiles[&pos].terrain == center.terrain,
+                    pos,
+                )
+            });
+        if let Some(pos) = replacement {
+            sites[seat] = pos;
+        }
     }
 }
