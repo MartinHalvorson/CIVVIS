@@ -116,6 +116,19 @@ not repeat the regular planner's entire log. Use `planning` with
   cannot be counted as success. Even a committed proposal can go
   unanswered. Check the resulting deal, war or next city observation.
 
+`market` counts submitted proposals, peace terms and direct trades by
+outcome. A `swap` is a direct trade with a luxury on each side.
+`outgoing` and `incoming` describe the intended direction relative to
+the measured player. `others` covers the rest of the table. Check the
+commitment count before crediting a transfer. A dropped or skipped
+order need never reach the other player.
+
+The recorder checks both sides of these submissions and the terms after
+the host binds each order. A [disabled item](CPL_FFA_MARKET.md), Gold
+demand or Military Alliance stops the comparison. Accept and Reject
+refer to a previous proposal by number and add no terms. Delegation and
+Embassy fees are separate. The recorder cannot certify human consent.
+
 `pacts` records changes in the measured seat's actual friendship,
 alliance and peace expiries at the start of a turn. An absent expiry
 means that agreement is inactive. Count a renewal once even if several

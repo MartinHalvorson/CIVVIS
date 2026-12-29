@@ -97,6 +97,134 @@ impl Openings {
     }
 }
 
+// Independent check of explicit offer terms submitted by *any* major.
+// See docs/CPL_FFA_MARKET.md for the preset and the mission exception.
+// Accept and Reject only name a deal. They carry no new terms to check.
+fn quote(g: &Game, order: &Action) -> Result<Option<(&'static str, usize)>, &'static str> {
+    use super::refusals::has_luxury;
+    match order {
+        Action::ProposeDeal {
+            player,
+            give_gold,
+            give_gpt,
+            request_gold,
+            request_gpt,
+            alliance,
+            ..
+        } => {
+            if [give_gold, give_gpt, request_gold, request_gpt]
+                .into_iter()
+                .any(|n| *n != 0.)
+                || alliance.as_deref() == Some("military")
+            {
+                return Err("payment or military alliance");
+            }
+            Ok(Some(("proposal", *player)))
+        }
+        Action::Trade {
+            player,
+            offer,
+            request,
+        }
+        | Action::PeaceTerms {
+            player,
+            offer,
+            request,
+        } => {
+            for side in [offer, request] {
+                if side.gold != 0.
+                    || side.gold_per_turn != 0.
+                    || side.diplomatic_favor != 0.
+                    || !side.cities.is_empty()
+                    || !side.captured_spies.is_empty()
+                {
+                    return Err("disabled item");
+                }
+                if side.resources.iter().any(|(key, &count)| {
+                    count != 0
+                        && g.rules
+                            .resources
+                            .get(key)
+                            .is_none_or(|v| v.class == "strategic")
+                }) {
+                    return Err("strategic or unknown resource");
+                }
+            }
+            let kind = if matches!(order, Action::PeaceTerms { .. }) {
+                "peace_terms"
+            } else if has_luxury(g, offer) && has_luxury(g, request) {
+                "swap"
+            } else {
+                "other_trade"
+            };
+            Ok(Some((kind, *player)))
+        }
+        Action::DemandGold { .. } => Err("demand for gold"),
+        _ => Ok(None),
+    }
+}
+
+#[derive(Default)]
+struct Offers {
+    committed: usize,
+    dropped: usize,
+    skipped: usize,
+}
+
+#[derive(Default)]
+pub(super) struct Market(BTreeMap<(&'static str, &'static str), Offers>);
+
+impl Market {
+    pub fn read(&mut self, g: &Game, pid: usize, receipts: &[OrderReceipt]) -> Result<(), String> {
+        for receipt in receipts {
+            let at = |why: &str| {
+                format!(
+                    "FFA terms on turn {}, seat {}, order {} ({why})",
+                    receipt.turn, receipt.seat, receipt.index
+                )
+            };
+            let proposed = quote(g, &receipt.planned).map_err(at)?;
+            if let Some(bound) = &receipt.bound {
+                if quote(g, bound).map_err(at)? != proposed {
+                    return Err(at("different kind or recipient after binding"));
+                }
+            }
+            let Some((kind, other)) = proposed else {
+                continue;
+            };
+            if receipt.outcome == OrderOutcome::Committed && receipt.bound.is_none() {
+                return Err(at("missing terms on committed offer"));
+            }
+            let direction = if receipt.seat == pid {
+                "outgoing"
+            } else if other == pid {
+                "incoming"
+            } else {
+                "others"
+            };
+            let offers = self.0.entry((kind, direction)).or_default();
+            match receipt.outcome {
+                OrderOutcome::Committed => offers.committed += 1,
+                OrderOutcome::Dropped => offers.dropped += 1,
+                OrderOutcome::Skipped => offers.skipped += 1,
+            }
+        }
+        Ok(())
+    }
+
+    pub fn totals(self) -> Vec<Value> {
+        self.0
+            .into_iter()
+            .map(|((kind, direction), c)| {
+                json!({
+                    "kind":kind,"direction":direction,
+                    "committed":c.committed,"dropped":c.dropped,"skipped":c.skipped
+                })
+            })
+            .collect()
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Notes(Sender<Choice>);
 pub(super) struct Review(Receiver<Choice>);
@@ -256,6 +384,125 @@ impl Review {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn receipt(planned: Action) -> OrderReceipt {
+        OrderReceipt {
+            turn: 32,
+            seat: 1,
+            index: 0,
+            bound: Some(planned.clone()),
+            planned,
+            outcome: OrderOutcome::Committed,
+        }
+    }
+    #[test]
+    fn the_recorder_checks_both_sides_of_submitted_terms_even_for_other_seats() {
+        use civvis::game::DealItems;
+        let g = Game::new_full(3, 42, 28, 713035, 250, 0, false);
+        let mut rows = Market::default();
+        let items = |name: &str| {
+            Box::new(DealItems {
+                resources: [(name.to_owned(), 1)].into(),
+                ..Default::default()
+            })
+        };
+        let swap = Action::Trade {
+            player: 2,
+            offer: items("silk"),
+            request: items("wine"),
+        };
+        let mut order = receipt(swap.clone());
+        rows.read(&g, 0, std::slice::from_ref(&order)).unwrap();
+        order.bound = None;
+        assert!(rows.read(&g, 0, std::slice::from_ref(&order)).is_err());
+        order.outcome = OrderOutcome::Skipped;
+        rows.read(&g, 1, std::slice::from_ref(&order)).unwrap();
+        order.outcome = OrderOutcome::Dropped;
+        rows.read(&g, 2, std::slice::from_ref(&order)).unwrap();
+        assert_eq!(
+            rows.totals(),
+            vec![
+                json!({"kind":"swap","direction":"incoming","committed":0,"dropped":1,"skipped":0}),
+                json!({"kind":"swap","direction":"others","committed":1,"dropped":0,"skipped":0}),
+                json!({"kind":"swap","direction":"outgoing","committed":0,"dropped":0,"skipped":1}),
+            ]
+        );
+        for bad in [
+            items("iron"),
+            items("unlisted"),
+            Box::new(DealItems {
+                diplomatic_favor: 1.,
+                ..Default::default()
+            }),
+            Box::new(DealItems {
+                gold_per_turn: 1.,
+                ..Default::default()
+            }),
+            Box::new(DealItems {
+                gold: 1.,
+                ..Default::default()
+            }),
+            Box::new(DealItems {
+                cities: vec![3],
+                ..Default::default()
+            }),
+            Box::new(DealItems {
+                captured_spies: vec![5],
+                ..Default::default()
+            }),
+        ] {
+            let mut orders = Market::default();
+            let mut violation = order.clone();
+            violation.planned = Action::Trade {
+                player: 2,
+                offer: bad.clone(),
+                request: items("wine"),
+            };
+            assert!(orders.read(&g, 0, &[violation]).is_err());
+            let mut violation = receipt(swap.clone());
+            violation.bound = Some(Action::PeaceTerms {
+                player: 2,
+                offer: items("wine"),
+                request: bad.clone(),
+            });
+            assert!(orders.read(&g, 0, &[violation]).is_err());
+            assert!(quote(
+                &g,
+                &Action::PeaceTerms {
+                    player: 2,
+                    offer: items("wine"),
+                    request: bad
+                }
+            )
+            .is_err());
+        }
+    }
+    #[test]
+    fn a_delegation_is_separate_from_paying_for_a_pact() {
+        let g = Game::new_full(3, 42, 28, 713035, 250, 0, false);
+        let offer = |alliance: &str, gold: f64| Action::ProposeDeal {
+            player: 1,
+            give_gold: 0.,
+            give_gpt: 0.,
+            request_gold: gold,
+            request_gpt: 0.,
+            open_borders: false,
+            friendship: false,
+            peace: false,
+            alliance: Some(alliance.into()),
+        };
+        assert!(quote(&g, &offer("military", 0.)).is_err());
+        assert!(quote(&g, &offer("economic", 1.)).is_err());
+        assert_eq!(quote(&g, &offer("economic", 0.)), Ok(Some(("proposal", 1))));
+        assert_eq!(quote(&g, &Action::SendDelegation { player: 1 }), Ok(None));
+        assert!(quote(
+            &g,
+            &Action::DemandGold {
+                player: 1,
+                gold: 10.
+            }
+        )
+        .is_err());
+    }
     #[test]
     fn the_clock_estimate_uses_surviving_majors_and_regular_turn_boundaries() {
         for (first, last, base) in [
