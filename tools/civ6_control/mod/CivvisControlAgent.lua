@@ -9837,24 +9837,68 @@ end
 -- Lua's 200-local ceiling.
 CivvisMenus = {};
 
+-- CivicsTree.lua:2407 checks the live capability. Some rulesets expose
+-- only the setup flag or the capability row. Check them independently.
+CivvisMenus.treeShuffled = function()
+	local mode = try(function()
+		return GameConfiguration and GameConfiguration.GetValue
+			and GameConfiguration.GetValue("GAMEMODE_TREE_RANDOMIZER");
+	end);
+	if mode == true or mode == 1 then return true; end
+	local active = try(function()
+		return GameCapabilities and GameCapabilities.HasCapability
+			and GameCapabilities.HasCapability("CAPABILITY_TREE_RANDOMIZER");
+	end);
+	if active == true or active == 1 then return true; end
+	return try(function()
+		return GameInfo ~= nil and GameInfo.Capabilities ~= nil
+			and GameInfo.Capabilities["CAPABILITY_TREE_RANDOMIZER"] ~= nil;
+	end, false) == true;
+end
+
+-- Resolve each stable player manager method once per observation. Keep
+-- every invocation protected so one bad node loses just that answer.
+CivvisMenus.nodeReader = function(manager, method)
+	local read = try(function() return manager[method]; end);
+	return function(index)
+		if not read then return nil; end
+		local ok, value = pcall(read, manager, index);
+		if ok then return value; end
+		CivvisK.noteError(value, "try");
+		return nil;
+	end
+end
+
+-- A prerequisite often appears in several paths. Keep both true and
+-- false answers within one seat's one observation. The graph's outer try
+-- still drops the whole graph if its visibility API is unavailable.
+CivvisMenus.treeVisibility = function(manager, method)
+	local shown = {};
+	return function(index)
+		if index == nil then return false; end
+		if shown[index] == nil then shown[index] = manager[method](manager, index) == true; end
+		return shown[index];
+	end
+end
+
+-- An unreadable shuffled node cannot be named by its price or boost.
+CivvisMenus.shown = function(visible, index)
+	local ok, answer = pcall(visible, index);
+	return ok and answer == true;
+end
+
 -- TechTree.lua:1112/1114 reads these for every node, including locked and
 -- non-current technologies. The host progress already includes earned boosts.
 -- Under Tech & Civic Shuffle (`GAMEMODE_TREE_RANDOMIZER` /
 -- `CAPABILITY_TREE_RANDOMIZER`), never export unrevealed nodes
 -- (`TechTree.lua:1248`, `IsTechRevealed == false`) so hidden shuffled costs
 -- cannot leak through the state snapshot.
-CivvisMenus.research_quote = function(techs, row)
+CivvisMenus.research_quote = function(techs, row, visible)
 	if techs == nil then return nil; end
-	local shuffle = try(function()
-		local m = GameConfiguration.GetValue("GAMEMODE_TREE_RANDOMIZER");
-		if m == true or m == 1 then return true; end
-		return GameInfo ~= nil and GameInfo.Capabilities ~= nil
-			and GameInfo.Capabilities["CAPABILITY_TREE_RANDOMIZER"] ~= nil;
-	end, false) == true;
-	if shuffle and techs.IsTechRevealed ~= nil
-			and try(function() return techs:IsTechRevealed(row.Index); end, true) == false then
-		return nil;
+	if visible == nil and CivvisMenus.treeShuffled() then
+		visible = CivvisMenus.treeVisibility(techs, "IsTechRevealed");
 	end
+	if visible and not CivvisMenus.shown(visible, row.Index) then return nil; end
 	local quote = try(function()
 		return { t = row.TechnologyType,
 			c = techs:GetResearchCost(row.Index),
@@ -9870,28 +9914,30 @@ end
 -- CivilopediaPage_Technology.lua:15/49 reads the live graph, whose future-era
 -- prerequisites can differ from the database. Observe only revealed nodes and
 -- revealed prerequisites. This diagnostic does not choose or queue research.
-CivvisMenus.research_tree = function(techs)
+CivvisMenus.research_tree = function(techs, visible)
 	if techs == nil then return nil; end
 	return try(function()
 		local nodes = Game.GetTechs():GetActiveTechNodes();
 		if type(nodes) ~= "table" then return nil; end
-		local out = {};
+		local eligible = CivvisMenus.nodeReader(techs, "CanResearch");
+		visible = visible or CivvisMenus.treeVisibility(techs, "IsTechRevealed");
+		local rows, out = GameInfo.Technologies, {};
 		for _, node in ipairs(nodes) do
-			local row = GameInfo.Technologies[node.TechType];
-			if row ~= nil and techs:IsTechRevealed(row.Index) == true
+			local row = rows[node.TechType];
+			if row ~= nil and visible(row.Index)
 				and type(node.PrereqTechTypes) == "table" then
 				local prereqs, complete = {}, true;
 				for _, index in ipairs(node.PrereqTechTypes) do
-					local prereq = GameInfo.Technologies[index];
-					if prereq == nil or techs:IsTechRevealed(prereq.Index) ~= true then
+					local prereq = rows[index];
+					if prereq == nil or not visible(prereq.Index) then
 						complete = false;
 						break;
 					end
 					prereqs[#prereqs + 1] = prereq.TechnologyType;
 				end
 				if complete then
-					table.sort(prereqs);
-					local can = try(function() return techs:CanResearch(row.Index); end);
+					if #prereqs > 1 then table.sort(prereqs); end
+					local can = eligible(row.Index);
 					local record = { t = row.TechnologyType, requires = prereqs };
 					if type(can) == "boolean" then record.can_research = can; end
 					out[#out + 1] = record;
@@ -9906,28 +9952,30 @@ end
 -- CivilopediaPage_Civic.lua:15/45 reads the live civic graph, whose future-era
 -- or Tech & Civic Shuffle prerequisites can differ from the database. Observe
 -- only revealed nodes and revealed prerequisites without leaking hidden civics.
-CivvisMenus.civic_tree = function(culture)
+CivvisMenus.civic_tree = function(culture, visible)
 	if culture == nil then return nil; end
 	return try(function()
 		local nodes = Game.GetCulture():GetActiveCivicNodes();
 		if type(nodes) ~= "table" then return nil; end
-		local out = {};
+		local eligible = CivvisMenus.nodeReader(culture, "CanProgress");
+		visible = visible or CivvisMenus.treeVisibility(culture, "IsCivicRevealed");
+		local rows, out = GameInfo.Civics, {};
 		for _, node in ipairs(nodes) do
-			local row = GameInfo.Civics[node.CivicType];
-			if row ~= nil and culture:IsCivicRevealed(row.Index) == true
+			local row = rows[node.CivicType];
+			if row ~= nil and visible(row.Index)
 				and type(node.PrereqCivicTypes) == "table" then
 				local prereqs, complete = {}, true;
 				for _, index in ipairs(node.PrereqCivicTypes) do
-					local prereq = GameInfo.Civics[index];
-					if prereq == nil or culture:IsCivicRevealed(prereq.Index) ~= true then
+					local prereq = rows[index];
+					if prereq == nil or not visible(prereq.Index) then
 						complete = false;
 						break;
 					end
 					prereqs[#prereqs + 1] = prereq.CivicType;
 				end
 				if complete then
-					table.sort(prereqs);
-					local can = try(function() return culture:CanProgress(row.Index); end);
+					if #prereqs > 1 then table.sort(prereqs); end
+					local can = eligible(row.Index);
 					local record = { t = row.CivicType, requires = prereqs };
 					if type(can) == "boolean" then record.can_progress = can; end
 					out[#out + 1] = record;
@@ -13734,17 +13782,19 @@ local function exportState(player, pid, turn, frame, eventKind)
 	local research_quotes = {};
 	CivvisExportClock.mark("minors");
 	local ptechs = try(function() return player:GetTechs(); end);
+	local shuffle = CivvisMenus.treeShuffled();
+	local techVisible = shuffle and CivvisMenus.treeVisibility(ptechs, "IsTechRevealed");
 	if ptechs ~= nil then
+		local completed = CivvisMenus.nodeReader(ptechs, "HasTech");
+		local boosted = CivvisMenus.nodeReader(ptechs, "HasBoostBeenTriggered");
 		for row in GameInfo.Technologies() do
-			if try(function() return ptechs:HasTech(row.Index); end, false) then
+			if completed(row.Index) then
 				techs[#techs + 1] = row.TechnologyType;
-			else
-				if try(function()
-					return ptechs:HasBoostBeenTriggered(row.Index);
-				end, false) then
+			elseif not shuffle or CivvisMenus.shown(techVisible, row.Index) then
+				if boosted(row.Index) then
 					boosted_techs[#boosted_techs + 1] = row.TechnologyType;
 				end
-				local quote = CivvisMenus.research_quote(ptechs, row);
+				local quote = CivvisMenus.research_quote(ptechs, row, techVisible);
 				if quote ~= nil then research_quotes[#research_quotes + 1] = quote; end
 			end
 		end
@@ -13764,13 +13814,14 @@ local function exportState(player, pid, turn, frame, eventKind)
 	end
 	local inspiration_progress;
 	local pculture = try(function() return player:GetCulture(); end);
+	local civicVisible = shuffle and CivvisMenus.treeVisibility(pculture, "IsCivicRevealed");
 	if pculture ~= nil then
+		local completed = CivvisMenus.nodeReader(pculture, "HasCivic");
+		local boosted = CivvisMenus.nodeReader(pculture, "HasBoostBeenTriggered");
 		for row in GameInfo.Civics() do
-			if try(function() return pculture:HasCivic(row.Index); end, false) then
+			if completed(row.Index) then
 				civics[#civics + 1] = row.CivicType;
-			elseif try(function()
-				return pculture:HasBoostBeenTriggered(row.Index);
-			end, false) then
+			elseif (not shuffle or CivvisMenus.shown(civicVisible, row.Index)) and boosted(row.Index) then
 				boosted_civics[#boosted_civics + 1] = row.CivicType;
 				-- CivicsTree.lua:1288-1289 reads both fields on each node.
 				-- The progress already includes the Inspiration, even if
@@ -14366,10 +14417,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 		research = research,
 		research_progress = research_progress,
 		research_quotes = research_quotes,
-		research_tree = CivvisMenus.research_tree(ptechs),
+		research_tree = CivvisMenus.research_tree(ptechs, techVisible),
 		civic = civic,
 		civic_progress = civic_progress,
-		civic_tree = CivvisMenus.civic_tree(pculture),
+		civic_tree = CivvisMenus.civic_tree(pculture, civicVisible),
 		government = government,
 		used_governments = used_governments,
 		pantheon = pantheon,
