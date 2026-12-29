@@ -176,6 +176,12 @@ local LENS_LAYERS = {
 	"Power_Lens",
 };
 local yields, hidden = {}, {};
+-- Hide the HUD across the whole wait when requested. Each individual
+-- handoff still owns its input, audio, notification and privacy guard.
+local hideHUD, waitHUD = false, nil;
+local function heldIcon(layer)
+	return waitHUD and (layer == yields.Yield_Icons or layer == yields.City_Yields);
+end
 -- MinimapPanel.lua:449-491 plays a sound and repaints the map on
 -- each layer toggle. Only these four layers paint once on activation.
 -- Recheck the person's actual layers before borrowing the seat. Water
@@ -251,16 +257,51 @@ local function reselect(open)
 end
 -- A new UI context may load before the old one's shutdown. Retire the
 -- old guard first. Its delayed callbacks must leave the next game alone.
-local function restore()
+local function restore(finish)
 	if X.CivvisSoloRestore ~= restore then return; end
 	X.CivvisSoloViewer, X.CivvisSoloHandoff = nil, nil;
-	for layer in pairs(hidden) do pcall(restoreYield, layer); end
+	if finish and waitHUD then
+		for layer, pos in pairs(waitHUD.offsets) do
+			pcall(function() layer:SetOffsetVal(pos[1], pos[2]); end);
+		end
+		waitHUD = nil;
+		if Controls.TurnWait then Controls.TurnWait:SetHide(true); end
+	end
+	for layer in pairs(hidden) do
+		if not heldIcon(layer) then pcall(restoreYield, layer); end
+	end
 	for bus in pairs(muted) do pcall(volume, bus, false); end
-	if not next(hidden) and not next(muted) then X.CivvisSoloRestore = nil; end
+	if not waitHUD and not next(hidden) and not next(muted) then X.CivvisSoloRestore = nil; end
 end
 if X.CivvisSoloRestore then
-	pcall(X.CivvisSoloRestore);
+	pcall(X.CivvisSoloRestore, true);
 	X.CivvisSoloViewer, X.CivvisSoloHandoff, X.CivvisSoloRestore = nil, nil, nil;
+end
+local function betweenTurns(open, ending)
+	if waitHUD then
+		-- The person becomes local again after *each* switch. Only the
+		-- active turn ends the wait, including a refused End Turn.
+		if (open and not ending) or view or X.CivvisSoloHandoff or Game.GetLocalPlayer() ~= waitHUD.me then return; end
+		local p = Players[waitHUD.me];
+		if ending or not p or p:IsTurnActive() or not p:IsAlive() or not CivvisSoloLive() then restore(true); end
+	elseif type(open) == "table" and open.person ~= nil and not shows("EndGameMenu") then
+		waitHUD = { me = open.person, offsets = {} };
+		X.CivvisSoloRestore = restore;
+		-- InGame.lua's bulk show after a popup resets SetHide. Move the
+		-- controls and their hit targets together. Leave the map input,
+		-- diplomacy, popup and menu contexts in place (InGame.xml).
+		for _, group in ipairs({"HUD", "TopLevelHUD", "PartialScreens", "WorldViewControls"}) do
+			pcall(function()
+				local layer = ContextPtr:LookUpControl("/InGame/" .. group);
+				if not layer then return; end
+				local x, y = layer:GetOffsetX(), layer:GetOffsetY();
+				waitHUD.offsets[layer] = {x, y};
+				layer:SetOffsetVal(x, 30000);
+			end);
+		end
+		if UILens then pcall(hideYield, "Yield_Icons"); pcall(hideYield, "City_Yields"); end
+		if Controls.TurnWait then Controls.TurnWait:SetHide(false); end
+	end
 end
 local function protect(brief)
 	X.CivvisSoloViewer, X.CivvisSoloRestore = view.me, restore;
@@ -279,7 +320,7 @@ local function endView()
 	for layer, alpha in pairs(view.layers) do pcall(function() layer:SetAlpha(alpha); end); end
 	if view.details then pcall(function() view.details:SetHide(false); end); end
 	view = nil;
-	if Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
+	if not waitHUD and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
 end
 local function beginView(open, brief, paint)
 	if cfg.RequireHarness ~= true then return; end
@@ -386,7 +427,7 @@ local function updateView(open, dt)
 	elseif view.back or (thinks(open) and not UI.IsProcessingMessages()) then
 		if heldKeys then pcall(keys, false); end
 		restore();
-		if view.back == nil and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
+		if not waitHUD and view.back == nil and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
 		view.back = (view.back or 0) + dt;
 		if view.back >= FADE then endView(); return; end
 		fade(view.back / FADE);
@@ -395,14 +436,14 @@ local function updateView(open, dt)
 		protect();
 	end
 	view.dark = view.dark + dt;
-	if view.dark >= PATIENCE and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(false); end
+	if not waitHUD and view.dark >= PATIENCE and Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(false); end
 end
 if cfg.RequireHarness == true then
 	if Events.Camera_Updated then Events.Camera_Updated.Add(keepMap); end
 	if Events.LensLayerOn then
 		Events.LensLayerOn.Add(function(layer)
 			-- A minimap or lens refresh can happen between frames.
-			if X.CivvisSoloRestore == restore and X.CivvisSoloViewer and hidden[layer] ~= nil then
+			if X.CivvisSoloRestore == restore and (X.CivvisSoloViewer or heldIcon(layer)) and hidden[layer] ~= nil then
 				pcall(UILens.ToggleLayerOff, layer);
 			end
 		end);
@@ -530,6 +571,7 @@ end
 if ContextPtr.SetShutdown then
 	ContextPtr:SetShutdown(function()
 		endView();
+		restore(true);
 		if X.CivvisSoloMark == thisMark then
 			if cfg.SoloEmbedded == true then CivvisEmbedded.shutdown(); end
 			X.CivvisSoloApp = nil;
@@ -1343,6 +1385,8 @@ ContextPtr:SetUpdate(function(dt)
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
 	updateView(open, dt);
+	-- A slow handoff can finish on the first frame of our own turn.
+	if hideHUD then betweenTurns(open); end
 	if cfg.RequireHarness == true then pcall(gaze.watch, open, dt); end
 	if deal ~= nil and (type(open) ~= "table" or open.seat ~= deal.seat) then
 		-- Its turn is over all the same.
@@ -1362,7 +1406,10 @@ ContextPtr:SetUpdate(function(dt)
 	end
 	-- Civ VI stands still behind the end of the game, in the middle of the winner's turn,
 	-- until the person leaves or plays on (single-20261224T124449Z t140).
-	if shows("EndGameMenu") then return; end
+	if shows("EndGameMenu") then
+		if waitHUD then betweenTurns(open, true); end
+		return;
+	end
 	if open.sweep and not open.close and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then
 		if not pcall(open.sweep) then open.sweep = nil; end
 	end
@@ -1437,6 +1484,7 @@ Events.LocalPlayerTurnBegin.Add(function()
 	end
 	local me = home();
 	if me == nil then return; end
+	if waitHUD then betweenTurns(nil); end
 	local nextSeat = X.CivvisSoloAfter(me);
 	if nextSeat ~= nil and PlayerConfigurations[nextSeat]:GetSlotStatus() == SlotStatus.SS_TAKEN then
 		X.CivvisSoloMark(nextSeat, false);
@@ -1748,6 +1796,10 @@ local function show()
 		retryRoster = nil;
 		if ok then
 			playing = found == true;
+			if playing then
+				local got, value = pcall(GameConfiguration.GetValue, "CIVVIS_HIDE_HUD");
+				hideHUD = got and (value == true or value == 1);
+			end
 			if playing and canPair then pcall(function() LuaEvents.CivvisSoloPlaying(); end); end
 		else
 			X.CivvisSoloSeats, X.CivvisAiFixRest, rest = {}, nil, nil;
