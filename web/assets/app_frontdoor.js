@@ -61,20 +61,33 @@ function fdOtherLeader(civ, leader) {
   return pools.flatMap(pool => pool.other_leaders || [])
     .find(entry => entry.civ === civ && entry.leader === leader)?.note || "";
 }
-// "Royal Road: +1 gold and +2 combat strength" reads better split.
-function fdAbility(civ, leader = "") {
+// Strip engine trait citations and audit-only modelling clauses from a civ/leader note.
+function fdCleanAbilityNote(civ, leader = "") {
   // A note can end by citing the engine's trait ids, or by saying which part
   // of the civilization is modelled: both are for the audit and not for a
   // player. They stay in the data: its fingerprint is audited.
   // Its second line is the usual leader's.
   const other = fdOtherLeader(civ, leader);
   const whole = fdCivRules(civ)?.note || "";
-  const note = (other ? `${whole.split("\n")[0]}\n${other}` : whole).replace(/\s*\((?=[^)]*_)[A-Z0-9_ +]+\)/g, "")
+  return (other ? `${whole.split("\n")[0]}\n${other}` : whole)
+    .replace(/\s*\((?=[^)]*_)[A-Z0-9_ +]+\)/g, "")
     .replace(/; [^;.:]*\bis(?: not)?(?: modelled(?: yet)?)?(?=[;.]|$)/g, "");
-  const colon = note.indexOf(":");
-  const sentence = text => text.charAt(0).toUpperCase() + text.slice(1);
-  return colon < 0 ? {name: "", text: sentence(note)}
-    : {name: note.slice(0, colon), text: sentence(note.slice(colon + 1).trim())};
+}
+function fdSplitAbility(line) {
+  const trimmed = line.trim();
+  const colon = trimmed.indexOf(":");
+  const sentence = text => text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
+  return colon < 0 ? {name: "", text: sentence(trimmed)}
+    : {name: trimmed.slice(0, colon).trim(), text: sentence(trimmed.slice(colon + 1).trim())};
+}
+// "Royal Road: +1 gold and +2 combat strength" reads better split.
+function fdAbility(civ, leader = "") {
+  return fdSplitAbility(fdCleanAbilityNote(civ, leader));
+}
+// Civilization and leader abilities sit on separate lines in the data; render each
+// with its own heading instead of running the leader ability inline.
+function fdAbilities(civ, leader = "") {
+  return fdCleanAbilityNote(civ, leader).split("\n").map(line => line.trim()).filter(Boolean).map(fdSplitAbility);
 }
 function fdGameDifficulty(game) {
   const players = (game.players || []).filter(p => !p.is_minor && !p.is_barbarian).length;
@@ -110,7 +123,7 @@ function fdRivalsNote(name, difficulty) {
   if (row) return FD_ESCAPE(row.blurb || "");
   const hard = (RULES?.difficulties?.[difficulty]?.order ?? 0) > (RULES?.difficulties?.prince?.order ?? 3);
   return "Each rival goes for a victory of its own and plays as well as it can." + (first && !hard
-    ? `<div>For a first game, pick <button type="button" class="fd-link" id="fd-first-rivals">${FD_ESCAPE(first.username || first.name)}</button></div>` : "");
+    ? ` <div>For a first game, pick <button type="button" class="fd-link" id="fd-first-rivals">${FD_ESCAPE(first.username || first.name)}</button></div>` : "");
 }
 function fdSelectOptions(id) {
   return [...(fdElement(id)?.options || [])]
@@ -153,7 +166,7 @@ function fdRenderLeaders() {
   const tile = (pick, title, sub, crest) =>
     `<button type="button" class="fd-leader${fdChoice === pick ? " on" : ""}" role="radio" ` +
     `aria-checked="${fdChoice === pick}" data-pick="${FD_ESCAPE(pick)}">${crest}` +
-    `<span class="fd-leader-text"><b>${FD_ESCAPE(title)}</b><small>${FD_ESCAPE(sub)}</small></span></button>`;
+    `<span class="fd-leader-text"><b>${FD_ESCAPE(title)}</b> <small>${FD_ESCAPE(sub)}</small></span></button>`;
   grid.innerHTML =
     (needle ? "" : tile("", "Random", "Surprise me",
       `<span class="fd-crest fd-crest-random" aria-hidden="true"><span>?</span></span>`)) +
@@ -172,12 +185,13 @@ function fdRenderDossier() {
   }
   const leader = fdLeaders().find(entry => entry.pick === fdChoice);
   const civ = leader?.civ || fdChoice;
-  const ability = fdAbility(civ, leader?.leader);
+  const abilities = fdAbilities(civ, leader?.leader);
   box.innerHTML = fdCrest(civ, "fd-crest-large") +
     `<div class="fd-dossier-text"><h3>${FD_ESCAPE(leader ? leaderLabel(leader) : fdChoice)}</h3>` +
     `<p class="fd-dossier-sub">leads ${FD_ESCAPE(civ)}</p>` +
-    (ability.name ? `<p class="fd-ability"><b>${FD_ESCAPE(ability.name)}</b> ${FD_ESCAPE(ability.text)}</p>`
-      : (ability.text ? `<p class="fd-ability">${FD_ESCAPE(ability.text)}</p>` : "")) + `</div>`;
+    abilities.map(ability => ability.name
+      ? `<p class="fd-ability"><b>${FD_ESCAPE(ability.name)}</b> ${FD_ESCAPE(ability.text)}</p>`
+      : `<p class="fd-ability">${FD_ESCAPE(ability.text)}</p>`).join("") + `</div>`;
 }
 const FD_MIRRORS = [["fd-rivals", "rivalstrategy"], ["fd-map", "maptype"], ["fd-size", "np"], ["fd-speed", "gamespeed"]];
 function fdRenderOptions() {
@@ -295,12 +309,13 @@ async function fdSaveGame() {
 function fdShowIntro() {
   const me = state?.players?.[0];
   if (!me || SPEC || state.turn !== 1) return;
-  const ability = fdAbility(me.civ, me.leader);
+  const abilities = fdAbilities(me.civ, me.leader);
   fdElement("fd-intro-crest").innerHTML = fdCrest(me.civ, "fd-crest-large");
   fdElement("fd-intro-kicker").textContent = `${me.civ} · ${fdGameDifficulty(state)}`;
   fdElement("fd-intro-leader").textContent = me.leader || me.civ;
-  fdElement("fd-intro-ability").innerHTML = ability.name
-    ? `<b>${FD_ESCAPE(ability.name)}</b> ${FD_ESCAPE(ability.text)}` : FD_ESCAPE(ability.text);
+  fdElement("fd-intro-ability").innerHTML = abilities.map(ability =>
+    `<span class="fd-ability-part">${ability.name ? `<b>${FD_ESCAPE(ability.name)}</b> ` : ""}${FD_ESCAPE(ability.text)}</span>`
+  ).join(" ");
   fdElement("fd-intro-goal").textContent =
     "Found your capital, then build, research and expand. Right-click or tap a tile to move a unit." +
     (matchMedia("(hover: none)").matches ? " Press and hold a button to read what it does." : "");
@@ -344,8 +359,13 @@ function fdWire() {
     fdSet("humanplayers", "single");
     fdSet("leader", fdChoice);
     closeFrontDoor();
+    if (typeof togglePanel === "function") togglePanel(false);
     const setup = fdElement("setupsec");
-    if (setup) { setup.open = true; setup.scrollIntoView?.({block: "nearest"}); }
+    if (setup) {
+      if (typeof openSidebarSection === "function") openSidebarSection(setup);
+      else setup.open = true;
+      setup.scrollIntoView?.({block: "nearest"});
+    }
   };
   fdElement("fd-leaders").addEventListener("click", event => {
     const tile = event.target.closest(".fd-leader");

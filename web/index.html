@@ -2019,6 +2019,8 @@
   .dossier-btn:hover { border-color: #7fa294; color: #fff; }
   .dossier-ability { margin: 0 2px 7px; color: #cfdad4; font-size: var(--type-small); line-height: 1.4; }
   .dossier-ability b { color: var(--gold-bright); }
+  .dossier-ability-part { display: block; }
+  .dossier-ability-part + .dossier-ability-part { margin-top: 5px; }
   .dossier-grid { display: grid; grid-template-columns: 1.1fr .85fr 1fr 1.15fr; gap: 6px; }
   .dossier-section { min-width: 0; padding: 6px 7px; border: 1px solid #ffffff0d; border-radius: 7px; background: #04100db8; }
   .dossier-section h4 { margin: 0 0 4px; color: #93a79f; font-size: var(--type-label); font-weight: 850; letter-spacing: .10em; text-transform: uppercase; }
@@ -7129,6 +7131,7 @@
   .fd-dossier-sub { margin: 3px 0 8px; font-size: 13px; color: #a9bbb4; }
   .fd-ability { margin: 0; font-size: 14px; line-height: 1.42; color: #dbe5e0; }
   .fd-ability b { display: block; color: var(--gold-bright); }
+  .fd-ability + .fd-ability { margin-top: 8px; }
   .fd-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #a9bbb4; }
   .fd-field select { padding: 9px 10px; border-radius: 8px; color: #edf3f0; background: #0c1a16; border: 1px solid #36504680;
     font-size: 14px; letter-spacing: 0; text-transform: none; }
@@ -7165,6 +7168,8 @@
   .fd-begin-card h2 { margin: 0; font: 600 30px/1.1 Georgia, "Times New Roman", serif; color: var(--gold-bright); }
   .fd-intro-ability { margin: 6px 0 0; font-size: 15px; line-height: 1.45; color: #dbe5e0; }
   .fd-intro-ability b { display: block; color: var(--gold-bright); }
+  .fd-intro-ability .fd-ability-part { display: block; }
+  .fd-intro-ability .fd-ability-part + .fd-ability-part { margin-top: 8px; }
   .fd-intro-goal { margin: 6px 0 10px; font-size: 13px; line-height: 1.45; color: #a9bbb4; }
   #fd-intro-go {
     padding: 12px 34px; border-radius: 10px; cursor: pointer; font-size: 15px; font-weight: 700;
