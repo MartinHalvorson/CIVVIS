@@ -25,7 +25,7 @@ import time
 import civ6_embedded_orders as worker
 from civ6_control import solo
 
-DRIVER = r"""
+DRIVER = worker.LUA_IO + r"""
 function include(name) dofile(name..".lua") end
 local clock = os.clock
 local start = clock()
@@ -35,13 +35,14 @@ local seats, ticks = {}, 0
 local function tick() ticks = ticks + 1 end
 for line in io.lines() do
     local seat, length = line:match("^(%d+) (%d+)$")
-    local request = assert(io.read(tonumber(length)))
+    local request = readBytes(tonumber(length))
     ticks = 0
     start = clock()
     local ai = seats[seat] or CivvisPlanner.new(tonumber(seat), tick)
     seats[seat] = ai
     local out = ai:decide(request, tick)
     local elapsed = clock() - start
+    out = quoteReply(out)
     print(elapsed, ticks, #out)
     io.write(out)
 end
@@ -101,11 +102,12 @@ def trial_requests(path: Path, stream):
 
 
 def write_request(stream, digest, seat, message):
-    frame = f"{seat} {len(message)}\n".encode()
-    stream.write(frame)
-    stream.write(message)
-    digest.update(frame)
+    # Keep the receipt about the game bytes, before quoting for Lua.
+    digest.update(f"{seat} {len(message)}\n".encode())
     digest.update(message)
+    data = worker.lua_request(message)
+    stream.write(f"{seat} {len(data)}\n".encode())
+    stream.write(data)
 
 
 def requests(events, agent, stream):
@@ -123,7 +125,7 @@ def requests(events, agent, stream):
 def measure(content, stream, stamps, expected):
     stream.seek(0)
     start = time.perf_counter()
-    run = subprocess.run(["lua5.1", "-e", DRIVER], cwd=content, stdin=stream,
+    run = subprocess.run([worker.lua_command(), "-e", DRIVER], cwd=content, stdin=stream,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     wall = time.perf_counter() - start
     if run.returncode:
@@ -135,8 +137,9 @@ def measure(content, stream, stamps, expected):
     kinds = Counter()
     for i, stamp in enumerate(stamps):
         cpu, count, size = output.readline().split()
-        answer = output.read(int(size))
-        if len(answer) != int(size) or (expected is not None and answer != expected[i]):
+        data = output.read(int(size))
+        answer = worker.lua_reply(data)
+        if len(data) != int(size) or (expected is not None and answer != expected[i]):
             raise ValueError(f"different planner reply on turn {stamp['turn']} frame {stamp['frame']}")
         kinds.update(worker.order_counts(worker.tsv_orders(answer, stamp)))
         answers.append(answer)

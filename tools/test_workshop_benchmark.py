@@ -1,6 +1,7 @@
 """The paired Workshop timing report must reject changed moves and count replans."""
 import contextlib
 import gzip
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -119,6 +120,26 @@ class Benchmark(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "inconsistent seat or plan"):
             bench.compare(self.old, self.new, None, None, 1, trial=path)
 
+    def test_text_mode_keeps_the_recorded_bytes_and_request_receipt(self):
+        # A Windows capture can contain CRLF alongside the game's LF. The
+        # request digest and the planner must both see the original bytes.
+        data = b"private ~n~r~~\x1a\r\n\r\n"
+        reply = b"1\t0\t1\nunit\t5\tkeep\t1\t0\n"
+        (self.old / "CivvisPlanner.lua").write_text(r"""
+            CivvisPlanner = {new=function()
+                return {decide=function(self, data)
+                    assert(data=="private ~n~r~~\026\r\n\r\n")
+                    return "1\t0\t1\nunit\t5\tkeep\t1\t0\n"
+                end}
+            end}
+        """)
+        digest = hashlib.sha256()
+        with tempfile.TemporaryFile() as stream:
+            bench.write_request(stream, digest, 3, data)
+            answers, _ = bench.measure(self.old, stream, [dict(seat=3, turn=1, frame=0)], [reply])
+        self.assertEqual(answers, [reply])
+        self.assertEqual(digest.digest(), hashlib.sha256(f"3 {len(data)}\n".encode() + data).digest())
+
     def test_trial_cli_saves_only_verified_games_and_separates_reload(self):
         import workshop_trial as trial
 
@@ -126,7 +147,8 @@ class Benchmark(unittest.TestCase):
         report.update(board={}, first=1)
         folder = game.parent / "recorded"
         args = ["trial", str(self.old), "--save-benchmark", str(folder), "--reload", "--lineup", "jack"]
-        with patch.object(sys, "platform", "darwin"), patch.object(sys, "argv", args), \
+        # Only the trial requires macOS. Keep the host's executable lookup.
+        with patch.object(trial, "sys", platform="darwin"), patch.object(sys, "argv", args), \
                 patch.object(trial, "verify"), patch.object(trial, "profile", contextlib.nullcontext), \
                 patch.object(trial, "Trial") as run, patch.object(trial.signal, "signal"), \
                 contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
@@ -141,8 +163,11 @@ class Benchmark(unittest.TestCase):
                 trial.main()
             self.assertFalse(folder.exists())
             run.return_value.exercise.side_effect = [dict(report), dict(report)]
-            trial.main()
-            self.assertEqual(folder.stat().st_mode & 0o077, 0)
+            with patch.object(Path, "mkdir", autospec=True, side_effect=Path.mkdir) as create:
+                trial.main()
+            create.assert_any_call(folder, mode=0o700)
+            if sys.platform != "win32":
+                self.assertEqual(folder.stat().st_mode & 0o077, 0)
             self.assertEqual({p.name for p in folder.iterdir()}, {"game.jsonl.gz", "resume.jsonl.gz"})
             with self.assertRaises(SystemExit):
                 trial.main()  # never overwrite a previous trial

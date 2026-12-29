@@ -269,6 +269,25 @@ capabilities["CAPABILITY_TREE_RANDOMIZER"] = { Capability = "CAPABILITY_TREE_RAN
 check("CAPABILITY_TREE_RANDOMIZER also hides unrevealed tech quote",
 	CivvisMenus.research_quote(techObj, { Index = 2, TechnologyType = "TECH_ASTROLOGY" }), nil)
 capabilities["CAPABILITY_TREE_RANDOMIZER"] = nil
+local hiddenTech = { Index = 2, TechnologyType = "TECH_ASTROLOGY" }
+local priceReads = 0
+local unknown = {
+	GetResearchCost = function() priceReads = priceReads + 1; return 100 end,
+	GetResearchProgress = function() priceReads = priceReads + 1; return 20 end,
+}
+shuffleValue = true
+check("no reveal API gives no shuffled price", CivvisMenus.research_quote(unknown, hiddenTech), nil)
+unknown.IsTechRevealed = function() return nil end
+check("unknown visibility gives no shuffled price", CivvisMenus.research_quote(unknown, hiddenTech), nil)
+unknown.IsTechRevealed = function() error("not ready") end
+check("a reveal error gives no shuffled price", CivvisMenus.research_quote(unknown, hiddenTech), nil)
+shuffleValue = false
+local oldCapabilities = rawget(_G, "GameCapabilities")
+GameCapabilities = { HasCapability = function(name) return name == "CAPABILITY_TREE_RANDOMIZER" end }
+unknown.IsTechRevealed = function() return false end
+check("live shuffle capability hides the price", CivvisMenus.research_quote(unknown, hiddenTech), nil)
+check("hidden prices never reach the reader", priceReads, 0)
+GameCapabilities = oldCapabilities
 
 -- 5. POLICY-SLOTS-01: slot normalization + single-card isAvailable guard
 check("SLOT_GREAT_PERSON normalizes to SLOT_WILDCARD",

@@ -1326,10 +1326,17 @@ What the page shows of it:
   rating: it moves no number in `data/strategy_elo.json`.
 
 A mirrored game of Civilization VI (`civvis play --mirror`, the page beside a
-validation game) is not a watched table and is dealt nobody. LEVEL-PLAYER-VERSION there says
-who is really at each seat: every rival reads **Lv 8 (Deity) Firaxis**, at
-whatever level the host reports (`strategies::civ6_ai_seat_json`), and our own seat reads
-the agent the live decider is playing, **Lv 4 (Prince) CIVVIS SwingVote** for
+validation game) shows the players the host reports. LEVEL-PLAYER-VERSION
+names Firaxis or the installed AI mod at the game's difficulty. When CIVVIS
+AI fix plays a rival, the observer reads that seat's saved assignment. For
+example, **Lv 8 (Deity) CIVVIS LeapOfFaith** keeps its name even if it
+changes goals. Older recordings without assignments keep the mod label.
+The Dev Playtesting mirror uses the victory lane configured for each
+CIVVIS Hot Seat worker. These names travel with the observer's standings
+and stay out of the decision snapshot. On narrow screens the strategy
+appears under the civilization when LEVEL-PLAYER-VERSION runs out of room.
+
+Our own seat reads **Lv 4 (Prince) CIVVIS SwingVote** for
 `--victory diplomatic` (`strategies::live_seat_json`). The names go with the
 victory as they do in Hot Seat and on the ELO tables: MoonshotMaven for
 Science, CultureShock for Culture, LeapOfFaith for Religion, SwingVote for

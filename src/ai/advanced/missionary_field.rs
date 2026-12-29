@@ -277,6 +277,7 @@ pub(super) struct ReligiousMarchContext {
     pub(super) apostle: super::apostle_evasion::ApostleMarchContext,
     pub(super) field_active: bool,
     pub(super) field_safe_legal_nbrs: Vec<Pos>,
+    pub(super) field_threats: Vec<BarbarianCaptureThreat>,
 }
 
 impl AdvancedAi {
@@ -292,6 +293,7 @@ impl AdvancedAi {
                 apostle,
                 field_active: false,
                 field_safe_legal_nbrs: Vec::new(),
+                field_threats: Vec::new(),
             };
         }
         let threats = self.religious_field_threats(g, pid, uid);
@@ -303,6 +305,7 @@ impl AdvancedAi {
                 apostle,
                 field_active: false,
                 field_safe_legal_nbrs: Vec::new(),
+                field_threats: Vec::new(),
             };
         }
         let current = g.units[&uid].pos;
@@ -318,6 +321,7 @@ impl AdvancedAi {
             apostle,
             field_active: true,
             field_safe_legal_nbrs,
+            field_threats: threats,
         }
     }
 
