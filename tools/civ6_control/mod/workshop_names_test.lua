@@ -28,7 +28,7 @@ local lua = set([[assert error getmetatable ipairs loadstring math next pairs pc
 -- All of these are used by Civ VI's own scripts, but for ExposedMembers, which it keeps for mods.
 local game = set([[Automation CityManager CityCommandResults CityOperationResults CityOperationTypes CityProductionDirectives
     ContextPtr Controls DB DealAgreementTypes DealDirection DealItemTypes DealManager DealProposalAction DealValidationResult
-    DefenseTypes DiplomacyManager DirectionTypes Events ExposedMembers Game GameConfiguration GameEvents GameInfo GlobalParameters
+    DefenseTypes DiplomacyManager DirectionTypes Events ExposedMembers Game GameCapabilities GameConfiguration GameEvents GameInfo GlobalParameters
     ImprovementBuilder InstanceManager KeyEvents Keys Locale LuaEvents Map MapLayers MilitaryFormationTypes Mouse
     NotificationManager PlayerConfigurations PlayerManager PlayerOperations Players PlayersVisibility TerrainManager UI UnitManager UnitOperationResults
     UnitOperationTypes Units WarTypes YieldTypes]])
@@ -114,7 +114,7 @@ assert(#wrong == 0, "nobody defines " .. table.concat(wrong, ", "))
 -- it. On 2026-12-26 the interface script began to ask for ContextPtr, which that check did not have. It stopped every game
 -- on the first line, and nobody saw it. So each name the two scripts read is one play.lua has, or stands here: the scripts
 -- ask whether it is there first, or read it in a trade with a person, which that check never holds.
-local absent = set("CityProductionDirectives DealAgreementTypes DealValidationResult LuaEvents PlayerOperations UI")
+local absent = set("CityProductionDirectives DealAgreementTypes DealValidationResult GameCapabilities LuaEvents PlayerOperations UI")
 if not built then
     local file = assert(io.open("tools/civ6_control/rivals/play.lua"))
     local offline = "\n" .. file:read("*a")

@@ -2090,6 +2090,11 @@ pub struct BasicAi {
     /// housing-bound. Those cities grow instead, and the fast cities raise
     /// the army.
     pub(crate) lent_military_floor_base: Option<f64>,
+    /// Optional fleet-size ceiling lent by [`AdvancedAi::delegated_cities`]
+    /// for Pangaea planning rules so a land war against a rival with a single
+    /// coastal town does not make idle ports churn out 6-8 warships. `None`
+    /// keeps [`BasicAi::desired_navy`] untouched.
+    pub(crate) lent_navy_cap: Option<usize>,
     /// A named domination seat must not let the delegated baseline governor
     /// build a Spaceport or launch project. The King Gran Colombia game won
     /// by Science at turn 229 while its public plan remained Conquest.
@@ -4195,6 +4200,7 @@ impl BasicAi {
             campus_buildings_first: false,
             nuclear_goal_needs_a_launcher: false,
             lent_military_floor_base: None,
+            lent_navy_cap: None,
             exclude_space_race: false,
             exclude_fossil_power: false,
             defer_low_impact_science_activation_paths: false,

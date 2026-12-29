@@ -572,3 +572,112 @@ fn active_capital_siege_holds_handover_for_short_grace_while_mere_war_does_not()
         "besieging a non-capital city does not delay handover"
     );
 }
+
+#[test]
+fn live_denouncement_on_weaker_reachable_rival_holds_handover_within_bounded_grace() {
+    let (mut g, mut ai) = stalled();
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.max_turns = g.game_speed.turn_limit();
+    g.difficulty = "immortal".to_string();
+    g.turn = 125;
+    ai.enable_stalled_conquest_takes_science();
+    ai.set_keeps_its_assignment();
+
+    let cap0 = g.cities[&g.player_city_ids(0)[0]].pos;
+    let rival_pos = g
+        .map
+        .tiles
+        .iter()
+        .filter(|(pos, tile)| {
+            (6..=10).contains(&g.wdist(**pos, cap0))
+                && tile.owner_city.is_none()
+                && !g.rules.is_water(tile)
+                && g.rules.is_passable(tile)
+        })
+        .map(|(pos, _)| *pos)
+        .min()
+        .expect("fixture: reachable rival tile");
+    g.place_city(1, rival_pos, None);
+    g.record_contact(0, 1);
+    g.players[0].denounced_since.insert(1, 122);
+    g.players[0].denounced_until.insert(1, 152);
+    for _ in 0..4 {
+        g.spawn_test_unit("musketman", 0, cap0);
+    }
+
+    assert_eq!(ai.active_war_denouncement(&g, 0), Some(1));
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(
+        ai.victory_target,
+        Some(VictoryTarget::Domination),
+        "active Formal War denouncement on a weaker reachable rival holds Domination inside grace"
+    );
+
+    // Grace expires strictly after the 6-turn denouncement window (and at grace_until).
+    g.turn = 129;
+    ai.hand_over_a_stalled_conquest(&g, 0);
+    assert_eq!(
+        ai.victory_target,
+        Some(VictoryTarget::Science),
+        "stale denouncement past the Formal War window releases handover cleanly"
+    );
+
+    // Frozen parity: non-planning controller never activates the denouncement grace.
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Domination);
+    frozen.victory_planning = false;
+    frozen.enable_stalled_conquest_takes_science();
+    frozen.set_keeps_its_assignment();
+    g.turn = 125;
+    assert_eq!(frozen.active_war_denouncement(&g, 0), None);
+}
+
+#[test]
+fn mature_six_city_domination_core_exits_expansion_with_military_edge() {
+    let mut g = Game::new_full(4, 48, 28, 91_009, 250, 0, false);
+    g.game_speed = crate::setup::GameSpeed::Online;
+    g.difficulty = "immortal".to_string();
+    for pid in 0..4 {
+        if let Some(settler) = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+        {
+            let _ = g.apply(pid, &Action::FoundCity { unit: settler });
+        }
+    }
+    g.turn = 90;
+    for rival in 1..4 {
+        g.record_contact(0, rival);
+    }
+    let cap = g.cities[&g.player_city_ids(0)[0]].pos;
+    let mut placed = 1usize;
+    for radius in 4..20 {
+        for pos in g.wdisk(cap, radius) {
+            if placed >= 6 {
+                break;
+            }
+            if g.map.get(pos).is_some_and(|t| {
+                t.owner_city.is_none() && g.rules.is_passable(t) && !g.rules.is_water(t)
+            }) && g.cities.values().all(|c| g.wdist(c.pos, pos) >= 4)
+            {
+                g.found_city_for(0, pos, None);
+                placed += 1;
+            }
+        }
+    }
+    assert_eq!(g.player_city_ids(0).len(), 6);
+    for _ in 0..6 {
+        g.spawn_test_unit("musketman", 0, cap);
+    }
+
+    let mut lane = AdvancedAi::targeting(VictoryTarget::Domination);
+    lane.enable_rapid_city_expansion_2();
+    lane.enable_expansion_scales_with_difficulty();
+    let plan = lane.assess(&g, 0);
+    assert!(plan.desired_cities > 6);
+    assert_eq!(
+        plan.strategy,
+        GrandStrategy::Conquest,
+        "a 6-city Domination core with a military edge exits Expansion before turn 125"
+    );
+}

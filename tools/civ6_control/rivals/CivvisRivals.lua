@@ -49,7 +49,8 @@ local function getSettings()
     if mode == "forward" then mode = "jack" end
     if not victories[mode] and mode ~= "jack" and mode ~= "strong" and mode ~= "split"
         and mode ~= "foundry" and mode ~= "site" then mode = "mixed" end
-    local speed = GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
+    local speed = GameInfo.GameSpeeds and GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
+    local speedMult = speed and tonumber(speed.CostMultiplier)
     local size = GameInfo.Maps[Map.GetMapSize()]
     local limit
     for row in GameInfo.Map_GreatPersonClasses() do
@@ -86,7 +87,7 @@ local function getSettings()
         scoreEnabled = GameInfo.Victories.VICTORY_SCORE ~= nil and Game.IsVictoryEnabled("VICTORY_SCORE"),
         enabled = enabled, mode = mode, limit = limit, seat = seat, seats = math.max(1, seats),
         duel = duel, seed = tonumber((GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED"))) or 0,
-        speed = speed and speed.CostMultiplier or 100,
+        speed = speedMult and speedMult > 0 and speedMult or 100,
         goal = tonumber(GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED) or 20,
     }
     config.openings = mixedOpenings(config, order, excluded)
@@ -186,7 +187,29 @@ local function assess(player, turn, entry)
     end
     s = s or observe(id, religion)
     s.age = math.floor(100 * math.max(0, turn - GameConfiguration.GetStartTurn()) / config.speed)
-    local cap = GameConfiguration.GetMaxTurns and GameConfiguration.GetMaxTurns() or 0
+    -- Base/Assets/Configuration/Data/SetupParameters.xml:39-40,110,172-174:
+    -- GAME_MAX_TURNS stays 500 at every speed unless GAME_TURN_LIMIT is TURNLIMIT_CUSTOM.
+    -- GAME_TURN_LIMIT is hashed (Hash="1"); match string, signed, and unsigned Civ VI MakeHash values
+    -- (DB.MakeHash exists only in the interface context, not in the gameplay engine).
+    local limitMode = GameConfiguration.GetValue and GameConfiguration.GetValue("GAME_TURN_LIMIT")
+    local cap
+    if limitMode == "TURNLIMIT_NONE" or limitMode == -2137446946 or limitMode == 2157520350 then
+        cap = 0
+    elseif limitMode == "TURNLIMIT_GAMESPEED" or limitMode == -554045265 or limitMode == 3740922031 then
+        local speedRow = GameInfo.GameSpeeds and GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
+        if speedRow and GameInfo.GameSpeed_Turns then
+            local total = 0
+            for row in GameInfo.GameSpeed_Turns() do
+                if row.GameSpeedType == speedRow.GameSpeedType then
+                    total = total + (tonumber(row.TurnsPerIncrement) or 0)
+                end
+            end
+            if total > 0 then cap = total end
+        end
+        cap = cap or math.floor(500 * config.speed / 100 + 0.5)
+    else
+        cap = GameConfiguration.GetMaxTurns and GameConfiguration.GetMaxTurns() or 0
+    end
     s.turnLimit = cap > 0 and 100 * cap / config.speed or 500
     s.founded, s.canFound = religion ~= nil, canFound
     s.statueOpen = GameInfo.Buildings.BUILDING_STATUE_LIBERTY ~= nil and not Game:GetProperty(statueKey)

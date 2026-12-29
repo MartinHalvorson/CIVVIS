@@ -187,24 +187,24 @@ function averageRow(key, label, value, name, signed = true, extra = "") {
 // The headings before the figures have one too: START 25, NOW 74 and score-82
 // say nothing to whoever has not met them, nor that the first two are per cent.
 const PLAYER_HUD_HEAD_EXPLAIN = {
-  player:"The level whose AI bonuses it gets, who made it, its name and its version's date. A player given none is at Lv 4 (Prince).",
+  player:"The level whose AI bonuses it gets, who made it, its name and its version’s date. A player given none is at Lv 4 (Prince).",
   elo:"How strong the player is, from rated games before this one. Lv 4 (Prince) is 1000.",
   elo_delta:"What its position now is worth in Elo, against the civs still in the game.",
   win_start:"Its chance of winning when the game began, in %.",
   win_delta:"Its chance of winning since the start: ↗ up, ↘ down, → about the same.",
-  win:"Its chance of winning now, in %, from its player's strength and how it stands on the board.",
+  win:"Its chance of winning now, in %, from its player’s strength and how it stands on the board.",
   closest_victory:"The victory it is nearest to and about how many turns away: score-82 is a Score victory in about 82 turns.",
   plan:"The victory its AI is playing for now.",
   age:"Its age this era, as in Civ 6: Dark, Normal, Golden or Heroic.",
   cities:"How many cities this civ holds. ✕ means it lost its capital.",
-  loyalty:"Average change in its cities' loyalty per turn. Below 0, cities slide toward breaking away.",
+  loyalty:"Average change in its cities’ loyalty per turn. Below 0, cities slide toward breaking away.",
   population:"Citizens across all its cities.",
   housing:"Average spare housing per city. Near 0 or below, cities grow slowly.",
   food:"Average food left per city after feeding its citizens. More means faster growth.",
   p10_happiness:"Happiness near the bottom of its cities (10th percentile), so one unhappy city does not set it. Click a cell to go to the city there.",
   happiness:"Average amenities beyond what each city needs. 3 or more is happy; below 0 hurts.",
   production:"Production per turn, all cities.", science:"Science per turn.",
-  culture:"Culture per turn.", tourism:"Tourism per turn: its culture's pull on other civs.",
+  culture:"Culture per turn.", tourism:"Tourism per turn: its culture’s pull on other civs.",
   faith:"Faith per turn. * means it founded a religion.", gold:"Gold per turn after costs.",
   units:"Units it fields, of every kind.", military:"Strength of its fighting units.",
   nukes:"Nuclear weapons it holds.", suzerain:"City-states that follow it as suzerain.",
@@ -468,8 +468,8 @@ function finalStandingsMarkup(st, winnerIds) {
   const winners = new Set(winnerIds);
   const tile = (leads, text) => leads ? `<b class="category-leader">${text}</b>` : `<b>${text}</b>`;
   const head = `<th scope="col" class="final-civ">Civ</th><th scope="col" class="final-player">Level-Player-Version</th>` +
-    (rated ? `<th scope="col" class="elo" title="Each player's published Elo rating when this game began. A game watched here changes no rating.">Elo</th>` : ``) +
-    `<th scope="col" class="final-closest" title="The victory each civilization was closest to, and how many turns away its AI judged it. The winner's is the victory it won, at 0 turns.">Closest victory</th>` +
+    (rated ? `<th scope="col" class="elo" title="Each player’s published Elo rating when this game began. A game watched here changes no rating.">Elo</th>` : ``) +
+    `<th scope="col" class="final-closest" title="The victory each civilization was closest to, and how many turns away its AI judged it. The winner’s is the victory it won, at 0 turns.">Closest victory</th>` +
     FINAL_STANDINGS_STATS.map(([kind, label]) =>
       `<th scope="col" title="${escapeAttr(PLAYER_HUD_HEAD_EXPLAIN[kind] || label)}">${label}</th>`).join("");
   const rows = majors.map((player, index) => {

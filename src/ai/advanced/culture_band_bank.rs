@@ -134,12 +134,18 @@ impl AdvancedAi {
         strategy: GrandStrategy,
         kind: &str,
     ) -> bool {
+        let is_creator = matches!(kind, "writer" | "artist" | "musician");
+        let spare_creator_recovery = strategy == GrandStrategy::Recovery
+            && is_creator
+            && self.plays_planning_rules()
+            && !self.faith_buys_a_soldier(g, pid)
+            && self.threatened_city(g, pid).is_none()
+            && g.players[pid].faith >= g.game_speed.scale(2_000.0);
         self.culture_bank_opens_at_nationalism
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
             && g.players[pid].civics.contains(&crate::name!("nationalism"))
-            && (strategy == GrandStrategy::Recovery
-                || !matches!(kind, "writer" | "artist" | "musician"))
+            && ((strategy == GrandStrategy::Recovery && !spare_creator_recovery) || !is_creator)
     }
 
     /// `culture-bank-holds-the-counterweight`: whether a Culture seat's home
@@ -568,5 +574,30 @@ mod tests {
         // With the gene off, nothing is held.
         let off = AdvancedAi::targeting(VictoryTarget::Culture);
         assert!(!off.culture_bank_holds_secondary_religion(&g, 0));
+    }
+
+    #[test]
+    fn unthreatened_recovery_with_deep_faith_bank_allows_creator_patronage() {
+        let mut g = board();
+        known(&mut g, "nationalism");
+        g.players[0].faith = g.game_speed.scale(2_500.0);
+        let ai = nationalism_seat();
+        assert!(
+            !ai.culture_bank_bars_faith_great_person(&g, 0, GrandStrategy::Recovery, "artist"),
+            "surplus Faith in unthreatened non-Chapel Recovery allows Great Artist patronage"
+        );
+        assert!(
+            ai.culture_bank_bars_faith_great_person(&g, 0, GrandStrategy::Recovery, "scientist"),
+            "non-creator Great People remain barred"
+        );
+        let mut frozen = AdvancedAi::targeting(VictoryTarget::Culture);
+        frozen.victory_planning = false;
+        frozen.enable_culture_bank_opens_at_nationalism();
+        assert!(frozen.culture_bank_bars_faith_great_person(
+            &g,
+            0,
+            GrandStrategy::Recovery,
+            "artist"
+        ));
     }
 }

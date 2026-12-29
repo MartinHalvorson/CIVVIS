@@ -38,6 +38,9 @@ Steam Workshop subscription, with no external app required.
   speed before asking for friendship. Different rivals space requests out.
 * The trade screen drops one-sided gifts from rivals. Peace deals, alliances
   and Gold for active aid requests can still reach you.
+* Rivals can pursue the Manhattan Project, Operation Ivy and both types of
+  nuclear device. They weigh the value of the target, whether a launcher
+  can reach it and how many weapons they already have.
 * The camera follows visible rival movements and combat. It respects your
   off-turn combat camera setting, Quick Movement and Quick Combat. Move the
   map while rivals play and it stops following until you have left the map
@@ -57,10 +60,9 @@ supports Standard Rules, Rise and Fall and Gathering Storm.
 2. Launch Civ VI and open **Single Player → Create Game**.
 3. Leave **Choose AI** on **CIVVIS - civvis.ai lineup**, choose your
    difficulty and start. Leave opponents set to **Computer**.
-4. After a computer rival takes a turn, open **Reports → Global → CIVVIS AI fix**
-   to verify **CIVVIS active** (once the built-in engine is running, the button
-   in the Global Reports list itself updates to **CIVVIS active**, or
-   **CIVVIS ready** before the first rival turn).
+4. After a computer rival plays, open **Reports → Global**. Look for
+   **CIVVIS active** on the report button. Before the first rival turn it
+   reads **CIVVIS ready**.
 
 In Gathering Storm, look for **Choose AI** below **Game Modes** on
 the regular Create Game screen or above difficulty in Advanced Setup.
@@ -91,7 +93,7 @@ build. The name identifies the assigned strategy even if the rival changes
 its immediate goal. **CIVVIS open playbooks** controls recent decisions
 separately. Leave the box unchecked for the usual tooltips.
 
-Use **Reports → Global → CIVVIS AI fix** after a rival plays. In Single Player, **CIVVIS active** confirms that the game received the
+In Single Player, **CIVVIS active** under **Reports → Global** confirms that the game received the
 built-in planner's orders for a rival. Civ VI can decline individual orders.
 **Connected** confirms only that the mod answered a request for priorities.
 The mod plans units, cities and deals on your computer. Large empires
@@ -246,12 +248,24 @@ off by default. A change of local player closes the panel.
 
 ### Your Elo
 
-Open **Reports → Global → CIVVIS AI fix → Your Elo** in a local game.
-For an Ancient Era start, the first estimate appears on turn 20 at Online
-speed or turn 40 at Standard speed. Reopen the report as you play. It shows
-your score, Science and Culture alongside the typical Prince and Deity
-opponent at the same stage. It highlights your strongest measure relative
-to those benchmarks. You can check before meeting anyone.
+**Pause before saving or quitting** to see your estimated Elo below the
+game icons. You can stop there without recording a win or a loss. In a
+local game with an Ancient Era start, the first reading depends on speed.
+
+| Speed | Online | Quick | Standard | Epic | Marathon |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First turn with Early Elo | 10 | 14 | 20 | 30 | 60 |
+| First turn with Est. Elo | 20 | 27 | 40 | 60 | 120 |
+
+**Early Elo** uses a small sample. Both readings measure how fast your
+empire is developing. Early leads often reverse.
+
+For a breakdown, open **Reports → Global → CIVVIS AI fix → Your Elo**.
+The CIVVIS button may show the engine status, such as **CIVVIS active**.
+It compares your score, Science and Culture with Prince and Deity AI at
+the same stage and highlights your strongest measure. You can check before
+meeting anyone. Reopening either screen recalculates the estimate, including
+after loading a save.
 
 This is a rough estimate for **one game**. A religious rush can win with a
 small economy. A large empire can lead on score and still lose. At the end
@@ -638,7 +652,9 @@ node tools/workshop_parity.mjs --release civvis.wasm CIVVIS.app/Contents/Framewo
 
 The check compares the picker with the website's named players, reads
 the enabled settings from every packaged planner and deals the same
-seeds through the website and the Workshop script. The browser module's
+seeds through the website and the Workshop script. For version 15 onward
+it also rejects a named planner that blocks all nuclear projects, even
+if the browser has the same restriction. The browser module's
 own commit identifies the original source files in the local clone.
 Compare their contents with the shared source ID in the Lua loader. A
 change to tactics, production, common rules or data can leave every
@@ -834,6 +850,26 @@ Check effects, music and speech across several rounds, including a rival
 exploring outside your sight. Open Options while a rival plays. Check that
 your notifications, camera, volumes and map controls stay as you left them.
 
+### Review the Workshop page for each release
+
+Before staging, read the [live page](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+and recent player questions. Walk through the three setup steps in the build
+being tested. Use the labels players actually see, including the status on the
+Reports button. Improve one confusing instruction or remove an obsolete detail
+where that helps. Keep the full strategy list and technical explanations here.
+
+Edit [Workshop.txt](../tools/civ6_control/rivals/Workshop.txt). Replace the
+previous **What changed in version N** paragraph with the most useful changes
+for players, including any action needed for existing saves. Leave the history
+in Steam’s Change Notes. Keep a blank line before and after the release block.
+
+When the descriptions differ, the read-only `check` below reports
+`live.page_review`. Compare the word counts and check `guide_changed` and
+`summary_changed` separately. A new version number alone changes neither.
+These are review prompts. Keep wording that already works. If you edit the
+page, stage it again before upload. After publishing, open the public listing
+and verify the first steps, links, formatting and version against Change Notes.
+
 ### Publish the existing item
 
 1. On a Mac whose Steam is signed in to the publishing account, with Civ VI closed:
@@ -1023,7 +1059,9 @@ measurements. Neither needs a connection or the desktop engine.
   benchmarks every turn, scaling time by the game speed cost multiplier.
   Past Online turn 180 the report labels the projection and extends the
   trend from turns 150–180. Display the estimate to the nearest ten.
-* **Result.** Use [CIVVIS multiplayer Elo](ELO.md) strengths
+* **Result.** Only a finished game uses this adjustment. The opening
+  estimate before Online turn 20 never enters the result calculation.
+  Use [CIVVIS multiplayer Elo](ELO.md) strengths
   `10^((Elo - 1000) / 400)`. The other side's strength is the sum over
   the original opponents, including those eliminated. Use each seat's
   applied bonus level or its ordinary difficulty, with Prince and Deity
@@ -1048,7 +1086,20 @@ For the pace table take the last 30 Prince and last 30 Deity games in
 ledger order. Every ten turns from 20 to 180, use the first `state` on
 that turn and take the median of each measure across its recorded rivals
 with all three measures available. Round each median to one decimal.
-Early samples are small because the recorder saw only rivals it had met.
+The recorder saw only rivals it had met. For the two earlier checkpoints
+use all 64 Prince games and the last 200 Deity games from the same set.
+At turn 10 only 6 Prince and 23 Deity rivals were visible. At turn 15
+there were 19 and 68 respectively.
+
+We checked the opening readings on the King, Emperor and Immortal games
+in the same set, weighting each game with a visible rival equally. The
+mean absolute error against AI difficulty was 227 Elo at turn 10
+(23 games), 205 at turn 15 (59) and 175 at turn 20 (85). These numbers
+measure how well the estimate recognizes AI pace. It is a poor predictor
+of victory. Across the 175 games, comparing the CIVVIS seat in each win
+with that seat in each loss at the same difficulty, the winning run had
+higher pace in 37% of pairs at turn 10, 46% at turn 15 and 51% at turn 20
+(2,043 pairs, giving ties half credit).
 
 In a separate check on the first ten games at each of King, Emperor and
 Immortal, the built report rated 1,250 rival observations. Mean absolute

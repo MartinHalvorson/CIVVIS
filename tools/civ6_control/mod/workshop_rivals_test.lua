@@ -1969,6 +1969,8 @@ local function reportUI(row)
     controls.ClockRows.CalculateSize=function() end
     function ctx:LookUpControl(path)
         if path=="/InGame/EndGameMenu/MainPanel" then return row.endPanel end
+        if path=="/InGame/TopOptionsMenu/GameDetails" then return row.details end
+        if path=="/InGame/PlayerChange" then return row.cover end
         if path=="/InGame/DiplomacyRibbon/LeaderStack" then return assert(row.ribbon, "unexpected ribbon access") end
         assert(path=="/InGame/ReportsList/GlobalReportsStack")
         return {CalculateSize=function() end}
@@ -1981,7 +1983,7 @@ local function reportUI(row)
         LocalPlayerTurnBegin=signal(),RemotePlayerTurnBegin=signal(),PlayerInfoChanged=signal(),
         PlayerRestored=signal(),PlayerIntroduced=signal(),UserOptionChanged=signal()}
     local lua={PartialScreenHooks_OpenReportsList=signal(),PartialScreenHooks_CloseAllExcept=signal(),
-        PartialScreenHooks_CloseReportsList=signal(),EndGameMenu_Shown=signal()}
+        PartialScreenHooks_CloseReportsList=signal(),EndGameMenu_Shown=signal(),InGameTopOptionsMenu_Show=signal()}
     -- Every city stands on the shore of an unknown world: no place for another one (workshop_settle_test.lua has them).
     local shore={GetX=constant(1),GetY=constant(1),GetIndex=constant(1),IsWater=constant(true),IsCoastalLand=constant(true)}
     local unknown={IsRevealed=constant(false),IsVisible=constant(false)}
@@ -2061,6 +2063,16 @@ local function strategyNames()
     first.tip = "custom tooltip"
     events.UserOptionChanged()
     assert(first.tip == "custom tooltip")
+    -- UI mods (CQUI, Better Leader Icon) append intel lines after the localized title.
+    second.tip = plain .. "[NEWLINE]Extra mod intel"
+    events.UserOptionChanged()
+    local modExpected = plain .. "[NEWLINE]Extra mod intel[NEWLINE]Lv 8 (Deity) CIVVIS HolyRoller" .. suffix
+    assert(second.tip == modExpected, second.tip)
+    events.LocalPlayerTurnBegin()
+    assert(second.tip == modExpected, "no duplicate label on modded multi-line tooltip")
+    first.tip = nil
+    events.UserOptionChanged()
+    assert(first.tip == nil, "nil tooltip does not crash")
     assert(not inspected, "read an unmet rival's properties")
 
     -- The active planner can assign a different strategy from the fixed
@@ -2612,8 +2624,17 @@ local function playerElo()
     row.info.GameSpeeds[1].CostMultiplier=100
     row.turn=200
     assert(view()==1940)
-    row.turn=39
-    assert(not view() and c.Status.text:find("turn 40") and not c.Title.text:find("1940"))
+    row.turn=19
+    assert(not view() and c.Status.text:find("turn 20") and not c.Title.text:find("1940"))
+    row.turn=20
+    row:pace(0, 16, 3.2, 2.4)
+    assert(view()==1000 and c.Status.text:find("Early") and c.Caption.text:find("Opening"))
+    row.turn=25
+    row:pace(0, 19.5, 3.5, 3.3)
+    assert(view()==1000, "interpolate opening benchmarks")
+    row.turn=30
+    row:pace(0, 50, 8, 9.8)
+    assert(view()==1940)
     row.turn=40
     row:pace(0, 32, 4.3, 4.5)
     assert(view()==1000)
@@ -2649,6 +2670,8 @@ local function playerElo()
         return tonumber(controls.Title.text:match("(%d+)$")), controls
     end
     assert(finish()==920, "a defeat alone is a result")
+    local early, result = finish(function(r) r.turn=15 r.winner=10 r:pace(0,50,8,9.8) end)
+    assert(early==1360 and result.Caption.text:find("Result only"), "opening pace cannot change a finished game")
     assert(finish(function(r)
         r.winner=12
         r.env.PlayerManager.GetWasEverAliveMajors=constant({r.players[0],r.players[2]})
@@ -2686,6 +2709,9 @@ local function playerElo()
     row.env.ExposedMembers.CivvisSoloSeats={[1]=true}
     row.env.ExposedMembers.CivvisSoloOpen={seat=1,person=0}
     buttons,c,_,ctx,events,lua=reportUI(row)
+    row.details={}
+    lua.InGameTopOptionsMenu_Show()
+    assert(c.PauseElo.text=="Est. Elo    1000", "rate the person while the app borrows the view")
     events.TeamVictory(11)
     assert(c.FinalElo.text=="Est. Elo    920" and c.FinalElo.tip:find("Defeat"))
     events.LocalPlayerChanged()
@@ -2709,4 +2735,121 @@ local function playerElo()
     assert(c.FinalElo.hidden and view()==1000)
 end
 playerElo()
+
+local function pauseElo()
+    local row=ratedWorld()
+    local buttons,c,_,ctx,events,lua=reportUI(row)
+    local pause=lua.InGameTopOptionsMenu_Show
+    pause()
+    assert(c.PauseElo.hidden, "a replacement menu may have no details area")
+    row.details={}
+    row.env.GameConfiguration.GetStartTurn=constant(3)
+    for _, speed in ipairs({50,67,100,150,300}) do
+        row.info.GameSpeeds[1].CostMultiplier=speed
+        local first=2+math.ceil(speed/5)
+        row.turn=first-1
+        pause()
+        assert(c.PauseElo.text=="First estimate on turn "..first)
+        row.turn=first
+        pause()
+        assert(c.PauseElo.text:find("Early Elo") and not c.PauseElo.hidden)
+    end
+    row.info.GameSpeeds[1].CostMultiplier=50
+    row.turn=32
+    row:pace(0,92,11.2539,9.99219)
+    pause()
+    assert(ctx.hidden and c.PauseElo.parent==row.details and c.PauseElo.text=="Est. Elo    1520")
+    assert(c.PauseElo.tip:find("Turn 32") and c.PauseElo.tip:find("Your Elo"))
+    buttons.RivalsButton()
+    assert(c.Title.text=="Your Elo    1520" and c.FinalElo.hidden)
+    buttons.Close()
+    row:pace(0,50,5.4,5.3)
+    pause()
+    assert(c.PauseElo.text=="Est. Elo    1000", "recheck even on the same turn")
+    row.era=1
+    pause()
+    assert(c.PauseElo.hidden)
+    row.era=0
+    row.players[0].GetScore=nil
+    pause()
+    assert(c.PauseElo.hidden)
+    row:pace(0,50,5.4,5.3)
+    events.TeamVictory(10)
+    pause()
+    assert(c.PauseElo.hidden and c.FinalElo.text=="Est. Elo    1360")
+
+    row=ratedWorld(true)
+    row.details={}
+    row:pace(4,606,144.6,153.2)
+    buttons,c,_,ctx,events,lua=reportUI(row)
+    pause=lua.InGameTopOptionsMenu_Show
+    pause()
+    assert(c.PauseElo.hidden, "unknown handoff state")
+    row.cover={IsHidden=constant(true)}
+    pause()
+    assert(c.PauseElo.text=="Est. Elo    1000" and not c.PauseElo.hidden)
+    events.LocalPlayerTurnEnd()
+    assert(c.PauseElo.hidden)
+    row.cover.IsHidden=constant(false)
+    pause()
+    assert(c.PauseElo.hidden, "do not show another person's rating on the handoff screen")
+    row.seat=4
+    row.cover.IsHidden=constant(true)
+    pause()
+    assert(c.PauseElo.text=="Est. Elo    1940" and not c.PauseElo.hidden)
+    events.LocalPlayerChanged()
+    assert(c.PauseElo.hidden)
+end
+pauseElo()
+
+local function modCompat()
+    -- BBG Traditional Domination victory counts as domination when standard conquest is off.
+    local bbg = world("siege")
+    bbg.off.VICTORY_CONQUEST = true
+    bbg.info.Victories = {
+        VICTORY_CONQUEST = {VictoryType = "VICTORY_CONQUEST"},
+        VICTORY_TRADITIONAL_DOMINATION = {VictoryType = "VICTORY_TRADITIONAL_DOMINATION"},
+        VICTORY_TECHNOLOGY = {VictoryType = "VICTORY_TECHNOLOGY"},
+    }
+    bbg:load()
+    bbg:start(1)
+    assert(bbg.p.properties.CivvisRivalsMemory1 and bbg.p.properties.CivvisRivalsMemory1:match("^siege|"),
+        "BBG Traditional Domination keeps siege lane: " .. tostring(bbg.p.properties.CivvisRivalsMemory1))
+
+    -- GAME_TURN_LIMIT = TURNLIMIT_GAMESPEED uses GameSpeed_Turns sum instead of stale GetMaxTurns() = 500.
+    local timed = world("moonshot")
+    timed.info.GameSpeeds = {[1] = {GameSpeedType = "GAMESPEED_ONLINE", CostMultiplier = 50}}
+    timed.info.GameSpeed_Turns = rows({
+        {GameSpeedType = "GAMESPEED_ONLINE", TurnsPerIncrement = 100},
+        {GameSpeedType = "GAMESPEED_ONLINE", TurnsPerIncrement = 150},
+    })
+    timed.env.GameConfiguration.GetMaxTurns = constant(500)
+    local origGet = timed.env.GameConfiguration.GetValue
+    local turnLimitMode = "TURNLIMIT_GAMESPEED"
+    timed.env.GameConfiguration.GetValue = function(k)
+        if k == "GAME_TURN_LIMIT" then return turnLimitMode end
+        return origGet(k)
+    end
+    timed.turn = 240
+    timed:load()
+    timed:start(1)
+    -- At turn 240 on 250-turn Online speed (age = 478, turnLimit = 500), rival is near end of game, not 1000-turn cap.
+    assert(timed.p.properties.CivvisRivalsMemory1 ~= nil, "TURNLIMIT_GAMESPEED runs cleanly")
+    turnLimitMode = "TURNLIMIT_NONE"
+    timed.turn = 241
+    timed:start(1)
+    assert(timed.p.properties.CivvisRivalsMemory1 ~= nil, "TURNLIMIT_NONE runs cleanly")
+
+    -- Missing vanilla rows (deleted Temple, deleted Settler, dangling BuildingReplaces, CostMultiplier = 0) never crash.
+    local res = world("holy")
+    res.info.Buildings = {}
+    res.info.BuildingReplaces = rows({{CivUniqueBuildingType = "BUILDING_STAVE_CHURCH", ReplacesBuildingType = "BUILDING_TEMPLE"}})
+    res.info.Units = {}
+    res.info.GameSpeeds = {[1] = {CostMultiplier = 0}}
+    res:addCity(1)
+    res:load()
+    res:start(1)
+    assert(res.observe(1) ~= nil, "observe survives missing Temple/Settler/speed rows")
+end
+modCompat()
 print("CIVVIS AI fix: verified the subscriber scripts, 8 difficulties, 32 victory masks, " .. #choices .. " AI choices and local report.")

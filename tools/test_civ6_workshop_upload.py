@@ -281,6 +281,29 @@ class UploadTest(unittest.TestCase):
         page.unlink()
         self.refused("tested planner", self.candidate)
 
+    def test_check_distinguishes_guide_edits_from_release_notes(self) -> None:
+        new = self.candidate()
+        self.steam.text = ("[b]Start here[/b] → [url=https://civvis.ai/]Guide[/url]\n\n"
+                           "[h2]What changed in version 1[/h2]\nOlder notes.\n\nPublic beta.")
+        new["description"] = self.steam.text.replace("version 1", "version 2")
+        live = up.check(self.steam, new)["live"]
+        self.assertFalse(live["text_is_new"])
+        review = live["page_review"]
+        self.assertEqual((review["live_words"], review["staged_words"]), (12, 12))
+        self.assertFalse(review["guide_changed"])
+        self.assertFalse(review["summary_changed"])
+
+        new["description"] = new["description"].replace("Older notes.", "Rivals defend cities.")
+        review = up.check(self.steam, new)["live"]["page_review"]
+        self.assertFalse(review["guide_changed"])
+        self.assertTrue(review["summary_changed"])
+        self.assertEqual(review["staged_words"], 13)
+        new["description"] = new["description"].replace("Public beta.", "Keep the mod enabled.")
+        self.assertTrue(up.check(self.steam, new)["live"]["page_review"]["guide_changed"])
+        self.steam.text = new["description"]
+        self.assertNotIn("page_review", up.check(self.steam, new)["live"])
+        self.assertEqual(self.steam.sent, [])
+
     def test_the_item_must_be_ours_and_public(self) -> None:
         new = self.candidate()
         for field, value, words in (("owner", 8, "does not own"), ("visibility", 2, "not public"),

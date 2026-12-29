@@ -215,7 +215,7 @@ do
 		-- frames shorten the next slice. Keep a hard cap in either case.
 		local slice, limit, charged, draw = 0.024, 512, nil, 0;
 		local lastDraw, priorDraw = 0, 0;
-		local shortSlices, sampling, quietPair = 0, 0, 0;
+		local shortSlices, sampling, quietPair, samples = 0, 0, 0, 0;
 		local previousDt, previousLimit;
 		local budget, deadline;
 		local function checkpoint()
@@ -245,7 +245,7 @@ do
 			-- 17 ms would charge the entire 24 ms slice before any work.
 			-- Require three quiet frames to raise the allowance above 60 Hz
 			-- timing, so a pause or a single slow draw cannot inflate it.
-			if not open or not pending then shortSlices, sampling = 0, 0; end
+			if not open or not pending then shortSlices, sampling, samples = 0, 0, 0; end
 			if sampling > 0 then
 				-- The previous callback can report the last busy draw. Take
 				-- the faster of two complete pairs to reject a lone pause.
@@ -275,7 +275,7 @@ do
 				-- A slow refresh rate alone must not starve every later seat.
 				-- Pair consecutive updates. The host can report a short
 				-- draw and then account for both callbacks in the next one.
-				local cost, target = charged, slice;
+				local cost, target, faster = charged, slice, false;
 				if charged == 0 then
 					-- Below 21 Hz a 24 ms share leaves too little of the
 					-- turn for work. Allow up to half a draw, at most 36 ms.
@@ -284,6 +284,9 @@ do
 					cost = dt - draw;
 					if previousDt then
 						cost = (dt + previousDt - 2 * draw) * limit / (previousLimit + limit);
+						-- Even with the script, this pair is faster than
+						-- two measured draws. Ignore small timing jitter.
+						faster = samples == 1 and (dt + previousDt) / 2 < draw * 0.9;
 					end
 					previousDt, previousLimit = dt, limit;
 				else
@@ -297,14 +300,19 @@ do
 				-- In that case never grow beyond the opening batch.
 				local cap = charged == 0 and draw > 0.1 and 512 or 1536;
 				limit = math.max(64, math.min(cap, math.floor(limit * (1 + target / cost) / 2)));
-				-- A frame clock cannot separate a slow draw from a slow
-				-- decision. If even small batches keep taking long, measure
-				-- the draw again once during this decision. Allow for a
-				-- one-frame reporting lag before the four quiet frames.
-				if shortSlices ~= nil then
-					local slow = charged == 0 and limit <= 256 and cost >= target * 0.9;
+				-- Measure when even small batches are slow. Recheck
+				-- once if the minimum batch stays well over budget
+				-- or rendering recovers during the same decision.
+				-- Each check costs four quiet frames plus one for lag.
+				if charged == 0 and samples < 2 then
+					local slow = (samples == 0 and limit <= 256 and cost >= target * 0.9)
+						or (limit == 64 and cost >= target * 1.25);
 					shortSlices = slow and shortSlices + 1 or 0;
-					if shortSlices == 6 then shortSlices, sampling = nil, 5; end
+					if shortSlices == 6 or faster then
+						shortSlices, sampling, samples = 0, 5, samples + 1;
+					end
+				else
+					shortSlices = 0;
 				end
 				charged = nil;
 			end

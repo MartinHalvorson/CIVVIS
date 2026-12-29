@@ -7,6 +7,10 @@ const COUNTERING: &str = "countering a rival close to winning";
 const COUNTERING_FIRST: &str = "countering a rival close to winning, ahead of the lane";
 const TAKING_THE_PAYING_CITY: &str = "a neighbour's open city pays more points than the queues";
 
+/// Mature city core at which a Domination seat with a real military edge exits
+/// Expansion into Conquest on large maps instead of waiting until turn 125.
+const DOMINATION_MATURE_CORE_CITIES: usize = 6;
+
 impl Posture {
     /// Whether the plan answers a rival about to win.
     fn counters_a_rival(&self) -> bool {
@@ -335,6 +339,26 @@ impl AdvancedAi {
                 // a t270 victory-clock loss turned into a t170 suicide. The bar
                 // is the elective war's own.
                 && field.can_take_the_weakest())
+            // On large 10-player maps where `desired_cities` scales to 10-12
+            // and Immortal/Deity specialization waits until turn 125, a
+            // Domination seat that already built a 6+ city core and holds a
+            // real military edge (or a live pre-war denouncement) enters
+            // Conquest instead of idling in Expansion until handover kills the
+            // lane at turn 125.
+            && !(self.plays_planning_rules()
+                && target == VictoryTarget::Domination
+                && held >= DOMINATION_MATURE_CORE_CITIES
+                && ((field.weakest_rival.is_finite()
+                    && field.my_power >= field.weakest_rival * 1.35 + 20.0)
+                    || self.city_campaign_stands(g, pid)
+                    || g.players.iter().any(|rival| {
+                        rival.id != pid
+                            && rival.alive
+                            && rival.is_major()
+                            && !g.same_team(pid, rival.id)
+                            && g.denounced_active(pid, rival.id)
+                            && field.my_power >= g.military_power(rival.id) * 1.25
+                    })))
             // `duel-lead-hands-over-the-lane`: in a two-civilization
             // world a quarter's lead over the one rival is the window to
             // take its young cities; the 1.8x bar above is a six-player

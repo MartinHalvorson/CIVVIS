@@ -2485,7 +2485,7 @@
     const plot = document.getElementById("ins-speed-plot");
     let paint = () => {};
     const build = () => {
-      const width = Math.max(240, plot.clientWidth), height = width < 520 ? 250 : 320, m = { l: 40, r: 8, t: 36, b: 38 };
+      const width = Math.max(240, plot.clientWidth), height = width < 520 ? 250 : 320, m = { l: 40, r: 8, t: 42, b: 38 };
       const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img" });
       const marks = ticks(YMAX), top = marks[marks.length - 1];
       const x = (turn) => m.l + (turn / TURNS) * (width - m.l - m.r);
@@ -3534,7 +3534,7 @@
         fig.append(thin);
         return fig;
       }
-      const W = 320, H = 128, L = 30, R = 8, T = 8, B = 20;
+      const W = 320, H = 128, L = 36, R = 8, T = 8, B = 20;
       const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": name });
       const span = Math.max(1, weeks.length ? (weeks[weeks.length - 1].monday - weeks[0].monday) / 7 : 1);
       const x = (w) => L + (W - L - R) * (weeks.length > 1 ? (w.monday - weeks[0].monday) / 7 / span : 0.5);
@@ -4823,7 +4823,7 @@
       const barred = drawn.filter(([, n]) => n >= FEW).filter(({ par }) => par !== undefined);
       if (barred.length) key.append(el("span", "is-par", "Par"));
       fig.append(el("p", "civ-gap-name", name), key);
-      const W = 320, H = 140, L = 34, R = 4, T = 14, B = 32;
+      const W = 320, H = 140, L = 40, R = 4, T = 14, B = 32;
       const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": name });
       const most = Math.max(least, shareTop([...drawn, ...barred.map(({ par }) => [par, 0])]));
       const y = (v) => T + (H - T - B) * (1 - Math.min(v, most) / most);
@@ -6131,7 +6131,8 @@
       const tbody = el("tbody");
       const share = (v) => Math.round(v) + "%";
       const both = (pair, show) => pair.map((f) => (f ? show(f) : "–")).join(" / ");
-      const gap = (g, f) => (f ? (f.value > 0 ? "+" : "") + f.value.toFixed(1) + " (" + f.lo.toFixed(0) + " to " + f.hi.toFixed(0) + ")"
+      const n0 = (v, d) => { const s = v.toFixed(d); return s === "-" + (0).toFixed(d) ? (0).toFixed(d) : s.replace(/^-/, "\u2212"); };
+      const gap = (g, f) => (f ? (f.value > 0 ? "+" : "") + n0(f.value, 1) + " (" + n0(f.lo, 0) + " to " + n0(f.hi, 0) + ")"
         : g.won[0] && g.won[1] ? "too few games" : "–");
       for (const g of genes) {
         const tr = el("tr"), r = read(g);

@@ -335,6 +335,41 @@ impl AdvancedAi {
         })
     }
 
+    /// Whether a Domination seat at peace has just denounced a clearly weaker,
+    /// reachable rival major to open a Formal War (inside the 5-turn Formal
+    /// War waiting period). Holding Domination through the existing bounded
+    /// handover grace stops `stalled-conquest-takes-science` from aborting a
+    /// war two turns after the seat denounced its target.
+    pub(super) fn active_war_denouncement(&self, g: &Game, pid: usize) -> Option<usize> {
+        if !self.plays_planning_rules() || g.at_war_with_a_major(pid) {
+            return None;
+        }
+        let my_power = g.military_power(pid);
+        if my_power < 100.0 {
+            return None;
+        }
+        g.players
+            .iter()
+            .filter(|rival| {
+                rival.id != pid
+                    && rival.alive
+                    && rival.is_major()
+                    && !g.same_team(pid, rival.id)
+                    && !g.is_at_war(pid, rival.id)
+                    && g.denounced_active(pid, rival.id)
+                    && g.players[pid]
+                        .denounced_since
+                        .get(&rival.id)
+                        .is_some_and(|&since| g.turn.saturating_sub(since) <= 6)
+                    && my_power >= g.military_power(rival.id) * 1.5
+                    && g.player_city_ids(rival.id)
+                        .into_iter()
+                        .any(|cid| Self::city_within_declaration_range(g, pid, g.cities[&cid].pos))
+            })
+            .map(|rival| rival.id)
+            .min()
+    }
+
     /// See the module. Runs once a turn, before the turn reads its target.
     pub(super) fn hand_over_a_stalled_conquest(&mut self, g: &Game, pid: usize) {
         if !self.stalled_conquest_takes_science
@@ -367,6 +402,14 @@ impl AdvancedAi {
                        "Holding Domination through active capital siege on {}",
                        g.cities[&capital].name;
                        "stalled-conquest-takes-science: turn {} within active-siege grace (until turn {})",
+                       g.turn, grace_until);
+                return;
+            }
+            if let Some(rival) = self.active_war_denouncement(g, pid) {
+                think!(self.journal(), Strategy, Strategy,
+                       "Holding Domination through live denouncement on {}",
+                       g.players[rival].civ;
+                       "stalled-conquest-takes-science: turn {} within Formal War opening grace (until turn {})",
                        g.turn, grace_until);
                 return;
             }

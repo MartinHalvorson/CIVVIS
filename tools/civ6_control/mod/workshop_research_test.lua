@@ -243,6 +243,14 @@ local function turnGS(now, has, options)
             return get(key)
         end
     end
+    if options.capability ~= nil then
+        h.env.GameCapabilities = {HasCapability = function(cap)
+            return cap == "CAPABILITY_TREE_RANDOMIZER" and options.capability == true
+        end}
+    end
+    if options.speedCost ~= nil then
+        h.info.GameSpeeds[1].CostMultiplier = options.speedCost
+    end
     for key, tech in pairs(options.modules or {}) do
         h.info.Projects[key] = {PrereqTech = tech}
     end
@@ -390,7 +398,15 @@ do
                 return get(key)
             end
         end
-        for key, tech in pairs(options.modules or {}) do h.info.Projects[key] = {PrereqTech = tech} end
+        if options.capability ~= nil then
+        h.env.GameCapabilities = {HasCapability = function(cap)
+            return cap == "CAPABILITY_TREE_RANDOMIZER" and options.capability == true
+        end}
+    end
+    if options.speedCost ~= nil then
+        h.info.GameSpeeds[1].CostMultiplier = options.speedCost
+    end
+    for key, tech in pairs(options.modules or {}) do h.info.Projects[key] = {PrereqTech = tech} end
         local nodes = tree(h.info)
         ground(h, nil, options.seat or 1)
         local techs = {now = now, has = has, orders = 0}
@@ -1083,6 +1099,51 @@ do
     blocked = {[ID[best]] = true}
     for i in ipairs(specs) do blocked[i] = true end
     assert(turnGS(-1, has, {blocked = blocked}).now == -1, "no order")
+
+    -- Mod compatibility: GameCapabilities shuffle gate suppresses both directResearch and coming();
+    -- dual-domain resources (Amber) ignore DOMAIN_SEA improvements on land; missing resource PrereqTech
+    -- and invalid CostMultiplier = 0 do not crash or divide by zero.
+    local st, sh = turnGS(ID.POTTERY, {}, {capability = true})
+    assert(st.now == ID.POTTERY and st.orders == 0, "CAPABILITY_TREE_RANDOMIZER disables directResearch")
+    assert(#sh.env.ExposedMembers.CivvisRivalsComing(1) == 0, "CAPABILITY_TREE_RANDOMIZER empties coming()")
+    assert(turnGS(-1, {}, {speedCost = 0}).orders == 1, "CostMultiplier = 0 falls back safely")
+    do
+        local h = world("moonshot")
+        buildTree(h.info, {})
+        h.info.Improvements = named("ImprovementType", {
+            {ImprovementType = "IMPROVEMENT_MINE", PrereqTech = "TECH_MINING"},
+            {ImprovementType = "IMPROVEMENT_FISHING_BOATS", PrereqTech = "TECH_SAILING", Domain = "DOMAIN_SEA"},
+        })
+        h.info.Improvement_ValidFeatures = each({})
+        h.info.Improvement_ValidResources = each({
+            {ImprovementType = "IMPROVEMENT_MINE", ResourceType = "RESOURCE_AMBER"},
+            {ImprovementType = "IMPROVEMENT_FISHING_BOATS", ResourceType = "RESOURCE_AMBER"},
+        })
+        h.info.Resources = named("ResourceType", {
+            {ResourceType = "RESOURCE_AMBER", ResourceClassType = "RESOURCECLASS_LUXURY"},
+            {ResourceType = "RESOURCE_URANIUM", ResourceClassType = "RESOURCECLASS_STRATEGIC", PrereqTech = "TECH_FUTURE_TECH"},
+        })
+        h.info.Technologies.TECH_FUTURE_TECH = nil
+        h.info.Features = named("FeatureType", {})
+        local amber = {GetIndex = constant(1), GetOwner = constant(1), IsHills = constant(false),
+            GetResourceType = constant(0), GetFeatureType = constant(-1), GetImprovementType = constant(-1), GetDistrictType = constant(-1)}
+        local ghost = {GetIndex = constant(2), GetOwner = constant(1), IsHills = constant(false),
+            GetResourceType = constant(1), GetFeatureType = constant(-1), GetImprovementType = constant(-1), GetDistrictType = constant(-1)}
+        local tiles = {amber, amber, amber, ghost}
+        h.env.Map.GetPlotXYWithRangeCheck = function(_, _, dx, dy) return tiles[(dx + 3) * 7 + dy + 4] end
+        h:addCity(0)
+        for _, city in h.players[1]:GetCities():Members() do city.GetX, city.GetY = constant(0), constant(0) end
+        local techs = {now = -1, has = {}, orders = 0,
+            HasTech = function() return false end, GetScienceYield = constant(0),
+            GetResearchCost = function(_, i) return COST[i] end, GetResearchProgress = constant(0),
+            GetResearchingTech = function(self) return self.now end,
+            CanResearch = function(_, i) return #(BEFORE[i] or {}) == 0 end,
+            SetResearchingTech = function(self, i) self.now, self.orders = i, self.orders + 1 end}
+        h.players[1].tech = techs
+        h:load()
+        h:start(1)
+        assert(NAME[techs.now] == "MINING", "land Amber picks Mining, not Sailing: got " .. tostring(NAME[techs.now]))
+    end
 end
 
 print("AI fix research orders passed")

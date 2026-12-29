@@ -7,7 +7,7 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>Win Analytics · CIVVIS.ai</title>
-<meta name="description" content="CIVVIS win analytics: who wins, how and when. Game length and victory type, the games against Civilization VI's own AI beside the CIVVIS self-play games, and the benchmark's win rate at each level.">
+<meta name="description" content="CIVVIS win analytics: who wins, how and when. Game length and victory type, the games against Civilization VI’s own AI beside the CIVVIS self-play games, and the benchmark’s win rate at each level.">
 <link rel="canonical" href="https://civvis.ai/charts/win-analytics/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
@@ -559,6 +559,10 @@
   .res-side-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 16px; padding: 0 2px 9px; border-bottom: 1px solid var(--border-strong); }
   .res-side-head .res-level { flex: 1 0 100%; margin-bottom: 4px; }
   .res-side-name { min-width: 0; }
+  #res-side-tourney .res-side-name { flex: 1 1 320px; }
+  .res-head-cta { margin: 0; font-size: 12.5px; }
+  .res-head-cta a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .res-head-cta a:hover { text-decoration: underline; }
   .res-side-title { margin: 0; color: #fff; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; }
   .res-block .res-kind:first-of-type { margin-top: 0; }
   /* Over the first chart, what reads every chart on the page: the victory
@@ -846,6 +850,7 @@
             <h2 class="res-side-title" id="res-title-tourney">Firaxis Civ 6 AI benchmark: win rate by level</h2>
             <p class="res-counted" id="res-counted-tourney">Tournament games against Civilization VI&#8217;s own AI.</p>
           </div>
+          <p class="res-head-cta"><a href="../../battle-civvis-ai-in-civ-6/" title="Install CIVVIS AI fix from the Steam Workshop for Civilization VI Single Player">Challenge this AI in Civ VI →</a></p>
         </header>
         <!-- What the cells say of the two kinds of game most are of: the
              levels CIVVIS beats, and how it stands at the top one. The operator

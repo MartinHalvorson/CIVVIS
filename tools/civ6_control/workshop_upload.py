@@ -395,11 +395,38 @@ def has_picture(row) -> bool:
     return row.preview not in NO_HANDLE or row.preview_bytes > 0
 
 
+def page_review(live: str, staged: str) -> dict:
+    """Separate edits to the player guide from a new version number and its one-paragraph summary."""
+    def parts(text):
+        guide, notes = [], []
+        for block in text.split("\n\n"):
+            heading, _, body = block.partition("\n")
+            if re.fullmatch(r"\[h2\]What changed in version \d+\[/h2\]", heading):
+                notes.append(body)
+            else:
+                guide.append(block)
+        return guide, notes
+
+    def words(text):
+        visible = re.sub(r"\[[^\]]+\]", " ", text)
+        return len(re.findall(r"\w+(?:[-’'.]\w+)*", visible))
+
+    old_guide, old_notes = parts(live)
+    guide, notes = parts(staged)
+    return {"live_words": words(live), "staged_words": words(staged),
+            "guide_changed": guide != old_guide, "summary_changed": notes != old_notes,
+            "review": "Check setup against this build and use recent player questions to clarify the guide."}
+
+
 def listing(client, new: dict) -> dict:
     row = ours(client)
-    return {"updated": row.updated, "bytes": row.bytes, "picture": has_picture(row),
-            "text_is_new": tidy(row.description) == tidy(new["description"]),
-            "size_is_new": row.bytes == new["bytes"], "subscribed": bool(client.state() & SUBSCRIBED)}
+    live, staged = tidy(row.description), tidy(new["description"])
+    result = {"updated": row.updated, "bytes": row.bytes, "picture": has_picture(row),
+              "text_is_new": live == staged, "size_is_new": row.bytes == new["bytes"],
+              "subscribed": bool(client.state() & SUBSCRIBED)}
+    if live != staged:
+        result["page_review"] = page_review(live, staged)
+    return result
 
 
 def report(new: dict, live: dict) -> dict:
