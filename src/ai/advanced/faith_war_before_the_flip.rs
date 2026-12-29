@@ -750,21 +750,53 @@ impl AdvancedAi {
     /// at match point against us and a spreader of it stood at our cities
     /// within the exit's clear turns, a city of ours falling included
     /// (`faith_war_match_point_keeps`).
-    pub(crate) fn faith_war_keeps_the_war(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        if self
-            .faith_war_before_the_flip_war
-            .is_none_or(|war| war.rival != rival)
-        {
+    /// Whether a planning seat should drop a non-match-point faith war:
+    /// fighting a second major war simultaneously, watching no enemy spreader
+    /// near our cities for 15+ standard turns (passive pressure alone), or
+    /// suffering severe empire-wide amenity collapse (war weariness <= -10).
+    fn faith_war_planning_yields(&self, g: &Game, pid: usize, rival: usize, war: FaithWar) -> bool {
+        if !self.plays_planning_rules() {
             return false;
         }
+        let multi_front_major_war = g.players.iter().any(|other| {
+            other.id != pid
+                && other.id != rival
+                && other.alive
+                && other.is_major()
+                && g.is_at_war(pid, other.id)
+        });
+        let stale_spreader =
+            g.turn.saturating_sub(war.spreader_seen) >= g.standard_duration(15).max(1);
+        let amenity_collapse = g
+            .player_city_ids(pid)
+            .iter()
+            .map(|cid| g.city_amenity_surplus(&g.cities[cid]))
+            .sum::<i64>()
+            <= -10;
+        multi_front_major_war || stale_spreader || amenity_collapse
+    }
+
+    pub(crate) fn faith_war_keeps_the_war(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        let Some(war) = self
+            .faith_war_before_the_flip_war
+            .filter(|war| war.rival == rival)
+        else {
+            return false;
+        };
         if !self.faith_war_is_run() || !g.is_at_war(pid, rival) {
             return false;
         }
-        self.faith_war_v2_keeps(g, pid, rival)
+        if self.faith_war_v2_keeps(g, pid, rival)
             || self.faith_war_match_point_keeps(g, pid, rival).is_some()
-            || ((Self::faith_war_converting(g, pid, rival) > 0
-                || self.faith_war_small_world_keeps(g, pid, rival).is_some())
-                && !Self::our_cities_falling(g, pid))
+        {
+            return true;
+        }
+        if self.faith_war_planning_yields(g, pid, rival, war) {
+            return false;
+        }
+        (Self::faith_war_converting(g, pid, rival) > 0
+            || self.faith_war_small_world_keeps(g, pid, rival).is_some())
+            && !Self::our_cities_falling(g, pid)
     }
 
     /// Whether the gene's war with `rival` has done its work: no spreader of
@@ -784,12 +816,16 @@ impl AdvancedAi {
         let Some(war) = self.faith_war_before_the_flip_war else {
             return false;
         };
+        let cleared = g.turn.saturating_sub(war.spreader_seen)
+            >= g.standard_duration(FAITH_WAR_CLEAR_TURNS).max(1)
+            && Self::faith_war_converting(g, pid, rival) == 0;
+        let planning_yield = !self.faith_war_v2_keeps(g, pid, rival)
+            && self.faith_war_match_point_keeps(g, pid, rival).is_none()
+            && self.faith_war_planning_yields(g, pid, rival, war);
         self.faith_war_is_run()
             && war.rival == rival
             && g.is_at_war(pid, rival)
-            && (g.turn.saturating_sub(war.spreader_seen)
-                >= g.standard_duration(FAITH_WAR_CLEAR_TURNS).max(1)
-                && Self::faith_war_converting(g, pid, rival) == 0)
+            && (cleared || planning_yield)
             && g.peace_available_at(pid, rival).is_none()
             && plan.target_player != Some(rival)
             && !self.urgent_victory_threat(g, rival)
