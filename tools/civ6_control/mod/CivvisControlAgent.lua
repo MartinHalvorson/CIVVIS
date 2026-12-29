@@ -10449,12 +10449,23 @@ end;
 -- PlayersVisibility:IsUnitVisible(unit); MapSearchPanel.lua:475 does too.
 -- A submarine on a visible plot is not necessarily detected. Missing API
 -- evidence must not silently grant the controller omniscience.
-CivvisUnitVisible = function(pid, unit)
-	return try(function()
+do
+	-- Export exactly the coordinates checked for sight. Two reads can
+	-- straddle a move, and a disappearing unit must not end a roster walk.
+	local function visibleUnitAt(pid, unit)
 		local visibility = PlayersVisibility[pid];
-		return visibility:IsVisible(unit:GetX(), unit:GetY()) == true
-			and visibility:IsUnitVisible(unit);
-	end, false) == true;
+		local x, y = unit:GetX(), unit:GetY();
+		if x and y and x >= 0 and y >= 0 and visibility:IsVisible(x, y) == true
+				and visibility:IsUnitVisible(unit) == true then
+			return true, x, y;
+		end
+		return false;
+	end
+	CivvisUnitVisible = function(pid, unit)
+		local ok, seen, x, y = pcall(visibleUnitAt, pid, unit);
+		if not ok then CivvisK.noteError(seen, "try"); return false; end
+		return seen, x, y;
+	end
 end;
 
 -- ★★ HOTSEAT: NO HOSTILE SPY MISSION IN A FELLOW CIVVIS SEAT'S CITY.
@@ -11762,10 +11773,16 @@ local function exportState(player, pid, turn, frame, eventKind)
 	-- are. Keep the two channels separate so a full HUD never turns into a
 	-- fog-of-war leak.
 	-- BEGIN public totals
-	local wonderBuildingIndices = {};
-	for building in GameInfo.Buildings() do
-		if building.IsWonder then
-			wonderBuildingIndices[#wonderBuildingIndices + 1] = building.Index;
+	-- Only the spectator consumes this empire total (obs/player_rows.rs).
+	-- Embedded games omit mirror_standings and still export actual buildings
+	-- and available Wonders through the city and production records.
+	local wonderBuildingIndices;
+	if cfg.SoloEmbedded ~= true then
+		wonderBuildingIndices = {};
+		for building in GameInfo.Buildings() do
+			if building.IsWonder then
+				wonderBuildingIndices[#wonderBuildingIndices + 1] = building.Index;
+			end
 		end
 	end
 	local function publicSuzerainCounts()
@@ -11798,7 +11815,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		local stats = {
 			city_count = -1, population = -1,
 			food = isOwn and -1 or nil, production = isOwn and -1 or nil,
-			wonder_count = -1,
+			wonder_count = wonderBuildingIndices and -1 or nil,
 			suzerain_count = suzerainCounts ~= nil and (suzerainCounts[subjectId] or 0) or -1,
 			nuclear_devices = isOwn and -1 or nil, thermonuclear_devices = isOwn and -1 or nil,
 			unit_count = isOwn and -1 or nil, military_unit_count = isOwn and -1 or nil,
@@ -11807,14 +11824,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 			local subjectsCities = subject:GetCities();
 			if subjectsCities == nil then return nil; end
 			local tally = {
-				city_count = 0, population = 0, food = 0, production = 0, wonder_count = 0,
+				city_count = 0, population = 0, food = 0, production = 0,
+				wonder_count = wonderBuildingIndices and 0 or nil,
 			};
 			for _, city in subjectsCities:Members() do
 				local population = city:GetPopulation();
-				local buildings = city:GetBuildings();
-				if type(population) ~= "number" or buildings == nil then
-					return nil;
-				end
+				if type(population) ~= "number" then return nil; end
 				if isOwn then
 					local food = city:GetYield(YieldTypes.FOOD);
 					local production = city:GetYield(YieldTypes.PRODUCTION);
@@ -11826,10 +11841,14 @@ local function exportState(player, pid, turn, frame, eventKind)
 				end
 				tally.city_count = tally.city_count + 1;
 				tally.population = tally.population + population;
-				for _, buildingIndex in ipairs(wonderBuildingIndices) do
-					local built = buildings:HasBuilding(buildingIndex);
-					if built == nil then return nil; end
-					if built then tally.wonder_count = tally.wonder_count + 1; end
+				if wonderBuildingIndices then
+					local buildings = city:GetBuildings();
+					if buildings == nil then return nil; end
+					for _, buildingIndex in ipairs(wonderBuildingIndices) do
+						local built = buildings:HasBuilding(buildingIndex);
+						if built == nil then return nil; end
+						if built then tally.wonder_count = tally.wonder_count + 1; end
+					end
 				end
 			end
 			return tally;
@@ -13132,8 +13151,6 @@ local function exportState(player, pid, turn, frame, eventKind)
 			CivvisK.guard(function()
 				for _, unit in other:GetUnits():Members() do
 					CivvisK.guard(function()
-						local ux = unit:GetX();
-						local uy = unit:GetY();
 						local name = unitTypeName(unit);
 						-- `IsVisible`, not `IsRevealed`: a remembered tile does not show
 						-- who stands on it now. Confirmed on a player-indexed
@@ -13141,7 +13158,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 						-- answers in a gameplay context. A visible tile is not a
 						-- detection result, though: `other:GetUnits()` still contains
 						-- a foreign Spy while its operation remains secret.
-						if name ~= "UNIT_SPY" and CivvisUnitVisible(pid, unit) then
+						-- An unreadable unit type cannot rule out a Spy.
+						if name == "UNIT_SPY" or name == "?" then return; end
+						local seen, ux, uy = CivvisUnitVisible(pid, unit);
+						if seen then
 							local row = GameInfo.Units[name];
 							local progress = unitProgress(unit);
 							theirUnits[#theirUnits + 1] = {
@@ -13681,8 +13701,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 			CivvisK.guard(function()
 				for _, unit in minor:GetUnits():Members() do
 					CivvisK.guard(function()
-						local ux, uy = unit:GetX(), unit:GetY();
-						if CivvisUnitVisible(pid, unit) then
+						local seen, ux, uy = CivvisUnitVisible(pid, unit);
+						if seen then
 							local name = unitTypeName(unit);
 							local row = GameInfo.Units[name];
 							local progress = unitProgress(unit);
@@ -14013,8 +14033,8 @@ local function exportState(player, pid, turn, frame, eventKind)
 		if other == nil then return; end
 		CivvisK.guard(function()
 			for _, unit in other:GetUnits():Members() do
-				local ux, uy = unit:GetX(), unit:GetY();
-				if CivvisUnitVisible(pid, unit) then
+				local seen, ux, uy = CivvisUnitVisible(pid, unit);
+				if seen then
 					local name = try(function()
 						return GameInfo.Units[unit:GetUnitType()].UnitType;
 					end, "?");
@@ -22063,10 +22083,10 @@ end;
 -- Called from `applyOrder` before a strike is requested: emit the preview and
 -- remember it, so the combat this strike produces can carry it.
 CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, preview, previewRead, cappedApproach)
-	local meleePath;
+	local meleePath, origin;
 	if verb == "ATTACK" and cappedApproach == true and cfg.CivvisDecides == true and CivvisFrames.nativeQueue() then
 		meleePath = {};
-		CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, meleePath);
+		origin = CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, meleePath);
 		local first = meleePath.native_move_path_first_step;
 		local stop = meleePath.native_move_path_this_turn_end;
 		-- A cap can still leave a valid alternative approach. Refuse only a
@@ -22102,20 +22122,26 @@ CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, p
 	if meleePath ~= nil then
 		for key, value in pairs(meleePath) do payload[key] = value; end
 	elseif verb == "ATTACK" then
-		CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, payload);
+		origin = CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, payload);
 	end
 	-- CombatVis events can be missing for a Single Player rival. Tell the
 	-- verifier which seat sent the strike, independently of any movement.
 	if cfg.SoloSeat == true then payload.solo_rival = true; end
 	emit("strike", payload);
-	-- Single Player can export a moved Horseman before the interface
-	-- spends its adjacent attack. Reuse the actual forecast and counter
-	-- from this request, without another simulation or unit lookup.
-	if verb == "ATTACK" and preview and preview.damage_to_defender and CivvisFrames.watchesSoloOrders()
+	if verb ~= "ATTACK" or not (preview and preview.damage_to_defender) then return; end
+	-- A live Cuirassier was sent to move on its pre-combat board. Extend
+	-- the Solo spend check to a direct, current-turn path from this unit
+	-- to the target. Reuse the forecast, path and final attack counter.
+	local first, stop = payload.native_move_path_first_step, payload.native_move_path_this_turn_end;
+	local direct = cfg.CivvisDecides == true and cfg.Play ~= false and cfg.Hotseat ~= true
+		and cfg.SoloSeat ~= true and payload.attacks == 1 and payload.native_move_path_length == 2
+		and origin and origin.x == payload.unit_x and origin.y == payload.unit_y
+		and payload.native_move_path_destination_matches_order == true
+		and first and first.turn == 1 and first.x == x and first.y == y;
+	if (direct or CivvisFrames.watchesSoloOrders())
 			and try(function() return Map.GetPlotDistance(payload.unit_x, payload.unit_y, x, y); end) == 1 then
 		-- Next turn the same Horseman had a one-step route quoted for
 		-- turn two. Keep the request, but there is no spend to wait for.
-		local first, stop = payload.native_move_path_first_step, payload.native_move_path_this_turn_end;
 		if payload.native_move_path_destination_matches_order == true and first and first.turn > 1
 				and stop and stop.x == payload.unit_x and stop.y == payload.unit_y then return nil; end
 		return nil, payload.attacks;
@@ -23157,8 +23183,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 						CivvisK.guard(function()
 							for _, unit in other:GetUnits():Members() do
 								CivvisK.guard(function()
-									if CivvisUnitVisible(cityPid, unit) then
-										local distance = plotDistance(cx, cy, unit:GetX(), unit:GetY());
+									local seen, x, y = CivvisUnitVisible(cityPid, unit);
+									if seen then
+										local distance = plotDistance(cx, cy, x, y);
 										if distance >= 0 and (nearestEnemy == nil
 											or distance < nearestEnemy) then
 											nearestEnemy = distance;
@@ -33353,7 +33380,16 @@ end;
 CivvisQueue.partnerState = function(pid, unit, wait)
 	return try(function()
 		if wait.merge then
-			if Game.GetCurrentGameTurn() ~= wait.turn or not CivvisFrames.activeRival(pid) then return "closed"; end
+			if Game.GetCurrentGameTurn() ~= wait.turn then return "closed"; end
+			if wait.live then
+				-- ActionPanel.lua:506,619 checks turn completion and activity.
+				-- The single native seat has no Solo handoff to guard it.
+				if cfg.Hotseat == true or cfg.SoloSeat == true or cfg.CivvisDecides ~= true
+						or cfg.Play == false or Game.GetLocalPlayer() ~= pid
+						or Players[pid]:IsTurnActive() ~= true or UI.HasSentTurnComplete() ~= false then
+					return "closed";
+				end
+			elseif not CivvisFrames.activeRival(pid) then return "closed"; end
 			if unitTypeName(unit) ~= wait.kind or unit:GetX() ~= wait.fromX or unit:GetY() ~= wait.fromY then
 				return "changed";
 			end
@@ -33372,7 +33408,10 @@ CivvisQueue.partnerState = function(pid, unit, wait)
 end;
 
 CivvisQueue.partnerWait = function(pid, turn, row)
-	if cfg.SoloSeat ~= true or cfg.CivvisDecides ~= true or tonumber(row.x) ~= pid then return nil; end
+	if cfg.CivvisDecides ~= true or tonumber(row.x) ~= pid then return nil; end
+	local merge = row.verb == "FORM_CORPS" or row.verb == "FORM_ARMY";
+	local live = cfg.SoloSeat ~= true;
+	if live and (cfg.Hotseat == true or not merge) then return nil; end
 	return try(function()
 		local id = tonumber(row.y);
 		local walk = CivvisQueue.pending[id];
@@ -33387,12 +33426,16 @@ CivvisQueue.partnerWait = function(pid, turn, row)
 		-- Dec 25 campaign T145. One Ironclad requests a Fleet while
 		-- its twin is walking to the adjacent tile. Keep the exact pair
 		-- and the original command. A merge never orders its own walk.
-		if row.verb == "FORM_CORPS" or row.verb == "FORM_ARMY" then
+		-- Live T142, civvis-t12-20261229T030926Z-cont1. The host
+		-- refused a Chariot Corps just before the move to (28,25)
+		-- landed. WorldInput.lua:2881 checks CanStartCommand on
+		-- the current board. Wait for that same accepted move.
+		if merge then
 			local x, y = unit:GetX(), unit:GetY();
 			if kind == "?" or kind ~= unitTypeName(unit)
 					or Map.GetPlotDistance(x, y, partner:GetX(), partner:GetY()) <= 1
 					or Map.GetPlotDistance(x, y, to.x, to.y) ~= 1 then return nil; end
-			wait.merge, wait.turn, wait.fromX, wait.fromY = true, turn, x, y;
+			wait.merge, wait.live, wait.turn, wait.fromX, wait.fromY = true, live, turn, x, y;
 			if CivvisQueue.partnerState(pid, unit, wait) == "wait" then return wait; end
 			return nil;
 		end

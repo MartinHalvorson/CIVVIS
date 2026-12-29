@@ -99,7 +99,7 @@ impl AdvancedAi {
         target: usize,
         objective: Pos,
     ) -> bool {
-        self.denial_nearest_finish
+        self.denial_nearest_finish_on(g)
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
             && self.urgent_victory_threat(g, target)
             && g.military_power(pid) >= DENIAL_FAR_REACH_RATIO * g.military_power(target).max(1.0)

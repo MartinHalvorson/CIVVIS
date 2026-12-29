@@ -51,7 +51,13 @@ fn without_seat_names(players: &Value) -> Value {
     let mut players = players.clone();
     for player in players.as_array_mut().unwrap() {
         let player = player.as_object_mut().unwrap();
-        for key in ["ai_name", "ai_player", "ai_username", "ai_strat_label"] {
+        for key in [
+            "ai_name",
+            "ai_player",
+            "ai_username",
+            "ai_strat_label",
+            "ai_controller",
+        ] {
             player.remove(key);
         }
     }
@@ -65,12 +71,20 @@ fn mirror_load_never_publishes_an_unseated_frame() {
     session.set_view_player(Some(0)).unwrap();
     session.set_spectator_paused(true);
     let expected = session.state();
+    assert_eq!(expected["players"][0]["ai_controller"], "CIVVIS default");
     for _ in 0..3 {
         load_uploaded(&mut session, &json!({"game": game, "mirror_player": 0})).unwrap();
         let frame = session.state();
         assert_eq!(frame["view_player"], 0);
         assert_eq!(frame["spectator_paused"], true);
         assert!(session.params.spectate);
+        // A mirror never inherits a simulator controller, even for the
+        // former human seat. All non-identity data must still match.
+        assert!(frame["players"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p.get("ai_controller").is_none()));
         assert_eq!(
             without_seat_names(&frame["players"]),
             without_seat_names(&expected["players"])

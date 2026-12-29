@@ -18,8 +18,8 @@
 //!
 //! Sites are scored rather than drawn: a plot with no resource beside it
 //! outranks one with a neighbour, a random 0 to 99 settles the rest, and the
-//! best scores are taken. The scale throughout is the setup screen's
-//! Standard resources, thirty percent.
+//! best scores are taken. The default is the setup screen's Standard
+//! resources. Private FFA practice opts into the BBM rates below.
 //!
 //! Three of the script's own slips are kept, because they shape what the game
 //! ships. The luxury draw steps its index after removing the entry it took,
@@ -35,6 +35,7 @@
 use std::collections::BTreeMap;
 
 use super::rows::Rows;
+use super::{MapOptions, ResourceProfile};
 use crate::name::Name;
 use crate::rng::Rng;
 use crate::rules::Rules;
@@ -43,10 +44,51 @@ use crate::shared_sort::SharedSort;
 use crate::world::WorldMap;
 use crate::Pos;
 
-/// `iTargetPercentage` with the Standard resources option.
-const TARGET_PERCENT: f64 = 30.0;
-const LUXURY_PERCENT: f64 = 19.33;
-const STRATEGIC_PERCENT: f64 = 21.7;
+#[cfg(test)]
+mod ffa;
+
+struct Density {
+    target: f64,
+    luxury: f64,
+    strategic: f64,
+    land_weight: f64,
+    sea_divisor: f64,
+    sea_adjacent: f64,
+}
+
+impl Density {
+    fn new(profile: ResourceProfile, start: StartPosition, script: MapScript) -> Self {
+        match profile {
+            ResourceProfile::Standard => Self {
+                target: 30.0,
+                luxury: 19.33,
+                strategic: 21.7,
+                land_weight: 1.0,
+                sea_divisor: 12.0,
+                sea_adjacent: 3.0,
+            },
+            // BBS_ResourceGenerator.lua in BBM 1.40.1. The lobby sets
+            // resources to 3 and BBSStratRes to 1. Only Balanced starts
+            // read the extra weight. primordial.lua:129-133 passes
+            // startConfig after defining startconfig, so the resource
+            // generator takes its default start setting there.
+            ResourceProfile::CplFfa => Self {
+                target: 29.0 + 3.0,
+                luxury: 20.0,
+                strategic: 19.0,
+                land_weight: if start == StartPosition::Balanced && script != MapScript::Primordial
+                {
+                    1.2
+                } else {
+                    1.0
+                },
+                sea_divisor: 6.0,
+                sea_adjacent: 1.5,
+            },
+        }
+    }
+}
+
 const LUXURIES_PER_REGION: usize = 4;
 
 /// `Resource_SeaLuxuries` (`Resources.xml`, as `Expansion1_Resources.xml`
@@ -71,8 +113,14 @@ struct Arguments {
     water_bonus: f64,
 }
 
-fn arguments(script: MapScript) -> Arguments {
-    match script {
+fn arguments(script: MapScript, profile: ResourceProfile) -> Arguments {
+    // Primordial also asks for iWaterLux = 2 in BBM.
+    let sea = if script == MapScript::Primordial && profile == ResourceProfile::CplFfa {
+        MapScript::Pangaea
+    } else {
+        script
+    };
+    match sea {
         MapScript::InlandSea | MapScript::Highlands => Arguments {
             water_luxuries: 1,
             water_bonus: 1.0,
@@ -208,6 +256,7 @@ struct Generator<'a> {
     rows: Rows,
     rng: &'a mut Rng,
     arguments: Arguments,
+    density: Density,
     sea_size: usize,
     /// The Start Position setting, which the script calls its start config.
     start_position: StartPosition,
@@ -230,7 +279,7 @@ pub(super) fn place_resources(
     wm: &mut WorldMap,
     rules: &Rules,
     script: MapScript,
-    start_position: StartPosition,
+    options: MapOptions,
     rows: Rows,
     rng: &mut Rng,
 ) {
@@ -303,8 +352,9 @@ pub(super) fn place_resources(
         rules,
         rows,
         rng,
-        arguments: arguments(script),
-        start_position,
+        arguments: arguments(script, options.resources),
+        density: Density::new(options.resources, options.start_position, script),
+        start_position: options.start_position,
     };
     generator.land_luxuries();
     generator.sea_luxuries();
@@ -435,8 +485,9 @@ impl Generator<'_> {
             {
                 size /= 2.0;
             }
-            let each =
-                TARGET_PERCENT / 100.0 * size * LUXURY_PERCENT / 100.0 / LUXURIES_PER_REGION as f64;
+            let each = self.density.target / 100.0 * size * self.density.luxury
+                / 100.0
+                / LUXURIES_PER_REGION as f64;
             let (mut taken, mut failed, mut index) = (0, 0, 0);
             while taken < LUXURIES_PER_REGION && failed < 2 {
                 let chosen = types.get(index).copied();
@@ -486,7 +537,7 @@ impl Generator<'_> {
         }
         let mut odd = kinds % 2 == 1;
         let per_band = kinds / 2 + usize::from(odd);
-        let each = TARGET_PERCENT / 100.0 * self.open_coast() * LUXURY_PERCENT
+        let each = self.density.target / 100.0 * self.open_coast() * self.density.luxury
             / 100.0
             / per_band as f64
             / 2.0;
@@ -520,10 +571,10 @@ impl Generator<'_> {
         }
         let mut odd = kinds % 2 == 1;
         let per_band = kinds / 2 + usize::from(odd);
-        let each = TARGET_PERCENT / 100.0 * self.open_coast() * STRATEGIC_PERCENT
+        let each = self.density.target / 100.0 * self.open_coast() * self.density.strategic
             / 100.0
             / per_band as f64
-            / 12.0;
+            / self.density.sea_divisor;
         for band in SEA_BANDS {
             for index in 0..per_band {
                 let Some(&strategic) = types.get(index) else {
@@ -590,7 +641,8 @@ impl Generator<'_> {
             return false;
         }
         let sides = (15.0 * each + 300.0) as usize;
-        let score = self.rng.below(sides.max(1)) as f64 / ((self.crowding(pos) + 1) as f64 * 3.0);
+        let score = self.rng.below(sides.max(1)) as f64
+            / ((self.crowding(pos) + 1) as f64 * self.density.sea_adjacent);
         if score * weight < 85.0 + 5.0 * each {
             return false;
         }
@@ -617,12 +669,14 @@ impl Generator<'_> {
             // eight continents. A world with more is one of CIVVIS's own
             // sizes, and takes the same even share on every continent.
             let weight = if continents.len() > 8 || index < 7 {
-                1.0
+                self.density.land_weight
             } else {
                 0.0
             };
             // `__ValidStrategicPlots`.
-            let each = plots.len() as f64 * (TARGET_PERCENT / 100.0) * (STRATEGIC_PERCENT / 100.0);
+            let each = plots.len() as f64
+                * (self.density.target / 100.0)
+                * (self.density.strategic / 100.0);
             // `__PlaceStrategicResources`.
             for resource in types.clone() {
                 let frequency = self.frequency(resource, false);
@@ -660,10 +714,11 @@ impl Generator<'_> {
             .iter()
             .filter(|pos| types.iter().any(|resource| self.can_have(**pos, *resource)))
             .count() as f64;
-        let mut each =
-            TARGET_PERCENT / 100.0 * valid * (100.0 - STRATEGIC_PERCENT - LUXURY_PERCENT)
-                / 100.0
-                / total;
+        let mut each = self.density.target / 100.0
+            * valid
+            * (100.0 - self.density.strategic - self.density.luxury)
+            / 100.0
+            / total;
         if sea {
             each *= self.arguments.water_bonus;
         }
