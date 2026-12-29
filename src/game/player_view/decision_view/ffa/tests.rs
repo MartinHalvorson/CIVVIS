@@ -1,6 +1,6 @@
 //! What belongs on a simulated FFA board at two observation depths.
 
-use crate::game::{Action, DuelTrades, Game, GameOptions};
+use crate::game::{Action, ActionFamilies, DuelTrades, Game, GameOptions};
 use crate::setup::{BaseRuleset, GameSpeed, TurnStructure};
 use crate::Pos;
 use std::sync::Arc;
@@ -82,6 +82,47 @@ fn a_patrol_is_seen_at_the_station_without_giving_away_its_base() {
             (base, Some(to))
         );
         assert!(g.units_at(base).contains(&id));
+    }
+}
+
+#[test]
+fn a_visible_station_is_a_fighter_target_on_the_plan_and_in_play() {
+    let mut g = table();
+    let base = (10, 13);
+    let target = (4, 13);
+    g.place_city(1, base, None);
+    let guard = g.spawn_unit("fighter", 1, base);
+    g.current = 1;
+    g.apply(
+        1,
+        &Action::AirPatrol {
+            unit: guard,
+            to: target,
+        },
+    )
+    .unwrap();
+    g.current = 2;
+    g.record_contact(1, 2);
+    g.at_war.insert((1, 2));
+    let fighter = g.spawn_unit("fighter", 2, (2, 13));
+    let bomber = g.spawn_unit("bomber", 2, (2, 13));
+    g.board_written();
+    assert!(g.player_can_see(2, target) && !g.player_can_see(2, base));
+    for mut board in views(&g, 2).into_iter().chain([g.clone()]) {
+        let menu = board.legal_actions_within(2, ActionFamilies::UNITS);
+        let bombard = Action::AirStrike {
+            unit: bomber,
+            target,
+        };
+        let strike = Action::AirStrike {
+            unit: fighter,
+            target,
+        };
+        assert!(!menu.contains(&bombard));
+        assert!(board.apply(2, &bombard).is_err());
+        assert!(menu.contains(&strike));
+        board.apply(2, &strike).unwrap();
+        assert!(board.units[&guard].hp < 100);
     }
 }
 
