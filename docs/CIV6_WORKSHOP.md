@@ -952,6 +952,11 @@ player changes and the person has the map again, the controller can
 retry once without fading or muting. A missing return or another refusal
 keeps the protective cover. The release trial still flags extra switches.
 
+Watch the End Turn button too. While a rival plays, a marked seat counts as a
+person, and Civ VI's own panel would say **WAITING FOR** and that rival's name,
+even for a rival the player has not met. The mod puts back **PLEASE WAIT** and
+its tooltip. In Hot Seat and network games the panel keeps its names.
+
 A deal can also advance the turn before the interface
 hears about the switch. Check that your tech and civics trees keep their
 scroll positions and that city banners and alerts still update.
