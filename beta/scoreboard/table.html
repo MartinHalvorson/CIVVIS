@@ -56,8 +56,8 @@
             <button type="button" data-fair-play="self" aria-pressed="false" title="CIVVIS self-play in the simulator: the strategies at its tables, and each Firaxis AI level by its stand-in, our agent with that level&#8217;s handicap">CIVVIS self-play</button>
           </div>
           <fieldset class="fair-elo-checks">
-            <label><input type="checkbox" data-fair-check="fair" checked> Non-cheating</label>
-            <label><input type="checkbox" data-fair-check="cheat"> Cheating</label>
+            <label title="Show AI strategies and opponents with no extra difficulty bonuses above Prince (Scale of Cheating: none)"><input type="checkbox" data-fair-check="fair" checked> Non-cheating</label>
+            <label title="Show AI opponents given difficulty bonuses above Prince (King &#9733; through Deity &#9733;&#9733;&#9733;&#9733;, plus bonus-adding AI mods)"><input type="checkbox" data-fair-check="cheat"> Cheating</label>
             <label title="Games a person began and a CIVVIS AI strategy finished. dev-54-holyroller is a game the developer played to turn 54, counted at Online speed, and HolyRoller finished"><input type="checkbox" data-fair-check="centaur"> Include centaur games</label>
           </fieldset>
         </div>
@@ -75,10 +75,10 @@
                   <th class="is-n" scope="col"><span aria-label="Place">#</span></th>
                   <th class="is-ident" scope="col" title="The level whose AI bonuses the player gets; who made it; and which AI it is. A player given none stands at Lv 4 (Prince). A CIVVIS version is a date: the newest games or self-play run its ratings count.">Level-Player-Version</th>
                   <th class="is-cheat" scope="col" data-fair-cheat title="Scale of Cheating: a star for each step of AI bonuses over Lv 4 (Prince): &#9733;&#9733;&#9733;&#9733; at Lv 8 (Deity), and up to &#9733;&#9733;&#9733;&#9733;&#9733; there for AI mods that add bonuses of their own. At Prince itself the game gives its own AI a little: +8% Science, Culture and Faith, +20% Production and Gold">Scale of Cheating</th>
-                  <th scope="col" data-fair-col="continents6"><button type="button"><b data-phone="All victories"><i>6P Continents</i></b><small>All victories · often Diplomatic</small></button></th>
-                  <th scope="col" data-fair-col="continents6_no_diplo"><button type="button"><b><i>6P Continents · </i>No Diplo</b><small>often Religious</small></button></th>
-                  <th scope="col" data-fair-col="continents6_no_diplo_religion"><button type="button"><b><i>6P Continents · </i>No Diplo or Religion</b><small>often Science or Culture</small></button></th>
-                  <th scope="col" data-fair-col="pangaea2_domination"><button type="button"><b>2P Pangaea Duel</b><small>Domination or Score only</small></button></th>
+                  <th scope="col" data-fair-col="continents6" title="Sort by Elo in 6-player Continents games with all victory types enabled"><button type="button"><b data-phone="All victories"><i>6P Continents</i></b><small>All victories · often Diplomatic</small></button></th>
+                  <th scope="col" data-fair-col="continents6_no_diplo" title="Sort by Elo in 6-player Continents games with Diplomatic victory turned off"><button type="button"><b><i>6P Continents · </i>No Diplo</b><small>often Religious</small></button></th>
+                  <th scope="col" data-fair-col="continents6_no_diplo_religion" title="Sort by Elo in 6-player Continents games with Diplomatic and Religious victories turned off"><button type="button"><b><i>6P Continents · </i>No Diplo or Religion</b><small>often Science or Culture</small></button></th>
+                  <th scope="col" data-fair-col="pangaea2_domination" title="Sort by Elo in 2-player Pangaea duels with only Domination and Score victories enabled"><button type="button"><b>2P Pangaea Duel</b><small>Domination or Score only</small></button></th>
                 </tr>
               </thead>
               <tbody></tbody>

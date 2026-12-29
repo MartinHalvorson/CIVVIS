@@ -470,6 +470,9 @@ class Drawn(unittest.TestCase):
             self.assertEqual(read, [True] * 4, page)
         for phrase in ("+400 Elo", "build date", "real games inside", "Scale of Cheating", "centaur game"):
             self.assertIn(phrase, FAIR_MARKUP)
+        # Every filter checkbox and sortable map column explains itself on hover.
+        self.assertEqual(len(re.findall(r'<label title="[^"]+"><input type="checkbox" data-fair-check=', FAIR_MARKUP)), 3)
+        self.assertEqual(len(re.findall(r'data-fair-col="[^"]+" title="Sort by Elo in ', FAIR_MARKUP)), 4)
 
     def test_home_with_no_record_of_the_games_shows_no_ranking(self):
         # A clone that never fetched the ledger has no verification games:
