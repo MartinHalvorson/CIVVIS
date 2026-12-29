@@ -840,7 +840,8 @@
   .speed-gap-part.is-waits { background: var(--series-2); }
   .speed-gap-part.is-outside { background: var(--series-3); }
   .speed-gap-part.is-last { border-radius: 0 4px 4px 0; }
-  .speed-gap-part:hover, .speed-gap-part:focus-visible { filter: brightness(1.15); outline: none; }
+  .speed-gap-part:hover { filter: brightness(1.15); }
+  .speed-gap-part:focus-visible { filter: brightness(1.15); outline: 2px solid var(--accent); outline-offset: 1px; }
   #speed-gap-keys { margin-top: 8px; color: var(--text); }
   #speed-gap-keys b { margin-left: 2px; color: var(--gold); font-weight: 700; font-variant-numeric: tabular-nums; }
   .speed-gap-sign { margin-right: 6px; color: var(--faint); }
@@ -1125,7 +1126,7 @@
       <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="../../home/">Home</a>
+      <a class="site-link" href="../../home/" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>
         <div class="site-menu">
@@ -1520,7 +1521,7 @@
            on it with the next publish (`docs/CONTROL_GAME_TIME.md`). -->
       <section class="res-section" id="perf-control" aria-labelledby="perf-control-title" hidden>
         <h2 class="rank-title" id="perf-control-title">CIVVIS computer control: game speed over time</h2>
-        <p class="rank-sub"><b class="perf-says" id="perf-control-say"></b>One game with CIVVIS at the controls of Civilization VI itself, timed end to end: launch, setup, play to a victory, result. Lower is faster.</p>
+        <p class="rank-sub"><b class="perf-says" id="perf-control-say"></b> One game with CIVVIS at the controls of Civilization VI itself, timed end to end: launch, setup, play to a victory, result. Lower is faster.</p>
         <div class="res-controls">
           <!-- What the chart times: a whole game, or one turn of it, which
                does not move with how long the games happened to run. -->
@@ -1641,7 +1642,7 @@
         <p class="perf-speed-lede" id="perf-speed-lede"></p>
         <div class="perf-tiles perf-speed-tiles" id="perf-speed-tiles"></div>
         <details class="res-kind res-fold" id="perf-games">
-          <summary><h3 class="res-kind-title">One game at a time</h3><span class="res-fold-say" id="perf-games-say"></span></summary>
+          <summary><h3 class="res-kind-title">One game at a time</h3> <span class="res-fold-say" id="perf-games-say"></span></summary>
           <div class="res-scroll perf-sum-scroll">
             <table class="rank-table perf-sum-table" id="perf-games-table">
               <thead>
@@ -1656,7 +1657,7 @@
           </div>
         </details>
         <details class="res-kind res-fold" id="perf-throughput" hidden>
-          <summary><h3 class="res-kind-title">One machine, every core: experimental and theoretical throughput</h3><span class="res-fold-say" id="perf-throughput-say"></span></summary>
+          <summary><h3 class="res-kind-title">One machine, every core: experimental and theoretical throughput</h3> <span class="res-fold-say" id="perf-throughput-say"></span></summary>
           <p class="rank-sub">Experimental is a run. Theoretical is a calculation, not a run.</p>
           <div class="res-scroll perf-sum-scroll">
             <table class="rank-table perf-sum-table" id="perf-throughput-table">
@@ -1683,7 +1684,7 @@
              of playing, and the age is counted on the day the page is
              read. -->
         <details class="res-kind res-fold" id="perf-processors" hidden>
-          <summary><h3 class="res-kind-title">Processor by processor: the benchmarks, measured and worked out</h3><span class="res-fold-say" id="perf-processors-say"></span></summary>
+          <summary><h3 class="res-kind-title">Processor by processor: the benchmarks, measured and worked out</h3> <span class="res-fold-say" id="perf-processors-say"></span></summary>
           <p class="rank-sub" id="perf-processors-sub">
             Experimental is the processor the benchmarks were run on.
             Theoretical is a calculation from two scores, not a run.
@@ -1714,7 +1715,7 @@
              The words over the table are written with them, so that they
              name whose estimate it is. -->
         <details class="res-kind res-fold" id="perf-cloud" hidden>
-          <summary><h3 class="res-kind-title">The rest of the way, rented: an estimate of the cloud cost</h3><span class="res-fold-say" id="perf-cloud-say"></span></summary>
+          <summary><h3 class="res-kind-title">The rest of the way, rented: an estimate of the cloud cost</h3> <span class="res-fold-say" id="perf-cloud-say"></span></summary>
           <p class="rank-sub perf-cloud-sub" id="perf-cloud-sub"></p>
           <div class="res-scroll perf-sum-scroll">
             <table class="rank-table perf-sum-table" id="perf-cloud-table">
@@ -1816,7 +1817,7 @@
            `performance_page.path` reads it. No figure is written here. -->
       <section class="res-section" id="perf-path" aria-labelledby="perf-path-title" hidden>
         <h2 class="rank-title" id="perf-path-title">The path through one game</h2>
-        <p class="rank-sub"><b class="perf-says" id="perf-path-say"></b>Every action of one self-play game, from the first turn to the last: how many steps it is, and how few it could be.</p>
+        <p class="rank-sub"><b class="perf-says" id="perf-path-say"></b> Every action of one self-play game, from the first turn to the last: how many steps it is, and how few it could be.</p>
         <div class="perf-tiles" id="perf-path-tiles"></div>
         <div class="res-kind perf-path-pair" id="perf-path-kind" hidden>
           <div>

@@ -218,15 +218,20 @@ do
 		local olderDraw, oldestDraw, quietFrames = 0, 0, 0;
 		local recent, measured;
 		local shortSlices, sampling, quietPair, samples = 0, 0, 0, 0;
+		local firstLow, firstHigh, fallbackDraw, recovered;
 		local previousDt, previousLimit;
-		local budget, deadline;
+		local budget, deadline, decisionBudget;
 		local function checkpoint()
 			budget = budget - 1;
 			if budget <= 0 or (budget % 4 == 0 and clock() >= deadline) then co.yield(); end
 		end
 		local function run(request)
 			local w = request.owner;
-			w.engine = w.engine or code.new(request.open.seat, checkpoint);
+			if not w.engine then
+				w.engine = code.new(request.open.seat, checkpoint);
+				-- The rest of this slice belongs to the first decision.
+				decisionBudget = budget;
+			end
 			local result = w.engine:decide(request.input, checkpoint);
 			request.input = nil;
 			return decode(result, request, w);
@@ -247,7 +252,10 @@ do
 			-- 17 ms would charge the entire 24 ms slice before any work.
 			-- Require three quiet frames to raise the allowance above 60 Hz
 			-- timing, so a pause or a single slow draw cannot inflate it.
-			if not open or not pending then shortSlices, sampling, samples, measured = 0, 0, 0, false; end
+			if not open or not pending then
+				shortSlices, sampling, samples, measured = 0, 0, 0, false;
+				fallbackDraw, recovered = nil, false;
+			end
 			if sampling > 0 then
 				-- The previous callback can report the last busy draw. Take
 				-- the faster of two complete pairs to reject a lone pause.
@@ -255,7 +263,19 @@ do
 				-- A slow draw can take more than 100 ms. Measure down to
 				-- 2 Hz only when both pairs are slow. This affects the
 				-- batch size, never the time charged to the turn timeout.
-				if sampling == 1 then draw = math.min(quietPair, (lastDraw + dt) / 2, 0.5); end
+				if sampling == 1 then
+					local pair = (lastDraw + dt) / 2;
+					local low, high = math.min(quietPair, pair), math.max(quietPair, pair);
+					draw = math.min(low, 0.5);
+					if samples == 1 then
+						firstLow, firstHigh = low, high;
+					elseif firstLow > 0.1 and low > 0.1 and high - low > low * 0.08 then
+						-- On a variable display the quickest pair can be too
+						-- quick. Keep the median of all four pairs in reserve.
+						local middle = (math.max(firstLow, low) + math.min(firstHigh, high)) / 2;
+						fallbackDraw = math.min(middle, high, 0.5);
+					end
+				end
 				priorDraw, lastDraw = lastDraw, dt;
 				sampling = sampling - 1;
 			elseif not open or (not pending and not charged) then
@@ -308,6 +328,7 @@ do
 				-- frame clock could hide the whole cost of the script.
 				-- In that case never grow beyond the opening batch.
 				local cap = charged == 0 and draw > 0.1 and 512 or 1536;
+				if charged == 0 and recovered then cap = 320; end
 				limit = math.max(64, math.min(cap, math.floor(limit * (1 + target / cost) / 2)));
 				-- Measure when even small batches are slow. Recheck
 				-- once if the minimum batch stays well over budget
@@ -319,6 +340,17 @@ do
 					shortSlices = slow and shortSlices + 1 or 0;
 					if shortSlices == 6 or faster then
 						shortSlices, sampling, samples, measured = 0, 5, samples + 1, true;
+					end
+				elseif charged == 0 and fallbackDraw and limit <= 192 then
+					-- Both checks are spent. If another twelve batches stay
+					-- small, correct the draw by at most one 24 ms slice.
+					-- Keep a lower cap in case the renderer speeds up again.
+					shortSlices = shortSlices + 1;
+					if shortSlices == 12 then
+						if fallbackDraw > draw then
+							draw, recovered = math.min(fallbackDraw, draw + slice), true;
+						end
+						fallbackDraw = nil;
 					end
 				else
 					shortSlices = 0;
@@ -358,9 +390,14 @@ do
 			if sampling > 0 then return true; end
 			local begin = clock();
 			budget, deadline = limit, begin + slice * scale;
+			-- Startup uses the same slice and timeout. Counting it toward
+			-- Quick Turns could skip a replan after loading a saved game.
+			decisionBudget = request.owner.engine and limit;
 			local resumed, result = co.resume(request.thread, request);
 			if not resumed then fail(open.seat, "invalid decision"); return; end
-			request.owner.spent = request.owner.spent + limit - budget;
+			if decisionBudget then
+				request.owner.spent = request.owner.spent + decisionBudget - budget;
+			end
 			if co.status(request.thread) == "dead" then
 				pending = nil;
 				if X.CivvisSoloOpen ~= open or open.close then fail(open.seat, "late decision"); return; end

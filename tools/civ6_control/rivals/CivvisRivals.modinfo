@@ -3,7 +3,7 @@
   <Properties>
     <Name>CIVVIS AI fix</Name>
     <Teaser>Full custom AI engine for Single Player: smarter cities, deals, and unit tactics with no hidden cheats.</Teaser>
-    <Description>Replaces Civ VI's built-in AI in Single Player with the offline CIVVIS AI engine. Plans research, cities, diplomacy, fair trade deals, and individual unit moves under full fog of war. Open Single Player, Create Game and leave Choose AI on CIVVIS - civvis.ai lineup, or set CIVVIS bonuses (from zero-bonus Prince to Deity+2) in Advanced Setup. Check Reports under Global for CIVVIS AI fix. Network play is experimental.</Description>
+    <Description>Replaces Civ VI's built-in AI in Single Player with the offline CIVVIS AI engine (fast deterministic game AI, not an LLM; no external app or API key needed). Plans research, cities, diplomacy, fair trade deals, and individual unit moves under full fog of war. Open Single Player, Create Game and leave Choose AI on CIVVIS - civvis.ai lineup, or set CIVVIS bonuses (from zero-bonus Prince to Deity+2) in Advanced Setup. After turn 1, open Reports under Global and look for the CIVVIS active button to confirm it is running. Never modifies base game files. Network play is experimental.</Description>
     <Authors>CIVVIS</Authors>
     <EnabledByDefault>1</EnabledByDefault>
     <CompatibleVersions>1.2,2.0</CompatibleVersions>

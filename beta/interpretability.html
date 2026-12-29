@@ -526,7 +526,7 @@
   /* What a kind of rule is worth: a row a subject, its rules' average as a
      dot on its 95% range. A row is a button: it leaves its rules lit below. */
   .int-subjects { display: grid; gap: 1px; margin: 8px 0 0; }
-  .int-subject, .int-subject-scale { display: grid; grid-template-columns: 250px minmax(0, 1fr) 104px 108px; gap: 0 12px; align-items: center; width: 100%; padding: 0 8px; font: 13px/1.3 var(--sans); font-variant-numeric: tabular-nums; text-align: left; }
+  .int-subject, .int-subject-scale { display: grid; grid-template-columns: 250px minmax(0, 1fr) 104px 144px; gap: 0 12px; align-items: center; width: 100%; padding: 0 8px; font: 13px/1.3 var(--sans); font-variant-numeric: tabular-nums; text-align: left; }
   .int-subject { min-height: 27px; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--text); cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
   .int-subject:hover { background: var(--panel-raised); }
   .int-subject:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
@@ -564,6 +564,10 @@
   .int-subject-scale { color: var(--muted); font-size: 11px; }
   .int-subject-scale > span:nth-child(2) { position: relative; height: 15px; }
   .int-subject-scale i { position: absolute; font-style: normal; transform: translateX(-50%); }
+  @media (max-width: 899px) {
+    .int-subject, .int-subject-scale { grid-template-columns: 240px minmax(0, 1fr) 104px; }
+    .int-subject > small, .int-subject-scale > :nth-child(4) { display: none; }
+  }
   @media (max-width: 759px) {
     .int-subject, .int-subject-scale { grid-template-columns: minmax(0, 1fr) auto; }
     .int-subject { padding-top: 5px; padding-bottom: 3px; }
@@ -705,7 +709,7 @@
       <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
       <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="../../home/">Home</a>
+      <a class="site-link" href="../../home/" title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>
         <div class="site-menu">
@@ -980,7 +984,7 @@
           <summary>How it is counted</summary>
           <p class="rank-note">
             The difference is in percentage points of win rate, over the newest 200,000 games, and ± is its 95% range,
-            wider where batches disagree. For one set of victories it is over the last week&#8217;s batches, weighed by their errors. <span id="int-genes-bar"></span> The rules that are on were chosen by some of
+            wider where batches disagree. For one set of victories it is over the last week&#8217;s batches, weighted by their errors. <span id="int-genes-bar"></span> The rules that are on were chosen by some of
             these same games, so one that only just stands clear is
             likely worth less than it reads. A subject&#8217;s worth is the plain average of its rules, on and off alike; a rule
             is under one subject, by what it changes, and a rule taken out of the code is not counted. The last three batches

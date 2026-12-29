@@ -60,9 +60,13 @@ local function game(mode, quick, rules)
         if mode == "missing" then error("missing") end
         h.loaded = h.loaded + 1
         env.CivvisPlanner = {version=mode == "old" and 0 or 1, module=string.rep("a",64)}
-        function env.CivvisPlanner.new(seat)
+        function env.CivvisPlanner.new(seat, tick)
             assert(not h.starts[seat] or h.again)
             h.starts[seat] = (h.starts[seat] or 0) + 1
+            for i=1,h.setup or 0 do
+                h.initialized = i
+                tick()
+            end
             local n = 0
             return {decide=function(_, input, tick)
                 n = n + 1
@@ -296,7 +300,7 @@ end
 -- In game the clock may advance only between callbacks. Replay the
 -- checkpoint counts of a late Culture turn and its two replans. Model
 -- both render time added to the script and a refresh cap hiding its cost.
-local function pace(fps, perTick, scale, capped, warm, report, loads, shift)
+local function pace(fps, perTick, scale, capped, warm, report, loads, shift, pattern)
     local h = game()
     local agent = h.agent(1)
     h.X.CivvisTimeScale = scale
@@ -310,6 +314,7 @@ local function pace(fps, perTick, scale, capped, warm, report, loads, shift)
     h.open(1,118)
     local dt, elapsed, longest, total = draw, 0, 0, 0
     local previous, carried, quiet, after = draw, 0, 0, 0
+    local draws = 0
     if report=="fine" then h.delay = perTick*scale end
     for index, work in ipairs(loads or {93993, 160026, 82175}) do
         local frame = index-1
@@ -340,6 +345,9 @@ local function pace(fps, perTick, scale, capped, warm, report, loads, shift)
                 draw = 1/shift.fps
                 if shift.again and before >= shift.again then draw = 1/shift.final end
                 after = math.max(after,spent)
+            elseif pattern then
+                draw = pattern[1 + draws % #pattern]/fps
+                draws = draws+1
             end
             dt = capped and math.max(draw,spent) or draw+spent
             elapsed = elapsed+dt
@@ -440,6 +448,23 @@ for _, scale in ipairs({1,3}) do
     end
 end
 
+-- At 4 Hz the faster of two quiet pairs can be 50 ms too quick.
+-- Both reports used to run out of time on the same 36,000 checkpoints.
+for _, scale in ipairs({1,3}) do
+    local patterns = {late={0.8,1.2,1,1.2,1,0.8}, uneven={0.8,0.8,1,1.2,1.2,1}}
+    for _, report in ipairs({"late","uneven"}) do
+        local pattern = patterns[report]
+        local elapsed, slice, quiet = pace(4,0.00008,scale,false,60,report,{36000},nil,pattern)
+        assert(elapsed < 65 and slice < 0.043 and quiet == 10)
+        -- With no checks left, the smaller cap protects a sudden recovery.
+        local _, _, samples, after = pace(4,0.00008,scale,false,60,report,{12000},
+            {at=4500,fps=30},pattern)
+        assert(samples == 10 and after > 0 and after < 0.026)
+    end
+    local _, slice, quiet = pace(4,0.00008,scale,false,60,"fine",{9000},nil,patterns.late)
+    assert(slice < 0.025 and quiet == 0)
+end
+
 -- One delayed frame before the handoff cannot hide a slow slice.
 do
     local h = game()
@@ -456,9 +481,11 @@ do
 end
 
 -- A round is a long wait when all seats together think for long. The count
--- covers every look at one turn and starts again with the next.
-do
+-- covers every look at one turn and starts again with the next. Loading
+-- may yield exactly at a slice boundary or finish partway through one.
+for _, setup in ipairs({0,512,1771}) do
     local h = game(nil, true)
+    h.setup = setup
     local one, two = h.agent(1), h.agent(2)
     assert(h.scheduler.start({1,2}))
     local port = one.CivvisSolo.channel
@@ -466,10 +493,15 @@ do
         if frame == 0 then h.open(1,turn) end
         h.response, h.work = turn.."\t"..frame.."\t0\n", work
         one.send("state", {turn=turn,frame=frame})
+        if setup > 0 and turn == 4 and frame == 0 then
+            h.frame()
+            assert(h.initialized == 512 and not h.ticks and h.live())
+        end
         repeat h.frame() until one.CivvisOrdersReady(turn,frame)
         return port.costly(turn)
     end
     assert(not look(4,0,30000) and not look(4,1,7500) and look(4,2,1))
+    assert((h.initialized or 0) == setup and h.ticks == 37501)
     assert(not two.CivvisSolo.channel.costly(4) and not port.costly(5))
     assert(look(5,0,37501) and not port.costly(4))
     assert(not look(6,0,37500) and h.live())

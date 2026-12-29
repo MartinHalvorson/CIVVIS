@@ -2019,6 +2019,8 @@
   .dossier-btn:hover { border-color: #7fa294; color: #fff; }
   .dossier-ability { margin: 0 2px 7px; color: #cfdad4; font-size: var(--type-small); line-height: 1.4; }
   .dossier-ability b { color: var(--gold-bright); }
+  .dossier-ability-part { display: block; }
+  .dossier-ability-part + .dossier-ability-part { margin-top: 5px; }
   .dossier-grid { display: grid; grid-template-columns: 1.1fr .85fr 1fr 1.15fr; gap: 6px; }
   .dossier-section { min-width: 0; padding: 6px 7px; border: 1px solid #ffffff0d; border-radius: 7px; background: #04100db8; }
   .dossier-section h4 { margin: 0 0 4px; color: #93a79f; font-size: var(--type-label); font-weight: 850; letter-spacing: .10em; text-transform: uppercase; }
@@ -2677,11 +2679,11 @@
   }
   #empire.open { display: flex; animation: rise .18s ease-out; }
   .empire-head {
-    display: flex; align-items: center; gap: 14px; padding: 17px 20px 13px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 15px 20px 12px;
     border-bottom: 1px solid #40534b;
   }
-  .empire-title { color: var(--gold-bright); font: 600 22px/1 Georgia, serif; }
-  .empire-tabs { display: flex; flex-wrap: wrap; gap: 5px; margin-left: auto; }
+  .empire-title { flex: 1; color: var(--gold-bright); font: 600 22px/1.15 Georgia, serif; white-space: nowrap; }
+  .empire-tabs { order: 3; flex: 1 0 100%; min-width: 0; display: flex; flex-wrap: wrap; gap: 5px; }
   .empire-tabs button { margin: 0; padding: 7px 11px; border-radius: 999px; font-size: var(--type-secondary); }
   .empire-tabs button.on {
     color: #17160f; background: linear-gradient(135deg, #f0d58f, #c99e4e); border-color: #efd184;
@@ -2856,6 +2858,7 @@
     display: flex; flex-direction: column; gap: 7px; padding: 12px 13px; margin-bottom: 9px;
     border: 1px solid var(--gold-deep); border-radius: 12px; background: #1b1a12aa;
   }
+  .diplo-proposal .leader-actions button.primary { width: auto; padding-inline: 22px; }
   .diplo-proposal-title { color: var(--gold-bright); font: 600 var(--type-body)/1.2 var(--font-display); }
   /* The city screen. The sidebar panel is the glance; this is the desk you
      work at — everything the city is, and everything it could build, in one
@@ -4764,7 +4767,7 @@
       position: static; width: auto; max-height: none; border: 0; border-radius: 0;
       background: none; box-shadow: none; backdrop-filter: none; animation: none;
     }
-    .city-panel { flex: 0 1 auto; max-height: 48%; border-bottom: 1px solid var(--line-soft); }
+    .city-panel { flex: 0 1 auto; max-height: 54%; border-bottom: 1px solid var(--line-soft); }
     .city-build { flex: 1; min-height: 0; }
     .city-yields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .diplo-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -7129,6 +7132,7 @@
   .fd-dossier-sub { margin: 3px 0 8px; font-size: 13px; color: #a9bbb4; }
   .fd-ability { margin: 0; font-size: 14px; line-height: 1.42; color: #dbe5e0; }
   .fd-ability b { display: block; color: var(--gold-bright); }
+  .fd-ability + .fd-ability { margin-top: 8px; }
   .fd-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #a9bbb4; }
   .fd-field select { padding: 9px 10px; border-radius: 8px; color: #edf3f0; background: #0c1a16; border: 1px solid #36504680;
     font-size: 14px; letter-spacing: 0; text-transform: none; }
@@ -7165,6 +7169,8 @@
   .fd-begin-card h2 { margin: 0; font: 600 30px/1.1 Georgia, "Times New Roman", serif; color: var(--gold-bright); }
   .fd-intro-ability { margin: 6px 0 0; font-size: 15px; line-height: 1.45; color: #dbe5e0; }
   .fd-intro-ability b { display: block; color: var(--gold-bright); }
+  .fd-intro-ability .fd-ability-part { display: block; }
+  .fd-intro-ability .fd-ability-part + .fd-ability-part { margin-top: 8px; }
   .fd-intro-goal { margin: 6px 0 10px; font-size: 13px; line-height: 1.45; color: #a9bbb4; }
   #fd-intro-go {
     padding: 12px 34px; border-radius: 10px; cursor: pointer; font-size: 15px; font-weight: 700;
@@ -7422,6 +7428,9 @@
     content: attr(data-phone-label); position: absolute; inset: auto 0 5px; width: auto; height: auto; margin: 0;
     border-radius: 0; background: none; color: #b8c7c0;
     font: 700 var(--type-label)/1 var(--font-ui); text-align: center; letter-spacing: 0;
+  }
+  @media (max-width: 359px) {
+    html.phone-stage body:not(.playing-solo) #zoomctl-main [data-phone-label]::after { font-size: 9.5px; letter-spacing: -0.02em; }
   }
   .phone-button svg {
     display: block; width: 21px; height: 21px; margin: 0 auto;

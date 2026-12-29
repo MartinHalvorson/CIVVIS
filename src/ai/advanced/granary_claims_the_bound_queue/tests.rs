@@ -856,3 +856,62 @@ fn recovery_siege_yields_peacetime_claims_and_keeps_frozen_parity() {
     assert!(ai.bound_granary_item(&g, 0, capital, &plan).is_none());
     assert_eq!(head(&frozen, capital), Some(granary));
 }
+
+#[test]
+fn planning_bound_granary_spares_core_specialty_districts_and_buildings_with_frozen_parity() {
+    let Some((mut g, capital, granary)) = bound_capital(2) else {
+        panic!("fixture: two majors and a capital that can build its Granary");
+    };
+    g.players[0].techs.insert(crate::name!("writing"));
+    let campus = crate::ai::BasicAi::first_campus_item(&g, 0, capital)
+        .expect("fixture: capital can place a Campus");
+    queue(&mut g, capital, campus.clone());
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_granary_claims_the_bound_queue();
+    let plan = ai.assess(&g, 0);
+
+    let mut live = g.clone();
+    ai.claim_bound_granaries(&mut live, 0, &plan);
+    assert_eq!(
+        head(&live, capital),
+        Some(campus.clone()),
+        "planning seat does not let a bound Granary displace a Campus in progress"
+    );
+
+    let mut frozen_ai = ai.clone();
+    frozen_ai.set_rival_rules_frozen();
+    let mut frozen = g.clone();
+    frozen_ai.claim_bound_granaries(&mut frozen, 0, &plan);
+    assert_eq!(
+        head(&frozen, capital),
+        Some(granary.clone()),
+        "frozen rival preserves legacy Granary preemption over Campus"
+    );
+
+    // Same protection for a Library in progress.
+    let library = Item::Building {
+        building: crate::name!("library"),
+    };
+    let cap_pos = g.cities[&capital].pos;
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .districts
+        .insert(crate::name!("campus"), cap_pos);
+    queue(&mut g, capital, library.clone());
+    let mut live_lib = g.clone();
+    ai.claim_bound_granaries(&mut live_lib, 0, &plan);
+    assert_eq!(
+        head(&live_lib, capital),
+        Some(library),
+        "planning seat does not let a bound Granary displace a Library in progress"
+    );
+    let mut frozen_lib = g;
+    frozen_ai.claim_bound_granaries(&mut frozen_lib, 0, &plan);
+    assert_eq!(
+        head(&frozen_lib, capital),
+        Some(granary),
+        "frozen rival preserves legacy Granary preemption over Library"
+    );
+}

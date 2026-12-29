@@ -568,3 +568,33 @@ fn our_faith_war_does_not_hold_the_board_declaration() {
     };
     assert!(reason.contains("another major war"), "{reason}");
 }
+
+#[test]
+fn heavily_outgunned_non_domination_seat_offers_board_peace_before_losses_with_frozen_parity() {
+    let (mut g, mut ai) = defended_front(3_809);
+    // Add 4 enemy knights so our power falls below 0.33x (>3:1 outgunned)
+    // while tide is still 0 (no losses yet).
+    for pos in [at(21, 7), at(21, 9), at(19, 7), at(19, 9)] {
+        spawn(&mut g, "knight", 1, pos);
+    }
+    ai.retarget(VictoryTarget::Science);
+    let reason = ai
+        .war_policy_peace(&g, 0, 1)
+        .expect("heavily outgunned planning Science seat offers peace before taking losses");
+    assert!(reason.contains("heavily outgunned"), "{reason}");
+
+    // Domination seats still fight on the board terms.
+    ai.retarget(VictoryTarget::Domination);
+    assert!(
+        ai.war_policy_peace(&g, 0, 1).is_none(),
+        "Domination seat stays on the board tide/defend terms"
+    );
+
+    // Frozen rival preserves legacy behavior even on Science.
+    ai.retarget(VictoryTarget::Science);
+    ai.set_rival_rules_frozen();
+    assert!(
+        ai.war_policy_peace(&g, 0, 1).is_none(),
+        "frozen rival preserves legacy war-policy peace terms"
+    );
+}

@@ -96,3 +96,36 @@ fn only_a_guru_is_steered() {
     let apostle = spawn(&mut game, "apostle", 0, land[1], FAITH, 100);
     assert_eq!(armed().guru_walk_target(&game, 0, apostle), None);
 }
+
+#[test]
+fn planning_guru_avoids_war_territory_and_prioritizes_severely_wounded_with_frozen_parity() {
+    let (mut game, guru, land) = board();
+    let enemy_city = game.found_city_for(1, land[land.len() - 1], None);
+    let enemy_pos = game.cities[&enemy_city].pos;
+    game.record_contact(0, 1);
+    game.at_war.insert((0, 1));
+    let safe_wounded = tile_away(&game, guru, &land, 4);
+    let minor_scratch = tile_away(&game, guru, &land, 2);
+    // Ensure safe_wounded & minor_scratch are not owned by enemy 1.
+    game.map.tiles.get_mut(&safe_wounded).unwrap().owner_city = None;
+    game.map.tiles.get_mut(&minor_scratch).unwrap().owner_city = None;
+    spawn(&mut game, "apostle", 0, enemy_pos, FAITH, 30);
+    spawn(&mut game, "apostle", 0, minor_scratch, FAITH, 85);
+    spawn(&mut game, "apostle", 0, safe_wounded, FAITH, 40);
+    game.board_written();
+
+    let ai = armed();
+    assert_eq!(
+        ai.guru_walk_target(&game, 0, guru),
+        Some(safe_wounded),
+        "planning Guru skips enemy war territory and prefers severely wounded (<70 hp) over lightly scratched"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.guru_walk_target(&game, 0, guru),
+        Some(minor_scratch),
+        "frozen rival preserves legacy nearest-wounded Guru targeting"
+    );
+}

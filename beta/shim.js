@@ -2367,14 +2367,14 @@
     .civvis-beta-note { font-size: 13px; letter-spacing: 0.18em; color: #6f8279; text-transform: uppercase; }
     .civvis-beta-detail { font: 12px/1.4 system-ui, sans-serif; color: #9eaea6; }
     .civvis-engine-progress { width: min(360px, calc(100vw - 96px)); text-align: center; }
-    .civvis-engine-words { font: 600 20px/1.3 system-ui, sans-serif; letter-spacing: 0.01em; color: #d7b66a; }
+    .civvis-engine-words { font: 600 20px/1.3 system-ui, sans-serif; letter-spacing: 0.01em; color: #d7b66a; text-wrap: balance; }
     .civvis-engine-bar {
       height: 4px; margin-top: 12px; border-radius: 2px; overflow: hidden;
       background: rgba(215, 182, 106, 0.22);
     }
     .civvis-engine-bar > div { width: 0; height: 100%; background: #d7b66a; transition: width 200ms linear; }
     #civvis-engine-note {
-      position: fixed; left: 50%; top: 50%; z-index: 99998; transform: translate(-50%, -50%);
+      position: fixed; left: 50%; top: 50%; z-index: 11; transform: translate(-50%, -50%);
       box-sizing: border-box; max-width: calc(100vw - 32px); padding: 20px 28px;
       border: 1px solid rgba(215, 182, 106, 0.55); border-radius: 14px;
       background: rgba(7, 17, 15, 0.9); box-shadow: 0 12px 44px rgba(0, 0, 0, 0.55);

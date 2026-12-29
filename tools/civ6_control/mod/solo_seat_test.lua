@@ -56,7 +56,7 @@ local function game(refuse, set, X0)
 		end
 	end
 	g.hooks, hooks.camera, hooks.layer = hooks, {}, {}
-	hooks.defeat, hooks.restored = {}, {}
+	hooks.defeat, hooks.restored, hooks.changed = {}, {}, {}
 	g.defeated = {}
 	local X = X0 or {}
 	g.X = X
@@ -69,6 +69,7 @@ local function game(refuse, set, X0)
 			IsMajor = function() return true end, IsAlive = function() return not g.defeated[id] end,
 			IsHuman = function() return g.human[id] end,
 			IsTurnActive = function() return g.active == id end,
+			IsTurnActiveComplete = function() return g.active == id and not g.changing end,
 			GetDiplomaticAI = function() return { GetDiplomaticStateIndex = function(_, target)
 				assert(id > 0 and target == 0); return g.mood or 1
 			end } end,
@@ -294,6 +295,7 @@ local function game(refuse, set, X0)
 			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
 		Events = { PlayerTurnActivated = event(hooks.activated),
+			LocalPlayerChanged = set and set.changes and event(hooks.changed),
 			UnitMoveComplete = event(hooks.move), CombatVisBegin = event(hooks.attack), CombatVisEnd = event(hooks.done), PlayerTurnDeactivated = event(hooks.deactivated),
 			PlayerDefeat = event(hooks.defeat), PlayerRestored = event(hooks.restored),
 			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), Camera_Updated = event(hooks.camera), LensLayerOn = event(hooks.layer), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
@@ -382,8 +384,9 @@ end
 
 -- Exercise this on the actual files in the public upload too. A successful
 -- End Turn says nothing about what the person could see or hear meanwhile.
-local function privacy(embedded, yields, volume, quit)
+local function privacy(embedded, yields, volume, quit, changes)
 	local set = embedded and { embedded = true, lineup = "site" } or { app = true, age = 1, lineup = "mixed" }
+	set.changes = changes
 	local h = game(0, set)
 	local on, city, writes, now, original = yields, not yields, 0, {}, {}
 	local shared = h.shared
@@ -417,6 +420,7 @@ local function privacy(embedded, yields, volume, quit)
 	local panel = {
 		ClearNotifications = function() end,
 		OnNotificationAdded = function(id) if id == h.localPlayer then added = added + 1 end end,
+		OnNotificationDismissed = function() end,
 		OnLocalPlayerChanged = function() restored = restored + 1 end,
 	}
 	setmetatable(panel, { __index = function(_, key) return shared[key] or _G[key] end })
@@ -426,6 +430,66 @@ local function privacy(embedded, yields, volume, quit)
 	panel.OnNotificationAdded(0, 17)
 	assert(added == 1 and writes == 0 and on == yields)
 	local switch = shared.PlayerManager.SetLocalPlayerAndObserver
+	if changes then
+		-- Gameplay finishes the whole operation before either change is
+		-- published to the UI. Nothing may fade while the request waits.
+		local queued = {}
+		shared.PlayerManager.SetLocalPlayerAndObserver = function(id)
+			queued[#queued + 1] = id
+			switch(id)
+		end
+		h.agent.UI.RequestAction("end")
+		for _ = 1, 12 do
+			h.frame(.05)
+			assert(h.localPlayer == 0 and (h.alpha or .7) == .7 and not h.cover and on == yields and writes == 0)
+			if #queued > 0 then break end
+		end
+		assert(table.concat(queued, ",") == "1,0" and #h.sent == 0 and h.X.CivvisSoloViewer == 0)
+		fire(h.hooks.changed, 0) -- an echo before the first change
+		h.frame(.5); h.frame(.5)
+		assert(h.X.CivvisSoloViewer == 0 and #h.sent == 0 and writes == 0, "slow pending publication")
+		if changes == "late" then
+			-- A queued embassy finished the turn in gameplay. Six updates
+			-- into the next seat the UI finally published the old changes.
+			local previous = h.X.CivvisSoloOpen
+			h.close(1); h.open(2)
+			for _ = 1, 6 do h.frame(.01) end
+			assert(h.X.CivvisSoloOpen ~= previous and h.X.CivvisSoloHandoff == previous)
+			assert(h.X.CivvisSoloViewer == 0 and (h.alpha or .7) == .7 and writes == 0)
+		end
+		h.processing = true
+		for _, id in ipairs(queued) do
+			h.localPlayer = id
+			-- The panel can run before the controller.
+			panel.OnLocalPlayerChanged(id)
+			panel.OnNotificationAdded(id, 18)
+			if embedded then fire(h.hooks.changed, id) else fire(h.hooks.changed) end
+			if id == 1 then
+				assert(h.alpha == 0 and not on and not city and h.input(nil, 65))
+				assert(added == 1 and restored == 0)
+				fire(h.hooks.changed, id)
+				-- Only a change to the human list warrants a replay.
+				panel.OnNotificationDismissed(1, 18)
+				if not yields then
+					if embedded then panel.OnNotificationAdded(0, 19) else panel.OnNotificationDismissed(0, 17) end
+				end
+			end
+			exact()
+		end
+		h.processing = nil
+		assert(not h.X.CivvisSoloHandoff and h.X.CivvisSoloViewer == nil)
+		assert(on == yields and city ~= yields and added == 2)
+		assert(restored == (yields and 0 or 1), "refresh only a changed panel")
+		assert(h.alpha == .7 and not h.cover and not h.input(nil, 65) and writes == 0)
+		if changes == "late" then
+			assert(#h.sent == 0 and not h.over, "late playback must not end the new turn")
+		else
+			assert(h.over and #h.sent == 1 and h.sent[1].as == 1 and h.slot[1] == 3)
+			h.close(1); h.open(2); h.frame(.05)
+		end
+		assert(h.slot[1] == 1 and h.localPlayer == 0 and h.observer == 0 and h.alpha == .7 and writes == 0)
+		return
+	end
 	local borrowed = 0
 	shared.PlayerManager.SetLocalPlayerAndObserver = function(id)
 		-- A later frame is too late. Check outside the controller's pcall below.
@@ -489,11 +553,198 @@ local function privacy(embedded, yields, volume, quit)
 end
 for _, embedded in ipairs({true, false}) do
 	for _, initial in ipairs({true, false}) do
+		privacy(embedded, initial, 73, false, true)
+		privacy(embedded, initial, 73, false, "late")
 		for _, quit in ipairs({true, false}) do
 			privacy(embedded, initial, 73, quit)
 			privacy(embedded, initial, 0, quit)
 		end
 	end
+end
+-- Lost, rejected, delayed and obsolete callbacks cannot strand a seat
+-- or close the person's turn. A client with no event uses privacy above.
+for _, mode in ipairs({"lost", "refused", "split", "already", "reload", "inactive", "changing"}) do
+	local set = { embedded = true, lineup = "site", changes = true }
+	local h = game(mode == "refused" and 1 or 0, set)
+	fire(h.hooks.loaded); h.toFirst()
+	h.agent.UI.RequestAction("end")
+	local open = h.X.CivvisSoloOpen
+	for _ = 1, 12 do h.frame(.05); if open.prepared then break end end
+	assert(open.paired and open.prepared and #h.sent == 0)
+	if mode == "reload" then game(0, set, h.X) end
+	if mode == "inactive" then h.active = 0 end
+	if mode == "changing" then h.changing = true end
+	if mode == "already" then h.over = true end
+	fire(h.hooks.changed, 1) -- stale player ID, still local to the person
+	assert(#h.sent == 0)
+	if mode ~= "lost" then
+		h.localPlayer = 1
+		fire(h.hooks.changed, 1)
+		if mode == "split" then
+			h.frame(.05)
+			assert(h.alpha == 0 and h.input(nil, 65) and h.X.CivvisSoloViewer == 0)
+		end
+		h.localPlayer = 0
+		fire(h.hooks.changed, 0)
+	end
+	if mode == "refused" or mode == "lost" then
+		for _ = 1, 20 do h.frame(.1); if h.over then break end end
+		assert(h.over and #h.sent == (mode == "lost" and 1 or 2) and open.borrowed and h.alpha == 0, mode)
+		for _, request in ipairs(h.sent) do assert(request.as == 1) end
+	elseif mode == "split" then
+		assert(#h.sent == 1 and h.over and h.alpha == .7)
+	else
+		assert(#h.sent == 0, mode)
+	end
+end
+
+-- Inspecting a city while waiting should survive the stock UI's
+-- DeselectAllCities on both changes. Re-read the city on the return.
+for _, mode in ipairs({"own", "changed", "closed", "foreign", "lost", "captured", "unit", "city", "menu", "talk", "lens"}) do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	fire(h.hooks.loaded); h.toFirst()
+	local ui = h.shared.UI
+	local function city(id, owner)
+		return {GetID=function() return id end, GetOwner=function() return owner end}
+	end
+	local current, selected = city(8, mode == "foreign" and 1 or 0)
+	ui.GetHeadSelectedCity = function() return current end
+	ui.GetHeadSelectedUnit = function() return mode == "unit" and {} or nil end
+	ui.GetInterfaceMode = function() return "selection" end
+	h.shared.CityManager = {GetCity = function(person, id)
+		if person == 0 and mode ~= "lost" then return city(id, mode == "captured" and 2 or 0) end
+	end}
+	ui.SelectCity = function(c, center) selected = {c:GetID(), center, h.localPlayer} end
+	h.agent.UI.RequestAction("end")
+	local open = h.X.CivvisSoloOpen
+	for _ = 1, 12 do h.frame(.05); if open.prepared then break end end
+	assert(open.prepared and open.paired)
+	if mode == "closed" or mode == "changed" then
+		current = mode == "changed" and city(9, 0) or nil
+		h.frame(.05)
+	end
+	current, h.localPlayer = nil, 1
+	fire(h.hooks.changed, 1)
+	assert(not selected)
+	if mode == "city" then current = city(10, 0) end
+	if mode == "menu" then h.menu = {IsHidden=function() return false end} end
+	if mode == "talk" then h.sessions["0:2"] = 1 end
+	if mode == "lens" then ui.GetInterfaceMode = function() return "lens" end end
+	h.localPlayer = 0
+	fire(h.hooks.changed, 0)
+	if mode == "own" or mode == "changed" then
+		assert(selected and selected[1] == (mode == "own" and 8 or 9) and selected[2] == false and selected[3] == 0, mode)
+	else
+		assert(not selected, mode)
+	end
+end
+
+-- If gameplay already advanced and no UI change arrives, keep the
+-- notification filter until playback drains, then discard it. The
+-- person can still use the map throughout, without another End Turn.
+do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	fire(h.hooks.loaded); h.toFirst()
+	h.agent.UI.RequestAction("end")
+	for _ = 1, 12 do h.frame(.05); if h.X.CivvisSoloHandoff then break end end
+	assert(h.X.CivvisSoloHandoff and h.X.CivvisSoloHandoff.presses == 1)
+	h.close(1); h.open(2)
+	h.processing = true
+	for _ = 1, 12 do h.frame(.5) end
+	assert(h.X.CivvisSoloViewer == 0 and (h.alpha or .7) == .7)
+	h.processing = nil
+	for _ = 1, 12 do h.frame(.5) end
+	assert(not h.X.CivvisSoloHandoff and not h.X.CivvisSoloViewer and (h.alpha or .7) == .7)
+	assert(not h.cover and #h.sent == 0 and h.active == 2)
+end
+
+for _, screen in ipairs({"TechTree", "CivicsTree"}) do
+	local playing, changed, builds = {}, {}, {}
+	local capability = screen == "TechTree" and "CAPABILITY_TECH_TREE" or "CAPABILITY_CIVICS_TREE"
+	local enabled = false
+	local env = setmetatable({
+		ContextPtr = { GetID = function() return screen end },
+		HasCapability = function(name) return enabled and name == capability end,
+		LuaEvents = { CivvisSoloPlaying = event(playing) },
+		Events = { LocalPlayerChanged = event(changed) },
+		ExposedMembers = {},
+	}, {__index=_G})
+	run("TechFilterFunctions_Civvis.lua", env)
+	local callback = screen == "TechTree" and "BuildTree" or "OnLocalPlayerChanged"
+	local function refresh(id) builds[#builds + 1] = id end
+	env[callback] = refresh
+	env.Events.LocalPlayerChanged.Add(refresh)
+	env.Events.LocalPlayerChanged.Remove = function(f)
+		assert(f == changed[1]); table.remove(changed, 1)
+	end
+	fire(changed, 4)
+	fire(playing)
+	assert(changed[1] == refresh, "leave a disabled tree alone")
+	enabled = true
+	fire(playing); fire(playing)
+	env.ExposedMembers.CivvisSoloOpen = {paired=true, seat=3, person=1}
+	env.ExposedMembers.CivvisSoloViewer = 1
+	fire(changed, 1) -- a genuine return without the temporary change
+	fire(changed, 3); fire(changed, 1); fire(changed, 5)
+	fire(changed, 3)
+	env.ExposedMembers.CivvisSoloOpen = {paired=true, seat=3, person=1}
+	fire(changed, 1) -- the saved game replaced this pair
+	env.ExposedMembers.CivvisSoloOpen.paired = nil
+	fire(changed, 3)
+	env.ExposedMembers.CivvisSoloOpen = nil
+	fire(changed, 1)
+	assert(table.concat(builds, ",") == "4,1,5,1,3,1")
+	if screen == "CivicsTree" then
+		env.Events.LocalPlayerChanged.Remove(env.OnLocalPlayerChanged)
+		assert(#changed == 0)
+	else
+		assert(env.BuildTree == refresh, "only wrap the player-change event")
+	end
+end
+do
+	local id, rebuilds, seen = 2, 0, {}
+	local open = {paired=true, seat=4, person=2}
+	local state = {CivvisSoloOpen=open, CivvisSoloViewer=2}
+	local function fog(owner, city, value) seen[#seen + 1] = owner .. city .. value end
+	local env = setmetatable({
+		ExposedMembers=state, Game={GetLocalPlayer=function() return id end},
+		OnLocalPlayerChanged=function(now) assert(id==now); rebuilds=rebuilds+1 end,
+		OnCityVisibilityChanged=fog, OnDistrictVisibilityChanged=fog, OnImprovementVisibilityChanged=fog,
+	}, {__index=_G})
+	run("CityBannerManager_Civvis.lua", env)
+	local function change(now) id=now; env.OnLocalPlayerChanged(now) end
+	change(4)
+	env.OnCityVisibilityChanged(4, 1, 2)
+	env.OnDistrictVisibilityChanged(4, 2, 2)
+	env.OnImprovementVisibilityChanged(4, 3, 2)
+	change(2)
+	env.OnCityVisibilityChanged(4, 1, 0)
+	env.OnDistrictVisibilityChanged(2, 2, 1)
+	env.OnImprovementVisibilityChanged(2, 3, 2)
+	assert(rebuilds==0 and table.concat(seen,",")=="410,221,232")
+	-- An unrelated player change, a replaced turn and a longer
+	-- handoff all use the original rebuild and visibility handlers.
+	change(4); change(5)
+	change(4); state.CivvisSoloOpen=nil; change(2)
+	open.paired=nil; state.CivvisSoloOpen=open
+	change(4); env.OnCityVisibilityChanged(4, 1, 2); change(2)
+	assert(rebuilds==4 and seen[4]=="412")
+end
+-- Loading a save constructs a persistent planner once per seat, even
+-- late in a game. The extra room ends on that seat's very next turn.
+do
+	local h = game(0, {embedded = true, lineup = "site"})
+	fire(h.hooks.loaded)
+	local function release(seat, mb)
+		h.X.CivvisSoloOpen = {seat=seat, person=0, turn=51}
+		h.memory = mb
+		h.X.CivvisSoloRelease()
+		return h.cleared or 0
+	end
+	assert(release(1, 360) == 1)
+	assert(release(2, 205) == 1 and release(3, 281) == 1, "batch new engines")
+	assert(release(4, 322) == 2, "never defer 192 MB of new allocations")
+	assert(release(2, 194) == 3, "apply the normal limit after startup")
 end
 -- Rival movement, combat during the private handoff, and the next
 -- camera update use the person's sight, even when the rival is local.

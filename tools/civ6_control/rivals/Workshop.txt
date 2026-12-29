@@ -31,7 +31,7 @@ The open-source AI runs offline inside Civ VI. [b]No external app or API key req
 [*][b]Other mods[/b] — Use one AI overhaul at a time. Quick Deals, Detailed Map Tacks and Extended Policy Cards are compatible.
 [*][b]Saves[/b] — Keep CIVVIS enabled. Start a new game to change lineups or bonuses.
 [*][b]Multiplayer[/b] — In Hot Seat, Civ VI handles combat. In experimental network play, CIVVIS sets priorities and Civ VI moves units. The host opts in under Choose AI. Everyone needs the same version.
-[*][b]Between turns[/b] — The interface briefly hides so you won’t see a rival’s yields. If you see [b]CIVVIS stopped[/b], Civ VI takes over. Reload your save to retry.
+[*][b]Between turns[/b] — You can look around your empire while rivals plan. If Civ VI needs a second try to end a rival’s turn, the interface briefly hides to keep their map and yields private. If you see [b]CIVVIS stopped[/b], Civ VI takes over. Reload your save to retry.
 [/list]
 
 [h2]What changed in version 15[/h2]

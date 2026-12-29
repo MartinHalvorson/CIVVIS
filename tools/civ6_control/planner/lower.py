@@ -150,25 +150,31 @@ def zero_byte_test(expr: str) -> str | None:
     return tests[0] if len(tests) == 1 else f"({tests[0]} or {tests[1]})"
 
 
+# Two short strings are often compared as (a XOR b) OR (c XOR d).
+# Accept only whole words and the loads used for unaligned strings.
+_WORD = r"(?:[vstw]?\d+|M\.load(?:16|32)\(m,[vstw]\d+(?:\+\d+)?\))"
+_XOR = rf"N\.bxor\(({_WORD}),({_WORD})\)"
+_PAIR = re.compile(rf"N\.bor\({_XOR},{_XOR}\)")
 _ZERO_OR = re.compile(r"N\.bor\(([vstw]\d+),([vstw]\d+)\)")
 
 
 def zero_word(text: str) -> str:
-    """For a zero test only, an OR of unsigned words can be their sum."""
+    """A cheaper expression with the same zeroes as the original word."""
+    if text.startswith("N.bor(N.bxor(") and (pair := _PAIR.fullmatch(text)):
+        return f"N.diff({','.join(pair.groups())})"
     if text.startswith("N.bor(") and (m := _ZERO_OR.fullmatch(text)):
         return f"{m[1]}+{m[2]}"
     return text
 
 
 def zero_pair(lo: str, hi: str) -> str:
-    """Only combine already evaluated words. A high load or call must
-    still wait for the low test. Even four unsigned words add up to less
-    than 2^34, exact in a Lua number.
+    """A high load or call must still wait for the low test.
+    Four unsigned words sum to less than 2^34, exact in a Lua number.
     """
     a = zero_word(lo)
     if hi == "0":
         return f"{a}==0"
-    b = zero_word(hi)
+    b = hi if "M.load" in hi else zero_word(hi)
     if (a != lo or simple(lo)) and (b != hi or simple(hi)):
         return f"{a}+{b}==0"
     return f"({a}==0 and {b}==0)"
@@ -979,6 +985,13 @@ class Function:
             if k is not None and a.top < S:
                 self.binary32("shr_u")
                 return
+            if k is not None and k % 32 == 1:
+                # Arithmetic halving is a logical shift with the old sign
+                # bit restored. Both remainders are exact for an i32.
+                a = self.atom(2)
+                deps, mem = a.deps, a.mem
+                done(f"(({a.lo}-{a.lo}%2)/2+({a.lo}-{a.lo}%{S}))")
+                return
             if k is not None and k % 32 == 31:
                 done(f"({a.lo}>={S} and {W-1} or 0)")
                 return
@@ -1210,6 +1223,14 @@ class Function:
         return r
 
     def binary64(self, op: str) -> None:
+        # Keep the XORs visible to zero_pair until the following i64.eqz.
+        # Their arguments were already put in registers by the XOR itself.
+        if op == "or" and self.r.data[self.r.pos] == 0x50:
+            a, b = self.stack[-2:]
+            if all(w.startswith("N.bxor(") for w in (a.lo, a.hi, b.lo, b.hi)):
+                del self.stack[-2:]
+                self.push(Value(I64, f"N.bor({a.lo},{b.lo})", f"N.bor({a.hi},{b.hi})"))
+                return
         if op in ("and", "or", "xor"):
             self.atom(2)
             self.atom(1)

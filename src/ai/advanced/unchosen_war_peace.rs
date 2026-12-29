@@ -269,7 +269,13 @@ impl AdvancedAi {
             _ if !host_frame && g.peace_available_at(pid, rival).is_some() => {
                 Some("host minimum war duration has not passed")
             }
-            _ if !peaceful_lane && g.player_city_ids(pid).len() >= plan.desired_cities => {
+            _ if !peaceful_lane
+                && !(self.plays_planning_rules()
+                    && outgunned
+                    && plan.strategy != GrandStrategy::Conquest
+                    && self.active_victory_target(g) != Some(VictoryTarget::Domination))
+                && g.player_city_ids(pid).len() >= plan.desired_cities =>
+            {
                 Some("the empire holds the planned city count")
             }
             _ if !peaceful_lane

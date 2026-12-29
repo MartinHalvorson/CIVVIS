@@ -2868,7 +2868,8 @@ class Page(unittest.TestCase):
             PAGE,
         )
         self.assertIn(
-            '      <a class="site-link" href="../../home/">Home</a>\n'
+            '      <a class="site-link" href="../../home/" '
+            'title="Overview, live ELO Leaderboard, game totals, and showcase videos.">Home</a>\n'
             '      <div class="site-folder">\n'
             '        <a class="site-link" href="../general/" '
             'title="Charts of the games CIVVIS AI agents play, and thought exercises to play yourself.">Other</a>\n'
