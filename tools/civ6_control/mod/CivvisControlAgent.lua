@@ -8048,9 +8048,12 @@ function CivvisReligionState.takenPantheons(pantheon)
 	return try(function()
 		local religion = Game.GetReligion();
 		if religion == nil then return nil; end
-		local taken = {};
+		local taken, off = {}, CivvisReligionState.offMenu;
+		for name in pairs(off.names) do taken[#taken + 1] = name; end
 		for row in GameInfo.Beliefs() do
-			if row.BeliefClassType == "BELIEF_CLASS_PANTHEON" then
+			if off.classes[row.BeliefClassType] and not off.names[row.BeliefType] then
+				taken[#taken + 1] = row.BeliefType;
+			elseif row.BeliefClassType == "BELIEF_CLASS_PANTHEON" then
 				-- An unavailable API is not proof of a permanent claim.
 				if try(function() return religion:IsInSomePantheon(row.Index); end) == true
 					or try(function() return religion:IsInSomeReligion(row.Index); end) == true then
@@ -8062,6 +8065,25 @@ function CivvisReligionState.takenPantheons(pantheon)
 		table.sort(taken);
 		return taken;
 	end);
+end
+-- ★★★★ A MOD CAN TAKE A PANTHEON OFF THE MENU. The shipped chooser lists
+-- `kBeliefDef.BeliefClassType == "BELIEF_CLASS_PANTHEON"` and nothing else
+-- (PantheonChooser.lua:72). Create Pantheon moves all of them to a class of its
+-- own, others delete a few, and the game then drops our order without a word: two
+-- rivals asked for Religious Settlements every turn to t25 and had none. Remember
+-- it, with whatever shares its new class, and the board above lists them as taken,
+-- which is what makes the planner name another one.
+CivvisReligionState.offMenu = { names = {}, classes = {} };
+CivvisReligionState.shippedClasses = { BELIEF_CLASS_FOLLOWER = true, BELIEF_CLASS_FOUNDER = true,
+	BELIEF_CLASS_ENHANCER = true, BELIEF_CLASS_WORSHIP = true };
+function CivvisReligionState.onPantheonMenu(name, row)
+	local class = row ~= nil and row.BeliefClassType or nil;
+	if class == "BELIEF_CLASS_PANTHEON" then return true; end
+	CivvisReligionState.offMenu.names[name] = true;
+	if class ~= nil and not CivvisReligionState.shippedClasses[class] then
+		CivvisReligionState.offMenu.classes[class] = true;
+	end
+	return false;
 end
 -- END pantheon choice menu
 
@@ -24997,7 +25019,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 
 	if kind == "pantheon" then
 		local row2, resolved = resolveType(GameInfo.Beliefs, verb);
-		if row2 == nil then return false, "unknown_" .. verb; end
+		if not CivvisReligionState.onPantheonMenu(verb, row2) then return false, "taken_" .. verb; end
 		-- ★★★★★ WE ALREADY HAVE ONE, AND `pcall` WOULD NOT HAVE SAID SO.
 		--
 		-- `IsInSomePantheon` asks whether SOMEBODY has taken that belief. It does not
