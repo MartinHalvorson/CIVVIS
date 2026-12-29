@@ -1,5 +1,7 @@
 use super::*;
 
+mod portugal;
+
 /// `civ`'s city, a second one of its own, and one of Rome's, on one continent
 /// of dry grass.
 fn three_cities(civ: &str) -> (Game, u32, u32, u32) {
