@@ -11773,10 +11773,16 @@ local function exportState(player, pid, turn, frame, eventKind)
 	-- are. Keep the two channels separate so a full HUD never turns into a
 	-- fog-of-war leak.
 	-- BEGIN public totals
-	local wonderBuildingIndices = {};
-	for building in GameInfo.Buildings() do
-		if building.IsWonder then
-			wonderBuildingIndices[#wonderBuildingIndices + 1] = building.Index;
+	-- Only the spectator consumes this empire total (obs/player_rows.rs).
+	-- Embedded games omit mirror_standings and still export actual buildings
+	-- and available Wonders through the city and production records.
+	local wonderBuildingIndices;
+	if cfg.SoloEmbedded ~= true then
+		wonderBuildingIndices = {};
+		for building in GameInfo.Buildings() do
+			if building.IsWonder then
+				wonderBuildingIndices[#wonderBuildingIndices + 1] = building.Index;
+			end
 		end
 	end
 	local function publicSuzerainCounts()
@@ -11809,7 +11815,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		local stats = {
 			city_count = -1, population = -1,
 			food = isOwn and -1 or nil, production = isOwn and -1 or nil,
-			wonder_count = -1,
+			wonder_count = wonderBuildingIndices and -1 or nil,
 			suzerain_count = suzerainCounts ~= nil and (suzerainCounts[subjectId] or 0) or -1,
 			nuclear_devices = isOwn and -1 or nil, thermonuclear_devices = isOwn and -1 or nil,
 			unit_count = isOwn and -1 or nil, military_unit_count = isOwn and -1 or nil,
@@ -11818,14 +11824,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 			local subjectsCities = subject:GetCities();
 			if subjectsCities == nil then return nil; end
 			local tally = {
-				city_count = 0, population = 0, food = 0, production = 0, wonder_count = 0,
+				city_count = 0, population = 0, food = 0, production = 0,
+				wonder_count = wonderBuildingIndices and 0 or nil,
 			};
 			for _, city in subjectsCities:Members() do
 				local population = city:GetPopulation();
-				local buildings = city:GetBuildings();
-				if type(population) ~= "number" or buildings == nil then
-					return nil;
-				end
+				if type(population) ~= "number" then return nil; end
 				if isOwn then
 					local food = city:GetYield(YieldTypes.FOOD);
 					local production = city:GetYield(YieldTypes.PRODUCTION);
@@ -11837,10 +11841,14 @@ local function exportState(player, pid, turn, frame, eventKind)
 				end
 				tally.city_count = tally.city_count + 1;
 				tally.population = tally.population + population;
-				for _, buildingIndex in ipairs(wonderBuildingIndices) do
-					local built = buildings:HasBuilding(buildingIndex);
-					if built == nil then return nil; end
-					if built then tally.wonder_count = tally.wonder_count + 1; end
+				if wonderBuildingIndices then
+					local buildings = city:GetBuildings();
+					if buildings == nil then return nil; end
+					for _, buildingIndex in ipairs(wonderBuildingIndices) do
+						local built = buildings:HasBuilding(buildingIndex);
+						if built == nil then return nil; end
+						if built then tally.wonder_count = tally.wonder_count + 1; end
+					end
 				end
 			end
 			return tally;
@@ -33366,7 +33374,16 @@ end;
 CivvisQueue.partnerState = function(pid, unit, wait)
 	return try(function()
 		if wait.merge then
-			if Game.GetCurrentGameTurn() ~= wait.turn or not CivvisFrames.activeRival(pid) then return "closed"; end
+			if Game.GetCurrentGameTurn() ~= wait.turn then return "closed"; end
+			if wait.live then
+				-- ActionPanel.lua:506,619 checks turn completion and activity.
+				-- The single native seat has no Solo handoff to guard it.
+				if cfg.Hotseat == true or cfg.SoloSeat == true or cfg.CivvisDecides ~= true
+						or cfg.Play == false or Game.GetLocalPlayer() ~= pid
+						or Players[pid]:IsTurnActive() ~= true or UI.HasSentTurnComplete() ~= false then
+					return "closed";
+				end
+			elseif not CivvisFrames.activeRival(pid) then return "closed"; end
 			if unitTypeName(unit) ~= wait.kind or unit:GetX() ~= wait.fromX or unit:GetY() ~= wait.fromY then
 				return "changed";
 			end
@@ -33385,7 +33402,10 @@ CivvisQueue.partnerState = function(pid, unit, wait)
 end;
 
 CivvisQueue.partnerWait = function(pid, turn, row)
-	if cfg.SoloSeat ~= true or cfg.CivvisDecides ~= true or tonumber(row.x) ~= pid then return nil; end
+	if cfg.CivvisDecides ~= true or tonumber(row.x) ~= pid then return nil; end
+	local merge = row.verb == "FORM_CORPS" or row.verb == "FORM_ARMY";
+	local live = cfg.SoloSeat ~= true;
+	if live and (cfg.Hotseat == true or not merge) then return nil; end
 	return try(function()
 		local id = tonumber(row.y);
 		local walk = CivvisQueue.pending[id];
@@ -33400,12 +33420,16 @@ CivvisQueue.partnerWait = function(pid, turn, row)
 		-- Dec 25 campaign T145. One Ironclad requests a Fleet while
 		-- its twin is walking to the adjacent tile. Keep the exact pair
 		-- and the original command. A merge never orders its own walk.
-		if row.verb == "FORM_CORPS" or row.verb == "FORM_ARMY" then
+		-- Live T142, civvis-t12-20261229T030926Z-cont1. The host
+		-- refused a Chariot Corps just before the move to (28,25)
+		-- landed. WorldInput.lua:2881 checks CanStartCommand on
+		-- the current board. Wait for that same accepted move.
+		if merge then
 			local x, y = unit:GetX(), unit:GetY();
 			if kind == "?" or kind ~= unitTypeName(unit)
 					or Map.GetPlotDistance(x, y, partner:GetX(), partner:GetY()) <= 1
 					or Map.GetPlotDistance(x, y, to.x, to.y) ~= 1 then return nil; end
-			wait.merge, wait.turn, wait.fromX, wait.fromY = true, turn, x, y;
+			wait.merge, wait.live, wait.turn, wait.fromX, wait.fromY = true, live, turn, x, y;
 			if CivvisQueue.partnerState(pid, unit, wait) == "wait" then return wait; end
 			return nil;
 		end

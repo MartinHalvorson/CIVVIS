@@ -9231,10 +9231,16 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
   if (newWorld) void adoptWorldRules(st);
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
+  // Watch as hands over the same position. Keep the averages only if
+  // the new view can see everything the old one could. Newly visible
+  // seats get their own first reading in updateGameElo.
+  const watchSameBoard = !newWorld && viewChanging && st.spectate &&
+    st.turn === state.turn && (!viewChanged || st.view_player === null);
   // In global view the side panel's player follows the acting major.
   // That can change several times in one turn without changing our view.
-  updateGameElo(st, newWorld || viewChanged || st.spectate !== state.spectate ||
-    (!st.spectate && st.player !== state.player) || st.game_speed !== state.game_speed);
+  updateGameElo(st, newWorld || st.game_speed !== state.game_speed ||
+    (!watchSameBoard && (viewChanged || st.spectate !== state.spectate)) ||
+    (!st.spectate && st.player !== state.player));
   if (newWorld || viewChanged) {
     watchedEmpireAutoFrame = Number.isInteger(st.view_player);
     pangaeaOverviewAutoFrame = isPangaeaOverview(st);

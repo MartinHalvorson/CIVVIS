@@ -1242,6 +1242,22 @@ class Function:
         if op in ("and", "or", "xor"):
             self.atom(2)
             self.atom(1)
+            # The rules loader XORs each byte into a running product.
+            # Leave other XORs visible to zero_pair and its load checks.
+            if op == "xor" and self.r.data[self.r.pos] == 0x42:  # i64.const
+                x, y = self.stack[-2:]
+                if x.top < 256 and x.htop == 0:
+                    x, y = y, x
+                if y.top < 256 and y.htop == 0:
+                    probe = Reader(self.r.data)
+                    probe.pos = self.r.pos + 1
+                    probe.constant(0x42)
+                    if probe.byte() == 0x7e:  # i64.mul
+                        # Only the low byte changes. O holds byte AND.
+                        lo = f"({x.lo}+{y.lo}-2*O[{x.lo}%256*256+{y.lo}])"
+                        del self.stack[-2:]
+                        self.push(Value(I64, lo, x.hi, htop=x.htop))
+                        return
             (al, ah), (bl, bh) = self.halves(2), self.halves(1)
             lo, hi = self.both(op, al, bl), self.both(op, ah, bh)
             del self.stack[-2:]
@@ -1334,6 +1350,21 @@ class Function:
                     hi = self.both("shr_s", h, word(n)).lo
             self.stack.pop()
             self.push(Value(I64, lo, hi))
+            return
+        # For a known small factor the carry fits exactly, as in N.mul64.
+        # The high sum is at most (W-1)*(bl+bh) + bl <= 2**53. Read both
+        # words before overwriting the low result in the same stack slot.
+        if (name == "mul" and b.lo.isdigit() and b.hi.isdigit()
+                and int(b.lo) + int(b.hi) <= EXACT // W):
+            a = self.atom(2)
+            del self.stack[-2:]
+            out = self.result_slot(I64)
+            self.temps = True
+            self.emit(f"x={a.lo}*{b.lo}")
+            self.emit(f"y={a.lo}*{b.hi}+{a.hi}*{b.lo}")
+            self.emit(f"{out.lo}=x%{W}")
+            self.emit(f"{out.hi}=(y+(x-{out.lo})/{W})%{W}")
+            self.stack.append(out)
             return
         if name in ("add", "sub"):
             i = len(self.stack) - 2

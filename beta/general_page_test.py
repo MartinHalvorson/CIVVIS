@@ -602,6 +602,7 @@ class Pages(unittest.TestCase):
         self.assertEqual(re.findall(r'data-range="([a-z0-9]+)" aria-pressed="(true|false)"', PAGE), [("30", "false"), ("90", "false"), ("all", "true")])
         self.assertEqual(PAGE.count('class="gen-table-toggle" aria-pressed="false"'), 6)
         self.assertLess(PAGE.index('<div class="gen-filters">'), PAGE.index('<section class="gen-card'))
+        self.assertIn('<a class="gen-play-cta" href="../../battle-civvis-ai-in-civ-6/"', PAGE)
 
     def test_a_kind_has_one_colour_on_both_pages(self):
         self.assertIn(
