@@ -169,3 +169,36 @@ fn a_repeatable_technology_the_host_did_not_list_stays_on_offer() {
     g.players[0].techs.insert(before);
     assert!(AdvancedAi::host_offers_research(&g, 0, last));
 }
+
+/// A hidden technology of the first era holds the research window there, and
+/// all the host offers can lie behind it. The seat takes one of those, and
+/// orders nothing when there is none.
+#[test]
+fn research_goes_on_when_all_in_its_window_is_hidden() {
+    let mut g = Game::new(2, 24, 16, 21, 250, 0);
+    let [mining, masonry, steam] = ["mining", "masonry", "steam_power"].map(Name::new);
+    g.players[0].techs.insert(mining);
+    assert!(BasicAi::era_window_techs(&g, 0).contains(&masonry));
+    g.game_modes.insert("GAMEMODE_TREE_RANDOMIZER".into());
+    g.set_host_research_prerequisites(BTreeMap::from([(mining, vec![]), (steam, vec![mining])]))
+        .unwrap();
+    let foreign = crate::name!("foreign_trade");
+    g.set_host_civic_prerequisites(BTreeMap::from([(foreign, vec![])]))
+        .unwrap();
+    let ordered = |g: &Game, open: bool| {
+        let mut g = g.clone();
+        g.host_research_eligibility = Arc::new(BTreeMap::from([(
+            0,
+            BTreeMap::from([(mining, false), (steam, open)]),
+        )]));
+        g.host_civic_eligibility = Arc::new(BTreeMap::from([(
+            0,
+            BTreeMap::from([(foreign, open)]),
+        )]));
+        BasicAi::default().research(&mut g, 0);
+        (g.players[0].research.clone(), g.players[0].civic.clone())
+    };
+    let taken = |name: Name| Some(name.as_str().to_owned());
+    assert_eq!(ordered(&g, true), (taken(steam), taken(foreign)));
+    assert_eq!(ordered(&g, false), (None, None));
+}

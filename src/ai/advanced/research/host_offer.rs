@@ -33,10 +33,18 @@ use super::*;
 use crate::rules::TechSpec;
 
 impl AdvancedAi {
+    /// Whether the board carries the host's own answers for the seat's
+    /// technologies. A simulated game's does not.
+    pub(crate) fn host_answers_research(g: &Game, pid: usize) -> bool {
+        g.host_research_eligibility
+            .get(&pid)
+            .is_some_and(|rows| !rows.is_empty())
+    }
+
     /// Whether the host would take a research order for `tech`: its own
     /// `can_research` where the board carries the tree, and else whether the
     /// node may be there at all ([`Self::may_be_there`]).
-    pub(super) fn host_offers_research(g: &Game, pid: usize, tech: Name) -> bool {
+    pub(crate) fn host_offers_research(g: &Game, pid: usize, tech: Name) -> bool {
         let rows = g.host_research_eligibility.get(&pid);
         let Some(rows) = rows.filter(|rows| !rows.is_empty()) else {
             return true;
