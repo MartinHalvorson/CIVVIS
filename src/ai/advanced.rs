@@ -9011,6 +9011,9 @@ pub struct AdvancedAi {
     /// starts on the Settler's first turn. See
     /// `advanced/settler_founds_close_to_home.rs`. Off by default.
     settler_turns_home_at_once: bool,
+    /// Time Feudalism and Serfdom to a Science seat's early Builders.
+    /// See `advanced/science_feudalism.rs`. Off by default.
+    science_feudalism_for_builders: bool,
     // ---- append: t-z ------------------------------------------------
     /// `temple-claim-outranks-builders`: the Mahabodhi Temple's claim takes a
     /// queue held only by a backlog Builder or a bound city's Granary. See
@@ -11164,6 +11167,7 @@ mod research;
 /// asks for a Research Alliance, ranked by science, and feeds its level with
 /// routes. Opt-in gene `research-alliance-first`.
 mod research_alliance;
+mod science_feudalism;
 /// `solvent-or-hold` and `bankruptcy-exits-the-drain`: the bankruptcy spiral's
 /// two opt-in genes. See `advanced/solvency.rs`.
 mod solvency;

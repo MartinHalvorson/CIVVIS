@@ -621,7 +621,7 @@ class TournamentsPage(unittest.TestCase):
             "civvis-t13-20261208T010000Z": seated("HolyRoller", "TouristTrap", "Firaxis AI", winner="TouristTrap"),
             "civvis-t13-20261208T020000Z": seated("LeapOfFaith", "SiegeTheDay", "Real Strategy", winner="Real Strategy"),
             "civvis-t13-20261208T030000Z": seated("SiegeTheDay", "LeapOfFaith", "Real Strategy", winner="Real Strategy"),
-            "civvis-t13-20261208T040000Z": seated("LeapOfFaith", "TouristTrap", "AI+", winner=None),
+            "civvis-t13-20261208T040000Z": seated("LeapOfFaith", "CultureShock", "AI+", winner=None),
         }
         asked = []
         record = tournaments_page.record(rows, [spec], ["Rome"],
@@ -631,7 +631,7 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual([(p["name"], p["kind"], p["wins"], p["games"], p["seats"], p["share"])
                           for p in view["players"]["players"]], [
             ("Lv 4 (Prince) Real Strategy", "ai", 2, 2, 8, 25.0),
-            ("Lv 4 (Prince) CIVVIS TouristTrap 20261208", "civvis", 1, 1, 1, 100.0),
+            ("Lv 4 (Prince) CIVVIS CultureShock 20261208", "civvis", 1, 1, 1, 100.0),
             ("Lv 4 (Prince) CIVVIS LeapOfFaith 20261208", "civvis", 0, 3, 3, 0.0),
             ("Lv 4 (Prince) CIVVIS SiegeTheDay 20261208", "civvis", 0, 2, 2, 0.0),
             ("Lv 4 (Prince) Firaxis", "ai", 0, 1, 4, 0.0),

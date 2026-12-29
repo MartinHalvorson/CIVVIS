@@ -1760,7 +1760,7 @@ class NoSilentGiveUpTest(unittest.TestCase):
                 monitor.on_base({"kind": "hotseat_start_turn", "pressed": False, "player": seat})
             self.assertEqual(lines, ["⚠ could not press Start Turn for seat 0: press it on your hand-over screen",
                                      "⚠ could not press Start Turn for seat 2: its hand-over screen is waiting; "
-                                     "press Start Turn there for CIVVIS TouristTrap (seat 2)"])
+                                     "press Start Turn there for CIVVIS CultureShock (seat 2)"])
 
     def test_the_report_counts_every_frames_orders(self) -> None:
         # The live game: 235 orders applied, 33 of them on a turn's later frames,
@@ -2149,11 +2149,14 @@ class ResumeRestoresTheGameTest(unittest.TestCase):
         table = json.loads((run_dir / "table.json").read_text())
         self.assertEqual((table["leader"], table["name"], table["resumed_from"], table["started"]),
                          ("LEADER_GILGAMESH", "dev", "hotseat-20261128T031456Z", "2026-11-28T03:14:56Z"))
-        self.assertEqual(table["names"], {**LIVE_6P["HotseatNames"], "1": "CIVVIS LeapOfFaith"})
+        self.assertEqual(table["names"], {**LIVE_6P["HotseatNames"], "1": "CIVVIS LeapOfFaith",
+                                          "2": "CIVVIS CultureShock"})
         # The table has the new handle even if the saved game still carries the original.
         head = hotseat.save_head(args.resume_save)
         self.assertTrue(hotseat.save_is_of(head, table))
         self.assertTrue(hotseat.save_is_of(head.replace(b"HolyRoller", b"LeapOfFaith"), table))
+        self.assertTrue(hotseat.save_is_of(head.replace(b"TouristTrap", b"CultureShock"), table))
+        self.assertFalse(hotseat.save_is_of(head.replace(b"TouristTrap", b"SwingVote"), table))
         self.assertFalse(hotseat.save_is_of(head.replace(b"HolyRoller", b"SwingVote"), table))
         self.assertFalse(hotseat.save_is_of(head, {**table, "name": "another person"}))
         self.assertIn("resuming AutoSave_0016.Civ6Save, the game of hotseat-20261128T031456Z",
@@ -4974,7 +4977,7 @@ class CivvisSlotsAndRandomizeSeatsTest(unittest.TestCase):
         self.assertEqual(config["HotseatSeatLanes"], {"4": "religious", "0": "culture", "3": "science"})
         self.assertEqual(
             config["HotseatNames"],
-            {"4": "CIVVIS LeapOfFaith", "0": "CIVVIS TouristTrap", "3": "CIVVIS MoonshotMaven"},
+            {"4": "CIVVIS LeapOfFaith", "0": "CIVVIS CultureShock", "3": "CIVVIS MoonshotMaven"},
         )
         # Every seat with a player of ours has its log relayed. Live
         # (seatorder-20261226T1933) seats 3 and 4 were not, and got no order.

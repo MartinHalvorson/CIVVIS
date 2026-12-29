@@ -81,7 +81,7 @@ def _sample_scoreboard(snapshot_utc: str | None = None) -> dict:
                 },
             },
             {
-                "kind": "agent", "id": "tourist", "name": "TouristTrap", "note": "Culture", "cheat": 0,
+                "kind": "agent", "id": "tourist", "name": "CultureShock", "note": "Culture", "cheat": 0,
                 "elo": {
                     "continents6": _make_cell(1744.2, 370, 52, 27),
                     "continents6_no_diplo": _make_cell(1814.2, 392, 23, 15),
