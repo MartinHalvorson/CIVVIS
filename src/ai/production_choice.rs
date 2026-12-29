@@ -738,11 +738,12 @@ impl BasicAi {
                     // Nobody has priced a leader's own project.
                     && spec.leader.is_none()
                     // When Diplomatic Victory is off (e.g. CPL tournament
-                    // rules), never pick pure DVP competition projects
-                    // (`send_aid`, military aid, Climate Accords) or off-lane
-                    // World Games / Space Station projects in fallback —
-                    // `send_aid` costs less than district projects and would
-                    // otherwise steal dozens of late-game core-city builds.
+                    // rules), never pick `carbon_recapture`, pure DVP
+                    // competition projects (`send_aid`, military aid, Climate
+                    // Accords), or off-lane World Games / Space Station
+                    // projects in fallback — they pay zero victory value and
+                    // would otherwise steal dozens of late-game core builds.
+                    && (g.victory_conditions.diplomatic || project.as_str() != "carbon_recapture")
                     && (g.victory_conditions.diplomatic
                         || !spec.requires_host_competition()
                         || spec.host_competition_kinds().any(|kind| match kind {

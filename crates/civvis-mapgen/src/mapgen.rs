@@ -2000,9 +2000,20 @@ pub fn generate_with_script(
     )
 }
 
+/// Resource placement before starting sites are chosen. Most games
+/// retain the original Gathering Storm distribution, including teams.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ResourceProfile {
+    #[default]
+    Standard,
+    /// The private free-for-all uses BBM's Abundant settings.
+    CplFfa,
+}
+
 /// What the lobby says of a world besides its type, shape and climate.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct MapOptions {
+    pub resources: ResourceProfile,
     pub start_position: StartPosition,
     /// The era the game opens in, which decides the strategic resources that
     /// `start_position` puts beside a start.
@@ -2521,14 +2532,7 @@ pub fn generate_with_script_and_leader_starts(
             MapScript::RichHighlands | MapScript::RichRiverlands => asked_script,
             _ => script,
         };
-        resources::place_resources(
-            &mut wm,
-            rules,
-            distribution,
-            options.start_position,
-            rows,
-            rng,
-        );
+        resources::place_resources(&mut wm, rules, distribution, options, rows, rng);
     }
 
     // --- the arena's own ground, laid over whatever the world passes made of
