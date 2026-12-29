@@ -1403,20 +1403,20 @@ the same at all of them:
 
 | Table | What a point of rating is worth |
 | --- | --- |
-| Two players | 0.8 |
-| Four players | 1.3 |
-| Six players | 2.4 |
-| Eight players | 3.0 |
+| Two players | 0.9 |
+| Four players | 1.0 |
+| Six players | 1.1 |
+| Eight players | 0.9 |
 | Two players, the other the site's own rival | 1.0 |
 | Four players, the others the site's own rivals | 2.4 |
 | Six players, the others the site's own rivals | 3.3 |
 | Six players, a difficulty's bonuses in play | 2.4 |
 | Six players, no Religious victory | 0.9 |
 
-(1 is the textbook Elo curve.) The published ratings were earned at tables
-where faith can win, and say little about a game where it cannot. A table where
-one player sits down with the site's own rivals, as a person does unless they
-choose others, is a kind of its own, with bonuses or without: read with the other
+(1 is the textbook Elo curve.) In the first four rows and the last a point is one of
+how the agents play now, below. In the others it is one of the published rating. A
+table where one player sits down with the site's own rivals, as a person does unless
+they choose others, is a kind of its own, with bonuses or without: read with the other
 tables where somebody has a bonus, the forecast there was a tenth worse. A kind of
 table starts from what all the games say and moves as far as its own games
 push it. Where the turn limit is close and nobody will win before it, the
@@ -1433,6 +1433,41 @@ The same forecast is the **NOW** column and the odds in a civilization's
 dossier. The Mercy Rule keeps the odds it was measured with
 (`src/odds.rs`).
 
+### How the agents play now
+
+The agents change every day, and a published rating is the mean of the last four
+daily runs, so it follows them days late. With six players at Prince and every
+victory on, LeapOfFaith won 19%, 36%, 58% and 78% of its tables in the runs of
+2026-12-25 to 28, and SwingVote 45%, 41%, 20% and 8%. Their ratings were 1585 and
+1564. Nor does one number say how an agent does with two players and with six, or
+with a victory turned off.
+
+So between agents, where nobody has a bonus, the chances go by
+[`data/strategy_elo_form.json`](../data/strategy_elo_form.json). It has each agent's
+strength at each of the 13 measured kinds of table after the newest run.
+[`tools/game_elo/form.py`](../tools/game_elo/form.py) reads it off the published game
+logs, a day at a time, and `tools/elo_run.py publish` runs that after every refresh. A
+table is read as the kind nearest to it, by its players and then by its victories. No
+page shows these numbers. The **ELO** column is still the published rating, and Game
+Elo still starts from it.
+
+Log loss on tables between agents, by the published rating and by this:
+
+| Online turns | Six players, every victory | | Two players | | Four players | |
+| --- | --- | --- | --- | --- | --- | --- |
+| | rating | now | rating | now | rating | now |
+| 5 to 25 | 1.16 | 1.00 | 0.48 | 0.45 | 0.96 | 0.91 |
+| 25 to 50 | 1.01 | 0.90 | 0.49 | 0.46 | 0.94 | 0.90 |
+| 50 to 75 | 0.84 | 0.80 | 0.45 | 0.45 | 0.88 | 0.86 |
+| 75 to 100 | 0.73 | 0.72 | 0.45 | 0.45 | 0.83 | 0.83 |
+| 100 to 125 | 0.66 | 0.66 | 0.41 | 0.41 | 0.88 | 0.88 |
+| 125 to 150 | 0.73 | 0.73 | 0.32 | 0.33 | 0.81 | 0.81 |
+| 150 and later | 0.74 | 0.73 | 0.25 | 0.26 | 0.68 | 0.68 |
+
+A table where somebody has a bonus goes by the published rating. These strengths would
+mislead there: with six players, and one rival holding the bonuses of Emperor to Deity,
+SwingVote won 36% of its tables in those four runs and LeapOfFaith 16%.
+
 ### A player nobody has rated
 
 A person has no rating. The reading takes them at first to be as strong as
@@ -1448,7 +1483,8 @@ How far a person may be from their rivals before any turn is played is not
 something recorded games can say. It is set to 350 points either way.
 
 "CIVVIS default", the agent in every rival seat unless another is chosen, has
-no published rating. The fit gives it one from the tables it sat at.
+no published rating. The fit gives it one from the tables it sat at, and a strength
+among agents at four players and at six.
 
 ### How it was checked
 
@@ -1466,11 +1502,11 @@ for equals:
 
 | Online turns | All, before | All, now | Six players like a person's, before | now |
 | --- | --- | --- | --- | --- |
-| 5 to 25 | 1.27 | 1.13 | 1.73 | 1.35 |
-| 25 to 50 | 1.24 | 1.01 | 1.67 | 0.76 |
-| 50 to 75 | 1.21 | 0.90 | 1.49 | 0.68 |
-| 75 to 100 | 1.14 | 0.84 | 1.28 | 0.68 |
-| 100 to 125 | 1.09 | 0.81 | 1.18 | 0.86 |
+| 5 to 25 | 1.27 | 1.07 | 1.73 | 1.35 |
+| 25 to 50 | 1.24 | 0.96 | 1.67 | 0.76 |
+| 50 to 75 | 1.21 | 0.88 | 1.49 | 0.68 |
+| 75 to 100 | 1.14 | 0.83 | 1.28 | 0.68 |
+| 100 to 125 | 1.09 | 0.81 | 1.18 | 0.85 |
 | 125 to 150 | 1.06 | 0.79 | 1.17 | 1.03 |
 | 150 and later | 0.89 | 0.60 | 1.31 | 0.96 |
 
@@ -1482,11 +1518,11 @@ one on 481 of the six-player games):
 | Losers who finish above their own rating | 62% | none |
 | Players rated 1400 to 1600 who finish above 2000 | 16% | none |
 | Winners who finish above their own rating | not measured | all |
-| A winner's average gain | not measured | 193 |
-| A loser's average change | not measured | -50 |
+| A winner's average gain | not measured | 178 |
+| A loser's average change | not measured | -47 |
 
 A reading during the game is a fair guess at the final one: for each point it
-stands away from the player's rating, the final one stands 0.90 to 1.07 points
+stands away from the player's rating, the final one stands 0.86 to 1.07 points
 away on average.
 
 A person's rating is a rougher guess. Agents who sat in a person's place with
@@ -1496,7 +1532,7 @@ players).
 
 With that agent's rating hidden the page still has to say who will win. The log
 loss over all six players was then 1.39 at turns 5 to 25, 0.74 at turns 25 to 50 and
-0.67 at turns 75 to 100. The hidden player's own chance reads high early on: 9% on
+0.66 at turns 75 to 100. The hidden player's own chance reads high early on: 9% on
 average at turns 5 to 25, where 2% of them won. That is the 350 points either way at
 work. A person may be stronger than any agent that sat there, and these games
 cannot say how many are.

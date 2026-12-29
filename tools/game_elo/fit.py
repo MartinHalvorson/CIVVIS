@@ -42,6 +42,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "data" / "game_elo.json"
+FORM = ROOT / "data" / "strategy_elo_form.json"
 PER_LOGIT = 400 / math.log(10)
 #: What the model reads of a living seat, and what is added before the logarithm so
 #: that small opening numbers are not worlds apart. The order is `game_elo.rs`'s.
@@ -111,6 +112,15 @@ def odds_before(game: dict, turn: float, now: list[float]) -> np.ndarray:
     return now / max(now.sum(), 1e-300)
 
 
+def form_at(game: dict, forms: dict) -> dict[str, float]:
+    """How strong each agent is now at the measured setup nearest to this table, by its
+    players and then by the victories that can end it (`form.py`). `form` in `game_elo.rs`."""
+    on = {name for name, told in game["victories"].items() if told}
+    apart = lambda name: (abs(forms[name]["players"] - game["players"]),
+                          len((set(forms[name]["victories"]) ^ on) - {"score"}), name)
+    return forms[min(forms, key=apart)]["elo"]
+
+
 class Kind(NamedTuple):
     """A kind of table. `docs/ELO.md`, "The forecast", says why these."""
 
@@ -133,7 +143,8 @@ class Kind(NamedTuple):
 class Corpus:
     """One row a sampled turn, the seats of its table side by side."""
 
-    def __init__(self, games: list[dict], ratings: dict[str, float]):
+    def __init__(self, games: list[dict], ratings: dict[str, float], forms: dict,
+                 unrated: dict[str, dict[str, float]] | None = None):
         self.games = games
         self.most = max(game["players"] for game in games)
         count = len(games)
@@ -161,6 +172,15 @@ class Corpus:
         self.last = self.boards([(index, game["end_turn"], game["last"]["seats"])
                                  for index, game in enumerate(games)])
         self.kinds = [Kind.of(game, self.bonus[index][self.dealt[index]]) for index, game in enumerate(games)]
+        #: How strong each agent is now at such a table, where nobody has a bonus and
+        #: somebody chose who plays. Elsewhere nothing measured says it (`form.py`).
+        self.form = np.full((count, self.most), np.nan)
+        for index, game in enumerate(games):
+            kind = self.kinds[index]
+            if not (kind.bonus or kind.house):
+                told = {name: by_size.get(str(kind.size), np.nan) for name, by_size in (unrated or {}).items()}
+                told |= form_at(game, forms)
+                self.form[index, : game["players"]] = [told.get(seat, np.nan) for seat in game["seats"]]
         #: Every game counts once, however long it went on.
         self.weight = 10.0 / np.bincount(self.game, minlength=count)[self.game]
         #: The seat whose rating is hidden where that is measured: the person's, where one
@@ -170,6 +190,17 @@ class Corpus:
         self.seated = np.array([seats[0] if alone else game["seed"] // FOLDS % game["players"]
                                 for game, seats, alone in zip(games, rated, self.alone)])[self.game]
         self.fold = np.array([game["seed"] % FOLDS for game in games])
+
+    def strengths(self, elo: np.ndarray, games: np.ndarray, hidden: int | None = None) -> np.ndarray:
+        """What the forecast takes each seat's strength to be, in Elo points: its form where
+        that is known. A seat without stands as far from the others as its rating in `elo`
+        does from theirs."""
+        form = self.form[games].copy()
+        if hidden is not None:
+            form[:, hidden] = np.nan
+        known = ~np.isnan(form)
+        lift = np.where(known, form - self.elo[games], 0).sum(1) / np.maximum(known.sum(1), 1)
+        return np.where(known, form, elo + lift[:, None])
 
     def boards(self, rows: list[tuple]) -> dict[str, np.ndarray]:
         logs = np.zeros((len(rows), self.most, len(FLOORS)))
@@ -304,12 +335,15 @@ def fit_pairs(first, second, ahead, weight, ridge=1.0, near=None) -> np.ndarray:
     return rising(slope, curve, value, inputs.shape[1], near)
 
 
-def worth_of(corpus: Corpus, chosen: np.ndarray, near: tuple[float, float], give: float = 0.4) -> list[float]:
+def worth_of(corpus: Corpus, chosen: np.ndarray, near: tuple[float, float], give: float = 0.4,
+             form: bool = True) -> list[float]:
     """What a point of rating, and a point of bonus, is worth over these tables. `near` is
-    what to think before looking, give or take half as much again (`give`, as a logarithm)."""
+    what to think before looking, give or take half as much again (`give`, as a logarithm).
+    Without `form` it is the published rating's."""
     dealt, winner = corpus.dealt[chosen], corpus.winner[chosen]
+    elo = corpus.strengths(corpus.elo, np.arange(len(chosen))) if form else corpus.elo
     middle = lambda x: np.where(dealt, x - (x * dealt).sum(1, keepdims=True) / dealt.sum(1, keepdims=True), 0)
-    inputs = [middle(np.where(dealt, values[chosen], 0) / PER_LOGIT) for values in (corpus.elo, corpus.bonus)]
+    inputs = [middle(np.where(dealt, values[chosen], 0) / PER_LOGIT) for values in (elo, corpus.bonus)]
     each, best = np.arange(len(winner)), list(near)
 
     def loss(at: list[float]) -> float:
@@ -437,10 +471,11 @@ def main() -> int:
     parser.add_argument("--record", help="write the measurements here as JSON")
     args = parser.parse_args()
     from report import check, measure  # beside this file
+    forms = json.loads(FORM.read_text(encoding="utf-8"))
     if args.check:
-        return check(read(args.games), json.loads(OUT.read_text(encoding="utf-8")))
+        return check(read(args.games), json.loads(OUT.read_text(encoding="utf-8")), forms)
     published = json.loads((ROOT / "data" / "strategy_elo.json").read_text(encoding="utf-8"))
-    model, record = measure(read(args.games), published)
+    model, record = measure(read(args.games), published, forms)
     if args.record:
         Path(args.record).write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
     if args.write:

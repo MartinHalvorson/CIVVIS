@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""How strong each agent is now, at each kind of table the ratings are measured at.
+
+    python3 tools/game_elo/form.py            write data/strategy_elo_form.json
+    python3 tools/game_elo/form.py --check    exit 1 when it is not what the logs say
+
+The agents change every day and a published rating is the mean of its last four daily
+runs, so it follows them days late: LeapOfFaith won 19%, 36%, 58% and 78% of its Prince
+tables with six players in the runs of 2026-12-25 to 28. Neither does one number say how
+an agent does with two players and with six, or with a victory turned off.
+
+This reads the same logs a day at a time. Every agent's strength may drift from one run to
+the next, by `DRIFT` or so, and each run's tables then say where it is. Only tables between
+agents at Prince count, where nobody has a bonus. `tools/elo_run.py publish` runs it after
+each refresh. `src/game_elo.rs` forecasts such tables with it, and shows it nowhere.
+"""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "data" / "strategy_elo_form.json"
+PER_LOGIT = 400 / math.log(10)
+#: How far a strength may go from one daily run to the next, and how far one agent may be
+#: from another before any game is read, as logarithms of the odds. 0.45 foretold the next
+#: run best over the 13 setups, and 0.3 to 1.0 did nearly as well.
+DRIFT, AT_FIRST = 0.45, 2.0
+#: What each agent's strength is told against.
+REFERENCE, REFERENCE_ELO = "stock", 1000.0
+CONTINENTS = "continents6"
+VICTORIES = ("science", "culture", "religious", "diplomatic", "domination")
+#: Each setup's log, by the name the page's forecast knows it by: its players, and the
+#: victories that end a game beside the Score (docs/ELO.md, `SETUPS` of `strategy_elo.rs`).
+SETUPS = {
+    "default4": ("", 4, VICTORIES),
+    "default4_no_diplo": ("_no_diplo", 4, ("science", "culture", "religious", "domination")),
+    CONTINENTS: (f"_{CONTINENTS}", 6, VICTORIES),
+    f"{CONTINENTS}_no_diplo": (f"_{CONTINENTS}_no_diplo", 6, ("science", "culture", "religious", "domination")),
+    f"{CONTINENTS}_no_diplo_religion": (f"_{CONTINENTS}_no_diplo_religion", 6, ("science", "culture", "domination")),
+    f"{CONTINENTS}_science": (f"_{CONTINENTS}_science", 6, ("science",)),
+    f"{CONTINENTS}_culture": (f"_{CONTINENTS}_culture", 6, ("culture",)),
+    f"{CONTINENTS}_religion": (f"_{CONTINENTS}_religion", 6, ("religious",)),
+    f"{CONTINENTS}_diplomacy": (f"_{CONTINENTS}_diplomacy", 6, ("diplomatic",)),
+    f"{CONTINENTS}_domination": (f"_{CONTINENTS}_domination", 6, ("domination",)),
+    f"{CONTINENTS}_score": (f"_{CONTINENTS}_score", 6, ()),
+    "pangaea2": ("_pangaea2", 2, VICTORIES),
+    "pangaea2_no_religion": ("_pangaea2_no_religion", 2, ("science", "culture", "diplomatic", "domination")),
+}
+
+
+def solve(matrix: list[list[float]], right: list[float]) -> list[float]:
+    """`matrix` times what makes `right`; it is symmetric and positive."""
+    size = len(right)
+    rows = [[*row, value] for row, value in zip(matrix, right)]
+    for at in range(size):
+        pivot = rows[at]
+        for below in rows[at + 1:]:
+            part = below[at] / pivot[at]
+            for column in range(at, size + 1):
+                below[column] -= part * pivot[column]
+    out = [0.0] * size
+    for at in reversed(range(size)):
+        out[at] = (rows[at][size] - sum(rows[at][other] * out[other] for other in range(at + 1, size))) / rows[at][at]
+    return out
+
+
+def inverse(matrix: list[list[float]]) -> list[list[float]]:
+    size = len(matrix)
+    return [solve(matrix, [float(row == column) for row in range(size)]) for column in range(size)]
+
+
+def read_run(tables: list[tuple[list[int], int]], before: list[float], doubt: list[list[float]]):
+    """What a run's tables make of each strength, and the doubt left: the likeliest
+    strengths, where `before` and its `doubt` (variances) were thought."""
+    size, trust, now = len(before), inverse(doubt), list(before)
+    for _ in range(100):
+        slope = [-sum(trust[one][other] * (now[other] - before[other]) for other in range(size)) for one in range(size)]
+        curve = [list(row) for row in trust]
+        for seats, winner in tables:
+            top = max(now[seat] for seat in seats)
+            worth = [math.exp(now[seat] - top) for seat in seats]
+            total = sum(worth)
+            share = [value / total for value in worth]
+            slope[seats[winner]] += 1
+            for one, mine in zip(seats, share):
+                slope[one] -= mine
+                curve[one][one] += mine
+                for other, its in zip(seats, share):
+                    curve[one][other] -= mine * its
+        step = solve(curve, slope)
+        now = [value + max(-2.0, min(2.0, move)) for value, move in zip(now, step)]
+        if max(map(abs, step)) < 1e-9:
+            break
+    return now, inverse(curve)
+
+
+def form(log: list[dict]) -> dict[str, float]:
+    """Each agent's strength after the newest run of `log`, in Elo points."""
+    log = [game for game in log if game["kind"] == "pool" and game["rung"] == "prince" and game.get("winner") is not None]
+    names = sorted({seat for game in log for seat in game["seats"]} | {REFERENCE})
+    place = {name: at for at, name in enumerate(names)}
+    now = [0.0] * len(names)
+    doubt = [[AT_FIRST**2 * (one == other) for other in range(len(names))] for one in range(len(names))]
+    for order, run in enumerate(sorted({game["run"] for game in log})):
+        if order:
+            for at in range(len(names)):
+                doubt[at][at] += DRIFT**2
+        tables = [([place[seat] for seat in game["seats"]], game["winner"]) for game in log if game["run"] == run]
+        now, doubt = read_run(tables, now, doubt)
+    return {name: round(REFERENCE_ELO + PER_LOGIT * (now[place[name]] - now[place[REFERENCE]]), 0) for name in names}
+
+
+def text() -> str:
+    lines = []
+    for name, (log, players, victories) in SETUPS.items():
+        with open(ROOT / "data" / f"strategy_elo{log}_games.jsonl", encoding="utf-8") as games:
+            strengths = form([json.loads(line) for line in games])
+        lines.append(f' "{name}": ' + json.dumps({"players": players, "victories": victories, "elo": strengths}))
+    return "{\n" + ",\n".join(lines) + "\n}\n"
+
+
+def main(argv: list[str]) -> int:
+    now = text()
+    if argv != ["--check"]:
+        OUT.write_text(now, encoding="utf-8")
+        print(f"wrote {OUT.relative_to(ROOT)}")
+    elif not OUT.exists() or OUT.read_text(encoding="utf-8") != now:
+        print(f"{OUT.relative_to(ROOT)} is not what the logs say: run python3 tools/game_elo/form.py")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

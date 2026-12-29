@@ -2975,7 +2975,7 @@ impl Session {
             Some(table) => table.standings.forecast(g),
             None => crate::game_elo::table(
                 g,
-                |pid| self.measured_elo(pid),
+                |pid| self.measured(pid),
                 |pid| {
                     let clocks = clocks.get(&pid).into_iter().flatten();
                     clocks
@@ -2986,7 +2986,7 @@ impl Session {
         };
         let host_start = (self.mirror.as_ref()).and_then(|table| table.standings.start(g));
         let alone = (self.mirror.as_ref()).is_some_and(|table| !table.standings.shows_a_rival());
-        let all_rated = odds.keys().all(|pid| self.measured_elo(*pid).is_some());
+        let all_rated = odds.keys().all(|pid| self.measured(*pid).is_some());
         let Some(players) = o["players"].as_array_mut() else {
             return;
         };
@@ -3711,18 +3711,21 @@ impl Session {
     /// The rating of whoever plays `seat`: an agent's published one, or what the
     /// house fleet was measured at. A person has none, and neither has an agent
     /// whose settings were changed for the seat.
-    fn measured_elo(&self, seat: usize) -> Option<f64> {
+    fn measured(&self, seat: usize) -> Option<crate::game_elo::Rated> {
         let ratings = &crate::strategies::published().ratings;
+        let rated = |id: &'static str| {
+            let (elo, agent) = (ratings.get(id)?.elo, Some(id));
+            Some(crate::game_elo::Rated { elo, agent })
+        };
         if self.human_players.contains_key(&seat) || self.mirror.is_some() {
             return None;
         }
         if let Some(spec) = self.autoplay_strategy.as_deref().filter(|_| seat == 0) {
-            let row = crate::strategies::find(spec)?;
-            return Some(ratings.get(row.id)?.elo);
+            return rated(crate::strategies::find(spec)?.id);
         }
         match self.seated_agent(seat) {
-            Some(row) => Some(ratings.get(row.id)?.elo),
-            None => crate::game_elo::house_elo(),
+            Some(row) => rated(row.id),
+            None => crate::game_elo::house(),
         }
     }
 
