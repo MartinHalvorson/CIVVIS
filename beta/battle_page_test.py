@@ -193,6 +193,9 @@ class SetupPage(unittest.TestCase):
         self.assertIn("not an LLM", said(card))
         self.assertIn("no API keys", said(card))
         self.assertEqual(len(re.findall(r'<li class="bt-ws-step">', card)), 3)
+        self.assertEqual(len(re.findall(r'<div class="bt-screen">', card)), 3)
+        self.assertIn("What you'll see inside Civilization VI", visible)
+        self.assertIn("all 8 strategy playbooks", visible)
         compare = said(PAGE.split('id="ai-compare"', 1)[1].split("</section>", 1)[0])
         for phrase in ("How CIVVIS AI fix compares", "1. Fog of war enforced",
                        "2. CIVVIS engine plans offline", "3. Civ VI validates every rule",
