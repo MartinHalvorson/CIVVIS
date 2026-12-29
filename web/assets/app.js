@@ -36089,8 +36089,7 @@ function cameraTargetFor(pos, scale = cam.scale) {
   return cameraCenterForWorld(x, y, scale);
 }
 function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
-  cam.scale = planetMap() ? planetScaleClamp(scale)
-                          : Math.max(.25, Math.min(3.2, scale));
+  cam.scale = planetMap() ? planetScaleClamp(scale) : flatScaleClamp(scale);
   if (mobiusMainIsStrip()) return;
   const vx = (sx - MAPW / 2) / cam.scale;
   const vy = (sy - MAPH / 2) / cam.scale / mapProjectionY();
@@ -36110,7 +36109,7 @@ function flyCameraTo(pos, scale = cam.scale) {
     cam.x = x; cam.y = clampCameraY(y, scale); cam.scale = scale;
     cameraFlight = null; repaintMap(); return;
   }
-  cameraFlight = {x, y:clampCameraY(y, scale), scale:Math.max(.25, Math.min(3.2, scale))};
+  cameraFlight = {x, y:clampCameraY(y, scale), scale:flatScaleClamp(scale)};
   // On a globe the flight walks the great circle to the cell; x and y stay as
   // the arrival reading for whoever compares a pending flight to a new goal.
   const cell = planetReady() && PLANET.cells.get(key(pos));
@@ -36206,13 +36205,31 @@ function zoomAt(f, sx, sy, skyAnchor = null) {
   }
   if (sx === undefined) { sx = MAPW / 2; sy = MAPH / 2; }
   const [wx, wy] = screenToWorld(sx, sy);
-  const base = cameraZoom?.scale || cam.scale;
+  const base = cameraZoom?.scale || (cameraFlight?.everyZone ? cameraFlight.scale : cam.scale);
+  if (zoomsOutToEveryZone(base * f)) { draw(); drawMini(); return; }
   cameraFlight = null; clearCameraInertia();
-  cameraZoom = {wx, wy, sx, sy, scale:Math.max(.25, Math.min(3.2, base * f))};
+  cameraZoom = {wx, wy, sx, sy, scale:flatScaleClamp(base * f)};
   if (REDUCED_MOTION_QUERY.matches) {
     applyCameraAnchor(wx, wy, sx, sy, cameraZoom.scale);
     cameraZoom = null; draw(); drawMini();
   }
+}
+// How far a flat board zooms. Portals goes out to the shot it opens on, every
+// zone in the frame: six of them need a scale of about .18.
+function flatScaleClamp(scale) {
+  const floor = state?.map?.zones ? wholeBoardShot().scale : .25;
+  return Math.max(floor, Math.min(3.2, scale));
+}
+// The last step out on Portals lands on that shot wherever the pointer was, or
+// the far zones could be left outside the frame. Says whether this was it.
+function zoomsOutToEveryZone(scale) {
+  if (!state?.map?.zones) return false;
+  const shot = wholeBoardShot();
+  if (scale > shot.scale) return false;
+  cameraFlight = null; cameraZoom = null; clearCameraInertia();
+  if (REDUCED_MOTION_QUERY.matches) Object.assign(cam, shot);
+  else cameraFlight = {...shot, everyZone:true};
+  return true;
 }
 // Whether the last step moved the camera only because the world turns by itself.
 let worldTurnsAlone = false;
@@ -36800,9 +36817,9 @@ cv.addEventListener("pointermove", ev => {
         // the edge of everything. Everything past the inner system was unreachable by
         // pinch, which is to say by touch at all.
         zoomAt(want / Math.max(1e-30, base), mx, my, touchGesture.skyAnchor);
-      } else {
-        applyCameraAnchor(touchGesture.wx, touchGesture.wy, mx, my,
-                          Math.max(.25, Math.min(3.2, want)));
+      } else if (!zoomsOutToEveryZone(want)) {
+        cameraFlight = null;
+        applyCameraAnchor(touchGesture.wx, touchGesture.wy, mx, my, want);
       }
       draw(); drawMini();
     }

@@ -450,6 +450,7 @@ function detonate(prev, next) {
     anim.blasts.push({
       pos: strike.target,
       from: flight ? strike.launched_from : null,
+      legs: flight && next.map?.zones ? portalFlight(strike.launched_from, strike.target, next.map.zones) : null,
       platform: strike.platform || "city",
       flight,
       t0: performance.now() + flight,
@@ -463,6 +464,36 @@ function detonate(prev, next) {
     });
   }
   settleBlasts();
+}
+// A missile's way across Portals, as legs of [from, to]: in at a gate, out at
+// its twin. It is the shortest way there is, which is how the engine measures
+// a strike's range (`PortalMap::distance`), so it can run through a third zone.
+function portalFlight(from, to, zones) {
+  const zoneOf = pos => zones.findIndex(zone => hexDistUI(zone.center, pos) <= zone.radius);
+  // Of ways equally long, the straightest.
+  const span = (a, b) => hexDistUI(a, b) +
+    Math.hypot(a[0] - b[0] + (a[1] - b[1]) / 2, (a[1] - b[1]) * SQ3 / 2) / 1000;
+  const home = zoneOf(from), goal = zoneOf(to);
+  let best = {far: home === goal ? span(from, to) : Infinity, legs: [[from, to]]};
+  let front = home < 0 || goal < 0 ? [] : [{zone: home, at: from, far: 0, legs: []}];
+  const reached = new Map();
+  while (front.length) {
+    const next = new Map();
+    for (const here of front) for (const gate of zones[here.zone].gates) {
+      const back = zones[gate.to - 1].gates.find(other => other.to === here.zone + 1);
+      gate.tiles.forEach((tile, lane) => {
+        const at = back.tiles[lane], k = key(at), far = here.far + span(here.at, tile) + 1;
+        if (far >= best.far || far >= (reached.get(k) ?? Infinity)) return;
+        reached.set(k, far);
+        const step = {zone: gate.to - 1, at, far, legs: [...here.legs, [here.at, tile]]};
+        next.set(k, step);
+        const whole = far + span(at, to);
+        if (step.zone === goal && whole < best.far) best = {far: whole, legs: [...step.legs, [at, to]]};
+      });
+    }
+    front = [...next.values()];
+  }
+  return best.legs;
 }
 // The ground a missile still in the air is about to foul. The board that brings
 // a strike has its fallout already, and land that glowed before the missile
@@ -803,11 +834,14 @@ function drawMiniFallout(at, size) {
 // One arc vocabulary for both projections. `squashY` is the flat board's
 // dimetric squash (1 on the globe, whose tilt lives in the transform), and
 // `px` scales the strokes so a delivery over a coin-sized globe is not drawn
-// with the flat board's line weights.
-function drawMissileArc(start, end, progress, thermo, squashY, px) {
+// with the flat board's line weights. One leg of a flight through portals comes
+// with its own `ease`, the `glow` its exhaust has left, whether the missile has
+// `gone` on from it, and the colour of the `ring` it leaves from.
+function drawMissileArc(start, end, progress, thermo, squashY, px,
+                        {ease = easeIO, glow: left = 1, gone = false, ring: ringColor = "#ffd35e"} = {}) {
   const bend = thermo ? 1.5 : 1.2;
-  const at = skyLaunchPoint(start, end, progress, bend);
-  const ahead = skyLaunchPoint(start, end, Math.min(1, progress + 0.01), bend);
+  const at = skyLaunchPoint(start, end, progress, bend, ease);
+  const ahead = skyLaunchPoint(start, end, Math.min(1, progress + 0.01), bend, ease);
   cx.save();
   cx.lineCap = "round";
   // The travelled exhaust: a wide soft halo under a hot core, brightest just
@@ -818,10 +852,10 @@ function drawMissileArc(start, end, progress, thermo, squashY, px) {
     cx.strokeStyle = halo ? "#ff7a35" : thermo ? "#ffb168" : "#ffd35e";
     let prev = null;
     for (let step = 0; step <= steps; step++) {
-      const point = skyLaunchPoint(start, end, progress * step / steps, bend);
+      const point = skyLaunchPoint(start, end, progress * step / steps, bend, ease);
       if (prev) {
         const along = step / steps;
-        cx.globalAlpha = gain * along * along + 0.03;
+        cx.globalAlpha = (gain * along * along + 0.03) * left;
         cx.lineWidth = (width * (0.5 + 0.5 * along)) * px;
         cx.beginPath(); cx.moveTo(prev.x, prev.y); cx.lineTo(point.x, point.y);
         cx.stroke();
@@ -829,11 +863,12 @@ function drawMissileArc(start, end, progress, thermo, squashY, px) {
       prev = point;
     }
   }
+  if (gone) { cx.restore(); cx.globalAlpha = 1; return; }
   // The launch announces itself: a ring widening off the platform for the
   // first beats of the flight.
   if (progress < 0.3) {
     cx.globalAlpha = (1 - progress / 0.3) * 0.7;
-    cx.strokeStyle = "#ffd35e";
+    cx.strokeStyle = ringColor;
     cx.lineWidth = 1.8 * px;
     const ring = (8 + progress * 52) * px;
     cx.beginPath();
@@ -865,6 +900,7 @@ function drawMissileStrikes(now) {
   for (const b of anim.blasts) {
     if (!b.from || !b.flight || now >= b.t0) continue;
     const progress = Math.max(0, 1 - (b.t0 - now) / b.flight);
+    if (b.legs?.length > 1) { drawMissileLegs(b, progress); continue; }
     const impact = unitMapPoint(b.pos);
     const origin = unitMapPoint(b.from, impact.x, impact.y);
     const [sx, sy] = mapPointToView(origin);
@@ -874,6 +910,29 @@ function drawMissileStrikes(now) {
     const px = Math.max(1, Math.min(2.5, 1 / cam.scale));
     drawMissileArc({x: sx, y: sy}, {x: ex, y: ey}, progress, b.thermo, YS, px);
   }
+}
+// A flight through portals: one speed over all its legs, each drawn on its own
+// board, with nothing across the gap between them. The exhaust on a board the
+// missile has left dies away, and it comes out of a gate in the gate's colour.
+function drawMissileLegs(b, progress) {
+  const px = Math.max(1, Math.min(2.5, 1 / cam.scale));
+  const legs = b.legs.map(ends => {
+    const [start, end] = ends.map(pos => {
+      const [x, y] = mapPointToView(unitMapPoint(pos));
+      return {x, y};
+    });
+    return {start, end, span: Math.hypot(end.x - start.x, end.y - start.y)};
+  });
+  const whole = legs.reduce((sum, leg) => sum + leg.span, 0), flown = easeIO(progress) * whole;
+  let before = 0;
+  legs.forEach(({start, end, span}, index) => {
+    const after = before + span, gone = index < legs.length - 1 && flown >= after;
+    if (flown >= before) drawMissileArc(start, end, gone ? 1 : (flown - before) / (span || 1), b.thermo, YS, px, {
+      ease: along => along, gone, glow: gone ? 1 - (flown - after) / (whole - after || 1) : 1,
+      ring: index ? "#6ef9f2" : undefined,
+    });
+    before = after;
+  });
 }
 
 // --------------------------------------------------- detonation, globe view
