@@ -150,7 +150,7 @@ function gaze.watch(open, dt)
 		if old.restore and UI.GetMapZoom() == old.zoom then UI.RestoreMapZoom(); end
 	end
 	if type(open) ~= "table" or Game.GetLocalPlayer() ~= open.person or (view and not view.back) then
-		gaze.x = nil;
+		gaze.x, gaze.wx = nil, nil;
 		return;
 	end
 	local wx, wy = UI.GetMapLookAtWorldTarget();
@@ -166,6 +166,17 @@ function gaze.watch(open, dt)
 		end
 	end
 	gaze.x, gaze.y = x, y;
+	-- Panning and zooming can keep the same tile under the cursor.
+	-- Only compare consecutive draws. A movement event also calls
+	-- watch with zero elapsed time to check whether it may pan.
+	if dt > 0 and cfg.SoloEmbedded == true then
+		local zoom = UI.GetMapZoom and UI.GetMapZoom();
+		local moving = gaze.wx and gaze.wy and wx and wy
+			and (math.abs(wx - gaze.wx) + math.abs(wy - gaze.wy) > 0.01
+				or (zoom and gaze.zoom and math.abs(zoom - gaze.zoom) > 0.0001));
+		gaze.wx, gaze.wy, gaze.zoom = wx, wy, zoom;
+		return moving;
+	end
 end
 -- PlotInfo.lua:507-522,667-687 and MinimapPanel.lua / More Lenses draw
 -- world-space lens layers for `Game.GetLocalPlayer()`, independently of
@@ -1428,7 +1439,11 @@ ContextPtr:SetUpdate(function(dt)
 	updateView(open, dt);
 	-- A slow handoff can finish on the first frame of our own turn.
 	if hideHUD then betweenTurns(open); end
-	if cfg.RequireHarness == true then pcall(gaze.watch, open, dt); end
+	local panning;
+	if cfg.RequireHarness == true then
+		local ok, moved = pcall(gaze.watch, open, dt);
+		panning = ok and moved;
+	end
 	if deal ~= nil and (type(open) ~= "table" or open.seat ~= deal.seat) then
 		-- Its turn is over all the same.
 		pcall(shut);
@@ -1455,7 +1470,7 @@ ContextPtr:SetUpdate(function(dt)
 	if open.sweep and not open.close and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then
 		if not pcall(open.sweep) then open.sweep = nil; end
 	end
-	if cfg.SoloEmbedded == true and CivvisEmbedded.advance(open, dt) then since = clock(); end
+	if cfg.SoloEmbedded == true and CivvisEmbedded.advance(open, dt, panning) then since = clock(); end
 	-- Whatever goes wrong in a talk, the turn is still ended.
 	busy = hold(open, dt) or busy;
 	if not busy then

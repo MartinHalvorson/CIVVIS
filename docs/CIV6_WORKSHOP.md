@@ -132,6 +132,9 @@ built-in planner's orders for a rival. Civ VI can decline individual orders.
 **Connected** confirms only that the mod answered a request for priorities.
 The mod plans units, cities and deals on your computer. Large empires
 can take longer to play. You can look around your empire while a rival plans.
+While you pan or zoom, the built-in planner can pause more often so the
+map updates sooner. It resumes its usual pace when the camera stops or
+the game is running slowly.
 The interface and sound normally stay steady as each rival ends its turn.
 If the game refuses to end a turn, you may see a brief pause while CIVVIS
 retries and keeps the rival's information private. For faster planning in
