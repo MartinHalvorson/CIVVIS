@@ -75,7 +75,7 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
-        if !self.trader_fills_the_idle_route
+        if !(self.trader_fills_the_idle_route || self.large_no_barbarians_planning_game(g))
             || self.recovery_siege_holds_peacetime_claims(g, pid, plan)
         {
             return None;
@@ -138,7 +138,9 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         settler_turns: f64,
     ) -> Option<f64> {
-        if !self.trader_fills_the_idle_route || !settler_turns.is_finite() {
+        if !(self.trader_fills_the_idle_route || self.large_no_barbarians_planning_game(g))
+            || !settler_turns.is_finite()
+        {
             return None;
         }
         let head = g.cities[&cid].queue.first()?;
@@ -291,7 +293,9 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.trader_fills_the_idle_route || Self::empty_trade_slots(g, pid, None) <= 0 {
+        if !(self.trader_fills_the_idle_route || self.large_no_barbarians_planning_game(g))
+            || Self::empty_trade_slots(g, pid, None) <= 0
+        {
             return;
         }
         let at_major_war = g.at_war_with_a_major(pid);
@@ -423,5 +427,38 @@ mod under_fire_tests {
             ai.idle_route_trader_item(&g, 0, cid, &plan).is_some(),
             "undamaged safe city may still be claimed for an empty trade slot"
         );
+    }
+
+    #[test]
+    fn large_no_barbarians_board_arms_idle_route_trader_with_parity() {
+        let mut g = Game::new_full(6, 74, 46, 811_202, 250, 0, false);
+        assert!(g.barb_pid.is_none());
+        let cid = g.found_city_for(0, (10, 10), None);
+        g.current = 0;
+        g.players[0].civics.insert(crate::name!("foreign_trade"));
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Expansion,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let ai = AdvancedAi::new();
+        assert!(!ai.trader_fills_the_idle_route);
+        assert!(
+            ai.idle_route_trader_item(&g, 0, cid, &plan).is_some(),
+            "large No-Barbarians planning seat auto-arms idle-route Trader claim"
+        );
+
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        assert!(frozen.idle_route_trader_item(&g, 0, cid, &plan).is_none());
+
+        let mut with_barbs = g.clone();
+        with_barbs.barb_pid = Some(6);
+        assert!(ai
+            .idle_route_trader_item(&with_barbs, 0, cid, &plan)
+            .is_none());
     }
 }
