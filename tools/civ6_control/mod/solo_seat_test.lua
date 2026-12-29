@@ -510,6 +510,11 @@ local function privacy(embedded, yields, volume, quit, changes)
 			assert(#h.sent == 0 and not h.over, "late playback must not end the new turn")
 		else
 			assert(h.over and #h.sent == 1 and h.sent[1].as == 1 and h.slot[1] == 3)
+			-- A satellite revealed the whole map. Civ VI reported the
+			-- time to publish its visibility events on the NEXT update,
+			-- before the accepted End Turn reached gameplay.
+			h.frame(.007); h.frame(2.7)
+			assert(previous.presses == 1 and not previous.asked and h.alpha == .7 and #h.sent == 1)
 			h.close(1); h.open(2); h.frame(.05)
 		end
 		assert(h.slot[1] == 1 and h.localPlayer == 0 and h.observer == 0 and h.alpha == .7)

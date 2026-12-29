@@ -1077,6 +1077,11 @@ end
 -- breath came too late (single-dev5 t1 and t2).
 local function finish(open, dt)
 	if leaving(open) then return; end
+	-- A player's Earth Satellite reveals every plot. Publishing two
+	-- changes of visibility on a Huge map took 2.7 s, charged to the
+	-- next frame. One slow draw cannot tell us the core refused our
+	-- End Turn. Give it several updates before covering a retry.
+	if open.submitted and open.presses == 1 then dt = math.min(dt, 0.1); end
 	open.ending = (open.ending or 0.5) + dt;
 	if open.marked == nil then
 		if open.ending < 0.5 then return; end
