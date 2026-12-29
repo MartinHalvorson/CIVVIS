@@ -656,7 +656,7 @@ def card_in_game_tools() -> str:
       <div>
         <div class="eyebrow">CIVVIS AI fix · Built-In Tools &amp; Quality of Life</div>
         <h1>What You Get Inside Every Single Player Match</h1>
-        <p class="sub">Portrait strategy tooltips, early victory warnings, offline pace ratings, and steady between-turn viewing.</p>
+        <p class="sub">Portrait strategy tooltips, early victory warnings, offline Your Elo ratings, and steady between-turn viewing.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
@@ -701,7 +701,7 @@ def card_in_game_tools() -> str:
           <span class="panel-tag">Reports → Global</span>
         </div>
         <div class="panel-body">
-          <div class="elo-top"><span class="elo-score">Your Elo · 1580</span><span class="elo-pace">Closest to Emperor pace (Turn 100)</span></div>
+          <div class="elo-top"><span class="elo-score">Your Elo · 1580</span><span class="elo-pace">Closest to Emperor · Win 1720 / Loss 1390</span></div>
           <table class="elo-tbl">
             <thead><tr><th>PACE</th><th class="is-you">YOU</th><th>PRINCE</th><th>DEITY</th></tr></thead>
             <tbody>
@@ -711,7 +711,7 @@ def card_in_game_tools() -> str:
             </tbody>
           </table>
         </div>
-        <div class="panel-cap">Also on the <b>Escape pause menu</b> — 100% offline, never uploaded. Includes <b>Victory pace</b> bars &amp; counterplay guides for all 8 playbooks.</div>
+        <div class="panel-cap">Also on <b>Escape pause &amp; Victory/Defeat screens</b> with live win/loss stakes — 100% offline. Plus <b>Victory pace</b> &amp; all 8 playbooks.</div>
       </div>
 
       <div class="panel">

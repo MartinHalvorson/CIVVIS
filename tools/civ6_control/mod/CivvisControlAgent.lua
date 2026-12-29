@@ -10360,6 +10360,14 @@ CivvisMenus.purchasable = function(city)
 	return out;
 end;
 
+-- What `readAhead` read for this board, or the menu itself.
+CivvisMenus.read = function(city, name)
+	local ahead = CivvisTiles.reading and CivvisTiles.reading.menus;
+	ahead = ahead and ahead[city:GetID()];
+	if ahead then return ahead[name]; end
+	return CivvisMenus[name](city);
+end;
+
 -- The queue BEHIND the head. The head crosses as `producing`; until this the
 -- rest of a real multi-item queue never did.
 -- PlotInfo.lua:278-298 asks for purchase targets, filters a prospective
@@ -10696,82 +10704,163 @@ end;
 -- origin so the record stays bounded. Yields are summed the way the
 -- active-route export sums them (route + path + modifiers under the
 -- international multiplier). nil when nothing can be started.
-function CivvisK.routeOptions(player, pid, cities, tradeRoutes)
-	local trade = player:GetTrade();
-	if trade == nil then return nil; end
-	local capacity = trade:GetOutgoingRouteCapacity() or 0;
-	if capacity <= #tradeRoutes then return nil; end
-	local manager = Game.GetTradeManager();
-	if manager == nil then return nil; end
+--
+-- Each pair is a search for a path. From turn 88 to 91 of a Large game a rival
+-- asked about 900 to 1,356 pairs in every look, 60 to 139 ms in one update and up
+-- to three times a turn: most of what a person saw as a stutter. So the embedded
+-- seat asks over several draws, before its board (`readAhead`). `pause` is
+-- called between two pairs and never inside a pcall, which no yield can cross.
+-- The cities are listed first: no host iterator stays open from draw to draw.
+-- Nothing in here may raise, or the seat would lose its whole turn.
+function CivvisK.routeSurvey(player, pid, pause)
+	local trade, manager;
 	local names = { food = "FOOD", production = "PRODUCTION", gold = "GOLD", science = "SCIENCE", culture = "CULTURE", faith = "FAITH" };
-	local out = {};
-	for _, origin in player:GetCities():Members() do
-		local originID = origin:GetID();
-		local options = {};
-		-- The shortlist can omit a real route, including when a yield read
-		-- fails. Only explicit denials throughout the survey prove an empty menu.
-		local denied, complete = false, true;
-		for _, other in ipairs(Game.GetPlayers() or {}) do
-			local otherId = try(function() return other:GetID(); end, -1);
-			local ok = CivvisK.attempt(function()
-				for _, city in other:GetCities():Members() do
-					local cityID = city:GetID();
-					local pair = otherId ~= pid or cityID ~= originID;
-					local offered = pair and manager:CanStartRoute(pid, originID, otherId, cityID);
-					if pair then
-						if offered ~= false then
-							complete = false;
-						elseif not denied then
-							-- With no account of this seat's sight, only count domestic cities.
-							denied = otherId == pid or try(function()
-								return PlayersVisibility[pid]:IsRevealed(city:GetX(), city:GetY()) == true;
-							end, false);
-						end
-					end
-					if offered then
-						local fromRoute = manager:CalculateOriginYieldsFromPotentialRoute(pid, originID, otherId, cityID);
-						if type(fromRoute) == "table" then
-							local fromPath = manager:CalculateOriginYieldsFromPath(pid, originID, otherId, cityID);
-							local fromModifiers = manager:CalculateOriginYieldsFromModifiers(pid, originID, otherId, cityID);
-							local yields, total = {}, 0;
-							for key, tag in pairs(names) do
-								local index = YieldTypes[tag];
-								if index ~= nil then
-									local sum = (fromRoute[index + 1] or 0)
-										+ ((type(fromPath) == "table" and fromPath[index + 1]) or 0)
-										+ ((type(fromModifiers) == "table" and fromModifiers[index + 1]) or 0);
-									local mult = otherId ~= pid and trade:GetInternationalYieldModifier(index) or 1;
-									if type(mult) ~= "number" or mult <= 0 then mult = 1; end
-									yields[key] = sum * mult;
-									total = total + yields[key];
-								end
-							end
-							options[#options + 1] = {
-								origin = originID,
-								origin_x = origin:GetX(), origin_y = origin:GetY(),
-								dest = cityID, dest_player = otherId,
-								dest_x = city:GetX(), dest_y = city:GetY(),
-								yields = yields, total = total,
-							};
-						end
-					end
-				end
-			end);
-			if not ok or otherId < 0 then complete = false; end
-		end
-		if denied and complete then
-			for _, row in ipairs(cities) do
-				if row.id == originID then row.no_trade_route = true; break; end
-			end
-		end
-		table.sort(options, function(a, b) return a.total > b.total; end);
-		for i = 1, math.min(12, #options) do
-			options[i].total = nil;
-			out[#out + 1] = options[i];
+	local origins, owners = {}, {};
+	local function list(from, into)
+		for _, city in from:GetCities():Members() do
+			into[#into + 1] = { id = city:GetID(), x = city:GetX(), y = city:GetY() };
 		end
 	end
-	if #out == 0 then return nil; end
-	return out;
+	local listed = CivvisK.attempt(function()
+		trade, manager = player:GetTrade(), Game.GetTradeManager();
+		list(player, origins);
+		for _, other in ipairs(Game.GetPlayers() or {}) do
+			local owner = { id = try(function() return other:GetID(); end, -1) or -1, cities = {} };
+			owner.whole = CivvisK.attempt(function() list(other, owner.cities); end);
+			owners[#owners + 1] = owner;
+		end
+	end);
+	if not listed or trade == nil or manager == nil then return nil; end
+	local survey = { options = {}, closed = {} };
+	local origin, owner, city, options, denied, complete;
+	local function ask()
+		local offered = manager:CanStartRoute(pid, origin.id, owner.id, city.id);
+		if offered ~= false then
+			complete = false;
+		elseif not denied then
+			-- With no account of this seat's sight, only count domestic cities.
+			denied = owner.id == pid or try(function()
+				return PlayersVisibility[pid]:IsRevealed(city.x, city.y) == true;
+			end, false);
+		end
+		if not offered then return; end
+		local fromRoute = manager:CalculateOriginYieldsFromPotentialRoute(pid, origin.id, owner.id, city.id);
+		if type(fromRoute) ~= "table" then return; end
+		local fromPath = manager:CalculateOriginYieldsFromPath(pid, origin.id, owner.id, city.id);
+		local fromModifiers = manager:CalculateOriginYieldsFromModifiers(pid, origin.id, owner.id, city.id);
+		local yields, total = {}, 0;
+		for key, tag in pairs(names) do
+			local index = YieldTypes[tag];
+			if index ~= nil then
+				local sum = (fromRoute[index + 1] or 0)
+					+ ((type(fromPath) == "table" and fromPath[index + 1]) or 0)
+					+ ((type(fromModifiers) == "table" and fromModifiers[index + 1]) or 0);
+				local mult = owner.id ~= pid and trade:GetInternationalYieldModifier(index) or 1;
+				if type(mult) ~= "number" or mult <= 0 then mult = 1; end
+				yields[key] = sum * mult;
+				total = total + yields[key];
+			end
+		end
+		options[#options + 1] = {
+			origin = origin.id, origin_x = origin.x, origin_y = origin.y,
+			dest = city.id, dest_player = owner.id, dest_x = city.x, dest_y = city.y,
+			yields = yields, total = total,
+		};
+	end
+	for i = 1, #origins do
+		-- The shortlist can omit a real route, including when a yield read
+		-- fails. Only explicit denials throughout the survey prove an empty menu.
+		origin, options, denied, complete = origins[i], {}, false, true;
+		for j = 1, #owners do
+			owner = owners[j];
+			if not owner.whole or owner.id < 0 then complete = false; end
+			for k = 1, #owner.cities do
+				city = owner.cities[k];
+				if owner.id ~= pid or city.id ~= origin.id then
+					if pause then pause(); end
+					if not CivvisK.attempt(ask) then complete = false; break; end
+				end
+			end
+		end
+		survey.closed[origin.id] = denied and complete or nil;
+		pcall(table.sort, options, function(a, b) return a.total > b.total; end);
+		for k = 1, math.min(12, #options) do
+			options[k].total = nil;
+			survey.options[#survey.options + 1] = options[k];
+		end
+	end
+	return survey;
+end
+
+function CivvisK.routeOptions(player, pid, cities, tradeRoutes)
+	local trade = player:GetTrade();
+	if trade == nil or (trade:GetOutgoingRouteCapacity() or 0) <= #tradeRoutes then return nil; end
+	local read = CivvisTiles.reading;
+	local survey = read and read.routes or CivvisK.routeSurvey(player, pid);
+	if survey == nil then return nil; end
+	for _, row in ipairs(cities) do
+		if survey.closed[row.id] then row.no_trade_route = true; end
+	end
+	if #survey.options == 0 then return nil; end
+	return survey.options;
+end
+
+-- Real seconds that also pass inside one update. On a Mac the UI clock stands
+-- still until the next draw; SQLite's does not (CivvisSoloEmbedded.lua, `seconds`).
+function CivvisK.wallSeconds()
+	local ok, rows = pcall(DB.Query, "SELECT (julianday('now') - 2440587.5) * 86400 AS seconds");
+	local row = ok and type(rows) == "table" and rows[1];
+	local t = type(row) == "table" and tonumber(row.seconds);
+	return t and t > 0 and t < math.huge and t or nil;
+end
+
+-- The slow parts of the coming board, 16 ms a draw and 32 once they have taken
+-- 0.8 s, like the terrain (`exportTiles`): the routes, and what each city can
+-- build and buy (about 2 ms a city at turn 88). Orders wait for the board, so
+-- nothing of ours changes in between. Runs inside `CivvisTiles.openBoard`; where
+-- that could not make a thread, the board reads everything itself as before.
+function CivvisK.readAhead(player)
+	local read = CivvisTiles.reading;
+	if read == nil then return; end
+	local cities, active = {}, 0;
+	local listed = pcall(function()
+		for _, city in player:GetCities():Members() do
+			cities[#cities + 1] = city:GetID();
+			active = active + #(city:GetTrade():GetOutgoingRoutes() or {});
+		end
+	end);
+	if not listed then return; end
+	local begun = CivvisK.wallSeconds();
+	local since, asked = begun, 0;
+	-- `weight` is in pairs of cities. The clock is read after every 16.
+	local function pause(weight)
+		asked = asked + (weight or 1);
+		if asked % 16 ~= 0 then return; end
+		local now = CivvisK.wallSeconds();
+		if now and since and now >= since then
+			if now - since < (since - begun < 0.8 and 0.016 or 0.032) then return; end
+		elseif asked < 96 then
+			return;
+		end
+		coroutine.yield();
+		since, asked = CivvisK.wallSeconds(), 0;
+		begun = begun or since;
+	end
+	if try(function() return player:GetTrade():GetOutgoingRouteCapacity() > active; end, false) then
+		read.routes = CivvisK.routeSurvey(player, read.open.seat, pause);
+		asked = 0;
+	end
+	read.menus = {};
+	for _, id in ipairs(cities) do
+		local menus = {};
+		for _, name in ipairs({ "buildable", "purchasable" }) do
+			pause(16);
+			menus[name] = try(function() return CivvisMenus[name](player:GetCities():FindID(id)); end);
+		end
+		read.menus[id] = menus;
+	end
+	-- The board is the next draw's.
+	coroutine.yield();
 end
 
 -- UnitPanel.lua:2151-2155 and EspionageOverview.lua:644-647 use the
@@ -12617,12 +12706,12 @@ local function exportState(player, pid, turn, frame, eventKind)
 			-- is nil when the read fails, which the mirror treats as unknown.
 			buildable = try(function()
 				CivvisExportClock.lap("record");
-				local menu = CivvisMenus.buildable(city);
+				local menu = CivvisMenus.read(city, "buildable");
 				CivvisExportClock.lap("buildable");
 				return menu;
 			end),
 			purchasable = try(function()
-				local menu = CivvisMenus.purchasable(city);
+				local menu = CivvisMenus.read(city, "purchasable");
 				CivvisExportClock.lap("purchasable");
 				return menu;
 			end),
@@ -38075,7 +38164,16 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 		strikes = strikes, revealed = revealed, movers = CivvisFrames.movers,
 		ui = CivvisClock.stamp(),
 	});
-	CivvisK.guard(function() exportState(player, pid, turn, CivvisFrames.current); end);
+	local frame = CivvisFrames.current;
+	local function export()
+		CivvisK.guard(function() exportState(player, pid, turn, frame); end);
+	end
+	if cfg.SoloEmbedded == true then
+		-- No order is given until the board is out: `tick` only resumes this.
+		CivvisTiles.openBoard(function() CivvisK.readAhead(player); export(); end, player, pid, turn);
+	else
+		export();
+	end
 	return true;
 end;
 
@@ -39402,6 +39500,7 @@ local function beginTurn(player, pid, turn)
 	-- The worker wakes on state. Finish the terrain export before that
 	-- trigger so its captured board cannot contain the previous turn's map.
 	exportTiles(player, pid, turn);
+	CivvisK.readAhead(player);
 	exportState(player, pid, turn);
 	-- ★★★★ WHAT THE LAST WORLD CONGRESS SESSION DECIDED, AND WHO GAINED FROM IT.
 	--

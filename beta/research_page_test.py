@@ -3047,8 +3047,23 @@ class Page(unittest.TestCase):
 
     def test_level_bonus_tooltips_match_difficulties_json(self):
         ladder = json.loads((ROOT / "data" / "difficulties.json").read_text(encoding="utf-8"))
-        for page_name in ("research.html", "tournaments.html", "civs.html", "random.html"):
-            text = (ROOT / "beta" / page_name).read_text(encoding="utf-8")
+        prince = ladder["prince"]
+        prince_bits = (
+            f"+{prince['ai_yield_pct']['science']}% Science/Culture/Faith",
+            f"+{prince['ai_yield_pct']['production']}% Production/Gold",
+            f"+{prince['ai_xp_pct']}% unit XP",
+        )
+        for rel_path in (
+            "beta/research.html",
+            "beta/tournaments.html",
+            "beta/civs.html",
+            "beta/random.html",
+            "beta/elo.html",
+            "beta/scoreboard/table.js",
+        ):
+            text = (ROOT / rel_path).read_text(encoding="utf-8")
+            for bit in prince_bits:
+                self.assertIn(bit, text, f"{rel_path} Lv 4 (prince)")
             for lv, key in ((5, "king"), (6, "emperor"), (7, "immortal"), (8, "deity")):
                 row = ladder[key]
                 sci = row["ai_yield_pct"]["science"]
@@ -3069,7 +3084,7 @@ class Page(unittest.TestCase):
                 ]
                 if s:
                     parts.append(f"+{s} {'Settler' if s == 1 else 'Settlers'}")
-                self.assertIn(", ".join(parts), text, f"{page_name} Lv {lv} ({key})")
+                self.assertIn(", ".join(parts), text, f"{rel_path} Lv {lv} ({key})")
 
 
 if __name__ == "__main__":

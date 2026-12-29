@@ -375,3 +375,77 @@ fn the_research_turn_takes_another_road_step_while_the_enlightenment_lands() {
         assert_eq!(on, off);
     }
 }
+
+#[test]
+fn large_no_barbarians_auto_arms_science_road_eurekas_with_parity() {
+    let make_board = |barb: bool| {
+        let mut options = crate::game::GameOptions::new(8, 76, 48, 61_128_499, 250, 0);
+        options.barbarians = barb;
+        let mut g = Game::new_with(options);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        let cid = g.found_city_for(0, (10, 12), None);
+        std::sync::Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+            cid,
+            crate::rules::Yields {
+                science: 2_000.0,
+                culture: 250.0,
+                production: 20.0,
+                ..Default::default()
+            },
+        );
+        let mut stack: Vec<Name> = ["astronomy", "banking", "military_engineering"]
+            .into_iter()
+            .map(Name::new)
+            .collect();
+        while let Some(tech) = stack.pop() {
+            if g.players[0].techs.insert(tech) {
+                stack.extend(g.rules.techs[tech.as_str()].requires.iter().copied());
+            }
+        }
+        let mut cstack: Vec<Name> = ["humanism", "diplomatic_service"]
+            .into_iter()
+            .map(Name::new)
+            .collect();
+        while let Some(civic) = cstack.pop() {
+            if g.players[0].civics.insert(civic) {
+                cstack.extend(g.rules.civics[civic.as_str()].requires.iter().copied());
+            }
+        }
+        g.players[0].civic = Some("the_enlightenment".to_string());
+        g.players[0].research = None;
+        g.current = 0;
+        g.turn = 95;
+        g
+    };
+
+    let g = make_board(false);
+    let sci = science_ai(false);
+    assert!(!sci.science_road_earns_its_eurekas);
+    assert!(sci.science_road_active(&g, 0));
+    assert_ne!(
+        step(&sci, &g, "scientific_theory").as_deref(),
+        Some("scientific_theory"),
+        "large No-Barbarians Science seat auto-arms Eureka waiting without opt-in flag"
+    );
+
+    // Adaptive Science seat also activates once on the Science plan.
+    let mut adaptive = AdvancedAi::new();
+    adaptive.plan = Some(StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 10,
+        assessed_turn: 95,
+    });
+    assert!(adaptive.science_road_active(&g, 0));
+
+    // Parity: Barbarian-active boards and frozen rivals remain opt-in only.
+    let with_barbs = make_board(true);
+    assert!(!sci.science_road_active(&with_barbs, 0));
+    let mut frozen = sci.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(!frozen.science_road_active(&g, 0));
+}

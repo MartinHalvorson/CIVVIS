@@ -12,7 +12,7 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>Tournaments · CIVVIS.ai</title>
-<meta name="description" content="CIVVIS tournaments: series of games that each test a question, pitting no-cheat CIVVIS AI strategies against Firaxis AI (Prince–Deity), AI mods, and each other in Civilization VI and the simulator.">
+<meta name="description" content="CIVVIS tournaments: series of games that each test a question, pitting no-cheat CIVVIS AI against Firaxis AI (Prince–Deity), AI mods, and itself.">
 <link rel="canonical" href="https://civvis.ai/charts/tournaments/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
@@ -1631,6 +1631,41 @@
     // its wins per seat, most wins first (`beta/tournaments_page.py`
     // `by_player`). A CIVVIS agent has a seat at a table, the Firaxis AI's
     // test four, so the rate a seat is what compares them.
+    const PLAYER_PLAYBOOKS = {
+      LeapOfFaith: "Races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves.",
+      HolyRoller: "Former name of LeapOfFaith — races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves.",
+      CultureShock: "Builds a cultural core, Theater Squares, and Great Works to push Tourism.",
+      TouristTrap: "Former name of CultureShock — builds a cultural core, Theater Squares, and Great Works to push Tourism.",
+      MoonshotMaven: "Prioritizes Campuses, industry, and Spaceports to race straight through space projects.",
+      SwingVote: "Courts city-states, banks Diplomatic Favor, and contests World Congress and Statue of Liberty.",
+      SiegeTheDay: "Assembles a combined field army and late air power to press directly for capitals.",
+      JackOfAllTrades: "Reads the map and pivots toward whichever victory path is most open.",
+      ForwardSettle: "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost.",
+      HammerTime: "Builds an Industrial Zone core first, then channels high Production into an open victory.",
+      ProdMaxxer: "Former name of HammerTime — builds an Industrial Zone core first, then channels high Production into an open victory.",
+    };
+    const PLAYER_LEVELS = {
+      8: "Civ VI AI gets +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers",
+      7: "Civ VI AI gets +32% Science/Culture/Faith, +80% Production/Gold, +3 Combat Strength, +40% unit XP, +3 Warriors, +2 Builders, +1 Settler",
+      6: "Civ VI AI gets +24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +30% unit XP, +2 Warriors, +1 Builder, +1 Settler",
+      5: "Civ VI AI gets +16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +20% unit XP, +1 Warrior, +1 Builder",
+      4: "base Civ VI Prince rules (built-in AI gets +8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP)",
+    };
+    const playerTip = (p) => {
+      const name = String(p.name || "");
+      const parts = [];
+      for (const [key, blurb] of Object.entries(PLAYER_PLAYBOOKS)) {
+        if (name.includes(key)) { parts.push(blurb); break; }
+      }
+      const lv = name.match(/\bLv\s*(\d+)\b/i);
+      if (lv && p.kind !== "civvis" && PLAYER_LEVELS[Number(lv[1])]) {
+        parts.push("Lv " + lv[1] + " — " + PLAYER_LEVELS[Number(lv[1])] + ".");
+      } else if (p.kind === "civvis" && !parts.length) {
+        parts.push("CIVVIS no-cheat AI opponent (zero extra AI-only yield or combat bonuses).");
+      }
+      if (/\bRHAI\b/.test(name)) parts.push("RHAI = RomanHoliday\u2019s AI Rework.");
+      return parts.length ? name + " \u2014 " + parts.join(" ") : "";
+    };
     const standings = (t) => {
       const players = list(t.players && t.players.players);
       if (!players.length) return null;
@@ -1644,7 +1679,10 @@
         const tr = el("tr");
         const wins = el("td", "is-all");
         wins.append(el("b", "", String(p.wins)));
-        tr.append(el("th", "", p.name), el("td", "is-kind", p.kind === "civvis" ? "CIVVIS" : p.kind === "ai" ? "Civ VI AI" : ""),
+        const playerCell = el("th", "", p.name);
+        const tip = playerTip(p);
+        if (tip) playerCell.title = tip;
+        tr.append(playerCell, el("td", "is-kind", p.kind === "civvis" ? "CIVVIS" : p.kind === "ai" ? "Civ VI AI" : ""),
           wins, el("td", "", String(p.games)), el("td", "", String(p.seats)),
           el("td", "", p.share == null ? "–" : p.share.toFixed(1) + "%"));
         tbody.append(tr);
@@ -2439,6 +2477,16 @@
     if (dealt && list(dealt.all).length && laneBox) {
       const LANE = { science: "Science", culture: "Culture", religious: "Religious", diplomatic: "Diplomatic",
         domination: "Domination", score: "Score", production: "Production", civvis: "Its own choice" };
+      const LANE_TIPS = {
+        science: "MoonshotMaven — prioritizes Campuses, industry, and Spaceports to race through space projects.",
+        culture: "CultureShock — builds a cultural core, Theater Squares, and Great Works to push Tourism.",
+        religious: "LeapOfFaith — races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves.",
+        diplomatic: "SwingVote — courts city-states, banks Diplomatic Favor, and contests World Congress and Statue of Liberty.",
+        domination: "SiegeTheDay — assembles a combined field army and late air power to press directly for capitals.",
+        score: "Plays for total empire score before the turn limit.",
+        production: "HammerTime — builds an Industrial Zone core first, then channels high Production into an open victory.",
+        civvis: "JackOfAllTrades / ForwardSettle — reads the map and pivots dynamically toward whichever victory path is most open.",
+      };
       const MASK = { none: "Every victory", diplomatic: "Diplomatic off", "diplomatic+religious": "Diplomatic and Religious off" };
       const maskName = (key) => MASK[key] || key.split("+").map(named).join(" and ") + " off";
       const masks = Object.keys(dealt.masks || {}).sort((a, b) => (b === "none") - (a === "none") || a.length - b.length);
@@ -2472,6 +2520,7 @@
         const tr = el("tr");
         const th = el("th", "", LANE[lane] || named(lane));
         th.scope = "row";
+        if (LANE_TIPS[lane]) th.title = LANE_TIPS[lane];
         tr.append(th);
         // How many columns the lane wins more than an even share in, and
         // less, of those where the victory it aims for is allowed.
