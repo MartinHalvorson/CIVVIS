@@ -127,9 +127,18 @@ impl AdvancedAi {
         state: &crate::mirror::StateSnapshot,
     ) {
         let pid = crate::game::MIRRORED_SEAT;
-        if !self.space_people_call_the_projects
+        let large_nobarb = self.large_no_barbarians_planning_game(planned);
+        let lane_ok = self.raced_target() == Some(VictoryTarget::Science)
+            || (large_nobarb
+                && (self.science_endgame_lane_committed(planned, pid)
+                    || (self.active_victory_target(planned).is_none()
+                        && self
+                            .plan
+                            .as_ref()
+                            .is_some_and(|plan| plan.strategy == GrandStrategy::Science))));
+        if (!self.space_people_call_the_projects && !large_nobarb)
             || !planned.victory_conditions.science
-            || self.raced_target() != Some(VictoryTarget::Science)
+            || !lane_ok
             || self.lane_lost
             || state.turn != planned.turn
         {
@@ -138,7 +147,13 @@ impl AdvancedAi {
         let rocketry = planned.players[pid]
             .techs
             .contains(&crate::name!("rocketry"));
-        if !rocketry && !planned.players[pid].techs.contains(&crate::name!("flight")) {
+        if !rocketry
+            && !planned.players[pid].techs.contains(&crate::name!("flight"))
+            && !(large_nobarb
+                && planned.players[pid]
+                    .techs
+                    .contains(&crate::name!("industrialization")))
+        {
             return;
         }
         let (Some(offers), Some(costs)) = (&state.great_person_offers, &state.great_person_costs)
