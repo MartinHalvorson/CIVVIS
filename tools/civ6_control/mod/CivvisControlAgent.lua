@@ -22083,10 +22083,10 @@ end;
 -- Called from `applyOrder` before a strike is requested: emit the preview and
 -- remember it, so the combat this strike produces can carry it.
 CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, preview, previewRead, cappedApproach)
-	local meleePath;
+	local meleePath, origin;
 	if verb == "ATTACK" and cappedApproach == true and cfg.CivvisDecides == true and CivvisFrames.nativeQueue() then
 		meleePath = {};
-		CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, meleePath);
+		origin = CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, meleePath);
 		local first = meleePath.native_move_path_first_step;
 		local stop = meleePath.native_move_path_this_turn_end;
 		-- A cap can still leave a valid alternative approach. Refuse only a
@@ -22122,20 +22122,26 @@ CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, p
 	if meleePath ~= nil then
 		for key, value in pairs(meleePath) do payload[key] = value; end
 	elseif verb == "ATTACK" then
-		CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, payload);
+		origin = CivvisLedger.annotateMeleePath(unit, x, y, moveModifiers, payload);
 	end
 	-- CombatVis events can be missing for a Single Player rival. Tell the
 	-- verifier which seat sent the strike, independently of any movement.
 	if cfg.SoloSeat == true then payload.solo_rival = true; end
 	emit("strike", payload);
-	-- Single Player can export a moved Horseman before the interface
-	-- spends its adjacent attack. Reuse the actual forecast and counter
-	-- from this request, without another simulation or unit lookup.
-	if verb == "ATTACK" and preview and preview.damage_to_defender and CivvisFrames.watchesSoloOrders()
+	if verb ~= "ATTACK" or not (preview and preview.damage_to_defender) then return; end
+	-- A live Cuirassier was sent to move on its pre-combat board. Extend
+	-- the Solo spend check to a direct, current-turn path from this unit
+	-- to the target. Reuse the forecast, path and final attack counter.
+	local first, stop = payload.native_move_path_first_step, payload.native_move_path_this_turn_end;
+	local direct = cfg.CivvisDecides == true and cfg.Play ~= false and cfg.Hotseat ~= true
+		and cfg.SoloSeat ~= true and payload.attacks == 1 and payload.native_move_path_length == 2
+		and origin and origin.x == payload.unit_x and origin.y == payload.unit_y
+		and payload.native_move_path_destination_matches_order == true
+		and first and first.turn == 1 and first.x == x and first.y == y;
+	if (direct or CivvisFrames.watchesSoloOrders())
 			and try(function() return Map.GetPlotDistance(payload.unit_x, payload.unit_y, x, y); end) == 1 then
 		-- Next turn the same Horseman had a one-step route quoted for
 		-- turn two. Keep the request, but there is no spend to wait for.
-		local first, stop = payload.native_move_path_first_step, payload.native_move_path_this_turn_end;
 		if payload.native_move_path_destination_matches_order == true and first and first.turn > 1
 				and stop and stop.x == payload.unit_x and stop.y == payload.unit_y then return nil; end
 		return nil, payload.attacks;
