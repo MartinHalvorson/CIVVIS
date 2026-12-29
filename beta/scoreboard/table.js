@@ -176,17 +176,17 @@
       const where = SAYS[key] || key;
       if (!x) return fullName(r) + " · " + where + ": no official game leads to Lv 4 (Prince) yet";
       if (provisional(x)) return fullName(r) + " · " + where + " · provisional Elo " + Math.round(x.elo) + interval(x)
-        + "\n" + result(r, x) + (x.cross ? " in another setup" : "") + " in the last " + days + " days"
+        + "\n" + result(r, x) + (x.cross ? " in another setup" : "") + " in the last " + days + (days === 1 ? " day" : " days")
         + (x.matchup ? " · " + x.matchup : "");
       if (x.baseline) return fullName(r) + " · " + where + ": the baseline, held at 1000. CIVVIS won "
-        + count(x.wins) + " of " + count(x.games) + (x.games === 1 ? " official game" : " official games") + " against it in the last " + days + " days";
+        + count(x.wins) + " of " + count(x.games) + (x.games === 1 ? " official game" : " official games") + " against it in the last " + days + (days === 1 ? " day" : " days");
       const games = r.kind === "level" || r.kind === "mod"
         ? "CIVVIS won " + count(x.wins) + " of " + count(x.games) + " official games against it"
         : x.cross
           ? "no games of this kind yet, so placed from its others: won " + count(x.wins) + " of " + count(x.games) + " official games"
           : "won " + count(x.wins) + " of " + count(x.games) + " official games";
       return fullName(r) + " · " + where + ": " + figure(x)
-        + interval(x) + "; " + games + " in the last " + days + " days" + bounded(x, "never beaten there", "it has not won there yet");
+        + interval(x) + "; " + games + " in the last " + days + (days === 1 ? " day" : " days") + bounded(x, "never beaten there", "it has not won there yet");
     };
     // A column's name, as its button says it: the games it counts.
     const headSaid = (key) => {
@@ -199,9 +199,9 @@
           : "no CIVVIS self-play fit yet");
       }
       return (SAYS[key] || "") + ": " + (column.rated
-        ? count(column.rated) + (column.rated === 1 ? " official game" : " official games") + " in the last " + days + " days. Rank by this column"
-        : column.games ? count(column.games) + (column.games === 1 ? " official game" : " official games") + " in the last " + days + " days, none against Lv 4 (Prince) yet: nothing here can be measured from it"
-        : "no official game in the last " + days + " days");
+        ? count(column.rated) + (column.rated === 1 ? " official game" : " official games") + " in the last " + days + (days === 1 ? " day" : " days") + ". Rank by this column"
+        : column.games ? count(column.games) + (column.games === 1 ? " official game" : " official games") + " in the last " + days + (days === 1 ? " day" : " days") + ", none against Lv 4 (Prince) yet: nothing here can be measured from it"
+        : "no official game in the last " + days + (days === 1 ? " day" : " days"));
     };
     const total = board.columns.reduce((sum, c) => sum + (c.rated || 0), 0);
     const fitted = [...new Map(board.columns.filter((c) => c.self && c.self.fit).map((c) => [c.self.fit, c.self])).values()];
@@ -211,12 +211,12 @@
     // some 800 against the mods.
     const modded = board.rows.some((r) => r.kind === "mod" && columns.some((key) => ratedIn("firaxis", r, key)));
     const sub = () => (state.play === "self" ? "The stand-in for the Firaxis AI" : "The Firaxis AI") + " at Lv 4 (Prince) is set at 1000. " + (state.play === "self"
-      ? "Across " + count(tables) + " simulated games, CIVVIS uses each difficulty’s bonuses to model the Firaxis AI. "
+      ? "Across " + count(tables) + (tables === 1 ? " simulated game" : " simulated games") + ", CIVVIS uses each difficulty’s bonuses to model the Firaxis AI. "
         + "Only the strategies Civilization VI can test are listed."
         + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
           .map((c) => " " + nameOf(c.key) + " uses ratings from the closest setup tested, " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
       : "Ratings use " + count(total) + (total === 1 ? " game" : " games") + " in Civilization VI against the built-in AI" + (modded ? " and AI mods" : "")
-        + " across difficulty levels in the last " + days + " days.");
+        + " across difficulty levels in the last " + days + (days === 1 ? " day" : " days") + ".");
     // Which strategy leads the column it is ranked by, and which others the
     // games cannot tell from it. Every ± on the table is measured from
     // Prince; how far two strategies stand apart is known better than that,

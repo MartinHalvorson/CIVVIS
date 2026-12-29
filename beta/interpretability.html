@@ -526,7 +526,7 @@
   /* What a kind of rule is worth: a row a subject, its rules' average as a
      dot on its 95% range. A row is a button: it leaves its rules lit below. */
   .int-subjects { display: grid; gap: 1px; margin: 8px 0 0; }
-  .int-subject, .int-subject-scale { display: grid; grid-template-columns: 250px minmax(0, 1fr) 104px 108px; gap: 0 12px; align-items: center; width: 100%; padding: 0 8px; font: 13px/1.3 var(--sans); font-variant-numeric: tabular-nums; text-align: left; }
+  .int-subject, .int-subject-scale { display: grid; grid-template-columns: 250px minmax(0, 1fr) 104px 144px; gap: 0 12px; align-items: center; width: 100%; padding: 0 8px; font: 13px/1.3 var(--sans); font-variant-numeric: tabular-nums; text-align: left; }
   .int-subject { min-height: 27px; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--text); cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
   .int-subject:hover { background: var(--panel-raised); }
   .int-subject:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
@@ -564,6 +564,10 @@
   .int-subject-scale { color: var(--muted); font-size: 11px; }
   .int-subject-scale > span:nth-child(2) { position: relative; height: 15px; }
   .int-subject-scale i { position: absolute; font-style: normal; transform: translateX(-50%); }
+  @media (max-width: 899px) {
+    .int-subject, .int-subject-scale { grid-template-columns: 240px minmax(0, 1fr) 104px; }
+    .int-subject > small, .int-subject-scale > :nth-child(4) { display: none; }
+  }
   @media (max-width: 759px) {
     .int-subject, .int-subject-scale { grid-template-columns: minmax(0, 1fr) auto; }
     .int-subject { padding-top: 5px; padding-bottom: 3px; }
