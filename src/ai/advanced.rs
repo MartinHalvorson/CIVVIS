@@ -21663,6 +21663,92 @@ impl AdvancedAi {
         }
     }
 
+    /// Rules-data-driven pricing for buildings that generate strategic
+    /// resources per turn (`warlords_throne`, `hangar`, `airport`,
+    /// `military_academy`, `armory`, `barracks`, `stable`, `shipyard`,
+    /// `seaport` under BBG 7.5.1), permanent military production bonuses, or
+    /// unit-maintenance discounts.
+    fn strategic_resource_building_value(
+        &self,
+        g: &Game,
+        pid: usize,
+        spec: &crate::rules::BuildingSpec,
+        strategy: GrandStrategy,
+        counts: &EmpireCounts,
+    ) -> f64 {
+        if !self.plays_planning_rules() {
+            return 0.0;
+        }
+        let at_war = g.at_war_with_a_major(pid);
+        let conquest_or_war = strategy == GrandStrategy::Conquest || at_war;
+        let science_space = (strategy == GrandStrategy::Science
+            || self.active_victory_target(g) == Some(VictoryTarget::Science))
+            && (g.players[pid].techs.contains(&crate::name!("radio"))
+                || g.players[pid].techs.contains(&crate::name!("rocketry")));
+        let mut bonus = 0.0;
+        for (key, res, always_revealed) in [
+            ("horses_per_turn", "horses", false),
+            ("iron_per_turn", "iron", false),
+            ("niter_per_turn", "niter", false),
+            ("coal_per_turn", "coal", false),
+            ("oil_per_turn", "oil", false),
+            ("aluminum_per_turn", "aluminum", false),
+            ("free_aluminum_per_turn", "aluminum", true),
+            ("uranium_per_turn", "uranium", false),
+        ] {
+            let per_turn = spec.effects.get(key).copied().unwrap_or(0.0);
+            if per_turn <= 0.0 {
+                continue;
+            }
+            let revealed = always_revealed
+                || g.rules
+                    .resources
+                    .get(res)
+                    .is_some_and(|r| r.tech.is_none_or(|t| g.players[pid].techs.contains(&t)));
+            if !revealed {
+                continue;
+            }
+            let rate = g.strategic_resource_rate(pid, res);
+            let stock = g.strategic_stockpile(pid, Name::new(res));
+            let scarcity = if rate <= 0.5 && stock < 20.0 {
+                2.0
+            } else if rate < 3.0 || stock < 30.0 {
+                1.4
+            } else {
+                0.7
+            };
+            let base = match res {
+                "aluminum" if science_space => 95.0,
+                "aluminum" if conquest_or_war => 85.0,
+                "aluminum" => 40.0,
+                "oil" | "uranium" if conquest_or_war => 75.0,
+                "oil" | "uranium" => 45.0,
+                "niter" | "coal" if conquest_or_war => 55.0,
+                "niter" | "coal" => 35.0,
+                "iron" | "horses" if conquest_or_war && g.world_era <= 4 => 40.0,
+                _ => 12.0,
+            };
+            bonus += per_turn * base * scarcity;
+        }
+        let mil_pct = spec
+            .effects
+            .get("military_unit_production_pct")
+            .copied()
+            .unwrap_or(0.0);
+        if mil_pct > 0.0 {
+            bonus += mil_pct * if conquest_or_war { 6.0 } else { 2.0 };
+        }
+        let maint_disc = spec
+            .effects
+            .get("unit_maintenance_discount")
+            .copied()
+            .unwrap_or(0.0);
+        if maint_disc > 0.0 {
+            bonus += maint_disc * (counts.military.min(25) as f64) * 4.5;
+        }
+        bonus
+    }
+
     fn production_value(
         &self,
         g: &Game,
@@ -22405,18 +22491,35 @@ impl AdvancedAi {
                 let holy_site_building = spec
                     .district
                     .is_some_and(|district| g.district_family(district) == "holy_site");
+                let theater_square_building = spec
+                    .district
+                    .is_some_and(|district| g.district_family(district) == "theater_square");
                 let city_center_building = spec.district == Some(crate::name!("city_center"));
                 // Holy Site buildings (Temple, Prasat, Stave Church, Cathedral)
                 // carry Relic/Religious Art slots as a side benefit, and Old God
                 // Obelisk is a City Center Monument replacement; never let the
                 // non-Culture Great Work veto block a Religion seat or founder
-                // from building the Temples that unlock Apostles.
+                // from building the Temples that unlock Apostles. Likewise,
+                // when a non-Culture city already holds a Theater Square and
+                // still has core late-game civics (`globalization` or
+                // `synthetic_technocracy`) to finish, do not hard-veto
+                // Culture-yielding Theater Square buildings (Amphitheater,
+                // Museums, Broadcast Center) on planning seats.
+                let civic_tree_open = !g.players[pid]
+                    .civics
+                    .contains(&crate::name!("globalization"))
+                    || !g.players[pid]
+                        .civics
+                        .contains(&crate::name!("synthetic_technocracy"));
                 let great_work_vetoed = !spec.great_work_slots.is_empty()
                     && !(self.plays_planning_rules()
                         && (city_center_building
                             || (holy_site_building
                                 && (self.victory_target == Some(VictoryTarget::Religion)
-                                    || g.players[pid].religion.is_some()))));
+                                    || g.players[pid].religion.is_some()))
+                            || (theater_square_building
+                                && spec.yields.culture > 0.0
+                                && civic_tree_open)));
                 let homeless_works = if self.plays_planning_rules() {
                     Self::unserved_great_work_needs(g, pid, cid)
                 } else {
@@ -22718,6 +22821,7 @@ impl AdvancedAi {
                             10.0
                         }
                     + spec.effects.get("tourism").copied().unwrap_or(0.0) * 80.0
+                    + self.strategic_resource_building_value(g, pid, spec, plan.strategy, counts)
                     + nobel_peace_favor
                     + wartime_infrastructure_debt
                     + self.culture_floor_building_bonus(g, pid, spec)
