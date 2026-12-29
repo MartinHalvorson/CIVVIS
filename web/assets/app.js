@@ -38949,10 +38949,20 @@ document.addEventListener("keydown", ev => {
   // and the one the person meant is the one they had just tabbed to.
   if ((ev.key === " " || ev.key === "Enter") && (tag === "BUTTON" || tag === "A" ||
       (document.activeElement || {}).getAttribute?.("role") === "button")) return;
+  // The front door sits above every screen, so Escape unwinds it even if
+  // focus fell to the backdrop outside its card.
+  if (ev.key === "Escape" && typeof frontDoorHandleEscape === "function" && frontDoorHandleEscape()) {
+    ev.preventDefault(); return;
+  }
   if (ev.key === "Escape" && sitePick) { cancelSitePick(); ev.preventDefault(); return; }
   // A modal screen owns the keyboard while it is up. Escape closes the
   // topmost one before any global action is considered.
   if (ev.key === "Escape" && closeTopmostScreen()) { ev.preventDefault(); return; }
+  // Open AI Debugger panels and popovers unwind on Escape before map modes or
+  // the game menu, regardless of which element currently holds focus.
+  if (ev.key === "Escape" && typeof closeDebuggerOverlay === "function" && closeDebuggerOverlay()) {
+    ev.preventDefault(); return;
+  }
   // Setting the map area is a mode over the map rather than a screen of its
   // own, and Escape leaves it exactly as it was found.
   if (ev.key === "Escape" && mapAreaEditorOpen()) {
@@ -39023,6 +39033,8 @@ function closeTopmostScreen() {
 }
 // A visible screen keeps global action keys out of its controls.
 function screenHoldsKeyboard() {
+  const door = document.getElementById("frontdoor");
+  if (door && !door.hidden) return true;
   return anyScreenOpen();
 }
 document.getElementById("endturn").onclick = ev => advanceTurn(ev.shiftKey);
