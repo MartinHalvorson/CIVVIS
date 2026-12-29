@@ -1308,7 +1308,7 @@ class TheSiteList(unittest.TestCase):
                 [("./" if name == own else f"{under}{address}/", name) for address, name in order],
             )
         menu = VIEWER[VIEWER.index('<div class="home-menu">'):VIEWER.index('<span class="home-group">')]
-        self.assertEqual(re.findall(r'<a class="home-link" href="/charts/([^"]+)" target="_top">([^<]+)</a>', menu), order)
+        self.assertEqual(re.findall(r'<a class="home-link" href="/charts/([^"]+)" target="_top"[^>]*>([^<]+)</a>', menu), order)
         self.assertNotIn(">AI Insights</a>", VIEWER)
         for gone in ("perflink", "under-watch", "opens-watching", "sub-link"):
             self.assertNotIn(gone, VIEWER)

@@ -243,7 +243,8 @@ impl AdvancedAi {
     /// soldiers either and must not hold back Culture Faith purchases.
     fn recovery_faith_is_spare(&self, g: &Game, pid: usize) -> bool {
         if !self.observed_player && g.host_purchasable.is_empty() && self.plays_planning_rules() {
-            if self.faith_buys_a_soldier(g, pid) {
+            let buys_soldiers = self.faith_buys_a_soldier(g, pid);
+            if buys_soldiers && self.threatened_city(g, pid).is_some() {
                 return false;
             }
             let has_rock_bands = g.players[pid].civics.contains(&Self::rock_band_civic(g));
@@ -262,9 +263,19 @@ impl AdvancedAi {
                 }
             }
             let religious_offer = g.players[pid].religion.is_some();
+            // When Grand Master's Chapel (or similar) can buy soldiers with
+            // Faith during an unthreatened Recovery, keep a dedicated army
+            // reserve intact while letting surplus Faith above it still fund
+            // Rock Bands and Naturalists instead of hoarding thousands of Faith.
+            let soldier_reserve = if buys_soldiers {
+                g.game_speed.scale(1_200.0)
+            } else {
+                0.0
+            };
             return culture_offer.is_some_and(|price| {
                 g.players[pid].faith
                     >= price
+                        + soldier_reserve
                         + if religious_offer {
                             RECOVERY_RELIGIOUS_FAITH
                         } else {
@@ -889,6 +900,99 @@ mod tests {
         assert!(
             !ai.culture_lane_spends(&g, 0, &plan),
             "one missing city menu retains the hold"
+        );
+    }
+
+    #[test]
+    fn unthreatened_culture_recovery_spends_surplus_faith_above_soldier_reserve() {
+        let mut g = Game::new_full(2, 30, 20, 77_302, 250, 0, false);
+        g.game_speed = crate::setup::GameSpeed::Online;
+        g.turn = 145;
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        g.apply(0, &crate::game::Action::FoundCity { unit: settler })
+            .unwrap();
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        let city = g.player_city_ids(0)[0];
+        g.players[0].civics.insert(crate::name!("cold_war"));
+        g.players[0].civics.insert(crate::name!("space_race"));
+        g.raise_test_chapel(city);
+        let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: Some(1),
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 1,
+            assessed_turn: g.turn,
+        };
+        let band_price = g
+            .unit_purchase_cost(0, city, "rock_band", "faith")
+            .expect("rock band faith price");
+        let soldier_reserve = g.game_speed.scale(1_200.0);
+        g.players[0].faith = band_price + soldier_reserve - 50.0;
+        assert!(ai.faith_buys_a_soldier(&g, 0));
+        assert!(
+            !ai.culture_lane_spends(&g, 0, &plan),
+            "below band + soldier reserve stays held for defense"
+        );
+        g.players[0].faith = band_price + soldier_reserve + 50.0;
+        assert!(ai.faith_buys_a_soldier(&g, 0));
+        assert!(
+            ai.culture_lane_spends(&g, 0, &plan),
+            "unthreatened Recovery spends surplus Faith above the soldier reserve"
+        );
+        // Frozen parity: non-planning controller keeps Recovery closed without host menus.
+        let mut frozen = AdvancedAi::targeting(VictoryTarget::Culture);
+        frozen.victory_planning = false;
+        assert!(!frozen.culture_lane_spends(&g, 0, &plan));
+    }
+
+    #[test]
+    fn peaceful_culture_war_does_not_open_zero_bomber_or_pre_tourism_air_surge() {
+        let mut g = Game::new_full(3, 30, 20, 77_303, 250, 0, false);
+        g.game_speed = crate::setup::GameSpeed::Online;
+        g.turn = 120;
+        for pid in 0..3 {
+            g.current = pid;
+            let settler = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|u| g.units[u].kind == "settler")
+                .unwrap();
+            g.apply(pid, &crate::game::Action::FoundCity { unit: settler })
+                .unwrap();
+        }
+        g.current = 0;
+        let cap0 = g.cities[&g.player_city_ids(0)[0]].pos;
+        let second = g
+            .map
+            .tiles
+            .iter()
+            .find(|(pos, tile)| {
+                !g.rules.is_water(tile)
+                    && g.rules.is_passable(tile)
+                    && g.wdist(**pos, cap0) >= 4
+                    && tile.owner_city.is_none()
+            })
+            .map(|(pos, _)| *pos)
+            .unwrap();
+        g.found_city_for(0, second, None);
+        g.record_contact(0, 1);
+        g.at_war.insert((0, 1));
+        for tech in ["industrialization", "steam_power", "flight"] {
+            g.players[0].techs.insert(crate::name::Name::new(tech));
+        }
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        ai.enable_air_surge_2();
+        assert!(
+            !ai.air_surge_open(&g, 0),
+            "Culture seat missing Radio/Computers on an unchosen war must not open an Advanced Flight beeline"
         );
     }
 }

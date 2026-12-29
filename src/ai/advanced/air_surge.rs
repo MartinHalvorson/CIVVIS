@@ -1064,6 +1064,26 @@ impl AdvancedAi {
         if self.air_surge_peaceful_race(g) && fronts.is_empty() {
             return false;
         }
+        // Under planning rules, an unchosen defensive war on a peaceful victory
+        // lane must not appoint a multi-tech Advanced Flight beeline with a
+        // zero-bomber wing (or hijack a Culture seat's Flight/Radio/Computers
+        // road when the attacker is not an urgent victory threat).
+        if self.plays_planning_rules()
+            && self.air_surge_peaceful_race(g)
+            && !fronts.is_empty()
+            && Self::air_surge_missing_techs(g, pid) > 0
+        {
+            let urgent_front = fronts
+                .iter()
+                .any(|&enemy| self.urgent_victory_threat(g, enemy));
+            if self.air_wing_bomber_goal(g, pid) == 0
+                || (!urgent_front
+                    && self.active_victory_target(g) == Some(VictoryTarget::Culture)
+                    && !self.culture_releases_science_claims(g, pid))
+            {
+                return false;
+            }
+        }
         let reserve = g.standard_duration(AIR_SURGE_ENDGAME_RESERVE);
         if g.turn.saturating_add(reserve) >= g.max_turns {
             return false;

@@ -117,6 +117,25 @@ assert.equal(check(folder, ask, k => ({...worker(k),revision:'app'})).planner_sh
 make({...worker('left'), treatments:['off']});
 assert.throws(() => check(folder, ask), /settings differ/);
 assert.throws(() => check(folder, ask, worker), /built-in and desktop planners differ/);
+
+// A v14 planner and its matching browser can agree on the obsolete veto.
+// A v15 manifest on top of those same pages must fail release checks.
+const veto = 'nuclear-goal-needs-a-launcher';
+const oldSite = (path, arg) => {
+  const response = ask(path, arg);
+  if (path === '/debug' && arg.of === 'left') response.genes.genes[1].tag = veto;
+  return response;
+};
+const manifest = version => writeFileSync(folder + '/CivvisRivals.modinfo', '<Mod version="' + version + '"/>');
+make({...worker('left'), treatments:[veto]});
+manifest(14);
+assert.equal(check(folder, oldSite).agents.length, 2);
+manifest(15);
+assert.throws(() => check(folder, oldSite), /left.*nuclear projects/);
+make({...worker('left'), only_in_civ6:[veto]});
+assert.throws(() => check(folder, ask), /left.*nuclear projects/);
+make({...worker('left'), ledger_withheld:[veto]});
+assert.equal(check(folder, ask).agents.length, 2);
 """)
 
     @unittest.skipUnless(shutil.which("lua5.1"), "requires the release machine's Lua 5.1")
