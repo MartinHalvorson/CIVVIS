@@ -239,6 +239,16 @@ local function referenceAt(age)
     return column(2), column(5)
 end
 
+local function comparison(rating)
+    if rating < ladder[4] - 100 then return "Below Prince." end
+    if rating > ladder[8] + 100 then return "Beyond Deity." end
+    local closest = 4
+    for i = 5, 8 do
+        if math.abs(rating - ladder[i]) < math.abs(rating - ladder[closest]) then closest = i end
+    end
+    return "Closest to " .. bonusNames[closest] .. "."
+end
+
 -- Compare each measure against its own Prince-to-Deity range. Add one to
 -- accommodate zero yields.
 local function strongest(page)
@@ -363,13 +373,13 @@ function elo.page(id, winner, defeated)
             page.final = rounded((reading(seats, age, won)))
             page[1] = "Your Elo    " .. page.final
             page[2] = (won and "Victory" or "Defeat") .. "    /    Turn " .. turn .. "    /    This game only"
-            page[3] = (told and "" or "Result only. ") .. count .. (count == 1 and " AI opponent" or " AI opponents")
+            page[3] = comparison(page.final) .. (told and " " or " Result only. ") .. count .. (count == 1 and " AI opponent" or " AI opponents")
                 .. " rated at " .. scale .. "."
         elseif told then
             page.final = rounded(playsLike(told, age))
             page[1] = "Your Elo    " .. page.final
             page[2] = "Turn " .. turn .. "    /    Your empire only    /    This game only"
-            page[3] = "Only solo games against AI opponents with known difficulties take the result into account."
+            page[3] = comparison(page.final) .. " Only solo games against AI opponents with known difficulties take the result into account."
         end
         if not page.final then return end
         if not told then page.you, page.prince, page.deity, page.caption = nil, nil, nil, nil end
@@ -387,10 +397,10 @@ function elo.page(id, winner, defeated)
     page.rating, page.early = rounded(now), age < resultAge
     page[1] = "Your Elo    " .. page.rating
     if page.early then page[2] = "Turn " .. turn .. "    /    Early estimate    /    Small sample" end
-    page.stakes = not seats and "Your empire only, without the result."
+    local stakes = not seats and "Your empire only, without the result."
         or met == 0 and "You have met nobody to compare with yet."
         or "A win makes it " .. rounded(win) .. ", a loss from here " .. rounded(loss) .. "."
-    page[3] = page.stakes .. " " .. strongest(page)
+    page[3] = comparison(page.rating) .. " " .. stakes .. " " .. strongest(page)
     return page
 end
 

@@ -330,7 +330,8 @@ be hundreds of points off.
 
 For a breakdown, open **Reports → Global**, click **CIVVIS active**
 (or **CIVVIS AI fix**), and select **Your Elo**.
-It says what a win would make your Elo and what a loss from here would leave.
+It names the closest difficulty, and says what a win would make your Elo and what
+a loss from here would leave.
 It compares your score, Science and Culture with Prince and Deity AI at
 the same stage and highlights your strongest measure. You can check before
 meeting anyone, though until then only your own empire counts. Reopening
