@@ -381,26 +381,30 @@ fn religious_step(actor: &str, other: &str) -> Walk {
 #[test]
 fn religious_stop_at_peace_preserves_an_attack_in_place() {
     for kind in ["UNIT_APOSTLE", "UNIT_INQUISITOR"] {
-        let walk = religious_step(kind, "UNIT_MISSIONARY");
-        assert!(faith::possible(&walk.now));
-        let (snapshot, mut board) = walk.board();
-        let uid = board.uid_of[&ACTOR];
-        let again = at(12, 13);
-        let strike = Action::TheologicalAttack {
-            unit: uid,
-            target: at(13, 13),
-        };
-        assert!(board.game.can_move(uid, again));
-        assert!(!board.game.in_enemy_zoc(0, at(13, 14)));
-        let stops = walk.apply(&snapshot, &mut board);
-        assert!(matches!(
-            stops.0.get(&ACTOR),
-            Some(Source::Religious(1, 2031626))
-        ));
-        assert!(!board.game.can_move(uid, again));
-        assert_eq!(board.game.units[&uid].moves_left, 1.0);
-        assert!(board.game.legal_actions(0).contains(&strike));
-        board.game.apply(0, &strike).unwrap();
+        for walk in [
+            religious_step(kind, "UNIT_MISSIONARY"),
+            longer_walk(religious_step(kind, "UNIT_MISSIONARY")),
+        ] {
+            assert!(faith::possible(&walk.now));
+            let (snapshot, mut board) = walk.board();
+            let uid = board.uid_of[&ACTOR];
+            let again = at(12, 13);
+            let strike = Action::TheologicalAttack {
+                unit: uid,
+                target: at(13, 13),
+            };
+            assert!(board.game.can_move(uid, again));
+            assert!(!board.game.in_enemy_zoc(0, at(13, 14)));
+            let stops = walk.apply(&snapshot, &mut board);
+            assert!(matches!(
+                stops.0.get(&ACTOR),
+                Some(Source::Religious(1, 2031626))
+            ));
+            assert!(!board.game.can_move(uid, again));
+            assert_eq!(board.game.units[&uid].moves_left, 1.0);
+            assert!(board.game.legal_actions(0).contains(&strike));
+            board.game.apply(0, &strike).unwrap();
+        }
     }
 }
 
@@ -498,8 +502,78 @@ fn opening_apostle_can_clear_a_stale_destination_with_exactly_one_new_step() {
     w.now.units[0].queued_dest = Some((12, 13));
     assert!(!w.stopped());
     w.now.units[0].queued_dest = None;
+    // On turn 185 the host reported both steps of a different Apostle's
+    // walk to (24,22). The extra walk stalled and held up two followers.
+    let mut full = longer_walk(religious_step("UNIT_APOSTLE", "UNIT_ARCHER"));
+    full.previous
+        .before
+        .rivals
+        .clone_from(&w.previous.before.rivals);
+    full.now.rivals.clone_from(&w.now.rivals);
+    assert!(full.stopped());
+    full.previous.before.units[0].queued_dest = Some((12, 13));
+    assert!(full.stopped());
     w.previous.before.frame = 1;
     w.previous.frame = 1;
     w.now.frame = 2;
     assert!(!w.stopped());
+}
+
+fn longer_walk(mut walk: Walk) -> Walk {
+    let was = &mut walk.previous.before.units[0];
+    was.x = 11;
+    was.moves = 3.0;
+    let mut first: Value = serde_json::from_str(&walk.receipt).unwrap();
+    first["from_x"] = 11.into();
+    first["x"] = 12.into();
+    first["y"] = 15.into();
+    walk.receipt = format!("{first}\n{}", walk.receipt);
+    walk
+}
+
+#[test]
+fn religious_approach_needs_every_edge_once_and_in_order() {
+    let mut walk = longer_walk(religious_step("UNIT_APOSTLE", "UNIT_MISSIONARY"));
+    let original = walk.receipt.clone();
+    let (first, last) = original.split_once('\n').unwrap();
+    for bad in [
+        first.to_owned(),
+        last.to_owned(),
+        format!("{first}\n{first}\n{last}"),
+        format!("{last}\n{first}"),
+        last.replace("from_x\":12", "from_x\":11"),
+        original.replace("from_x\":12", "from_x\":10"),
+        first.replace("embedded-p3", "other") + "\n" + last,
+        format!("{first}\n{last}\n{last}"),
+    ] {
+        walk.receipt = bad;
+        assert!(!walk.stopped(), "unexpected stop for {}", walk.receipt);
+    }
+    walk.receipt = original;
+    assert!(walk.stopped());
+    // An intervening disembark, unknown terrain or an unseen source
+    // cannot establish an uninterrupted approach on land.
+    let (snapshot, mut board) = walk.board();
+    let mut plots: Vec<_> = [(11, 15), (13, 14), (13, 13)]
+        .into_iter()
+        .map(|p| snapshot.plot(p).unwrap().clone())
+        .collect();
+    for water in [false, true] {
+        if water {
+            let mut sea = snapshot.plot((12, 15)).unwrap().clone();
+            sea.w = true;
+            plots.push(sea);
+        }
+        let partial = Snapshot::from_chunks(&[TilesChunk {
+            turn: 62,
+            width: 20,
+            height: 18,
+            chunk: 1,
+            plots: plots.clone(),
+        }]);
+        assert!(walk.apply(&partial, &mut board).0.is_empty());
+    }
+    walk.previous.before.rivals[0].units.clear();
+    assert!(!walk.stopped());
+    assert!(!longer_walk(Walk::recorded("UNIT_TREBUCHET")).stopped());
 }
