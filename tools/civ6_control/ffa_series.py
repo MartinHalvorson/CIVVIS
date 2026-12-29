@@ -113,6 +113,8 @@ def read_pair(data, game, binary_hash):
         require(rules["visibility"] == "after_upkeep" and rules["binary_sha256"] == binary_hash
                 and rules["refuse"] == game["refuse"] and rules.get("order_limit") == game.get("order-limit")
                 and rules["limit"] == 250 and rules["minors"] == 15 and rules["start"] == "balanced"
+                and rules["resources"] == "bbm_abundant" and rules["minor_start"] == "settlers"
+                and rules["capital_yields"] == "maximum"
                 and rules["barbarians"] is False and rules["disasters"] == 0 and rules["world_age"] == "new"
                 and rules["victories"] == dict.fromkeys(VICTORIES, True), "unexpected simulator conditions")
         require(all(type(v) is int and v == 0 for v in rules["bonuses"].values())

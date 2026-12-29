@@ -31,6 +31,7 @@ def sample(plan, i=0):
         row["roster"] = game["opponents"].split(",")
         row["roster"].insert(row["seat"], row["agent"])
         row["settings"].update(binary_sha256=plan["executable"], start="balanced", barbarians=False,
+                               resources="bbm_abundant", minor_start="settlers", capital_yields="maximum",
                                disasters=0, limit=250, minors=15, world_age="new", visibility="after_upkeep",
                                victories=dict.fromkeys(series.VICTORIES, True), order_limit=game.get("order-limit"))
         row["rules_id"] = series.audit.fingerprint(row["settings"])
@@ -128,6 +129,7 @@ class Series(unittest.TestCase):
     def test_another_executable_or_settings_or_ordered_field_is_rejected_even_if_paired(self):
         plan = self.create()
         for key, value in (("binary_sha256", "b" * 64), ("visibility", None), ("order_limit", 3),
+                           ("resources", "standard"), ("minor_start", "cities"), ("capital_yields", "standard"),
                            ("refuse", "both"), ("disasters", 2), ("victories", {"culture": True}),
                            ("seed", 42), ("agent", "jack"), ("victory", None), ("opponents", None)):
             with self.subTest(key=key):
