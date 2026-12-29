@@ -46,6 +46,7 @@ on:
       - crates/civvis-rules/src/leader_roster.rs
       - crates/civvis-rules/src/rules.rs
       - crates/civvis-world/src/world.rs
+      - src/ai/advanced/fight_model/model.rs
       - src/ai/advanced/march_moves.rs
       - src/ai/advanced/settlement_value.rs
       - src/ai/advanced/settling.rs
