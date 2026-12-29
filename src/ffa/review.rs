@@ -1,13 +1,76 @@
 //! The focal player can report a reason for an extra decision. Match
 //! orders to host receipts after resolution. The channel is one-way.
-use civvis::game::Action;
+use civvis::game::{Action, Game};
 use civvis::simultaneous::{OrderOutcome, OrderReceipt};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 #[derive(Clone)]
 pub(super) struct Notes(Sender<Choice>);
 pub(super) struct Review(Receiver<Choice>);
+
+fn policy(g: &Game, pid: usize) -> Option<&'static str> {
+    ["public_works", "serfdom"]
+        .into_iter()
+        .find(|name| g.has_policy(pid, name))
+}
+
+// Replay committed orders only, after the whole game or its requested
+// cutoff. Upkeep can finish a Builder before the player's first order
+// and a purchase can be followed by a policy change in the same turn.
+// A surviving unit's charges at the end of a cycle would miss both.
+pub(super) fn builders(mut start: Game, end: &Game, pid: usize) -> Result<Vec<Value>, String> {
+    let mut workers = BTreeMap::<u32, (Value, Vec<Value>)>::new();
+    for (index, (seat, order)) in end.log.since(start.log.len()).enumerate() {
+        let first = start.next_id;
+        let before = policy(&start, pid);
+        if *seat == pid {
+            if let Action::Improve { unit, improvement }
+            | Action::ImproveBeside {
+                unit, improvement, ..
+            } = order
+            {
+                if let Some((_, work)) = workers.get_mut(unit) {
+                    work.push(json!({"turn":start.turn, "job":improvement}));
+                }
+            }
+        }
+        start
+            .apply(*seat, order)
+            .map_err(|error| format!("Builder review failed at order {index}: {error}"))?;
+        if start.next_id == first {
+            continue;
+        }
+        for id in start.player_unit_ids(pid) {
+            if id < first || start.units[&id].kind != "builder" {
+                continue;
+            }
+            let unit = &start.units[&id];
+            let birth = json!({
+                "turn":start.turn,"unit":id,"pos":unit.pos,"charges":unit.charges,
+                "before":before,"after":policy(&start,pid),
+                "action":civvis::action_space::kind_name(order),
+            });
+            workers.insert(id, (birth, Vec::new()));
+        }
+    }
+    let state = |game: &Game| {
+        let mut bytes = Vec::new();
+        civvis::protocol::write_save(game, None, &mut bytes).map_err(|e| e.to_string())?;
+        Ok::<_, String>(bytes)
+    };
+    if state(&start)? != state(end)? {
+        return Err("Builder review did not reproduce the final board".into());
+    }
+    Ok(workers
+        .into_values()
+        .map(|(mut birth, jobs)| {
+            birth["jobs"] = Value::Array(jobs);
+            birth
+        })
+        .collect())
+}
 
 struct Choice {
     turn: u32,

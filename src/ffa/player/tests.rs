@@ -41,6 +41,80 @@ fn with_minors(minors: usize) -> Game {
 }
 
 #[test]
+fn review_remembers_each_new_builders_charges_and_work_after_a_policy_change() {
+    use civvis::name;
+    for name in [None, Some("serfdom"), Some("public_works")] {
+        let mut start = situation();
+        start.spawn_unit("builder", 0, (3, 10));
+        start.players[0].gold = 2_000.;
+        if let Some(key) = name {
+            start.players[0]
+                .policies
+                .insert(civvis::name::Name::new(key));
+        }
+        let mut game = start.clone();
+        let city = game.city_at((2, 10)).unwrap();
+        game.apply(
+            0,
+            &Action::Buy {
+                city,
+                unit: name!("builder"),
+                formation: 0,
+                currency: "gold".to_owned(),
+            },
+        )
+        .unwrap();
+        if let Some(key) = name {
+            game.apply(
+                0,
+                &Action::UnslotPolicy {
+                    policy: civvis::name::Name::new(key),
+                },
+            )
+            .unwrap();
+        }
+        let unit = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|id| *id >= start.next_id && game.units[id].kind == "builder")
+            .unwrap();
+        for pid in 0..game.players.len() {
+            if !game.players[pid].alive {
+                continue;
+            }
+            game.apply(pid, &Action::EndTurn).unwrap();
+        }
+        game.apply(0, &Action::Move { unit, to: (2, 11) }).unwrap();
+        game.apply(
+            0,
+            &Action::Improve {
+                unit,
+                improvement: name!("farm"),
+            },
+        )
+        .unwrap();
+        let rows = super::super::review::builders(start.clone(), &game, 0).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["before"].as_str(), name);
+        assert_eq!(rows[0]["after"].as_str(), name);
+        assert_eq!(
+            rows[0]["charges"],
+            start.rules.units["builder"].charges + if name.is_some() { 2 } else { 0 }
+        );
+        assert_eq!(rows[0]["action"], "buy");
+        assert_eq!(
+            rows[0]["jobs"],
+            serde_json::json!([{"turn":game.turn,"job":"farm"}])
+        );
+        assert!(super::super::review::builders(start.clone(), &game, 1)
+            .unwrap()
+            .is_empty());
+        game.players[0].gold += 1.;
+        assert!(super::super::review::builders(start, &game, 0).is_err());
+    }
+}
+
+#[test]
 fn every_practice_profile_is_a_player_view_even_if_full_access_was_requested() {
     for &name in names() {
         let mut player = build(name, None, None).unwrap();

@@ -23,6 +23,9 @@ conclusions.
   The [practice players](CPL_FFA_STRATEGY.md) `ffa` and `ffa-raid`
   can also occupy any seat. Inspect `reviews` in the results to see
   the reasons and host outcomes for their extra decisions.
+* Add `--audit-builders` to [check new Builders](CPL_FFA_STRATEGY.md#count-actual-builders),
+  their initial charges and the work they completed on the host.
+  This replays each game after play and costs additional time.
 * `--seat` counts from zero through nine. Seat zero is the default. The
   default opponents, in order skipping that seat, are
   `tourist,siege,moonshot,holy,jack,holy,moonshot,siege,tourist`.

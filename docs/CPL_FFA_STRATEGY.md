@@ -52,6 +52,26 @@ difference to that condition.
 | A closing race | Track the gap between foreign tourists and their moving target. Consider protecting domestic tourists, denying access, launching projects and sending a Spy to a known Spaceport while there is time to act. Preserve the regular response to a religious threat. |
 | A crowded turn | Under an order cap, conserve inputs by joining steps only along an identical visible, unoccupied route. Favor city founding, research, production and Builder work. Replay any rearranged plan on the player's copy, falling back to the original on failure. |
 
+## Count actual Builders
+
+Add `--audit-builders` to the simulator command to replay the committed
+orders after play. It adds a second pass and checks the resulting save
+against the original one. This option works with either player, including
+the regular lineups. No player receives any part of the replay.
+
+For each new Builder, `builders` shows the action that created it,
+the charges it actually received and the active Builder charge policy
+immediately before and after that action. An `end_turn` can include
+production at upkeep. A city foundation or movement can also grant a
+unit. Separate those sources. A policy that changed during an action
+leaves the timing uncertain. Other bonuses can contribute charges.
+
+Compare the `jobs` on each Builder, including the turn and the improvement
+or clearing operation. These are committed Improve and ImproveBeside
+orders by the measured player. Other uses such as contributing to a
+project are outside this count. Compare at the same turn and keep
+unspent charges distinct from work already done.
+
 ## From a proposed decision to a result
 
 `reviews` covers extra decisions by the measured practice seat. It does

@@ -53,6 +53,7 @@ struct Practice {
     candidate: Seat,
     through: Option<u32>,
     measure: bool,
+    audit_builders: bool,
     order_limit: Option<NonZeroUsize>,
 }
 
@@ -86,6 +87,7 @@ impl Practice {
         let (mut reference, mut candidate) = ("jack", None);
         let mut through = None;
         let mut measure = false;
+        let mut audit_builders = false;
         let mut order_limit = None;
         let mut refuse = None;
         let mut seen = BTreeSet::new();
@@ -96,6 +98,10 @@ impl Practice {
             }
             if key == "--measure-time" {
                 measure = true;
+                continue;
+            }
+            if key == "--audit-builders" {
+                audit_builders = true;
                 continue;
             }
             let value = args
@@ -174,6 +180,7 @@ impl Practice {
             candidate: agent(candidate.ok_or("specify a candidate player")?)?,
             through,
             measure,
+            audit_builders,
             order_limit,
         })
     }
@@ -326,6 +333,7 @@ impl Practice {
         let mut calls_per_seat = [0u32; N];
         g.set_fog_memory(true);
         g.set_war_ledger(false);
+        let opening = self.audit_builders.then(|| g.clone());
         while !g.is_finished() && g.turn <= g.max_turns {
             let last = self.through == Some(g.turn);
             trace.observe(&g, self.seat, last);
@@ -376,8 +384,11 @@ impl Practice {
         let ending = g
             .is_finished()
             .then(|| record::field(&g, g.reported_turn()));
+        let builders = opening
+            .map(|start| review::builders(start, &g, self.seat))
+            .transpose()?;
         Ok(json!({
-            "separation":separation,"submissions":submissions,"calls_per_seat":self.order_limit.map(|_|calls_per_seat),"field":trace.field,"ending":ending,
+            "builders":builders,"separation":separation,"submissions":submissions,"calls_per_seat":self.order_limit.map(|_|calls_per_seat),"field":trace.field,"ending":ending,
             "arm":arm,"agent":focal.id,"reviews":reviews,"roster":lineup.iter().map(|r|r.id).collect::<Vec<_>>(),
             "wars":fronts.events,"samples":trace.samples,"towns":trace.towns,"payback":trace.payback,"milestones":trace.milestones,"decisions":trace.decisions,
             "orders":counts,"planning":planning,"trades":trace.trades,"swaps":trace.swaps,"result":{"finished":g.is_finished(),"turn":if g.is_finished(){g.reported_turn()}else{g.turn},
