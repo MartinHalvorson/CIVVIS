@@ -1,0 +1,4198 @@
+[
+ {
+  "tag": "civvis-20261223T152003Z",
+  "civ": "EGYPT",
+  "rival": [
+   "civvis-ai-fix"
+  ],
+  "victories_off": [],
+  "turns": 156,
+  "won": false,
+  "revisions": [
+   "a0be00e941fedeec11955dd12d5329f65ec9d30a"
+  ],
+  "gov": 77,
+  "defensive": 53,
+  "feudal": 81,
+  "wait": 28,
+  "serfdom": 82,
+  "offered": null,
+  "public_works": 133,
+  "observations": [
+   {
+    "turn": 55,
+    "id": 1310720,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 57,
+    "id": 1376266,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 76,
+    "id": 2031626,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 81,
+    "id": 2162693,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   }
+  ],
+  "forced": 511,
+  "genes": {
+   "builder-charge-window": true,
+   "trade-growth-to-district": true,
+   "magnus-follows-settlers": true,
+   "science-specializes-earlier": true,
+   "trade-district-before-the-library": true,
+   "early-route-feeds-production": true,
+   "science-road-builds-its-eurekas": false,
+   "production-first": false,
+   "builders-cover-the-worked-backlog": true
+  },
+  "offerings": [
+   {
+    "pos": [
+     17,
+     12
+    ],
+    "item": "campus",
+    "turn": 31,
+    "first": 34,
+    "done": 37,
+    "observed_to": 156,
+    "was": "trader",
+    "pop": 3
+   },
+   {
+    "pos": [
+     17,
+     12
+    ],
+    "item": "library",
+    "turn": 37,
+    "first": 38,
+    "done": 40,
+    "observed_to": 156,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     17,
+     12
+    ],
+    "item": "university",
+    "turn": 72,
+    "first": 100,
+    "done": 103,
+    "observed_to": 156,
+    "was": "settler",
+    "pop": 8
+   },
+   {
+    "pos": [
+     17,
+     12
+    ],
+    "item": "market",
+    "turn": 63,
+    "first": 77,
+    "done": 80,
+    "observed_to": 156,
+    "was": "idle",
+    "pop": 7
+   },
+   {
+    "pos": [
+     17,
+     12
+    ],
+    "item": "industrial_zone",
+    "turn": 68,
+    "first": 84,
+    "done": 87,
+    "observed_to": 156,
+    "was": "settler",
+    "pop": 7
+   },
+   {
+    "pos": [
+     17,
+     12
+    ],
+    "item": "commercial_hub",
+    "turn": 39,
+    "first": 58,
+    "done": 63,
+    "observed_to": 156,
+    "was": "library",
+    "pop": 4
+   },
+   {
+    "pos": [
+     20,
+     11
+    ],
+    "item": "campus",
+    "turn": 31,
+    "first": 47,
+    "done": 59,
+    "observed_to": 156,
+    "was": "settler",
+    "pop": 4
+   },
+   {
+    "pos": [
+     20,
+     11
+    ],
+    "item": "library",
+    "turn": 59,
+    "first": 60,
+    "done": 70,
+    "observed_to": 156,
+    "was": "idle",
+    "pop": 5
+   },
+   {
+    "pos": [
+     20,
+     11
+    ],
+    "item": "university",
+    "turn": 72,
+    "first": 106,
+    "done": 145,
+    "observed_to": 156,
+    "was": "settler",
+    "pop": 6
+   },
+   {
+    "pos": [
+     20,
+     11
+    ],
+    "item": "industrial_zone",
+    "turn": 68,
+    "first": 94,
+    "done": 99,
+    "observed_to": 156,
+    "was": "library",
+    "pop": 5
+   },
+   {
+    "pos": [
+     20,
+     11
+    ],
+    "item": "commercial_hub",
+    "turn": 39,
+    "first": 105,
+    "done": 130,
+    "observed_to": 156,
+    "was": "settler",
+    "pop": 4
+   },
+   {
+    "pos": [
+     17,
+     7
+    ],
+    "item": "campus",
+    "turn": 31,
+    "first": 35,
+    "done": 50,
+    "observed_to": 156,
+    "was": "builder",
+    "pop": 2
+   },
+   {
+    "pos": [
+     17,
+     7
+    ],
+    "item": "library",
+    "turn": 50,
+    "first": 51,
+    "done": 63,
+    "observed_to": 156,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     17,
+     7
+    ],
+    "item": "university",
+    "turn": 72,
+    "first": 108,
+    "done": 145,
+    "observed_to": 156,
+    "was": "granary",
+    "pop": 6
+   },
+   {
+    "pos": [
+     17,
+     7
+    ],
+    "item": "industrial_zone",
+    "turn": 68,
+    "first": 90,
+    "done": 101,
+    "observed_to": 156,
+    "was": "monument",
+    "pop": 6
+   },
+   {
+    "pos": [
+     17,
+     7
+    ],
+    "item": "commercial_hub",
+    "turn": 40,
+    "first": 107,
+    "done": 133,
+    "observed_to": 156,
+    "was": "campus",
+    "pop": 4
+   },
+   {
+    "pos": [
+     13,
+     11
+    ],
+    "item": "campus",
+    "turn": 47,
+    "first": 68,
+    "done": 78,
+    "observed_to": 156,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     13,
+     11
+    ],
+    "item": "library",
+    "turn": 78,
+    "first": 79,
+    "done": 97,
+    "observed_to": 156,
+    "was": "idle",
+    "pop": 6
+   },
+   {
+    "pos": [
+     13,
+     11
+    ],
+    "item": "university",
+    "turn": 97,
+    "first": 121,
+    "done": 130,
+    "observed_to": 156,
+    "was": "gov_wide",
+    "pop": 6
+   },
+   {
+    "pos": [
+     13,
+     11
+    ],
+    "item": "industrial_zone",
+    "turn": 103,
+    "first": null,
+    "done": null,
+    "observed_to": 156,
+    "was": "gov_spies",
+    "pop": 7
+   },
+   {
+    "pos": [
+     13,
+     11
+    ],
+    "item": "commercial_hub",
+    "turn": 47,
+    "first": 131,
+    "done": 137,
+    "observed_to": 156,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     21,
+     6
+    ],
+    "item": "campus",
+    "turn": 47,
+    "first": 69,
+    "done": 86,
+    "observed_to": 156,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     21,
+     6
+    ],
+    "item": "library",
+    "turn": 86,
+    "first": 87,
+    "done": 94,
+    "observed_to": 156,
+    "was": "idle",
+    "pop": 6
+   },
+   {
+    "pos": [
+     21,
+     6
+    ],
+    "item": "university",
+    "turn": 94,
+    "first": 136,
+    "done": 147,
+    "observed_to": 156,
+    "was": "idle",
+    "pop": 6
+   },
+   {
+    "pos": [
+     21,
+     6
+    ],
+    "item": "industrial_zone",
+    "turn": 68,
+    "first": 147,
+    "done": null,
+    "observed_to": 156,
+    "was": "granary",
+    "pop": 5
+   },
+   {
+    "pos": [
+     21,
+     6
+    ],
+    "item": "commercial_hub",
+    "turn": 47,
+    "first": 102,
+    "done": 120,
+    "observed_to": 156,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     13,
+     7
+    ],
+    "item": "campus",
+    "turn": 68,
+    "first": 118,
+    "done": 130,
+    "observed_to": 156,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     13,
+     7
+    ],
+    "item": "industrial_zone",
+    "turn": 68,
+    "first": null,
+    "done": null,
+    "observed_to": 156,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     13,
+     7
+    ],
+    "item": "commercial_hub",
+    "turn": 68,
+    "first": 143,
+    "done": 154,
+    "observed_to": 156,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     23,
+     13
+    ],
+    "item": "campus",
+    "turn": 80,
+    "first": 90,
+    "done": 105,
+    "observed_to": 156,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     23,
+     13
+    ],
+    "item": "library",
+    "turn": 105,
+    "first": 106,
+    "done": 108,
+    "observed_to": 156,
+    "was": "idle",
+    "pop": 5
+   },
+   {
+    "pos": [
+     23,
+     13
+    ],
+    "item": "university",
+    "turn": 108,
+    "first": 112,
+    "done": 121,
+    "observed_to": 156,
+    "was": "idle",
+    "pop": 6
+   },
+   {
+    "pos": [
+     23,
+     13
+    ],
+    "item": "industrial_zone",
+    "turn": 80,
+    "first": null,
+    "done": null,
+    "observed_to": 156,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     23,
+     13
+    ],
+    "item": "commercial_hub",
+    "turn": 80,
+    "first": null,
+    "done": null,
+    "observed_to": 156,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     16,
+     3
+    ],
+    "item": "campus",
+    "turn": 83,
+    "first": 155,
+    "done": null,
+    "observed_to": 156,
+    "was": "pikeman",
+    "pop": 1
+   },
+   {
+    "pos": [
+     16,
+     3
+    ],
+    "item": "industrial_zone",
+    "turn": 83,
+    "first": null,
+    "done": null,
+    "observed_to": 156,
+    "was": "pikeman",
+    "pop": 1
+   },
+   {
+    "pos": [
+     16,
+     3
+    ],
+    "item": "commercial_hub",
+    "turn": 83,
+    "first": null,
+    "done": null,
+    "observed_to": 156,
+    "was": "pikeman",
+    "pop": 1
+   }
+  ],
+  "50": {
+   "cities": 5,
+   "science": 14,
+   "culture": 10.9922,
+   "population": 20,
+   "production": 31,
+   "routes": 1,
+   "trade_capacity": 1,
+   "districts": 8,
+   "library": 1,
+   "university": 0,
+   "market": 0,
+   "bank": 0,
+   "workshop": 0,
+   "campus": 2,
+   "commercial_hub": 0,
+   "industrial_zone": 0,
+   "monument": 1,
+   "water_mill": 0,
+   "lighthouse": 0
+  },
+  "75": {
+   "cities": 6,
+   "science": 35.6484,
+   "culture": 20.3047,
+   "population": 32,
+   "production": 47,
+   "routes": 1,
+   "trade_capacity": 1,
+   "districts": 11,
+   "library": 3,
+   "university": 0,
+   "market": 0,
+   "bank": 0,
+   "workshop": 0,
+   "campus": 3,
+   "commercial_hub": 1,
+   "industrial_zone": 0,
+   "monument": 2,
+   "water_mill": 0,
+   "lighthouse": 0
+  },
+  "100": {
+   "cities": 8,
+   "science": 56.6992,
+   "culture": 53.0195,
+   "population": 51,
+   "production": 88.90235999999999,
+   "routes": 3,
+   "trade_capacity": 3,
+   "districts": 20,
+   "library": 5,
+   "university": 0,
+   "market": 1,
+   "bank": 0,
+   "workshop": 1,
+   "campus": 5,
+   "commercial_hub": 1,
+   "industrial_zone": 2,
+   "monument": 6,
+   "water_mill": 0,
+   "lighthouse": 0
+  },
+  "tally": {
+   "city_turns": 407,
+   "short_amenities": 134,
+   "univ_offered": 132,
+   "one_short_full": 58,
+   "one_short_room": 20,
+   "one_short_hungry": 5
+  },
+  "choices": {
+   "univ": {
+    "settler": 9,
+    "granary": 5,
+    "idle": 31,
+    "builder": 21,
+    "market": 3,
+    "trader": 6,
+    "industrial_zone": 19,
+    "workshop": 3,
+    "aqueduct": 8,
+    "gov_wide": 2,
+    "monument": 3,
+    "university": 6,
+    "commercial_hub": 11,
+    "spy": 4,
+    "gov_spies": 1
+   },
+   "univ_last": {
+    "settler": 9,
+    "granary": 8,
+    "builder": 32,
+    "market": 4,
+    "monument": 6,
+    "idle": 1,
+    "trader": 6,
+    "industrial_zone": 22,
+    "workshop": 4,
+    "aqueduct": 11,
+    "gov_wide": 2,
+    "university": 7,
+    "commercial_hub": 13,
+    "spy": 5,
+    "gov_spies": 2
+   },
+   "univ_empty": {
+    "builder": 10,
+    "market": 1,
+    "granary": 3,
+    "monument": 3,
+    "idle": 1,
+    "industrial_zone": 3,
+    "workshop": 2,
+    "aqueduct": 3,
+    "university": 1,
+    "commercial_hub": 3,
+    "gov_spies": 1
+   }
+  }
+ },
+ {
+  "tag": "civvis-t11-20261229T042750Z",
+  "civ": "CHINA",
+  "rival": [
+   "stock"
+  ],
+  "victories_off": [
+   "VICTORY_RELIGIOUS",
+   "VICTORY_DIPLOMATIC"
+  ],
+  "turns": 170,
+  "won": false,
+  "revisions": [
+   "6fc4db26282eb13d3a711cf30079bfa31a91e309"
+  ],
+  "gov": 72,
+  "defensive": 54,
+  "feudal": 75,
+  "wait": 21,
+  "serfdom": 76,
+  "offered": 54,
+  "public_works": 124,
+  "observations": [
+   {
+    "turn": 56,
+    "id": 1376267,
+    "charges": 4,
+    "prior": true,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 61,
+    "id": 1507333,
+    "charges": 4,
+    "prior": false,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 61,
+    "id": 1441802,
+    "charges": 4,
+    "prior": true,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 63,
+    "id": 1572876,
+    "charges": 4,
+    "prior": false,
+    "last": false,
+    "serf": false
+   }
+  ],
+  "forced": 433,
+  "genes": {
+   "builder-charge-window": false,
+   "trade-growth-to-district": true,
+   "magnus-follows-settlers": true,
+   "science-specializes-earlier": true,
+   "trade-district-before-the-library": true,
+   "early-route-feeds-production": true,
+   "science-road-builds-its-eurekas": true,
+   "production-first": true,
+   "builders-cover-the-worked-backlog": true
+  },
+  "offerings": [
+   {
+    "pos": [
+     20,
+     21
+    ],
+    "item": "campus",
+    "turn": 30,
+    "first": 31,
+    "done": 34,
+    "observed_to": 170,
+    "was": "settler",
+    "pop": 4
+   },
+   {
+    "pos": [
+     20,
+     21
+    ],
+    "item": "library",
+    "turn": 34,
+    "first": 48,
+    "done": 50,
+    "observed_to": 170,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     20,
+     21
+    ],
+    "item": "university",
+    "turn": 70,
+    "first": 75,
+    "done": 78,
+    "observed_to": 170,
+    "was": "water_mill",
+    "pop": 7
+   },
+   {
+    "pos": [
+     20,
+     21
+    ],
+    "item": "industrial_zone",
+    "turn": 63,
+    "first": 67,
+    "done": 69,
+    "observed_to": 170,
+    "was": "chinese_crouching_tiger",
+    "pop": 7
+   },
+   {
+    "pos": [
+     20,
+     21
+    ],
+    "item": "commercial_hub",
+    "turn": 39,
+    "first": null,
+    "done": null,
+    "observed_to": 170,
+    "was": "settler",
+    "pop": 4
+   },
+   {
+    "pos": [
+     19,
+     17
+    ],
+    "item": "campus",
+    "turn": 30,
+    "first": 109,
+    "done": 110,
+    "observed_to": 170,
+    "was": "walls",
+    "pop": 3
+   },
+   {
+    "pos": [
+     19,
+     17
+    ],
+    "item": "library",
+    "turn": 110,
+    "first": null,
+    "done": 111,
+    "observed_to": 170,
+    "was": "idle",
+    "pop": 14
+   },
+   {
+    "pos": [
+     19,
+     17
+    ],
+    "item": "market",
+    "turn": 71,
+    "first": 72,
+    "done": 73,
+    "observed_to": 170,
+    "was": "idle",
+    "pop": 9
+   },
+   {
+    "pos": [
+     19,
+     17
+    ],
+    "item": "industrial_zone",
+    "turn": 58,
+    "first": 62,
+    "done": 65,
+    "observed_to": 170,
+    "was": "water_mill",
+    "pop": 6
+   },
+   {
+    "pos": [
+     19,
+     17
+    ],
+    "item": "commercial_hub",
+    "turn": 39,
+    "first": 70,
+    "done": 71,
+    "observed_to": 170,
+    "was": "trader",
+    "pop": 4
+   },
+   {
+    "pos": [
+     16,
+     19
+    ],
+    "item": "campus",
+    "turn": 32,
+    "first": 105,
+    "done": 108,
+    "observed_to": 170,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     16,
+     19
+    ],
+    "item": "library",
+    "turn": 108,
+    "first": null,
+    "done": 109,
+    "observed_to": 170,
+    "was": "idle",
+    "pop": 13
+   },
+   {
+    "pos": [
+     16,
+     19
+    ],
+    "item": "university",
+    "turn": 109,
+    "first": 110,
+    "done": 112,
+    "observed_to": 170,
+    "was": "idle",
+    "pop": 13
+   },
+   {
+    "pos": [
+     16,
+     19
+    ],
+    "item": "market",
+    "turn": 69,
+    "first": 70,
+    "done": 73,
+    "observed_to": 170,
+    "was": "idle",
+    "pop": 9
+   },
+   {
+    "pos": [
+     16,
+     19
+    ],
+    "item": "industrial_zone",
+    "turn": 58,
+    "first": 85,
+    "done": 90,
+    "observed_to": 170,
+    "was": "commercial_hub",
+    "pop": 8
+   },
+   {
+    "pos": [
+     16,
+     19
+    ],
+    "item": "commercial_hub",
+    "turn": 39,
+    "first": 56,
+    "done": 69,
+    "observed_to": 170,
+    "was": "walls",
+    "pop": 3
+   },
+   {
+    "pos": [
+     16,
+     15
+    ],
+    "item": "campus",
+    "turn": 43,
+    "first": 92,
+    "done": 95,
+    "observed_to": 170,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     16,
+     15
+    ],
+    "item": "library",
+    "turn": 95,
+    "first": 96,
+    "done": 97,
+    "observed_to": 170,
+    "was": "idle",
+    "pop": 7
+   },
+   {
+    "pos": [
+     16,
+     15
+    ],
+    "item": "university",
+    "turn": 97,
+    "first": 105,
+    "done": 108,
+    "observed_to": 170,
+    "was": "idle",
+    "pop": 6
+   },
+   {
+    "pos": [
+     16,
+     15
+    ],
+    "item": "industrial_zone",
+    "turn": 58,
+    "first": 75,
+    "done": 84,
+    "observed_to": 170,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     16,
+     15
+    ],
+    "item": "commercial_hub",
+    "turn": 43,
+    "first": 124,
+    "done": 128,
+    "observed_to": 170,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     23,
+     19
+    ],
+    "item": "campus",
+    "turn": 45,
+    "first": 107,
+    "done": 111,
+    "observed_to": 170,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     23,
+     19
+    ],
+    "item": "market",
+    "turn": 73,
+    "first": 74,
+    "done": 77,
+    "observed_to": 170,
+    "was": "idle",
+    "pop": 5
+   },
+   {
+    "pos": [
+     23,
+     19
+    ],
+    "item": "industrial_zone",
+    "turn": 58,
+    "first": 78,
+    "done": 85,
+    "observed_to": 170,
+    "was": "monument",
+    "pop": 3
+   },
+   {
+    "pos": [
+     23,
+     19
+    ],
+    "item": "commercial_hub",
+    "turn": 45,
+    "first": 69,
+    "done": 73,
+    "observed_to": 170,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     23,
+     24
+    ],
+    "item": "campus",
+    "turn": 63,
+    "first": 79,
+    "done": 90,
+    "observed_to": 170,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     23,
+     24
+    ],
+    "item": "library",
+    "turn": 90,
+    "first": 91,
+    "done": 95,
+    "observed_to": 170,
+    "was": "idle",
+    "pop": 5
+   },
+   {
+    "pos": [
+     23,
+     24
+    ],
+    "item": "university",
+    "turn": 95,
+    "first": 96,
+    "done": 110,
+    "observed_to": 170,
+    "was": "idle",
+    "pop": 6
+   },
+   {
+    "pos": [
+     23,
+     24
+    ],
+    "item": "industrial_zone",
+    "turn": 63,
+    "first": 111,
+    "done": 118,
+    "observed_to": 170,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     23,
+     24
+    ],
+    "item": "commercial_hub",
+    "turn": 63,
+    "first": null,
+    "done": null,
+    "observed_to": 170,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     16,
+     11
+    ],
+    "item": "campus",
+    "turn": 94,
+    "first": 124,
+    "done": 131,
+    "observed_to": 170,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     16,
+     11
+    ],
+    "item": "industrial_zone",
+    "turn": 94,
+    "first": 162,
+    "done": null,
+    "observed_to": 170,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     16,
+     11
+    ],
+    "item": "commercial_hub",
+    "turn": 94,
+    "first": 158,
+    "done": null,
+    "observed_to": 170,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     23,
+     15
+    ],
+    "item": "campus",
+    "turn": 98,
+    "first": 106,
+    "done": 114,
+    "observed_to": 170,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     23,
+     15
+    ],
+    "item": "industrial_zone",
+    "turn": 98,
+    "first": null,
+    "done": null,
+    "observed_to": 170,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     23,
+     15
+    ],
+    "item": "commercial_hub",
+    "turn": 98,
+    "first": null,
+    "done": null,
+    "observed_to": 170,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     17,
+     6
+    ],
+    "item": "campus",
+    "turn": 107,
+    "first": 107,
+    "done": null,
+    "observed_to": 170,
+    "was": "campus",
+    "pop": 1
+   }
+  ],
+  "50": {
+   "cities": 5,
+   "science": 23.5,
+   "culture": 12.8867,
+   "population": 23,
+   "production": 55,
+   "routes": 1,
+   "trade_capacity": 1,
+   "districts": 6,
+   "library": 1,
+   "university": 0,
+   "market": 0,
+   "bank": 0,
+   "workshop": 0,
+   "campus": 1,
+   "commercial_hub": 0,
+   "industrial_zone": 0,
+   "monument": 1,
+   "water_mill": 0,
+   "lighthouse": 0
+  },
+  "75": {
+   "cities": 6,
+   "science": 41.5273,
+   "culture": 35.3828,
+   "population": 41,
+   "production": 128.01162,
+   "routes": 2,
+   "trade_capacity": 2,
+   "districts": 15,
+   "library": 1,
+   "university": 0,
+   "market": 2,
+   "bank": 0,
+   "workshop": 2,
+   "campus": 1,
+   "commercial_hub": 3,
+   "industrial_zone": 2,
+   "monument": 5,
+   "water_mill": 4,
+   "lighthouse": 0
+  },
+  "100": {
+   "cities": 8,
+   "science": 79.9062,
+   "culture": 51.6094,
+   "population": 60,
+   "production": 209.80854,
+   "routes": 4,
+   "trade_capacity": 4,
+   "districts": 29,
+   "library": 3,
+   "university": 1,
+   "market": 3,
+   "bank": 0,
+   "workshop": 5,
+   "campus": 3,
+   "commercial_hub": 3,
+   "industrial_zone": 5,
+   "monument": 6,
+   "water_mill": 4,
+   "lighthouse": 0
+  },
+  "tally": {
+   "city_turns": 387,
+   "one_short_full": 38,
+   "one_short_room": 28,
+   "short_amenities": 134,
+   "univ_offered": 36,
+   "one_short_hungry": 12
+  },
+  "choices": {
+   "univ": {
+    "water_mill": 1,
+    "idle": 8,
+    "workshop": 2,
+    "university": 14,
+    "factory": 5,
+    "castle": 6
+   },
+   "univ_last": {
+    "water_mill": 1,
+    "workshop": 3,
+    "university": 18,
+    "factory": 6,
+    "castle": 7,
+    "repair_outer_defenses": 1
+   },
+   "univ_empty": {
+    "workshop": 1,
+    "university": 5,
+    "factory": 1,
+    "repair_outer_defenses": 1
+   }
+  }
+ },
+ {
+  "tag": "civvis-t12-20261224T202542Z",
+  "civ": "SUMERIA",
+  "rival": [
+   "rhai-5"
+  ],
+  "victories_off": [
+   "VICTORY_DIPLOMATIC"
+  ],
+  "turns": 126,
+  "won": false,
+  "revisions": [
+   "074f6173d8fd47884b2859560dc1f5dd4ceb5ce3"
+  ],
+  "gov": 74,
+  "defensive": 53,
+  "feudal": 78,
+  "wait": 25,
+  "serfdom": 79,
+  "offered": null,
+  "public_works": 108,
+  "observations": [
+   {
+    "turn": 60,
+    "id": 1441792,
+    "charges": 3,
+    "prior": false,
+    "last": false,
+    "serf": false
+   },
+   {
+    "turn": 62,
+    "id": 1507337,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 67,
+    "id": 1703948,
+    "charges": 3,
+    "prior": false,
+    "last": false,
+    "serf": false
+   },
+   {
+    "turn": 71,
+    "id": 1769472,
+    "charges": 3,
+    "prior": false,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 73,
+    "id": 1835018,
+    "charges": 3,
+    "prior": false,
+    "last": false,
+    "serf": false
+   }
+  ],
+  "forced": 433,
+  "genes": {
+   "builder-charge-window": false,
+   "trade-growth-to-district": true,
+   "magnus-follows-settlers": true,
+   "science-specializes-earlier": true,
+   "trade-district-before-the-library": true,
+   "early-route-feeds-production": true,
+   "science-road-builds-its-eurekas": false,
+   "production-first": true,
+   "builders-cover-the-worked-backlog": true
+  },
+  "offerings": [
+   {
+    "pos": [
+     16,
+     19
+    ],
+    "item": "campus",
+    "turn": 30,
+    "first": 31,
+    "done": 32,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 3
+   },
+   {
+    "pos": [
+     16,
+     19
+    ],
+    "item": "library",
+    "turn": 32,
+    "first": 33,
+    "done": 35,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     16,
+     19
+    ],
+    "item": "university",
+    "turn": 64,
+    "first": 67,
+    "done": 70,
+    "observed_to": 126,
+    "was": "settler",
+    "pop": 8
+   },
+   {
+    "pos": [
+     16,
+     19
+    ],
+    "item": "market",
+    "turn": 59,
+    "first": 60,
+    "done": 61,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 7
+   },
+   {
+    "pos": [
+     16,
+     19
+    ],
+    "item": "industrial_zone",
+    "turn": 74,
+    "first": 75,
+    "done": 77,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 10
+   },
+   {
+    "pos": [
+     16,
+     19
+    ],
+    "item": "commercial_hub",
+    "turn": 53,
+    "first": 57,
+    "done": 59,
+    "observed_to": 126,
+    "was": "settler",
+    "pop": 7
+   },
+   {
+    "pos": [
+     16,
+     19
+    ],
+    "item": "bank",
+    "turn": 92,
+    "first": null,
+    "done": null,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 11
+   },
+   {
+    "pos": [
+     17,
+     23
+    ],
+    "item": "campus",
+    "turn": 30,
+    "first": 50,
+    "done": 57,
+    "observed_to": 126,
+    "was": "settler",
+    "pop": 4
+   },
+   {
+    "pos": [
+     17,
+     23
+    ],
+    "item": "library",
+    "turn": 57,
+    "first": 58,
+    "done": 61,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 5
+   },
+   {
+    "pos": [
+     17,
+     23
+    ],
+    "item": "university",
+    "turn": 64,
+    "first": 65,
+    "done": 74,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 5
+   },
+   {
+    "pos": [
+     17,
+     23
+    ],
+    "item": "industrial_zone",
+    "turn": 57,
+    "first": 79,
+    "done": 83,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 5
+   },
+   {
+    "pos": [
+     17,
+     23
+    ],
+    "item": "commercial_hub",
+    "turn": 49,
+    "first": null,
+    "done": null,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     20,
+     17
+    ],
+    "item": "campus",
+    "turn": 30,
+    "first": 36,
+    "done": 47,
+    "observed_to": 126,
+    "was": "builder",
+    "pop": 2
+   },
+   {
+    "pos": [
+     20,
+     17
+    ],
+    "item": "library",
+    "turn": 47,
+    "first": 48,
+    "done": 52,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     20,
+     17
+    ],
+    "item": "university",
+    "turn": 64,
+    "first": 123,
+    "done": 126,
+    "observed_to": 126,
+    "was": "industrial_zone",
+    "pop": 6
+   },
+   {
+    "pos": [
+     20,
+     17
+    ],
+    "item": "industrial_zone",
+    "turn": 58,
+    "first": 63,
+    "done": 68,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 5
+   },
+   {
+    "pos": [
+     20,
+     17
+    ],
+    "item": "commercial_hub",
+    "turn": 58,
+    "first": null,
+    "done": null,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 5
+   },
+   {
+    "pos": [
+     15,
+     26
+    ],
+    "item": "campus",
+    "turn": 34,
+    "first": 49,
+    "done": 54,
+    "observed_to": 126,
+    "was": "granary",
+    "pop": 1
+   },
+   {
+    "pos": [
+     15,
+     26
+    ],
+    "item": "library",
+    "turn": 54,
+    "first": 55,
+    "done": 59,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     15,
+     26
+    ],
+    "item": "university",
+    "turn": 64,
+    "first": 68,
+    "done": 75,
+    "observed_to": 126,
+    "was": "entertainment_complex",
+    "pop": 5
+   },
+   {
+    "pos": [
+     15,
+     26
+    ],
+    "item": "market",
+    "turn": 92,
+    "first": 93,
+    "done": 94,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 7
+   },
+   {
+    "pos": [
+     15,
+     26
+    ],
+    "item": "industrial_zone",
+    "turn": 57,
+    "first": 108,
+    "done": 112,
+    "observed_to": 126,
+    "was": "library",
+    "pop": 4
+   },
+   {
+    "pos": [
+     15,
+     26
+    ],
+    "item": "commercial_hub",
+    "turn": 54,
+    "first": 87,
+    "done": 92,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     15,
+     26
+    ],
+    "item": "bank",
+    "turn": 94,
+    "first": null,
+    "done": null,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 7
+   },
+   {
+    "pos": [
+     24,
+     15
+    ],
+    "item": "campus",
+    "turn": 53,
+    "first": 65,
+    "done": 74,
+    "observed_to": 126,
+    "was": "archer",
+    "pop": 1
+   },
+   {
+    "pos": [
+     24,
+     15
+    ],
+    "item": "library",
+    "turn": 74,
+    "first": null,
+    "done": 75,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 3
+   },
+   {
+    "pos": [
+     24,
+     15
+    ],
+    "item": "university",
+    "turn": 75,
+    "first": 104,
+    "done": 94,
+    "observed_to": 126,
+    "was": "monument",
+    "pop": 4
+   },
+   {
+    "pos": [
+     24,
+     15
+    ],
+    "item": "market",
+    "turn": 93,
+    "first": 94,
+    "done": 97,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 7
+   },
+   {
+    "pos": [
+     24,
+     15
+    ],
+    "item": "industrial_zone",
+    "turn": 57,
+    "first": null,
+    "done": null,
+    "observed_to": 126,
+    "was": "monument",
+    "pop": 2
+   },
+   {
+    "pos": [
+     24,
+     15
+    ],
+    "item": "commercial_hub",
+    "turn": 53,
+    "first": 83,
+    "done": 93,
+    "observed_to": 126,
+    "was": "archer",
+    "pop": 1
+   },
+   {
+    "pos": [
+     24,
+     15
+    ],
+    "item": "bank",
+    "turn": 97,
+    "first": null,
+    "done": null,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 7
+   },
+   {
+    "pos": [
+     17,
+     15
+    ],
+    "item": "campus",
+    "turn": 60,
+    "first": 91,
+    "done": 95,
+    "observed_to": 126,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     17,
+     15
+    ],
+    "item": "library",
+    "turn": 95,
+    "first": 96,
+    "done": 97,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     17,
+     15
+    ],
+    "item": "university",
+    "turn": 97,
+    "first": 98,
+    "done": 102,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     17,
+     15
+    ],
+    "item": "market",
+    "turn": 80,
+    "first": 81,
+    "done": 86,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 3
+   },
+   {
+    "pos": [
+     17,
+     15
+    ],
+    "item": "industrial_zone",
+    "turn": 60,
+    "first": null,
+    "done": null,
+    "observed_to": 126,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     17,
+     15
+    ],
+    "item": "commercial_hub",
+    "turn": 60,
+    "first": 65,
+    "done": 80,
+    "observed_to": 126,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     17,
+     15
+    ],
+    "item": "bank",
+    "turn": 92,
+    "first": null,
+    "done": null,
+    "observed_to": 126,
+    "was": "campus",
+    "pop": 4
+   },
+   {
+    "pos": [
+     20,
+     13
+    ],
+    "item": "campus",
+    "turn": 67,
+    "first": 90,
+    "done": 101,
+    "observed_to": 126,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     20,
+     13
+    ],
+    "item": "library",
+    "turn": 101,
+    "first": null,
+    "done": 102,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     20,
+     13
+    ],
+    "item": "university",
+    "turn": 102,
+    "first": null,
+    "done": 109,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     20,
+     13
+    ],
+    "item": "industrial_zone",
+    "turn": 67,
+    "first": null,
+    "done": null,
+    "observed_to": 126,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     20,
+     13
+    ],
+    "item": "commercial_hub",
+    "turn": 67,
+    "first": null,
+    "done": null,
+    "observed_to": 126,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     17,
+     11
+    ],
+    "item": "campus",
+    "turn": 73,
+    "first": 73,
+    "done": 82,
+    "observed_to": 125,
+    "was": "campus",
+    "pop": 3
+   },
+   {
+    "pos": [
+     17,
+     11
+    ],
+    "item": "library",
+    "turn": 82,
+    "first": null,
+    "done": 83,
+    "observed_to": 125,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     17,
+     11
+    ],
+    "item": "university",
+    "turn": 83,
+    "first": 87,
+    "done": 96,
+    "observed_to": 125,
+    "was": "granary",
+    "pop": 4
+   },
+   {
+    "pos": [
+     17,
+     11
+    ],
+    "item": "industrial_zone",
+    "turn": 77,
+    "first": null,
+    "done": null,
+    "observed_to": 125,
+    "was": "campus",
+    "pop": 4
+   },
+   {
+    "pos": [
+     17,
+     11
+    ],
+    "item": "commercial_hub",
+    "turn": 77,
+    "first": null,
+    "done": null,
+    "observed_to": 125,
+    "was": "campus",
+    "pop": 4
+   },
+   {
+    "pos": [
+     23,
+     19
+    ],
+    "item": "campus",
+    "turn": 82,
+    "first": 96,
+    "done": 109,
+    "observed_to": 126,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     23,
+     19
+    ],
+    "item": "library",
+    "turn": 109,
+    "first": 110,
+    "done": 111,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 3
+   },
+   {
+    "pos": [
+     23,
+     19
+    ],
+    "item": "industrial_zone",
+    "turn": 82,
+    "first": null,
+    "done": null,
+    "observed_to": 126,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     23,
+     19
+    ],
+    "item": "commercial_hub",
+    "turn": 82,
+    "first": null,
+    "done": null,
+    "observed_to": 126,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     21,
+     24
+    ],
+    "item": "library",
+    "turn": 96,
+    "first": null,
+    "done": 97,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 9
+   },
+   {
+    "pos": [
+     21,
+     24
+    ],
+    "item": "university",
+    "turn": 97,
+    "first": 101,
+    "done": 106,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 9
+   },
+   {
+    "pos": [
+     21,
+     24
+    ],
+    "item": "industrial_zone",
+    "turn": 96,
+    "first": 108,
+    "done": 116,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 9
+   },
+   {
+    "pos": [
+     21,
+     24
+    ],
+    "item": "commercial_hub",
+    "turn": 96,
+    "first": 100,
+    "done": null,
+    "observed_to": 126,
+    "was": "idle",
+    "pop": 9
+   },
+   {
+    "pos": [
+     14,
+     9
+    ],
+    "item": "campus",
+    "turn": 97,
+    "first": 111,
+    "done": null,
+    "observed_to": 123,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     14,
+     9
+    ],
+    "item": "industrial_zone",
+    "turn": 97,
+    "first": null,
+    "done": null,
+    "observed_to": 123,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     14,
+     9
+    ],
+    "item": "commercial_hub",
+    "turn": 97,
+    "first": null,
+    "done": null,
+    "observed_to": 123,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     12,
+     14
+    ],
+    "item": "campus",
+    "turn": 108,
+    "first": null,
+    "done": null,
+    "observed_to": 126,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     12,
+     14
+    ],
+    "item": "industrial_zone",
+    "turn": 108,
+    "first": null,
+    "done": null,
+    "observed_to": 126,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     12,
+     14
+    ],
+    "item": "commercial_hub",
+    "turn": 108,
+    "first": null,
+    "done": null,
+    "observed_to": 126,
+    "was": "monument",
+    "pop": 1
+   }
+  ],
+  "50": {
+   "cities": 4,
+   "science": 15.3984,
+   "culture": 10.7734,
+   "population": 17,
+   "production": 48.0977,
+   "routes": 1,
+   "trade_capacity": 1,
+   "districts": 7,
+   "library": 1,
+   "university": 0,
+   "market": 0,
+   "bank": 0,
+   "workshop": 0,
+   "campus": 2,
+   "commercial_hub": 0,
+   "industrial_zone": 0,
+   "monument": 1,
+   "water_mill": 0,
+   "lighthouse": 0
+  },
+  "75": {
+   "cities": 8,
+   "science": 72.6719,
+   "culture": 34.3516,
+   "population": 39,
+   "production": 100,
+   "routes": 1,
+   "trade_capacity": 2,
+   "districts": 17,
+   "library": 5,
+   "university": 3,
+   "market": 1,
+   "bank": 0,
+   "workshop": 0,
+   "campus": 5,
+   "commercial_hub": 1,
+   "industrial_zone": 1,
+   "monument": 5,
+   "water_mill": 0,
+   "lighthouse": 0
+  },
+  "100": {
+   "cities": 11,
+   "science": 106.273,
+   "culture": 52.9492,
+   "population": 71,
+   "production": 258,
+   "routes": 5,
+   "trade_capacity": 4,
+   "districts": 34,
+   "library": 8,
+   "university": 5,
+   "market": 4,
+   "bank": 0,
+   "workshop": 2,
+   "campus": 8,
+   "commercial_hub": 4,
+   "industrial_zone": 3,
+   "monument": 8,
+   "water_mill": 0,
+   "lighthouse": 0
+  },
+  "tally": {
+   "city_turns": 496,
+   "one_short_full": 116,
+   "one_short_room": 53,
+   "univ_offered": 135,
+   "short_amenities": 13,
+   "one_short_hungry": 19
+  },
+  "choices": {
+   "univ": {
+    "settler": 23,
+    "idle": 22,
+    "industrial_zone": 4,
+    "entertainment_complex": 3,
+    "university": 40,
+    "workshop": 5,
+    "monument": 2,
+    "granary": 8,
+    "commercial_hub": 11,
+    "harbor": 3,
+    "builder": 1,
+    "lighthouse": 1,
+    "enhance_district_industrial_zone": 3,
+    "aqueduct": 6,
+    "market": 2,
+    "factory": 1
+   },
+   "univ_last": {
+    "settler": 24,
+    "university": 47,
+    "industrial_zone": 4,
+    "entertainment_complex": 3,
+    "workshop": 7,
+    "monument": 2,
+    "granary": 10,
+    "commercial_hub": 12,
+    "market": 4,
+    "harbor": 4,
+    "builder": 2,
+    "lighthouse": 2,
+    "enhance_district_industrial_zone": 4,
+    "aqueduct": 7,
+    "idle": 2,
+    "factory": 1
+   },
+   "univ_empty": {
+    "university": 7,
+    "workshop": 4,
+    "granary": 2,
+    "commercial_hub": 2,
+    "market": 1,
+    "builder": 1,
+    "lighthouse": 2,
+    "aqueduct": 1,
+    "idle": 2
+   }
+  }
+ },
+ {
+  "tag": "civvis-t12-20261224T203545Z",
+  "civ": "ENGLAND",
+  "rival": [
+   "rhai-5"
+  ],
+  "victories_off": [
+   "VICTORY_DIPLOMATIC"
+  ],
+  "turns": 166,
+  "won": false,
+  "revisions": [
+   "51ae01497894aba12d111b33b091f78cc0dba9f9"
+  ],
+  "gov": 86,
+  "defensive": 62,
+  "feudal": 90,
+  "wait": 28,
+  "serfdom": 142,
+  "offered": null,
+  "public_works": 144,
+  "observations": [
+   {
+    "turn": 69,
+    "id": 1507340,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 69,
+    "id": 1572877,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 71,
+    "id": 1703946,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 79,
+    "id": 1966087,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 82,
+    "id": 2031628,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 88,
+    "id": 2228242,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 89,
+    "id": 2293779,
+    "charges": 3,
+    "prior": false,
+    "last": true,
+    "serf": false
+   }
+  ],
+  "forced": 433,
+  "genes": {
+   "builder-charge-window": false,
+   "trade-growth-to-district": true,
+   "magnus-follows-settlers": true,
+   "science-specializes-earlier": true,
+   "trade-district-before-the-library": true,
+   "early-route-feeds-production": true,
+   "science-road-builds-its-eurekas": false,
+   "production-first": true,
+   "builders-cover-the-worked-backlog": true
+  },
+  "offerings": [
+   {
+    "pos": [
+     57,
+     13
+    ],
+    "item": "campus",
+    "turn": 31,
+    "first": 39,
+    "done": 42,
+    "observed_to": 166,
+    "was": "walls",
+    "pop": 3
+   },
+   {
+    "pos": [
+     57,
+     13
+    ],
+    "item": "library",
+    "turn": 42,
+    "first": 43,
+    "done": 47,
+    "observed_to": 166,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     57,
+     13
+    ],
+    "item": "university",
+    "turn": 71,
+    "first": 87,
+    "done": 93,
+    "observed_to": 166,
+    "was": "settler",
+    "pop": 4
+   },
+   {
+    "pos": [
+     57,
+     13
+    ],
+    "item": "industrial_zone",
+    "turn": 71,
+    "first": 76,
+    "done": 80,
+    "observed_to": 166,
+    "was": "settler",
+    "pop": 4
+   },
+   {
+    "pos": [
+     57,
+     13
+    ],
+    "item": "commercial_hub",
+    "turn": 71,
+    "first": 128,
+    "done": 130,
+    "observed_to": 166,
+    "was": "settler",
+    "pop": 4
+   },
+   {
+    "pos": [
+     57,
+     17
+    ],
+    "item": "campus",
+    "turn": 31,
+    "first": 37,
+    "done": 42,
+    "observed_to": 166,
+    "was": "walls",
+    "pop": 3
+   },
+   {
+    "pos": [
+     57,
+     17
+    ],
+    "item": "library",
+    "turn": 42,
+    "first": 43,
+    "done": 47,
+    "observed_to": 166,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     57,
+     17
+    ],
+    "item": "university",
+    "turn": 71,
+    "first": 72,
+    "done": 77,
+    "observed_to": 166,
+    "was": "idle",
+    "pop": 6
+   },
+   {
+    "pos": [
+     57,
+     17
+    ],
+    "item": "market",
+    "turn": 57,
+    "first": 58,
+    "done": 64,
+    "observed_to": 166,
+    "was": "idle",
+    "pop": 5
+   },
+   {
+    "pos": [
+     57,
+     17
+    ],
+    "item": "industrial_zone",
+    "turn": 81,
+    "first": 161,
+    "done": 164,
+    "observed_to": 166,
+    "was": "settler",
+    "pop": 7
+   },
+   {
+    "pos": [
+     57,
+     17
+    ],
+    "item": "commercial_hub",
+    "turn": 51,
+    "first": 54,
+    "done": 57,
+    "observed_to": 166,
+    "was": "monument",
+    "pop": 4
+   },
+   {
+    "pos": [
+     54,
+     15
+    ],
+    "item": "campus",
+    "turn": 31,
+    "first": null,
+    "done": null,
+    "observed_to": 166,
+    "was": "builder",
+    "pop": 1
+   },
+   {
+    "pos": [
+     54,
+     15
+    ],
+    "item": "market",
+    "turn": 63,
+    "first": 64,
+    "done": 68,
+    "observed_to": 166,
+    "was": "idle",
+    "pop": 3
+   },
+   {
+    "pos": [
+     54,
+     15
+    ],
+    "item": "industrial_zone",
+    "turn": 74,
+    "first": 112,
+    "done": 115,
+    "observed_to": 166,
+    "was": "horseman",
+    "pop": 4
+   },
+   {
+    "pos": [
+     54,
+     15
+    ],
+    "item": "commercial_hub",
+    "turn": 51,
+    "first": 57,
+    "done": 63,
+    "observed_to": 166,
+    "was": "settler",
+    "pop": 2
+   },
+   {
+    "pos": [
+     61,
+     10
+    ],
+    "item": "campus",
+    "turn": 53,
+    "first": 54,
+    "done": 67,
+    "observed_to": 166,
+    "was": "gov_wide",
+    "pop": 4
+   },
+   {
+    "pos": [
+     61,
+     10
+    ],
+    "item": "library",
+    "turn": 67,
+    "first": 68,
+    "done": 74,
+    "observed_to": 166,
+    "was": "idle",
+    "pop": 5
+   },
+   {
+    "pos": [
+     61,
+     10
+    ],
+    "item": "university",
+    "turn": 74,
+    "first": 122,
+    "done": 126,
+    "observed_to": 166,
+    "was": "idle",
+    "pop": 5
+   },
+   {
+    "pos": [
+     61,
+     10
+    ],
+    "item": "industrial_zone",
+    "turn": 106,
+    "first": null,
+    "done": null,
+    "observed_to": 166,
+    "was": "gov_spies",
+    "pop": 7
+   },
+   {
+    "pos": [
+     61,
+     10
+    ],
+    "item": "commercial_hub",
+    "turn": 53,
+    "first": 126,
+    "done": 137,
+    "observed_to": 166,
+    "was": "gov_wide",
+    "pop": 4
+   },
+   {
+    "pos": [
+     54,
+     11
+    ],
+    "item": "campus",
+    "turn": 63,
+    "first": 79,
+    "done": 86,
+    "observed_to": 166,
+    "was": "builder",
+    "pop": 1
+   },
+   {
+    "pos": [
+     54,
+     11
+    ],
+    "item": "library",
+    "turn": 86,
+    "first": null,
+    "done": 104,
+    "observed_to": 166,
+    "was": "idle",
+    "pop": 3
+   },
+   {
+    "pos": [
+     54,
+     11
+    ],
+    "item": "university",
+    "turn": 104,
+    "first": 125,
+    "done": 127,
+    "observed_to": 166,
+    "was": "industrial_zone",
+    "pop": 4
+   },
+   {
+    "pos": [
+     54,
+     11
+    ],
+    "item": "industrial_zone",
+    "turn": 63,
+    "first": 104,
+    "done": 107,
+    "observed_to": 166,
+    "was": "builder",
+    "pop": 1
+   },
+   {
+    "pos": [
+     54,
+     11
+    ],
+    "item": "commercial_hub",
+    "turn": 63,
+    "first": null,
+    "done": null,
+    "observed_to": 166,
+    "was": "builder",
+    "pop": 1
+   },
+   {
+    "pos": [
+     61,
+     14
+    ],
+    "item": "campus",
+    "turn": 71,
+    "first": 90,
+    "done": 113,
+    "observed_to": 166,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     61,
+     14
+    ],
+    "item": "industrial_zone",
+    "turn": 71,
+    "first": 141,
+    "done": 147,
+    "observed_to": 166,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     61,
+     14
+    ],
+    "item": "commercial_hub",
+    "turn": 71,
+    "first": 127,
+    "done": 132,
+    "observed_to": 166,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     64,
+     11
+    ],
+    "item": "campus",
+    "turn": 79,
+    "first": 89,
+    "done": 110,
+    "observed_to": 166,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     64,
+     11
+    ],
+    "item": "library",
+    "turn": 110,
+    "first": null,
+    "done": 111,
+    "observed_to": 166,
+    "was": "idle",
+    "pop": 6
+   },
+   {
+    "pos": [
+     64,
+     11
+    ],
+    "item": "industrial_zone",
+    "turn": 79,
+    "first": 114,
+    "done": 120,
+    "observed_to": 166,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     64,
+     11
+    ],
+    "item": "commercial_hub",
+    "turn": 79,
+    "first": 125,
+    "done": 130,
+    "observed_to": 166,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     55,
+     7
+    ],
+    "item": "campus",
+    "turn": 106,
+    "first": 150,
+    "done": 159,
+    "observed_to": 166,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     55,
+     7
+    ],
+    "item": "industrial_zone",
+    "turn": 106,
+    "first": null,
+    "done": null,
+    "observed_to": 166,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     55,
+     7
+    ],
+    "item": "commercial_hub",
+    "turn": 106,
+    "first": 112,
+    "done": 123,
+    "observed_to": 166,
+    "was": "walls",
+    "pop": 1
+   }
+  ],
+  "50": {
+   "cities": 4,
+   "science": 15.957,
+   "culture": 6.32812,
+   "population": 12,
+   "production": 34.60546,
+   "routes": 1,
+   "trade_capacity": 1,
+   "districts": 7,
+   "library": 2,
+   "university": 0,
+   "market": 0,
+   "bank": 0,
+   "workshop": 0,
+   "campus": 2,
+   "commercial_hub": 0,
+   "industrial_zone": 0,
+   "monument": 1,
+   "water_mill": 0,
+   "lighthouse": 0
+  },
+  "75": {
+   "cities": 6,
+   "science": 34.75,
+   "culture": 16.457,
+   "population": 23,
+   "production": 70,
+   "routes": 3,
+   "trade_capacity": 3,
+   "districts": 12,
+   "library": 3,
+   "university": 0,
+   "market": 2,
+   "bank": 0,
+   "workshop": 0,
+   "campus": 3,
+   "commercial_hub": 2,
+   "industrial_zone": 0,
+   "monument": 3,
+   "water_mill": 0,
+   "lighthouse": 0
+  },
+  "100": {
+   "cities": 7,
+   "science": 56.6719,
+   "culture": 39.4531,
+   "population": 36,
+   "production": 105,
+   "routes": 3,
+   "trade_capacity": 3,
+   "districts": 18,
+   "library": 3,
+   "university": 2,
+   "market": 2,
+   "bank": 0,
+   "workshop": 1,
+   "campus": 4,
+   "commercial_hub": 2,
+   "industrial_zone": 1,
+   "monument": 5,
+   "water_mill": 0,
+   "lighthouse": 0
+  },
+  "tally": {
+   "city_turns": 369,
+   "one_short_full": 122,
+   "one_short_room": 77,
+   "one_short_hungry": 13,
+   "short_amenities": 101,
+   "univ_offered": 72
+  },
+  "choices": {
+   "univ": {
+    "settler": 4,
+    "idle": 9,
+    "university": 11,
+    "gov_wide": 10,
+    "industrial_zone": 7,
+    "workshop": 8,
+    "walls": 2,
+    "gov_spies": 12,
+    "castle": 9
+   },
+   "univ_last": {
+    "settler": 4,
+    "university": 12,
+    "gov_wide": 11,
+    "industrial_zone": 8,
+    "idle": 2,
+    "workshop": 9,
+    "walls": 3,
+    "gov_spies": 14,
+    "castle": 9
+   },
+   "univ_empty": {
+    "university": 1,
+    "gov_wide": 1,
+    "industrial_zone": 1,
+    "idle": 2,
+    "walls": 1,
+    "gov_spies": 2,
+    "workshop": 1
+   }
+  }
+ },
+ {
+  "tag": "civvis-t12-20261224T204824Z",
+  "civ": "ENGLAND",
+  "rival": [
+   "rhai-5"
+  ],
+  "victories_off": [
+   "VICTORY_DIPLOMATIC"
+  ],
+  "turns": 76,
+  "won": false,
+  "revisions": [
+   "7899b43b2b99412055f163b4dfec02808cfc423a"
+  ],
+  "gov": null,
+  "defensive": 75,
+  "feudal": null,
+  "wait": null,
+  "serfdom": null,
+  "offered": null,
+  "public_works": null,
+  "observations": [],
+  "forced": 433,
+  "genes": {
+   "builder-charge-window": false,
+   "trade-growth-to-district": true,
+   "magnus-follows-settlers": true,
+   "science-specializes-earlier": true,
+   "trade-district-before-the-library": true,
+   "early-route-feeds-production": true,
+   "science-road-builds-its-eurekas": false,
+   "production-first": true,
+   "builders-cover-the-worked-backlog": true
+  },
+  "offerings": [
+   {
+    "pos": [
+     7,
+     22
+    ],
+    "item": "campus",
+    "turn": 30,
+    "first": 34,
+    "done": 37,
+    "observed_to": 76,
+    "was": "archer",
+    "pop": 4
+   },
+   {
+    "pos": [
+     7,
+     22
+    ],
+    "item": "library",
+    "turn": 37,
+    "first": 38,
+    "done": 41,
+    "observed_to": 76,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     7,
+     22
+    ],
+    "item": "commercial_hub",
+    "turn": 41,
+    "first": null,
+    "done": null,
+    "observed_to": 76,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     8,
+     18
+    ],
+    "item": "campus",
+    "turn": 30,
+    "first": 35,
+    "done": 42,
+    "observed_to": 55,
+    "was": "walls",
+    "pop": 2
+   },
+   {
+    "pos": [
+     8,
+     18
+    ],
+    "item": "library",
+    "turn": 42,
+    "first": null,
+    "done": null,
+    "observed_to": 55,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     8,
+     18
+    ],
+    "item": "commercial_hub",
+    "turn": 41,
+    "first": null,
+    "done": null,
+    "observed_to": 55,
+    "was": "campus",
+    "pop": 4
+   }
+  ],
+  "50": {
+   "cities": 2,
+   "science": 9.25,
+   "culture": 3.55078,
+   "population": 9,
+   "production": 19.20312,
+   "routes": 0,
+   "trade_capacity": 1,
+   "districts": 5,
+   "library": 1,
+   "university": 0,
+   "market": 0,
+   "bank": 0,
+   "workshop": 0,
+   "campus": 2,
+   "commercial_hub": 0,
+   "industrial_zone": 0,
+   "monument": 0,
+   "water_mill": 0,
+   "lighthouse": 0
+  },
+  "75": {
+   "cities": 1,
+   "science": 10,
+   "culture": 3.79688,
+   "population": 6,
+   "production": 13,
+   "routes": 0,
+   "trade_capacity": 1,
+   "districts": 3,
+   "library": 1,
+   "university": 0,
+   "market": 0,
+   "bank": 0,
+   "workshop": 0,
+   "campus": 1,
+   "commercial_hub": 0,
+   "industrial_zone": 0,
+   "monument": 0,
+   "water_mill": 0,
+   "lighthouse": 0
+  },
+  "tally": {
+   "city_turns": 33,
+   "short_amenities": 11,
+   "one_short_full": 6,
+   "one_short_room": 1
+  },
+  "choices": {}
+ },
+ {
+  "tag": "civvis-t12-20261224T205307Z",
+  "civ": "MACEDON",
+  "rival": [
+   "rhai-5"
+  ],
+  "victories_off": [
+   "VICTORY_DIPLOMATIC"
+  ],
+  "turns": 165,
+  "won": false,
+  "revisions": [
+   "c9a4c6dda0275d4d7caca913face2f8a0c2140be"
+  ],
+  "gov": 78,
+  "defensive": 57,
+  "feudal": 81,
+  "wait": 24,
+  "serfdom": 82,
+  "offered": null,
+  "public_works": 147,
+  "observations": [
+   {
+    "turn": 60,
+    "id": 1572872,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 61,
+    "id": 1638409,
+    "charges": 3,
+    "prior": false,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 63,
+    "id": 1703947,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 64,
+    "id": 1835021,
+    "charges": 3,
+    "prior": false,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 76,
+    "id": 2293769,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 81,
+    "id": 2490379,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   }
+  ],
+  "forced": 432,
+  "genes": {
+   "builder-charge-window": false,
+   "trade-growth-to-district": true,
+   "magnus-follows-settlers": true,
+   "science-specializes-earlier": true,
+   "trade-district-before-the-library": true,
+   "early-route-feeds-production": true,
+   "science-road-builds-its-eurekas": false,
+   "production-first": true,
+   "builders-cover-the-worked-backlog": true
+  },
+  "offerings": [
+   {
+    "pos": [
+     26,
+     36
+    ],
+    "item": "campus",
+    "turn": 26,
+    "first": 38,
+    "done": 41,
+    "observed_to": 162,
+    "was": "settler",
+    "pop": 3
+   },
+   {
+    "pos": [
+     26,
+     36
+    ],
+    "item": "library",
+    "turn": 41,
+    "first": 43,
+    "done": 46,
+    "observed_to": 162,
+    "was": "idle",
+    "pop": 3
+   },
+   {
+    "pos": [
+     26,
+     36
+    ],
+    "item": "university",
+    "turn": 66,
+    "first": 72,
+    "done": 75,
+    "observed_to": 162,
+    "was": "idle",
+    "pop": 6
+   },
+   {
+    "pos": [
+     26,
+     36
+    ],
+    "item": "market",
+    "turn": 53,
+    "first": 56,
+    "done": 58,
+    "observed_to": 162,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     26,
+     36
+    ],
+    "item": "industrial_zone",
+    "turn": 67,
+    "first": 109,
+    "done": 110,
+    "observed_to": 162,
+    "was": "settler",
+    "pop": 7
+   },
+   {
+    "pos": [
+     26,
+     36
+    ],
+    "item": "commercial_hub",
+    "turn": 36,
+    "first": 51,
+    "done": 53,
+    "observed_to": 162,
+    "was": "monument",
+    "pop": 3
+   },
+   {
+    "pos": [
+     22,
+     38
+    ],
+    "item": "campus",
+    "turn": 26,
+    "first": 51,
+    "done": 55,
+    "observed_to": 150,
+    "was": "archer",
+    "pop": 2
+   },
+   {
+    "pos": [
+     22,
+     38
+    ],
+    "item": "library",
+    "turn": 55,
+    "first": 56,
+    "done": 58,
+    "observed_to": 150,
+    "was": "idle",
+    "pop": 5
+   },
+   {
+    "pos": [
+     22,
+     38
+    ],
+    "item": "university",
+    "turn": 66,
+    "first": 77,
+    "done": 80,
+    "observed_to": 150,
+    "was": "great_library",
+    "pop": 5
+   },
+   {
+    "pos": [
+     22,
+     38
+    ],
+    "item": "market",
+    "turn": 43,
+    "first": 46,
+    "done": 50,
+    "observed_to": 150,
+    "was": "idle",
+    "pop": 3
+   },
+   {
+    "pos": [
+     22,
+     38
+    ],
+    "item": "industrial_zone",
+    "turn": 90,
+    "first": null,
+    "done": null,
+    "observed_to": 150,
+    "was": "enhance_district_campus",
+    "pop": 7
+   },
+   {
+    "pos": [
+     22,
+     38
+    ],
+    "item": "commercial_hub",
+    "turn": 36,
+    "first": 38,
+    "done": 43,
+    "observed_to": 150,
+    "was": "granary",
+    "pop": 2
+   },
+   {
+    "pos": [
+     22,
+     38
+    ],
+    "item": "bank",
+    "turn": 107,
+    "first": 136,
+    "done": null,
+    "observed_to": 150,
+    "was": "pike_and_shot",
+    "pop": 7
+   },
+   {
+    "pos": [
+     26,
+     32
+    ],
+    "item": "campus",
+    "turn": 32,
+    "first": 81,
+    "done": 89,
+    "observed_to": 163,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     26,
+     32
+    ],
+    "item": "library",
+    "turn": 89,
+    "first": null,
+    "done": 90,
+    "observed_to": 163,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     26,
+     32
+    ],
+    "item": "university",
+    "turn": 90,
+    "first": 94,
+    "done": 111,
+    "observed_to": 163,
+    "was": "builder",
+    "pop": 4
+   },
+   {
+    "pos": [
+     26,
+     32
+    ],
+    "item": "market",
+    "turn": 61,
+    "first": 62,
+    "done": 76,
+    "observed_to": 163,
+    "was": "idle",
+    "pop": 3
+   },
+   {
+    "pos": [
+     26,
+     32
+    ],
+    "item": "industrial_zone",
+    "turn": 80,
+    "first": 114,
+    "done": 121,
+    "observed_to": 163,
+    "was": "builder",
+    "pop": 4
+   },
+   {
+    "pos": [
+     26,
+     32
+    ],
+    "item": "commercial_hub",
+    "turn": 36,
+    "first": 52,
+    "done": 61,
+    "observed_to": 163,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     26,
+     32
+    ],
+    "item": "bank",
+    "turn": 107,
+    "first": null,
+    "done": null,
+    "observed_to": 163,
+    "was": "idle",
+    "pop": 7
+   },
+   {
+    "pos": [
+     29,
+     37
+    ],
+    "item": "campus",
+    "turn": 47,
+    "first": 48,
+    "done": 55,
+    "observed_to": 165,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     29,
+     37
+    ],
+    "item": "library",
+    "turn": 55,
+    "first": 59,
+    "done": 61,
+    "observed_to": 165,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     29,
+     37
+    ],
+    "item": "university",
+    "turn": 66,
+    "first": 70,
+    "done": 78,
+    "observed_to": 165,
+    "was": "market",
+    "pop": 5
+   },
+   {
+    "pos": [
+     29,
+     37
+    ],
+    "item": "market",
+    "turn": 47,
+    "first": 65,
+    "done": 69,
+    "observed_to": 165,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     29,
+     37
+    ],
+    "item": "industrial_zone",
+    "turn": 87,
+    "first": 90,
+    "done": 92,
+    "observed_to": 165,
+    "was": "enhance_district_campus",
+    "pop": 7
+   },
+   {
+    "pos": [
+     29,
+     37
+    ],
+    "item": "commercial_hub",
+    "turn": 37,
+    "first": 37,
+    "done": 47,
+    "observed_to": 165,
+    "was": "commercial_hub",
+    "pop": 1
+   },
+   {
+    "pos": [
+     29,
+     37
+    ],
+    "item": "bank",
+    "turn": 107,
+    "first": null,
+    "done": null,
+    "observed_to": 165,
+    "was": "spy",
+    "pop": 6
+   },
+   {
+    "pos": [
+     23,
+     34
+    ],
+    "item": "campus",
+    "turn": 62,
+    "first": null,
+    "done": null,
+    "observed_to": 164,
+    "was": "granary",
+    "pop": 1
+   },
+   {
+    "pos": [
+     23,
+     34
+    ],
+    "item": "industrial_zone",
+    "turn": 62,
+    "first": null,
+    "done": null,
+    "observed_to": 164,
+    "was": "granary",
+    "pop": 1
+   },
+   {
+    "pos": [
+     23,
+     34
+    ],
+    "item": "commercial_hub",
+    "turn": 62,
+    "first": null,
+    "done": null,
+    "observed_to": 164,
+    "was": "granary",
+    "pop": 1
+   },
+   {
+    "pos": [
+     29,
+     29
+    ],
+    "item": "campus",
+    "turn": 77,
+    "first": null,
+    "done": null,
+    "observed_to": 138,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     29,
+     29
+    ],
+    "item": "industrial_zone",
+    "turn": 77,
+    "first": null,
+    "done": null,
+    "observed_to": 138,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     29,
+     29
+    ],
+    "item": "commercial_hub",
+    "turn": 77,
+    "first": null,
+    "done": null,
+    "observed_to": 138,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     27,
+     26
+    ],
+    "item": "campus",
+    "turn": 85,
+    "first": 92,
+    "done": null,
+    "observed_to": 165,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     27,
+     26
+    ],
+    "item": "industrial_zone",
+    "turn": 85,
+    "first": null,
+    "done": null,
+    "observed_to": 165,
+    "was": "monument",
+    "pop": 1
+   },
+   {
+    "pos": [
+     27,
+     26
+    ],
+    "item": "commercial_hub",
+    "turn": 85,
+    "first": null,
+    "done": null,
+    "observed_to": 165,
+    "was": "monument",
+    "pop": 1
+   }
+  ],
+  "50": {
+   "cities": 4,
+   "science": 14,
+   "culture": 10.1953,
+   "population": 14,
+   "production": 40,
+   "routes": 1,
+   "trade_capacity": 2,
+   "districts": 7,
+   "library": 1,
+   "university": 0,
+   "market": 1,
+   "bank": 0,
+   "workshop": 0,
+   "campus": 1,
+   "commercial_hub": 2,
+   "industrial_zone": 0,
+   "monument": 2,
+   "water_mill": 0,
+   "lighthouse": 0
+  },
+  "75": {
+   "cities": 5,
+   "science": 46.3516,
+   "culture": 15.4375,
+   "population": 25,
+   "production": 89.90621999999999,
+   "routes": 4,
+   "trade_capacity": 5,
+   "districts": 15,
+   "library": 3,
+   "university": 1,
+   "market": 3,
+   "bank": 0,
+   "workshop": 0,
+   "campus": 3,
+   "commercial_hub": 4,
+   "industrial_zone": 0,
+   "monument": 3,
+   "water_mill": 0,
+   "lighthouse": 0
+  },
+  "100": {
+   "cities": 7,
+   "science": 81.5234,
+   "culture": 36.8477,
+   "population": 44,
+   "production": 140,
+   "routes": 6,
+   "trade_capacity": 7,
+   "districts": 23,
+   "library": 4,
+   "university": 3,
+   "market": 4,
+   "bank": 1,
+   "workshop": 1,
+   "campus": 4,
+   "commercial_hub": 4,
+   "industrial_zone": 1,
+   "monument": 6,
+   "water_mill": 0,
+   "lighthouse": 0
+  },
+  "tally": {
+   "city_turns": 353,
+   "short_amenities": 40,
+   "one_short_full": 93,
+   "one_short_room": 81,
+   "one_short_hungry": 36,
+   "univ_offered": 56
+  },
+  "choices": {
+   "univ": {
+    "idle": 10,
+    "great_library": 8,
+    "market": 3,
+    "settler": 2,
+    "university": 21,
+    "builder": 4,
+    "pikeman": 4,
+    "trader": 2,
+    "granary": 2
+   },
+   "univ_last": {
+    "settler": 3,
+    "great_library": 8,
+    "market": 3,
+    "diplomatic_quarter": 1,
+    "university": 23,
+    "walls": 1,
+    "idle": 3,
+    "builder": 4,
+    "pikeman": 5,
+    "trader": 2,
+    "granary": 3
+   },
+   "univ_empty": {
+    "settler": 1,
+    "diplomatic_quarter": 1,
+    "university": 4,
+    "walls": 1,
+    "idle": 3
+   }
+  }
+ },
+ {
+  "tag": "civvis-t12-20261229T012213Z",
+  "civ": "MALI",
+  "rival": [
+   "rhai-5"
+  ],
+  "victories_off": [],
+  "turns": 172,
+  "won": true,
+  "revisions": [
+   "8635842d08e2b3fb5d7d3470ccd962681251e69f"
+  ],
+  "gov": 85,
+  "defensive": 58,
+  "feudal": 91,
+  "wait": 33,
+  "serfdom": 98,
+  "offered": 58,
+  "public_works": 148,
+  "observations": [
+   {
+    "turn": 59,
+    "id": 1376265,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 66,
+    "id": 1638404,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 79,
+    "id": 2162701,
+    "charges": 3,
+    "prior": false,
+    "last": true,
+    "serf": false
+   },
+   {
+    "turn": 80,
+    "id": 2228234,
+    "charges": 3,
+    "prior": true,
+    "last": true,
+    "serf": false
+   }
+  ],
+  "forced": 433,
+  "genes": {
+   "builder-charge-window": false,
+   "trade-growth-to-district": true,
+   "magnus-follows-settlers": true,
+   "science-specializes-earlier": true,
+   "trade-district-before-the-library": true,
+   "early-route-feeds-production": true,
+   "science-road-builds-its-eurekas": true,
+   "production-first": true,
+   "builders-cover-the-worked-backlog": true
+  },
+  "offerings": [
+   {
+    "pos": [
+     7,
+     10
+    ],
+    "item": "campus",
+    "turn": 33,
+    "first": 50,
+    "done": 53,
+    "observed_to": 155,
+    "was": "idle",
+    "pop": 4
+   },
+   {
+    "pos": [
+     7,
+     10
+    ],
+    "item": "library",
+    "turn": 53,
+    "first": null,
+    "done": 54,
+    "observed_to": 155,
+    "was": "idle",
+    "pop": 6
+   },
+   {
+    "pos": [
+     7,
+     10
+    ],
+    "item": "university",
+    "turn": 89,
+    "first": 91,
+    "done": 94,
+    "observed_to": 155,
+    "was": "consulate",
+    "pop": 9
+   },
+   {
+    "pos": [
+     7,
+     10
+    ],
+    "item": "market",
+    "turn": 40,
+    "first": 41,
+    "done": 46,
+    "observed_to": 155,
+    "was": "idle",
+    "pop": 5
+   },
+   {
+    "pos": [
+     7,
+     10
+    ],
+    "item": "industrial_zone",
+    "turn": 61,
+    "first": 132,
+    "done": 134,
+    "observed_to": 155,
+    "was": "walls",
+    "pop": 7
+   },
+   {
+    "pos": [
+     7,
+     14
+    ],
+    "item": "campus",
+    "turn": 33,
+    "first": 34,
+    "done": null,
+    "observed_to": 69,
+    "was": "settler",
+    "pop": 3
+   },
+   {
+    "pos": [
+     7,
+     14
+    ],
+    "item": "industrial_zone",
+    "turn": 55,
+    "first": null,
+    "done": null,
+    "observed_to": 69,
+    "was": "builder",
+    "pop": 5
+   },
+   {
+    "pos": [
+     12,
+     10
+    ],
+    "item": "campus",
+    "turn": 33,
+    "first": null,
+    "done": null,
+    "observed_to": 130,
+    "was": "archer",
+    "pop": 1
+   },
+   {
+    "pos": [
+     12,
+     10
+    ],
+    "item": "market",
+    "turn": 45,
+    "first": 46,
+    "done": 54,
+    "observed_to": 130,
+    "was": "idle",
+    "pop": 3
+   },
+   {
+    "pos": [
+     12,
+     10
+    ],
+    "item": "industrial_zone",
+    "turn": 55,
+    "first": 101,
+    "done": 104,
+    "observed_to": 130,
+    "was": "granary",
+    "pop": 4
+   },
+   {
+    "pos": [
+     14,
+     15
+    ],
+    "item": "campus",
+    "turn": 55,
+    "first": null,
+    "done": null,
+    "observed_to": 70,
+    "was": "galley",
+    "pop": 1
+   },
+   {
+    "pos": [
+     14,
+     15
+    ],
+    "item": "industrial_zone",
+    "turn": 55,
+    "first": 57,
+    "done": null,
+    "observed_to": 70,
+    "was": "galley",
+    "pop": 1
+   },
+   {
+    "pos": [
+     9,
+     13
+    ],
+    "item": "campus",
+    "turn": 77,
+    "first": 77,
+    "done": 105,
+    "observed_to": 169,
+    "was": "campus",
+    "pop": 1
+   },
+   {
+    "pos": [
+     9,
+     13
+    ],
+    "item": "library",
+    "turn": 105,
+    "first": null,
+    "done": 106,
+    "observed_to": 169,
+    "was": "idle",
+    "pop": 3
+   },
+   {
+    "pos": [
+     9,
+     13
+    ],
+    "item": "university",
+    "turn": 106,
+    "first": 107,
+    "done": 120,
+    "observed_to": 169,
+    "was": "pikeman",
+    "pop": 3
+   },
+   {
+    "pos": [
+     13,
+     6
+    ],
+    "item": "campus",
+    "turn": 99,
+    "first": 138,
+    "done": null,
+    "observed_to": 172,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     13,
+     6
+    ],
+    "item": "industrial_zone",
+    "turn": 99,
+    "first": null,
+    "done": null,
+    "observed_to": 172,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     9,
+     7
+    ],
+    "item": "campus",
+    "turn": 106,
+    "first": 142,
+    "done": 148,
+    "observed_to": 171,
+    "was": "walls",
+    "pop": 1
+   },
+   {
+    "pos": [
+     9,
+     7
+    ],
+    "item": "industrial_zone",
+    "turn": 106,
+    "first": null,
+    "done": null,
+    "observed_to": 171,
+    "was": "walls",
+    "pop": 1
+   }
+  ],
+  "50": {
+   "cities": 3,
+   "science": 9.5,
+   "culture": 7.89844,
+   "population": 13,
+   "production": 29.30078,
+   "routes": 1,
+   "trade_capacity": 2,
+   "districts": 5,
+   "library": 0,
+   "university": 0,
+   "market": 1,
+   "bank": 0,
+   "workshop": 0,
+   "campus": 0,
+   "commercial_hub": 0,
+   "industrial_zone": 0,
+   "monument": 1,
+   "water_mill": 0,
+   "lighthouse": 0
+  },
+  "75": {
+   "cities": 2,
+   "science": 17.4492,
+   "culture": 16.6836,
+   "population": 14,
+   "production": 40.3008,
+   "routes": 1,
+   "trade_capacity": 1,
+   "districts": 6,
+   "library": 1,
+   "university": 0,
+   "market": 2,
+   "bank": 0,
+   "workshop": 0,
+   "campus": 1,
+   "commercial_hub": 0,
+   "industrial_zone": 0,
+   "monument": 2,
+   "water_mill": 0,
+   "lighthouse": 0
+  },
+  "100": {
+   "cities": 4,
+   "science": 43.293,
+   "culture": 29.1055,
+   "population": 21,
+   "production": 90.89058,
+   "routes": 3,
+   "trade_capacity": 3,
+   "districts": 11,
+   "library": 1,
+   "university": 1,
+   "market": 2,
+   "bank": 0,
+   "workshop": 0,
+   "campus": 1,
+   "commercial_hub": 0,
+   "industrial_zone": 0,
+   "monument": 3,
+   "water_mill": 2,
+   "lighthouse": 0
+  },
+  "tally": {
+   "city_turns": 209,
+   "one_short_full": 48,
+   "short_amenities": 30,
+   "one_short_room": 31,
+   "univ_offered": 10,
+   "one_short_hungry": 9
+  },
+  "choices": {
+   "univ": {
+    "consulate": 1,
+    "idle": 1,
+    "university": 7,
+    "pikeman": 1
+   },
+   "univ_last": {
+    "consulate": 1,
+    "university": 9
+   },
+   "univ_empty": {
+    "university": 1
+   }
+  }
+ }
+]

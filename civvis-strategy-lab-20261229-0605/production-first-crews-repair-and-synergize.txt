@@ -1,0 +1,14 @@
+gene     production-first-crews-repair-and-synergize
+flag     production_first_crews_repair_and_synergize
+kind     OptIn
+armed in deploy/live-force-on.txt: no
+armed for a lane (deploy/lane-force-on/): no
+ledger default: not ranked
+self-play: no effect shown: -0.08 points of a seat's win rate with it on (z -0.8), newest 200,000 games
+Deity against RHAI: not measured: not on the live Diplomatic list that day, or only a real game acts on it
+module   src/ai/advanced/production_first_crews_repair_and_synergize.rs  (123 lines)
+         `production-first-crews-repair-and-synergize`: upgrade the `production-first` opening Builder planner (`production_first/crews.rs`, active t1–120 on every non-Diplomacy…
+
+2 read(s) of the flag:
+    src/ai/advanced/production_first/crews.rs:253
+    src/ai/advanced/production_first/crews.rs:363
