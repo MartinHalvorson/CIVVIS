@@ -114,6 +114,60 @@ local function fixture(code, width, height)
 	return s, sweep, env
 end
 
+-- On a Huge map an Earth Satellite delivered 28 chunks before the
+-- controller gave the game another draw. Compare the exact terrain,
+-- including when it is all new to the worker in the middle of a game.
+do
+	local function scan(turn, mode)
+		local s, sweep, env = fixture(current, 100, 22)
+		local tiles, player = env.CivvisTiles, {}
+		local now, opens, states = 0, 0, 0
+		local open = { seat=0, turn=turn }
+		env.cfg.SoloEmbedded = mode ~= "app"
+		env.ExposedMembers = { CivvisSoloOpen=open }
+		env.CivvisClock = {now=function() return now end}
+		env.CivvisSolo = { channel={whole=function() return false end} }
+		if mode == "missing" then env.coroutine = false end
+		local function start(p, pid, n)
+			assert(p == player and pid == 0 and n == turn)
+			opens = opens + 1
+			sweep(turn, true, player)
+			states = states + 1
+		end
+		local done = tiles.openBoard(start, player, 0, turn)
+		local slices = 0
+		while not done do
+			assert(states == 0 and opens == 1 and tiles.reading and slices < 12)
+			local checkpoint = s.sent
+			assert(checkpoint > 0 and checkpoint % 250 == 0)
+			-- Repeated native publications are not an opportunity to draw.
+			assert(not tiles.openBoard(nil, player, 0, turn) and s.sent == checkpoint)
+			if mode == "replace" then env.ExposedMembers.CivvisSoloOpen = {seat=0, turn=turn} end
+			if mode == "closed" then open.close = "timeout" end
+			now = now + (mode == "slow" and 2 or .03)
+			tiles.reading.ready = true
+			slices = slices + 1
+			done = tiles.openBoard(nil, player, 0, turn)
+			if mode == "replace" or mode == "closed" then
+				assert(not done and not tiles.reading and states == 0 and s.sent == checkpoint)
+				return
+			end
+		end
+		assert(not tiles.reading and states == 1 and opens == 1)
+		assert(slices == (mode == "game" and 4 or mode == "slow" and 1 or 0))
+		local result = s.events
+		assert(sweep(turn + 1, true, player) == 0 and #s.events == 0)
+		return result
+	end
+	for _, turn in ipairs({1,14}) do
+		local original = scan(turn, "app")
+		assert(same(original, scan(turn, "game")))
+		assert(same(original, scan(turn, "missing")))
+		assert(same(original, scan(turn, "slow")))
+		scan(turn, "replace"); scan(turn, "closed")
+	end
+end
+
 do
 	local s, sweep = fixture(current, 3, 1)
 	s.rows[1].revealed = false
