@@ -666,9 +666,9 @@ fn the_ship_must_be_able_to_strike_this_city() {
 fn domination_xxxi_ratio_and_no_front_wars_do_not_block_declarations() {
     let (mut g, ours, theirs) = board(8);
     let (home, away) = (g.cities[&ours].pos, g.cities[&theirs].pos);
-    // Give seat 0 a 1.25x military power advantage (500 vs 400).
+    // Give seat 0 a 1.40x military power advantage (560 vs 400).
     let observed = std::sync::Arc::make_mut(&mut g.observed_military_power);
-    observed.insert(0, 500.0);
+    observed.insert(0, 560.0);
     observed.insert(1, 400.0);
     let _ = (home, away);
 
@@ -676,13 +676,13 @@ fn domination_xxxi_ratio_and_no_front_wars_do_not_block_declarations() {
     let sci = with(AdvancedAi::enable_napoleon_reserves_every_chance);
     assert!(sci.napoleon_waits_to_declare(&g, 0, 1));
 
-    // Assigned Domination planning seat declares at >= 1.15x.
+    // Assigned Domination planning seat declares at >= 1.35x.
     let mut dom = AdvancedAi::targeting(super::super::VictoryTarget::Domination);
     dom.enable_napoleon_reserves_every_chance();
     assert!(!dom.napoleon_waits_to_declare(&g, 0, 1));
 
-    // Below 1.15x even Domination still holds.
-    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(0, 440.0);
+    // Below 1.35x even Domination still holds.
+    std::sync::Arc::make_mut(&mut g.observed_military_power).insert(0, 500.0);
     assert!(dom.napoleon_waits_to_declare(&g, 0, 1));
 
     // A no-front war (Culture Embargo war) against a third major must not hold

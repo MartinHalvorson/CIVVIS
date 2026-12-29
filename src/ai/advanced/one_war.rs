@@ -513,21 +513,25 @@ impl AdvancedAi {
             && g.military_power(pid) >= CULTURE_COUNTER_RATIO * g.military_power(rival).max(1.0)
     }
 
-    /// Whether `rival` has no located cities, no land road from ours (e.g.
-    /// behind closed borders or across water), or every known city sits far
-    /// enough across the map that a border-closing embargo war will not invite
-    /// an immediate land invasion.
-    fn culture_embargo_distant_or_blocked(&self, g: &Game, pid: usize, rival: usize) -> bool {
+    /// Whether `rival` has no located cities or no land road from ours (e.g.
+    /// behind closed borders or across water).
+    fn culture_embargo_unlocated_or_blocked(&self, g: &Game, pid: usize, rival: usize) -> bool {
         let rival_cities = g.player_city_ids(rival);
-        if rival_cities.is_empty() || !self.rival_reachable_by_land(g, pid, rival) {
-            return true;
-        }
+        rival_cities.is_empty() || !self.rival_reachable_by_land(g, pid, rival)
+    }
+
+    /// Whether every known city of `rival` sits far enough across the map
+    /// (`>= 24` tiles from every city of ours) that a late-stage embargo war
+    /// will not invite an immediate land invasion.
+    fn culture_embargo_far_across_map(g: &Game, pid: usize, rival: usize) -> bool {
+        let rival_cities = g.player_city_ids(rival);
         let our_cities = g.player_city_ids(pid);
-        !our_cities.is_empty()
+        !rival_cities.is_empty()
+            && !our_cities.is_empty()
             && rival_cities.iter().all(|rcid| {
                 our_cities
                     .iter()
-                    .all(|ocid| g.wdist(g.cities[ocid].pos, g.cities[rcid].pos) >= 18)
+                    .all(|ocid| g.wdist(g.cities[ocid].pos, g.cities[rcid].pos) >= 24)
             })
     }
 
@@ -544,8 +548,12 @@ impl AdvancedAi {
             || g.same_team(pid, rival)
             || !self.campaign_target_legal(g, pid, rival)
             || self.planned_threatened_city(g, pid).is_some()
-            || !self.culture_embargo_distant_or_blocked(g, pid, rival)
         {
+            return false;
+        }
+        let blocked = self.culture_embargo_unlocated_or_blocked(g, pid, rival);
+        let far = !blocked && Self::culture_embargo_far_across_map(g, pid, rival);
+        if !blocked && !far {
             return false;
         }
         let living_majors = g.players.iter().filter(|p| p.alive && p.is_major()).count();
@@ -569,9 +577,10 @@ impl AdvancedAi {
         {
             return false;
         }
+        let min_progress = if blocked { 65 } else { 75 };
         (self.urgent_victory_threat(g, rival)
             && progress >= super::culture_strategy::CULTURE_THREAT_PRESSURE)
-            || (progress >= 65 && g.foreign_tourists(rival) >= 15)
+            || (progress >= min_progress && g.foreign_tourists(rival) >= 15)
     }
 
     /// `culture-counter-declares`: a culture rival at match point, at peace
