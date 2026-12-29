@@ -21779,13 +21779,28 @@ impl AdvancedAi {
             let base = match res {
                 "aluminum" if science_space => 95.0,
                 "aluminum" if conquest_or_war => 85.0,
-                "aluminum" => 40.0,
+                "aluminum" => 25.0,
                 "oil" | "uranium" if conquest_or_war => 75.0,
-                "oil" | "uranium" => 45.0,
+                "uranium"
+                    if g.players[pid]
+                        .techs
+                        .contains(&crate::name!("nuclear_fission"))
+                        && rate < 2.0 =>
+                {
+                    40.0
+                }
                 "niter" | "coal" if conquest_or_war => 55.0,
-                "niter" | "coal" => 35.0,
+                "coal"
+                    if g.players[pid]
+                        .techs
+                        .contains(&crate::name!("industrialization"))
+                        && rate < 2.0 =>
+                {
+                    35.0
+                }
                 "iron" | "horses" if conquest_or_war && g.world_era <= 4 => 40.0,
-                _ => 12.0,
+                _ if conquest_or_war => 12.0,
+                _ => 0.0,
             };
             bonus += per_turn * base * scarcity;
         }
@@ -21794,16 +21809,17 @@ impl AdvancedAi {
             .get("military_unit_production_pct")
             .copied()
             .unwrap_or(0.0);
-        if mil_pct > 0.0 {
-            bonus += mil_pct * if conquest_or_war { 6.0 } else { 2.0 };
+        if mil_pct > 0.0 && conquest_or_war {
+            bonus += mil_pct * 6.0;
         }
         let maint_disc = spec
             .effects
             .get("unit_maintenance_discount")
             .copied()
             .unwrap_or(0.0);
-        if maint_disc > 0.0 {
-            bonus += maint_disc * (counts.military.min(25) as f64) * 4.5;
+        if maint_disc > 0.0 && (conquest_or_war || counts.military >= 12) {
+            let mult = if conquest_or_war { 4.5 } else { 2.0 };
+            bonus += maint_disc * (counts.military.min(25) as f64) * mult;
         }
         bonus
     }
@@ -22560,9 +22576,10 @@ impl AdvancedAi {
                 // from building the Temples that unlock Apostles. Likewise,
                 // when a non-Culture city already holds a Theater Square and
                 // still has core late-game civics (`globalization` or
-                // `synthetic_technocracy`) to finish, do not hard-veto
-                // Culture-yielding Theater Square buildings (Amphitheater,
-                // Museums, Broadcast Center) on planning seats.
+                // `synthetic_technocracy`) to finish, allow only the cheap
+                // Tier-1 Culture building (Amphitheater / Marae) on BBG while
+                // keeping 290-Prod Museums and Broadcast Centers vetoed unless
+                // homeless Great Works actually need a slot.
                 let civic_tree_open = !g.players[pid]
                     .civics
                     .contains(&crate::name!("globalization"))
@@ -22577,6 +22594,8 @@ impl AdvancedAi {
                                     || g.players[pid].religion.is_some()))
                             || (g.base_ruleset.uses_bbg()
                                 && theater_square_building
+                                && spec.requires.is_empty()
+                                && spec.requires_any.is_empty()
                                 && spec.yields.culture > 0.0
                                 && civic_tree_open)));
                 let homeless_works = if self.plays_planning_rules() {
@@ -22854,6 +22873,22 @@ impl AdvancedAi {
                     Self::building_adjacency_yields(g, city, spec),
                     plan.strategy,
                 ) * 42.0;
+                let bbg_proactive_amenity = if self.plays_planning_rules()
+                    && g.base_ruleset.uses_bbg()
+                    && spec.amenity > 0.0
+                    && city.pop >= 4
+                    && plan.threatened_city != Some(cid)
+                {
+                    let surplus = g.city_amenity_surplus(city);
+                    if (0..5).contains(&surplus) {
+                        let steps = ((5 - surplus) as f64).min(spec.amenity);
+                        steps * 36.0
+                    } else {
+                        0.0
+                    }
+                } else {
+                    0.0
+                };
                 self.yield_value(spec.yields, plan.strategy) * 42.0
                     + adjacency_yields
                     + power_unlock
@@ -22866,6 +22901,7 @@ impl AdvancedAi {
                     + expansion_hall
                     + spec.housing * (22.0 + housing_need * 18.0)
                     + spec.amenity * (30.0 + amenity_need * 22.0 + regional_amenity_reach)
+                    + bbg_proactive_amenity
                     + great_work_slots
                         * if plan.strategy == GrandStrategy::Culture {
                             180.0

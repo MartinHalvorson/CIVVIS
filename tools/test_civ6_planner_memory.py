@@ -147,6 +147,52 @@ class Memory(unittest.TestCase):
         subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
 
     @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
+    def test_aligned_moves_with_overlap_sparse_words_and_no_unpack(self):
+        memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
+        code = """
+        local read = unpack
+        for _,bulk in ipairs({true,false}) do
+            local M,initial,maximum={},1,512
+            local groups,unpack=0
+            if bulk then
+                unpack=function(m,first,last)
+                    groups=groups+1
+                    return read(m,first,last)
+                end
+            end
+        """ + memory.read_text(encoding="utf-8") + """
+            local m=M.new()
+            assert(M.grow(m,256)==1)
+            local top=m.limit/4
+            local function move(d,s,n)
+                local expected,ticks={},0
+                for i=-1,n do expected[i]=m[d+i] end
+                for i=0,n-1 do expected[i]=m[s+i] end
+                M.step=function(seat,words)
+                    assert(seat==m and words==n)
+                    ticks=ticks+1
+                end
+                M.copy(m,4*d,4*s,4*n)
+                for i=-1,n do assert(m[d+i]==expected[i]) end
+                assert(ticks==(n>=64 and 1 or 0))
+            end
+            for _,n in ipairs({11,12,13,31,32,33,63,64,65,1023,1024,1025}) do
+                for i=0,n+2 do m[i]=i+1 end
+                move(0,1,n)
+                move(1,0,n)
+                move(2,2,n)
+                -- Mix implicit zeroes and a real word right at the limit.
+                m[top-n+3]=123456789
+                move(0,top-n,n)
+                m[top-n+3]=nil
+                assert(not pcall(M.copy,m,0,4*(top-n),4*n+4))
+            end
+            assert((groups>0)==bulk)
+        end
+        """
+        subprocess.run([bench.LUA, "-"], input=code, text=True, check=True)
+
+    @unittest.skipUnless(bench.LUA, "needs Lua 5.1")
     def test_unaligned_moves_keep_neighboring_bytes_and_yield_after_each_block(self):
         memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
         code = "local M,initial={},1\n" + memory.read_text(encoding="utf-8") + """

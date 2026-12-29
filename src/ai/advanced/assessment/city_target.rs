@@ -60,6 +60,17 @@ impl AdvancedAi {
             // gene sets (7 at Prince). `None` with the gene off, so the cap
             // reads its shipped constant.
             let cap = wide_city_target.map_or(cap, |wide| cap.max(wide));
+            // On large No-Barbarians boards (e.g. 10p Large Pangaea), adaptive
+            // Science seats expand to ~10 cities and out-research assigned
+            // Science seats clamped at 7-8 by +50 to +115 Science/turn. Raise
+            // the specialized Science cap floor to 10 on large No-Barbarians
+            // planning boards while keeping Barbarian-active and frozen boards
+            // unchanged.
+            let cap = if self.large_no_barbarians_planning_game(g) {
+                cap.max(10)
+            } else {
+                cap
+            };
             desired_cities.min(cap).max(held)
         } else {
             desired_cities
