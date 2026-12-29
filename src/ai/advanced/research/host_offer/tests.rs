@@ -104,3 +104,99 @@ fn a_hidden_technology_the_drawn_layout_calls_available_is_not_ordered() {
     assert!(!AdvancedAi::host_offers_research(&g, 0, shown));
     assert!(!AdvancedAi::host_offers_research(&g, 0, drawn_open[0]));
 }
+
+/// Real Era Stop deletes the technologies after the last era of the game.
+#[test]
+fn a_fixed_technology_the_host_does_not_have_is_not_ordered() {
+    let mut g = Game::new(2, 24, 16, 21, 250, 0);
+    let [pottery, writing] = [crate::name!("pottery"), crate::name!("writing")];
+    let offers = |g: &Game, tech| AdvancedAi::host_offers_research(g, 0, tech);
+    let mut tree: BTreeMap<Name, Vec<Name>> = (g.rules.techs.iter())
+        .filter(|(_, spec)| !spec.random_prereqs)
+        .map(|(name, spec)| (*name, spec.requires.clone()))
+        .collect();
+    tree.remove(&writing);
+    g.set_host_research_prerequisites(tree.clone()).unwrap();
+    assert!(offers(&g, writing), "a board without the host's answers");
+    g.host_research_eligibility =
+        std::sync::Arc::new(BTreeMap::from([(0, BTreeMap::from([(pottery, true)]))]));
+    assert!(offers(&g, writing), "nobody asked yet: Pottery is missing");
+    g.players[0].techs.insert(pottery);
+    assert!(!offers(&g, writing), "the host would list it by now");
+    let answers = g.host_research_eligibility.clone();
+    let mut short = tree.clone();
+    short.remove(&pottery);
+    g.set_host_research_prerequisites(short).unwrap();
+    g.host_research_eligibility = answers;
+    assert!(
+        offers(&g, writing),
+        "a list without Pottery is not all of it"
+    );
+    tree.insert(writing, vec![pottery]);
+    g.set_host_research_prerequisites(tree).unwrap();
+    g.host_research_eligibility =
+        std::sync::Arc::new(BTreeMap::from([(0, BTreeMap::from([(pottery, false)]))]));
+    assert!(offers(&g, writing), "listed, with no answer");
+}
+
+/// Tech and Civic Shuffle hides the way there, for the roots of our tree too.
+#[test]
+fn a_technology_the_shuffle_hides_is_not_ordered() {
+    let mut g = Game::new(2, 24, 16, 21, 250, 0);
+    let [mining, masonry, sailing] = ["mining", "masonry", "sailing"].map(Name::new);
+    g.players[0].techs.insert(mining);
+    let shown = BTreeMap::from([(mining, vec![])]);
+    g.set_host_research_prerequisites(shown).unwrap();
+    let answers = BTreeMap::from([(mining, false)]);
+    g.host_research_eligibility = std::sync::Arc::new(BTreeMap::from([(0, answers)]));
+    let offers = |g: &Game, tech| AdvancedAi::host_offers_research(g, 0, tech);
+    assert!(offers(&g, sailing), "a root the export left out");
+    g.game_modes.insert("GAMEMODE_TREE_RANDOMIZER".into());
+    assert!(!offers(&g, masonry));
+    assert!(!offers(&g, sailing));
+}
+
+/// The end of the tree is asked for as before: not every ruleset lists it.
+#[test]
+fn a_repeatable_technology_the_host_did_not_list_stays_on_offer() {
+    let mut g = Game::new(2, 24, 16, 21, 250, 0);
+    let [last, before] = [crate::name!("writing"), crate::name!("pottery")];
+    g.edit_rules().techs.get_mut(last).unwrap().repeatable = true;
+    g.set_host_research_prerequisites(BTreeMap::from([(before, vec![])]))
+        .unwrap();
+    let answers = BTreeMap::from([(before, false)]);
+    g.host_research_eligibility = std::sync::Arc::new(BTreeMap::from([(0, answers)]));
+    g.players[0].techs.insert(before);
+    assert!(AdvancedAi::host_offers_research(&g, 0, last));
+}
+
+/// A hidden technology of the first era holds the research window there, and
+/// all the host offers can lie behind it. The seat takes one of those, and
+/// orders nothing when there is none.
+#[test]
+fn research_goes_on_when_all_in_its_window_is_hidden() {
+    let mut g = Game::new(2, 24, 16, 21, 250, 0);
+    let [mining, masonry, steam] = ["mining", "masonry", "steam_power"].map(Name::new);
+    g.players[0].techs.insert(mining);
+    assert!(BasicAi::era_window_techs(&g, 0).contains(&masonry));
+    g.game_modes.insert("GAMEMODE_TREE_RANDOMIZER".into());
+    g.set_host_research_prerequisites(BTreeMap::from([(mining, vec![]), (steam, vec![mining])]))
+        .unwrap();
+    let foreign = crate::name!("foreign_trade");
+    g.set_host_civic_prerequisites(BTreeMap::from([(foreign, vec![])]))
+        .unwrap();
+    let ordered = |g: &Game, open: bool| {
+        let mut g = g.clone();
+        g.host_research_eligibility = Arc::new(BTreeMap::from([(
+            0,
+            BTreeMap::from([(mining, false), (steam, open)]),
+        )]));
+        g.host_civic_eligibility =
+            Arc::new(BTreeMap::from([(0, BTreeMap::from([(foreign, open)]))]));
+        BasicAi::default().research(&mut g, 0);
+        (g.players[0].research.clone(), g.players[0].civic.clone())
+    };
+    let taken = |name: Name| Some(name.as_str().to_owned());
+    assert_eq!(ordered(&g, true), (taken(steam), taken(foreign)));
+    assert_eq!(ordered(&g, false), (None, None));
+}

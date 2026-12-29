@@ -258,3 +258,74 @@ fn parity_reads_the_front_is_a_native_opt_in_off_in_both_controllers() {
         ai.parity_reads_the_front
     });
 }
+
+#[test]
+fn large_planning_board_uses_front_parity_and_imminent_culture_embargo() {
+    let mut g = Game::new_full(6, 96, 60, 370_099, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+    }
+    g.found_city_for(0, (4, 10), None);
+    g.found_city_for(0, (4, 16), None);
+    let front = g.found_city_for(1, (11, 10), None);
+    let back = g.found_city_for(1, (45, 10), None);
+    g.cities.get_mut(&front).unwrap().pop = 2;
+    g.cities.get_mut(&back).unwrap().pop = 16;
+    g.record_contact(0, 1);
+    let observed = Arc::make_mut(&mut g.observed_public_empire_stats);
+    observed.entry(0).or_default().domestic_tourists = Some(100);
+    let r1 = observed.entry(1).or_default();
+    r1.foreign_tourists = Some(88);
+    r1.population = Some(18);
+    r1.city_count = Some(2);
+    let ours = crate::ai::BasicAi::seat_production_per_turn(&g, 0);
+    let derived = crate::ai::BasicAi::seat_production_per_turn(&g, 1);
+    Arc::make_mut(&mut g.observed_yield_adjustments).insert(
+        1,
+        crate::rules::Yields {
+            production: 2.0 * ours - derived,
+            ..Default::default()
+        },
+    );
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_declaration_needs_production_parity();
+    assert!(
+        !ai.parity_reads_the_front,
+        "parity_reads_the_front opt-in stays off"
+    );
+    assert!(
+        ai.declaration_has_production_parity(&g, 0, 1, Some((11, 10))),
+        "Large 6+ major planning board reads front Production automatically without opt-in"
+    );
+
+    // Imminent >= 85% Culture runaway 14 tiles away (reachable by land, < 24
+    // tiles) triggers a last-ditch Culture Embargo war on 3+ major boards.
+    let mut g2 = Game::new_full(4, 60, 30, 370_100, 250, 0, false);
+    for uid in g2.units.keys().copied().collect::<Vec<_>>() {
+        g2.remove_unit(uid);
+    }
+    for tile in g2.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+    }
+    g2.found_city_for(0, (4, 10), None);
+    g2.found_city_for(1, (18, 10), None);
+    g2.found_city_for(2, (40, 10), None);
+    g2.record_contact(0, 1);
+    g2.turn = 140;
+    let obs2 = Arc::make_mut(&mut g2.observed_public_empire_stats);
+    obs2.entry(0).or_default().domestic_tourists = Some(100);
+    obs2.entry(1).or_default().foreign_tourists = Some(88);
+    let sci = AdvancedAi::targeting(VictoryTarget::Science);
+    assert_eq!(
+        sci.culture_embargo_target(&g2, 0),
+        Some(1),
+        "imminent >= 85% Culture runaway 14 tiles away must trigger embargo war"
+    );
+}

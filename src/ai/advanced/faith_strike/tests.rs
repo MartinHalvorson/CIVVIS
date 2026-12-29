@@ -323,3 +323,27 @@ fn an_open_band_bank_holds_the_strike() {
     assert!(!ai.faith_strike_opening(&mut g, 0));
     assert!(!g.is_at_war(0, 1));
 }
+
+#[test]
+fn a_table_strikes_the_persons_spreaders_and_not_its_own() {
+    // Seat 1 founded the religion; the seat in the middle plays for Religion.
+    for (person, strikes) in [(3, false), (1, true)] {
+        let (mut g, _) = fixture();
+        g.human_seats = [person].into();
+        let mut ai = AdvancedAi::new();
+        ai.enable_adaptive_early_victory();
+        ai.faith_strike_wipes_the_spreaders = true;
+        crate::strategies::sit_at(&mut ai, "jack:me,holy,tourist").unwrap();
+        ai.choose_early_victory(&g, 0);
+        // The race the other tests strike in, whatever the table dealt.
+        ai.victory_target = Some(VictoryTarget::Religion);
+        for at in [(4, 8), (5, 9), (6, 8)] {
+            soldier(&mut g, at);
+        }
+        for at in [(4, 9), (6, 9), (7, 8)] {
+            spreader(&mut g, "missionary", at);
+        }
+        assert_eq!(ai.faith_strike_opening(&mut g, 0), strikes, "{person}");
+        assert_eq!(g.is_at_war(0, 1), strikes, "person {person}");
+    }
+}

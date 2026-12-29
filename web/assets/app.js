@@ -2971,10 +2971,17 @@ function playerHudColumnFlex(column, bias) {
     (column.block === "identity" ? bias : 1);
 }
 
-// A column's floor is the stylesheet's own, raised to any content-fitted
-// pixel floor the viewer has asked for by double-clicking its seam.
+// MoonshotMaven needs 82px in Verdana at the 9px minimum, plus the cell's
+// insets and a little room for rounding. The temporary width applies only
+// after Player gives way for space and never changes the saved widths.
+function playerHudContentFloor(key) {
+  const pinned = playerHudColumnMinPx.get(key) || 0;
+  return key === "civ" && playerHudShedColumns.has("player") && state?.players?.some(compactStrategyName)
+    ? Math.max(92, pinned) : pinned;
+}
+
 function playerHudColumnMinExpr(column) {
-  const fitted = playerHudColumnMinPx.get(column.key);
+  const fitted = playerHudContentFloor(column.key);
   return fitted > 0 ? `max(var(${column.min}), ${fitted}px)` : `var(${column.min})`;
 }
 
@@ -3172,7 +3179,7 @@ function syncPlayerHudColumnGrips() {
 // any content-fitted pixel floor the viewer has pinned on it.
 function playerHudColumnFloor(column, style) {
   return Math.max(8, parseFloat(style.getPropertyValue(column.min)) || 8,
-    playerHudColumnMinPx.get(column.key) || 0);
+    playerHudContentFloor(column.key));
 }
 
 // Both sides of a seam as they are rendering right now, with the floors
@@ -3651,6 +3658,7 @@ const RESPONSIVE_TEXT_RULES = [
   // city's name reuses .diplomacy-civ under its seat and is fitted on its
   // own, or one long city would shrink every civilization on the table.
   {selector:"#playerhud .diplomacy-civ-link .diplomacy-civ", min:9, max:13, exact:true, together:true},
+  {selector:"#playerhud .civ-strategy-name", min:9, max:10, exact:true, together:true},
   {selector:"#playerhud .hud-city-name .diplomacy-civ", min:9, max:13, exact:true},
   {selector:"#playerhud .diplomacy-leader-name", min:9, max:13, exact:true, together:true},
   // Two lines to a name (`seatPlayerLines`), and 26px of row to hold them.
@@ -28071,7 +28079,10 @@ function drawPlayerHud() {
       const agendaText = p.agenda
         ? ` · ${p.agenda.name}${shownStance ? ` (${shownStance} of ${whom})` : ""}: ${p.agenda.description}`
         : "";
-      const civTitle = `${empireTitle}${teamWord && ` · ${teamWord}`}${shownStance ? ` · ${leader} ${shownStance} of ${whom}` : ""}`;
+      const playerName = seatPlayerName(p);
+      const compactName = playerHudShedColumns.has("player") ? compactStrategyName(p) : "";
+      const civTitle = empireTitle + (compactName ? ` · ${playerName}` : "") +
+        (teamWord && ` · ${teamWord}`) + (shownStance ? ` · ${leader} ${shownStance} of ${whom}` : "");
       const age = ["heroic", "golden", "normal", "dark"].includes(p.age) ? p.age : "";
       const ageLabel = age ? titleCase(age) : "—";
       const ageTitle = age ? `${ageLabel} Age` : "Age unavailable";
@@ -28082,10 +28093,6 @@ function drawPlayerHud() {
       // live grand strategy selected inside this particular match.
       const startPct = oddsPct(p.odds_start);
       const nowPct = oddsPct(p.odds_now);
-      // A seat somebody is playing is a player of its own: this game
-      // registered a new one for it rather than lending it an agent's name,
-      // so the row says who you are and what you are defending.
-      const playerName = seatPlayerName(p);
       // A Civ AI Agent brings its published rating to the seat and nothing
       // rates a person, so the tooltip says who is here and, for an agent,
       // what it is rated and what that was worth when the table sat down.
@@ -28138,8 +28145,9 @@ function drawPlayerHud() {
           case "civ":
             return `<button class="diplomacy-identity diplomacy-civ-link" data-hud-col="civ" data-hud-action="capital" data-hud-civ="${p.id}" ` +
               `title="${escapeAttr(civTitle)}" aria-label="${escapeAttr(civTitle)}"${capital ? "" : " disabled"}>` +
-              `<span class="diplomacy-identity-field">${agendaGlyph}` +
-              `<span class="diplomacy-civ">${p.id === acting && highlightActing ? "◉ " : ""}${p.civ}</span></span></button>`;
+              `<span class="diplomacy-identity-field${compactName ? " with-strategy" : ""}">${agendaGlyph}` +
+              `<span class="diplomacy-civ">${p.id === acting && highlightActing ? "◉ " : ""}${p.civ}</span>` +
+              (compactName ? `<span class="civ-strategy-name">${escapeAttr(compactName)}</span>` : "") + "</span></button>";
           case "leader":
             return `<button class="diplomacy-identity diplomacy-leader-link" data-hud-col="leader" ${dossierAttrs}>` +
               `<span class="diplomacy-identity-field"><span class="diplomacy-leader-name">${leader}</span></span>` +

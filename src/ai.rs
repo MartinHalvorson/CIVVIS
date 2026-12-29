@@ -3448,13 +3448,22 @@ impl BasicAi {
         let latest_allowed_era = earliest_incomplete_era
             .map(|era| era.saturating_add(RESEARCH_ERA_WINDOW.saturating_sub(1)));
 
-        g.available_techs(pid)
-            .into_iter()
-            .filter(|tech| {
-                latest_allowed_era
-                    .is_none_or(|era| g.rules.techs.get(tech).is_some_and(|spec| spec.era <= era))
-            })
-            .collect()
+        let in_window = |tech: &Name| {
+            latest_allowed_era
+                .is_none_or(|era| g.rules.techs.get(tech).is_some_and(|spec| spec.era <= era))
+        };
+        let mut open = g.available_techs(pid);
+        if AdvancedAi::host_answers_research(g, pid) {
+            // A technology the live host hides, or another mod took out, is
+            // never researched and holds the window where it is. With nothing
+            // in it that the host offers, take what it does offer.
+            open.retain(|tech| AdvancedAi::host_offers_research(g, pid, *tech));
+            if !open.iter().any(in_window) {
+                return open;
+            }
+        }
+        open.retain(in_window);
+        open
     }
 
     fn civic_step_toward(g: &Game, avail: &[Name], goal: Option<&str>) -> Option<Name> {

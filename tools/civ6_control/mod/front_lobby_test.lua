@@ -950,7 +950,7 @@ do
 			["6"] = "DIFFICULTY_PRINCE" },
 		ModesOff = true,
 	}
-	local names = { [1] = "CIVVIS LeapOfFaith", [2] = "CIVVIS TouristTrap", [3] = "CIVVIS JackOfAllTrades" }
+	local names = { [1] = "CIVVIS LeapOfFaith", [2] = "CIVVIS CultureShock", [3] = "CIVVIS JackOfAllTrades" }
 	local rows = { [0] = HUMAN, [1] = AI, [2] = AI, [3] = AI, [4] = CLOSED, [5] = CLOSED, [6] = CLOSED }
 	local P = page()
 	local readyBtn = { IsHidden = function() return false end, IsDisabled = function() return false end }
@@ -998,7 +998,7 @@ do
 	local r = menu.rows
 	check(r[0].status == HUMAN and r[1].status == HUMAN and r[2].status == HUMAN and r[3].status == HUMAN,
 		"crowded: row 0 (human) and rows 1..3 (CIVVIS) are SS_TAKEN")
-	check(r[1].name == "CIVVIS LeapOfFaith" and r[2].name == "CIVVIS TouristTrap"
+	check(r[1].name == "CIVVIS LeapOfFaith" and r[2].name == "CIVVIS CultureShock"
 		and r[3].name == "CIVVIS JackOfAllTrades",
 		"crowded: top 3 CIVVIS agents named cleanly")
 	check(r[4].status == AI and r[5].status == AI and r[6].status == AI

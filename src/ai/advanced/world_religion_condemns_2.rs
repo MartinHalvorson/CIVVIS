@@ -49,7 +49,7 @@ impl AdvancedAi {
     /// Identifies the single highest-threat rival religion on the board for
     /// coordinated `world_religion` option B voting. Returns `None` when the
     /// gene is off, Religious Victory is off, or no met rival has founded a
-    /// distinct religion.
+    /// distinct religion that our own table does not play for.
     pub(crate) fn leading_religious_threat_faith(
         &self,
         g: &Game,
@@ -73,7 +73,7 @@ impl AdvancedAi {
             let Some(faith) = player.religion.as_deref() else {
                 continue;
             };
-            if own_faith == Some(faith) {
+            if own_faith == Some(faith) || self.is_our_tables_faith(g, founder) {
                 continue;
             }
             let (majors_converted, living_majors) = self.religious_conversion_tally(g, founder);
