@@ -1050,7 +1050,7 @@
         <li><a href="#civ-step-techs" style="--from: 1; --to: 250"><span class="civ-step-n">4</span> <span class="civ-step-name">Which techs to research first</span> <span class="civ-step-turns">Turns 1&#8211;250</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
         <li><a href="#civ-step-cards" style="--from: 9; --to: 250"><span class="civ-step-n">5</span> <span class="civ-step-name">Which policy cards to slot</span> <span class="civ-step-turns">Turns 9&#8211;250</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
         <li><a href="#civ-step-faith" style="--from: 10; --to: 60"><span class="civ-step-n">6</span> <span class="civ-step-name">A pantheon, and a religion or none</span> <span class="civ-step-turns">Turns 10&#8211;60</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
-        <li><a href="#civ-step-invaded" style="--from: 30; --to: 150"><span class="civ-step-n">7</span> <span class="civ-step-name">Holding the land when a neighbour invades</span> <span class="civ-step-turns">Turns 30&#8211;150</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
+        <li><a href="#civ-step-invaded" style="--from: 30; --to: 150"><span class="civ-step-n">7</span> <span class="civ-step-name">Holding the land when a neighbor invades</span> <span class="civ-step-turns">Turns 30&#8211;150</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
         <li><a href="#civ-step-science" style="--from: 50; --to: 150"><span class="civ-step-n">8</span> <span class="civ-step-name">Keeping up with the leader&#8217;s science</span> <span class="civ-step-turns">Turns 50&#8211;150</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
         <li><a href="#civ-step-victory" style="--from: 100; --to: 250"><span class="civ-step-n">9</span> <span class="civ-step-name">Which victory to race for<span class="civ-step-ext" aria-hidden="true">&#8599;</span></span> <span class="civ-step-turns">Turns 100&#8211;250</span><span class="civ-step-track" aria-hidden="true"><span class="civ-step-bar"></span></span></a></li>
       </ol>
@@ -1284,7 +1284,7 @@
              that a civ is first invaded by another civ and add to civ
              analytics". -->
         <header class="civ-step" id="civ-step-invaded">
-          <h3 class="civ-step-title"><span class="civ-step-n">7</span> <span>Holding the land when a neighbour invades <span class="civ-step-turns">turns 30&#8211;150</span></span></h3>
+          <h3 class="civ-step-title"><span class="civ-step-n">7</span> <span>Holding the land when a neighbor invades <span class="civ-step-turns">turns 30&#8211;150</span></span></h3>
           <p class="civ-step-why">The Deity AI fields armies early. <a href="../unreviewed-gen-ai-charts/#civ-attacks">A declared friend hardly ever attacks.</a></p>
         </header>
         <section class="res-section" id="civ-invaded" aria-labelledby="civ-invaded-title">
@@ -1565,7 +1565,7 @@
         ? best[0].map(name).join(", ") + " wins " + (best[2] / best[1] > best[3] / 1000 ? "more" : "less") + " often than luck explains: " + pct(best[2] / best[1]) + " of " + fmt(best[1]) + " games, par " + pct(best[3] / 1000) + "."
         : "No opening clearly wins more. Of " + fmt(tested) + " with " + fmt(least) + " games or more, " + (apart ? fmt(apart) + (apart === 1 ? " stands" : " stand") : "none stands")
           + " apart from par" + (apart ? "; luck alone gives about " + fmt(Math.max(1, Math.round(tested / 20))) + "." : ".");
-      document.getElementById("res-builds-say").append(...(answer ? [el("b", "civ-says", answer)] : []),
+      document.getElementById("res-builds-say").append(...(answer ? [el("b", "civ-says", answer), " "] : []),
         "Dot: win rate. Bar: its 95% range. Line: par, what the same weeks\u2019 games won.");
       document.getElementById("res-builds-luck").textContent = tested
         ? "Par is the win rate of the games begun the same week with the same victories on and the same one aimed for. An opening is called better or worse when it is further from par than luck would put any of the " + fmt(tested) + " compared." : "";
@@ -2072,7 +2072,7 @@
         const total = spans.reduce((s, b) => s + b.games, 0), won = spans.reduce((s, b) => s + b.wins, 0);
         const words = WORDS[city];
         const answer = says(city, tally);
-        sub.replaceChildren(...(answer ? [el("b", "civ-says", answer)] : []),
+        sub.replaceChildren(...(answer ? [el("b", "civ-says", answer), " "] : []),
           words.sub + "." + (total ? " All " + plural(total, one, many) + ": " + pct(won / total) + ". Line: par, "
             + (pick.games === "self" ? "one player in six." : "what the same weeks\u2019 games won.") : ""));
         if (!total) {
@@ -2189,7 +2189,7 @@
           : say + pct(yes[1] / yes[0]) + " won with a religion, " + pct(no[1] / no[0]) + " without" + told(yes, no));
         const answer = split.length > 1 ? split.map(([aim, say]) => against(say + ", ", c.aimed[aim + "/yes"], c.aimed[aim + "/no"])).filter(Boolean).join(" ")
           : against("", c.religion.yes, c.religion.no);
-        document.getElementById("civ-religion-say").replaceChildren(...(answer ? [el("b", "civ-says", answer)] : []),
+        document.getElementById("civ-religion-say").replaceChildren(...(answer ? [el("b", "civ-says", answer), " "] : []),
           "Dot: win rate. Bar: its 95% range. Line: par, " + (pick.games === "self" ? "one player in six." : "what the same weeks\u2019 games won."));
         const rowsOf = (key) => split.map(([aim, , name]) => [name, ...(c.aimed[aim + "/" + key] || [0])]).filter((r) => r[1]);
         const top = reach([...rowsOf("yes"), ...rowsOf("no")]);
@@ -2418,7 +2418,7 @@
         const listed = everything.cards || q || filterState.cardSlot !== "all" ? filtered : filtered.filter((r) => r.g >= FEW).slice(0, TOP_CARDS);
         const by = key === "any" ? "win rate at any turn" : key === "edge" ? "the edge outside its margin" : "win rate in " + spanWords(key);
         const answer = clearly(rows.filter((r) => r.g >= FEW), "", "No card", "card");
-        sub.replaceChildren(...(answer ? [el("b", "civ-says", answer)] : []), "Edge: points above par, the win rate of the games that could slot the card. Grey could be luck. "
+        sub.replaceChildren(...(answer ? [el("b", "civ-says", answer), " "] : []), "Edge: points above par, the win rate of the games that could slot the card. Grey could be luck. "
           + plural(C.games, "game", "games") + ", best first by " + by + ".");
         // The spans some game was still being played in: the rest are empty.
         const played = 1 + base.reduce((last, [g], s) => (g ? s : last), 0);
@@ -2640,8 +2640,8 @@
         const listed = everything.techs || tq ? filtered : filtered.slice(0, TOP_TECHS);
         const answer = clearly(rows.filter((r) => r.paid && r.ge >= FEW && r.gl >= FEW).map((r) => ({ name: r.name, ...r.paid })),
           "Taken early, ", "No tech’s place in the order", "tech’s place");
-        sub.replaceChildren(...(answer ? [el("b", "civ-says", answer)] : []), plural(T.games, "game", "games") + " · "
-          + { order: "first researched first", before: "the techs most often ahead of the others first", ahead: "the techs taken furthest ahead of their place in the tree first", early: "the clearest edge when early first, though one in twenty is coloured by luck" }[key]
+        sub.replaceChildren(...(answer ? [el("b", "civ-says", answer), " "] : []), plural(T.games, "game", "games") + " · "
+          + { order: "first researched first", before: "the techs most often ahead of the others first", ahead: "the techs taken furthest ahead of their place in the tree first", early: "the clearest edge when early first, though one in twenty is colored by luck" }[key]
           + ". The bar is the middle half of the games’ places in the order, the mark the median.");
         let techSearch = existingSearch;
         if (sortsBar && !techSearch) {
@@ -2918,7 +2918,7 @@
         sub.prepend(el("b", "civ-says", first
           ? first.name + " wins " + (rate > first.par ? "more" : "less") + " often than luck explains: " + pct(rate) + ", par " + pct(first.par) + "."
           : spread.odds < 0.05 ? "Some civs win more: the rates spread wider than luck gives. No one civ clearly leads."
-            : "No civ clearly wins more: the rates spread no wider than luck gives."));
+            : "No civ clearly wins more: the rates spread no wider than luck gives."), " ");
       }
       card.querySelector("[data-rank-note]").textContent = plural(civs.games, "finished game", "finished games")
         + (civs.through ? " through " + day(civs.through) : "") + "; "
@@ -2945,7 +2945,7 @@
       if (uneven) card.querySelector(".rank-sub").prepend("+ marks the " + plural(with_.length, "civ", "civs")
         + " the simulator gave a yield in every city that Civilization VI does not: they won " + pct(won(with_)) + ", the others " + pct(won(without)) + ". ");
       if (most !== least) card.querySelector(".rank-sub").prepend(el("b", "civ-says",
-        most[0] + " wins most, " + pct(most[2] / most[1]) + "; " + least[0] + " least, " + pct(least[2] / least[1]) + "."));
+        most[0] + " wins most, " + pct(most[2] / most[1]) + "; " + least[0] + " least, " + pct(least[2] / least[1]) + "."), " ");
       const rows = selfCivs.rows.map((row, i) => {
         const [name, seats, wins] = row;
         const item = civRow(i, name, wins, seats - wins, name + ": " + plural(wins, "win", "wins") + " in " + plural(seats, "game", "games"));
