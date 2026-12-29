@@ -403,14 +403,14 @@ do
         {ImprovementType = "IMPROVEMENT_INDUSTRY", Buildable = true},
         {ImprovementType = "IMPROVEMENT_MINE", Buildable = true, PrereqTech = "TECH_MINING"},
         {ImprovementType = "IMPROVEMENT_FARM", Buildable = true},
-        {ImprovementType = "IMPROVEMENT_GHOST", Buildable = true, PrereqTech = "TECH_MOD_DELETED"},
+        {ImprovementType = "IMPROVEMENT_SOLAR_FARM", Buildable = true, PrereqTech = "TECH_SATELLITES"},
     })
     info.Improvement_ValidBuildUnits = rows("Row", {
         {Row = 1, ImprovementType = "IMPROVEMENT_FISHING_BOATS", UnitType = "UNIT_BUILDER"},
         {Row = 2, ImprovementType = "IMPROVEMENT_INDUSTRY", UnitType = "UNIT_BUILDER"},
         {Row = 3, ImprovementType = "IMPROVEMENT_MINE", UnitType = "UNIT_BUILDER"},
         {Row = 4, ImprovementType = "IMPROVEMENT_FARM", UnitType = "UNIT_BUILDER"},
-        {Row = 5, ImprovementType = "IMPROVEMENT_GHOST", UnitType = "UNIT_BUILDER"},
+        {Row = 5, ImprovementType = "IMPROVEMENT_SOLAR_FARM", UnitType = "UNIT_BUILDER"},
     })
     info.Improvements_MODE = rows("ImprovementType", {
         {ImprovementType = "IMPROVEMENT_INDUSTRY", Industry = true, Corporation = false},
@@ -418,7 +418,7 @@ do
     info.Improvement_ValidResources = rows("Row", {
         {Row = 1, ImprovementType = "IMPROVEMENT_FISHING_BOATS", ResourceType = "RESOURCE_AMBER", MustRemoveFeature = false},
         {Row = 2, ImprovementType = "IMPROVEMENT_INDUSTRY", ResourceType = "RESOURCE_AMBER", MustRemoveFeature = false},
-        {Row = 3, ImprovementType = "IMPROVEMENT_GHOST", ResourceType = "RESOURCE_AMBER", MustRemoveFeature = false},
+        {Row = 3, ImprovementType = "IMPROVEMENT_SOLAR_FARM", ResourceType = "RESOURCE_AMBER", MustRemoveFeature = false},
         {Row = 4, ImprovementType = "IMPROVEMENT_MINE", ResourceType = "RESOURCE_AMBER", MustRemoveFeature = false},
     })
     info.Resources = rows("ResourceType", {

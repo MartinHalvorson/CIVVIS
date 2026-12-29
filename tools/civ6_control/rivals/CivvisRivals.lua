@@ -189,14 +189,13 @@ local function assess(player, turn, entry)
     s.age = math.floor(100 * math.max(0, turn - GameConfiguration.GetStartTurn()) / config.speed)
     -- Base/Assets/Configuration/Data/SetupParameters.xml:39-40,110,172-174:
     -- GAME_MAX_TURNS stays 500 at every speed unless GAME_TURN_LIMIT is TURNLIMIT_CUSTOM.
+    -- GAME_TURN_LIMIT is hashed (Hash="1"); match string, signed, and unsigned Civ VI MakeHash values
+    -- (DB.MakeHash exists only in the interface context, not in the gameplay engine).
     local limitMode = GameConfiguration.GetValue and GameConfiguration.GetValue("GAME_TURN_LIMIT")
-    local function isLimit(name)
-        return limitMode == name or (DB and DB.MakeHash and limitMode == DB.MakeHash(name))
-    end
     local cap
-    if limitMode ~= nil and isLimit("TURNLIMIT_NONE") then
+    if limitMode == "TURNLIMIT_NONE" or limitMode == -2137446946 or limitMode == 2157520350 then
         cap = 0
-    elseif limitMode ~= nil and isLimit("TURNLIMIT_GAMESPEED") then
+    elseif limitMode == "TURNLIMIT_GAMESPEED" or limitMode == -554045265 or limitMode == 3740922031 then
         local speedRow = GameInfo.GameSpeeds and GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()]
         if speedRow and GameInfo.GameSpeed_Turns then
             local total = 0

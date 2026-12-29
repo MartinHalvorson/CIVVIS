@@ -1121,8 +1121,9 @@ do
         })
         h.info.Resources = named("ResourceType", {
             {ResourceType = "RESOURCE_AMBER", ResourceClassType = "RESOURCECLASS_LUXURY"},
-            {ResourceType = "RESOURCE_GHOST", ResourceClassType = "RESOURCECLASS_STRATEGIC", PrereqTech = "TECH_MOD_DELETED"},
+            {ResourceType = "RESOURCE_URANIUM", ResourceClassType = "RESOURCECLASS_STRATEGIC", PrereqTech = "TECH_FUTURE_TECH"},
         })
+        h.info.Technologies.TECH_FUTURE_TECH = nil
         h.info.Features = named("FeatureType", {})
         local amber = {GetIndex = constant(1), GetOwner = constant(1), IsHills = constant(false),
             GetResourceType = constant(0), GetFeatureType = constant(-1), GetImprovementType = constant(-1), GetDistrictType = constant(-1)}

@@ -2843,7 +2843,7 @@ local function modCompat()
     -- Missing vanilla rows (deleted Temple, deleted Settler, dangling BuildingReplaces, CostMultiplier = 0) never crash.
     local res = world("holy")
     res.info.Buildings = {}
-    res.info.BuildingReplaces = rows({{CivUniqueBuildingType = "BUILDING_DELETED", ReplacesBuildingType = "BUILDING_TEMPLE"}})
+    res.info.BuildingReplaces = rows({{CivUniqueBuildingType = "BUILDING_STAVE_CHURCH", ReplacesBuildingType = "BUILDING_TEMPLE"}})
     res.info.Units = {}
     res.info.GameSpeeds = {[1] = {CostMultiplier = 0}}
     res:addCity(1)

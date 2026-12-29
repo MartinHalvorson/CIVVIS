@@ -111,7 +111,7 @@ assert(#wrong == 0, "nobody defines " .. table.concat(wrong, ", "))
 -- it. On 2026-12-26 the interface script began to ask for ContextPtr, which that check did not have. It stopped every game
 -- on the first line, and nobody saw it. So each name the two scripts read is one play.lua has, or stands here: the scripts
 -- ask whether it is there first, or read it in a trade with a person, which that check never holds.
-local absent = set("CityProductionDirectives DB DealAgreementTypes DealValidationResult GameCapabilities LuaEvents PlayerOperations UI")
+local absent = set("CityProductionDirectives DealAgreementTypes DealValidationResult GameCapabilities LuaEvents PlayerOperations UI")
 if not built then
     local file = assert(io.open("tools/civ6_control/rivals/play.lua"))
     local offline = "\n" .. file:read("*a")
