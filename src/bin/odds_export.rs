@@ -5,8 +5,18 @@
 //! Each line is one complete game, so calibration and holdout splits can keep
 //! every seat and turn of a game together. Mercy is disabled: the forecast
 //! being measured must never manufacture its own target.
+//!
+//! `--controller roster` seats the rated Civ AI Agents instead of one script,
+//! dealt as the Elo tables deal them, each sitting down at its published
+//! rating. `--rungs prince,king,deity` turns the tables through those rungs:
+//! at any but Prince the reference agent sits alone with the rung's AI bonuses
+//! and the agents play on a person's terms. `--brief true` leaves out the
+//! forecaster's own readings and keeps what Game Elo is fitted on
+//! (`tools/game_elo`).
 use civvis::ai::{AdvancedAi, Ai, BasicAi};
-use civvis::game::{Action, Game, GameOptions};
+use civvis::game::{Action, Game, GameOptions, VictoryConditions};
+use civvis::setup::MapSize;
+use civvis::strategies::{self, CIV6_REFERENCE, PRINCE};
 use serde_json::{json, Value};
 use std::io::{self, Write};
 use std::sync::Mutex;
@@ -93,6 +103,82 @@ fn snapshot(game: &Game, clock_growth: &[f64]) -> Value {
         })
         .collect();
     json!({"turn": game.turn, "terminal": game.winner.is_some(), "seats": seats})
+}
+
+/// What a corpus calls a seat of the site's house rivals.
+const HOUSE: &str = "house";
+
+/// What Game Elo is fitted on: each seat's position as the standings publish
+/// it, and the published clock of each road to a win.
+fn brief(game: &Game, ratings: &[f64]) -> Value {
+    let odds = civvis::odds::table(game, |pid| ratings[pid]);
+    let leading_score = game
+        .players
+        .iter()
+        .filter(|player| player.is_major())
+        .map(|player| game.team_score_rank_key(player.id).0)
+        .max()
+        .unwrap_or(0);
+    let seats: Vec<Value> = odds
+        .iter()
+        .map(|(pid, odds)| {
+            let player = &game.players[*pid];
+            if !player.alive {
+                return json!({"alive": false, "start": odds.start, "now": odds.now,
+                    "handicap": odds.handicap_elo});
+            }
+            let cities = game.player_city_ids(*pid);
+            let mut yields = [0.0; 6];
+            let mut population = 0;
+            for cid in &cities {
+                let y = game.city_yields(*cid);
+                let row = [y.food, y.production, y.gold, y.science, y.culture, y.faith];
+                for (sum, value) in yields.iter_mut().zip(row) {
+                    *sum += value;
+                }
+                population += game.cities[cid].pop;
+            }
+            let races = game.victory_races(*pid, leading_score);
+            let clocks: std::collections::BTreeMap<&str, f64> =
+                AdvancedAi::victory_clocks(game, *pid)
+                    .into_iter()
+                    .filter_map(|clock| Some((clock.target.as_str(), clock.finish_turn?)))
+                    .collect();
+            json!({
+                "alive": true, "start": odds.start, "now": odds.now,
+                "handicap": odds.handicap_elo, "standing": odds.standing_elo,
+                "race": odds.race_pct, "score": game.score(*pid),
+                "military": game.military_power(*pid), "cities": cities.len(),
+                "pop": population, "yields": yields, "techs": player.techs.len(),
+                "civics": player.civics.len(),
+                "races": [races.science, races.culture, races.religious,
+                          races.diplomatic, races.domination],
+                "dvp": player.dvp, "tourism": game.tourism_per_turn(*pid),
+                "clocks": clocks,
+            })
+        })
+        .collect();
+    json!({"turn": game.turn, "seats": seats})
+}
+
+/// `science,culture,...` as the victories a game can end by; empty is all six.
+fn victories(named: &str) -> VictoryConditions {
+    let on = |lane: &str| named.is_empty() || named.split(',').any(|word| word == lane);
+    for word in named.split(',').filter(|word| !word.is_empty()) {
+        assert!(
+            ["science", "culture", "religious", "diplomatic", "domination", "score"]
+                .contains(&word),
+            "unknown victory {word}"
+        );
+    }
+    VictoryConditions {
+        science: on("science"),
+        culture: on("culture"),
+        religious: on("religious"),
+        diplomatic: on("diplomatic"),
+        domination: on("domination"),
+        score: on("score"),
+    }
 }
 
 /// Read-only replay against a recorded host outcome. The counterfactual clears
@@ -183,6 +269,10 @@ fn main() {
         "--human-seat",
         "--replay",
         "--clock-growth",
+        "--rungs",
+        "--house",
+        "--victories",
+        "--brief",
     ];
     let (pairs, remainder) = args[1..].as_chunks::<2>();
     assert!(remainder.is_empty(), "every option needs a value");
@@ -200,9 +290,24 @@ fn main() {
     let first_seed: u64 = number(&args, "--start-seed", "940000");
     let players: usize = number(&args, "--players", "4");
     let turns: u32 = number(&args, "--turns", "220");
-    let width: i32 = number(&args, "--width", "32");
-    let height: i32 = number(&args, "--height", "22");
-    let city_states: usize = number(&args, "--city-states", "2");
+    let controller = option(&args, "--controller", "basic");
+    let roster = controller == "roster";
+    // A table of agents is the size's own world unless told otherwise.
+    let size = MapSize::for_players(players);
+    let own = |stock: i32, scripted: &str| {
+        if roster {
+            stock.to_string()
+        } else {
+            scripted.to_string()
+        }
+    };
+    let width: i32 = number(&args, "--width", &own(size.width, "32"));
+    let height: i32 = number(&args, "--height", &own(size.height, "22"));
+    let city_states: usize = number(
+        &args,
+        "--city-states",
+        &own(size.default_city_states as i32, "2"),
+    );
     let every: u32 = number(&args, "--every", "10");
     let clock_growth: Vec<f64> = option(&args, "--clock-growth", "0")
         .split(',')
@@ -213,7 +318,16 @@ fn main() {
         replay(&option(&args, "--replay", ""), every, &clock_growth);
         return;
     }
-    let controller = option(&args, "--controller", "basic");
+    let short: bool = number(&args, "--brief", "false");
+    let rungs: Vec<String> = option(&args, "--rungs", PRINCE)
+        .split(',')
+        .map(str::to_string)
+        .collect();
+    // How many seats of each table the site's house rivals take: the fleet that
+    // plays against a person, which nothing rates.
+    let house: usize = number(&args, "--house", "0");
+    assert!(house == 0 || roster && house < players, "--house wants a roster table");
+    let open = victories(&option(&args, "--victories", ""));
     let difficulty = option(&args, "--difficulty", "prince");
     let speed = option(&args, "--speed", "online");
     let map = option(&args, "--map", "tennis_ball");
@@ -221,7 +335,11 @@ fn main() {
     let human_seat =
         (human_seat != "none").then(|| human_seat.parse::<usize>().expect("invalid human seat"));
     assert!(games > 0 && jobs > 0 && every > 0 && turns > 0);
-    assert!(matches!(controller.as_str(), "basic" | "advanced"));
+    assert!(matches!(
+        controller.as_str(),
+        "basic" | "advanced" | "roster"
+    ));
+    assert!(!short || roster, "--brief reads rated seats");
     assert!(human_seat.is_none_or(|pid| pid < players));
     assert!(
         civvis::setup::GameSpeed::from_id(&speed).is_some(),
@@ -237,6 +355,32 @@ fn main() {
         options.map_script = map_script;
         options.human_seats.extend(human_seat);
         options.randomize_civs = true;
+        options.victory_conditions = open.clone();
+        // The rung's reference agent sits alone, its seat moving round the
+        // table, as an Elo rung table seats it.
+        let rung = &rungs[index % rungs.len()];
+        let alone = (roster && rung != PRINCE).then_some((index / rungs.len()) % players);
+        let mut seats: Vec<&str> = Vec::new();
+        if roster {
+            options.difficulty = rung.clone();
+            options.barbarian_difficulty = "deity".to_string();
+            options.fixed_barbarian_level = true;
+            seats = strategies::dealt(first_seed, index, players);
+            if let Some(alone) = alone {
+                seats[alone] = CIV6_REFERENCE;
+                let others = (0..players).filter(|seat| *seat != alone);
+                options.human_seats.extend(others);
+            }
+        }
+        // The rated agents move round the table, so no one always sits first.
+        for guest in 0..house {
+            seats[(index + guest) % players] = HOUSE;
+        }
+        let published = &strategies::published().ratings;
+        let ratings: Vec<f64> = seats
+            .iter()
+            .map(|id| published.get(*id).map_or(strategies::PRINCE_ELO, |r| r.elo))
+            .collect();
         let mut game = Game::new_with(options);
         assert!(
             game.rules.difficulties.contains_key(difficulty.as_str()),
@@ -247,22 +391,50 @@ fn main() {
                 .into_iter()
                 .map(|ai| Box::new(ai) as Box<dyn Ai>)
                 .collect()
+        } else if roster {
+            let rows: Vec<_> = seats.iter().map(|id| strategies::find(id)).collect();
+            let mut fleet: Vec<Box<dyn Ai + Send>> = game
+                .players
+                .iter()
+                .map(|player| match rows.get(player.id).copied().flatten() {
+                    Some(row) => row.build(),
+                    None if player.is_major() => {
+                        let mut ai = AdvancedAi::new();
+                        ai.enable_site_deployment();
+                        ai.set_fog_honest(true);
+                        Box::new(ai) as Box<dyn Ai + Send>
+                    }
+                    None => Box::new(BasicAi::new()) as Box<dyn Ai + Send>,
+                })
+                .collect();
+            strategies::announce(&rows, &mut fleet);
+            fleet.into_iter().map(|ai| ai as Box<dyn Ai>).collect()
         } else {
             AdvancedAi::fleet(&game)
                 .into_iter()
                 .map(|ai| Box::new(ai) as Box<dyn Ai>)
                 .collect()
         };
-        game.set_fog_memory(false);
+        game.set_fog_memory(roster);
         game.set_war_ledger(false);
         let mut samples = Vec::new();
         let mut sampled_turn = None;
+        let mut fell: std::collections::BTreeMap<usize, u32> = Default::default();
         while game.winner.is_none() && game.turn <= game.max_turns {
             if sampled_turn != Some(game.turn)
                 && (game.turn == 1 || game.turn.is_multiple_of(every))
             {
-                samples.push(snapshot(&game, &clock_growth));
+                samples.push(if short {
+                    brief(&game, &ratings)
+                } else {
+                    snapshot(&game, &clock_growth)
+                });
                 sampled_turn = Some(game.turn);
+            }
+            for player in game.players.iter().filter(|player| player.is_major()) {
+                if !player.alive {
+                    fell.entry(player.id).or_insert(game.turn);
+                }
             }
             let pid = game.current;
             ais[pid].take_turn(&mut game, pid);
@@ -270,8 +442,13 @@ fn main() {
                 game.apply(pid, &Action::EndTurn).expect("end turn");
             }
         }
+        // The board the result was read on. The odds of a decided game say who
+        // won, so only what each seat had built is of use here.
+        let last = short.then(|| brief(&game, &ratings));
         let row = json!({
-            "schema": "civvis-odds-v1", "seed": seed, "players": players,
+            "schema": "civvis-odds-v1", "seed": seed,
+            "seats": seats, "ratings": ratings, "alone": alone, "fell": fell,
+            "last": last, "victories": game.victory_conditions, "players": players,
             "width": width, "height": height, "city_states": city_states,
             "max_turns": turns, "speed": game.speed, "difficulty": game.difficulty,
             "map": game.map_script.id(), "human_seat": human_seat,
