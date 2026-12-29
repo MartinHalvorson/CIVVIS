@@ -111,3 +111,59 @@ fn a_body_beyond_the_reach_is_not_called() {
         .is_empty());
     assert_eq!(g.units[&knight].pos, far);
 }
+
+#[test]
+fn large_no_barbarians_board_arms_falling_city_takers_with_parity() {
+    let mut g = Game::new_full(6, 74, 46, 377_302, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+        tile.hills = false;
+    }
+    g.found_city_for(0, (10, 10), None);
+    let target = g.found_city_for(1, (20, 10), None);
+    g.current = 0;
+    g.at_war.insert((0, 1));
+    g.players[0].explored.extend(g.map.tiles.keys().copied());
+    let city = g.cities.get_mut(&target).unwrap();
+    city.wall_hp = 0;
+    city.hp = 20;
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: Some(target),
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: 1,
+    };
+
+    let mut planning = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert!(!planning.falling_city_calls_the_takers);
+    planning.observe_air_assault_frame(BTreeSet::from([(20, 10)]), 3);
+    assert_eq!(
+        planning.falling_cities_calling(&g, 0, &plan),
+        vec![target],
+        "large No-Barbarians planning seat auto-arms falling-city-calls-the-takers"
+    );
+
+    let mut frozen = planning.clone();
+    frozen.rival_rules_frozen = true;
+    assert!(
+        frozen.falling_cities_calling(&g, 0, &plan).is_empty(),
+        "frozen rival keeps explicit opt-in parity"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        planning
+            .falling_cities_calling(&with_barbs, 0, &plan)
+            .is_empty(),
+        "Barbarian-active board keeps explicit opt-in parity"
+    );
+}

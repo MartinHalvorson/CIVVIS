@@ -185,6 +185,36 @@ fn religion_seat_defends_its_faith_is_opt_in() {
 }
 
 #[test]
+fn large_no_barbarians_board_arms_religion_seat_defends_its_faith_with_parity() {
+    let g = Game::new_full(6, 74, 46, 82_101, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+
+    let religion = AdvancedAi::targeting(VictoryTarget::Religion);
+    assert!(!religion.religion_seat_defends_its_faith);
+    assert!(
+        religion.religion_seat_or_domination(&g),
+        "Religion seat auto-arms founder faith defences on large No-Barbarians board"
+    );
+
+    let culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert!(!culture.religion_seat_or_domination(&g));
+
+    let mut frozen = religion.clone();
+    frozen.rival_rules_frozen = true;
+    assert!(
+        !frozen.religion_seat_or_domination(&g),
+        "frozen rival keeps explicit opt-in parity"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        !religion.religion_seat_or_domination(&with_barbs),
+        "Barbarian-active board keeps explicit opt-in parity"
+    );
+}
+
+#[test]
 fn initial_spread_precedes_reserve_in_a_mostly_unconverted_empire() {
     let (mut g, ai, home) = fixture();
     g.found_city_for(0, (4, 12), None);

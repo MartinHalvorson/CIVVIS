@@ -5,6 +5,12 @@
 use super::*;
 
 impl AdvancedAi {
+    /// Whether `religion-seat-defends-its-faith` is active on `g`: explicitly
+    /// armed, or auto-armed on large No-Barbarians planning boards.
+    pub(super) fn religion_seat_defends_its_faith_on(&self, g: &Game) -> bool {
+        self.religion_seat_defends_its_faith || self.large_no_barbarians_planning_game(g)
+    }
+
     /// The lanes whose founder defences run: Domination, and Religion with
     /// `religion-seat-defends-its-faith` (the Holy City guard and the
     /// founder's spreaders kept home read it; the defensive Inquisition and
@@ -12,7 +18,7 @@ impl AdvancedAi {
     pub(super) fn religion_seat_or_domination(&self, g: &Game) -> bool {
         match self.active_victory_target(g) {
             Some(VictoryTarget::Domination) => true,
-            Some(VictoryTarget::Religion) => self.religion_seat_defends_its_faith,
+            Some(VictoryTarget::Religion) => self.religion_seat_defends_its_faith_on(g),
             _ => false,
         }
     }
@@ -34,7 +40,7 @@ impl AdvancedAi {
         let lane = match self.active_victory_target(g) {
             Some(VictoryTarget::Domination) => true,
             Some(VictoryTarget::Diplomacy) => self.inquisition_defends_the_diplomat,
-            Some(VictoryTarget::Religion) => self.religion_seat_defends_its_faith,
+            Some(VictoryTarget::Religion) => self.religion_seat_defends_its_faith_on(g),
             _ => false,
         };
         if !lane || !g.victory_conditions.religious {
