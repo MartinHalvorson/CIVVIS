@@ -610,6 +610,65 @@ for _, embedded in ipairs({true, false}) do
 		end
 	end
 end
+-- MinimapPanel plays a sound on each change. An independent map layer
+-- left on between turns used to give two sounds per opponent. Cover it
+-- before any separate publication or draw. Yields are always private.
+for _, mode in ipairs({"pair", "publish", "frame", "early", "new", "refresh", "modal", "no hook", "observer", "city"}) do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	local hooks, ui = h.hooks, h.shared
+	local static = {"Hex_Coloring_Continent", "Hex_Coloring_Appeal_Level",
+		"Hex_Coloring_Owning_Civ", "Hex_Coloring_Government"}
+	local other = {"Yield_Icons", "City_Yields", "Hex_Coloring_Water_Availablity", "Hex_Coloring_Religion"}
+	local on, changes = {}, {}
+	for _, list in ipairs({static, other}) do
+		for _, name in ipairs(list) do on[name], changes[name] = true, 0 end
+	end
+	local function toggle(name, value)
+		changes[name] = changes[name] + 1
+		on[name] = value
+		if value then fire(hooks.layer, name) end
+	end
+	ui.UILens = {
+		CreateLensLayerHash = function(name) if changes[name] then return name end end,
+		IsLensActive = function(name) return name == "Default" and mode ~= "modal" end,
+		IsLayerOn = function(name) return on[name] end,
+		ToggleLayerOff = function(name) toggle(name, false) end,
+		ToggleLayerOn = function(name) toggle(name, true) end,
+	}
+	ui.UI.GetInterfaceMode = function() return "selection" end
+	if mode == "no hook" then ui.Events.GameCoreEventPublishComplete = nil end
+	if mode == "observer" then ui.Game.GetLocalObserver = function() return 3 end end
+	if mode == "city" then ui.UI.GetHeadSelectedCity = function() return {GetOwner=function() return 2 end} end end
+	if mode == "new" then on[static[1]] = false end
+	fire(hooks.loaded); h.toFirst()
+	h.agent.UI.RequestAction("end")
+	local open = h.X.CivvisSoloOpen
+	for _ = 1, 12 do h.frame(.05); if open.prepared then break end end
+	assert(open.paired and open.prepared and #h.sent == 0)
+	h.localPlayer = 1
+	if mode == "early" then fire(hooks.published) end
+	fire(hooks.changed, 1)
+	if mode == "publish" then fire(hooks.published) end
+	if mode == "frame" then h.frame(.05) end
+	if mode == "new" or mode == "refresh" then
+		toggle(static[1], true)
+		assert(not on[static[1]], "a new layer while the rival is local")
+	end
+	for _, name in ipairs(other) do assert(not on[name] and changes[name] == 1, mode .. name) end
+	local cover = mode ~= "pair" and mode ~= "new" and mode ~= "refresh"
+	if cover then for _, name in ipairs(static) do assert(not on[name], mode .. name) end end
+	h.localPlayer = 0
+	fire(hooks.changed, 0)
+	for _, name in ipairs(other) do assert(on[name] and changes[name] == 2, mode .. name) end
+	for i, name in ipairs(static) do
+		local count = cover and 2 or 0
+		if i == 1 and mode == "new" then count = 2 end
+		if i == 1 and mode == "refresh" then count = 3 end
+		assert(on[name] == (i ~= 1 or mode ~= "new") and changes[name] == count, mode .. name)
+	end
+	assert(#h.sent == 1 and h.sent[1].as == 1 and h.alpha == .7)
+end
+
 -- The last seat has no slot change to separate its last order from
 -- End Turn. On turn 214 the UI said idle before eight movement updates.
 for _, busy in ipairs({false, "brief", "stuck"}) do

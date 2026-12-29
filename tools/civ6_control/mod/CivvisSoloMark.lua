@@ -176,16 +176,23 @@ local LENS_LAYERS = {
 	"Power_Lens",
 };
 local yields, hidden = {}, {};
-local function hideYield(name)
+-- MinimapPanel.lua:449-491 plays a sound and repaints the map on
+-- each layer toggle. Only these four layers paint once on activation.
+-- Recheck the person's actual layers before borrowing the seat. Water
+-- can update on publication, and yields can update even earlier.
+local PAINT = { "Hex_Coloring_Continent", "Hex_Coloring_Appeal_Level",
+	"Hex_Coloring_Owning_Civ", "Hex_Coloring_Government" };
+local function hideYield(name, paint)
 	local layer = yields[name] or UILens.CreateLensLayerHash(name);
 	if layer == nil then return; end
 	yields[name] = layer;
 	local on = UILens.IsLayerOn(layer);
 	if hidden[layer] == nil then hidden[layer] = on; end
-	if on then UILens.ToggleLayerOff(layer); end
+	if on and not (paint and paint[layer]) then UILens.ToggleLayerOff(layer); end
 end
 local function restoreYield(layer)
-	if hidden[layer] then UILens.ToggleLayerOn(layer); end
+	local paint = view and view.paint;
+	if hidden[layer] and (not (paint and paint[layer]) or not UILens.IsLayerOn(layer)) then UILens.ToggleLayerOn(layer); end
 	hidden[layer] = nil;
 end
 
@@ -219,11 +226,21 @@ end
 -- SelectedUnit.lua:407-428 clears city selection on both player changes.
 -- Remember only the id while the person can still change their mind.
 local function inspect(open)
-	open.inspected = nil;
+	open.inspected, open.paint = nil, nil;
 	local city = UI.GetHeadSelectedCity and UI.GetHeadSelectedCity();
 	if city and city:GetOwner() == open.person and UI.GetInterfaceMode() == InterfaceModeTypes.SELECTION then
 		open.inspected = city:GetID();
 	end
+	if city or not Game.GetLocalObserver or Game.GetLocalObserver() ~= open.person
+			or not Events.GameCoreEventPublishComplete or not Events.LensLayerOn or not UILens
+			or not UILens.IsLensActive or not UILens.IsLensActive("Default")
+			or UI.GetInterfaceMode() ~= InterfaceModeTypes.SELECTION then return; end
+	local paint = {};
+	for _, name in ipairs(PAINT) do
+		local layer = yields[name] or UILens.CreateLensLayerHash(name);
+		if layer and UILens.IsLayerOn(layer) then paint[layer] = true; end
+	end
+	if next(paint) then open.paint = paint; end
 end
 local function reselect(open)
 	if UI.GetHeadSelectedCity() or UI.GetHeadSelectedUnit() or UI.GetInterfaceMode() ~= InterfaceModeTypes.SELECTION
@@ -248,7 +265,7 @@ end
 local function protect(brief)
 	X.CivvisSoloViewer, X.CivvisSoloRestore = view.me, restore;
 	if UILens then
-		for _, name in ipairs(LENS_LAYERS) do pcall(hideYield, name); end
+		for _, name in ipairs(LENS_LAYERS) do pcall(hideYield, name, brief and view.paint); end
 	end
 	if not brief and Options then
 		local ok, menu = pcall(menuUp);
@@ -264,11 +281,16 @@ local function endView()
 	view = nil;
 	if Controls.TurnWait ~= nil then Controls.TurnWait:SetHide(true); end
 end
-local function beginView(open, brief)
+local function beginView(open, brief, paint)
 	if cfg.RequireHarness ~= true then return; end
 	if view ~= nil and view.back then endView(); end
-	if view ~= nil then return; end
-	view = { me = open.person, layers = {}, dark = 0 };
+	if view ~= nil then
+		-- A publication or a draw can split the pair. Cover even the
+		-- old, already painted layers before letting Civ VI draw it.
+		if view.paint and not paint then view.paint = nil; protect(true); end
+		return;
+	end
+	view = { me = open.person, layers = {}, dark = 0, paint = paint };
 	protect(brief);
 	pcall(keys, true);
 	pcall(function()
@@ -609,7 +631,7 @@ if canPair then
 		Events.GameCoreEventPublishComplete.Add(function()
 			local open = X.CivvisSoloHandoff;
 			if open and open.paired and thisMark and X.CivvisSoloMark == thisMark
-					and not view and Game.GetLocalPlayer() == open.seat then
+					and (not view or view.paint) and Game.GetLocalPlayer() == open.seat then
 				beginView(open, true);
 			end
 		end);
@@ -626,7 +648,9 @@ if canPair then
 			open.returned = thisMark;
 			if open.inspected then pcall(reselect, open); end
 		elseif id == open.seat then
-			beginView(open, true);
+			-- Between callbacks in a single publication keep the person's
+			-- static paint. LensLayerOn still suppresses new activations.
+			beginView(open, true, open.paired and open.paint);
 			-- An embassy or denouncement queued with the switch can end
 			-- this turn itself. The UI can still say active after Civ VI
 			-- has disabled End Turn (ActionPanel.lua:152).
