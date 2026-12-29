@@ -29,8 +29,17 @@ Steam Workshop subscription, with no external app required.
   [How opponents choose strategies](#what-opponents-do)
 * **For maintainers & contributors:**
   [Building & verifying the Workshop item](#building-and-checking-the-item) ·
+  [Steam Workshop visual gallery](workshop_gallery/README.md) ·
   [Full Single Player engine architecture](#the-full-engine-in-single-player) ·
   [Desktop Hot Seat companion](#desktop-hot-seat-companion)
+
+### At a glance
+
+| How CIVVIS works vs. Firaxis & weight-tweak mods | Start in 3 steps inside Civ VI |
+| --- | --- |
+| ![How CIVVIS AI fix works](workshop_gallery/01-how-civvis-works.jpg) | ![Start your first game in 3 steps](workshop_gallery/02-three-step-setup.jpg) |
+| **Eight distinct AI strategies** | **Trained in our simulator, verified in real Civ VI** |
+| ![Eight distinct strategies](workshop_gallery/03-eight-strategies.jpg) | ![Real Civ VI and live browser simulator](workshop_gallery/04-real-civ6-and-simulator.jpg) |
 
 ### Version 15 in Single Player
 
@@ -256,7 +265,9 @@ Network games have none.
 ### Checking a CIVVIS opponent
 
 After playing a turn, open **Reports** (the scroll icon at the top right)
-and select **CIVVIS AI fix** under **Global**. The top line shows
+and click the CIVVIS button under **Global** (it reads **CIVVIS active** once
+the built-in planner is running, or **CIVVIS ready**, **CIVVIS app**, or
+**CIVVIS AI fix** depending on status). The top line shows
 your lineup. **Connected** means the game has asked AI fix for a strategy
 and received an answer in this session. Hover for the turn or a setup hint.
 No logs or additional downloads are needed.
@@ -301,8 +312,8 @@ local game with an Ancient Era start, the first reading depends on speed.
 **Early Elo** uses a small sample. Both readings measure how fast your
 empire is developing. Early leads often reverse.
 
-For a breakdown, open **Reports → Global → CIVVIS AI fix → Your Elo**.
-The CIVVIS button may show the engine status, such as **CIVVIS active**.
+For a breakdown, open **Reports → Global**, click **CIVVIS active**
+(or **CIVVIS AI fix**), and select **Your Elo**.
 It compares your score, Science and Culture with Prince and Deity AI at
 the same stage and highlights your strongest measure. You can check before
 meeting anyone. Reopening either screen recalculates the estimate, including
@@ -970,9 +981,14 @@ and verify the first steps, links, formatting and version against Change Notes.
    `~/AI-fix-stage/upload-BUILD.json` records the upload. If it ends without an answer,
    run `check` before anything else: a second upload is a second update for every player.
 
-   An upload leaves the page's picture alone. `check` says whether there is one
-   (`"picture"`), and `workshop_upload.py cover` sends `rivals/preview.jpg` when there
-   is none. That makes no new version, so no player downloads anything.
+   An upload leaves the page's picture and preview gallery alone. `check` says
+   whether there is a cover picture (`"picture"`) and how many additional carousel
+   previews exist (`"gallery_count"`). Run `workshop_upload.py cover` to send
+   `rivals/preview.jpg` when there is no cover, and `workshop_upload.py gallery`
+   to attach the four visual explainer cards in `docs/workshop_gallery/`
+   (regenerated via `python3 tools/civ6_control/workshop_gallery.py`) when the
+   item has no gallery previews yet. Neither makes a new mod version, so no
+   player downloads anything.
    Use the checked uploader for public updates. Submitting the VDF directly
    with SteamCMD bypasses the release checks.
 2. Subscribe with no local copy or desktop controller.
