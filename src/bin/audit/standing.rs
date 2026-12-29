@@ -138,7 +138,7 @@ fn audit_reach(g: &Game, before: &Before, found: &mut Findings) {
             continue;
         }
         // A player's roads can be ahead of the world's era.
-        let mut route = before.steps_of(g, id);
+        let mut route = before.ground_walked(g, id);
         route.extend([from, unit.pos]);
         if route.into_iter().any(|pos| fast_ground(g, pos)) {
             continue;
