@@ -552,7 +552,8 @@ impl Turn<'_> {
             ai.food_focus_grows_the_small_city(),
             citizen_growth::ProductionLeans {
                 settler_pump: ai.settler_pump_leans_on_production(),
-                space_city: ai.space_city_leans_on_production(),
+                space_city: ai.space_city_leans_on_production()
+                    || ai.space_city_focus_auto_armed(&self.mirror.game),
                 diplo_wonder: ai.diplo_wonder_leans_on_production(),
                 capped_city: ai.capped_city_leans_on_production(),
             },
@@ -1577,7 +1578,8 @@ impl Turn<'_> {
         let kept = production_focus::keep_for_launch(
             &mut self.orders,
             state,
-            self.ai.space_city_leans_on_production(),
+            self.ai.space_city_leans_on_production()
+                || self.ai.space_city_focus_auto_armed(&mirror.game),
         );
         self.note("production_focus_kept_for_launch", kept);
         repeated_orders::drop_repeated_orders(
