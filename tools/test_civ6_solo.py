@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import civ6_solo as solo  # noqa: E402
-from civ6_control import rivals  # noqa: E402
+from civ6_control import rivals, steam_workshop  # noqa: E402
 
 MOD = HERE / "civ6_control" / "mod"
 
@@ -164,6 +164,7 @@ class InPlace(unittest.TestCase):
         self.scratch = tempfile.TemporaryDirectory()
         self.addCleanup(self.scratch.cleanup)
         self.root = Path(self.scratch.name)
+        self.subscribed = self.enterContext(mock.patch.object(steam_workshop, "subscribed", return_value=True))
         for target, name, value in ((solo.env, "scanned_user_mods_dir", lambda: self.root / "Mods"),
                                     (solo, "subscriptions", lambda: [self.root / "steam", self.root / "other"])):
             patch = mock.patch.object(target, name, value)
@@ -511,6 +512,37 @@ class InPlace(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "a different mod"):
             solo.solo.remove()
 
+    def test_a_download_without_a_subscription_cannot_retire_the_helper(self) -> None:
+        helper, _ = solo.mod_in_place(lambda _: None)
+        self.subscribed.assert_not_called()
+        cache = rivals.build(self.root / "other" / rivals.PUBLIC_ITEM)
+        before = solo._contents(helper)
+        self.subscribed.return_value = False
+        self.assertEqual(solo.mod_in_place(lambda _: None), (helper, False))
+        self.subscribed.assert_called_once_with(int(rivals.PUBLIC_ITEM))
+        self.assertEqual(solo._contents(helper), before)
+        self.subscribed.return_value = True
+        self.assertEqual(solo.mod_in_place(lambda _: None), (cache, True))
+        self.assertFalse(helper.exists())
+        self.subscribed.return_value = False
+        self.assertEqual(solo.mod_in_place(lambda _: None), (helper, True))
+        self.assertEqual(solo._contents(helper), before)
+        self.assertTrue((cache / rivals.MANIFEST).is_file())
+
+    def test_a_partial_cache_does_not_hide_or_duplicate_a_manual_install(self) -> None:
+        manual = rivals.build(self.root / "Mods" / rivals.PUBLIC_ITEM)
+        self.assertEqual(solo.mod_in_place(lambda _: None), (manual, False))
+        self.subscribed.assert_not_called()
+        cache = self.root / "steam" / rivals.PUBLIC_ITEM
+        cache.mkdir(parents=True)
+        (cache / "CivvisSetup.sql").write_text("partial")
+        self.subscribed.return_value = False
+        self.assertEqual(solo.mod_in_place(lambda _: None), (manual, False))
+        self.assertEqual((cache / "CivvisSetup.sql").read_text(), "partial")
+        self.subscribed.return_value = None
+        with self.assertRaisesRegex(SystemExit, "Multiple CIVVIS"):
+            solo.mod_in_place(lambda _: None)
+
     def test_a_library_listed_twice_is_one_subscription(self) -> None:
         item = rivals.build(self.root / "steam" / rivals.PUBLIC_ITEM)
         try:
@@ -518,6 +550,7 @@ class InPlace(unittest.TestCase):
         except OSError as error:
             self.skipTest(str(error))
         self.assertEqual(solo.mod_in_place(lambda _: None), (item, False))
+        self.subscribed.assert_called_once_with(int(rivals.PUBLIC_ITEM))
 
     def test_a_foreign_file_is_rejected_before_reading_its_contents(self) -> None:
         helper, _ = solo.mod_in_place(lambda _: None)

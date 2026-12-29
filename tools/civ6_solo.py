@@ -59,7 +59,7 @@ import civ6_hotseat as hotseat  # noqa: E402
 import hotseat_options  # noqa: E402
 import civ6_play as play  # noqa: E402
 import civ6_env as env  # noqa: E402
-from civ6_control import gamelock, install, player_mods, rivals, solo, watch  # noqa: E402
+from civ6_control import gamelock, install, player_mods, rivals, solo, steam_workshop, watch  # noqa: E402
 
 READ_S = 0.02
 #: `Status`, in the run's folder.
@@ -363,14 +363,22 @@ def mod_in_place(log) -> tuple[Path, bool]:
     folder Civ VI reads a player's mods from, else a mod of their own in that folder. Never
     both: two copies would each open every rival's turn."""
     own = solo.own_folder()
+    # Steam can keep a DownloadItem cache after an unsubscribe. Civ VI
+    # ignores it. As in rival_mods.own_subscribed, only a definite answer
+    # permits us to put a helper beside the downloaded files.
+    libraries = subscriptions()
+    cached = {root / rivals.PUBLIC_ITEM for root in libraries if (root / rivals.PUBLIC_ITEM).is_dir()}
+    ignore = {own}
+    if cached and steam_workshop.subscribed(int(rivals.PUBLIC_ITEM)) is False:
+        ignore.update(cached)
     # Steam may name the same library by a drive and by its link. Keep
     # the first spelling for the log, and count each real installation once.
     copies: dict[Path, Path] = {}
-    for root in (*subscriptions(), own.parent):
+    for root in (*libraries, own.parent):
         if root.is_dir():
             for name in (rivals.MANIFEST, "CivvisRivals.lua", "CivvisSetup.sql", f"{solo.BODY}.lua"):
                 for path in root.glob(f"*/{name}"):
-                    if path.parent != own:
+                    if path.parent not in ignore:
                         copies.setdefault(path.parent.resolve(), path.parent)
     if len(copies) > 1:
         raise SystemExit("Multiple CIVVIS AI fix copies found. Keep just one in Steam or Mods. "
