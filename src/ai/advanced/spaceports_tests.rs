@@ -265,3 +265,75 @@ fn admitted_spaceport_keeps_value_in_recovery_while_threatened_and_frozen_yield(
         "frozen rival chair retains historical Recovery Spaceport score: {frozen_score:.1}"
     );
 }
+
+#[test]
+fn large_science_empire_stages_third_pad_at_moon_and_fourth_at_exoplanet() {
+    let mut g = Game::new_full(2, 48, 30, 71_031, 250, 0, false);
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for i in 0..8 {
+        let q = 4 + (i % 4) * 8;
+        let r = 4 + (i / 4) * 10;
+        g.found_city_for(0, (q, r), None);
+    }
+    g.found_city_for(1, (34, 22), None);
+    g.players[0].techs.extend([
+        crate::name!("rocketry"),
+        crate::name!("satellites"),
+        crate::name!("nanotechnology"),
+        crate::name!("smart_materials"),
+    ]);
+    g.players[0]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+    g.players[0]
+        .science_projects
+        .insert("launch_moon_landing".into());
+    g.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_victory_drive_2();
+    assert_eq!(
+        ai.science_spaceport_target(&g, 0),
+        3,
+        "8-city Science empire stages 3rd pad as soon as Moon Landing is underway/done"
+    );
+
+    g.players[0]
+        .science_projects
+        .insert("launch_mars_colony".into());
+    g.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".into());
+    assert_eq!(
+        ai.science_spaceport_target(&g, 0),
+        4,
+        "8-city Science empire opens a 4th pad for parallel Laser Stations once Exoplanet launches"
+    );
+
+    // Adaptive `civvis` seat driving Science keeps post-Rocketry endgame research active.
+    let mut adaptive = AdvancedAi::new();
+    adaptive.enable_science_victory_drive_2();
+    adaptive.enable_lane_space_race();
+    g.players[0].science_projects.clear();
+    g.players[0]
+        .techs
+        .retain(|t| *t == crate::name!("rocketry"));
+    adaptive.maintain_science_drive(&g, 0);
+    // Once committed via space_race_lane or science_drive, endgame research aims at Satellites.
+    g.players[0]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+    adaptive.maintain_science_drive(&g, 0);
+    assert_eq!(
+        adaptive.science_endgame_research_goal(&g, 0),
+        Some("satellites"),
+        "adaptive Science driver continues straight to Satellites right after Rocketry"
+    );
+}
