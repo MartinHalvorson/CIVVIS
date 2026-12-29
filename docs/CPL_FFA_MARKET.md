@@ -14,7 +14,8 @@ and captured spies. The preset also
 The simulator checks both sides of a deal at proposal and acceptance,
 including gifts, peace terms and earlier offers. Mission fees, Open Borders,
 friendship and the other four alliance types keep their usual prerequisites.
-This switch covers deals only. Check the event's own lobby settings separately.
+The checks described here cover deals. Check the event's lobby settings
+separately.
 
 ## Quick Deals
 
