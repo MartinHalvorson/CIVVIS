@@ -42,6 +42,18 @@ function playerNameLines(name) {
       `<span class="player-line">${escapeAttr(cut[2])}</span>`
     : escapeAttr(name);
 }
+function seatStrategyBlurb(player) {
+  if (!player || player.player_username || typeof RULES === "undefined" || !Array.isArray(RULES?.strategies)) return "";
+  const row = RULES.strategies.find(entry =>
+    (player.ai_agent && entry.name === player.ai_agent) ||
+    (player.ai_username && entry.username === player.ai_username));
+  return row?.blurb || "";
+}
+function seatPlayerTitle(player) {
+  const name = seatPlayerName(player);
+  const blurb = seatStrategyBlurb(player);
+  return [name, player?.ai_strat_label].filter(Boolean).join(" · ") + (blurb ? ` — ${blurb}` : "");
+}
 function seatPlayerLines(name) {
   return `<span class="diplomacy-player">${playerNameLines(name)}</span>`;
 }
@@ -349,7 +361,7 @@ function gameEloRow(player) {
 // The headings before the figures have one too: START 25, NOW 74 and score-82
 // say nothing to whoever has not met them, nor that the first two are per cent.
 const PLAYER_HUD_HEAD_EXPLAIN = {
-  player:"The level whose AI bonuses it gets, who made it, its name and its version’s date. A player given none is at Lv 4 (Prince).",
+  player:"The level whose AI bonuses it gets, who made it, its name and its version’s date. A player given none is at Lv 4 (Prince). Hover any CIVVIS strategy to read its playbook.",
   elo:"How strong the player is, from rated games before this one. Lv 4 (Prince) is 1000.",
   elo_delta:"What its position now is worth in Elo, against the civs still in the game.",
   win_start:"Its chance of winning when the game began, in %.",
@@ -665,7 +677,7 @@ function finalStandingsMarkup(st, winnerIds) {
       `title="Score rank ${index + 1}${player.alive === false ? " · defeated" : ""}">${escapeAttr(player.civ)}</span>` +
       // Under its civilization on a phone, where the Player column is not shown.
       `<span class="final-name">${playerNameLines(name)}</span></th>` +
-      `<td class="final-player">${playerNameLines(name)}</td>` +
+      `<td class="final-player" title="${escapeAttr(seatPlayerTitle(player))}">${playerNameLines(name)}</td>` +
       (rated ? `<td class="final-stat elo" title="${escapeAttr(playerEloTitle(player))}">` +
         `${tile(elo !== null && elo === bestElo, playerEloLabel(player))}</td>` : ``) +
       (played ? `<td class="final-stat game-elo" title="${escapeAttr(`Game Elo ${gameEloNote(player)}`)}">` +

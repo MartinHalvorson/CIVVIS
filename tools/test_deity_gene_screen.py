@@ -416,6 +416,23 @@ class TestMetricExtraction(unittest.TestCase):
             self.assertEqual(r3.rival_win_turn, 180)
             self.assertAlmostEqual(r3.metrics["cities_taken"], 1.0)
 
+            # Written before a row said how close the seat came: the Score stands in.
+            self.assertAlmostEqual(r1.metrics["finish_pp"], 100.0)
+            self.assertAlmostEqual(r1.metrics["game_elo"], 380.0)
+            self.assertLess(r2.metrics["finish_pp"], 100.0)
+
+    def test_finish_and_game_elo_come_off_the_row(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rows.jsonl"
+            rows = _make_game_rows(1, win=False, score=100, best_rival_score=1000)
+            for row in rows:
+                if row["kind"] == "game":
+                    row["finish"] = 0.8
+            _write_jsonl(path, _make_header(["g1"], turns=250), rows)
+            _, (record,) = dgs.extract_game_records(path)
+        self.assertAlmostEqual(record.metrics["finish_pp"], 80.0)
+        self.assertAlmostEqual(record.metrics["game_elo"], 128.0)  # 160 x 0.8, and no win
+
 
 class TestFieldAgainstLiveGames(unittest.TestCase):
     """A field that stops treating the seat as live rivals do says so."""

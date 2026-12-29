@@ -6498,3 +6498,31 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
         for phrase in ("deterministic, no-cheat AI (not an LLM)", "full fog of war", "<b>Civ AI</b>", "<b>Branch</b>"):
             self.assertIn(phrase, play)
         self.assertRegex(page, r'<select id="viewplayer"[^>]+title="[^"]*fog-of-war[^"]*"')
+
+    def test_strategy_playbook_tooltips_in_standings_debugger_and_moneyball(self):
+        standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        debugger = (ASSETS / "app_debugger.js").read_text(encoding="utf-8")
+        self.assertIn("Hover any CIVVIS strategy to read its playbook.", standings)
+        self.assertIn('<td class="final-player" title="${escapeAttr(seatPlayerTitle(player))}">${playerNameLines(name)}</td>', standings)
+        self.assertIn("const strategyBlurb = seatStrategyBlurb(p);", app)
+        self.assertIn('`${strategyBlurb ? ` — ${strategyBlurb}` : ""}`', app)
+        self.assertIn('${option.title ? ` title="${escapeAttr(option.title)}"` : ""}', debugger)
+        self.assertIn('title="How many turns each strategy simulates ahead before you choose your next pick">Turns a pick', debugger)
+        self.assertIn('title="How many anonymous AI strategies to compare side by side on each pick">Columns', debugger)
+        self.assertIn('<summary title="Choose which empire stats appear as rows in the comparison table">Stats</summary>', debugger)
+        if NODE:
+            script = (
+                'const assert = require("assert/strict");\n'
+                'const escapeAttr = s => String(s ?? "");\n'
+                + seat_player_name()
+                + '\nassert.equal(seatStrategyBlurb({ai_agent:"holy"}), "");\n'
+                + 'global.RULES = {strategies:[{name:"holy", username:"LeapOfFaith", blurb:"Founds a faith."}]};\n'
+                + 'assert.equal(seatStrategyBlurb({ai_agent:"holy"}), "Founds a faith.");\n'
+                + 'assert.equal(seatStrategyBlurb({ai_username:"LeapOfFaith"}), "Founds a faith.");\n'
+                + 'assert.equal(seatStrategyBlurb({player_username:"You", ai_agent:"holy"}), "");\n'
+                + 'assert.equal(seatPlayerTitle({ai_player:"Lv 4 (Prince) CIVVIS LeapOfFaith", ai_agent:"holy", ai_strat_label:"Religion"}), '
+                  '"Lv 4 (Prince) CIVVIS LeapOfFaith · Religion — Founds a faith.");\n'
+            )
+            done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)
+            self.assertEqual(done.returncode, 0, done.stderr.strip())
