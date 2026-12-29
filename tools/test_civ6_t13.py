@@ -162,7 +162,7 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(summary["by_player"]["winner"], "TouristTrap")
         self.assertEqual(summary["by_player"]["winner_kind"], "civvis")
         self.assertEqual([p["name"] for p in summary["by_player"]["players"]],
-                         ["HolyRoller", "TouristTrap", "Real Strategy v2.3.1"])
+                         ["LeapOfFaith", "TouristTrap", "Real Strategy v2.3.1"])
         self.assertEqual(summary["by_player"]["players"][-1]["seats"], 4)
         row = ladder.result_row(ladder.result_entry(summary))
         self.assertEqual(row["outcome"], "win")
@@ -209,6 +209,13 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(summary["seat"]["victories"], {"diplomatic": False, "religious": True})
         self.assertEqual(summary["victories_off"], ["VICTORY_DIPLOMATIC"])
 
+    def test_tally_combines_the_religion_agents_old_and_new_wins(self) -> None:
+        def won(name):
+            return {"by_player": {"players": [{"kind": "civvis", "name": name}], "winner": name}}
+
+        self.assertEqual(t13.tally([won("HolyRoller"), won("LeapOfFaith")]),
+                         [{"name": "LeapOfFaith", "kind": "civvis", "games": 2, "seats": 2, "wins": 2}])
+
     def test_the_tally_counts_seats_and_wins(self) -> None:
         stock = t13.Deal(t13.TESTS[0], (), "siege")
         lost = {"kind": "victory", "team": 3, "victory": 0, "turn": 220, "ours": False,
@@ -216,7 +223,7 @@ class RecordTest(unittest.TestCase):
         rows = t13.tally([t13.ledger_summary(table(), REAL),
                           t13.ledger_summary(table(result=lost, seat_agents={"0": "holy", "1": "siege"}), stock)])
         by = {row["name"]: row for row in rows}
-        self.assertEqual((by["HolyRoller"]["games"], by["HolyRoller"]["seats"], by["HolyRoller"]["wins"]), (2, 2, 0))
+        self.assertEqual((by["LeapOfFaith"]["games"], by["LeapOfFaith"]["seats"], by["LeapOfFaith"]["wins"]), (2, 2, 0))
         self.assertEqual((by["TouristTrap"]["wins"], by["Firaxis AI"]["wins"], by["Firaxis AI"]["seats"]), (1, 1, 4))
         self.assertEqual(rows[0]["wins"], 1)
 

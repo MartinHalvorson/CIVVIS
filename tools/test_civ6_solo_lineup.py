@@ -318,7 +318,7 @@ class ChooseAI(unittest.TestCase):
             settings = solo.solo.seat_sets({"RunTag": "test", "SoloRoster": armed}, {})
             self.assertTrue(all(seat["SoloRoster"] is expected for seat in settings.values()))
 
-    def test_only_the_rivals_barred_from_prophets_drop_holy_roller(self):
+    def test_only_the_rivals_barred_from_prophets_drop_leap_of_faith(self):
         self.assertEqual(self.goals("holy", [1, 2, 5], no_religion=[2]),
                          {1: "religious", 2: "civvis", 5: "religious"})
         self.assertEqual(set(self.goals("holy", no_religion=[]).values()), {"religious"})

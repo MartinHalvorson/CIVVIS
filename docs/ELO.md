@@ -6,7 +6,7 @@
 
 - **How to read the numbers:** Just like chess Elo, **Lv 4 (Prince) is anchored at 1000**, and by definition of the logistic Elo scale, a **400-point** gap corresponds to roughly **10-to-1** win odds in a head-to-head match.
 - **Compare within the same column:** **Firaxis play** ratings come from real Civilization VI games against Civ VI's built-in AI and AI mods; **CIVVIS self-play** ratings come from games inside the fast CIVVIS simulator. Keep each scale separate.
-- **How player names work:** Every entry follows **Level · Player · Version** (for example, `Lv 4 (Prince) CIVVIS HolyRoller 20261224` for a no-bonus CIVVIS strategy, or `Lv 8 (Deity) Firaxis` for Civ VI's built-in Deity AI). See [What a player is called](#what-a-player-is-called).
+- **How player names work:** Every entry follows **Level · Player · Version** (for example, `Lv 4 (Prince) CIVVIS LeapOfFaith 20261224` for a no-bonus CIVVIS strategy, or `Lv 8 (Deity) Firaxis` for Civ VI's built-in Deity AI). See [What a player is called](#what-a-player-is-called).
 - **No hidden cheats:** Every CIVVIS agent plans strictly through fog of war on only what its civilization can see. Handicap bonuses are tracked separately on the [Scale of Cheating](CHEAT_SCALE.md).
 
 ---
@@ -53,18 +53,17 @@ fresh tables (`--log` to a new file).
 
 ## What a player is called
 
-Every player has one name, wherever it is shown (operator 2026-12-24: "lets
-standardize the player naming format to "Lv 8 (Deity) CIVVIS HolyRoller" or
-"Lv 4 (Prince) RHAI v5.222 Beta" or "Lv 6 (Emperor) Firaxis". like that for all
-players. so it is easily apparent what cheat level each player gets, who made
-the AI, and anything else relevant"). The column is **Level-Player-Version**.
+Every page uses the same **Level-Player-Version** format. The name shows
+which bonuses a player gets, who made the AI and which version played.
+The Religion specialist keeps the same `holy` rating record under its new
+name, `LeapOfFaith`.
 
 - **Level**: the one whose AI bonuses the player gets, `Lv 4 (Prince)` for
   none, so for every person and every CIVVIS agent given none. The two steps
   past Deity are `Lv 9 (Deity+1)` and `Lv 10 (Deity+2)`. A mod's bonuses of its
   own are not in it; they are stars on the Scale of Cheating.
 - **Player**: who made it and which AI it is: `Firaxis`, `RHAI`, `CIVVIS
-  HolyRoller`, and `Human` or `Centaur` with their name.
+  LeapOfFaith`, and `Human` or `Centaur` with their name.
 - **Version**: a mod's own; for CIVVIS a date in eight digits, `20261224` or
   `20270105` (operator 2026-12-24: "lets use 20261224 instead of 26-12-24"). A
   live game shows the day of the build playing it. A rating shows the day of
@@ -232,7 +231,7 @@ was about 35).
 | Entrant | 2026-11-11 | 2026-11-21 |
 |---|---|---|
 | `tourist` TouristTrap | 1178 | 1291 |
-| `holy` HolyRoller | 1128 | 1247 |
+| `holy` LeapOfFaith | 1128 | 1247 |
 | `jack` JackOfAllTrades | 1211 | 1143 |
 | `forward` ForwardSettle | 1202 | 1138 |
 | `moonshot` MoonshotMaven | 1164 | 1095 |
@@ -317,7 +316,7 @@ at each rung, 960 at Immortal and 2,880 at Deity (`--rungs`, below).
 
 The agents kept their order, and their margins fell from about ±50 to ±28: a
 rung table seats three agents where the older one seated one. Most moved by
-less than 25. HolyRoller moved furthest, 1258 to 1333, and the shape of the
+less than 25. LeapOfFaith moved furthest, 1258 to 1333, and the shape of the
 rung tables is not why (it rates 1324 with the older tables fitted instead).
 It won 63% of its pool tables in this run, against 48% and 57% in the two
 runs before: each run plays the defaults of its day, and they moved its way.
@@ -383,7 +382,7 @@ The earlier runs, each fitted alone, had put JackOfAllTrades between 1136 and
 
 | Entrant | 2026-12-13, ten runs | 2026-12-22, this run |
 |---|---|---|
-| `holy` HolyRoller | 1617 ±19 | 1826 ±95 |
+| `holy` LeapOfFaith | 1617 ±19 | 1826 ±95 |
 | `forward` ForwardSettle | 1140 ±19 | 1668 ±93 |
 | `swing` SwingVote | 1065 ±22 | 1658 ±95 |
 | `jack` JackOfAllTrades | 1156 ±19 | 1657 ±93 |
@@ -410,7 +409,7 @@ pool tables, where Rome's had won 328 of 960.
 
 | Entrant | Every victory, 12-22 | 12-25 | Diplomacy off, 12-22 | 12-25 |
 |---|---|---|---|---|
-| `holy` HolyRoller | 1826 ±95 | 1563 ±110 | 1979 | 1645 ±151 |
+| `holy` LeapOfFaith | 1826 ±95 | 1563 ±110 | 1979 | 1645 ±151 |
 | `tourist` TouristTrap | 1582 ±99 | 1563 ±117 | 1798 | 1688 ±157 |
 | `forward` ForwardSettle | 1668 ±93 | 1553 ±112 | 1697 | 1676 ±150 |
 | `jack` JackOfAllTrades | 1657 ±93 | 1531 ±115 | 1708 | 1653 ±153 |
@@ -434,7 +433,7 @@ duel opens (#9665, #9641, #9677). The upper rungs are rated in every setup now.
 |---|---|---|---|---|---|
 | `jack` JackOfAllTrades | 1786 → 1716 | 1650 → 1717 | 1725 → 1719 | 1303 → 1557 | 1418 → 1765 |
 | `forward` ForwardSettle | 1748 → 1681 | 1614 → 1683 | 1682 → 1724 | 1298 → 1492 | 1361 → 1746 |
-| `holy` HolyRoller | 1981 → 1699 | 1844 → 1732 | 1674 → 1748 | 1382 → 1495 | 1372 → 1744 |
+| `holy` LeapOfFaith | 1981 → 1699 | 1844 → 1732 | 1674 → 1748 | 1382 → 1495 | 1372 → 1744 |
 | `swing` SwingVote | 1753 → 1689 | 1647 → 1621 | 1671 → 1735 | 1457 → 1527 | 1820 → 1594 |
 | `siege` SiegeTheDay | 1631 → 1603 | 1639 → 1628 | 1591 → 1655 | 1169 → 1505 | 1180 → 1733 |
 | `tourist` TouristTrap | 1832 → 1720 | 1776 → 1707 | 1841 → 1720 | 1296 → 1334 | 1759 → 1708 |
@@ -449,7 +448,7 @@ fourth with Religion off: it won 80 and 78 of its 99 pool duels. With six player
 the four best agents are within 50 of each other in each setup. Their margins
 are 51 to 64, and those fits are bounds, since the Prince reference won no table. The duels' margins are 113 and 152, most
 of it the anchor's. In the six setups with one victory open the default player is
-within 65 of the leader but where only Religion is (HolyRoller, by 160) and where
+within 65 of the leader but where only Religion is (LeapOfFaith, by 160) and where
 only Science is (MoonshotMaven, by 84).
 
 MoonshotMaven was rated before it could leave for Culture at Prince (#9743).
@@ -462,7 +461,7 @@ together with the run above, so an arrow here goes from one run to two:
 | Entrant | Four players, every victory | Diplomacy off | Duel, every victory | Duel, Religion off |
 |---|---|---|---|---|
 | `tourist` TouristTrap | 1563 → 1614 | 1688 → 1649 | 1334 → 1245 | 1708 → 1745 |
-| `holy` HolyRoller | 1563 → 1591 | 1645 → 1621 | 1495 → 1432 | 1744 → 1752 |
+| `holy` LeapOfFaith | 1563 → 1591 | 1645 → 1621 | 1495 → 1432 | 1744 → 1752 |
 | `jack` JackOfAllTrades | 1531 → 1580 | 1653 → 1628 | 1557 → 1536 | 1765 → 1747 |
 | `forward` ForwardSettle | 1553 → 1575 | 1676 → 1641 | 1492 → 1502 | 1746 → 1754 |
 | `siege` SiegeTheDay | 1508 → 1536 | 1603 → 1574 | 1505 → 1427 | 1733 → 1751 |
@@ -480,7 +479,7 @@ is a lower bound, and a second run of the same strength raises it: every one of
 our agents went up in the setups with every victory, Diplomacy off, and
 Diplomacy and Religion off. Within a
 setup the default player is within 65 of the leader but where only Religion is
-open (HolyRoller, by 171).
+open (LeapOfFaith, by 171).
 
 Three of the default player's gaps were worked on after this build, and none of
 these games show it: it opens on Religion where only Religion wins (#9930), it
@@ -497,7 +496,7 @@ runs, so an arrow goes from two runs to three:
 | Entrant | Four players, every victory | Diplomacy off | Duel, every victory | Duel, Religion off |
 |---|---|---|---|---|
 | `tourist` TouristTrap | 1614 → 1586 | 1649 → 1609 | 1245 → 1321 | 1745 → 1758 |
-| `holy` HolyRoller | 1591 → 1581 | 1621 → 1606 | 1432 → 1448 | 1752 → 1743 |
+| `holy` LeapOfFaith | 1591 → 1581 | 1621 → 1606 | 1432 → 1448 | 1752 → 1743 |
 | `forward` ForwardSettle | 1575 → 1573 | 1641 → 1614 | 1502 → 1534 | 1754 → 1744 |
 | `jack` JackOfAllTrades | 1580 → 1567 | 1628 → 1601 | 1536 → 1549 | 1747 → 1748 |
 | `swing` SwingVote | 1530 → 1566 | 1595 → 1580 | 1493 → 1505 | 1555 → 1520 |
@@ -511,9 +510,9 @@ ProdMaxxer, the two last, came nearer in all four columns.
 
 With six players the ratings are still lower bounds that every table raises, and
 only the order counts. With every victory open SwingVote leads (1939), then
-JackOfAllTrades (1880), HolyRoller (1866), TouristTrap (1858) and ForwardSettle
+JackOfAllTrades (1880), LeapOfFaith (1866), TouristTrap (1858) and ForwardSettle
 (1852), with margins of 28 to 51. ProdMaxxer is last there but rose the most, by
-174 where the others rose by 24 to 105. Where only Religion wins, HolyRoller's
+174 where the others rose by 24 to 105. Where only Religion wins, LeapOfFaith's
 lead on the default player fell from 171 to 145, and ProdMaxxer is second.
 
 None of these games show what was merged later that day: the fight against a
@@ -536,7 +535,7 @@ so the difference alone cannot measure the effect of an opening.
 
 | Entrant | Four players, every victory | Diplomacy off | Duel, every victory | Duel, Religion off |
 |---|---|---|---|---|
-| `holy` HolyRoller | 1581 → 1566 | 1606 → 1579 | 1448 → 1427 | 1743 → 1689 |
+| `holy` LeapOfFaith | 1581 → 1566 | 1606 → 1579 | 1448 → 1427 | 1743 → 1689 |
 | `swing` SwingVote | 1566 → 1540 | 1580 → 1525 | 1505 → 1475 | 1520 → 1507 |
 | `tourist` TouristTrap | 1586 → 1525 | 1609 → 1534 | 1321 → 1303 | 1758 → 1706 |
 | `jack` JackOfAllTrades | 1567 → 1518 | 1601 → 1549 | 1549 → 1505 | 1748 → 1690 |
@@ -556,7 +555,7 @@ rated `r` is our seat's with probability `s / (s + 5 * 10^(r / 400))`.
 Our seat is the live decider playing one victory lane, and it is rated as
 its twin, the roster agent that plays that lane in the simulator
 (`elo_page.TWINS`: a Science game is MoonshotMaven's, a Religious one
-HolyRoller's, a game with no lane JackOfAllTrades'), at the rating published
+LeapOfFaith's, a game with no lane JackOfAllTrades'), at the rating published
 when the game began (`data/strategy_elo_history.json`). That is the one
 assumption joining the two scales: the twin plays inside Civilization VI as
 it plays in the simulator. Each Firaxis level meets only our seat, so the
@@ -577,7 +576,7 @@ no figure), and once a day for the line over time.
 (operator 2026-11-28: "we should also have data on the player strategies
 playing firaxis civ 6. please fill that out too"). An agent's games are the
 ones its lane played in those 30 days (`elo_page.TWINS` again: the Religious
-lane's games are HolyRoller's). Each is a table of the agent and five AIs at
+lane's games are LeapOfFaith's). Each is a table of the agent and five AIs at
 the level's rating as just fitted, and the agent's rating is the one at which
 its expected wins equal its wins, with the pair of imaginary games every
 entrant gets (`elo_page.seats`, which hands the tables to the fit a person's
@@ -594,10 +593,10 @@ foretold stands above it, and one that wins fewer stands below.
 
 The first reading (2026-11-29, read against the 6P Continents Online fits;
 442 games with the Diplomatic victory off and 180 with it on in the 7 days).
-Diplo off: HolyRoller 1788 ±204 (48 of 181; 1837 in self-play), TouristTrap
+Diplo off: LeapOfFaith 1788 ±204 (48 of 181; 1837 in self-play), TouristTrap
 1532 ±303 (1 of 52, all at Deity; 1588) and MoonshotMaven 1467 ±221 (47 of
 209, none of 115 at Deity; 1363). Diplo on: MoonshotMaven 1620 ±254 (75 of
-125; 1418 in self-play) and HolyRoller 1528 ±273 (26 of 55; 1920). With the
+125; 1418 in self-play) and LeapOfFaith 1528 ±273 (26 of 55; 1920). With the
 Diplomatic victory on the Science lane stands over the Religious one in
 Civilization VI where self-play has them the other way round, though each is
 inside the other's margin.
@@ -632,7 +631,7 @@ speed: `strategy_elo --one-seat`, 1,152 games with the live seat's rules on
 | Lv 5 King | 22 of 27 (81%) | 100% | 22 of 32 (69%) | 98% |
 | Lv 4 Prince | 27 of 27 | 100% | 33 of 33 | 99% |
 
-The simulated rates are MoonshotMaven's and HolyRoller's, weighed by the real
+The simulated rates are MoonshotMaven's and LeapOfFaith's, weighed by the real
 games of each. The rivals are the `stock` agent with the level's bonuses, and
 no free boosts at a new era (#8891). Before that change the simulator's Deity
 rivals launched at a median turn 176, and our seat won 45% of its games with
@@ -648,7 +647,7 @@ Diplomacy sits out every World Congress session unless
 `AdvancedAi::enable_tournament_ballots` is called. `gene_screen` calls it, and
 since 2026-12-24 `strategies::build_named` does for every agent of the roster
 but the scripted and frozen ones, so rated tables and the website seat agents
-that vote (operator: "yes"). In every table rated before that, HolyRoller,
+that vote (operator: "yes"). In every table rated before that, LeapOfFaith,
 MoonshotMaven, TouristTrap and SiegeTheDay never voted, where Civilization VI
 makes every player vote on every proposal: a rating from before and one from
 after are of different games. The first count of this table was made with a
@@ -717,7 +716,7 @@ for. we should only have testable strategies in the elo rankings"). An
 official game seats the live decider on a victory lane or on none, and that
 seat is rated as the roster agent that plays it (`elo_page.TWINS`,
 `ADAPTIVE`): Science is MoonshotMaven, Culture TouristTrap, Religion
-HolyRoller, Diplomacy SwingVote, Domination SiegeTheDay, and no lane
+LeapOfFaith, Diplomacy SwingVote, Domination SiegeTheDay, and no lane
 JackOfAllTrades. Those six are `elo_page.TESTABLE`. The roster's other five,
 ForwardSettle, ProdMaxxer, ByTheBook, OldGuard and TrainingWheels, are genomes
 of the simulator alone: no game in Civilization VI seats one, so no game against the
@@ -764,7 +763,7 @@ not in the simulator:
 Our seat wins a fifth of its Deity games with the Diplomatic victory on and
 one in thirty without it, so Deity reads about 325 Elo stronger when the
 Diplomatic victory is off. In the simulator the agents move far less: every one
-is within its margin of its stock rating (HolyRoller 1312 against 1341,
+is within its margin of its stock rating (LeapOfFaith 1312 against 1341,
 JackOfAllTrades 1193 against 1146, SwingVote 1074 against 1047), and the
 stand-in ladder reads Deity 1915, Immortal 1737 and Emperor 1574 against 1971,
 1661 and 1513. The simulator's tables end in a Diplomatic victory too seldom
@@ -1026,7 +1025,7 @@ the benchmark's own formula; T13's two agents and four AIs, and a hot seat
 table of a person, agents and Firaxis AI seats, are read the same way, the
 winner being whichever of them won. Who sat in our seat is a player of its
 own: an agent with no bonus, the same agent with two steps of them, Dev, and
-Dev handing the game to HolyRoller on turn 54 (`dev-54-holyroller`) are four
+Dev handing the game to LeapOfFaith on turn 54 (`dev-54-leapoffaith`) are four
 rows.
 
 **People are placed, not fitted with the rest.** The verification games
@@ -1093,15 +1092,9 @@ being the closer; `add --name dev
 unfinished; and `record <run_dir> --name dev` on an unattended table resumed
 from their game records the agent that took their seat over closing it out.
 
-**Centaur games.** Operator 2026-12-09: "we shall use the term centaur to
-describe games started by a human and finished out by centaur. we should also
-denote the turn the switchover happened, adjusted to online speed. so
-dev-54-holyroller could be a game started by dev and played to turn 54 and
-handed over then to holyroller. on our home/ elo chart, we should have an
-option to check "include centaur games" and add the centaur games into the
-elo table". A game a person began and an agent finished is a centaur game, and
+**Centaur games.** A game a person began and an agent finished is a centaur game, and
 the player of it a centaur, named for the person, the turn of the handover and
-the agent, lower case: `dev-54-holyroller` (`elo_page.centaur_name`). The turn
+the agent, lower case: `dev-54-leapoffaith` (`elo_page.centaur_name`). The turn
 is the line's `taken_over` `turn`, the game's own, counted at Online speed by
 Civilization VI's cost ratio (`elo_page.online_turn`, the engine's
 `GameSpeed::cost_percent`): Standard's turn 108 is Online's 54. A hot seat
@@ -1124,7 +1117,7 @@ players, the second among the rest, and so on down to the person's place,
 each choice a table of its own (`official_games`, `standing_tables`). The
 first is the game, counted in the person's games and wins; the later ones
 place them too and count in no tally. Civilization VI's score is an early
-reading of a game: Dev stopped between turns 25 and 50, where HolyRoller,
+reading of a game: Dev stopped between turns 25 and 50, where LeapOfFaith,
 playing for a Religious victory, scores low.
 
 A Firaxis AI above Prince is left out of a standing, ahead of the person or
@@ -1136,7 +1129,7 @@ are two extra cities), so its score fifty turns in is mostly that head start,
 not a lead in play. In the one game of Dev's played to its end, the Deity AI
 led Dev 260 to 186 on turn 48 and lost: the empire Dev had built, played on
 by JackOfAllTrades, won a Science victory on turn 211. So Dev second to a
-Deity AI, ahead of HolyRoller and a Prince AI, is a table won over HolyRoller
+Deity AI, ahead of LeapOfFaith and a Prince AI, is a table won over LeapOfFaith
 and the Prince AI, and the Deity AI is placed by the finished games alone.
 A player no seat had met is left out of the order, and a standing in which
 no Firaxis AI is placed is no official game. A standing gives way to the
@@ -1165,7 +1158,7 @@ The first reading (2026-12-07, every benchmark game since 2026-11-19):
 | Player | 6P Diplo off | 6P Diplo on | 2P duel |
 |---|---:|---:|---:|
 | Lv 8 Deity | 1722 ±174 | 1470 ±166 | 1781 ±207 |
-| HolyRoller | 1714 ±175 | 1572 ±169 | – |
+| LeapOfFaith | 1714 ±175 | 1572 ±169 | – |
 | MoonshotMaven | 1543 ±154 | 1591 ±162 | – |
 | Lv 7 Immortal | 1550 ±196 | 1405 ±201 | 1541 ±241 |
 | Lv 6 Emperor | 1334 ±179 | 1060 ±208 | 1413 ±220 |
@@ -1180,11 +1173,11 @@ on, where our seat wins a quarter of its Deity games, than off.
 
 Dev's first reading (2026-12-08, 6P all victories, the column every game of
 theirs is in; the strategies and levels as published that day, Deity 1476,
-HolyRoller 1578, MoonshotMaven 1604):
+LeapOfFaith 1578, MoonshotMaven 1604):
 
 | Player | Games | Elo | From |
 |---|---:|---:|---|
-| Dev | 3 | at least 1709 ±411 | four games left unfinished at turns 25-50, ahead of every agent and Prince AI at the table in all four: HolyRoller in three (and a Prince AI in one of them), JackOfAllTrades, TouristTrap and SiegeTheDay. Only HolyRoller and the Prince AI have a figure in this column, so the game with SiegeTheDay alone says nothing yet. The Deity AI led on score in all four: its head start, left out |
+| Dev | 3 | at least 1709 ±411 | four games left unfinished at turns 25-50, ahead of every agent and Prince AI at the table in all four: LeapOfFaith in three (and a Prince AI in one of them), JackOfAllTrades, TouristTrap and SiegeTheDay. Only LeapOfFaith and the Prince AI have a figure in this column, so the game with SiegeTheDay alone says nothing yet. The Deity AI led on score in all four: its head start, left out |
 | dev-48-jackofalltrades (then Dev+JackOfAllTrades) | 1 | at least 1399 ±606 | Dev's game to turn 48, JackOfAllTrades to a Science victory on turn 211 against a Deity and a Prince AI |
 
 ## What the Civilization VI mapping does and does not prove
@@ -1339,7 +1332,7 @@ whatever level the host reports (`strategies::civ6_ai_seat_json`), and our own s
 the agent the live decider is playing, **Lv 4 (Prince) CIVVIS SwingVote** for
 `--victory diplomatic` (`strategies::live_seat_json`). The names go with the
 victory as they do in Hot Seat and on the ELO tables: MoonshotMaven for
-Science, TouristTrap for Culture, HolyRoller for Religion, SwingVote for
+Science, TouristTrap for Culture, LeapOfFaith for Religion, SwingVote for
 Diplomacy, SiegeTheDay for Domination, JackOfAllTrades for whichever is open.
 `tools/follow.py` reads
 the lane from the decider's own first record in `why.log` and sends it with

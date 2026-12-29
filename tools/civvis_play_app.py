@@ -257,7 +257,7 @@ SEATS = 5
 #: Every agent a seat can play: (handle, lane), as `civ6_hotseat.AGENT_HANDLES`
 #: and `AGENT_LANES` have them (the test holds them together). Spelled here so
 #: the window can start without importing the harness.
-AGENTS = {"jack": ("JackOfAllTrades", "civvis"), "holy": ("HolyRoller", "religious"),
+AGENTS = {"jack": ("JackOfAllTrades", "civvis"), "holy": ("LeapOfFaith", "religious"),
           "tourist": ("TouristTrap", "culture"), "moonshot": ("MoonshotMaven", "science"),
           "siege": ("SiegeTheDay", "domination"), "swing": ("SwingVote", "diplomatic")}
 SEAT_KEYS = tuple(AGENTS)

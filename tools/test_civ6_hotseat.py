@@ -2149,7 +2149,13 @@ class ResumeRestoresTheGameTest(unittest.TestCase):
         table = json.loads((run_dir / "table.json").read_text())
         self.assertEqual((table["leader"], table["name"], table["resumed_from"], table["started"]),
                          ("LEADER_GILGAMESH", "dev", "hotseat-20261128T031456Z", "2026-11-28T03:14:56Z"))
-        self.assertEqual(table["names"], LIVE_6P["HotseatNames"])
+        self.assertEqual(table["names"], {**LIVE_6P["HotseatNames"], "1": "CIVVIS LeapOfFaith"})
+        # The table has the new handle even if the saved game still carries the original.
+        head = hotseat.save_head(args.resume_save)
+        self.assertTrue(hotseat.save_is_of(head, table))
+        self.assertTrue(hotseat.save_is_of(head.replace(b"HolyRoller", b"LeapOfFaith"), table))
+        self.assertFalse(hotseat.save_is_of(head.replace(b"HolyRoller", b"SwingVote"), table))
+        self.assertFalse(hotseat.save_is_of(head, {**table, "name": "another person"}))
         self.assertIn("resuming AutoSave_0016.Civ6Save, the game of hotseat-20261128T031456Z",
                       (run_dir / "hotseat.log").read_text())
         # A resume of the resumed game reads its table.json: the leader is still there.
@@ -3461,7 +3467,7 @@ class DuelUnderYourNameTest(unittest.TestCase):
                                         Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
         self.assertEqual(config["HotseatPersonName"], "dev")
         self.assertEqual(config["HotseatHumanSeats"], [0])
-        self.assertEqual(config["HotseatNames"], {"1": "CIVVIS HolyRoller"})
+        self.assertEqual(config["HotseatNames"], {"1": "CIVVIS LeapOfFaith"})
         self.assertEqual(config["HotseatSeatAgents"], {"1": "holy"})
         # The agent's lane reaches its seat's context in the mod, as it reaches
         # its decision worker: the seat plays one lane, not two.
@@ -4122,7 +4128,7 @@ class OneShotCommandTest(unittest.TestCase):
             # The person and the agents, as the run's own record names them.
             said = self.status(dict(manual, name="dev", agents={"1": "holy"}))
             self.assertIn("row 1 dev (you) (human)", said)
-            self.assertIn("row 2 CIVVIS HolyRoller (human)", said)
+            self.assertIn("row 2 CIVVIS LeapOfFaith (human)", said)
         # No harness on record, but Civ VI up with a hotseat game installed.
         said = self.status(None, installed={"Hotseat": True, "RunTag": "hotseat-x"})
         self.assertIn("Civ VI is up with the hotseat game hotseat-x installed", said)
@@ -4268,7 +4274,7 @@ class SelfPlayTableTest(unittest.TestCase):
                                         Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
         self.assertEqual((config["HotseatSeats"], config["HotseatHumanSeats"], config["HumanPlayers"]),
                          ([0, 1], [], 2))
-        self.assertEqual(config["HotseatNames"], {"0": "CIVVIS JackOfAllTrades", "1": "CIVVIS HolyRoller"})
+        self.assertEqual(config["HotseatNames"], {"0": "CIVVIS JackOfAllTrades", "1": "CIVVIS LeapOfFaith"})
         self.assertEqual([install.hotseat_seat_config(config, seat)["VictoryLane"] for seat in (0, 1)],
                          ["civvis", "religious"])
         # Every seat a hotseat human's row in the staging room, no Firaxis AI.
@@ -4968,7 +4974,7 @@ class CivvisSlotsAndRandomizeSeatsTest(unittest.TestCase):
         self.assertEqual(config["HotseatSeatLanes"], {"4": "religious", "0": "culture", "3": "science"})
         self.assertEqual(
             config["HotseatNames"],
-            {"4": "CIVVIS HolyRoller", "0": "CIVVIS TouristTrap", "3": "CIVVIS MoonshotMaven"},
+            {"4": "CIVVIS LeapOfFaith", "0": "CIVVIS TouristTrap", "3": "CIVVIS MoonshotMaven"},
         )
         # Every seat with a player of ours has its log relayed. Live
         # (seatorder-20261226T1933) seats 3 and 4 were not, and got no order.

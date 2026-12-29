@@ -33,7 +33,7 @@ STRATEGIES: tuple[tuple[str, str, str, str], ...] = (
      "Prioritizes Campuses, industry, and Spaceports to race straight through space projects."),
     ("TouristTrap", "Culture", "#f28b50",
      "Builds a cultural core, Theater Squares, and Great Works to push Tourism."),
-    ("HolyRoller", "Religion", "#e8c97a",
+    ("LeapOfFaith", "Religion", "#e8c97a",
      "Races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves."),
     ("SwingVote", "Diplomacy", "#4fd1b5",
      "Courts city-states, banks Diplomatic Favor, and contests World Congress & Statue of Liberty."),

@@ -52,7 +52,7 @@ def elo_record() -> dict:
     def reading(holy, jack, deity, king, dev):
         return {
             "strategies": {"rows": [
-                {"kind": "agent", "id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(holy, 30, 400, 250)},
+                {"kind": "agent", "id": "holy", "name": "LeapOfFaith", "tilt": "Religion", **rated(holy, 30, 400, 250)},
                 {"kind": "agent", "id": "jack", "name": "JackOfAllTrades", "tilt": "Balanced", **rated(jack, 29, 400, 200)},
                 {"kind": "rung", "name": "Deity", "elo": 1955},
             ], "tables": 900, "players": 4, "turns": 250, "runs": 3, "latest_run": "2026-11-27"},
@@ -68,7 +68,7 @@ def elo_record() -> dict:
     # Two of the named setups' fits (`strategy_elo --setup`): the agents
     # alone, no Firaxis level or person read beside them.
     def agents_only(holy, jack):
-        rows = [{"kind": "agent", "id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(holy, 40, 100, 40)}]
+        rows = [{"kind": "agent", "id": "holy", "name": "LeapOfFaith", "tilt": "Religion", **rated(holy, 40, 100, 40)}]
         if jack is not None:
             rows.append({"kind": "agent", "id": "jack", "name": "JackOfAllTrades", "tilt": "Balanced", **rated(jack, 40, 100, 50)})
         return {"strategies": {"rows": rows, "tables": 120, "players": 6, "turns": 250, "runs": 1}, "firaxis": None, "people": []}
@@ -77,13 +77,13 @@ def elo_record() -> dict:
     def verified(holy, moonshot, deity):
         return {"days": 30, "games": 120, "rated": 120, "rivals": 5, "to": "2026-11-27T10:00:00Z", "baseline": 4,
                 "levels": [{"level": 8, "name": "Deity", **rated(deity, 170, 90, 12, bound="")}, prince],
-                "agents": [{"id": "holy", "name": "HolyRoller", "tilt": "Religion", **rated(holy, 175, 70, 20, bound=""), "levels": [[8, 60, 10], [4, 10, 10]]},
+                "agents": [{"id": "holy", "name": "LeapOfFaith", "tilt": "Religion", **rated(holy, 175, 70, 20, bound=""), "levels": [[8, 60, 10], [4, 10, 10]]},
                            {"id": "moonshot", "name": "MoonshotMaven", "tilt": "Science", **rated(moonshot, 240, 50, 11, bound=""), "levels": [[8, 50, 11]]}]}
     none = {"days": 30, "games": 0, "rated": 0, "rivals": 5, "to": None, "baseline": 4, "levels": [], "agents": []}
     on["verified"] = {"continents6": verified(1570, 1590, 1470), "continents6_no_diplo": verified(1710, 1540, 1720),
                       "continents6_no_diplo_religion": none, "pangaea2_domination": dict(none, rivals=1)}
     roster = {"jack": {"name": "JackOfAllTrades", "tilt": "Balanced"}, "moonshot": {"name": "MoonshotMaven", "tilt": "Science"},
-              "holy": {"name": "HolyRoller", "tilt": "Religion"}}
+              "holy": {"name": "LeapOfFaith", "tilt": "Religion"}}
     on["scoreboard"] = elo_page.scoreboard(on["verified"], roster, on["setups"])
     return on
 
@@ -619,9 +619,9 @@ class TournamentsPage(unittest.TestCase):
             return {"players": players, "winner": winner}
         said = {
             "civvis-t13-20261208T010000Z": seated("HolyRoller", "TouristTrap", "Firaxis AI", winner="TouristTrap"),
-            "civvis-t13-20261208T020000Z": seated("HolyRoller", "SiegeTheDay", "Real Strategy", winner="Real Strategy"),
-            "civvis-t13-20261208T030000Z": seated("SiegeTheDay", "HolyRoller", "Real Strategy", winner="Real Strategy"),
-            "civvis-t13-20261208T040000Z": seated("HolyRoller", "TouristTrap", "AI+", winner=None),
+            "civvis-t13-20261208T020000Z": seated("LeapOfFaith", "SiegeTheDay", "Real Strategy", winner="Real Strategy"),
+            "civvis-t13-20261208T030000Z": seated("SiegeTheDay", "LeapOfFaith", "Real Strategy", winner="Real Strategy"),
+            "civvis-t13-20261208T040000Z": seated("LeapOfFaith", "TouristTrap", "AI+", winner=None),
         }
         asked = []
         record = tournaments_page.record(rows, [spec], ["Rome"],
@@ -632,7 +632,7 @@ class TournamentsPage(unittest.TestCase):
                           for p in view["players"]["players"]], [
             ("Lv 4 (Prince) Real Strategy", "ai", 2, 2, 8, 25.0),
             ("Lv 4 (Prince) CIVVIS TouristTrap 20261208", "civvis", 1, 1, 1, 100.0),
-            ("Lv 4 (Prince) CIVVIS HolyRoller 20261208", "civvis", 0, 3, 3, 0.0),
+            ("Lv 4 (Prince) CIVVIS LeapOfFaith 20261208", "civvis", 0, 3, 3, 0.0),
             ("Lv 4 (Prince) CIVVIS SiegeTheDay 20261208", "civvis", 0, 2, 2, 0.0),
             ("Lv 4 (Prince) Firaxis", "ai", 0, 1, 4, 0.0),
         ])
@@ -1722,7 +1722,7 @@ class Drawn(unittest.TestCase):
         # on the Scale of Cheating, and a margin over 200 marked.
         self.assertEqual((drawn["title"], drawn["scale"], drawn["sorted"]),
                          ("ELO Leaderboard: Civ 6 no-cheat AI", "Firaxis play · Scale of Cheating: no stars", ["continents6_no_diplo"]))
-        self.assertEqual(drawn["names"][:3], ["Lv 4 (Prince) CIVVIS HolyRoller Religion", "Lv 4 (Prince) CIVVIS MoonshotMaven Science", "Lv 4 (Prince) Firaxis"])
+        self.assertEqual(drawn["names"][:3], ["Lv 4 (Prince) CIVVIS LeapOfFaith Religion", "Lv 4 (Prince) CIVVIS MoonshotMaven Science", "Lv 4 (Prince) Firaxis"])
         self.assertEqual(set(drawn["cheat"]), {"(none)"})
         self.assertEqual(drawn["unsure"], ["±240", "±240"])
         self.assertEqual(drawn["more"], [["Elo over time", "../elo-rankings/#elo-over-time"]])

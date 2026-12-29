@@ -362,9 +362,9 @@ class HandicapReadbackTest(unittest.TestCase):
                 {"player": 2, "status": "warriors", "added": 0, "pending": 1},
                 {"player": 2, "status": "warriors", "added": 1, "pending": 0}):
             monitor.on_base({"kind": "hotseat_handicap", **event})
-        self.assertEqual(lines[0], "CIVVIS HolyRoller (seat 1): AI bonuses on (9 effects), "
+        self.assertEqual(lines[0], "CIVVIS LeapOfFaith (seat 1): AI bonuses on (9 effects), "
                                    + hotseat.cheat_summary(4))
-        self.assertEqual(lines[1], "CIVVIS HolyRoller (seat 1): 4 extra Warriors placed")
+        self.assertEqual(lines[1], "CIVVIS LeapOfFaith (seat 1): 4 extra Warriors placed")
         self.assertTrue(lines[2].startswith("CIVVIS JackOfAllTrades (seat 2): AI bonuses on (8 effects), King: +16%"),
                         lines[2])
         self.assertEqual(lines[3:], ["CIVVIS JackOfAllTrades (seat 2): 1 more once it has a capital",
@@ -377,7 +377,7 @@ class HandicapReadbackTest(unittest.TestCase):
         monitor = self.monitor([4, 1], lines)
         monitor.on_base({"kind": "hotseat_handicap", "player": 1, "status": "city_pending",
                          "city": 2, "settlers": 0, "builders": 1})
-        self.assertEqual(lines, ["CIVVIS HolyRoller (seat 1): city 2 is waiting for room "
+        self.assertEqual(lines, ["CIVVIS LeapOfFaith (seat 1): city 2 is waiting for room "
                                  "(0 Settler, 1 Builder)"])
 
     def test_a_raised_firaxis_row_is_said_as_civ_vis_own_ai(self):
@@ -414,11 +414,11 @@ class HandicapReadbackTest(unittest.TestCase):
                          "saved": 1, "requested": 4})
         monitor.on_base({"kind": "hotseat_handicap", "player": 1, "status": "carried", "level": 4})
         self.assertEqual(lines, [
-            "⚠ CIVVIS HolyRoller (seat 1): AI bonuses NOT on: the AI bonuses currently need an "
+            "⚠ CIVVIS LeapOfFaith (seat 1): AI bonuses NOT on: the AI bonuses currently need an "
             "Ancient Era start",
             "⚠ CIVVIS JackOfAllTrades (seat 2): the save already gives it AI bonuses at level 1; "
             "level 4 is not given (levels are fixed when a game starts)",
-            "CIVVIS HolyRoller (seat 1): AI bonuses at " + hotseat.cheat_summary(4)
+            "CIVVIS LeapOfFaith (seat 1): AI bonuses at " + hotseat.cheat_summary(4)
             + ", carried by the save"])
 
     def test_silence_by_the_end_of_the_first_round_is_said(self):
