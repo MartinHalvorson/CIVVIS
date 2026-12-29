@@ -100,20 +100,25 @@ end
 -- sign: from 2 GB on the count is negative, and at 4 GB it begins again. By estimate a Huge
 -- map with eleven rivals holds that much. So take the difference round that circle.
 local CLEAR_KB, kept = 64 * 1024, 0;
+local LOAD_KB = 3 * CLEAR_KB;
 local started = {};
 local function growth()
 	return (collectgarbage("count") - kept) % 4194304;
 end
--- Once the built-in planner has its engine, use the frames it takes to
--- think to work through the heap. A step requests work proportional to
--- 64 MiB of allocations. Only a completed cycle sets a new baseline.
+-- Use idle frames while the built-in planner thinks. A step requests
+-- work proportional to 64 MiB of allocations. Only a completed cycle
+-- sets a new baseline.
 -- Leave the shared collector's settings alone. If the steps are absent
 -- or fall behind, clear() still checks the full limit after every seat.
-local function sweep()
+local function sweep(minimum)
 	local grown = growth();
-	if grown < CLEAR_KB / 4 or grown > 2097152 then return; end
+	if grown < (minimum or CLEAR_KB / 4) or grown > 2097152 then return; end
 	if collectgarbage("step", CLEAR_KB) then kept = collectgarbage("count"); end
 end
+-- Loading a Huge save can otherwise put a full collection between
+-- every other pair of rivals. Start at the same limit as clear() so
+-- building an engine below that limit still incurs no extra steps.
+local function loadingSweep() sweep(LOAD_KB); end
 local function clear(seat)
 	local grown = growth();
 	-- Each built-in planner keeps its own engine. On a Huge save the
@@ -122,7 +127,7 @@ local function clear(seat)
 	-- seat. A second turn or the companion uses the usual 64 MB limit.
 	local first = X.CivvisSoloPlanner and not started[seat];
 	started[seat] = true;
-	if grown < (first and 3 * CLEAR_KB or CLEAR_KB) or grown > 2097152 then return; end
+	if grown < (first and LOAD_KB or CLEAR_KB) or grown > 2097152 then return; end
 	collectgarbage("collect");
 	kept = collectgarbage("count");
 end
@@ -175,7 +180,7 @@ GameEvents.PlayerTurnStarted.Add(function(pid)
 			end);
 		end
 		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn(), person = person or 0,
-			surprises = surprises[pid], sweep = planner and started[pid] and sweep };
+			surprises = surprises[pid], sweep = planner and (started[pid] and sweep or loadingSweep) };
 	end
 	surprises[pid] = nil;
 end);
