@@ -32,6 +32,42 @@ def natural(name: str) -> int:
 
 
 class Memory(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_large_growth_leaves_unused_words_zero_and_private(self):
+        memory = Path(__file__).parent / "civ6_control/planner/Memory.lua"
+        code = """
+        local M,initial,maximum={},1,512
+        local stored=rawget
+        rawget,rawset=nil,nil
+        function M.step() end
+        """ + memory.read_text(encoding="utf-8") + """
+        local a,b=M.new(),M.new()
+        local page=65536
+        M.store32(a,page-4,1234)
+        assert(M.grow(a,263)==1 and a.size==264 and a.limit==264*page)
+        local edge=a.limit
+        local word=edge/4-1
+        assert(a[word]==0 and stored(a,word)==nil and b[word]==nil)
+        assert(a[-1]==nil and a[word+1]==nil and a[1.5]==nil and a.yield==nil)
+        assert(M.load32(a,page-4)==1234 and M.load32(a,page)==0)
+        assert(M.read(a,edge-9,9)==string.rep(string.char(0),9))
+        assert(stored(a,word)==nil)
+        M.store64(a,edge-9,123456789,4294967295)
+        local lo,hi=M.load64(a,edge-9)
+        assert(lo==123456789 and hi==4294967295 and M.load8(a,edge-1)==0)
+        assert(not pcall(M.read,a,edge,1) and not pcall(M.write,a,edge,"x"))
+        assert(M.grow(a,249)==4294967295 and a.limit==edge and a[word+1]==nil)
+        assert(M.grow(a,0)==264 and M.grow(a,248)==264)
+        assert(a[word+1]==0 and a[a.limit/4]==nil and a[a.limit/4-1]==0)
+        M.fill(a,edge-1,65,9)
+        M.copy(a,edge+1,edge-1,10)
+        assert(M.read(a,edge-1,12)==string.rep("A",11)..string.char(0))
+        assert(M.grow(b,511)==1 and b[word]==0 and b[word+1]==0)
+        b[word]=42
+        assert(b[word]==42 and a[word]~=42)
+        """
+        subprocess.run(["lua5.1", "-"], input=code, text=True, check=True)
+
     @bench.TOOLS
     def test_aligned_half_words_include_zero_and_sign_bits_in_either_half(self):
         data = struct.pack("<8H", 0, 0xffff, 0x8000, 0x7fff, 1, 0, 0xffff, 0x8000)
@@ -151,6 +187,10 @@ class Memory(unittest.TestCase):
     @bench.TOOLS
     def test_every_access_and_bulk_instruction(self):
         rng = random.Random(0xCAFE)
+        # Exercise both dense growth and a jump past the 256-page boundary
+        # against WebAssembly, using the same number of reads and writes.
+        self.addCleanup(setattr, bench, "PAGES", bench.PAGES)
+        bench.PAGES = (bench.PAGES[0], 264)
         module = bench.Builder(bytes(i % 251 for i in range(4096)))
         window = bench.WINDOW = (1, EDGE - 2)       # neither end at a word
         self.addCleanup(setattr, bench, "WINDOW", (bench.DATA, 4096))
@@ -210,7 +250,7 @@ class Memory(unittest.TestCase):
             moves(seat, EDGE)
         ask(0, bulk["grow"], 0)
         ask(0, bulk["grow"], 1)
-        ask(0, bulk["grow"], 7)
+        ask(0, bulk["grow"], bench.PAGES[1])  # over the limit
         ask(0, bulk["grow"], bench.PAGES[1] - 4)
         ask(0, bulk["grow"], 1)
         ask(0, bulk["size"], 0)

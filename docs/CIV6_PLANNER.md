@@ -312,9 +312,12 @@ integers, no bit operators and no `goto`. Five rules keep the result fast:
   `lower.py` keeps track of how large each value can be and which low bits
   are zero, so most sums, shifts and masks need no `% 4294967296`. It learns
   from what a branch has just tested and from addresses that were just used.
-* A seat's memory is one array with a number for every four bytes. An aligned
-  word is read in place as `m[a/4]`, a byte or half word as a part of it. Only
-  accesses that may cross a word call the functions in `Memory.lua`.
+* Each seat has one Lua table with a word for every four bytes. An aligned
+  word is read in place as `m[a/4]`, a byte or half word as a part of it.
+  The initial image is dense. When memory grows beyond 192 Wasm pages,
+  untouched new words read as zero without filling the table. This can save
+  a seat from doubling its allocation when it crosses 256 pages. A missing
+  word outside that seat's memory still reads as `nil`.
 * `reuse.py` keeps `a/4` in a local of its own while the pointer `a` does not
   change, and computes it in front of a loop that never changes it.
 * `emit.py` writes nested `if` and `while` blocks, with a small number that
