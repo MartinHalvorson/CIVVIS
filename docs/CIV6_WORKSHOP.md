@@ -88,7 +88,7 @@ in **Single Player → Advanced Setup** for the civvis.ai settings.
 In Single Player or Hot Seat, check **Show CIVVIS strategies** below
 **Choose AI** to identify opponents as you meet them. Hover over a leader
 portrait at the top right. Below the usual name you’ll see a line like
-**Lv 8 (Deity) CIVVIS HolyRoller 20261224**. The date identifies the mod
+**Lv 8 (Deity) CIVVIS LeapOfFaith 20261224**. The date identifies the mod
 build. The name identifies the assigned strategy even if the rival changes
 its immediate goal. **CIVVIS open playbooks** controls recent decisions
 separately. Leave the box unchecked for the usual tooltips.
@@ -292,8 +292,8 @@ with an eligible rival.
 
 JackOfAllTrades and ForwardSettle share one place because they use the
 same planner. In Single Player it hears which strategies the other rivals
-drew. It leaves Religion to HolyRoller and then plays for Culture, and no
-rival but HolyRoller founds a religion
+drew. It leaves Religion to LeapOfFaith and then plays for Culture, and no
+rival but LeapOfFaith founds a religion
 ([details](#the-full-engine-in-single-player)). The priority scripts,
 which play in multiplayer and after a fault, go by the computer slot
 instead: on a normal six-player start the last one opens for Diplomacy, the
@@ -340,7 +340,7 @@ plan as the fallback. Shorter turn limits shorten the opening.
 
 | Playbook | Opening | Later priorities |
 | --- | --- | --- |
-| HolyRoller | Astrology, Holy Site, Great Prophet | Temples, Apostles and defending a threatened majority |
+| LeapOfFaith | Astrology, Holy Site, Great Prophet | Temples, Apostles and defending a threatened majority |
 | TouristTrap | Theaters and writers | Museums, Flight, Computers and tourism |
 | MoonshotMaven | First Campus, libraries | Industry, a Spaceport, launch technologies and projects, then lasers in Gathering Storm |
 | SwingVote | Explore, earn envoys and build influence | Favor, competitions and a coastal Statue of Liberty bid in Gathering Storm |
@@ -1548,7 +1548,7 @@ cities (14) and won the game on Science at turn 137.
 **One rival runs the crusade.** JackOfAllTrades and ForwardSettle are assigned no victory, and
 an engine sees only what a player in its seat sees. At first it took the other rivals for
 strangers and opened on the race that a single seat wins most often. Above Prince that is
-Religion, which HolyRoller already plays for, and two crusades stand in each other's way. Set
+Religion, which LeapOfFaith already plays for, and two crusades stand in each other's way. Set
 to JackOfAllTrades, all five rivals ran one. A game loaded after its first tenth lost even that
 plan. Now the mod and the app name the table to each engine, in seat order and with its own
 seat marked: `tourist,jack:me,holy` (`sit_at` in `src/strategies.rs`). From that every engine

@@ -41,7 +41,7 @@ Quick start: Subscribe to CIVVIS AI fix, launch Civ VI, and open Single Player �
 
 Control AI bonuses separately in Advanced Setup → CIVVIS bonuses: keep Match game difficulty (default), pick Lv 4 (Prince) - No bonuses for pure fair strategy with zero AI cheats, or scale up independently through Lv 8 (Deity) and Lv 9–10.
 
-Choose AI options: CIVVIS - civvis.ai lineup (default top-rated mix), CIVVIS - Mixed AI Strategies (different victory goals), CIVVIS + Firaxis (compare CIVVIS and stock AI head-to-head), Firaxis (original AI) to turn CIVVIS off for a game, or lock every rival to one specialist: MoonshotMaven (Science), TouristTrap (Culture), HolyRoller (Religion), SiegeTheDay (Domination), SwingVote (Diplomacy), ProdMaxxer (Industry first), JackOfAllTrades or ForwardSettle (Adaptive).
+Choose AI options: CIVVIS - civvis.ai lineup (default top-rated mix), CIVVIS - Mixed AI Strategies (different victory goals), CIVVIS + Firaxis (compare CIVVIS and stock AI head-to-head), Firaxis (original AI) to turn CIVVIS off for a game, or lock every rival to one specialist: MoonshotMaven (Science), TouristTrap (Culture), LeapOfFaith (Religion), SiegeTheDay (Domination), SwingVote (Diplomacy), ProdMaxxer (Industry first), JackOfAllTrades or ForwardSettle (Adaptive).
 
 What to expect: You can pan around your empire while rivals plan, and your HUD and audio normally stay steady. If Civ VI needs a second try to end a rival's turn, the interface briefly hides to keep rival yields and map private. On large maps, try Faster CIVVIS turns in Advanced Setup. CIVVIS competition tactics is on by default for competitive Civ VI economic and military rules (uncheck for baseline civvis.ai simulator settings).
 
@@ -54,7 +54,7 @@ def measured() -> dict:
 
     A file of its own since 2026-12-25. Both were read from the published
     `data/strategy_elo_*` tables, where an agent stood for the one victory it
-    plays for. By then SiegeTheDay, HolyRoller and MoonshotMaven left theirs
+    plays for. By then SiegeTheDay, LeapOfFaith and MoonshotMaven left theirs
     for Culture partway through many games, so the next rating of those agents
     was no longer the rating of an opening."""
     return json.loads((SOURCE / "measured.json").read_text(encoding="utf-8"))

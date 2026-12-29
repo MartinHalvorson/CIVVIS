@@ -168,7 +168,7 @@ if localGame and ExposedMembers then
 end
 
 local books = {
-    {"HolyRoller", "Religion", "Rush a Prophet, establish a second Holy Site, then send Apostles.",
+    {"LeapOfFaith", "Religion", "Rush a Prophet, establish a second Holy Site, then send Apostles.",
         "Protect your Holy Sites. Keep Faith in reserve so you can defend your majority when the next wave arrives."},
     {"TouristTrap", "Culture", "Develop a four-city core, fill theaters, then race to Flight and Computers.",
         "Build up domestic tourists with Culture. Compete for Great Writers early and watch your open borders."},

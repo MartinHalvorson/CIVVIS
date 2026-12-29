@@ -707,7 +707,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "  createElement() { probeCreates++; return { style: {}, textContent: '', getBoundingClientRect() { return { width: this.textContent.length * 7 }; }, remove() {} }; } };\n"
             "const getComputedStyle = () => ({ fontFamily: 'sans', fontWeight: '700', paddingLeft: '4px', paddingRight: '4px', borderLeftWidth: '0', borderRightWidth: '0' });\n"
             + function("app_setup.js", "widestPlayerHudTextCached") + "\n"
-            "const cells = [{textContent: 'JackOfAllTrades', parentElement: {}}, {textContent: 'HolyRoller', parentElement: {}}];\n"
+            "const cells = [{textContent: 'JackOfAllTrades', parentElement: {}}, {textContent: 'LeapOfFaith', parentElement: {}}];\n"
             "const w1 = widestPlayerHudTextCached(cells, 10), p1 = probeCreates;\n"
             "const w2 = widestPlayerHudTextCached(cells, 10), p2 = probeCreates;\n"
             "document.fonts.status = 'loading';\n"
