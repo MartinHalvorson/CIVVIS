@@ -42,10 +42,14 @@ local started = false;
 -- Civ 6's Lua has no JSON encoder. This one covers exactly the value types
 -- this mod produces: nil, boolean, number, string, array-like and map-like
 -- tables. It is deliberately small rather than general.
+local function controlEscape(c)
+	return string.format("\\u%04x", string.byte(c));
+end
+
 local function esc(s)
 	s = tostring(s);
 	s = s:gsub("\\", "\\\\"):gsub('"', '\\"');
-	s = s:gsub("\n", "\\n"):gsub("\r", "\\r"):gsub("\t", "\\t");
+	s = s:gsub("[%z\1-\31]", controlEscape);
 	return s;
 end
 
