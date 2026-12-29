@@ -1399,6 +1399,7 @@
     color: var(--text); background: #0d1816; border: 1px solid #385149; outline: none;
   }
   select:focus { border-color: var(--gold); box-shadow: 0 0 0 3px #d7b66a1d; }
+  select:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
   input[type="checkbox"] { accent-color: var(--gold); }
   .small { color: var(--muted); font-size: var(--type-secondary); line-height: 1.45; }
   .obsolete { color: #f0b070; }
@@ -2708,6 +2709,7 @@
   .empire-card-note { color: #c1cfc9; font-size: var(--type-secondary); line-height: 1.5; }
   .empire-card-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; padding-top: 4px; }
   .empire-card-actions button { margin: 0; padding: 6px 9px; font-size: var(--type-secondary); }
+  .empire-card-actions button.primary { width: auto; padding-inline: 12px; }
   .empire-act-head { flex: 1 0 100%; margin-top: 6px; color: #aebcb6; font-size: var(--type-secondary); }
   .spy-mission { flex: 1 0 100%; display: grid; gap: 3px; justify-items: start; padding-top: 4px; }
   .spy-mission span { color: #c1cfc9; font-size: var(--type-secondary); line-height: 1.4; }
@@ -4668,7 +4670,7 @@
   .autoplay-field > span {
     color: var(--muted); font-size: var(--type-label); letter-spacing: .07em; text-transform: uppercase;
   }
-  .autoplay-bar select { width: 100%; margin: 0; }
+  .autoplay-bar select { width: 100%; margin: 0; padding: 7px 22px 7px 8px; font-size: var(--type-small); text-overflow: ellipsis; }
   .autoplay-bar button { width: 100%; margin: 0; }
   .autoplay-bar.running button { border-color: #9f8050; color: var(--gold); }
   .autoplay-note {
@@ -7341,7 +7343,8 @@
     body.civ6-frame:has(#actionpanel.asks) #ubar { bottom: calc(var(--solo-action-height) + 12px); }
     body.civ6-frame:has(#actionpanel.asks) :is(#map-controls-dock, #notify) { display: none; }
     body.civ6-frame:has(#actionpanel.asks) #moments { top: 8px; z-index: 10; }
-    body.civ6-frame #actionpanel #endturn { width: auto; min-height: 0; padding: 9px 14px; font-size: 13px; }
+    body.civ6-frame #actionpanel .action-title { font-size: 13.5px; line-height: 1.2; white-space: normal; }
+    body.civ6-frame #actionpanel #endturn { width: auto; min-height: 0; padding: 8px 11px; font-size: 12px; letter-spacing: .04em; }
     body.civ6-frame #actionpanel #endturn .endturn-hint { display: none; }
     body.civ6-frame .civtop-left { gap: 14px 4px; }
     body.civ6-frame .civtop-yield { padding: 3px 6px; gap: 3px; }
@@ -8675,7 +8678,7 @@
             </select>
           </label>
         </div>
-        <div id="events" class="event-list"><div class="empty-state">The world is quiet—for now.</div></div>
+        <div id="events" class="event-list"><div class="empty-state">The world is quiet — for now.</div></div>
       </div>
     </details>
 
