@@ -35690,6 +35690,7 @@ function toggleLensPicker(open) {
   if (!picker || !button) return;
   picker.hidden = !(open ?? picker.hidden);
   button.setAttribute("aria-expanded", String(!picker.hidden));
+  document.body.classList.toggle("lens-picker-open", !picker.hidden);
   drawLensPicker();
 }
 document.getElementById("lenspicker-toggle").onclick = () => toggleLensPicker();
@@ -38967,6 +38968,10 @@ document.addEventListener("keydown", ev => {
   // own, and Escape leaves it exactly as it was found.
   if (ev.key === "Escape" && mapAreaEditorOpen()) {
     closeMapAreaEditor(false); ev.preventDefault(); return;
+  }
+  const lensPicker = document.getElementById("lens-picker");
+  if (ev.key === "Escape" && lensPicker && !lensPicker.hidden) {
+    toggleLensPicker(false); ev.preventDefault(); return;
   }
   if (screenHoldsKeyboard(ev)) return;
 

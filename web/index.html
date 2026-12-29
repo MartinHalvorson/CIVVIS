@@ -7012,6 +7012,15 @@
     #winner:not(:has(.game-stats, .final-standings)) {
       top: 50%; width: min(680px, calc(100% - 16px)); max-height: calc(100% - 12px); overflow-y: auto; padding: 12px 20px;
     }
+    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) {
+      top: 50%; max-height: calc(100% - 12px); overflow-y: auto; padding: 10px 16px;
+    }
+    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-title { font-size: clamp(16px, 2.2vw, 20px); margin-top: 0; }
+    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-title .winner-turn { margin-bottom: .15em; }
+    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-countdown { min-height: 18px; margin-top: 4px; }
+    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .final-standings { margin-top: 6px; padding-top: 5px; }
+    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-actions { margin-top: 8px; }
+    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-countdown-choice { margin-top: 6px; }
     #winner .winner-mark { display: none; }
     #winner .winner-title { margin-top: 2px; font-size: 26px; }
     #winner :is(.winner-verdict, .winner-how, .winner-meta) { margin-top: 5px; }
@@ -7250,10 +7259,11 @@
   #lens-picker {
     position: fixed; left: 12px; bottom: 66px; z-index: 30; display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; width: 270px; padding: 8px;
-    color: #dbe5e0; background: #0a1512f4; border: 1px solid #d7b66a55; border-radius: 12px;
+    color: #dbe5e0; background: #0a1512; border: 1px solid #d7b66a55; border-radius: 12px;
     box-shadow: 0 16px 44px #000a;
   }
   #lens-picker[hidden] { display: none; }
+  body.lens-picker-open #modeline { visibility: hidden; }
   .lens-choice {
     display: flex; align-items: center; gap: 8px; padding: 7px 9px; color: inherit; text-align: left;
     background: none; border: 1px solid transparent; border-radius: 8px; cursor: pointer;

@@ -1,5 +1,9 @@
 # CIVVIS keyboard shortcuts
 
+> **Try them in your browser (no install):** Open the live
+> [CIVVIS AI Debugger](https://civvis.ai/debugger) to play a turn with standard
+> Civilization VI controls, or [watch AI vs. AI live](https://civvis.ai/).
+
 The bindings below are not chosen. They are Civilization VI's own defaults,
 read out of that game's `InputSettings.json` on a machine it is installed on,
 because the whole point of the map is that a person who has played Civ 6 can

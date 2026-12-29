@@ -1,5 +1,13 @@
 # Local Rust and WASM desktop apps
 
+> **Looking for the Civilization VI desktop app?** This page documents local
+> developer bundles for the standalone CIVVIS simulator (`CIVVIS Rust.app` and
+> `CIVVIS Wasm.app`). To play against CIVVIS AI inside **Civilization VI**,
+> subscribe to [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> (no external app needed for Single Player) or follow
+> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/#desktop-app)
+> for the optional Hot Seat / faster-turns desktop app.
+
 `CIVVIS Rust.app` and `CIVVIS Wasm.app` are two local presentations of one
 game. The Rust app runs the optimized native server on port 8785. The WASM app
 serves the optimized browser build on port 8790. Both open a stable channel

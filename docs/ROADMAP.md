@@ -1,5 +1,12 @@
 # Roadmap
 
+> **New to CIVVIS?** CIVVIS builds stronger, no-cheat AI opponents for
+> Civilization VI. [Watch the simulator live](https://civvis.ai/), browse live
+> progress on [Project Chronology](https://civvis.ai/charts/project-chronology/)
+> and [ELO Rankings](https://civvis.ai/charts/elo-rankings/), or play against
+> the AI inside Civilization VI via
+> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201).
+
 Where the project actually is, and what it is doing next. History below is
 kept for orientation; the current-state section and the ranked objectives are
 the part to trust, and `python3 tools/live_status.py` prints the numbers they
