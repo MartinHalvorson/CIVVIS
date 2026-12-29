@@ -6,6 +6,8 @@ use crate::ai::BasicAi;
 use crate::game::{trade_deal_tests::trade_game, Action, ActiveTradeDeal, GameOptions, QuickDeal};
 use crate::setup::BaseRuleset;
 
+mod offers;
+
 /// Two met capitals, two Silks opposite two Wines, neither in the other's
 /// sight. Seat 0 is due a round of quotes.
 fn market() -> Game {
@@ -192,8 +194,11 @@ fn a_posted_swap_settles_once_and_has_no_gold_or_income_leg() {
         board.apply(0, &action).unwrap();
         assert!(board.quick_deals(0).is_empty());
         assert!(board.apply(0, &action).is_err());
-        assert_eq!(board.active_trade_deals.len(), 1);
     }
+    assert!(view.active_trade_deals.is_empty());
+    assert_eq!(view.resource_access_count(0, "silk"), 2);
+    assert_eq!(view.resource_access_count(0, "wine"), 0);
+    assert_eq!(game.active_trade_deals.len(), 1);
     for seat in 0..2 {
         assert_eq!(game.resource_access_count(seat, "wine"), 1);
         assert_eq!(game.resource_access_count(seat, "silk"), 1);
@@ -237,6 +242,11 @@ fn barter_keeps_an_explicit_rival_refusal_in_force() {
     game.board_written();
     assert!(game.quick_deals(0).is_empty());
     assert!(game.quick_deals(1).is_empty());
+    let mut plan = game.player_decision_view(0);
+    let attempt = trade(&plan.quick_deals(0)[0]);
+    plan.apply(0, &attempt).unwrap();
+    assert!(game.apply(0, &attempt).is_err());
+    assert!(game.active_trade_deals.is_empty());
     game.ai_luxury_sale_pct = Some(100);
     assert_eq!(game.quick_deals(0).len(), 1);
 }
@@ -249,21 +259,11 @@ fn automated_traders_pass_through_the_exact_barter_terms() {
         ai.deals_at_the_ceiling = sharpen;
         let mut view = game.player_decision_view(0);
         ai.bilateral_trade(&mut view, 0);
-        assert_eq!(view.active_trade_deals.len(), 1);
-        let signed = &view.active_trade_deals[0];
-        assert_eq!(signed.offer, one("silk"));
-        assert_eq!(signed.request, one("wine"));
+        assert!(view.active_trade_deals.is_empty());
+        let attempt = trade(&game.quick_deals(0)[0]);
+        assert!(view.log.since(0).any(|(pid, a)| pid == 0 && a == &attempt));
         let mut actual = game.clone();
-        actual
-            .apply(
-                0,
-                &Action::Trade {
-                    player: signed.to,
-                    offer: Box::new(signed.offer.clone()),
-                    request: Box::new(signed.request.clone()),
-                },
-            )
-            .unwrap();
+        actual.apply(0, &attempt).unwrap();
         assert_eq!(actual.bought_luxuries(0), 1);
     }
 }

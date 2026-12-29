@@ -1,0 +1,246 @@
+//! A proposal can be refused. Only the committing board knows which one.
+
+use super::*;
+use crate::ai::Ai;
+use crate::game::ActionFamilies;
+use crate::simultaneous::{step_observed_cycle_with_receipts, OrderOutcome, SimultaneousCensus};
+
+/// Our potential partner owns two Wines. Yesterday they gave another seat
+/// Cocoa for either Silk or Spices. Both trades leave the same goods listed
+/// in the partner's column. Neither partner shows us the other transaction.
+fn market_with_import(incoming: &str) -> Game {
+    let mut game = practice();
+    game.duel_trades = Some(DuelTrades::CplFfa);
+    game.players[0].met.remove(&2);
+    game.players[2].met.remove(&0);
+    game.record_contact(1, 2);
+    for (pid, kind) in [(1, "cocoa"), (2, "silk")] {
+        let city = game.player_city_ids(pid)[0];
+        let plots = game.cities[&city]
+            .owned_tiles
+            .iter()
+            .copied()
+            .filter(|pos| game.city_at(*pos).is_none())
+            .take(2)
+            .collect::<Vec<_>>();
+        assert_eq!(plots.len(), 2);
+        for pos in plots {
+            let tile = game.map.tiles.get_mut(&pos).unwrap();
+            tile.terrain = crate::name!("grassland");
+            tile.resource = Some(crate::name::Name::new(kind));
+            tile.improvement = Some(crate::name!("plantation"));
+            tile.pillaged = false;
+        }
+    }
+    game.current = 1;
+    game.turn -= 1;
+    game.board_written();
+    game.apply(
+        1,
+        &Action::Trade {
+            player: 2,
+            offer: Box::new(one("cocoa")),
+            request: Box::new(one(incoming)),
+        },
+    )
+    .unwrap();
+    game.turn += 1;
+    game.current = 0;
+    game.board_written();
+    assert_eq!(game.active_trade_deals.len(), 1);
+    assert_eq!(
+        game.resource_access_count(1, "silk"),
+        i32::from(incoming == "silk")
+    );
+    game
+}
+
+fn offers(g: &Game) -> Vec<Action> {
+    g.legal_actions_within(0, ActionFamilies::DEALS)
+        .into_iter()
+        .filter(|a| matches!(a, Action::Trade { .. }))
+        .collect()
+}
+
+fn try_swap(v: &mut Game) -> Action {
+    let menu = v.quick_deals(0);
+    assert_eq!(menu.len(), 1);
+    let q = &menu[0];
+    assert_eq!(
+        (q.partner, &q.offer, &q.request),
+        (1, &one("silk"), &one("wine"))
+    );
+    assert_eq!(q.my_value, q.partner_value);
+    assert_eq!(
+        v.trade_utilities(0, 1, &q.offer, &q.request),
+        (q.my_value, q.my_value)
+    );
+    assert!(v.active_trade_deals.is_empty());
+    assert!(v.player_city_ids(1).is_empty());
+    assert!(v.quick_deals(1).is_empty());
+    assert!(v.player_decision_view(1).quick_deals(1).is_empty());
+    let act = trade(q);
+    assert_eq!(offers(v), [act.clone()]);
+    v.apply(0, &act).unwrap();
+    assert!(v.apply(0, &act).is_err());
+    assert!(offers(v).is_empty());
+    assert!(v.active_trade_deals.is_empty());
+    assert!(v.pending_deals.is_empty());
+    assert_eq!(v.resource_access_count(0, "silk"), 2);
+    assert_eq!(v.resource_access_count(0, "wine"), 0);
+    assert_eq!(v.bought_luxuries(0), 0);
+    let mut again = v.player_decision_view(0);
+    assert!(again.quick_deals(0).is_empty());
+    assert!(again.apply(0, &act).is_err());
+    act
+}
+
+#[test]
+fn unseen_import_changes_neither_a_quote_nor_the_attempt() {
+    let left = market_with_import("silk");
+    let right = market_with_import("spices");
+    assert_eq!(left.exportable_luxuries(1), right.exportable_luxuries(1));
+    let mut a = left.player_decision_view(0);
+    let mut b = right.player_decision_view(0);
+    for _ in 0..3 {
+        assert_eq!(a.quick_deals(0), b.quick_deals(0));
+        let (mut l, mut r) = (a.clone(), b.clone());
+        assert_eq!(try_swap(&mut l), try_swap(&mut r));
+        assert_eq!(
+            serde_json::to_value(l).unwrap(),
+            serde_json::to_value(r).unwrap()
+        );
+        a = a.player_decision_view(0);
+        b = b.player_decision_view(0);
+    }
+}
+
+#[derive(Clone)]
+struct Ask;
+impl Ai for Ask {
+    fn take_turn(&mut self, v: &mut Game, pid: usize) {
+        if pid == 0 {
+            try_swap(v);
+        }
+    }
+}
+
+#[test]
+fn only_the_commit_knows_whether_the_exchange_paid_the_recipient() {
+    let mut attempts = Vec::new();
+    for (incoming, outcome) in [
+        ("silk", OrderOutcome::Dropped),
+        ("spices", OrderOutcome::Committed),
+    ] {
+        let mut game = market_with_import(incoming);
+        let mut seats = vec![Ask; game.players.len()];
+        let mut census = SimultaneousCensus::default();
+        let mut receipts = Vec::new();
+        assert!(step_observed_cycle_with_receipts(
+            &mut game,
+            &mut seats,
+            &mut census,
+            None,
+            &mut receipts
+        ));
+        assert!(!census.aborted);
+        assert_eq!(receipts.len(), 1);
+        let receipt = receipts.remove(0);
+        assert_eq!(receipt.seat, 0);
+        assert_eq!(receipt.bound.as_ref(), Some(&receipt.planned));
+        attempts.push(receipt.planned);
+        assert_eq!(receipt.outcome, outcome);
+        let settled = i32::from(outcome == OrderOutcome::Committed);
+        assert_eq!(game.active_trade_deals.len(), 1 + settled as usize);
+        assert_eq!(game.resource_access_count(0, "silk"), 2 - settled);
+        assert_eq!(game.resource_access_count(0, "wine"), settled);
+        assert_eq!(game.resource_access_count(1, "wine"), 2 - settled);
+    }
+    assert_eq!(attempts[0], attempts[1]);
+}
+
+#[test]
+fn an_import_does_not_turn_the_last_listed_copy_into_a_spare() {
+    let mut game = market_with_import("spices");
+    // The rival connected a first local copy of the imported luxury.
+    let city = game.player_city_ids(1)[0];
+    let pos = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|&at| game.city_at(at).is_none() && game.map.get(at).unwrap().resource.is_none())
+        .unwrap();
+    let tile = game.map.tiles.get_mut(&pos).unwrap();
+    tile.terrain = crate::name!("grassland");
+    tile.resource = Some(crate::name!("spices"));
+    tile.improvement = Some(crate::name!("plantation"));
+    tile.pillaged = false;
+    game.board_written();
+    assert_eq!(game.resource_access_count(1, "spices"), 2);
+    assert_eq!(game.exportable_luxuries(1).of(crate::name!("spices")), 1);
+    let view = game.player_decision_view(0);
+    assert_eq!(view.quick_deals(0).len(), 1);
+    assert_eq!(view.quick_deals(0)[0].item, "wine");
+}
+
+#[test]
+fn the_same_spare_cannot_go_to_a_second_partner_or_a_second_view() {
+    let mut game = practice();
+    game.duel_trades = Some(DuelTrades::CplFfa);
+    let mut plan = game.player_decision_view(0);
+    let terms = offers(&plan);
+    assert_eq!(terms.len(), 2);
+    plan.apply(0, &terms[0]).unwrap();
+    assert!(plan.apply(0, &terms[1]).is_err());
+    assert!(plan.player_decision_view(0).apply(0, &terms[1]).is_err());
+    assert_eq!(plan.resource_access_count(0, "silk"), 2);
+    assert_eq!(plan.log.len(), 1);
+    // Our next observation starts from actual stock if the order was lost.
+    assert_eq!(offers(&game.player_decision_view(0)), terms);
+}
+
+#[test]
+fn a_lost_spare_closes_the_offer_before_it_can_be_submitted() {
+    let mut game = practice();
+    game.duel_trades = Some(DuelTrades::CplFfa);
+    let mut view = game.player_decision_view(0);
+    let action = offers(&view).remove(0);
+    let home = view.player_city_ids(0)[0];
+    view.cities.get_mut(&home).unwrap().keepsakes = Default::default();
+    view.board_written();
+    assert!(offers(&view).is_empty());
+    assert!(view.apply(0, &action).is_err());
+}
+
+#[test]
+fn a_human_is_asked_only_when_the_request_reaches_the_board() {
+    let mut game = market();
+    game.human_seats.insert(1);
+    let mut plan = game.player_decision_view(0);
+    let action = try_swap(&mut plan);
+    game.apply(0, &action).unwrap();
+    let deal = game.pending_deals[0].id;
+    assert!(game.active_trade_deals.is_empty());
+    assert!(game.player_decision_view(0).quick_deals(0).is_empty());
+    game.current = 1;
+    game.board_written();
+    let mut declined = game.clone();
+    declined.apply(1, &Action::RejectDeal { deal }).unwrap();
+    assert_eq!(declined.resource_access_count(0, "silk"), 2);
+    assert!(declined.player_decision_view(0).quick_deals(0).is_empty());
+    game.apply(1, &Action::AcceptDeal { deal }).unwrap();
+    assert_eq!(game.resource_access_count(0, "silk"), 1);
+    assert_eq!(game.resource_access_count(0, "wine"), 1);
+}
+
+#[test]
+fn a_mirrored_host_never_supplies_simulated_offers() {
+    let mut game = market();
+    let pos = game.cities[&game.player_city_ids(0)[0]].pos;
+    std::sync::Arc::make_mut(&mut game.host_observed).insert(pos);
+    let view = game.player_decision_view(0);
+    for g in [&game, &view, &view.player_decision_view(0)] {
+        assert!(g.quick_deals(0).is_empty());
+        assert!(offers(g).is_empty());
+    }
+}

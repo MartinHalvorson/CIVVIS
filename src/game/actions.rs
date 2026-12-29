@@ -6807,6 +6807,23 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) -> Result<(), String> {
+        if self.simulated_cpl_ffa()
+            && (!offer.resources.is_empty() || !request.resources.is_empty())
+        {
+            if self.observed_by == Some(from) {
+                return self.plan_ffa_swap(from, to, offer, request);
+            }
+            // A configured sale refusal was withheld from the advertised
+            // inventory. Enforce it here when resolving the request.
+            if self.ai_luxury_sale_pct.is_some()
+                && !self
+                    .quick_deals(from)
+                    .iter()
+                    .any(|q| q.partner == to && q.offer == *offer && q.request == *request)
+            {
+                return Err("luxury exchange declined".into());
+            }
+        }
         self.validate_trade(from, to, offer, request)?;
 
         // A mirrored Trade is a request to the host, not a settled exchange.

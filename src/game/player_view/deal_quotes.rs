@@ -55,7 +55,9 @@ impl Game {
         if !player.is_major() || !self.host_observed.is_empty() || self.turn % 6 != pid as u32 % 6 {
             return None;
         }
-        Some((pid, self.quick_deals(pid)))
+        // FFA advertises goods. Only the committing board may consult a
+        // potential trading partner's private stock and willingness to sign.
+        Some((pid, self.gather_quick_deals(pid, !self.simulated_cpl_ffa())))
     }
 
     /// Whether this is `pid`'s planning view on a turn it trades.
