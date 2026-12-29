@@ -215,6 +215,8 @@ do
 		-- frames shorten the next slice. Keep a hard cap in either case.
 		local slice, limit, charged, draw = 0.024, 512, nil, 0;
 		local lastDraw, priorDraw = 0, 0;
+		local olderDraw, oldestDraw, quietFrames = 0, 0, 0;
+		local recent, measured;
 		local shortSlices, sampling, quietPair, samples = 0, 0, 0, 0;
 		local previousDt, previousLimit;
 		local budget, deadline;
@@ -245,7 +247,7 @@ do
 			-- 17 ms would charge the entire 24 ms slice before any work.
 			-- Require three quiet frames to raise the allowance above 60 Hz
 			-- timing, so a pause or a single slow draw cannot inflate it.
-			if not open or not pending then shortSlices, sampling, samples = 0, 0, 0; end
+			if not open or not pending then shortSlices, sampling, samples, measured = 0, 0, 0, false; end
 			if sampling > 0 then
 				-- The previous callback can report the last busy draw. Take
 				-- the faster of two complete pairs to reject a lone pause.
@@ -259,9 +261,10 @@ do
 			elseif not open or (not pending and not charged) then
 				local quiet = math.min(lastDraw, priorDraw, 1 / 15);
 				draw = math.min(dt, math.max(1 / 60, quiet));
-				priorDraw, lastDraw = lastDraw, dt;
+				quietFrames = quietFrames + 1;
+				oldestDraw, olderDraw, priorDraw, lastDraw = olderDraw, priorDraw, lastDraw, dt;
 			end
-			if not charged then previousDt = nil; end
+			if not charged then previousDt, recent = nil, nil; end
 			if not open then
 				watched, charged = nil, nil;
 				return;
@@ -277,6 +280,12 @@ do
 				-- draw and then account for both callbacks in the next one.
 				local cost, target, faster = charged, slice, false;
 				if charged == 0 then
+					-- Confirm a slow idle draw against the first pair with
+					-- work. Rendering may have recovered as the turn opened.
+					if recent and previousDt then
+						if (dt + previousDt) / 2 >= recent then draw, measured = recent, true; end
+						recent = nil;
+					end
 					-- Below 21 Hz a 24 ms share leaves too little of the
 					-- turn for work. Allow up to half a draw, at most 36 ms.
 					-- An advancing clock still stops at the 24 ms deadline.
@@ -286,11 +295,11 @@ do
 						cost = (dt + previousDt - 2 * draw) * limit / (previousLimit + limit);
 						-- Even with the script, this pair is faster than
 						-- two measured draws. Ignore small timing jitter.
-						faster = samples == 1 and (dt + previousDt) / 2 < draw * 0.9;
+						faster = measured and (dt + previousDt) / 2 < draw * 0.9;
 					end
 					previousDt, previousLimit = dt, limit;
 				else
-					previousDt = nil;
+					previousDt, recent = nil, nil;
 				end
 				-- A refresh cap can hide a whole slice. In that case grow
 				-- by at most 12.5% per frame until the clock sees the work.
@@ -305,11 +314,11 @@ do
 				-- or rendering recovers during the same decision.
 				-- Each check costs four quiet frames plus one for lag.
 				if charged == 0 and samples < 2 then
-					local slow = (samples == 0 and limit <= 256 and cost >= target * 0.9)
+					local slow = (not measured and limit <= 256 and cost >= target * 0.9)
 						or (limit == 64 and cost >= target * 1.25);
 					shortSlices = slow and shortSlices + 1 or 0;
 					if shortSlices == 6 or faster then
-						shortSlices, sampling, samples = 0, 5, samples + 1;
+						shortSlices, sampling, samples, measured = 0, 5, samples + 1, true;
 					end
 				else
 					shortSlices = 0;
@@ -331,6 +340,18 @@ do
 				if times.looks > 0 then stage = "last"; end
 				return;
 			end
+			-- Leave two idle frames for the last script and a delayed
+			-- report. Compare corresponding draws in the next two pairs:
+			-- a regular long/short rhythm is fine, a pause is not.
+			-- Only reuse slow draws under the 512-checkpoint cap.
+			-- Keep both checks available during the decision.
+			if quietFrames >= 6 then
+				local a, b = (oldestDraw + olderDraw) / 2, (priorDraw + lastDraw) / 2;
+				local quicker = math.min(a, b);
+				local change = math.max(math.abs(oldestDraw - priorDraw), math.abs(olderDraw - lastDraw));
+				if quicker > 0.1 and change <= quicker * 0.08 then recent = math.min((a + b) / 2, 0.5); end
+			end
+			quietFrames = 0;
 			if times.last > 0 then times.orders, times.last = times.orders + times.last, 0; end
 			stage = "thinking";
 			-- Sampling is part of the same time and frame allowance.
