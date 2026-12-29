@@ -817,8 +817,18 @@ it, as the installed library reads it (`9b3758`, `327850`, `9b52b4`):
 A game that opens in the Future era uses the Information era's row, the last the
 shipped table has. Arenas and battlefields
 deal their own armies and have none of this. Where a unit beside the start stands
-is measured for the Ancient Warriors only. `FirstTurnCivicChange`,
-`IgnoreGoodyHutTurn` and `ObsoleteReligion` of the same table are not modelled.
+is measured for the Ancient Warriors only. `FirstTurnCivicChange` and
+`IgnoreGoodyHutTurn` of the same table are not modelled.
+
+**No religion from an Industrial start on (2026-12-29).** `ObsoleteReligion` is true for
+the Industrial, Modern, Atomic and Information rows. The library then never puts a Great
+Prophet on offer (`5f5c78`, which picks the next person of a class, returns nobody for
+Prophets), so `Game::max_religions` is 0 in such a game. No Prophet came before either,
+as their eras had passed, but every player went on racing for one: a computer player
+assigned the Religious Victory kept that plan to the end. It now takes Science on its
+second turn (`religion-lane-hands-over`), and Great Prophet points are paid as Faith from
+the start. In 160 simulated games with the same maps and rivals that player won 17
+instead of 4.
 
 ### What the ladder does not carry
 
