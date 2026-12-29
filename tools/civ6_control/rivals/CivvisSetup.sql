@@ -9,7 +9,7 @@ VALUES
   ('CivvisLineup', 'Choose AI', 'Choose CIVVIS AI fix (full custom Single Player AI engine), original Firaxis AI, or both. Set independent AI bonuses under Advanced Setup -> CIVVIS bonuses.',
    'CivvisLineups', 'site', 'Game', 'CIVVIS_LINEUP', 'BasicGameOptions', 45, 0, 0, 0),
   ('CivvisShowStrategies', 'Show CIVVIS strategies', 'Hover over a leader portrait in the top right to see the strategy of a CIVVIS opponent you have met.',
-   'bool', 0, 'Game', 'CIVVIS_SHOW_STRATEGIES', 'BasicGameOptions', 46, 0, 0, 0),
+   'bool', 1, 'Game', 'CIVVIS_SHOW_STRATEGIES', 'BasicGameOptions', 46, 0, 0, 0),
   ('CivvisOpenBook', 'CIVVIS open playbooks', 'See how rivals you have met change plans in Reports. Leave off to keep their decisions secret.',
    'bool', 0, 'Game', 'CIVVIS_OPEN_BOOK', 'GameOptions', 216, 0, 0, 0);
 
