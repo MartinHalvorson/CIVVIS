@@ -5523,11 +5523,6 @@ pub struct AdvancedAi {
     /// Tiles the first Settler stood on when `capital_leaves_the_frost`
     /// stepped it off frozen ground; a look never returns to one.
     capital_frost_looks: Vec<Pos>,
-    /// `camps-close-the-age-3`: version two, and a camp within
-    /// `CAMP_NEAR_RADIUS` of our cities gets the same premium and armed
-    /// party in any era while it stands, so it is cleared while its guard is
-    /// small. Off by default.
-    camps_close_the_age_3: bool,
     /// `captives-come-home`: the live bridge buys our captured Spies back
     /// when the network needs their slots. See
     /// `advanced/captives_come_home.rs`. Off by default.
@@ -8060,11 +8055,6 @@ pub struct AdvancedAi {
     /// Exodus of the Evangelists whenever the age offers it. See
     /// `advanced/religious_seat_dedicates_to_the_evangelists.rs`. Off by default.
     religious_seat_dedicates_to_the_evangelists: bool,
-    /// `raiders-holding-a-settler-are-hunted`: the objective board raises a
-    /// Destroy row against hostiles within four tiles of a Settler of ours in
-    /// the field, priced with the Settler. See
-    /// `advanced/raiders_holding_a_settler.rs`. Off by default.
-    raiders_holding_a_settler_are_hunted: bool,
     /// `recovery-holds-the-muster`: while the plan reads Recovery (at war and
     /// losing ground at home), a Siege row whose train has not invested the
     /// city leaves the board and the train musters for no city. See
@@ -8475,10 +8465,6 @@ pub struct AdvancedAi {
     /// mid-siege starts its stall reading again. See
     /// `commitments::rebase_capture_on_new_walls`. Off by default.
     stall_rebases_on_new_walls: bool,
-    /// `siege-rally-holds`: a siege task force keeps its staging rally across
-    /// turns unless a fresh pick is clearly better. See
-    /// `AdvancedAi::held_siege_rally`. Off by default.
-    siege_rally_holds: bool,
     /// `strategic-deposit-prey`: a Domination conquest values a rival city
     /// whose own tiles hold a revealed strategic deposit that a unit we have
     /// the tech for requires and that the empire draws no income of. See
@@ -10966,10 +10952,6 @@ mod camp_stall_goes_home;
 /// `advanced/capital_founds_before_it_flees.rs`.
 mod capital_founds_before_it_flees;
 
-/// `camps-close-the-age`: ClearCamp rows close a first-era Age gap. One
-/// opt-in gene; see `advanced/camps_close_the_age.rs`.
-mod camps_close_the_age;
-
 /// `hint-runs-the-claims`: the idle-queue claim chain, shared by the main
 /// production path and the live production hint. One opt-in gene; see
 /// `advanced/hint_runs_the_claims.rs`.
@@ -11011,9 +10993,6 @@ mod fresh_war_holds_the_home;
 mod person_units_threaten_civilians;
 /// 10-turn post-peace defense hold after routed/outmatched peace treaties.
 mod post_peace_defense_hold;
-/// `raiders-holding-a-settler-are-hunted`: see
-/// `advanced/raiders_holding_a_settler.rs`.
-mod raiders_holding_a_settler;
 /// Version two of rapid city expansion keeps the measured-positive opening
 /// pace and safety gates without version one's forced queues, sprawl, or war.
 pub(super) mod rapid_city_expansion;
