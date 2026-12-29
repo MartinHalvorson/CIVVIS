@@ -122,6 +122,29 @@ fn dedication(v: &Game, pid: usize) -> Option<Order> {
     ))
 }
 
+// A rival's history of firsts is private. A tie at three can therefore
+// look like an untouched city-state on the planning copy. If a known
+// rival already has three, discount just the speculative world first.
+// Breaking a levy or making other progress can still earn points.
+fn envoy_score(v: &Game, trial: &Game, pid: usize, minor: usize) -> i64 {
+    let score = trial.players[pid].era_score;
+    let challenged = v.players.iter().any(|rival| {
+        rival.id != pid
+            && rival.is_major()
+            && v.has_met(pid, rival.id)
+            && v.envoys_at(rival.id, minor) >= 3
+    });
+    if !challenged {
+        return score;
+    }
+    let first = "MOMENT_PLAYER_GAVE_ENVOY_BECAME_SUZERAIN_FIRST_IN_WORLD";
+    let key = format!("historic_moment_awards:{first}");
+    if trial.players[pid].counters.get(&key) > v.players[pid].counters.get(&key) {
+        return score - v.rules.historic_moments[first].era_score;
+    }
+    score
+}
+
 // A public Envoy race and a Great Person already earned cost no
 // emergency gold. A player can still be beaten to either opportunity.
 // Assess each on our own board and leave the host to settle the order.
@@ -142,11 +165,42 @@ fn free_point(v: &Game, pid: usize, target: i64) -> Option<Order> {
             _ => continue,
         };
         let mut trial = v.speculative_clone();
-        if trial.apply(pid, &action).is_ok() && trial.players[pid].era_score >= target {
+        if trial.apply(pid, &action).is_err() {
+            continue;
+        }
+        let score = match action {
+            Action::SendEnvoy { player } => envoy_score(v, &trial, pid, player),
+            _ => trial.players[pid].era_score,
+        };
+        if score >= target {
             return Some(Order::new(action, kind));
         }
     }
     None
+}
+
+// In BBG 7.5.1 the Exodus key selects Drums of War (Other_XP1_or_XP2.sql
+// lines 89–155). The measured Production gain already includes the current
+// training queues and Encampments. Value it more under immediate pressure,
+// without assuming future kills, new recruits or a religious bonus.
+fn drums_value(v: &Game, pid: usize, production: f64) -> f64 {
+    if production <= 0. || !v.at_war_with_a_major(pid) {
+        return production;
+    }
+    let threatened = v.units.values().any(|u| {
+        v.players[u.owner].is_major()
+            && v.is_at_war(pid, u.owner)
+            && v.rules.units[u.kind].class == "military"
+            && v.player_can_see(pid, u.pos)
+            && v.attack_reach(u.id)
+                .into_iter()
+                .any(|pos| v.city_at(pos).is_some_and(|id| v.cities[&id].owner == pid))
+    });
+    if threatened {
+        1.5 * production
+    } else {
+        production
+    }
 }
 
 // Use today's actual Empire yield reading to compare dedications, plus
@@ -191,30 +245,33 @@ fn compare(v: &Game, pid: usize) -> Option<Order> {
         if trial.apply(pid, &act).is_err() {
             continue;
         }
-        let next = trial.empire_reading(pid);
-        let income = next.culture - immediate.culture
-            + 1.05 * (next.science - immediate.science)
-            + 0.3 * (next.gold - immediate.gold)
-            + 0.5 * (next.faith - immediate.faith);
-        let benefit = match choice.as_str() {
+        let gain = trial.empire_reading(pid).minus(&immediate);
+        let income = gain.culture + 1.05 * gain.science + 0.3 * gain.gold + 0.5 * gain.faith;
+        let value = match choice.as_str() {
             "monumentality" => {
-                1. + 0.75 * civilians as f64
+                let purchases = 1.
+                    + 0.75 * civilians as f64
                     + (faith / 37.).min(24.)
-                    + if p.gold > 180. { 2. } else { 0. }
+                    + if p.gold > 180. { 2. } else { 0. };
+                income + purchases
             }
-            "free_inquiry" => 2. + trade as f64 * 1.5,
-            "pen_brush_and_voice" => 2. + (slots + queued) as f64 * 0.75,
+            "free_inquiry" => income + (2. + trade as f64 * 1.5),
+            "pen_brush_and_voice" => income + (2. + (slots + queued) as f64 * 0.75),
+            "exodus_of_the_evangelists" if v.base_ruleset.uses_bbg() => {
+                drums_value(v, pid, gain.production)
+            }
             "exodus_of_the_evangelists" if p.religion.is_some() => {
-                if v.victory_races(pid, 0).religious >= 30. {
-                    30.
-                } else {
-                    4.
-                }
+                income
+                    + if v.victory_races(pid, 0).religious >= 30. {
+                        30.
+                    } else {
+                        4.
+                    }
             }
-            _ => 0.,
+            _ => income,
         };
-        if income + benefit > high {
-            high = income + benefit;
+        if value > high {
+            high = value;
             best = Some(Order::new(act, "price_dedication"));
         }
     }
@@ -253,3 +310,6 @@ pub(super) fn window(v: &Game, pid: usize) -> Vec<Order> {
     }
     plan
 }
+
+#[cfg(test)]
+mod tests;
