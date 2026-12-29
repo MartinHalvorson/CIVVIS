@@ -891,7 +891,7 @@ impl AdvancedAi {
             return acted;
         }
         let current = g.units[&uid].pos;
-        if self.builder_reach_safety_on() {
+        if self.builder_reach_safety_on_for(g) {
             if let Some(acted) = self.civilian_flee_step(g, pid, uid) {
                 return acted;
             }
@@ -926,7 +926,7 @@ impl AdvancedAi {
                     .apply(pid, &Action::ContributeProject { unit: uid, city })
                     .is_ok();
             }
-            let stepped = if self.builder_reach_safety_on() {
+            let stepped = if self.builder_reach_safety_on_for(g) {
                 self.builder_step_out_of_reach(g, pid, uid, position)
             } else {
                 self.builder_step_toward_barbarian_safe(g, pid, uid, position)
@@ -972,7 +972,7 @@ impl AdvancedAi {
                 return true;
             }
             if pos != current {
-                let stepped = if self.builder_reach_safety_on() {
+                let stepped = if self.builder_reach_safety_on_for(g) {
                     self.builder_step_out_of_reach(g, pid, uid, pos)
                 } else {
                     self.builder_step_toward_barbarian_safe(g, pid, uid, pos)
@@ -1129,7 +1129,7 @@ impl AdvancedAi {
         // guard the moment anything in here starts mutating the game.
         // A job tile a raider could stand on next turn is not assigned.
         let reach = self
-            .builder_reach_safety_on()
+            .builder_reach_safety_on_for(g)
             .then(|| self.builder_reach(g, pid, current, civilian_safety::REACH_SCAN_RADIUS));
         let job_out_of_reach = |pos: Pos| {
             reach
@@ -1398,7 +1398,7 @@ impl AdvancedAi {
         let routed = detour.or(routed);
         let aim = detour.unwrap_or(ground);
         let precomputed_routed = track_progress.then_some(routed);
-        let stepped = if self.builder_reach_safety_on() {
+        let stepped = if self.builder_reach_safety_on_for(game) {
             self.builder_step_out_of_reach_with_routed(game, pid, uid, aim, precomputed_routed)
         } else {
             self.builder_step_toward_barbarian_safe_with_routed(game, pid, uid, aim)
