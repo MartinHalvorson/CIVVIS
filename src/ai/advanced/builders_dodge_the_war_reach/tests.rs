@@ -243,6 +243,59 @@ fn a_blocked_job_and_a_safe_one() -> (Game, AdvancedAi, u32, Pos, Pos) {
     (game, ai, builder, blocked, safe)
 }
 
+#[test]
+fn a_planned_kill_does_not_clear_the_builders_job_before_the_host_confirms_it() {
+    use crate::mirror::{HostUnitDeath, StateSnapshot};
+
+    // A city shot and an Archer were expected to finish a Swordsman.
+    // Civ VI left it on three HP. The enemy took the adjacent Builder.
+    let (mut game, mut ai, builder, major, _) = fronts();
+    ai.enable_builders_dodge_the_war_reach();
+    let job = (12, 4);
+    for post in [(11, 4), (13, 4), (12, 6)] {
+        game.spawn_test_unit("scout", 0, post);
+    }
+    let seen = game.player_vision_frame(0);
+    assert!(game.wdisk(job, 2).into_iter().all(|p| game.sees(&seen, p)));
+    let soldier = game
+        .unit_ids_at(major)
+        .iter()
+        .copied()
+        .find(|unit| game.units[unit].owner == 1)
+        .unwrap();
+    game.turn = 56;
+    ai.observe_turn_start_hostiles(&game, 0);
+    let available = |ai: &AdvancedAi, g: &Game| {
+        ai.builder_job_out_of_reach(g, 0, builder, job, &ai.builder_reach(g, 0, job, 10))
+    };
+    assert!(!available(&ai, &game));
+    game.remove_unit(soldier);
+    assert!(
+        available(&ai, &game),
+        "in a simulated game the kill is final"
+    );
+
+    let mut state = StateSnapshot::default();
+    state.turn = game.turn;
+    state.seat.players = 2;
+    ai.observe_confirmed_host_deaths(&game, &state);
+    assert!(
+        !available(&ai, &game),
+        "the host has yet to confirm the kill"
+    );
+    state.confirmed_unit_deaths.push(HostUnitDeath {
+        player: 1,
+        unit: i64::from(soldier),
+        turn: game.turn,
+        opponent: None,
+    });
+    ai.observe_confirmed_host_deaths(&game, &state);
+    assert!(
+        available(&ai, &game),
+        "the host confirmed the right soldier"
+    );
+}
+
 /// A land soldier we lost sight of stands on no tile we see. It counts against
 /// a job only when unseen ground lies inside its movement of that job.
 #[test]
