@@ -446,6 +446,7 @@ fn main() {
             if let Some(plan) = &roster {
                 options.handicap_exempt = (0..players).collect();
                 options.barbarian_difficulty.clone_from(&difficulty);
+                options.fixed_barbarian_level = true;
                 for (seat, label) in plan.tables[&seed].iter().enumerate() {
                     let agent = &plan.agents[label];
                     if agent.level() > 0 {
@@ -530,6 +531,7 @@ fn main() {
                 map_script: MapScript::Continents,
                 difficulty: difficulty.clone(),
                 barbarian_difficulty: "deity".to_string(),
+                fixed_barbarian_level: true,
                 speed: speed.id().to_string(),
                 randomize_civs: true,
                 victory_conditions: screen_victories(seed),

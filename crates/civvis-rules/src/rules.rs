@@ -2885,9 +2885,10 @@ pub struct DifficultySpec {
     /// in a city they occupy: `LOW_DIFFICULTY_HUMAN_MARTIAL_LAW` +7 below
     /// Warlord, `HIGH_DIFFICULTY_HUMAN_MARTIAL_LAW` -3 from Emperor up.
     pub human_garrison_loyalty: f64,
-    /// Scales the size of barbarian raiding parties. Read from the barbarian
-    /// seat's own rung (`Game::barbarian_spec`, Emperor by default), not the
-    /// majors' — see `Game::default_barbarian_difficulty`.
+    /// Scales the size of barbarian raiding parties. Read at the level of
+    /// whoever owns the city they go for (`Game::barbarian_level_against`); in
+    /// a game nobody sits at, and at a measured table, at the Barbarians' own
+    /// rung (`Game::barbarian_spec`, Emperor by default).
     #[serde(default = "done")]
     pub barb_force_scale: f64,
     /// Scales how long a camp waits between spawns.
@@ -2908,11 +2909,12 @@ pub struct DifficultySpec {
     /// Deity game fight with the Deity AIs' technology whatever our seat
     /// knows. A board whose majors do not play the rung has no such field.
     /// Every self-play tournament is one, six of our seats at Prince, and its
-    /// Barbarians would know only what our own seats do. So the barbarian
-    /// seat's rung (`Game::barbarian_spec`) brings its field's clock with it:
-    /// a technology listed here is the Barbarians' from its turn on, beside
-    /// whatever half the board's own majors know
-    /// (`Game::barbarian_known_techs`).
+    /// Barbarians would know only what our own seats do. So at a measured
+    /// table (`Game::fixed_barbarian_level`) the barbarian seat's rung
+    /// (`Game::barbarian_spec`) brings its field's clock with it: a technology
+    /// listed here is the Barbarians' from its turn on, beside whatever half
+    /// the board's own majors know (`Game::barbarians_learn`). An ordinary
+    /// game's Barbarians learn from its civilizations alone.
     ///
     /// Measured, not shipped: the game has no such table, it has the AIs.
     /// Empty on every rung nobody has measured, and only Deity has been.
