@@ -1,10 +1,10 @@
 {
  "totals": {
-  "baseline_maps": 8848,
-  "distinct_seeds": 8216,
+  "baseline_maps": 9696,
+  "distinct_seeds": 9064,
   "duplicated_seeds": 632,
-  "recorded_games": 23872,
-  "paired_comparisons": 15024
+  "recorded_games": 25568,
+  "paired_comparisons": 15872
  },
  "results": [
   {
@@ -15,6 +15,18 @@
    "games": 1152,
    "comparisons": "rules",
    "proof": "0c3e08e795ff430d4236ce8a6a995f6cf08e0d3d3e8b3a524d7003b3694b9473",
+   "baseline": "c9554a54438aaaca5fdc5d49ea7be6191646fbdd6612ffa9bc78c03d0a81ea98",
+   "source": "e70964e73eafe4ab0b6327052707129c0df38674",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "armed-whole",
+   "arms": 1,
+   "maps": 800,
+   "pairs": 800,
+   "games": 1600,
+   "comparisons": "rules",
+   "proof": "8bf656196e33fc9e4b0c7b3fef7bd344c6571d58452c81efcee4ec62c1e09826",
    "baseline": "c9554a54438aaaca5fdc5d49ea7be6191646fbdd6612ffa9bc78c03d0a81ea98",
    "source": "e70964e73eafe4ab0b6327052707129c0df38674",
    "profile": "rhai-5-live-whole"
@@ -122,7 +134,7 @@
    "pairs": 600,
    "games": 1200,
    "comparisons": "rules",
-   "proof": "49948ac425bef2517ad8a443286f29bb23ad7c541c49df5a03149c6390b1a605",
+   "proof": "cb573e130b477749890a8a87c3f065a15a850335ef36e359fff2124d90f2714a",
    "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
    "source": "5edb512d6e7d5ed3970b4edd4c3482db6a52cd13",
    "profile": "rhai-5-live-science"
@@ -389,6 +401,18 @@
    "proof": "e57f70d58de50ae9a351a2f894cb7887a988f2629338b5c40fdee397ade8c547",
    "baseline": "ed6a7cc73aa05fbd2f1411289cbb36409528c3949da44c49d0c669c2fd07e5d0",
    "source": "68c45f50c82ea9d4b0a7e2be8be38e44a1fe1e80",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "uu-whole-Nubia-1",
+   "arms": 1,
+   "maps": 48,
+   "pairs": 48,
+   "games": 96,
+   "comparisons": "source",
+   "proof": "df289ebb61386bcdf29c66c58b6bf3d1e6da6d0b631ab8113cde0ee372f4d740",
+   "baseline": "ed6a7cc73aa05fbd2f1411289cbb36409528c3949da44c49d0c669c2fd07e5d0",
+   "source": "c2581a8335796095b934392d7f80e647d68f5703",
    "profile": "rhai-5-live-whole"
   }
  ],
