@@ -285,9 +285,40 @@ class Series(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.create()
 
+    def test_specialist_fields_and_known_raider_are_fixed_before_play(self):
+        for field in series.POOLS:
+            for draft in ("random", "public_pressure"):
+                plan = series.plan("b" * 64, seed=1000, pairs=20, candidate="trial", field=field, draft=draft)
+                for game in plan["games"]:
+                    opponents = game["opponents"].split(",")
+                    self.assertEqual(9, len(opponents))
+                    self.assertNotIn("trial", opponents)
+                    if draft == "public_pressure":
+                        target = (game["seat"] + 7) % 10
+                        position = target - int(target > game["seat"])
+                        self.assertEqual("ffa-raid", opponents.pop(position))
+                    if field == "industry":
+                        self.assertEqual({"moonshot", "foundry"}, set(opponents))
+                    if field == "practice":
+                        self.assertEqual({"ffa"}, set(opponents))
+                    if field == "pressure" and draft == "random":
+                        self.assertEqual(2, opponents.count("ffa-raid"))
+
+    def test_distinguish_the_focal_victories_from_other_seats_running_the_same_player(self):
+        self.expected = series.prepare(self.root, self.binary, seed=1, pairs=1,
+                                       field="practice", candidate="ffa")
+        plan = series.load(self.root, self.expected)
+        rows = sample(plan)
+        series.receipt(self.root, 0).write_bytes(encode(rows))
+        report = self.review()
+        self.assertEqual(1, report["winners"]["reference"]["ffa"])
+        self.assertFalse(report["focal_victories"]["reference"])
+        self.assertEqual(1, report["winners"]["candidate"]["ffa"])
+        self.assertEqual(1, report["focal_victories"]["candidate"][rows[1]["result"]["victory"]])
+
     def test_out_of_range_fixtures_are_never_prepared(self):
         for option in (dict(order_limit=0), dict(seed=2**64), dict(pairs=0), dict(through=251),
-                       dict(candidate="--something"), dict(reference="one,two")):
+                       dict(candidate="--something"), dict(reference="one,two"), dict(field="edited")):
             with self.assertRaises(ValueError):
                 series.plan("a" * 64, **(dict(candidate="ffa", seed=1, pairs=2) | option))
 

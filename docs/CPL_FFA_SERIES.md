@@ -40,11 +40,17 @@ a successful retry. A changed build needs a new series.
 
 Every ten consecutive fixtures starting at the beginning of a block cover
 ten map scripts and all ten seats. Every hundred cover all map and seat
-combinations. The opponents rotate among three mixed fields. Keep fresh
-confirmation games separate from development and control games.
+combinations. Seat order rotates within the selected field. An announced
+opponent in the public pressure draft replaces the player in that seat,
+even when the field already has raiders. Keep fresh confirmation games
+separate from development and control games.
 
 | Option at preparation | Exercise |
 | --- | --- |
+| `--field mixed` | Rotate among three mixes of general and specialist players. This is the default. |
+| `--field industry` | Alternate four or five production specialists with science specialists. |
+| `--field pressure` | Face two independent raiders and seven regular rivals. |
+| `--field practice` | Face nine copies of the FFA practice player. |
 | `--draft random` | Use the simulator's usual leaders. This is the default. |
 | `--draft unrestricted` | Use the [draft planner](CPL_FFA_DRAFT.md) before map generation. |
 | `--draft two_leader_bans` | Remove its top two leaders. |
@@ -63,6 +69,9 @@ confirmation games separate from development and control games.
   starts. Trying many variants and choosing the best invalidates a
   confirmatory interpretation.
 * `victories` counts victory types for the entire table in each arm.
+  `winners` counts first places by strategy across all seats, so a frequently
+  repeated strategy has more chances. `focal_victories` counts only wins by
+  the measured seat by victory type. Use `firsts` for the paired test.
   `checkpoints` gives candidate minus reference for pairs reaching the same
   turn. Always read the sample sizes. Early finishes reduce later samples.
 * `planning_us` pools calls for the focal seat. It excludes the host,

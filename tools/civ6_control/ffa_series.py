@@ -28,6 +28,12 @@ FIELDS = (
     "jack jack jack siege tourist moonshot holy swing foundry",
     "tourist foundry siege moonshot tourist siege moonshot jack tourist",
 )
+POOLS = {
+    "mixed": FIELDS,
+    "industry": ("foundry moonshot " * 4 + "foundry", "moonshot foundry " * 4 + "moonshot"),
+    "pressure": ("ffa-raid foundry moonshot holy ffa-raid jack tourist siege foundry",),
+    "practice": (" ".join(["ffa"] * 9),),
+}
 DRAFTS = ("random", "unrestricted", "two_leader_bans", "two_civilization_bans", "public_pressure")
 VICTORIES = ("culture", "science", "religious", "domination", "diplomatic", "score")
 ARMS = ("reference", "candidate")
@@ -60,7 +66,8 @@ def fixtures(options):
         lap, index = divmod(i, len(MAPS))
         terrain = MAPS[index]
         seat = (7 * index + 3 * lap) % 10
-        field = FIELDS[(index + lap) % len(FIELDS)].split()
+        pool = POOLS[options.get("field", "mixed")]
+        field = pool[(index + lap) % len(pool)].split()
         shift = (index + 2 * lap) % len(field)
         field = field[shift:] + field[:shift]
         match = dict(map=terrain, seat=seat, seed=options["seed"] + i,
@@ -81,16 +88,19 @@ def fixtures(options):
 
 
 def plan(binary_hash, *, candidate, seed, pairs, reference="jack", draft="random",
-         refuse=None, through=None, order_limit=None):
+         refuse=None, through=None, order_limit=None, field="mixed"):
     require(audit.valid_hash(binary_hash), "expected a SHA-256 of the executable")
     require(audit.natural(seed) and audit.natural(pairs) and 1 <= pairs <= 10000
             and seed + pairs <= 2**64, "invalid size or seed range")
+    require(field in POOLS, "unknown opponent field")
     require(draft in DRAFTS and refuse in (None, "luxuries", "pacts", "both"), "invalid conditions")
     require(through is None or audit.natural(through) and 1 <= through <= 250, "invalid cutoff")
     require(order_limit is None or audit.natural(order_limit) and order_limit > 0, "invalid input limit")
     require(all(re.fullmatch(r"[a-z][a-z0-9-]*", agent) for agent in (reference, candidate)), "invalid player")
     options = dict(candidate=candidate, reference=reference, seed=seed, pairs=pairs,
                    draft=draft, refuse=refuse, through=through, order_limit=order_limit)
+    if field != "mixed":
+        options["field"] = field
     return dict(format="civvis-ffa-series-1", executable=binary_hash,
                 options=options, games=list(fixtures(options)))
 
@@ -260,6 +270,8 @@ def review(root, expected):
     outcomes = []
     flags = []
     victories = {arm: Counter() for arm in ARMS}
+    winners = {arm: Counter() for arm in ARMS}
+    focal_victories = {arm: Counter() for arm in ARMS}
     timing = {arm: [] for arm in ARMS}
     diagnostics = {arm: Counter() for arm in ARMS}
     focal = {arm: Counter() for arm in ARMS}
@@ -286,13 +298,18 @@ def review(root, expected):
                 focal[arm].update({k: call[k] for k in FOCAL})
             diagnostics[arm].update({k: row["orders"][k] for k in DIAGNOSTICS})
             if row["result"]["finished"]:
-                victories[arm][row["result"]["victory"]] += 1
+                result = row["result"]
+                victories[arm][result["victory"]] += 1
+                winners[arm][row["roster"][result["winner"]]] += 1
+                if result["first"]:
+                    focal_victories[arm][result["victory"]] += 1
         before, after = ({s["turn"]: s for s in arms[a]["samples"]} for a in ARMS)
         for t in samples.keys() & before.keys() & after.keys():
             samples[t].append({k: after[t][k] - before[t][k] for k in metrics})
     summary = dict(digest=expected, review=flags, planned=len(games), recorded=len(seen), missing=missing,
                    incomplete_attempts=len(list(root.glob("*.partial"))),
                    outcomes=Counter(outcomes), victories=victories, firsts=None,
+                   winners=winners, focal_victories=focal_victories,
                    checkpoints={}, planning_us={}, orders=diagnostics, focal_orders=focal)
     for arm, calls in timing.items():
         if calls:
@@ -365,6 +382,7 @@ def main(argv=None):
     create.add_argument("--reference", default="jack")
     create.add_argument("--candidate", required=True)
     create.add_argument("--draft", choices=DRAFTS, default="random")
+    create.add_argument("--field", choices=tuple(POOLS), default="mixed")
     create.add_argument("--refuse", choices=("pacts", "luxuries", "both"))
     create.add_argument("--order-limit", type=int)
     create.add_argument("--through", type=int)
