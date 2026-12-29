@@ -6437,6 +6437,14 @@ do
 	end
 end
 
+function CivvisK.reportPlacementFailure(row)
+	if row.offered == nil then
+		emit("build_plot_unreadable", row);
+	else
+		emit("build_no_plot", row);
+	end
+end
+
 local function productionPlot(city, param, hash, requestedX, requestedY)
 	-- Only an explicit empty list proves zero offers. A false zero retires
 	-- this wonder in every city for the remainder of the game.
@@ -6816,7 +6824,7 @@ local function buildParams(row, city, requestedX, requestedY)
 					return city:GetBuildQueue():CanProduce(row.Hash, false, true);
 				end);
 				if ok then reasons = productionFailureReasons(results); end
-				emit(offered == nil and "build_plot_unreadable" or "build_no_plot", {
+				CivvisK.reportPlacementFailure({
 					city = try(function() return city:GetID(); end, -1),
 					building = row.Type or tostring(row.Hash),
 					-- Same reason as the district emit below: without a turn,
@@ -6887,7 +6895,7 @@ local function buildParams(row, city, requestedX, requestedY)
 				return city:GetBuildQueue():CanProduce(row.Hash, false, true);
 			end);
 			if ok then reasons = productionFailureReasons(results); end
-			emit(offered == nil and "build_plot_unreadable" or "build_no_plot", {
+			CivvisK.reportPlacementFailure({
 				city = try(function() return city:GetID(); end, -1),
 				district = row.Type or tostring(row.Hash),
 			-- ⚠⚠⚠ THE TURN, WITHOUT WHICH EVERY FILTER ON THIS EVENT IS A NO-OP.
