@@ -223,6 +223,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn("Which rulesets, expansions & game modes work?", said(card))
         self.assertIn("CIVVIS partial", said(card))
         self.assertIn("Turns feel slow late game or HUD flashes between turns?", said(card))
+        self.assertIn("without map flicker or opponent unit sounds", said(card))
         self.assertIn("Hide HUD between turns", said(card))
         self.assertIn("Built-in victory warnings", said(card))
         self.assertIn("pause the game", said(card))

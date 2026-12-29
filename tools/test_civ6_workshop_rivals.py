@@ -185,6 +185,8 @@ class RivalsBuild(unittest.TestCase):
         self.assertIn("Reports → Global", steps[2])
         self.assertIn("CIVVIS active", steps[2])
         self.assertIn("CIVVIS ready", steps[2])
+        self.assertIn("live win/loss stakes", steps[2])
+        self.assertIn("Victory/Defeat", steps[2])
         self.assertNotIn("Reports → Global → CIVVIS AI fix", steps[2])
         self.assertIn("Additional Content → Mods", start)
         for tag in ("h2", "olist", "list", "b", "url"):
@@ -229,6 +231,10 @@ class RivalsBuild(unittest.TestCase):
             "RomanHoliday’s AI Rework / RHAI",
             "Workshop updates are tested so existing saves keep loading cleanly",
             "optional desktop app",
+            "HolyRoller",
+            "TouristTrap",
+            "ProdMaxxer",
+            "without map flicker or opponent unit sounds",
         ):
             self.assertIn(essential, options)
         modinfo = (rivals.SOURCE / rivals.MANIFEST).read_text(encoding="utf-8")
