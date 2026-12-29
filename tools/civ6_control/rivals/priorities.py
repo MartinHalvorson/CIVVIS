@@ -333,7 +333,7 @@ def sql() -> str:
             rows["Strategy_Priorities"].append((strategy, name))
             values = entries if isinstance(entries, dict) else dict.fromkeys(entries, 0)
             for item, value in values.items():
-                items.append((name, PREFIXES[system] + item, int(value), 0 if value is False else 1))
+                items.append((name, system, PREFIXES[system] + item, int(value), 0 if value is False else 1))
 
     def tuples(records):
         return ",\n".join("(" + ", ".join(map(repr, record)) + ")" for record in records)
@@ -346,29 +346,54 @@ def sql() -> str:
     }
     parts = [f"INSERT INTO {table} ({columns[table]}) VALUES\n{tuples(records)};"
              for table, records in rows.items()]
-    parts.append(f"""CREATE TEMP TABLE CivvisItems (ListType TEXT, Item TEXT, Value INTEGER, Favored INTEGER);
+    parts.append(f"""CREATE TEMP TABLE CivvisItems (ListType TEXT, System TEXT, Item TEXT, Value INTEGER, Favored INTEGER);
 INSERT INTO CivvisItems VALUES
 {tuples(items)};
 INSERT INTO AiFavoredItems (ListType, Item, Value, Favored)
 SELECT ListType, Item, Value, Favored FROM CivvisItems
-WHERE Item IN (SELECT Type FROM Types)
-   OR Item IN (SELECT Item FROM AiFavoredItems
-              WHERE ListType IN ('BaseOperationsLimits', 'DefaultCitySettlement'))
-   OR Item IN (SELECT TriggerType FROM TriggeredBehaviorTrees);
-INSERT INTO AiFavoredItems (ListType, Item, Value)
+WHERE (System = 'Yields' AND Item IN (SELECT YieldType FROM Yields))
+   OR (System = 'PseudoYields' AND Item IN (SELECT PseudoYieldType FROM PseudoYields))
+   OR (System = 'UnitPromotionClasses' AND Item IN (SELECT PromotionClassType FROM UnitPromotionClasses))
+   OR (System = 'Units' AND Item IN (SELECT UnitType FROM Units))
+   OR (System = 'Buildings' AND Item IN (SELECT BuildingType FROM Buildings))
+   OR (System = 'Districts' AND Item IN (SELECT DistrictType FROM Districts))
+   OR (System = 'Technologies' AND Item IN (SELECT TechnologyType FROM Technologies))
+   OR (System = 'Civics' AND Item IN (SELECT CivicType FROM Civics))
+   OR (System = 'Projects' AND Item IN (SELECT ProjectType FROM Projects))
+   OR (System = 'DiplomaticActions' AND Item IN (SELECT DiplomaticActionType FROM DiplomaticActions))
+   OR (System = 'AiOperationTypes' AND Item IN (SELECT OperationType FROM AiOperationTypes))
+   OR (System = 'SettlementPreferences' AND Item IN (SELECT Item FROM AiFavoredItems
+                                                     WHERE ListType = 'DefaultCitySettlement'))
+   OR (System = 'TriggeredTrees' AND Item IN (SELECT TriggerType FROM TriggeredBehaviorTrees))
+   OR (System = 'Commemorations' AND Item IN (SELECT Type FROM Types));
+INSERT OR IGNORE INTO AiFavoredItems (ListType, Item, Value)
 SELECT ListType, CivUniqueDistrictType, Value FROM CivvisItems
-JOIN DistrictReplaces ON Item = ReplacesDistrictType
+JOIN DistrictReplaces ON System = 'Districts' AND Item = ReplacesDistrictType
+WHERE CivUniqueDistrictType IN (SELECT DistrictType FROM Districts)
 UNION
 SELECT ListType, CivUniqueBuildingType, Value FROM CivvisItems
-JOIN BuildingReplaces ON Item = ReplacesBuildingType
+JOIN BuildingReplaces ON System = 'Buildings' AND Item = ReplacesBuildingType
+WHERE CivUniqueBuildingType IN (SELECT BuildingType FROM Buildings)
 UNION
 SELECT ListType, CivUniqueUnitType, Value FROM CivvisItems
-JOIN UnitReplaces ON Item = ReplacesUnitType;
+JOIN UnitReplaces ON System = 'Units' AND Item = ReplacesUnitType
+WHERE CivUniqueUnitType IN (SELECT UnitType FROM Units);
 DROP TABLE CivvisItems;""")
-    # Leave no list behind whose every item the ruleset lacks.
+    # Leave no playbook list behind whose every item the ruleset lacks.
     parts += [f"DELETE FROM {table} WHERE ListType GLOB 'CIVVIS_*' "
+              "AND ListType NOT GLOB 'CIVVIS_ENGINE_SEAT_*' "
               "AND ListType NOT IN (SELECT ListType FROM AiFavoredItems);"
               for table in ("Strategy_Priorities", "AiLists", "AiListTypes")]
+    # Sweep any AiOperationTypes / PerWarOperationTypes added by late-loading
+    # mods (e.g. RomanHoliday's AI Rework) after CivvisSolo.sql ran at LoadOrder 950.
+    parts.append("""INSERT OR IGNORE INTO AiFavoredItems (ListType, Item, Favored, Value)
+SELECT 'CIVVIS_ENGINE_SEAT_PLANS', OperationType, 1, -100 FROM AiOperationTypes
+WHERE EXISTS (SELECT 1 FROM AiLists WHERE ListType = 'CIVVIS_ENGINE_SEAT_PLANS');
+INSERT OR IGNORE INTO AiFavoredItems (ListType, Item, Favored, Value)
+SELECT DISTINCT 'CIVVIS_ENGINE_SEAT_WARS', Item, 1, -100 FROM AiFavoredItems
+WHERE ListType IN (SELECT ListType FROM AiLists WHERE System = 'PerWarOperationTypes')
+  AND Item IN (SELECT OperationType FROM AiOperationTypes)
+  AND EXISTS (SELECT 1 FROM AiLists WHERE ListType = 'CIVVIS_ENGINE_SEAT_WARS');""")
     parts.append(FEARS)
     parts.append(NOTICES)
     return "\n\n".join(parts) + "\n"

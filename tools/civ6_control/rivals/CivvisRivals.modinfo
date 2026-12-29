@@ -26,6 +26,9 @@
       <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>swing</Value></ConfigurationValueMatches>
       <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>CIVVIS_LINEUP</ConfigurationId><Value>siege</Value></ConfigurationValueMatches>
     </Criteria>
+    <Criteria id="CivvisRivalsExpansion2">
+      <RuleSetInUse>RULESET_EXPANSION_2</RuleSetInUse>
+    </Criteria>
   </ActionCriteria>
   <FrontEndActions>
     <UpdateDatabase id="CivvisRivalsOptions">
@@ -34,12 +37,16 @@
   </FrontEndActions>
   <InGameActions>
     <UpdateDatabase id="CivvisRivalsStrategies">
-      <Properties><LoadOrder>900</LoadOrder></Properties>
+      <Properties><LoadOrder>300000100</LoadOrder></Properties>
       <File>CivvisPriorities.sql</File>
     </UpdateDatabase>
     <UpdateDatabase id="CivvisRivalsVotes" criteria="CivvisRivalsOpponents">
-      <Properties><LoadOrder>900</LoadOrder></Properties>
+      <Properties><LoadOrder>300000100</LoadOrder></Properties>
       <File>CivvisVotes.sql</File>
+    </UpdateDatabase>
+    <UpdateDatabase id="CivvisRivalsVotesXP2" criteria="CivvisRivalsExpansion2">
+      <Properties><LoadOrder>300000101</LoadOrder></Properties>
+      <File>CivvisVotesXP2.sql</File>
     </UpdateDatabase>
     <AddGameplayScripts id="CivvisRivalsAI">
       <File>CivvisRivals.lua</File>
@@ -53,6 +60,7 @@
     <File>CivvisSetup.sql</File>
     <File>CivvisPriorities.sql</File>
     <File>CivvisVotes.sql</File>
+    <File>CivvisVotesXP2.sql</File>
     <File>CivvisRivals.lua</File>
     <File>CivvisReport.xml</File>
     <File>CivvisReport.lua</File>
