@@ -5,6 +5,7 @@ use crate::setup::{BaseRuleset, GameSpeed, TurnStructure};
 
 mod limit;
 mod menus;
+mod provisional;
 mod receipts;
 
 fn table(majors: usize, minors: usize) -> Game {
@@ -266,10 +267,15 @@ fn upkeep_and_two_orders_keep_their_own_ids_after_an_earlier_seat_founds() {
         let home = if pid == 0 {
             settle(v, pid)
         } else {
-            // The Builder from upkeep has the id that seat zero's city
-            // takes at commitment. The second Builder is bought afterwards.
-            assert_eq!(v.units[&first].kind, "builder");
-            v.apply(pid, &Action::DisbandUnit { unit: first }).unwrap();
+            // The Builder trained during upkeep gets a provisional id.
+            // Seat zero takes the next host id when its city commits.
+            let unit = v
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|id| v.units[id].kind == "builder")
+                .unwrap();
+            assert_ne!(unit, first);
+            v.apply(pid, &Action::DisbandUnit { unit }).unwrap();
             city
         };
         let unit = v.next_id;
