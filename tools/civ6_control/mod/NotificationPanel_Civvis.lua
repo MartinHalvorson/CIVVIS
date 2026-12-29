@@ -10,7 +10,9 @@
 -- of single-20261224T140811Z. A refresh comes with every change of the local player, so
 -- with every turn a CIVVIS rival ends (CivvisSolo.lua, `CivvisSoloPress`).
 local clear = ClearNotifications;
+local retained = nil;
 function ClearNotifications()
+	retained = nil;
 	-- Each pass takes out half of what is left: enough for 4,095 of one kind.
 	for _ = 1, 12 do clear(); end
 end
@@ -18,20 +20,40 @@ end
 -- OnLocalPlayerChanged restores every notification for the temporary
 -- player. OnNotificationAdded can sound even with a transparent HUD
 -- (NotificationPanel.lua:1498-1503,1588-1604,1794-1799). Leave the
--- person's notifications to the normal handlers, including on return.
+-- person's notifications to the normal handlers.
 local function borrowed(id)
 	local viewer = ExposedMembers and ExposedMembers.CivvisSoloViewer;
 	return viewer ~= nil and id ~= viewer;
 end
 local changed = OnLocalPlayerChanged;
 local added = OnNotificationAdded;
+local dismissed = OnNotificationDismissed;
 if changed then
 	function OnLocalPlayerChanged(...)
-		if not borrowed(Game.GetLocalPlayer()) then return changed(...); end
+		local id = Game.GetLocalPlayer();
+		local open = ExposedMembers and (ExposedMembers.CivvisSoloHandoff or ExposedMembers.CivvisSoloOpen);
+		local previous = retained;
+		retained = nil;
+		if borrowed(id) then
+			if open and open.paired and id == open.seat then retained = open; end
+			return;
+		end
+		-- The panel never switched away. Replaying RestoreVisualState
+		-- would clear it twice and add all the same alerts again. Always
+		-- rebuild if the person's notifications changed during the pair.
+		if previous and previous == open and open.paired and id == open.person then return; end
+		return changed(...);
 	end
 end
 if added then
 	function OnNotificationAdded(id, ...)
+		if retained and id == retained.person then retained = nil; end
 		if not borrowed(id) then return added(id, ...); end
+	end
+end
+if dismissed then
+	function OnNotificationDismissed(id, ...)
+		if retained and id == retained.person then retained = nil; end
+		return dismissed(id, ...);
 	end
 end

@@ -45,8 +45,8 @@ Steam Workshop subscription, with no external app required.
   off-turn combat camera setting, Quick Movement and Quick Combat. Move the
   map while rivals play and it stops following until you have left the map
   alone for eight seconds, or closed the city you opened. Attacks on your own
-  units are still shown, as in Civ VI. Rival alerts stay muted during the
-  brief switch at the end of a turn.
+  units are still shown, as in Civ VI. The mod filters rival notifications
+  during the brief switch at the end of a turn.
 * In Barbarian Clans, anti-cavalry camp defenders stay on guard. The change
   leaves scouts and raiding parties in the field alone.
 
@@ -98,8 +98,9 @@ built-in planner's orders for a rival. Civ VI can decline individual orders.
 **Connected** confirms only that the mod answered a request for priorities.
 The mod plans units, cities and deals on your computer. Large empires
 can take longer to play. You can look around your empire while a rival plans.
-The interface goes away for a moment as each CIVVIS rival ends its turn, for
-Civ VI would show you that rival's totals then. For faster planning in
+The interface and sound normally stay steady as each rival ends its turn.
+If the game refuses to end a turn, you may see a brief pause while CIVVIS
+retries and keeps the rival's information private. For faster planning in
 Gathering Storm, the [optional desktop app](#the-full-engine-in-single-player) runs the same
 deployment strategies natively. Start a new game to change your lineup.
 
@@ -827,21 +828,29 @@ Keep the report beside the staged content. A new build needs a new report.
 python3 tools/workshop_trial.py ~/AI-fix-stage/content --turns 5 --live-rules --reload --check-handoffs > ~/AI-fix-stage/handoffs.json
 ```
 
-The simulated human samples the HUD, both yield layers and three saved
-sound levels at each local player change and during event processing.
+The simulated human samples the HUD, both yield layers, three saved sound
+levels and the UI clock at each local player change and during event
+processing. Every completed rival turn must have one protected switch
+and a return in the same frame with the full HUD and original yield setting.
 Two games use unmodified files, with yields on at first and off after
 reload. The lab enables the mixer with master output muted in the disposable
 profile. With audio disabled the game reports 100 for all three levels.
 
-Civ VI reads back saved levels even while temporary volume changes are
-active. A third game traces completed mixer calls in a separate disposable
-copy. All three temporary mutes must precede each switch, and the original
-levels must return with control. The trace is labelled separately and cannot
-stand in for either unmodified game. All three reports must cover the same
-rivals and identify the same input package. Listen for delayed sounds in
-normal play too. Check a saved game from the
-current subscription and open Options during a handoff. Confirm that the
-player's own notifications, camera, sound and map controls return.
+Civ VI reads back saved levels even during temporary volume changes. A
+third game traces the controller's mixer calls in a separate disposable
+copy. Any write fails the check. On every controller update during a
+rival's turn, the human must still be local and observing, with a fully
+visible HUD and their yield setting intact. All three reports must cover
+the same rivals and identify the same input package. For comparisons on
+the same machine and save, `mixer.handoffs.frame_ms` gives the 95th and
+99th percentiles, the longest frame and the count above 100 ms.
+
+Also listen during normal play with the current subscription's save.
+On a Huge map with 11 opponents, check effects, music and speech across
+several rounds, including a rival exploring outside your sight. Inspect
+a city while a rival plays. Close it and pan the map, then open Options.
+Check that the city stays closed and your notifications, camera, volumes
+and map controls stay as you left them.
 
 ### Review the Workshop page for each release
 
@@ -1389,14 +1398,23 @@ Saves are ordinary Single Player saves.
 3. The rival's agent (`CivvisSoloBody.lua`, the same agent as in our own games) sends
    what it sees to its planner. The built-in planner receives this in memory.
    Only the app path needs to exchange events and orders with another process.
-4. After marking the next rival, the game core finishes the current rival's moves.
-   The interface waits until that rival is the local player and its orders have
-   finished processing before it sends **End Turn**. The observer stays with the
-   person so the map keeps their fog of war. Before the switch, the mod
-   hides the HUD and both yield layers, filters the rival's notifications
-   and temporarily lowers effects, ambience and speech. Music keeps playing.
-   After the local player returns and pending messages drain, the camera
-   and controls return and the HUD fades in while the next rival plans.
+4. After marking the next rival, the game core finishes the current rival's
+   moves. It makes the rival local and returns control to the person in
+   one operation. The UI processes those two changes in order. It sends
+   **End Turn** during the first change, when the right rival is local
+   and still active. The mod filters rival notifications before the request,
+   covers the rival's HUD and yield layers during the switch, and restores
+   them on return. Normally this all happens between draws, without a fade
+   or a volume change. The game keeps the player's city banners, technology
+   tree and position in the civics tree. The mod restores an inspected
+   city without moving the camera if the player still owns the city and
+   has no newer selection. It rebuilds the notification list on return
+   only if the player's alerts changed during the switch.
+5. If a change spans a draw, the mod keeps the view protected. If the
+   callback never comes or the turn stays open, it checks for outstanding
+   diplomacy and can retry with the rival held local. During a longer
+   switch the mod protects the camera, input and map, temporarily lowers
+   effects, ambience and speech, then restores the player's settings.
    A waiting strip appears only for switches lasting at least 0.3 seconds.
 
 **The roster with the app.** On the civvis.ai lineup, the Workshop item

@@ -45,7 +45,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import civ6_env as env  # noqa: E402
-from civ6_control import gamelock, rivals, steam_workshop  # noqa: E402
+from civ6_control import gamelock, rivals, solo, steam_workshop  # noqa: E402
 
 SITE = "https://www.civvis.ai/civvis.wasm"
 PARITY = Path(__file__).resolve().parents[1] / "workshop_parity.mjs"
@@ -161,9 +161,9 @@ def check_handoffs(new: dict) -> None:
     """Exercise the staged scripts, including the notification panel import."""
     root = ET.fromstring(new["files"][rivals.MANIFEST])
     registered = {node.text for node in root.findall("Files/File")}
-    for action, name in (("ImportFiles", "NotificationPanel_Civvis.lua"),
-                         ("AddGameplayScripts", "CivvisSolo.lua"),
-                         ("AddUserInterfaces", "CivvisSoloMark.xml")):
+    imports = [("ImportFiles", name) for name in solo.PANELS]
+    for action, name in [*imports, ("AddGameplayScripts", "CivvisSolo.lua"),
+                         ("AddUserInterfaces", "CivvisSoloMark.xml")]:
         actions = root.findall(f"InGameActions/{action}")
         require(name in registered and any(name in [f.text for f in a.findall("File")]
                                            for a in actions if not a.get("criteria")),
@@ -195,23 +195,25 @@ def checked_trial(new: dict) -> str:
     except (OSError, ValueError) as error:
         raise Refused("need handoffs.json from workshop_trial.py --reload --check-handoffs") from error
     require(isinstance(trial, dict), "invalid handoff report")
-    for game, yields in ((trial, True), (trial.get("resume"), False)):
-        require(isinstance(game, dict) and game.get("tested") == {"package_sha256": digest}
+    for game, yields, trace in ((trial, True, False), (trial.get("resume"), False, False),
+                                (trial.get("mixer"), True, True)):
+        tested = {"package_sha256": digest}
+        if trace:
+            tested["mixer_trace"] = True
+        require(isinstance(game, dict) and game.get("tested") == tested
                 and game.get("reported_applied") and isinstance(game.get("handoffs"), dict),
                 "missing handoff trial for this build")
         proof = game["handoffs"]
-        require(game.get("seats") and game["seats"] == trial["seats"] == proof.get("seats")
-                and proof.get("yields") is yields and type(proof.get("restored")) is int and proof["restored"] > 0,
+        seats = game.get("seats")
+        require(isinstance(seats, list) and seats and seats == trial["seats"] == proof.get("seats")
+                and proof.get("yields") is yields and proof.get("same_frame") is True
+                and type(game.get("turns")) is int and type(proof.get("restored")) is int
+                and game["turns"] == proof["restored"] >= len(seats),
                 "incomplete handoff coverage")
-    probe = trial.get("mixer")
-    require(isinstance(probe, dict) and probe.get("tested") == {"package_sha256": digest, "mixer_trace": True}
-            and probe.get("reported_applied") and isinstance(probe.get("handoffs"), dict),
-            "missing handoff mixer trace for this build")
-    trace = probe["handoffs"]
-    require(trace.get("seats") == probe.get("seats") == trial["seats"]
-            and type(trace.get("quiet_switches")) is int and trace["quiet_switches"] >= len(trial["seats"])
-            and type(trace.get("restored")) is int and trace["restored"] > 0,
-            "incomplete handoff mixer coverage")
+        if trace:
+            require(type(proof.get("mixer_writes")) is int and proof["mixer_writes"] == 0
+                    and type(proof.get("checked_frames")) is int and proof["checked_frames"] >= len(seats),
+                    "incomplete handoff mixer coverage")
     return hashlib.sha256(body).hexdigest()
 
 
