@@ -22168,8 +22168,8 @@ CivvisLedger.strike = function(unit, subject, verb, x, y, turn, moveModifiers, p
 	-- the Solo spend check to a direct, current-turn path from this unit
 	-- to the target. Reuse the forecast, path and final attack counter.
 	local first, stop = payload.native_move_path_first_step, payload.native_move_path_this_turn_end;
-	local direct = cfg.CivvisDecides == true and cfg.Play ~= false and cfg.Hotseat ~= true
-		and cfg.SoloSeat ~= true and payload.attacks == 1 and payload.native_move_path_length == 2
+	local direct = CivvisFrames.watchesLiveOrders()
+		and payload.attacks == 1 and payload.native_move_path_length == 2
 		and origin and origin.x == payload.unit_x and origin.y == payload.unit_y
 		and payload.native_move_path_destination_matches_order == true
 		and first and first.turn == 1 and first.x == x and first.y == y;
@@ -26396,6 +26396,15 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 						CivvisFrames.founders = founders;
 					end
 					founders.sites[subject] = { x = atX, y = atY };
+					if CivvisFrames.watchesLiveOrders() and type(atX) == "number" and type(atY) == "number"
+							and atX >= 0 and atY >= 0 then
+						local pending = CivvisFrames.pendingCities;
+						if not pending or pending.turn ~= turn or pending.owner ~= pid then
+							pending = { owner = pid, turn = turn, sites = {}, polls = 0 };
+							CivvisFrames.pendingCities = pending;
+						end
+						pending.sites[subject] = founders.sites[subject];
+					end
 				end
 				CivvisFrames.noteFounding(player, turn, true);
 			end
@@ -37382,6 +37391,7 @@ CivvisFrames.reset = function()
 	CivvisFrames.settled = false;
 	CivvisFrames.productionRepairs = 0;
 	CivvisFrames.departures = nil;
+	CivvisFrames.pendingCities = nil;
 	CivvisFrames.pendingStrikes = {};
 	CivvisFrames.strikeSequence = 0;
 	CivvisFrames.strikeWait = 0;
@@ -37431,6 +37441,11 @@ end;
 CivvisFrames.watchesSoloOrders = function()
 	return cfg.SoloEmbedded == true
 		or (cfg.SoloSeat == true and cfg.SoloNamed == true and ExposedMembers and ExposedMembers.CivvisSoloApp);
+end;
+
+CivvisFrames.watchesLiveOrders = function()
+	return cfg.CivvisDecides == true and cfg.Play ~= false and cfg.Hotseat ~= true
+		and cfg.SoloSeat ~= true and cfg.SoloEmbedded ~= true;
 end;
 
 -- Single Player uses the Hot Seat adapter. Check the open computer slot,
@@ -37765,6 +37780,31 @@ CivvisFrames.departuresSettled = function(player, turn)
 	return true;
 end;
 
+-- On turn one a live replan still saw a movable Settler where the
+-- capital was about to stand. Wait on the accepted sites in our city
+-- list. Another capture or a city loss can make the count misleading.
+-- All sites share a single replan budget. No turn handoff waits here.
+CivvisFrames.citiesSettled = function(player, pid, turn)
+	local pending = CivvisFrames.pendingCities;
+	if pending.owner == pid and pending.turn == turn then
+		eachCity(player, function(city)
+			local x, y = city:GetX(), city:GetY();
+			for id, site in pairs(pending.sites) do
+				if site.x == x and site.y == y then pending.sites[id] = nil; end
+			end
+		end);
+		if next(pending.sites) then
+			local now = CivvisClock.now();
+			pending.since = pending.since or now;
+			pending.polls = pending.polls + 1;
+			if pending.polls <= 16 and (not now or now - pending.since < 0.8) then return false; end
+			emit("founding_frame_timeout", { turn = turn, frame = CivvisFrames.current, polls = pending.polls });
+		end
+	end
+	CivvisFrames.pendingCities = nil;
+	return true;
+end;
+
 -- Open the next frame: export the board again, stamped, and re-arm the
 -- handshake so `settleTurn` waits for this frame's answer.
 CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSettlement)
@@ -37782,6 +37822,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 			and CivvisFrames.watchesSoloOrders() and CivvisFrames.awaitFounding(player, turn))
 			or not CivvisFrames.formationsSettled(pid, turn)
 			or (CivvisFrames.pendingSpend and not CivvisFrames.spendingSettled(pid))
+			or (CivvisFrames.pendingCities and not CivvisFrames.citiesSettled(player, pid, turn))
 			or (CivvisFrames.departures and not CivvisFrames.departuresSettled(player, turn)) then
 		if reason == "revealed" or reason == "air_assault" or reason == "contact" then
 			CivvisFrames.heldFrameReason = reason;
