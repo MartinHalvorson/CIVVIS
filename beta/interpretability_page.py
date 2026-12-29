@@ -19,7 +19,7 @@ can be read, and the page reads it from both ends:
 
 - **top down, one turn in order**: every step `AdvancedAi::take_turn_inner`
   calls, in source order, as `tools/codemap.py --turn` reads them off
-  `src/ai/advanced.rs`, each sorted by what its name says it does (`KINDS`).
+  `src/ai/advanced/empire_turn.rs`, each sorted by what its name says it does (`KINDS`).
   With it the size of the code: the shipping Rust under `src/ai`, tests left
   out.
 - **the plan through a game**: what the seats of the newest finished
