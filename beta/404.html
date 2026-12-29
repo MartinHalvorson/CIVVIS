@@ -18,13 +18,14 @@
   ::selection { background: rgba(215, 182, 106, 0.28); color: #fff; }
   body {
     margin: 0; min-height: 100vh; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; gap: 22px; padding: 24px;
+    align-items: center; justify-content: center; padding: 24px;
     background:
       radial-gradient(ellipse 100% 60% at 50% 0%, #153127 0%, transparent 62%),
       radial-gradient(ellipse 80% 50% at 50% 100%, #101f2e 0%, transparent 55%),
       #07110f;
     color: #e8e2d2; font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif; text-align: center;
   }
+  main { display: flex; flex-direction: column; align-items: center; gap: 22px; }
   h1 { margin: 0; font-size: clamp(34px, 7vw, 48px); font-weight: 400; letter-spacing: 0.32em; text-indent: 0.32em; color: #d7b66a; text-shadow: 0 0 40px rgba(215, 182, 106, 0.24); }
   p { margin: 0; font-size: 13px; letter-spacing: 0.18em; text-transform: uppercase; color: #8da297; }
   p::before { display: block; content: ""; width: 76px; height: 1px; margin: 0 auto 22px; background: linear-gradient(90deg, transparent, rgba(215, 182, 106, 0.7), transparent); }
@@ -48,15 +49,17 @@
 </style>
 </head>
 <body>
-  <h1>CIVVIS</h1>
-  <p>There is nothing at this address</p>
-  <nav aria-label="CIVVIS pages">
-    <a href="/home/">Home</a>
-    <a href="/charts/general/">Charts</a>
-    <a href="/">Simulator</a>
-    <a href="/battle-civvis-ai-in-civ-6/">Battle in Civ 6</a>
-    <a href="/download/">Download</a>
-  </nav>
+  <main>
+    <h1>CIVVIS</h1>
+    <p>There is nothing at this address</p>
+    <nav aria-label="CIVVIS pages">
+      <a href="/home/">Home</a>
+      <a href="/charts/general/">Charts</a>
+      <a href="/">Simulator</a>
+      <a href="/battle-civvis-ai-in-civ-6/">Battle in Civ 6</a>
+      <a href="/download/">Download</a>
+    </nav>
+  </main>
   <!-- One page answers for both lanes: a deployment has a single 404.html,
        and it cannot be lane-relative, because the address that was missed
        can be any depth. So it reads which lane the address was in and
