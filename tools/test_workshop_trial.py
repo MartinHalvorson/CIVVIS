@@ -222,6 +222,26 @@ class TrialTests(unittest.TestCase):
         log.write_text("CIVVISLAB memory true\nCIVVISLAB memory true\n")
         w.check_memory_setting(log)
 
+    def test_private_human_never_polls_an_app_orders_database(self):
+        stage = self.root / "stage"
+        stage.mkdir()
+        for first in (1, 2):
+            game = w.Trial(stage, "MAPSIZE_DUEL", "site", w.RULESETS[0], 3,
+                           first=first, opening=b"saved" if first > 1 else None)
+
+            def home(*_, **__):
+                for folder in ("Mods", "Saves/Single"):
+                    (game.root / w.lab.DOCUMENTS / folder).mkdir(parents=True)
+
+            with (patch.object(w, "available"), patch.object(w.lab, "make_home", home),
+                  patch.object(w.lab, "install_mods") as install, patch.object(w, "gate_human"),
+                  patch.object(w, "tested_files")):
+                game.prepare()
+            _, _, config, front = install.call_args.args
+            self.assertIsNone(config["OrdersDb"])
+            self.assertNotIn("OrdersDb", front)
+            w.shutil.rmtree(game.root)
+
     def test_the_hosted_game_gets_every_requested_mode(self):
         modes = ["GAMEMODE_HEROES", "GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
         for live, wanted in ((False, ()), (True, modes)):
@@ -709,8 +729,8 @@ Players[3]=plan("swing")
 turn=4
 observe()
 """
-        if w.shutil.which("lua5.1"):
-            lines = w.subprocess.check_output(["lua5.1", "-"], input=observe, text=True)
+        if lua_path := w.shutil.which("lua5.1"):
+            lines = w.subprocess.check_output([lua_path, "-"], input=observe, text=True)
         else:
             lua = self.lua51()
             output = []

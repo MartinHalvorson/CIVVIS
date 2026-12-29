@@ -423,3 +423,66 @@ fn large_no_barbarians_planning_game_auto_arms_royal_society_launch() {
         "games with barbarians remain opt-in only"
     );
 }
+
+#[test]
+fn neediest_pad_feeds_second_active_spaceport_when_first_is_stocked() {
+    let mut g = Game::new_full(2, 36, 20, 717_181, 250, 0, false);
+    g.victory_conditions.science = true;
+    g.players[0].techs = g.rules.techs.keys().copied().collect();
+    g.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".to_string());
+
+    let pad1 = g.found_city_for(0, (4, 6), None);
+    let pad2 = g.found_city_for(0, (24, 6), None);
+    let pad1_pos = g.cities[&pad1].pos;
+    let pad2_pos = g.cities[&pad2].pos;
+    g.cities
+        .get_mut(&pad1)
+        .unwrap()
+        .districts
+        .insert(crate::name!("spaceport"), pad1_pos);
+    g.cities
+        .get_mut(&pad1)
+        .unwrap()
+        .buildings
+        .push(crate::name!("royal_society"));
+    g.cities
+        .get_mut(&pad2)
+        .unwrap()
+        .districts
+        .insert(crate::name!("spaceport"), pad2_pos);
+
+    let laser = Item::Project {
+        project: crate::name!("lagrange_laser_station"),
+    };
+    g.cities.get_mut(&pad1).unwrap().queue = vec![laser.clone()];
+    g.cities.get_mut(&pad2).unwrap().queue = vec![laser];
+
+    // Stock Pad #1 with 18 Builder charges nearby so Pad #1 is already full.
+    for _ in 0..6 {
+        let uid = g.spawn_test_unit("builder", 0, pad1_pos);
+        g.units.get_mut(&uid).unwrap().charges = 3;
+    }
+    assert_eq!(builder_charges_near_pad(&g, 0, pad1_pos), 18);
+    assert_eq!(builder_charges_near_pad(&g, 0, pad2_pos), 0);
+
+    g.players[0].gold = 3_000.0;
+    g.players[0].gold_per_turn = 100.0;
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 2,
+        assessed_turn: g.turn,
+    };
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_royal_society_feeds_the_launch();
+
+    assert!(ai.buy_royal_society_builder(&mut g, 0, &plan));
+    assert!(
+        builders_near_pad(&g, 0, pad2_pos) >= 1,
+        "planning seat must feed Pad #2 when Pad #1 is already at target charges"
+    );
+}
