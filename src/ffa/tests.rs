@@ -235,7 +235,7 @@ fn two_foundings_keep_their_sites_after_capture_and_never_shift_after_removal() 
         trace.observe(&g, 0, false);
     }
     assert_eq!(trace.payback.len(), 4);
-    for (age, sites) in [10, 20].into_iter().zip(trace.payback.chunks_exact(2)) {
+    for (age, sites) in [10, 20].into_iter().zip(trace.payback.as_chunks::<2>().0) {
         assert!(sites.iter().all(|s| s["age"] == age));
         assert_eq!(sites[0]["held"], false);
         assert_eq!(sites[0]["pop"], 0);
