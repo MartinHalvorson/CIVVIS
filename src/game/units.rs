@@ -375,32 +375,6 @@ impl Game {
     }
 
     fn remove_unit_recording_lifetime(&mut self, uid: u32, record_lifetime: bool) {
-        let carried_aircraft = self.clear_unit_from_field(uid, record_lifetime);
-        self.units.remove(&uid);
-        for aircraft in carried_aircraft {
-            self.remove_unit(aircraft);
-        }
-    }
-
-    /// Take many units off a board that only answers questions, such as one a
-    /// seat plans on. The roster is indexed again once, not once a unit, and
-    /// nobody's record of lives is written.
-    pub(super) fn leave_out_units(&mut self, uids: Vec<u32>) {
-        let mut gone = BTreeSet::new();
-        let mut left = uids;
-        while let Some(uid) = left.pop() {
-            if gone.insert(uid) {
-                left.extend(self.clear_unit_from_field(uid, false));
-            }
-        }
-        if !gone.is_empty() {
-            self.units.retain(|uid, _| !gone.contains(uid));
-        }
-    }
-
-    /// All of a unit's removal but the roster entry itself, which the caller
-    /// takes out next. Returns the aircraft that go down with a carrier.
-    fn clear_unit_from_field(&mut self, uid: u32, record_lifetime: bool) -> Vec<u32> {
         self.note_barbarian_loss(uid);
         self.barb_scout_homes.remove(&uid);
         self.barb_raider_homes.remove(&uid);
@@ -439,14 +413,18 @@ impl Game {
                     .observe(&unit, cost);
             }
         }
-        if let Some(pos) = self.units.get(&uid).map(|unit| unit.pos) {
+        if self.units.contains_key(&uid) {
             self.unlink(uid);
-            self.occ.remove(&self.map.tiles, pos, uid);
+        }
+        if let Some(u) = self.units.remove(&uid) {
+            self.occ.remove(&self.map.tiles, u.pos, uid);
             if !self.great_commanders.is_empty() {
                 self.commander_stands_at(uid, None);
             }
         }
-        carried_aircraft
+        for aircraft in carried_aircraft {
+            self.remove_unit(aircraft);
+        }
     }
 
     /// Combat return by military unit kind for one civilization, including
