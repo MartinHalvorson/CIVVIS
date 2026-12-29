@@ -34,10 +34,25 @@ impl AdvancedAi {
     /// game clock. False with the gene off, for any other lane, or on an
     /// unclocked game.
     pub(super) fn science_buildup(&self, g: &Game) -> bool {
-        self.science_specializes_earlier
-            && self.victory_target == Some(VictoryTarget::Science)
-            && g.max_turns > 0
-            && g.turn.saturating_mul(3) >= g.max_turns.min(g.game_speed.turn_limit())
+        if !self.science_specializes_earlier
+            || self.victory_target != Some(VictoryTarget::Science)
+            || g.max_turns == 0
+        {
+            return false;
+        }
+        let limit = g.max_turns.min(g.game_speed.turn_limit());
+        let large_multi_major = self.plays_planning_rules()
+            && g.map.width >= 80
+            && g.players
+                .iter()
+                .filter(|player| player.alive && player.is_major())
+                .count()
+                >= 6;
+        if large_multi_major {
+            g.turn.saturating_mul(5) >= limit.saturating_mul(2)
+        } else {
+            g.turn.saturating_mul(3) >= limit
+        }
     }
 }
 

@@ -62,3 +62,29 @@ fn only_the_science_lane_moves() {
         "a handed-over seat follows Science"
     );
 }
+
+#[test]
+fn large_multi_major_planning_science_expands_to_two_fifths_of_clock() {
+    let mut game = Game::new_full(6, 80, 50, 91_014, 250, 0, false);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_specializes_earlier();
+
+    game.turn = 90;
+    assert!(
+        !ai.phase_specialization_active(&game),
+        "planning Science seat on Large 6+ major board stays in Expansion at t90/250"
+    );
+    game.turn = 100;
+    assert!(
+        ai.phase_specialization_active(&game),
+        "planning Science seat specializes at 40% of the clock (t100/250)"
+    );
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    game.turn = 90;
+    assert!(
+        frozen.phase_specialization_active(&game),
+        "frozen rival chair preserves 1/3 specialization clock"
+    );
+}
