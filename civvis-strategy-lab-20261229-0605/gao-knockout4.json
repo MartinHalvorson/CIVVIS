@@ -1,0 +1,264 @@
+[
+ {
+  "tag": null,
+  "diff": [],
+  "changed": false,
+  "choice": [
+   {
+    "kind": "unit",
+    "subject": 1900550,
+    "verb": "MOVE_TO",
+    "x": 13,
+    "y": 14
+   }
+  ],
+  "why": [
+   "[why] t70 Military/Decision Hold at Gao: centre nobody, ring 0 of 1 threatened tile(s) blocked | defend-force-holds-the-city-2: the city can fall within two enemy turns; outclassed, a capturer reaches the city next turn; ring []; ready []; marching [warrior (7, 12)]"
+  ]
+ },
+ {
+  "tag": "attack-goes-once-a-turn",
+  "diff": [
+   "attack-goes-once-a-turn"
+  ],
+  "changed": false,
+  "choice": [
+   {
+    "kind": "unit",
+    "subject": 1900550,
+    "verb": "MOVE_TO",
+    "x": 13,
+    "y": 14
+   }
+  ],
+  "why": [
+   "[why] t70 Military/Decision Hold at Gao: centre nobody, ring 0 of 1 threatened tile(s) blocked | defend-force-holds-the-city-2: the city can fall within two enemy turns; outclassed, a capturer reaches the city next turn; ring []; ready []; marching [warrior (7, 12)]"
+  ]
+ },
+ {
+  "tag": "battle-planner-3",
+  "diff": [
+   "battle-planner-3"
+  ],
+  "changed": false,
+  "choice": [
+   {
+    "kind": "unit",
+    "subject": 1900550,
+    "verb": "MOVE_TO",
+    "x": 13,
+    "y": 14
+   }
+  ],
+  "why": [
+   "[why] t70 Military/Decision Hold at Gao: centre nobody, ring 0 of 1 threatened tile(s) blocked | defend-force-holds-the-city-2: the city can fall within two enemy turns; outclassed, a capturer reaches the city next turn; ring []; ready []; marching [warrior (7, 12)]"
+  ]
+ },
+ {
+  "tag": "defend-force-holds-the-city-2",
+  "diff": [
+   "defend-force-holds-the-city-2"
+  ],
+  "changed": false,
+  "choice": [
+   {
+    "kind": "unit",
+    "subject": 1900550,
+    "verb": "MOVE_TO",
+    "x": 13,
+    "y": 14
+   }
+  ],
+  "why": []
+ },
+ {
+  "tag": "garrison-under-fire",
+  "diff": [
+   "garrison-under-fire"
+  ],
+  "changed": false,
+  "choice": [
+   {
+    "kind": "unit",
+    "subject": 1900550,
+    "verb": "MOVE_TO",
+    "x": 13,
+    "y": 14
+   }
+  ],
+  "why": [
+   "[why] t70 Military/Decision Hold at Gao: centre nobody, ring 0 of 1 threatened tile(s) blocked | defend-force-holds-the-city-2: the city can fall within two enemy turns; outclassed, a capturer reaches the city next turn; ring []; ready []; marching [warrior (7, 12)]"
+  ]
+ },
+ {
+  "tag": "siege-commitment",
+  "diff": [
+   "siege-commitment"
+  ],
+  "changed": false,
+  "choice": [
+   {
+    "kind": "unit",
+    "subject": 1900550,
+    "verb": "MOVE_TO",
+    "x": 13,
+    "y": 14
+   }
+  ],
+  "why": [
+   "[why] t70 Military/Decision Hold at Gao: centre nobody, ring 0 of 1 threatened tile(s) blocked | defend-force-holds-the-city-2: the city can fall within two enemy turns; outclassed, a capturer reaches the city next turn; ring []; ready []; marching [warrior (7, 12)]"
+  ]
+ },
+ {
+  "tag": "siege-goes-on-the-forecast",
+  "diff": [
+   "siege-goes-on-the-forecast"
+  ],
+  "changed": false,
+  "choice": [
+   {
+    "kind": "unit",
+    "subject": 1900550,
+    "verb": "MOVE_TO",
+    "x": 13,
+    "y": 14
+   }
+  ],
+  "why": [
+   "[why] t70 Military/Decision Hold at Gao: centre nobody, ring 0 of 1 threatened tile(s) blocked | defend-force-holds-the-city-2: the city can fall within two enemy turns; outclassed, a capturer reaches the city next turn; ring []; ready []; marching [warrior (7, 12)]"
+  ]
+ },
+ {
+  "tag": "siege-is-progress-3",
+  "diff": [
+   "siege-is-progress-3"
+  ],
+  "changed": false,
+  "choice": [
+   {
+    "kind": "unit",
+    "subject": 1900550,
+    "verb": "MOVE_TO",
+    "x": 13,
+    "y": 14
+   }
+  ],
+  "why": [
+   "[why] t70 Military/Decision Hold at Gao: centre nobody, ring 0 of 1 threatened tile(s) blocked | defend-force-holds-the-city-2: the city can fall within two enemy turns; outclassed, a capturer reaches the city next turn; ring []; ready []; marching [warrior (7, 12)]"
+  ]
+ },
+ {
+  "tag": "siege-members-use-their-moves",
+  "diff": [
+   "siege-members-use-their-moves"
+  ],
+  "changed": false,
+  "choice": [
+   {
+    "kind": "unit",
+    "subject": 1900550,
+    "verb": "MOVE_TO",
+    "x": 13,
+    "y": 14
+   }
+  ],
+  "why": [
+   "[why] t70 Military/Decision Hold at Gao: centre nobody, ring 0 of 1 threatened tile(s) blocked | defend-force-holds-the-city-2: the city can fall within two enemy turns; outclassed, a capturer reaches the city next turn; ring []; ready []; marching [warrior (7, 12)]"
+  ]
+ },
+ {
+  "tag": "siege-needs-a-breaker",
+  "diff": [
+   "siege-needs-a-breaker"
+  ],
+  "changed": false,
+  "choice": [
+   {
+    "kind": "unit",
+    "subject": 1900550,
+    "verb": "MOVE_TO",
+    "x": 13,
+    "y": 14
+   }
+  ],
+  "why": [
+   "[why] t70 Military/Decision Hold at Gao: centre nobody, ring 0 of 1 threatened tile(s) blocked | defend-force-holds-the-city-2: the city can fall within two enemy turns; outclassed, a capturer reaches the city next turn; ring []; ready []; marching [warrior (7, 12)]"
+  ]
+ },
+ {
+  "tag": "siege-rally-holds",
+  "diff": [
+   "siege-rally-holds"
+  ],
+  "changed": false,
+  "choice": [
+   {
+    "kind": "unit",
+    "subject": 1900550,
+    "verb": "MOVE_TO",
+    "x": 13,
+    "y": 14
+   }
+  ],
+  "why": [
+   "[why] t70 Military/Decision Hold at Gao: centre nobody, ring 0 of 1 threatened tile(s) blocked | defend-force-holds-the-city-2: the city can fall within two enemy turns; outclassed, a capturer reaches the city next turn; ring []; ready []; marching [warrior (7, 12)]"
+  ]
+ },
+ {
+  "tag": "siege-train",
+  "diff": [
+   "siege-train"
+  ],
+  "changed": false,
+  "choice": [
+   {
+    "kind": "unit",
+    "subject": 1900550,
+    "verb": "MOVE_TO",
+    "x": 13,
+    "y": 14
+   }
+  ],
+  "why": [
+   "[why] t70 Military/Decision Hold at Gao: centre nobody, ring 0 of 1 threatened tile(s) blocked | defend-force-holds-the-city-2: the city can fall within two enemy turns; outclassed, a capturer reaches the city next turn; ring []; ready []; marching [warrior (7, 12)]"
+  ]
+ },
+ {
+  "tag": "stacked-shooter-steps-out",
+  "diff": [
+   "stacked-shooter-steps-out"
+  ],
+  "changed": false,
+  "choice": [
+   {
+    "kind": "unit",
+    "subject": 1900550,
+    "verb": "MOVE_TO",
+    "x": 13,
+    "y": 14
+   }
+  ],
+  "why": [
+   "[why] t70 Military/Decision Hold at Gao: centre nobody, ring 0 of 1 threatened tile(s) blocked | defend-force-holds-the-city-2: the city can fall within two enemy turns; outclassed, a capturer reaches the city next turn; ring []; ready []; marching [warrior (7, 12)]"
+  ]
+ },
+ {
+  "tag": "whole-turn-backtrack-guard",
+  "diff": [
+   "whole-turn-backtrack-guard"
+  ],
+  "changed": false,
+  "choice": [
+   {
+    "kind": "unit",
+    "subject": 1900550,
+    "verb": "MOVE_TO",
+    "x": 13,
+    "y": 14
+   }
+  ],
+  "why": [
+   "[why] t70 Military/Decision Hold at Gao: centre nobody, ring 0 of 1 threatened tile(s) blocked | defend-force-holds-the-city-2: the city can fall within two enemy turns; outclassed, a capturer reaches the city next turn; ring []; ready []; marching [warrior (7, 12)]"
+  ]
+ }
+]
