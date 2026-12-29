@@ -141,17 +141,26 @@ impl<'a> RivalReader<'a> {
             let (power, stats) = self.public_stats(other);
             military.insert(other, power);
             scores.insert(other, stats.score);
+            // A major planning on its own observed board may look again
+            // after an order. Rival trees there are blank by design. Keep
+            // only the counts this seat saw on its first look.
+            let earlier = game.observed_public_empire_stats.get(&other);
+            let same_seat = earlier.filter(|_| {
+                game.planning_role == PlanningRole::Seat && game.observed_by == Some(self.pid)
+            });
             empires.insert(
                 other,
                 ObservedPublicEmpireStats {
-                    city_count: game
-                        .observed_public_empire_stats
-                        .get(&other)
+                    city_count: earlier
                         .and_then(|stats| stats.city_count)
                         .or(Some(city_count)),
-                    techs: Some(source.techs.len()),
+                    techs: same_seat
+                        .and_then(|stats| stats.techs)
+                        .or(Some(source.techs.len())),
                     tech_era: Some(stats.tech_era),
-                    civics: Some(source.civics.len()),
+                    civics: same_seat
+                        .and_then(|stats| stats.civics)
+                        .or(Some(source.civics.len())),
                     foreign_tourists: Some(stats.foreign_tourists),
                     domestic_tourists: Some(stats.domestic_tourists),
                     science_victory_points: Some(game.science_victory_points(other)),

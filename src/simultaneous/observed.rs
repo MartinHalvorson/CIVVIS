@@ -1,0 +1,115 @@
+//! Simultaneous practice with a player's observation as the entire planning world.
+
+use super::{step_cycle_with_planner, Ai, Bindings, Game, PlannedSeat, SimultaneousCensus};
+use std::num::NonZeroUsize;
+
+mod research;
+
+/// Plan each major's turn serially on what that civilization can see after
+/// upkeep. A speculative scout move or a third Envoy may be beaten to the
+/// tile or the city-state at commitment. Even a second look after such an
+/// order must have no unseen terrain or units to reveal. The real board
+/// still resolves every submitted order and records the sight it earns.
+/// A major also gets a stable guess for every unrevealed Future prerequisite.
+///
+/// This is opt-in. The normal simultaneous driver and the game's own
+/// controllers for minors retain their existing planning worlds.
+pub fn step_observed_cycle<A: Ai>(
+    g: &mut Game,
+    ais: &mut [A],
+    census: &mut SimultaneousCensus,
+) -> bool {
+    observed_cycle(g, ais, census, None)
+}
+
+/// As [`step_observed_cycle`], but submit at most the first `limit`
+/// orders of each major's plan. The controller plans once on its own
+/// view. There is no replay on a fresh view or replacement of refused
+/// orders. Minor seats and mandatory end-of-turn choices are unchanged.
+///
+/// The census counts only submitted orders. Its `unit_conflicts` remains
+/// an advisory count for the full plan, including any withheld suffix.
+pub fn step_observed_cycle_with_limit<A: Ai>(
+    g: &mut Game,
+    ais: &mut [A],
+    census: &mut SimultaneousCensus,
+    limit: NonZeroUsize,
+) -> bool {
+    observed_cycle(g, ais, census, Some(limit))
+}
+
+fn observed_cycle<A: Ai>(
+    g: &mut Game,
+    ais: &mut [A],
+    census: &mut SimultaneousCensus,
+    limit: Option<NonZeroUsize>,
+) -> bool {
+    step_cycle_with_planner(g, census, |prepared| {
+        prepared
+            .into_iter()
+            .map(|(seat, world)| {
+                let ai = &mut ais[seat];
+                let plan = if world.players[seat].is_major() {
+                    let mut major = record_observed(world, seat, ai);
+                    if let Some(cap) = limit {
+                        major.actions.truncate(cap.get());
+                    }
+                    major
+                } else {
+                    PlannedSeat::record(world, seat, ai)
+                };
+                (seat, plan)
+            })
+            .collect()
+    })
+}
+
+fn record_observed(world: Game, seat: usize, ai: &mut impl Ai) -> PlannedSeat {
+    // Keep the executor's own receipts out of the planner. The view has an
+    // empty log but normally carries the graphs for the end-of-game screen.
+    let upkeep = Bindings::from_plan(&world, seat, world.log.len());
+    // Compare touched ids against their original records at commit. A
+    // visible opponent has private fields blanked in the view, which alone
+    // would make a hit on an untouched defender look like a conflict.
+    let before = world.units.snapshot();
+    let mut view = world.player_decision_view(seat);
+    show_settler_lens(&world, &mut view, seat);
+    research::show(&mut view, seat, world.rules.id());
+    drop(world);
+    view.chronicle = Default::default();
+    view.log.track_creations();
+    let mut plan = PlannedSeat::record_with_snapshot(view, seat, ai, before);
+    plan.bindings.include_upkeep(upkeep);
+    plan
+}
+
+// The Settler lens is a public reading on revealed land. Recomputing it
+// inside a redacted view would discard pressure from unseen cities. Keep
+// the pressure, never those cities. See ai::player::take_turn.
+fn show_settler_lens(world: &Game, view: &mut Game, seat: usize) {
+    let mut lens = view
+        .observed_settlement_loyalty
+        .take()
+        .filter(|reading| reading.player == seat && reading.turn == view.turn)
+        .or_else(|| {
+            world
+                .player_has_settler(seat)
+                .then(|| world.board_settler_lens_cached(seat))
+        });
+    if let Some(reading) = &mut lens {
+        let known_land = |&(pos, _): &(crate::Pos, f64)| {
+            view.map.get(pos).is_some_and(|tile| {
+                tile.terrain != "unknown"
+                    && !view.rules.is_water(tile)
+                    && view.rules.is_passable(tile)
+            })
+        };
+        if !reading.plots.iter().all(known_land) {
+            std::sync::Arc::make_mut(reading).plots.retain(known_land);
+        }
+    }
+    view.observed_settlement_loyalty = lens;
+}
+
+#[cfg(test)]
+mod tests;
