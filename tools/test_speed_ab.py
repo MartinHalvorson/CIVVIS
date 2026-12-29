@@ -73,6 +73,29 @@ def a_result(pairs: list[dict]) -> dict:
                               {"start": 1.0, "peak": 1.0, "end": 1.0})
 
 
+class TheBenchmarkClock(unittest.TestCase):
+    def test_counts_the_childs_user_cpu_and_excludes_waiting(self):
+        # Have the child report the same clock from inside. Sleeping makes
+        # substituting elapsed time for CPU time an observable error.
+        program = """
+import os, time
+time.sleep(0.2)
+while time.process_time() < 0.08:
+    sum(i * i for i in range(10000))
+print(os.times().user)
+"""
+        cpu, done = speed_ab.timed_command([sys.executable, "-S", "-c", program])
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertGreater(cpu, 0)
+        self.assertAlmostEqual(cpu, float(done.stdout), delta=0.05)
+
+    def test_failed_games_keep_their_exit_status_and_diagnostic(self):
+        _, done = speed_ab.timed_command([
+            sys.executable, "-S", "-c", "import sys; sys.stderr.write('invalid game'); sys.exit(7)",
+        ])
+        self.assertEqual((done.returncode, done.stderr), (7, "invalid game"))
+
+
 class TheHostCountsWhatTheClockCannotSee(unittest.TestCase):
     SAID = ("        9.01 real         8.90 user         0.08 sys\n"
             "           412345678  maximum resident set size\n"
@@ -378,6 +401,17 @@ class TheVerdictIsNotOverstated(unittest.TestCase):
 
 
 class TheHostIsWatched(unittest.TestCase):
+    def test_windows_workers_can_have_quoted_paths_and_exe_suffixes(self):
+        lines = r'''
+"C:\CI build\gene_screen.exe" --games 2
+"C:\CI build\gene_screen.exe" --analyze report.jsonl
+"C:\CI build\Civvis.EXE" site-bench --turns 10
+C:\CI\ai_eval.exe advanced
+python.exe speed_ab.py --baseline C:\CI\gene_screen.exe --games 1
+'''
+        with mock.patch.object(speed_ab.subprocess, "run", return_value=mock.Mock(stdout=lines)):
+            self.assertEqual(speed_ab.civvis_processes(), 3)
+
     def test_tournament_workers_count_once_without_the_launcher_or_analyzer(self):
         lines = ("  /tmp/bin/gene_screen --games 1 --quiet\n"
                  "gene_screen --quiet --games 625 --jobs 1\n"
@@ -974,10 +1008,13 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
                                   # Coloured unless told not to, as on a runner.
                                   '[[ "$*" == *"--color never"* ]] || text="${text/error:/$(printf "\\033[1merror\\033[0m:")}"\n'
                                   f'echo "$text" >&2\nexit {check}')):
-                    (tools / program).write_text(f"#!/bin/bash\n{text}\n", encoding="utf-8")
+                    (tools / program).write_bytes(f"#!/bin/bash\n{text}\n".encode())
                     (tools / program).chmod(0o755)
-                done = subprocess.run(["bash", "-e", "-c", script], cwd=folder, capture_output=True, text=True,
-                                      env={"PATH": f"{tools}:/usr/bin:/bin", "BASELINE": "main",
+                # Set PATH inside bash. Git Bash prepends the real git to an
+                # inherited PATH, and a drive letter splits at the colon.
+                body = 'export PATH="$PWD/bin:/usr/bin:/bin"\n' + script
+                done = subprocess.run(["bash", "-e", "-c", body], cwd=folder, capture_output=True, text=True,
+                                      env={"PATH": "/usr/bin:/bin", "BASELINE": "main",
                                            "RUNNER_TEMP": folder})
                 self.assertEqual(done.returncode, status, done.stdout + done.stderr)
                 self.assertEqual([file.name for file in (Path(folder) / "target/ci").iterdir()],
@@ -1130,9 +1167,9 @@ class TheSiteWorkloadPlaysTheSitesWorld(unittest.TestCase):
     one, and a change that only that world pays for read as noise here."""
 
     def test_it_runs_the_site_bench_and_no_screen_shape(self):
-        command = speed_ab.game_command(
-            Path("/x/civvis"), 7, dict(speed_ab.DEFAULTS, workload="site"))
-        self.assertEqual(command, ["/x/civvis", "site-bench", "--seed", "7",
+        binary = Path("/x/civvis")
+        command = speed_ab.game_command(binary, 7, dict(speed_ab.DEFAULTS, workload="site"))
+        self.assertEqual(command, [str(binary), "site-bench", "--seed", "7",
                                    "--turns", str(speed_ab.DEFAULTS["turns"])])
 
     def test_the_gate_still_plays_the_screens_shape(self):
@@ -1343,9 +1380,9 @@ class TournamentWorkload(unittest.TestCase):
                 self.write(path, self.rows)
             else:
                 path.write_text("{")
-            return mock.Mock(returncode=0, stdout="", stderr="")
+            return 1.0, mock.Mock(returncode=0, stdout="", stderr="")
 
-        with mock.patch.object(speed_ab.subprocess, "run", worker):
+        with mock.patch.object(speed_ab, "timed_command", worker):
             binary = Path("gene_screen")
             self.assertEqual(speed_ab.run_once(binary, self.seed, self.opts)[2], 198)
             with self.assertRaisesRegex(SystemExit, "invalid gene_screen"):
@@ -1456,10 +1493,10 @@ class TheDeityWorkloadPlaysTheDeityScreensGame(unittest.TestCase):
             seen.append(path)
             path.write_text("".join(json.dumps(line) + "\n" for line in [self.header, *self.rows]),
                             encoding="utf-8")
-            return mock.Mock(returncode=0, stdout="",
-                             stderr="  123456 instructions retired\n  99 cycles elapsed\n")
+            return 1.0, mock.Mock(returncode=0, stdout="",
+                                  stderr="  123456 instructions retired\n  99 cycles elapsed\n")
 
-        with mock.patch.object(speed_ab.subprocess, "run", worker):
+        with mock.patch.object(speed_ab, "timed_command", worker):
             first = speed_ab.run_once(Path("gene_screen"), self.seed, self.opts)
             second = speed_ab.run_once(Path("gene_screen"), self.seed, self.opts)
         self.assertEqual(first[1:3], second[1:3])
