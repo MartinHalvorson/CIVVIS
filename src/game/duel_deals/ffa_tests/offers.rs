@@ -80,7 +80,7 @@ fn try_swap(v: &mut Game) -> Action {
     assert!(v.quick_deals(1).is_empty());
     assert!(v.player_decision_view(1).quick_deals(1).is_empty());
     let act = trade(q);
-    assert_eq!(offers(v), [act.clone()]);
+    assert_eq!(offers(v).as_slice(), std::slice::from_ref(&act));
     v.apply(0, &act).unwrap();
     assert!(v.apply(0, &act).is_err());
     assert!(offers(v).is_empty());

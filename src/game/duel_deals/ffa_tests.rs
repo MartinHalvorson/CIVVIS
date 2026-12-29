@@ -261,7 +261,7 @@ fn automated_traders_pass_through_the_exact_barter_terms() {
         ai.bilateral_trade(&mut view, 0);
         assert!(view.active_trade_deals.is_empty());
         let attempt = trade(&game.quick_deals(0)[0]);
-        assert!(view.log.since(0).any(|(pid, a)| pid == 0 && a == &attempt));
+        assert!(view.log.since(0).any(|(pid, a)| *pid == 0 && a == &attempt));
         let mut actual = game.clone();
         actual.apply(0, &attempt).unwrap();
         assert_eq!(actual.bought_luxuries(0), 1);
