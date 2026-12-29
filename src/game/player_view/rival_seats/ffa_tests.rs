@@ -72,8 +72,12 @@ fn hidden_balances_change_neither_the_view_nor_the_posted_exchange() {
 #[test]
 fn changing_whole_gold_changes_only_the_ribbon_balance() {
     let mut game = market(257.125, 19.375);
-    let warrior = game.player_unit_ids(1)[0];
-    let pos = game.units[&warrior].pos;
+    let warrior = game
+        .player_unit_ids(1)
+        .into_iter()
+        .find(|id| game.units[id].kind == "warrior")
+        .unwrap();
+    let pos = game.cities[&game.player_city_ids(1)[0]].pos;
     game.units.get_mut(&warrior).unwrap().hp = 74;
     let archer = game.spawn_test_unit("archer", 1, pos);
     game.units.get_mut(&archer).unwrap().hp = 34;
