@@ -2,7 +2,9 @@
 -- MinimapPanel.lua:85,517 closes all four menus on every local player
 -- change. Keep the person's search in its own context during a paired
 -- End Turn, including the current result and the field being edited.
-local change, opened, closed = OnLocalPlayerChanged, OnMapSearchPanelOpened, OnMapSearchPanelClosed;
+local change = OnLocalPlayerChanged;
+local opened = OnMapSearchPanelOpened;
+local closed = OnMapSearchPanelClosed;
 if type(change) ~= "function" or type(opened) ~= "function" or type(closed) ~= "function"
 		or not Events.GameCoreEventPublishComplete or not Game.GetLocalObserver then return; end
 
