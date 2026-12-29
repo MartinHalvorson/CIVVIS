@@ -234,9 +234,6 @@ impl Game {
     /// in a drought, or because [`Game::add_leader_yield_pct`] takes from all six
     /// yields, for how far off it lies or for having no Governor, as every new city.
     pub(in crate::game) fn may_lose_food(&self, pid: usize, at: Pos) -> bool {
-        if self.turn < 100_000 {
-            return false;
-        }
         if self.map.get(at).is_some_and(|tile| tile.drought) {
             return true;
         }
