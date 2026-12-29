@@ -917,7 +917,7 @@ end
 -- change stops the game while it sends the whole known map again. The seat is let go
 -- and its talk closed in one update, and End Turn stays the way out of all the rest.
 for _, embedded in ipairs({true, false}) do
-	for _, mode in ipairs({"quiet", "two", "met", "society", "mission", "deaf", "refused", "words", "talking", "early", "title", "idle"}) do
+	for _, mode in ipairs({"quiet", "two", "alone", "met", "society", "mission", "deaf", "refused", "words", "talking", "early", "title", "idle"}) do
 		local settings = embedded and {embedded=true, lineup="site"} or {app=true, age=1, lineup="mixed"}
 		settings.changes, settings.quiet, settings.society = true, true, mode == "society"
 		local h = game(0, settings)
@@ -951,6 +951,8 @@ for _, embedded in ipairs({true, false}) do
 		if mode == "words" then open.words = { function() h.spoke = h.localPlayer end } end
 		-- Two rivals left: the only other one is marked for the turn after.
 		if mode == "two" then for id = 3, 5 do h.slot[id], h.human[id] = 3, true end end
+		-- In a duel the rival has only itself to talk to.
+		if mode == "alone" then shared.PlayerManager.GetAliveMajorIDs = function() return { 0, 1 } end end
 		if mode == "talking" then for id = 2, 5 do h.sessions[id .. ">1"] = 77 end end
 		if mode == "early" then h.changing = true end
 		if mode == "quiet" then
@@ -987,9 +989,9 @@ for _, embedded in ipairs({true, false}) do
 			h.close(1); h.open(2)
 			return now.presses == nil
 		end
-		if mode == "quiet" or mode == "two" or mode == "met" or mode == "society" or mode == "mission" then
+		if mode == "quiet" or mode == "two" or mode == "alone" or mode == "met" or mode == "society" or mode == "mission" then
 			assert(h.over and switches == 0 and #h.sent == 0 and not open.presses, "no switch")
-			assert(settled == 1 and #h.closed == 1 and h.talks[1] == (mode == "two" and "1>2" or mode == "met" and "1>5" or "1>3") .. " MAKE_DEAL" and #h.talks == 1)
+			assert(settled == 1 and #h.closed == 1 and h.talks[1] == (mode == "two" and "1>2" or mode == "alone" and "1>1" or mode == "met" and "1>5" or "1>3") .. " MAKE_DEAL" and #h.talks == 1)
 			assert(h.slot[2] == 3 and h.localPlayer == 0 and h.observer ~= 1, "the seat after it is ready")
 			h.close(1); h.open(2)
 			assert(h.slot[1] == 1 and h.X.CivvisSoloOpen ~= open)
