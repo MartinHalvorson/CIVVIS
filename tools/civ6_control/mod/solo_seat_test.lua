@@ -1591,6 +1591,85 @@ do
 	end
 end
 
+-- A banner can be entered during load. Its listeners may be attached
+-- after CivvisSoloPlaying, and the trade route chooser can open before
+-- the cursor leaves. Respond to the preview's actual paint and clear.
+do
+	local function check(mode)
+		local playing, enter, leave, changed = {}, {}, {}, {}
+		local state, player, observer = {CivvisSoloMark={}}, 0, 0
+		local selected, interface = nil, 1
+		local on, cleared, off = mode == "already on", false, 0
+		local layer = 13
+		local lens = {
+			CreateLensLayerHash=function(name) assert(name == "City_Yields"); return layer end,
+			IsLayerOn=function(key) assert(key == layer); return on end,
+			SetLayerHexesArea=function(key, id, plots) assert(plots[1] == 2); return id, key end,
+			ToggleLayerOn=function(key) if key == layer then on=true end; return key end,
+			ClearLayerHexes=function(key)
+				if key == layer then cleared=true end
+				return false, key
+			end,
+			ToggleLayerOff=function(key)
+				assert(cleared and on and key == layer, "the add-on finishes with its own tiles first")
+				off, on = off+1, false
+			end,
+		}
+		local env = setmetatable({
+			ContextPtr={GetID=function() return "PlotInfo_Citizens" end},
+			Game={GetLocalPlayer=function() return player end, GetLocalObserver=function() return observer end},
+			UI={GetInterfaceMode=function() return interface end, GetHeadSelectedCity=function() return selected end},
+			InterfaceModeTypes={SELECTION=1, CITY_MANAGEMENT=2, MAKE_TRADE_ROUTE=3},
+			UILens=lens, Events={InterfaceModeChanged=event(changed)},
+			LuaEvents={CityBannerButton_OnEnter=event(enter), CityBannerButton_OnExit=event(leave),
+				CivvisSoloPlaying=event(playing)},
+			ExposedMembers=state,
+		}, {__index=_G})
+		run("ToolTipLoader_CivvisMap.lua", env)
+		run("ToolTipLoader_CivvisMap.lua", env)
+		local function draw(id)
+			if mode ~= "no plots" then
+				local a,b = env.UILens.SetLayerHexesArea(layer, id, {2})
+				assert(a == id and b == layer)
+			end
+			if mode == "no activation" then on=true
+			else assert(env.UILens.ToggleLayerOn(layer) == layer) end
+		end
+		local function clear(key)
+			local a,b = env.UILens.ClearLayerHexes(key)
+			assert(a == false and b == key)
+		end
+		if mode ~= "different UI" then env.ShowCitizens=draw; env.HideCitizens=clear end
+		if mode ~= "inactive" then fire(playing); fire(playing) end
+		enter[#enter+1], leave[#leave+1] = draw, clear
+		if mode == "selection" then selected = {} end
+		if mode == "handoff" then state.CivvisSoloHandoff = {} end
+		if mode == "rival" then state.CivvisSoloViewer=0; player=1; observer=1 end
+		fire(enter, mode == "foreign" and 2 or player)
+		assert(env.UILens.IsLayerOn(layer) and off == 0)
+		fire(leave, layer+1)
+		assert(not cleared and on and off == 0)
+		if mode == "reload" then state.CivvisSoloMark={} end
+		if mode == "city" then selected={} end
+		if mode == "trade" then interface=3; fire(changed, 1, 3) end
+		if mode == "management" then interface=2 end
+		if mode == "other view" then interface=4 end
+		if mode == "observer" then observer=1 end
+		if mode == "already off" then on=false end
+		if mode == "another context" then lens.ClearLayerHexes(layer); assert(off == 0) end
+		fire(leave, layer)
+		local owned = mode == "matched" or mode == "trade" or mode == "another context"
+		assert(off == (owned and 1 or 0), mode)
+		assert(on == (not owned and mode ~= "already off"), mode)
+		on=true
+		fire(leave, layer)
+		assert(off == (owned and 1 or 0), "ignore a second clear")
+	end
+	for _,mode in ipairs({"matched","trade","already on","already off","inactive","no plots","no activation",
+			"different UI","selection","handoff","rival","foreign","reload","city","management","other view",
+			"observer","another context"}) do check(mode) end
+end
+
 -- The tooltip extension loads several times before the production
 -- panel finishes registering its player-change listener.
 do

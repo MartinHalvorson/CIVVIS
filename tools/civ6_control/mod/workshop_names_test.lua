@@ -36,7 +36,10 @@ local techTree = set("BuildTree HasCapability")
 local productionPanel = set("OnLocalPlayerChanged")
 -- MapLabelManager.lua:521,643 draws Gathering Storm labels for a revealed plot.
 -- UnitFlagManager.lua:560 handles changes in fog for the same overlay.
-local mapLabels = set("OnPlotVisibilityChanged UnitFlag RevealedState")
+-- Simple UI Adjustments uses the same extension in PlotInfo_Citizens.lua.
+-- Its two optional handlers must exist before a preview can be restored.
+local mapLabels = set([[OnPlotVisibilityChanged UnitFlag RevealedState
+    ShowCitizens HideCitizens InterfaceModeTypes UILens]])
 
 -- The names a compiled chunk reads and those it defines: the instructions GETGLOBAL (5) and SETGLOBAL (7) of Lua 5.1.
 local function names(source, label)
