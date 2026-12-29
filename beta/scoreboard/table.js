@@ -308,7 +308,7 @@
       }
     }
     hotseat.querySelector("summary").textContent = "Hot Seat results · " + count(hotseatGames)
-      + (hotseatGames === 1 ? " game" : " games") + " in the last " + days + " days";
+      + (hotseatGames === 1 ? " game" : " games") + " in the last " + days + (days === 1 ? " day" : " days");
     const draw = () => {
       hotseat.hidden = state.play !== "firaxis" || !hotseatGames;
       const listed = board.rows.filter(listing);
