@@ -176,7 +176,9 @@ class SetupPage(unittest.TestCase):
         card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
         visible = said(card.split('<details class="bt-ai-help">', 1)[0])
         for note in (
+            "CIVVIS ready",
             "What to expect between turns",
+            "pan or zoom",
             "select a unit",
             "HUD and audio normally stay steady",
             "Fair trades & turn speed tips",
@@ -197,6 +199,9 @@ class SetupPage(unittest.TestCase):
         self.assertIn('href="../charts/win-analytics/"', card)
         self.assertIn("Quick troubleshooting & FAQ", said(card))
         self.assertIn("Which rulesets, expansions & game modes work?", said(card))
+        self.assertIn("CIVVIS partial", said(card))
+        self.assertIn("Turns feel slow late game or HUD flashes between turns?", said(card))
+        self.assertIn("Hide HUD between turns", said(card))
         self.assertIn("Built-in victory warnings", said(card))
         self.assertIn("pause the game", said(card))
         self.assertIn("not an LLM", said(card))
