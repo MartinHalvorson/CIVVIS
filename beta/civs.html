@@ -693,9 +693,13 @@
     .civ-bin small, .civ-axis-games { display: none; }
     .civ-cap { font-size: 10px; }
   }
+  @media (max-width: 399px) {
+    .civ-bin { font-size: 9.5px; }
+    .civ-cap { font-size: 9px; padding: 0 1px; }
+  }
   [data-chart][aria-busy="true"] { opacity: 0.45; }
   .civ-none { margin: 8px 0 0; color: var(--faint); font-size: 12.5px; }
-  .civ-table { margin-top: 8px; color: var(--muted); font-size: 12px; }
+  .civ-table { margin-top: 8px; overflow-x: auto; color: var(--muted); font-size: 12px; }
   .civ-table summary { width: max-content; cursor: pointer; color: var(--muted); }
   .civ-table summary:hover, .civ-table summary:focus-visible { color: #fff; }
   .civ-table summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
@@ -703,6 +707,16 @@
   .civ-table th, .civ-table td { padding: 3px 6px; border-top: 1px solid var(--border); text-align: right; }
   .civ-table th:first-child, .civ-table td:first-child { text-align: left; }
   .civ-table th { color: var(--faint); font-weight: 600; }
+  @media (max-width: 420px) {
+    .civ-table { font-size: 11px; }
+    .civ-table th, .civ-table td { padding: 3px 3px; }
+    .civ-table th:first-child, .civ-table td:first-child { padding-left: 0; white-space: nowrap; }
+    .civ-table th:last-child, .civ-table td:last-child { padding-right: 0; white-space: nowrap; }
+  }
+  @media (max-width: 359px) {
+    .civ-table { font-size: 10.5px; }
+    .civ-table th, .civ-table td { padding: 3px 2px; }
+  }
 
   /* Religion founded or not (operator: "a religion founded win rate and a
      no religion win rate"): two figures side by side, each a win rate over
