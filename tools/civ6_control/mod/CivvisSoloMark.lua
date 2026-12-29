@@ -1453,18 +1453,37 @@ end
 -- is left, places an idle Governor and moves the others round to suit: 14 of the 17 turns
 -- that had one. So a seat with either ends its turn the old way. A title cannot be set
 -- aside: `ChangeGovernorPoints` ignores a negative number.
-local function governed(seat)
-	local ok, busy = pcall(function()
-		local governors = Players[seat]:GetGovernors();
-		if governors == nil then return false; end
-		if governors:GetGovernorPoints() > governors:GetGovernorPointsSpent() then return true; end
-		local _, list = governors:GetGovernorList();
-		for _, governor in ipairs(list or {}) do
-			if governor:GetAssignedCity() == nil then return true; end
-		end
-		return false;
+--
+-- Now and then it moves a Governor who is well placed (4 of 63 turns), and the same
+-- rival's again soon after. That rival ends its next ten turns the old way.
+local function posts(seat)
+	local governors = Players[seat]:GetGovernors();
+	if governors == nil then return ""; end
+	if governors:GetGovernorPoints() > governors:GetGovernorPointsSpent() then return nil; end
+	local _, list = governors:GetGovernorList();
+	local where = {};
+	for _, governor in ipairs(list or {}) do
+		local city = governor:GetAssignedCity();
+		if city == nil then return nil; end
+		where[#where + 1] = governor:GetType() .. "@" .. city:GetOwner() .. ":" .. city:GetID();
+	end
+	table.sort(where);
+	return table.concat(where, " ");
+end
+local wary, watched = {}, nil;
+local function governed(open)
+	local ok, now = pcall(posts, open.seat);
+	open.posts = ok and now or nil;
+	return open.posts ~= nil and open.turn >= (wary[open.seat] or 0);
+end
+if Events.PlayerTurnDeactivated then
+	Events.PlayerTurnDeactivated.Add(function(pid)
+		local open = watched;
+		if open == nil or open.seat ~= pid then return; end
+		watched = nil;
+		local ok, now = pcall(posts, pid);
+		if ok and now ~= open.posts then wary[pid] = open.turn + 11; end
 	end);
-	return ok and not busy;
 end
 local function partner(open)
 	local last;
@@ -1482,7 +1501,7 @@ local function quietly(open, dt)
 	local seat = open.seat;
 	if open.quiet == nil then
 		if not canPair or X.CivvisSoloSwitch == true or open.presses or open.borrowed or open.words or open.close ~= "agent"
-				or not Players[seat]:IsTurnActiveComplete() or not governed(seat) then return false; end
+				or not Players[seat]:IsTurnActiveComplete() or not governed(open) then return false; end
 		open.partner = partner(open);
 		if open.partner == nil then return false; end
 		open.quiet, open.quietFor = "asked", 0;
@@ -1497,7 +1516,7 @@ local function quietly(open, dt)
 	end
 	local session = DiplomacyManager.FindOpenSessionID(seat, open.partner);
 	if open.quiet == "settled" and session ~= nil then
-		open.quiet, open.quietFor = "closed", 0;
+		open.quiet, open.quietFor, watched = "closed", 0, open;
 		X.CivvisSoloMark(seat, false);
 		DiplomacyManager.CloseSession(session);
 		return true;

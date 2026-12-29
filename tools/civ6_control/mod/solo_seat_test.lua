@@ -106,7 +106,8 @@ local function game(refuse, set, X0)
 			GetUnits = function() return { Members = function() return pairs({ {}, {} }) end } end,
 			GetGovernors = function() return {
 				GetGovernorPoints = function() return g.titles or 2 end, GetGovernorPointsSpent = function() return 2 end,
-				GetGovernorList = function() return true, { { GetAssignedCity = function() return not g.idle and {} or nil end } } end,
+				GetGovernorList = function() return true, { { GetType = function() return 4 end,
+					GetAssignedCity = function() return not g.idle and { GetOwner = function() return id end, GetID = function() return g.post or 7 end } or nil end } } end,
 			} end,
 		}
 	end
@@ -921,7 +922,7 @@ for _, embedded in ipairs({true, false}) do
 		local switch, close = shared.PlayerManager.SetLocalPlayerAndObserver, shared.DiplomacyManager.CloseSession
 		shared.PlayerManager.SetLocalPlayerAndObserver = function(id) switches = switches + 1; switch(id) end
 		h.hooks.CivvisSoloSettle[#h.hooks.CivvisSoloSettle + 1] = function(pid)
-			assert(h.core and pid == 1 and h.slot[1] == 3 and #h.closed == 0); settled = settled + 1
+			assert(h.core and pid == 1 and h.slot[1] == 3 and #h.closed == settled); settled = settled + 1
 		end
 		shared.DiplomacyManager.CloseSession = function(id)
 			if id ~= 77 then assert(h.slot[1] == (mode == "deaf" and 3 or 1), "let go in the update that closes the talk") end
@@ -950,6 +951,26 @@ for _, embedded in ipairs({true, false}) do
 			assert(h.slot[2] == 3 and h.localPlayer == 0 and h.observer ~= 1, "the seat after it is ready")
 			h.close(1); h.open(2)
 			assert(h.slot[1] == 1 and h.X.CivvisSoloOpen ~= open)
+			-- A rival whose Governor Civ VI moved meanwhile ends its next ten turns the old way.
+			if mode == "quiet" then
+				local function again(turn, moved)
+					h.turn, h.localPlayer = turn, 0
+					h.close(2); h.toFirst(); h.agent.UI.RequestAction("end")
+					local now = h.X.CivvisSoloOpen
+					for _ = 1, 60 do
+						h.frame(.05)
+						if h.over or now.prepared then break end
+					end
+					if not h.over then
+						h.localPlayer = 1; fire(h.hooks.changed, 1); h.localPlayer = 0; fire(h.hooks.changed, 0)
+					end
+					assert(h.over)
+					if moved then h.post = (h.post or 7) + 1 end
+					h.close(1); h.open(2)
+					return now.presses == nil
+				end
+				assert(again(6, true) and not again(7) and not again(16) and again(17) and again(18))
+			end
 		else
 			assert(open.paired and open.presses == 1 and switches == 2 and h.slot[1] == 3, "End Turn as before: " .. mode)
 			assert(#h.talks == ((mode == "deaf" or mode == "refused") and 1 or 0), mode)
