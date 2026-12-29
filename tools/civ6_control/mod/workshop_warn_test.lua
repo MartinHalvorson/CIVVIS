@@ -191,4 +191,10 @@ h = world({mine = {ISLAM, ISLAM, -1, -1}, souls = {9, 9, 3, 4}, faith = {[2] = I
 assert(h:turn()[1].x == 4)
 h.mine[4], h.faith[0] = ISLAM, ISLAM
 assert(#h:turn() == 1 and h:listed() == "Islam Leads in Your Civilization" and h.sent[1].x == 4, h:listed())
+-- Era-limiting mods (e.g. Real Era Stop) delete late Space Race projects; do not emit false launch alarms.
+assert(#world({info = {Notifications = info.Notifications, Religions = info.Religions, Projects = {}}, done = {}}):turn() == 0,
+    "no space warnings when space projects are removed")
+assert(#world({info = {Notifications = info.Notifications, Religions = info.Religions,
+    Projects = {PROJECT_LAUNCH_EARTH_SATELLITE = {Index = 1}, PROJECT_LAUNCH_MOON_LANDING = {Index = 2}}}, done = {}}):turn() == 0,
+    "no space warnings when fewer than three space projects exist")
 print("workshop_warn_test: ok")

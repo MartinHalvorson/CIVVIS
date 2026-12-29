@@ -391,4 +391,44 @@ h = match("ddddddP", nil, {{x = 1}}):go()
 assert(h.units[1].x == 3)
 h.plots[1].GetWorkerCount = constant(1)
 assert(h:go().units[1].x == 5)
+
+-- Mod & game-mode compatibility: land Builders ignore DOMAIN_SEA improvements (Fishing Boats on Amber)
+-- and Monopolies Improvements_MODE Industry/Corporation rows, and tolerate missing PrereqTech rows.
+do
+    local savedImp, savedBuild, savedRes, savedResTable, savedMode = info.Improvements,
+        info.Improvement_ValidBuildUnits, info.Improvement_ValidResources, info.Resources, info.Improvements_MODE
+    local BOATS, INDUSTRY, LAND_MINE = 0, 1, 2
+    info.Improvements = rows("ImprovementType", {
+        {ImprovementType = "IMPROVEMENT_FISHING_BOATS", Buildable = true, Domain = "DOMAIN_SEA"},
+        {ImprovementType = "IMPROVEMENT_INDUSTRY", Buildable = true},
+        {ImprovementType = "IMPROVEMENT_MINE", Buildable = true, PrereqTech = "TECH_MINING"},
+        {ImprovementType = "IMPROVEMENT_FARM", Buildable = true},
+        {ImprovementType = "IMPROVEMENT_SOLAR_FARM", Buildable = true, PrereqTech = "TECH_SATELLITES"},
+    })
+    info.Improvement_ValidBuildUnits = rows("Row", {
+        {Row = 1, ImprovementType = "IMPROVEMENT_FISHING_BOATS", UnitType = "UNIT_BUILDER"},
+        {Row = 2, ImprovementType = "IMPROVEMENT_INDUSTRY", UnitType = "UNIT_BUILDER"},
+        {Row = 3, ImprovementType = "IMPROVEMENT_MINE", UnitType = "UNIT_BUILDER"},
+        {Row = 4, ImprovementType = "IMPROVEMENT_FARM", UnitType = "UNIT_BUILDER"},
+        {Row = 5, ImprovementType = "IMPROVEMENT_SOLAR_FARM", UnitType = "UNIT_BUILDER"},
+    })
+    info.Improvements_MODE = rows("ImprovementType", {
+        {ImprovementType = "IMPROVEMENT_INDUSTRY", Industry = true, Corporation = false},
+    })
+    info.Improvement_ValidResources = rows("Row", {
+        {Row = 1, ImprovementType = "IMPROVEMENT_FISHING_BOATS", ResourceType = "RESOURCE_AMBER", MustRemoveFeature = false},
+        {Row = 2, ImprovementType = "IMPROVEMENT_INDUSTRY", ResourceType = "RESOURCE_AMBER", MustRemoveFeature = false},
+        {Row = 3, ImprovementType = "IMPROVEMENT_SOLAR_FARM", ResourceType = "RESOURCE_AMBER", MustRemoveFeature = false},
+        {Row = 4, ImprovementType = "IMPROVEMENT_MINE", ResourceType = "RESOURCE_AMBER", MustRemoveFeature = false},
+    })
+    info.Resources = rows("ResourceType", {
+        {ResourceType = "RESOURCE_AMBER", ResourceClassType = "RESOURCECLASS_LUXURY"},
+    })
+    local amber = match("Pdddd", {[5] = {resource = "AMBER", offers = {LAND_MINE}}}, {{x = 3}}):go(2)
+    assert(amber.plots[5].improvement == LAND_MINE and amber.plots[5].improvement ~= BOATS
+        and amber.plots[5].improvement ~= INDUSTRY,
+        "land Amber builds Mine, not Fishing Boats or Monopolies Industry")
+    info.Improvements, info.Improvement_ValidBuildUnits, info.Improvement_ValidResources,
+        info.Resources, info.Improvements_MODE = savedImp, savedBuild, savedRes, savedResTable, savedMode
+end
 print("workshop_crew_test: ok")

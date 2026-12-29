@@ -29,20 +29,25 @@ local function strategy(player)
     return memory:match("^(%a+)|") or lineup
 end
 
--- LeaderIcon.lua:184-213. Check the localized title as well as the
--- position, so another mod's custom tooltip always takes precedence.
+-- LeaderIcon.lua:184-213. Check the localized title (either alone or as the
+-- leading line when a UI mod such as CQUI or Better Leader Icon appends extra
+-- intel below it), so unrelated custom tooltips always take precedence.
 local function strategyLabel(id, title)
+    if type(title) ~= "string" then return end
     local player = Players[id]
     if not player or player:IsHuman() or not inLineup(player) then return end
     local cfg = PlayerConfigurations[id]
-    if title ~= Locale.Lookup("LOC_DIPLOMACY_DEAL_PLAYER_PANEL_TITLE",
-        cfg:GetLeaderName(), cfg:GetCivilizationDescription()) then return end
+    local expected = Locale.Lookup("LOC_DIPLOMACY_DEAL_PLAYER_PANEL_TITLE",
+        cfg:GetLeaderName(), cfg:GetCivilizationDescription())
+    if title ~= expected and title:sub(1, #expected + 9) ~= expected .. "[NEWLINE]" then return end
     local key = strategy(player)
     if not victories[key] and key ~= "jack" and key ~= "forward" and key ~= "foundry" then return end
     local label = "CIVVIS " .. lineups[key]
     local level = opponentLevel(player)
     if bonusNames[level] then label = "Lv " .. level .. " (" .. bonusNames[level] .. ") " .. label end
     if strategyVersion ~= "" then label = label .. " " .. strategyVersion end
+    local tail = "[NEWLINE]" .. label
+    if title:sub(-#tail) == tail then return end
     return label
 end
 

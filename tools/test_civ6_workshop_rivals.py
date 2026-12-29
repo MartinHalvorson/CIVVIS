@@ -167,13 +167,21 @@ class RivalsBuild(unittest.TestCase):
         self.assertNotIn("&amp;", page)  # Steam BBCode renders literal ampersands.
         version = ET.parse(rivals.SOURCE / rivals.MANIFEST).getroot().get("version")
         self.assertEqual(re.findall(r"\[h2\]What changed in version (\d+)\[/h2\]", page), [version])
-        # The first section gets a subscriber from download to a confirmed turn.
-        start = page.split("[h2]", 2)[1]
-        self.assertIn("[olist]", start)
-        self.assertEqual(start.count("[*]"), 3)
-        for step in ("Subscribe", "Single Player → Create Game", "CIVVIS - civvis.ai lineup",
-                     "Reports → Global → CIVVIS AI fix", "CIVVIS active"):
-            self.assertIn(step, start)
+        # Test the path a subscriber follows. The full strategy roster belongs
+        # in the in-game picker, checked against the deployed strategies below.
+        intro, start, options = page.split("[h2]", 2)
+        for phrase in ("Single Player", "fog of war", "offline", "No external app"):
+            self.assertIn(phrase, intro)
+        self.assertEqual(start.count("[olist]"), 1)
+        steps = start.partition("[olist]")[2].partition("[/olist]")[0].split("[*]")[1:]
+        self.assertEqual(len(steps), 3)
+        self.assertIn("Subscribe", steps[0])
+        for label in ("Single Player → Create Game", "Choose AI", "CIVVIS - civvis.ai lineup", "Computer"):
+            self.assertIn(label, steps[1])
+        self.assertIn("Reports → Global", steps[2])
+        self.assertIn("CIVVIS active", steps[2])
+        self.assertNotIn("Reports → Global → CIVVIS AI fix", steps[2])
+        self.assertIn("Additional Content → Mods", start)
         for tag in ("h2", "olist", "list", "b", "url"):
             self.assertEqual(page.count("[url=" if tag == "url" else f"[{tag}]"), page.count(f"[/{tag}]"), tag)
         for essential in (
@@ -181,33 +189,21 @@ class RivalsBuild(unittest.TestCase):
             "[url=https://civvis.ai/battle-civvis-ai-in-civ-6/]",
             "[url=https://civvis.ai/charts/elo-rankings/]",
             "[url=https://civvis.ai/charts/win-analytics/]",
-            "fog of war",
-            "zero hidden cheats",
-            "not an LLM",
-            "priority weights",
-            "No external app is required",
-            "Quick Deals, Detailed Map Tacks",
-            "Additional Content → Mods",
-            "CIVVIS stopped",
+            "CIVVIS - Mixed AI Strategies",
             "CIVVIS + Firaxis",
+            "Firaxis (original AI)",
             "CIVVIS bonuses",
+            "Match game difficulty",
             "Lv 4 (Prince) - No bonuses",
-            "interface briefly hides",
             "Faster CIVVIS turns",
             "CIVVIS competition tactics",
-            "Show CIVVIS strategies",
-            "Your Elo",
-            "Religious, Science or Diplomatic victory",
+            "Quick Deals",
+            "Saves",
             "Hot Seat",
             "experimental network play",
+            "CIVVIS stopped",
         ):
-            self.assertIn(essential, page)
-        source = (rivals.DATA.parent / "src/strategies.rs").read_text(encoding="utf-8")
-        deployed = [re.search(r'handle: "(\w+)"', row).group(1)
-                    for row in re.findall(r"PlayerStrategy \{([^{}]*)\}", source)
-                    if "chassis: Chassis::Deployment" in row]
-        for handle in deployed:
-            self.assertIn(handle, page)
+            self.assertIn(essential, options)
 
     SETUP_TABLES = """
                 CREATE TABLE Parameters(
