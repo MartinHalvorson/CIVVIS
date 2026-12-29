@@ -17,6 +17,10 @@ how to start in 3 steps, and all 8 built-in strategies at a glance.
 
 ![Eight distinct strategies](03-eight-strategies.jpg)
 
+## 4. Trained in our simulator, verified in real Civilization VI
+
+![Real Civ VI and live browser simulator](04-real-civ6-and-simulator.jpg)
+
 ## Updating the Steam Workshop carousel
 
 1. Regenerate the cards after any setup or strategy change:
@@ -25,6 +29,7 @@ how to start in 3 steps, and all 8 built-in strategies at a glance.
    ```
 2. On the [CIVVIS AI fix Steam Workshop page](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201),
    open **Add/Edit Images & Videos** and upload `01-how-civvis-works.jpg`,
-   `02-three-step-setup.jpg`, and `03-eight-strategies.jpg` (each is `1280×720`
+   `02-three-step-setup.jpg`, `03-eight-strategies.jpg`, and
+   `04-real-civ6-and-simulator.jpg` (each is `1280×720`
    and well under Steam's 1 MiB image cap) behind the cover thumbnail
    (`tools/civ6_control/rivals/preview.jpg`).
