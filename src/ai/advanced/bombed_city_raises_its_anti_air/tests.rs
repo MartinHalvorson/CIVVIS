@@ -304,6 +304,34 @@ fn large_no_barbarians_planning_auto_arms_anti_air() {
     auto.claim_bombed_city_anti_air(&mut g, 0, &plan);
     assert_eq!(g.cities[&capital].queue.first(), Some(&sam()));
 
+    // Without a hostile bomber reaching the city, auto-arm does NOT hijack a
+    // wartime capital's queue for a preventive Anti-Air unit.
+    for uid in g.player_unit_ids(1) {
+        g.remove_unit(uid);
+    }
+    let launch = Item::Project {
+        project: crate::name!("launch_earth_satellite"),
+    };
+    g.cities.get_mut(&capital).unwrap().queue = vec![launch.clone()];
+    assert_eq!(auto.bombed_city_covered(&g, 0, capital), None);
+    auto.claim_bombed_city_anti_air(&mut g, 0, &plan);
+    assert_eq!(g.cities[&capital].queue.first(), Some(&launch));
+
+    // Explicit opt-in still covers a wartime capital, while sparing active
+    // Science endgame launch projects when no bomber reaches the city.
+    let mut explicit = auto.clone();
+    explicit.enable_bombed_city_raises_its_anti_air();
+    g.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".to_string());
+    let laser = Item::Project {
+        project: crate::name!("lagrange_laser_station"),
+    };
+    g.cities.get_mut(&capital).unwrap().queue = vec![laser.clone()];
+    assert_eq!(explicit.bombed_city_covered(&g, 0, capital), Some(false));
+    explicit.claim_bombed_city_anti_air(&mut g, 0, &plan);
+    assert_eq!(g.cities[&capital].queue.first(), Some(&laser));
+
     // Barbarian-enabled games stay opt-in only.
     g.barb_pid = Some(6);
     assert_eq!(auto.bombed_city_covered(&g, 0, capital), None);

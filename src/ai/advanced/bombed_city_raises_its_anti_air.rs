@@ -153,7 +153,9 @@ impl AdvancedAi {
     /// hostile bomber reaches it. `None` with the gene off or for a city that
     /// is neither.
     pub(super) fn bombed_city_covered(&self, g: &Game, pid: usize, cid: u32) -> Option<bool> {
-        if !(self.bombed_city_raises_its_anti_air || self.large_no_barbarians_planning_game(g)) {
+        let explicit = self.bombed_city_raises_its_anti_air;
+        let auto_armed = !explicit && self.large_no_barbarians_planning_game(g);
+        if !explicit && !auto_armed {
             return None;
         }
         let city = g.cities.get(&cid)?;
@@ -161,6 +163,15 @@ impl AdvancedAi {
             return None;
         }
         let reached = Self::hostile_bomber_reaches(g, pid, city.pos);
+        if auto_armed {
+            // Auto-arming the blind wartime-capital clause without a hostile
+            // bomber in range diverted Spaceport capitals into preventive
+            // Anti-Air Guns during non-air wars, delaying Space launches 1-4
+            // turns across Default and Live Series 4 benchmarks. Auto-arm only
+            // when a visible hostile bomber actually reaches the city; explicit
+            // opt-in preserves the full wartime-capital rule.
+            return reached.then_some(true);
+        }
         let capital = city.is_capital && city.original_owner == pid;
         (reached || (capital && g.at_war_with_a_major(pid))).then_some(reached)
     }
@@ -253,15 +264,22 @@ impl AdvancedAi {
 
     /// Whether the claim may take the place of `head` in `cid`: not walls or
     /// a repair, not a land soldier in the city the plan names as threatened,
-    /// nothing done this turn and nothing over half paid.
+    /// not an authoritative Science endgame launch/laser project unless a
+    /// hostile bomber actually reaches the city, nothing done this turn, and
+    /// nothing over half paid.
     fn bombed_city_may_displace(
+        &self,
         g: &Game,
         pid: usize,
         cid: u32,
         head: &Item,
         plan: &StrategicPlan,
+        reached: bool,
     ) -> bool {
         if anti_air_item(g, head) {
+            return false;
+        }
+        if !reached && self.science_endgame_queue_authoritative(g, pid, cid, head) {
             return false;
         }
         let cost = g.item_cost_for_city(pid, cid, head);
@@ -298,7 +316,7 @@ impl AdvancedAi {
                 continue;
             };
             if let Some(head) = g.cities[&cid].queue.first() {
-                if !Self::bombed_city_may_displace(g, pid, cid, head, plan) {
+                if !self.bombed_city_may_displace(g, pid, cid, head, plan, reached) {
                     continue;
                 }
             }
