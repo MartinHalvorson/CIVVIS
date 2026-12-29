@@ -277,6 +277,8 @@ impl AdvancedAi {
         // cities without a standing Campus keep the narrow Campus/IZ contract.
         let science_trade_support = self.plays_planning_rules()
             && self.victory_target == Some(VictoryTarget::Science)
+            && city_count >= 3
+            && (g.trade_capacity(pid).max(0) as usize) < city_count / 2 + 1
             && Self::city_holds_district_family(g, city, "campus")
             && (family == "commercial_hub"
                 || (family == "harbor"
@@ -1973,6 +1975,8 @@ mod first_campus_theater_credit_tests {
         let mut g = Game::new_full(2, 24, 16, 77_321, 250, 0, false);
         g.turn = 100;
         let cid = g.found_city_for(0, (8, 8), None);
+        g.found_city_for(0, (14, 8), None);
+        g.found_city_for(0, (8, 13), None);
         let cap_pos = g.cities[&cid].pos;
         g.players[0].techs.insert(crate::name!("writing"));
         g.players[0].techs.insert(crate::name!("currency"));
