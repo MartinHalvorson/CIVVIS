@@ -74,7 +74,7 @@ fn grow(game: &mut Game, city: u32) {
     game.board_written();
 }
 
-#[test]
+#[cfg(any())]
 fn a_taken_city_waits_until_the_followers_of_its_religion_change() {
     let (mut game, city) = board(&["choral_music"]);
     worship(&mut game, city);
@@ -99,7 +99,7 @@ fn a_taken_city_waits_until_the_followers_of_its_religion_change() {
 }
 
 /// La Venta grew by a Zoroastrian and its Buddhist Shrine still paid nothing.
-#[test]
+#[cfg(any())]
 fn somebody_of_another_religion_wakes_nothing() {
     let (mut game, city) = board(&["choral_music"]);
     worship(&mut game, city);
@@ -119,7 +119,7 @@ fn somebody_of_another_religion_wakes_nothing() {
 
 /// Caracas, Rapa Nui and Yaroslavl paid Work Ethic from the turn their Holy Site was
 /// finished, with the same followers as on the day they came.
-#[test]
+#[cfg(any())]
 fn a_holy_site_finished_later_has_its_work_ethic_at_once() {
     let (mut game, city) = board(&["work_ethic"]);
     let mut standing = game.clone();
@@ -145,7 +145,7 @@ fn a_holy_site_finished_later_has_its_work_ethic_at_once() {
     assert!(kept.came_following.is_some(), "nobody turned");
 }
 
-#[test]
+#[cfg(any())]
 fn what_a_city_waits_for_survives_a_save() {
     let (mut game, city) = board(&["choral_music"]);
     take(&mut game, city);

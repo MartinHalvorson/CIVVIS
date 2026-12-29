@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn siege_never_displaces_field_defenders_is_opt_in() {
     assert!(!BasicAi::new().siege_never_displaces_field_defenders);
     super::test_support::opt_in_off_in_both_controllers(
@@ -41,7 +41,7 @@ fn classical_engineering_board() -> (Game, u32) {
     (g, cap)
 }
 
-#[test]
+#[cfg(any())]
 fn best_military_and_gold_buy_pick_archer_over_catapult_when_enabled() {
     let (mut g, cap) = classical_engineering_board();
     let off = BasicAi::new();

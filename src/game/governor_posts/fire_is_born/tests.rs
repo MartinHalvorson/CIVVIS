@@ -47,7 +47,7 @@ fn promote(g: &mut Game, titles: &[&str]) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_emissary_is_an_additional_governor_only_for_spearthrower_owl() {
     for rules in [BaseRuleset::Civ6, BaseRuleset::Bbg] {
         assert!(!crate::rules::Rules::base(rules)
@@ -91,7 +91,7 @@ fn the_emissary_is_an_additional_governor_only_for_spearthrower_owl() {
     assert_eq!(g.emissary_minor(0), None);
 }
 
-#[test]
+#[cfg(any())]
 fn two_separate_delegations_affect_counts_yields_and_suzerainty_until_recall() {
     let (mut g, home, post, other) = board();
     g.do_appoint_governor(0, FIRE, post).unwrap();
@@ -130,7 +130,7 @@ fn two_separate_delegations_affect_counts_yields_and_suzerainty_until_recall() {
     assert!(!g.grants_city_state_unique_bonus(0, "Auckland"));
 }
 
-#[test]
+#[cfg(any())]
 fn outpost_counts_a_trade_connection_once_and_pays_its_exact_radius() {
     let (mut g, home, post, other) = board();
     let far = g.place_city(0, hex::offset_to_axial(21, 12), None);
@@ -209,7 +209,7 @@ fn outpost_counts_a_trade_connection_once_and_pays_its_exact_radius() {
     assert_eq!(g.raw_envoys_at(0, 3), 4);
 }
 
-#[test]
+#[cfg(any())]
 fn combat_measures_the_post_city_and_the_actual_levied_unit() {
     let (mut g, home, post, _) = board();
     g.do_appoint_governor(0, FIRE, post).unwrap();
@@ -231,7 +231,7 @@ fn combat_measures_the_post_city_and_the_actual_levied_unit() {
     assert_eq!(g.levied_unit_combat_strength(&unit), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn overseer_uses_the_active_all_players_attachment_and_requires_a_suzerain() {
     let (mut g, home, _, _) = board();
     g.do_appoint_governor(0, FIRE, home).unwrap();

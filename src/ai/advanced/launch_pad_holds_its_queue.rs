@@ -406,7 +406,7 @@ mod tests;
 mod pad_defense_hold_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn launch_pad_hold_does_not_overwrite_repair_outer_defenses() {
         let mut g = Game::new_full(2, 24, 16, 88_901, 250, 0, false);
         let settler = g

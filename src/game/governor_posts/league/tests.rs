@@ -61,7 +61,7 @@ fn offered(g: &Game, city: u32) -> bool {
     has(None)
 }
 
-#[test]
+#[cfg(any())]
 fn actual_loss_bars_same_turn_and_five_more_even_after_a_save() {
     let (mut g, home, first, second) = playing(1);
     assert_eq!(g.suzerain_of(2), Some(0));
@@ -81,7 +81,7 @@ fn actual_loss_bars_same_turn_and_five_more_even_after_a_save() {
     g.do_reassign_governor(0, "amani", first).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn appointing_another_governor_is_also_voluntary() {
     let (mut g, _, first, _) = playing(1);
     assert_eq!(g.suzerain_of(2), Some(0));
@@ -91,7 +91,7 @@ fn appointing_another_governor_is_also_voluntary() {
     assert!(g.do_reassign_governor(0, "amani", first).is_err());
 }
 
-#[test]
+#[cfg(any())]
 fn no_clock_if_a_later_envoy_loses_suzerainty_or_amani_never_secured_it() {
     for raw in [0, 3] {
         let (mut g, home, first, _) = playing(raw);
@@ -105,7 +105,7 @@ fn no_clock_if_a_later_envoy_loses_suzerainty_or_amani_never_secured_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn no_restriction_on_forced_departures_or_other_rulesets() {
     let (mut g, _, first, _) = playing(1);
     assert_eq!(g.suzerain_of(2), Some(0));

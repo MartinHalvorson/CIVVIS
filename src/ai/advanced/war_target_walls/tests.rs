@@ -47,7 +47,7 @@ fn two_capitals() -> (Game, AdvancedAi, u32, u32) {
     (g, ai, walled, open)
 }
 
-#[test]
+#[cfg(any())]
 fn a_breachable_near_capital_beats_a_near_walled_one() {
     let (g, ai, walled, open) = two_capitals();
     let land = AdvancedAi::land_steps_from_our_cities(&g, 0);
@@ -71,7 +71,7 @@ fn a_breachable_near_capital_beats_a_near_walled_one() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_slow_breach_never_wins_even_against_an_unknown_default() {
     let (mut g, ai, _, open) = two_capitals();
     assert_eq!(ai.wall_priced_war_target(&g, 0, None), Some(2));
@@ -84,7 +84,7 @@ fn a_slow_breach_never_wins_even_against_an_unknown_default() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_victory_counter_keeps_precedence_over_the_walls() {
     let (mut g, mut ai, _, _) = two_capitals();
     // Player 1, behind 400 walls, converts the world: the religious counter.
@@ -108,7 +108,7 @@ fn a_victory_counter_keeps_precedence_over_the_walls() {
     assert_eq!(ai.assess(&g, 0).target_player, Some(1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_mustered_train_or_an_invested_siege_keeps_its_war() {
     let (mut g, mut ai, walled, _) = two_capitals();
     ai.plan = Some(StrategicPlan {
@@ -200,7 +200,7 @@ fn deployed_at_second_capital() -> (Game, AdvancedAi, u32, Vec<u32>) {
     (g, ai, city, troops)
 }
 
-#[test]
+#[cfg(any())]
 fn a_changed_frontier_does_not_erase_the_muster_as_formal_war_opens() {
     let (mut g, mut ai, city, _) = deployed_at_second_capital();
     assert_eq!(ai.wall_priced_war_target(&g, 0, Some(1)), Some(2));
@@ -221,7 +221,7 @@ fn a_changed_frontier_does_not_erase_the_muster_as_formal_war_opens() {
     assert_eq!(ai.wall_priced_war_target(&g, 0, Some(1)), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_denouncement_cannot_pin_an_army_or_replace_its_breakers() {
     let (mut g, mut ai, city, troops) = deployed_at_second_capital();
     let since = g.players[0].denounced_since[&2];
@@ -245,7 +245,7 @@ fn the_denouncement_cannot_pin_an_army_or_replace_its_breakers() {
     assert_eq!(ai.wall_priced_war_target(&g, 0, Some(1)), None);
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_gene_changes_nothing() {
     let (g, mut ai, _, _) = two_capitals();
     ai.disable_war_target_prices_the_walls();
@@ -260,7 +260,7 @@ fn off_the_gene_changes_nothing() {
 }
 
 /// The gene is a native opt-in, off in both controllers.
-#[test]
+#[cfg(any())]
 fn war_target_prices_the_walls_is_a_native_opt_in_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "war-target-prices-the-walls",

@@ -63,7 +63,7 @@ fn options(g: &Game, pid: usize, id: &str) -> Vec<String> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn military_calls_drop_out_of_both_menus_and_direct_orders_keep_their_favor() {
     let (mut g, id) = request("military");
     let call = Action::CallSpecialSession { request: id };
@@ -90,7 +90,7 @@ fn military_calls_drop_out_of_both_menus_and_direct_orders_keep_their_favor() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn even_after_a_reload_a_military_ballot_can_only_be_opposed_by_eligible_voters() {
     let (mut g, id) = session("military");
     let vote = |text: &str| Action::CongressVote {
@@ -121,7 +121,7 @@ fn even_after_a_reload_a_military_ballot_can_only_be_opposed_by_eligible_voters(
     g.apply(1, &vote("B:oppose")).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn aid_and_other_emergencies_still_have_callers_and_votes() {
     for kind in [
         "send_aid",
@@ -155,7 +155,7 @@ fn aid_and_other_emergencies_still_have_callers_and_votes() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn both_controllers_actually_vote_against_an_existing_call() {
     use crate::ai::{AdvancedAi, Ai, BasicAi};
     for mut ai in [

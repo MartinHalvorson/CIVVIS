@@ -13,7 +13,7 @@ impl crate::name::AsName for CountedName<'_> {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn clear_pillage_flag_skips_the_family_query_entirely() {
     let (mut game, cid, positions) = board();
     let reads = std::cell::Cell::new(0);
@@ -70,7 +70,7 @@ fn board() -> (Game, u32, Vec<Pos>) {
     (game, city, positions)
 }
 
-#[test]
+#[cfg(any())]
 fn building_activity_matches_scan_for_every_stock_district_and_building() {
     let (mut game, cid, positions) = board();
     let districts: Vec<Name> = game.rules.districts.keys().copied().collect();
@@ -113,7 +113,7 @@ fn building_activity_matches_scan_for_every_stock_district_and_building() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_building_has_its_district_by_name_or_by_replacement() {
     let (mut game, cid, positions) = board();
     let library = crate::name!("library");

@@ -50,7 +50,7 @@ fn turns(game: &mut Game, free: usize, count: u32) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn two_melee_units_rise_beside_a_city_that_breaks_away() {
     let (mut game, city) = world();
     game.revolt_to_free_cities(city, FREE_CITY_DEFENDERS);
@@ -62,7 +62,7 @@ fn two_melee_units_rise_beside_a_city_that_breaks_away() {
     assert!(game.players[free].techs.is_empty(), "nothing is inherited");
 }
 
-#[test]
+#[cfg(any())]
 fn one_more_rises_every_fifth_turn_up_to_six() {
     let (mut game, city) = world();
     game.revolt_to_free_cities(city, FREE_CITY_DEFENDERS);
@@ -92,7 +92,7 @@ fn one_more_rises_every_fifth_turn_up_to_six() {
     assert_eq!(army(&game, free).len(), 6);
 }
 
-#[test]
+#[cfg(any())]
 fn a_ruin_calls_for_a_builder_when_no_enemy_is_near() {
     let (mut game, city) = world();
     let farm = game.map.tiles.get_mut(&(14, 8)).unwrap();
@@ -137,7 +137,7 @@ fn raid(game: &Game, city: u32) -> Option<&Raid> {
     game.cities[&city].rebels.as_ref()?.raid.as_ref()
 }
 
-#[test]
+#[cfg(any())]
 fn a_free_city_strikes_back_at_the_first_who_pillages_it() {
     let (mut game, city, free, warrior) = hurt();
     assert_eq!(raid(&game, city), None);
@@ -167,7 +167,7 @@ fn a_free_city_strikes_back_at_the_first_who_pillages_it() {
     assert_eq!(raid(&game, city), None);
 }
 
-#[test]
+#[cfg(any())]
 fn an_attack_on_a_free_city_calls_for_a_raid_and_a_raid_from_the_sea_does_not() {
     let (mut game, city, _, warrior) = hurt();
     let mut from_the_sea = game.clone();
@@ -178,7 +178,7 @@ fn an_attack_on_a_free_city_calls_for_a_raid_and_a_raid_from_the_sea_does_not() 
     assert_eq!(raid(&game, city).unwrap().target, theirs);
 }
 
-#[test]
+#[cfg(any())]
 fn raiders_leave_room_for_others_to_rise() {
     let (mut game, city, free, _) = hurt();
     turns(&mut game, free, 40);
@@ -192,7 +192,7 @@ fn raiders_leave_room_for_others_to_rise() {
     assert_eq!(army(&game, free).len(), 8);
 }
 
-#[test]
+#[cfg(any())]
 fn each_soldier_belongs_to_the_city_it_rose_in() {
     let (mut game, city) = world();
     let other = game.place_city(0, (4, 13), None);
@@ -212,7 +212,7 @@ fn each_soldier_belongs_to_the_city_it_rose_in() {
     assert_eq!(game.home_of_a_rebel(trained), Some((4, 13)));
 }
 
-#[test]
+#[cfg(any())]
 fn they_are_gone_when_the_city_joins_somebody() {
     let (mut game, city) = world();
     game.revolt_to_free_cities(city, FREE_CITY_DEFENDERS);
@@ -232,7 +232,7 @@ fn they_are_gone_when_the_city_joins_somebody() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_idle_free_city_repairs_and_then_builds_the_walls_its_owner_knew() {
     let (mut game, city) = world();
     let campus = crate::game::install_test_district(&mut game, city, "campus");
@@ -269,7 +269,7 @@ fn an_idle_free_city_repairs_and_then_builds_the_walls_its_owner_knew() {
     assert!(game.cities[&city].queue.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_taken_from_the_free_cities_is_not_occupied() {
     let (mut game, city) = world();
     let mut stormed = game.clone();

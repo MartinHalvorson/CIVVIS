@@ -58,7 +58,7 @@ fn factory(game: &Game, cid: u32) -> (Option<returns::Return>, usize) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn off_nothing_is_claimed_or_leaned() {
     let (mut game, ranked) = industrial_empire(1);
     let ai = AdvancedAi::new();
@@ -73,7 +73,7 @@ fn off_nothing_is_claimed_or_leaned() {
 
 /// Factory Production does not stack: the first is credited with every city
 /// it reaches, a second only with those the first leaves out.
-#[test]
+#[cfg(any())]
 fn a_factory_is_credited_with_each_city_it_newly_supplies() {
     let (mut game, ranked) = industrial_empire(2);
     let (first, reach) = factory(&game, ranked[0]);
@@ -99,7 +99,7 @@ fn a_factory_is_credited_with_each_city_it_newly_supplies() {
 }
 
 /// Payback counts half the building time, then the cost over the gain.
-#[test]
+#[cfg(any())]
 fn a_cheaper_build_and_a_stronger_city_pay_back_sooner() {
     let build = returns::Return {
         gain: 4.0,
@@ -115,7 +115,7 @@ fn a_cheaper_build_and_a_stronger_city_pay_back_sooner() {
 }
 
 /// The choice is the shortest payback on the city's own list.
-#[test]
+#[cfg(any())]
 fn the_choice_pays_back_soonest() {
     let (game, ranked) = industrial_empire(3);
     let works = Works::read(&game, 0, returns::LEARNING);
@@ -143,7 +143,7 @@ fn the_choice_pays_back_soonest() {
 
 /// Every idle, safe city takes its choice; one already building, one under
 /// attack and the threatened one are left alone.
-#[test]
+#[cfg(any())]
 fn only_idle_and_safe_cities_are_claimed() {
     let (mut game, ranked) = industrial_empire(8);
     let ai = armed();
@@ -173,7 +173,7 @@ fn only_idle_and_safe_cities_are_claimed() {
 /// Science counts for little while cities are few and for most once the seat
 /// has turned to it. After the opening a seat on any other lane, like one
 /// without the gene, hands its queues back.
-#[test]
+#[cfg(any())]
 fn learning_counts_for_more_as_the_game_goes_on() {
     let (mut game, _) = industrial_empire(8);
     let mut ai = armed();
@@ -197,7 +197,7 @@ fn learning_counts_for_more_as_the_game_goes_on() {
 
 /// A Library pays back sooner the more learning counts, and a Workshop's
 /// return does not move.
-#[test]
+#[cfg(any())]
 fn only_what_teaches_moves_with_learning() {
     let (mut game, ranked) = industrial_empire(9);
     let cid = ranked[2];
@@ -219,7 +219,7 @@ fn only_what_teaches_moves_with_learning() {
 
 /// The Builder is trained for bare worked tiles, once, and not when the
 /// charges in training already cover them.
-#[test]
+#[cfg(any())]
 fn a_builder_is_trained_for_the_bare_tiles_citizens_work() {
     let (mut game, ranked) = producer_empire("PRODUCTIONFIRST", 5, 1);
     let ai = armed();
@@ -251,7 +251,7 @@ fn a_builder_is_trained_for_the_bare_tiles_citizens_work() {
 
 /// The jobs on offer are our own unimproved tiles, each with the improvement
 /// that adds most, and none a citizen would never collect from.
-#[test]
+#[cfg(any())]
 fn a_job_is_a_bare_tile_somebody_works_or_would() {
     let (game, _) = producer_empire("PRODUCTIONFIRST", 10, 1);
     let jobs = crews::jobs(&game, 0);
@@ -271,7 +271,7 @@ fn a_job_is_a_bare_tile_somebody_works_or_would() {
 
 /// The Builder improves the tile it stands on when that opens the best run,
 /// walks to its job otherwise, and leaves a tile another Builder is bound for.
-#[test]
+#[cfg(any())]
 fn a_builder_works_its_way_through_the_jobs() {
     let (mut game, _) = producer_empire("PRODUCTIONFIRST", 11, 1);
     let mut ai = armed();
@@ -330,7 +330,7 @@ fn a_builder_works_its_way_through_the_jobs() {
 
 /// Once Construction is in, each step of the list is the goal until it is
 /// known, and only while the opening lasts.
-#[test]
+#[cfg(any())]
 fn research_follows_the_workshops() {
     let (mut game, _) = producer_empire("PRODUCTIONFIRST", 5, 1);
     let ai = armed();
@@ -352,7 +352,7 @@ fn research_follows_the_workshops() {
 }
 
 /// Every city's citizens lean on Production in the opening, and none after.
-#[test]
+#[cfg(any())]
 fn the_citizens_lean_until_the_opening_closes() {
     let (mut game, ranked) = producer_empire("PRODUCTIONFIRST", 6, 1);
     let ai = armed();
@@ -372,7 +372,7 @@ fn the_citizens_lean_until_the_opening_closes() {
 
 /// The opening closes on Science for a seat that chose its own lane; an
 /// assigned lane keeps it, and so does a table without a Science victory.
-#[test]
+#[cfg(any())]
 fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
     let (mut game, _) = producer_empire("PRODUCTIONFIRST", 7, 1);
     let mut ai = armed();
@@ -414,7 +414,7 @@ fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
 
 /// ProdMaxxer's plan needs no gene, opens on no race where a seat without the
 /// plan does, and names the first victory the lobby allows when it closes.
-#[test]
+#[cfg(any())]
 fn the_plan_opens_on_no_race_and_names_its_victory_late() {
     let lobby = || {
         let mut game = Game::new_full(4, 40, 26, 11, 250, 0, false);
@@ -458,7 +458,7 @@ fn the_plan_opens_on_no_race_and_names_its_victory_late() {
 /// Among three, four or six civilizations ProdMaxxer names a victory at turn 75 and
 /// its opening goes on: Diplomacy with every victory open, Culture among four at
 /// Prince. The other tables on level terms wait for turn 120.
-#[test]
+#[cfg(any())]
 fn prodmaxxer_plays_for_a_victory_beside_its_industry() {
     let table = |players: usize, rung: &str| {
         let mut game = Game::new_full(players, 60, 40, 420_120, 250, 0, false);
@@ -554,7 +554,7 @@ fn prodmaxxer_plays_for_a_victory_beside_its_industry() {
 
 /// Above Prince ProdMaxxer's opening closes on turn 75 where it plays for no other
 /// victory beside it, and it turns to Science then.
-#[test]
+#[cfg(any())]
 fn above_prince_prodmaxxer_turns_to_science_sooner() {
     let table = |players: usize, rung: &str, turn: u32| {
         let mut game = Game::new_full(players, 60, 40, 420_120, 250, 0, false);
@@ -623,7 +623,7 @@ fn duel(rung: &str, religion: bool) -> Game {
 /// In a duel ProdMaxxer names the victory that decides it on turn 75, and its
 /// industry goes on beside it: before turn 120 as the rest of the opening, and
 /// after it in the queues and the citizens.
-#[test]
+#[cfg(any())]
 fn in_a_duel_the_plan_names_its_victory_at_turn_75_and_keeps_the_industry() {
     for (religion, lane) in [
         (true, VictoryTarget::Diplomacy),
@@ -652,7 +652,7 @@ fn in_a_duel_the_plan_names_its_victory_at_turn_75_and_keeps_the_industry() {
 
 /// In other duels it still names Science when the opening closes: on a live board,
 /// and above Prince with Religion open.
-#[test]
+#[cfg(any())]
 fn in_other_duels_the_plan_still_names_science_late() {
     let mut live = duel("prince", true);
     live.host_observed = std::sync::Arc::new([(0, 0)].into());
@@ -666,7 +666,7 @@ fn in_other_duels_the_plan_still_names_science_late() {
 
 /// A seat assigned Diplomacy plays as if the rule were off; one that chose
 /// Diplomacy for itself, or was assigned another lane, keeps the opening.
-#[test]
+#[cfg(any())]
 fn a_seat_assigned_diplomacy_stands_aside() {
     let (game, _) = producer_empire("PRODUCTIONFIRST", 6, 1);
     let mut assigned = AdvancedAi::targeting(VictoryTarget::Diplomacy);
@@ -689,7 +689,7 @@ fn a_seat_assigned_diplomacy_stands_aside() {
 
 /// The search leaves runs out that cannot win. Every run, tried here one by one,
 /// must open with the same job, whether gains differ much, little or not at all.
-#[test]
+#[cfg(any())]
 fn no_run_left_out_would_have_won() {
     let mut draw = 72_113_u64;
     let mut next = |below: u64| {

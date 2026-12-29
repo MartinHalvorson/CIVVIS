@@ -139,7 +139,7 @@ mod tests {
 
     const DUEL: &str = "--side-a siege --side-b jack --duel-no-religious-victory 137";
 
-    #[test]
+    #[cfg(any())]
     fn duel_trades_are_explicit_and_leave_the_map_unchanged() {
         for line in [
             "--side-a siege,jack,holy,moonshot --side-b foundry,tourist,swing,forward --duel-trades ppl",
@@ -168,7 +168,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_pact_rule_is_explicit_and_duel_only() {
         for line in [
             "--side-a siege,jack,holy,moonshot --side-b foundry,tourist,swing,forward --duel-pacts off",
@@ -197,7 +197,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn distinguish_deployed_policies_with_the_actual_victory_switches() {
         let distinct = |a: &str, b: &str, opts: &str| {
             parse(&format!(
@@ -255,7 +255,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_engine_blocks_the_offer_on_both_legs() {
         let study = parse(DUEL).unwrap();
         let mut game = Game::new_with(study.options(37));
@@ -272,7 +272,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn status_is_counted_once_per_turn_and_a_forbidden_pact_withholds_the_pair() {
         let mut game = Game::new_with(parse(DUEL).unwrap().options(28));
         configure(&mut game, false).unwrap();

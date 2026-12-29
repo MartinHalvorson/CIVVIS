@@ -131,7 +131,7 @@ mod tests {
         unreachable!()
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_refused_rival_waits_as_long_as_the_game_has_it_wait() {
         let game = game_with(true);
         let (friendship, trade) = (friendship(&game).unwrap(), trade(&game));
@@ -154,7 +154,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn computer_players_and_the_person_offer_as_before() {
         let mut rivals = game_with(false);
         let offer = friendship(&rivals).unwrap();

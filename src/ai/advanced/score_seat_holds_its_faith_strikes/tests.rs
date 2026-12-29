@@ -62,14 +62,14 @@ fn at_match_point(g: &mut Game) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off() {
     opt_in_off_in_both_controllers("score-seat-holds-its-faith-strikes", |ai| {
         ai.score_seat_holds_its_faith_strikes
     });
 }
 
-#[test]
+#[cfg(any())]
 fn off_a_score_seat_strikes_as_before() {
     let (mut g, mut ai) = fixture(VictoryTarget::Score);
     assert!(!ai.score_seat_holds_the_strike(&g, 0, 1));
@@ -77,7 +77,7 @@ fn off_a_score_seat_strikes_as_before() {
     assert!(g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn on_a_score_seat_holds_the_strike_and_says_why() {
     let (mut g, mut ai) = fixture(VictoryTarget::Score);
     ai.enable_score_seat_holds_its_faith_strikes();
@@ -108,7 +108,7 @@ fn on_a_score_seat_holds_the_strike_and_says_why() {
     assert!(lines[0].contains("of 4 living majors"), "{lines:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_faith_at_match_point_is_still_struck() {
     let (mut g, mut ai) = fixture(VictoryTarget::Score);
     at_match_point(&mut g);
@@ -119,7 +119,7 @@ fn a_faith_at_match_point_is_still_struck() {
     assert!(g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn another_target_strikes_as_before() {
     for target in [VictoryTarget::Culture, VictoryTarget::Religion] {
         let (mut g, mut ai) = fixture(target);

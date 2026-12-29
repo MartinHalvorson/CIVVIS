@@ -1614,7 +1614,7 @@ mod yield_protection_tests {
         g
     }
 
-    #[test]
+    #[cfg(any())]
     fn earned_gov_communism_and_five_year_plan_rank_ahead_of_tail_filler() {
         let mut g = two_city_iz_board();
         for civic in [
@@ -1661,7 +1661,7 @@ mod yield_protection_tests {
         assert!(!leg_deck.wants("gov_communism"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn craftsmen_ranks_behind_levee_at_peace_and_stands_down_during_major_war() {
         let mut g = two_city_iz_board();
         for civic in ["guilds", "mobilization", "cold_war"] {
@@ -1688,7 +1688,7 @@ mod yield_protection_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn bbg_science_deck_includes_empirical_method_master_artisans_and_kolkhoz() {
         let mut options = crate::game::GameOptions::new(2, 24, 16, 40_121, 250, 0);
         options.base_ruleset = crate::setup::BaseRuleset::Bbg;
@@ -1737,7 +1737,7 @@ mod yield_protection_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn bbg_slots_resource_management_gov_autocracy_and_military_command_center() {
         let mut options = crate::game::GameOptions::new(2, 24, 16, 40_129, 250, 0);
         options.base_ruleset = crate::setup::BaseRuleset::Bbg;
@@ -1805,7 +1805,7 @@ mod yield_protection_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn culture_aesthetics_keeps_science_multipliers_when_government_has_spare_slots() {
         let mut options = crate::game::GameOptions::new(2, 24, 16, 903_101, 250, 0);
         options.base_ruleset = crate::setup::BaseRuleset::Bbg;

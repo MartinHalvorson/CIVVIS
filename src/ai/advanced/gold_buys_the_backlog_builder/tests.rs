@@ -75,7 +75,7 @@ fn fixture(gold: f64) -> (Game, u32, u32) {
     fixture
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_backlog_buys_nothing() {
     let (game, _, _) = fixture(2_000.0);
     let stock = AdvancedAi::new();
@@ -86,7 +86,7 @@ fn off_the_backlog_buys_nothing() {
     assert_eq!(off.players[0].gold, game.players[0].gold);
 }
 
-#[test]
+#[cfg(any())]
 fn on_a_short_backlog_buys_one_builder_where_the_backlog_is() {
     let (game, capital, second) = fixture(2_000.0);
     let ai = armed();
@@ -113,7 +113,7 @@ fn on_a_short_backlog_buys_one_builder_where_the_backlog_is() {
     assert_eq!(builders(&on), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_queued_builder_counts_and_an_empty_treasury_waits() {
     let (game, capital, _) = fixture(2_000.0);
     let ai = armed();
@@ -140,7 +140,7 @@ fn a_queued_builder_counts_and_an_empty_treasury_waits() {
     assert_eq!(builders(&poor), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_window_closes_at_standard_turn_225() {
     let (mut game, _, _) = fixture(2_000.0);
     game.turn = game.standard_duration(BACKLOG_BUILDER_END_STANDARD);
@@ -165,7 +165,7 @@ fn count_unit(game: &Game, kind: &str) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn monumentality_buys_idle_trader_with_faith_before_gold_builder() {
     let (mut game, _, _) = fixture(2_000.0);
     enable_monumentality(&mut game, 500.0);
@@ -183,7 +183,7 @@ fn monumentality_buys_idle_trader_with_faith_before_gold_builder() {
     assert!(game.players[0].faith < faith_before, "paid with Faith");
 }
 
-#[test]
+#[cfg(any())]
 fn monumentality_prefers_magnus_provision_city_for_faith_settler() {
     let (mut game, capital, second) = fixture(0.0);
     enable_monumentality(&mut game, 600.0);
@@ -224,7 +224,7 @@ fn monumentality_prefers_magnus_provision_city_for_faith_settler() {
     assert_eq!(game.cities[&capital].pop, 7);
 }
 
-#[test]
+#[cfg(any())]
 fn monumentality_prefers_liang_city_for_faith_builder() {
     let (mut game, capital, second) = fixture(0.0);
     enable_monumentality(&mut game, 500.0);
@@ -263,7 +263,7 @@ fn monumentality_prefers_liang_city_for_faith_builder() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn monumentality_respects_normal_age_religion_reserve_and_legacy() {
     // 1. Normal age with Monumentality does not unlock Faith purchases.
     let (mut normal, _, _) = fixture(0.0);

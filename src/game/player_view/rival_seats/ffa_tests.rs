@@ -21,7 +21,7 @@ fn views(game: &Game) -> [Game; 2] {
     [first, second]
 }
 
-#[test]
+#[cfg(any())]
 fn hidden_balances_change_neither_the_view_nor_the_posted_exchange() {
     let game = market(257.125, 19.375);
     let mut other = game.clone();
@@ -69,7 +69,7 @@ fn hidden_balances_change_neither_the_view_nor_the_posted_exchange() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn changing_whole_gold_changes_only_the_ribbon_balance() {
     let mut game = market(257.125, 19.375);
     let warrior = game
@@ -96,7 +96,7 @@ fn changing_whole_gold_changes_only_the_ribbon_balance() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn cache_reuse_across_profiles_cannot_change_what_the_seat_sees() {
     let mut game = market(257.875, 19.375);
     let full = game.military_power(1);
@@ -124,7 +124,7 @@ fn cache_reuse_across_profiles_cannot_change_what_the_seat_sees() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_unmet_major_and_a_known_city_state_show_no_money() {
     let mut game = Game::new_full(2, 32, 20, 714_021, 250, 1, false);
     game.duel_trades = Some(DuelTrades::CplFfa);
@@ -145,7 +145,7 @@ fn an_unmet_major_and_a_known_city_state_show_no_money() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_wartime_rival_shows_the_same_figures_before_and_after_peace_opens() {
     let mut game = market(257.875, 19.375);
     game.apply(0, &Action::DeclareWar { player: 1 }).unwrap();

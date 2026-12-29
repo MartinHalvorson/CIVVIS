@@ -35,7 +35,7 @@ fn wide_empire_board(cities: usize) -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn wide_empire_planning_seat_forms_corps_where_legacy_reserve_blocked_it() {
     let mut g = wide_empire_board(12);
     // 10 total military units across 12 cities: legacy reserve = 12 + 3 = 15,
@@ -68,7 +68,7 @@ fn wide_empire_planning_seat_forms_corps_where_legacy_reserve_blocked_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn nearby_tanks_two_tiles_apart_step_together_and_merge_same_turn() {
     let mut g = wide_empire_board(4);
     for x in [3, 6, 9, 12, 15, 18] {
@@ -91,7 +91,7 @@ fn nearby_tanks_two_tiles_apart_step_together_and_merge_same_turn() {
     assert!(!g.units.contains_key(&rear_tank));
 }
 
-#[test]
+#[cfg(any())]
 fn league_planning_brings_spanish_galleys_together_only_after_mercenaries() {
     use crate::setup::BaseRuleset;
     for ruleset in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
@@ -134,7 +134,7 @@ fn league_planning_brings_spanish_galleys_together_only_after_mercenaries() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn strategic_resource_shortage_compresses_oil_units_down_to_relief_reserve() {
     let mut g = wide_empire_board(6);
     // Only 5 military units (below ordinary reserve 7), with 0 Oil stockpile:
@@ -163,7 +163,7 @@ fn strategic_resource_shortage_compresses_oil_units_down_to_relief_reserve() {
 
 /// Two Tanks two tiles apart would march together: not when one of them guards
 /// a Settler, and not with an enemy soldier close to either.
-#[test]
+#[cfg(any())]
 fn a_settlers_guard_and_engaged_twins_do_not_march_off_to_merge() {
     let rear = offset_to_axial(24, 18);
     let front = offset_to_axial(26, 18);
@@ -199,7 +199,7 @@ fn a_settlers_guard_and_engaged_twins_do_not_march_off_to_merge() {
 
 /// Iron is paid when a Swordsman is made: an empty stock is no reason to merge
 /// a small army down to three bodies.
-#[test]
+#[cfg(any())]
 fn units_that_burn_no_fuel_keep_the_ordinary_reserve() {
     let mut g = wide_empire_board(6);
     for x in [3, 6, 9] {

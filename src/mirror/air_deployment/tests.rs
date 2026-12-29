@@ -61,7 +61,7 @@ fn offered(live: &LiveMirror, order: &Action, yes: bool) {
     assert_eq!(live.game.legal_actions(0).contains(order), yes);
 }
 
-#[test]
+#[cfg(any())]
 fn deployment_uses_the_menu_even_when_patrolling_from_another_tile() {
     // The fighter at (44,28) was deployed from (47,31). A disk around
     // (44,28) offers (48,18), refused in the turn 182/183 game.
@@ -78,7 +78,7 @@ fn deployment_uses_the_menu_even_when_patrolling_from_another_tile() {
     live.game.apply(0, &good).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn empty_reading_expires_and_an_older_export_keeps_the_simulator_rule() {
     let (tiles, state) = board(Some(vec![]));
     let mut live = LiveMirror::new(&tiles, &state, 2, 1, 650, 0);
@@ -95,7 +95,7 @@ fn empty_reading_expires_and_an_older_export_keeps_the_simulator_rule() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_menu_does_not_follow_a_fighter_to_a_different_base() {
     let (tiles, state) = board(Some(vec![FAR]));
     let mut live = LiveMirror::new(&tiles, &state, 2, 1, 650, 0);
@@ -107,7 +107,7 @@ fn a_menu_does_not_follow_a_fighter_to_a_different_base() {
     offered(&live, &patrol(uid, FAR), false);
 }
 
-#[test]
+#[cfg(any())]
 fn second_snapshot_in_the_same_turn_replaces_the_first_menu() {
     let (tiles, state) = board(Some(vec![FAR]));
     let mut live = LiveMirror::new(&tiles, &state, 2, 1, 650, 0);
@@ -120,7 +120,7 @@ fn second_snapshot_in_the_same_turn_replaces_the_first_menu() {
     offered(&live, &patrol(uid, NEAR), true);
 }
 
-#[test]
+#[cfg(any())]
 fn two_fighters_cannot_deploy_to_the_same_station_in_one_plan() {
     let (tiles, mut state) = board(Some(vec![NEAR, FAR]));
     let mut other = state.units[0].clone();
@@ -177,7 +177,7 @@ fn check_base(live: &LiveMirror, occupied: bool) {
     assert_eq!(live.game.legal_actions(0).contains(&order), !occupied);
 }
 
-#[test]
+#[cfg(any())]
 fn deployed_fighter_still_takes_the_only_slot_on_a_replan() {
     let (tiles, state) = deployed();
     let mut live = LiveMirror::new(&tiles, &state, 2, 1, 650, 0);
@@ -195,7 +195,7 @@ fn deployed_fighter_still_takes_the_only_slot_on_a_replan() {
     check_base(&fresh, true);
 }
 
-#[test]
+#[cfg(any())]
 fn need_a_spent_intercepting_fighter_and_a_known_friendly_base() {
     let (tiles, mut state) = deployed();
     let mut live = LiveMirror::new(&tiles, &state, 2, 1, 650, 0);

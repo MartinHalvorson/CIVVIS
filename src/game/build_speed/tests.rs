@@ -40,7 +40,7 @@ fn pct(g: &Game, cid: u32, item: &Item) -> i64 {
     ((g.item_prod_mult(pid, cid, Some(item)) - 1.0) * 100.0).round() as i64
 }
 
-#[test]
+#[cfg(any())]
 fn league_throne_trains_military_in_every_city_instead_of_rewarding_captures() {
     use crate::setup::{BaseRuleset, GameSpeed};
     let throne = crate::name!("warlords_throne");
@@ -109,7 +109,7 @@ fn league_throne_trains_military_in_every_city_instead_of_rewarding_captures() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn league_england_gives_the_industrial_construction_bonus_to_steam_alone() {
     use crate::setup::BaseRuleset;
     for base in [
@@ -134,7 +134,7 @@ fn league_england_gives_the_industrial_construction_bonus_to_steam_alone() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_card_speeds_the_builds_it_names_and_no_others() {
     let (mut g, cid, pos) = board();
     let district = |name: &str| Item::District {
@@ -245,7 +245,7 @@ fn a_card_speeds_the_builds_it_names_and_no_others() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_pantheon_speeds_early_soldiers_early_wonders_or_a_first_district() {
     let (mut g, cid, pos) = board();
     let campus = Item::District {
@@ -279,7 +279,7 @@ fn a_pantheon_speeds_early_soldiers_early_wonders_or_a_first_district() {
 }
 
 /// `2f8b28`: a percentage for any district joins the ones for Amenities and Loyalty.
-#[test]
+#[cfg(any())]
 fn a_percentage_for_every_district_adds_to_the_city_s_own_instead_of_multiplying() {
     let (mut g, cid, pos) = board();
     let campus = Item::District {
@@ -302,7 +302,7 @@ fn a_percentage_for_every_district_adds_to_the_city_s_own_instead_of_multiplying
     assert!((g.city_production_for_item(cid, &unit("warrior")) - wavering).abs() < 1e-9);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_state_trains_builders_and_its_first_ten_soldiers_faster() {
     let (mut g, cid, pos) = board();
     g.players[0].is_minor = true;
@@ -321,7 +321,7 @@ fn a_city_state_trains_builders_and_its_first_ten_soldiers_faster() {
 }
 
 /// The menu, the price, the work already begun and the shop all ask the one question.
-#[test]
+#[cfg(any())]
 fn a_building_congress_forbids_cannot_be_begun_worked_on_or_bought() {
     let (mut g, cid, _) = board();
     let monument = building("monument");

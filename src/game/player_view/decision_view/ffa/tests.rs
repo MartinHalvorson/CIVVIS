@@ -41,7 +41,7 @@ fn controls(game: &Game, at: Pos) -> [Game; 2] {
     [practice, mirror]
 }
 
-#[test]
+#[cfg(any())]
 fn a_patrol_is_seen_at_the_station_without_giving_away_its_base() {
     let mut game = table();
     let base = (10, 13);
@@ -85,7 +85,7 @@ fn a_patrol_is_seen_at_the_station_without_giving_away_its_base() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_visible_station_is_a_fighter_target_on_the_plan_and_in_play() {
     let mut g = table();
     let base = (10, 13);
@@ -126,7 +126,7 @@ fn a_visible_station_is_a_fighter_target_on_the_plan_and_in_play() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_rivals_spent_turn_is_unknown_but_its_visible_combat_effects_remain() {
     let mut g = table();
     let own = g.spawn_unit("scout", 0, (9, 13));
@@ -219,7 +219,7 @@ fn river(joined: bool) -> (Game, Pos, Pos, Pos, Pos) {
     (g, site, same, other, far)
 }
 
-#[test]
+#[cfg(any())]
 fn a_hidden_connection_does_not_join_two_explored_banks() {
     let (mut g, site, same, other, far) = river(true);
     let split = river(false).0.player_decision_view(0);

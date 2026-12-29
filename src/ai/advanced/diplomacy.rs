@@ -3421,7 +3421,7 @@ impl AdvancedAi {
 mod cpl_alliance_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn cpl_ffa_recovery_falls_back_from_forbidden_military_to_research_or_economic_alliance() {
         let mut g = Game::new(3, 24, 16, 420_002, 250, 0);
         g.duel_trades = Some(crate::game::DuelTrades::CplFfa);

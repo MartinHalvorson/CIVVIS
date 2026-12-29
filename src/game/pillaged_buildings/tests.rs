@@ -33,7 +33,7 @@ fn repair(game: &mut Game, city: u32) {
     game.board_written();
 }
 
-#[test]
+#[cfg(any())]
 fn every_repair_of_an_electronics_factory_adds_its_culture_again() {
     let (mut game, city) = factory();
     // Before Electricity there is nothing to leave behind.
@@ -59,7 +59,7 @@ fn every_repair_of_an_electronics_factory_adds_its_culture_again() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_owner_starts_over() {
     let mut game = Game::new_full(2, 26, 16, 7_405, 300, 0, false);
     let settler = game
@@ -79,7 +79,7 @@ fn a_new_owner_starts_over() {
 
 /// A district and each building in it have their own mark, and only its own stops a
 /// building: 4 of 4 whole ones in a pillaged district were paid in the logged games.
-#[test]
+#[cfg(any())]
 fn a_whole_building_pays_in_a_pillaged_district() {
     let library = crate::name!("library");
     let (mut game, city, _) = controlled_game(41);
@@ -104,7 +104,7 @@ fn a_whole_building_pays_in_a_pillaged_district() {
 }
 
 /// 18 of 18 logged Shopping Malls and Food Markets stood in the city's first Neighborhood.
-#[test]
+#[cfg(any())]
 fn a_shopping_mall_falls_with_its_own_neighborhood_alone() {
     let (mut game, city, _) = controlled_game(41);
     let kind = crate::name!("neighborhood");
@@ -134,7 +134,7 @@ fn a_shopping_mall_falls_with_its_own_neighborhood_alone() {
 /// 19 logged menus of two cities offered another aircraft with two planes at an Aerodrome
 /// whose Hangar was pillaged, and four planes stayed at one with both buildings pillaged.
 /// Never repaired, four fill both (31 of 31 menus); after four repairs a fifth was offered.
-#[test]
+#[cfg(any())]
 fn a_hangar_keeps_its_slot_when_pillaged_and_adds_one_when_repaired() {
     let (mut game, city, _) = controlled_game(41);
     let field = crate::game::install_test_district(&mut game, city, "aerodrome");

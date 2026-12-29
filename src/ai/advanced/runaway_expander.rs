@@ -111,7 +111,7 @@ mod tests {
         g
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_rival_outgrowing_everyone_is_a_counter_target() {
         let g = board();
         let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);

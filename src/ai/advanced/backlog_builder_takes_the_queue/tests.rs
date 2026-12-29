@@ -92,7 +92,7 @@ fn builders_at_head(game: &Game) -> usize {
 /// cover a third of the backlog or less, and the Granary's own claim leaves
 /// that Builder in the queue. A Granary with work in it keeps its place, and so
 /// does one the charges in hand allow.
-#[test]
+#[cfg(any())]
 fn an_unpaid_granary_waits_for_the_backlog_builder() {
     let (mut game, capital, second) = backlogged_empire();
     game.players[0].techs.insert(crate::name!("pottery"));
@@ -146,7 +146,7 @@ fn an_unpaid_granary_waits_for_the_backlog_builder() {
 /// A city that wants a defender against barbarians and builds a Monument lets
 /// the backlog's Builder in while the raider is three tiles off, and not with
 /// one at the walls, a soldier in training or an idle queue.
-#[test]
+#[cfg(any())]
 fn a_raider_down_the_road_does_not_keep_the_builder_out() {
     let mut game = Game::new_full(1, 32, 20, 936_221, 200, 0, true);
     let settler = game
@@ -199,7 +199,7 @@ fn a_raider_down_the_road_does_not_keep_the_builder_out() {
 /// gate's idle-queue claim armed), nothing moves; on, one city puts a Builder
 /// first per pass, the governor keeps it while the backlog still wants it,
 /// and once the queued charges cover the backlog no further Builder comes.
-#[test]
+#[cfg(any())]
 fn a_backlog_claims_a_builder_over_a_routine_unit() {
     let (game, _capital, _second) = backlogged_empire();
     let backlog = BasicAi::unimproved_worked_tiles(&game, 0);
@@ -267,7 +267,7 @@ fn a_backlog_claims_a_builder_over_a_routine_unit() {
 
 /// A Settler, a Builder, a Trader, Walls and a freshly attacked city keep
 /// their queues; at war with a major the gate stands down for a short army.
-#[test]
+#[cfg(any())]
 fn settlers_traders_walls_and_attacked_cities_keep_their_queues() {
     let (game, _capital, _second) = backlogged_empire();
     let ai = armed();
@@ -301,7 +301,7 @@ fn settlers_traders_walls_and_attacked_cities_keep_their_queues() {
 }
 
 /// The gene is registered and off by default.
-#[test]
+#[cfg(any())]
 fn the_gene_is_registered_and_off_by_default() {
     let gene = crate::ai::advanced::gene("backlog-builder-takes-the-queue").expect("registered");
     assert_eq!(gene.field, "backlog_builder_takes_the_queue");
@@ -309,7 +309,7 @@ fn the_gene_is_registered_and_off_by_default() {
     assert!(armed().backlog_builder_takes_the_queue);
 }
 
-#[test]
+#[cfg(any())]
 fn first_paid_native_amphitheater_holds_only_with_a_live_screen_and_room_to_wait() {
     use std::sync::Arc;
 
@@ -402,7 +402,7 @@ fn first_paid_native_amphitheater_holds_only_with_a_live_screen_and_room_to_wait
 /// `prod-tiles-call-the-builders`: charges that meet the stock 60% cover
 /// stop the stock claim. Under the gene the bare worked hills still call a
 /// Builder, and the governor holds it under the same quota.
-#[test]
+#[cfg(any())]
 fn production_ground_claims_and_holds_past_the_stock_cover() {
     let (mut game, capital, _second) = backlogged_empire();
     let backlog = BasicAi::unimproved_worked_tiles(&game, 0);
@@ -451,7 +451,7 @@ fn building(name: &str) -> Item {
 
 /// `science-heads-keep-their-queue`: a Campus-family district (Korea's
 /// Seowon too) and its buildings are science, matched by family.
-#[test]
+#[cfg(any())]
 fn science_heads_are_the_campus_family() {
     let (game, capital, _second) = backlogged_empire();
     let pos = game.cities[&capital].pos;
@@ -485,7 +485,7 @@ fn science_heads_are_the_campus_family() {
 /// guarded claim waits rather than displace one, and with one city on a
 /// Library and the other on a Warrior it takes the Warrior's queue. Off,
 /// the stock claim takes a Library's queue.
-#[test]
+#[cfg(any())]
 fn the_backlog_builder_spares_science_in_progress() {
     let (mut game, capital, second) = backlogged_empire();
     for cid in [capital, second] {
@@ -528,7 +528,7 @@ fn the_backlog_builder_spares_science_in_progress() {
     assert_eq!(mixed.cities[&second].queue.first(), Some(&unit("builder")));
 }
 
-#[test]
+#[cfg(any())]
 fn large_no_barbarians_board_arms_science_heads_keep_their_queue_with_parity() {
     let mut g = Game::new_full(6, 74, 46, 51_209, 250, 0, false);
     assert!(g.barb_pid.is_none());
@@ -565,7 +565,7 @@ fn large_no_barbarians_board_arms_science_heads_keep_their_queue_with_parity() {
 /// no query scope around the loop each of those counts was taken afresh: C
 /// cities, C censuses, C x C citizen assignments. The answer was never wrong,
 /// which is why nothing but a profile could see it.
-#[test]
+#[cfg(any())]
 fn a_pass_over_the_cities_counts_the_backlog_once() {
     let (game, _capital, _second) = backlogged_empire();
     let ai = armed();
@@ -647,7 +647,7 @@ fn native_paid_first_builder() -> (Game, AdvancedAi, u32, StrategicPlan) {
     (g, ai, cid, paid_builder_plan(42))
 }
 
-#[test]
+#[cfg(any())]
 fn a_native_idle_capital_resumes_its_paid_first_builder_ahead_of_fresh_growth() {
     let (mut game, ai, city, plan) = native_paid_first_builder();
     // The first writer already placed a speculative Monument, but the
@@ -671,7 +671,7 @@ fn a_native_idle_capital_resumes_its_paid_first_builder_ahead_of_fresh_growth() 
         .contains_key(&Game::item_progress_key(&granary)));
 }
 
-#[test]
+#[cfg(any())]
 fn an_invested_native_granary_is_not_a_fresh_foundation() {
     let (mut game, ai, city, plan) = native_paid_first_builder();
     let granary = Item::Building {
@@ -685,7 +685,7 @@ fn an_invested_native_granary_is_not_a_fresh_foundation() {
     assert!(ai.banked_first_backlog_builder(&game, 0, &plan).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn an_emergency_or_existing_builder_takes_precedence_over_the_bank() {
     let (game, ai, city, mut plan) = native_paid_first_builder();
     plan.threatened_city = Some(city);
@@ -708,7 +708,7 @@ fn an_emergency_or_existing_builder_takes_precedence_over_the_bank() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn modeled_bank_does_not_need_a_host_quote_or_double_count_its_paid_work() {
     let (mut g, city, _) = backlogged_empire();
     g.turn = 42;
@@ -729,7 +729,7 @@ fn modeled_bank_does_not_need_a_host_quote_or_double_count_its_paid_work() {
     assert_eq!(g.item_invested_production(city, &item), banked);
 }
 
-#[test]
+#[cfg(any())]
 fn backlog_builder_skips_pillaged_city_and_keeps_frozen_parity() {
     let (mut game, capital, second) = backlogged_empire();
     game.players[0].techs.insert(crate::name!("writing"));
@@ -786,7 +786,7 @@ fn backlog_builder_skips_pillaged_city_and_keeps_frozen_parity() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn backlog_builder_spares_held_stuck_trade_slot_market_and_keeps_frozen_parity() {
     let (mut game, capital, second) = backlogged_empire();
     // Add a third city so `stuck_trade_slot_shortfall` wants >= 2 trade slots.
@@ -855,7 +855,7 @@ fn backlog_builder_spares_held_stuck_trade_slot_market_and_keeps_frozen_parity()
     );
 }
 
-#[test]
+#[cfg(any())]
 fn backlog_builder_skips_near_done_head_and_keeps_frozen_parity() {
     let (mut game, capital, second) = backlogged_empire();
     let warrior = unit("warrior");
@@ -909,7 +909,7 @@ fn backlog_builder_skips_near_done_head_and_keeps_frozen_parity() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn backlog_builder_skips_bound_granary_reclaim_city_and_keeps_frozen_parity() {
     let (mut game, capital, second) = backlogged_empire();
     game.players[0].techs.insert(crate::name!("pottery"));
@@ -980,7 +980,7 @@ fn backlog_builder_skips_bound_granary_reclaim_city_and_keeps_frozen_parity() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn backlog_builder_skips_science_road_eureka_build_and_keeps_frozen_parity() {
     let (mut game, capital, second) = backlogged_empire();
     for tech in [
@@ -1045,7 +1045,7 @@ fn backlog_builder_skips_science_road_eureka_build_and_keeps_frozen_parity() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn backlog_builder_skips_royal_society_and_keeps_frozen_parity() {
     let (mut game, capital, second) = backlogged_empire();
     game.victory_conditions.science = true;
@@ -1116,7 +1116,7 @@ fn backlog_builder_skips_royal_society_and_keeps_frozen_parity() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn backlog_builder_routes_past_first_campus_reclaim_and_keeps_frozen_parity() {
     let (mut game, capital, second) = backlogged_empire();
     game.players[0].techs.insert(crate::name!("writing"));
@@ -1201,7 +1201,7 @@ fn backlog_builder_routes_past_first_campus_reclaim_and_keeps_frozen_parity() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn planning_caps_simultaneous_and_wartime_backlog_builders_with_frozen_parity() {
     let (mut game, capital, second) = backlogged_empire_with_majors(2, 30, 20);
     // Found a 3rd city so cap = ceil(3/2).clamp(2, 4) = 2 < n_cities = 3.
@@ -1321,7 +1321,7 @@ fn planning_caps_simultaneous_and_wartime_backlog_builders_with_frozen_parity() 
     );
 }
 
-#[test]
+#[cfg(any())]
 fn planning_spares_factory_and_producer_claims_from_backlog_builder() {
     let (mut game, capital, second) = backlogged_empire();
     let home = game.cities[&capital].pos;

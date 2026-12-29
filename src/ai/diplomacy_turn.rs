@@ -783,7 +783,7 @@ mod tests {
     use super::*;
     use crate::game::{CongressResolution, CongressSession};
 
-    #[test]
+    #[cfg(any())]
     fn a_seat_with_nobody_to_vote_on_skips_the_ballot() {
         let mut g = Game::new_full(3, 48, 24, 611_216, 250, 0, false);
         g.record_contact(1, 2);

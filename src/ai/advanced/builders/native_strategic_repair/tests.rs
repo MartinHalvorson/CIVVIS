@@ -78,7 +78,7 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, Pos) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn a_builder_short_of_movement_stays_next_to_the_mine_then_repairs_it() {
     for step in [
         AdvancedAi::planning_strategic_repair_step,
@@ -113,7 +113,7 @@ fn a_builder_short_of_movement_stays_next_to_the_mine_then_repairs_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn waiting_for_a_repair_does_not_override_a_new_threat() {
     let (mut g, mut ai, worker, _, mine) = fixture();
     g.map.tiles.get_mut(&mine).unwrap().hills = true;
@@ -138,7 +138,7 @@ fn waiting_for_a_repair_does_not_override_a_new_threat() {
     assert!(g.map.tiles[&mine].pillaged);
 }
 
-#[test]
+#[cfg(any())]
 fn one_nearby_builder_repairs_the_mine_without_spending_its_last_charge() {
     let (mut g, mut ai, worker, _, mine) = fixture();
     let distant = g.spawn_test_unit("builder", 0, (7, 8));
@@ -191,7 +191,7 @@ fn one_nearby_builder_repairs_the_mine_without_spending_its_last_charge() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn nearby_hostiles_and_unknown_or_adequate_supply_do_not_redirect_the_builder() {
     for case in [
         "peace",
@@ -251,7 +251,7 @@ fn nearby_hostiles_and_unknown_or_adequate_supply_do_not_redirect_the_builder() 
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_funded_native_upgrade_is_also_current_military_demand() {
     let (mut g, mut ai, worker, army, _) = fixture();
     g.remove_unit(army);

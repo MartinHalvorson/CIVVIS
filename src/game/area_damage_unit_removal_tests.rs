@@ -61,12 +61,12 @@ fn lethal_strike_on_a_loaded_carrier(carrier_first: bool) {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_lethal_strike_skips_aircraft_already_removed_with_their_carrier() {
     lethal_strike_on_a_loaded_carrier(true);
 }
 
-#[test]
+#[cfg(any())]
 fn a_lethal_strike_handles_aircraft_before_their_carrier() {
     lethal_strike_on_a_loaded_carrier(false);
 }

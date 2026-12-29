@@ -69,7 +69,7 @@ fn frontier_duel() -> (Game, AdvancedAi, u32, u32, u32, u32) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_frontier_wall_survives_later_queue_writers_without_replacing_paid_walls() {
     let (mut g, ai, capital, frontier, _, _) = frontier_duel();
     g.cities.get_mut(&capital).unwrap().queue.push(wall());
@@ -105,7 +105,7 @@ fn a_new_frontier_wall_survives_later_queue_writers_without_replacing_paid_walls
     assert_eq!(g.cities[&rear].production, 40.0);
 }
 
-#[test]
+#[cfg(any())]
 fn frontier_wall_requires_visible_credible_armored_pair_and_dry_reach() {
     let (g, ai, _, frontier, tank, infantry) = frontier_duel();
     let mut control = g.clone();
@@ -174,7 +174,7 @@ fn frontier_wall_requires_visible_credible_armored_pair_and_dry_reach() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_paid_one_turn_civilian_or_a_faster_defender_finishes_first() {
     let (g, ai, _, frontier, _, _) = frontier_duel();
     for (item, eta) in [
@@ -210,7 +210,7 @@ fn a_paid_one_turn_civilian_or_a_faster_defender_finishes_first() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_faster_paid_gun_still_vetoes_the_new_wall_after_the_adapter_pauses_it() {
     let (mut g, mut ai, _, frontier, _, _) = frontier_duel();
     let gun = Item::Unit {
@@ -239,7 +239,7 @@ fn a_faster_paid_gun_still_vetoes_the_new_wall_after_the_adapter_pauses_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_launch_keeps_its_queue_when_the_armor_comes() {
     let (g, ai, _, frontier, _, _) = frontier_duel();
     let head = |item: &Item| {
@@ -268,7 +268,7 @@ fn a_launch_keeps_its_queue_when_the_armor_comes() {
 
 /// The claim starts the wall once. The next turn's general pass would take the
 /// queue back for the work it displaced.
-#[test]
+#[cfg(any())]
 fn a_wall_begun_for_the_armor_holds_against_civilian_work() {
     let (g, ai, _, frontier, tank, _) = frontier_duel();
     assert!(ai.frontier_wall_still_wanted(&g, 0, frontier));

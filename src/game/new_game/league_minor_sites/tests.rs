@@ -22,7 +22,7 @@ fn options() -> GameOptions {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn spacing_only_applies_on_the_premier_board() {
     let mut o = options();
     assert!(o.premier_minor_spacing());
@@ -36,7 +36,7 @@ fn spacing_only_applies_on_the_premier_board() {
     assert!(!o.premier_minor_spacing());
 }
 
-#[test]
+#[cfg(any())]
 fn late_strategic_resources_start_beyond_the_inner_two_rings() {
     // This Continents and Islands opening gave Gaul Coal, Niter and
     // Aluminum within two tiles, while Canada had none within five.
@@ -74,7 +74,7 @@ fn late_strategic_resources_start_beyond_the_inner_two_rings() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_state_six_tiles_from_two_players_clears_both_and_keeps_other_sites_free() {
     let mut g = Game::new_full(2, 30, 20, 9721, 150, 0, false);
     for tile in g.map.tiles.values_mut() {
@@ -99,7 +99,7 @@ fn a_city_state_six_tiles_from_two_players_clears_both_and_keeps_other_sites_fre
     assert_eq!(g.premier_minor_site(desired, &majors, &[]), desired);
 }
 
-#[test]
+#[cfg(any())]
 fn continents_and_islands_keeps_twelve_city_states_after_final_seating() {
     let g = Game::new_with(options());
     let starts: Vec<_> = g

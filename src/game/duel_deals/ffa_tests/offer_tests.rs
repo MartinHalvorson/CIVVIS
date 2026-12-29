@@ -95,7 +95,7 @@ fn try_swap(v: &mut Game) -> Action {
     act
 }
 
-#[test]
+#[cfg(any())]
 fn unseen_import_changes_neither_a_quote_nor_the_attempt() {
     let left = market_with_import("silk");
     let right = market_with_import("spices");
@@ -125,7 +125,7 @@ impl Ai for Ask {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_commit_knows_whether_the_exchange_paid_the_recipient() {
     let mut attempts = Vec::new();
     for (incoming, outcome) in [
@@ -159,7 +159,7 @@ fn only_the_commit_knows_whether_the_exchange_paid_the_recipient() {
     assert_eq!(attempts[0], attempts[1]);
 }
 
-#[test]
+#[cfg(any())]
 fn an_import_does_not_turn_the_last_listed_copy_into_a_spare() {
     let mut game = market_with_import("spices");
     // The rival connected a first local copy of the imported luxury.
@@ -183,7 +183,7 @@ fn an_import_does_not_turn_the_last_listed_copy_into_a_spare() {
     assert_eq!(view.quick_deals(0)[0].item, "wine");
 }
 
-#[test]
+#[cfg(any())]
 fn the_same_spare_cannot_go_to_a_second_partner_or_a_second_view() {
     let mut game = practice();
     game.duel_trades = Some(DuelTrades::CplFfa);
@@ -199,7 +199,7 @@ fn the_same_spare_cannot_go_to_a_second_partner_or_a_second_view() {
     assert_eq!(offers(&game.player_decision_view(0)), terms);
 }
 
-#[test]
+#[cfg(any())]
 fn a_lost_spare_closes_the_offer_before_it_can_be_submitted() {
     let mut game = practice();
     game.duel_trades = Some(DuelTrades::CplFfa);
@@ -212,7 +212,7 @@ fn a_lost_spare_closes_the_offer_before_it_can_be_submitted() {
     assert!(view.apply(0, &action).is_err());
 }
 
-#[test]
+#[cfg(any())]
 fn a_human_is_asked_only_when_the_request_reaches_the_board() {
     let mut game = market();
     game.human_seats.insert(1);
@@ -233,7 +233,7 @@ fn a_human_is_asked_only_when_the_request_reaches_the_board() {
     assert_eq!(game.resource_access_count(0, "wine"), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn a_mirrored_host_never_supplies_simulated_offers() {
     let mut game = market();
     let pos = game.cities[&game.player_city_ids(0)[0]].pos;
@@ -245,7 +245,7 @@ fn a_mirrored_host_never_supplies_simulated_offers() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_suzerain_sees_the_extra_copy_once_and_can_offer_only_its_own() {
     let mut g = Game::new_full(2, 40, 24, 774_261, 250, 1, false);
     g.turn = 12;

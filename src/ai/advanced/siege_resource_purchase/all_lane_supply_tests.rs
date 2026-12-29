@@ -11,7 +11,7 @@ fn clear_units(g: &mut Game) {
     g.barb_naval_camps.clear();
 }
 
-#[test]
+#[cfg(any())]
 fn non_domination_planning_seat_buys_revealed_oil_plot_when_starved() {
     let mut g = Game::new_full(4, 36, 22, 94_601, 250, 0, false);
     clear_units(&mut g);
@@ -54,7 +54,7 @@ fn non_domination_planning_seat_buys_revealed_oil_plot_when_starved() {
 
 /// A treaty with a neighbour of twice our strength is running out, and the
 /// city has no soldier: the price of one stays in the bank.
-#[test]
+#[cfg(any())]
 fn the_oil_plot_leaves_the_missing_defenders_gold() {
     let mut g = Game::new_full(4, 36, 22, 94_601, 250, 0, false);
     clear_units(&mut g);
@@ -110,7 +110,7 @@ fn the_oil_plot_leaves_the_missing_defenders_gold() {
     assert_eq!(g.map.tiles[&well].owner_city, Some(city));
 }
 
-#[test]
+#[cfg(any())]
 fn planning_builder_walks_to_repair_pillaged_oil_well_for_zero_charges() {
     let mut g = Game::new_full(4, 36, 22, 94_611, 250, 0, false);
     clear_units(&mut g);

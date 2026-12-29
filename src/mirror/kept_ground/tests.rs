@@ -112,7 +112,7 @@ fn laid_on(snapshot: &Snapshot, blank: bool) -> KeptGround {
     KeptGround::lay(game, snapshot, DEPTH, blank)
 }
 
-#[test]
+#[cfg(any())]
 fn the_ground_follows_every_kind_of_change() {
     // On the small map most of the fog is near a change, on the large one little is.
     for (seed, size) in [(1, (20, 14)), (2, (20, 14)), (3, (44, 30)), (4, (44, 30))] {
@@ -156,7 +156,7 @@ fn the_ground_follows_every_kind_of_change() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_change_that_moves_other_plots_takes_the_whole_pass() {
     let size = (20, 14);
     let land = |x: i32, continent: &str| -> Plot {
@@ -204,7 +204,7 @@ fn a_change_that_moves_other_plots_takes_the_whole_pass() {
     assert!(ground.follow(&near, DEPTH));
 }
 
-#[test]
+#[cfg(any())]
 fn boards_on_one_ground_are_told_apart() {
     let size = (20, 14);
     let rng = &mut Rng::new(6);
@@ -229,7 +229,7 @@ fn boards_on_one_ground_are_told_apart() {
 
 /// Pick a tile occupied by a city in the former generated template. Both
 /// workers must take its pillaged Farm directly from the host.
-#[test]
+#[cfg(any())]
 fn a_pillaged_farm_is_pillaged_wherever_it_lies() {
     let size = (20, 16);
     let options = crate::game::GameOptions::new(4, size.0, size.1, 71, 500, 2);

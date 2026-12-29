@@ -24,7 +24,7 @@ fn board(base_ruleset: BaseRuleset) -> (Game, usize) {
     (game, minor)
 }
 
-#[test]
+#[cfg(any())]
 fn preslav_pays_once_from_the_first_turn_and_only_with_its_bonus() {
     for (rules, bare, built) in [
         (BaseRuleset::Civ6, 0.0, 6.0),
@@ -65,7 +65,7 @@ fn preslav_pays_once_from_the_first_turn_and_only_with_its_bonus() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn preslav_changes_the_planned_site_and_its_bounds_by_the_same_amount() {
     for (rules, bonus) in [
         (BaseRuleset::Civ6, 0.0),

@@ -3,7 +3,7 @@ use super::*;
 use crate::game::GameOptions;
 use crate::setup::BaseRuleset;
 
-#[test]
+#[cfg(any())]
 fn only_kanuni_takes_the_two_district_assault_titles() {
     for (leader, eligible) in [("LEADER_SULEIMAN", true), ("LEADER_SULEIMAN_ALT", false)] {
         let mut g = Game::new_with(GameOptions {

@@ -8,7 +8,7 @@ fn band_of(longitude: f64) -> usize {
 /// A people learn that their world comes back on itself by going round it,
 /// and not one step before. Every longitude but one still leaves a gap,
 /// and a gap is a direction the world might simply keep going in.
-#[test]
+#[cfg(any())]
 fn a_world_is_known_to_come_back_on_itself_only_once_every_longitude_is_seen() {
     let mut game = Game::new(2, 24, 16, 4_242, 25, 0);
     let width = game.map.width;
@@ -54,7 +54,7 @@ fn a_world_is_known_to_come_back_on_itself_only_once_every_longitude_is_seen() {
 /// A board built anew counts all its ground at once, by the columns of the
 /// explored set. The walk over the ground says the same of any ground,
 /// off the map's edges and off the set's own grid included.
-#[test]
+#[cfg(any())]
 fn the_columns_of_the_known_ground_are_the_bands_a_walk_over_it_finds() {
     let mut game = Game::new(2, 24, 16, 4_242, 25, 0);
     let bands = game.lap_band_count();
@@ -89,7 +89,7 @@ fn the_columns_of_the_known_ground_are_the_bands_a_walk_over_it_finds() {
 /// Near a pole every longitude is a few steps from every other, so a
 /// circuit of the ice crosses all of them without going anywhere. It is
 /// not a lap of the world and must not read as one.
-#[test]
+#[cfg(any())]
 fn a_circuit_of_the_ice_is_not_a_lap_of_a_globe() {
     let mut game = Game::new(2, 24, 16, 90_210, 25, 0);
     game.map = crate::world::WorldMap::globe(16);

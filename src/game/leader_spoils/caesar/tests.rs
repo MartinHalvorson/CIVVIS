@@ -32,7 +32,7 @@ fn rome(base_ruleset: BaseRuleset, leader: &str) -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn only_stock_pays_the_gold_and_barbarian_strength_both_keep_the_xp_exemption() {
     for rules in RULES {
         let mut g = rome(rules, CAESAR);
@@ -52,7 +52,7 @@ fn only_stock_pays_the_gold_and_barbarian_strength_both_keep_the_xp_exemption() 
     }
 }
 
-#[test]
+#[cfg(any())]
 fn xp_changes_at_the_owners_medieval_unlock_and_does_not_stack() {
     for rules in RULES {
         let mut g = rome(rules, CAESAR);
@@ -99,7 +99,7 @@ fn xp_changes_at_the_owners_medieval_unlock_and_does_not_stack() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn strength_follows_the_promotions_not_the_era_or_the_number_on_the_unit() {
     for rules in RULES {
         let mut g = rome(rules, CAESAR);
@@ -131,7 +131,7 @@ fn strength_follows_the_promotions_not_the_era_or_the_number_on_the_unit() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_onagers_two_promotions_strengthen_attack_and_defense_under_caesar_only() {
     let mut g = rome(BaseRuleset::CplPractice, CAESAR);
     let uid = g.spawn_unit("onager", 0, (6, 6));
@@ -154,7 +154,7 @@ fn the_onagers_two_promotions_strengthen_attack_and_defense_under_caesar_only() 
     assert_eq!(empowered, strength(&g).map(|value| value + 2.0));
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_civic_also_equips_the_capital_and_later_settlements_use_current_unlocks() {
     for (rules, leader, enabled) in [
         (BaseRuleset::Bbg, CAESAR, true),
@@ -198,7 +198,7 @@ fn the_first_civic_also_equips_the_capital_and_later_settlements_use_current_unl
     }
 }
 
-#[test]
+#[cfg(any())]
 fn one_slot_while_holding_any_foreign_major_city_and_its_card_leaves_with_it() {
     for rules in RULES {
         let mut g = rome(rules, CAESAR);

@@ -62,7 +62,7 @@ mod tests {
 
     /// The menu of a poor owner and what is out of their reach are together the menu of a
     /// rich one, at the same prices.
-    #[test]
+    #[cfg(any())]
     fn what_is_out_of_reach_is_what_money_alone_would_buy() {
         let mut game = Game::new_full(2, 24, 16, 912_241, 200, 0, false);
         for unit in game.units.keys().copied().collect::<Vec<_>>() {

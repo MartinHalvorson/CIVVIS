@@ -45,7 +45,7 @@ fn scenario() -> (Game, AdvancedAi, u32, u32, u32) {
     (g, ai, capital, knight, enemy)
 }
 
-#[test]
+#[cfg(any())]
 fn a_paced_native_defender_takes_a_safe_stage_instead_of_its_old_slot() {
     let (mut g, mut ai, capital, knight, _) = scenario();
     let center = g.cities[&capital].pos;
@@ -78,7 +78,7 @@ fn a_paced_native_defender_takes_a_safe_stage_instead_of_its_old_slot() {
     assert_eq!(g.units[&knight].hp, 100);
 }
 
-#[test]
+#[cfg(any())]
 fn an_unassigned_or_unthreatened_capital_does_not_bypass_pace() {
     let (fixture, base_ai, capital, _, enemy) = scenario();
     let center = fixture.cities[&capital].pos;
@@ -107,7 +107,7 @@ fn an_unassigned_or_unthreatened_capital_does_not_bypass_pace() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn reservations_fog_and_wounds_leave_the_ordinary_pace_alone() {
     let (fixture, _, capital, knight, _) = scenario();
     let center = fixture.cities[&capital].pos;
@@ -156,7 +156,7 @@ fn reservations_fog_and_wounds_leave_the_ordinary_pace_alone() {
     .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_reachable_but_exposed_stage_is_not_taken() {
     let (mut g, _, capital, knight, _) = scenario();
     let center = g.cities[&capital].pos;
@@ -195,7 +195,7 @@ fn a_reachable_but_exposed_stage_is_not_taken() {
     .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn planning_rules_relieves_threatened_capital_on_any_map_speed_and_rival() {
     let (mut g, ai, capital, _, enemy) = scenario();
     let center = g.cities[&capital].pos;

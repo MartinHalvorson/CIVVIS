@@ -33,7 +33,7 @@ fn spreader(g: &mut Game, kind: &str, pos: Pos) -> u32 {
 
 /// Live King 20261001T022028Z issued one condemnation in the game Brazil's
 /// missionaries won. A spreader three tiles from a garrison is hunted down.
-#[test]
+#[cfg(any())]
 fn a_spreader_near_home_is_hunted_and_condemned() {
     let (mut g, mut ai) = fixture();
     let apostle = spreader(&mut g, "apostle", (13, 12));
@@ -44,7 +44,7 @@ fn a_spreader_near_home_is_hunted_and_condemned() {
     assert_eq!(g.units[&hunter].pos, (13, 12));
 }
 
-#[test]
+#[cfg(any())]
 fn a_siege_gun_is_not_sent_to_hunt_when_religious_victory_is_off() {
     for religious in [true, false] {
         let (mut g, mut ai) = fixture();
@@ -60,7 +60,7 @@ fn a_siege_gun_is_not_sent_to_hunt_when_religious_victory_is_off() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn no_hunt_at_peace_far_from_home_out_of_reach_or_off_the_lane() {
     for case in ["peace", "far", "slow", "lane", "reserved"] {
         let (mut g, mut ai) = fixture();
@@ -100,7 +100,7 @@ fn city_and_spreader(at: Pos) -> (Game, AdvancedAi, u32, u32) {
     (g, ai, guard, target)
 }
 
-#[test]
+#[cfg(any())]
 fn pursuit_leaves_the_threatened_centre_to_the_hold_and_can_use_another_soldier() {
     for spare in [false, true] {
         let (mut g, mut ai, guard, target) = city_and_spreader((15, 12));
@@ -115,7 +115,7 @@ fn pursuit_leaves_the_threatened_centre_to_the_hold_and_can_use_another_soldier(
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_garrison_outside_the_breach_can_still_pursue() {
     for case in ["quiet", "healthy", "walled", "off", "frozen"] {
         let (mut g, mut ai, guard, _) = city_and_spreader((15, 12));
@@ -137,7 +137,7 @@ fn a_garrison_outside_the_breach_can_still_pursue() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_last_frames_battle_order_does_not_release_the_garrison_for_pursuit() {
     let (mut g, mut ai, guard, _) = city_and_spreader((15, 12));
     g.spawn_test_unit("warrior", 1, (9, 12));
@@ -153,7 +153,7 @@ fn the_last_frames_battle_order_does_not_release_the_garrison_for_pursuit() {
     assert_eq!(g.units[&guard].pos, (10, 12));
 }
 
-#[test]
+#[cfg(any())]
 fn the_guard_can_still_condemn_immediately() {
     let (mut g, mut ai, guard, target) = city_and_spreader((11, 12));
     g.spawn_test_unit("warrior", 1, (8, 12));

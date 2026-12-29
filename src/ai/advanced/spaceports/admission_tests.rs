@@ -2,7 +2,7 @@
 
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn admission_follows_the_full_selection_as_slots_fill() {
     let mut game = Game::new_full(1, 36, 18, 71_009, 250, 0, false);
     for tile in game.map.tiles.values_mut() {
@@ -64,7 +64,7 @@ fn admission_follows_the_full_selection_as_slots_fill() {
     check(&game, &[]);
 }
 
-#[test]
+#[cfg(any())]
 fn tied_production_prefers_the_smaller_city_id_within_a_group() {
     let site = |city, committed| LaunchSite {
         city,

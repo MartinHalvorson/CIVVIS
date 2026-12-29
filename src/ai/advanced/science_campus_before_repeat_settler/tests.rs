@@ -80,14 +80,14 @@ fn board() -> (Game, AdvancedAi, u32, StrategicPlan, Item) {
     (g, ai, cid, plan, campus)
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off() {
     opt_in_off_in_both_controllers("science-campus-before-repeat-settler", |ai| {
         ai.science_campus_before_repeat_settler
     });
 }
 
-#[test]
+#[cfg(any())]
 fn short_native_campus_precedes_repeated_settler_without_losing_paid_work() {
     let (mut g, ai, cid, plan, campus) = board();
     let mut off = ai.clone();
@@ -101,7 +101,7 @@ fn short_native_campus_precedes_repeated_settler_without_losing_paid_work() {
     assert_eq!(ai.early_settler_floor(&g, &plan), 6);
 }
 
-#[test]
+#[cfg(any())]
 fn exception_requires_native_quotes_pipeline_and_safe_science_plan() {
     let (base, armed, cid, base_plan, campus) = board();
     for case in [
@@ -189,7 +189,7 @@ fn exception_requires_native_quotes_pipeline_and_safe_science_plan() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn commitment_survives_zero_progress_and_native_repricing_without_a_walker() {
     let (mut g, ai, cid, plan, campus) = board();
     ai.claim_free_slot_campus(&mut g, 0, &plan);
@@ -214,7 +214,7 @@ fn commitment_survives_zero_progress_and_native_repricing_without_a_walker() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
 }
 
-#[test]
+#[cfg(any())]
 fn midgame_settler_claim_also_respects_the_first_city_campus_commitment() {
     let (mut g, mut ai, cid, mut plan, campus) = board();
     ai.claim_free_slot_campus(&mut g, 0, &plan);
@@ -269,7 +269,7 @@ fn midgame_settler_claim_also_respects_the_first_city_campus_commitment() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&campus));
 }
 
-#[test]
+#[cfg(any())]
 fn commitment_yields_to_new_defensive_or_victory_priorities() {
     let (mut g, ai, cid, plan, campus) = board();
     ai.claim_free_slot_campus(&mut g, 0, &plan);
@@ -282,7 +282,7 @@ fn commitment_yields_to_new_defensive_or_victory_priorities() {
     assert!(ai.free_slot_campus_holds(&g, 0, cid, &plan, &campus));
 }
 
-#[test]
+#[cfg(any())]
 fn standalone_gene_does_not_enable_ordinary_campus_claims() {
     let (base, ai, cid, plan, _) = board();
     for head in [

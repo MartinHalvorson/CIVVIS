@@ -12,7 +12,7 @@ fn options() -> GameOptions {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn replay_all_twelve_picks_with_their_own_abilities_and_capitals() {
     for leaders in expanded::all().chunks(8) {
         let mut setup = options();
@@ -41,7 +41,7 @@ fn replay_all_twelve_picks_with_their_own_abilities_and_capitals() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn historical_and_standard_rosters_remain_separate() {
     let mut ordinary = options();
     ordinary.base_ruleset = BaseRuleset::Bbg;

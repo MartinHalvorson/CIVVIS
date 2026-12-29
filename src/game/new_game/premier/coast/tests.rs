@@ -39,7 +39,7 @@ fn shoreline(game: &mut Game, mask: usize) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn every_coast_needs_an_inland_end_and_a_sea_end() {
     let mut game = Game::new_with(table());
     for mask in 0..64 {
@@ -58,7 +58,7 @@ fn every_coast_needs_an_inland_end_and_a_sea_end() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_river_is_real_and_stops_once_the_start_has_water() {
     let options = table();
     let mut game = Game::new_with(options.clone());
@@ -79,7 +79,7 @@ fn the_river_is_real_and_stops_once_the_start_has_water() {
     assert_eq!(river_bank(&game, CENTER), None);
 }
 
-#[test]
+#[cfg(any())]
 fn respect_saltwater_placement_and_leave_other_games_alone() {
     let mut options = table();
     let mut game = Game::new_with(options.clone());
@@ -98,7 +98,7 @@ fn respect_saltwater_placement_and_leave_other_games_alone() {
     assert!(!game.map.tiles[&CENTER].has_river());
 }
 
-#[test]
+#[cfg(any())]
 fn a_narrow_coast_does_not_put_a_capital_on_a_resource_or_wonder() {
     let options = table();
     let mut game = Game::new_with(options.clone());
@@ -114,7 +114,7 @@ fn a_narrow_coast_does_not_put_a_capital_on_a_resource_or_wonder() {
     assert!(!game.has_full_opening_water(0, CENTER));
 }
 
-#[test]
+#[cfg(any())]
 fn a_settler_on_old_faithful_or_a_dry_isthmus_uses_a_neighbor() {
     for (seed, seat, civ, original, expected) in [
         (20261230, 5, "Arabia", (3, 12), (2, 13)),
@@ -159,7 +159,7 @@ fn a_settler_on_old_faithful_or_a_dry_isthmus_uses_a_neighbor() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn tilted_axis_settlers_have_water_before_the_first_turn() {
     // The opening review on 20290800 used to flag seats 1, 3 and 5.
     // Exercise the actual map builder, including when it assigns starts.

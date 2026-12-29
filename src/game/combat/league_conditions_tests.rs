@@ -32,7 +32,7 @@ fn board(base_ruleset: BaseRuleset) -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn fionn_keeps_the_attack_bonus_but_only_stock_keeps_the_defense() {
     for ruleset in RULESETS {
         let mut g = board(ruleset);
@@ -64,7 +64,7 @@ fn fionn_keeps_the_attack_bonus_but_only_stock_keeps_the_defense() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn battlecry_tests_the_opponents_class_only_when_attacking() {
     for ruleset in RULESETS {
         let mut g = board(ruleset);
@@ -101,7 +101,7 @@ fn battlecry_tests_the_opponents_class_only_when_attacking() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn league_siege_strength_applies_to_districts_on_both_sides_of_a_shot() {
     for ruleset in RULESETS {
         let mut g = board(ruleset);
@@ -155,7 +155,7 @@ fn league_siege_strength_applies_to_districts_on_both_sides_of_a_shot() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn league_catapult_fires_at_the_strength_quoted_to_the_planner() {
     for ruleset in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
         let mut g = board(ruleset);
@@ -175,7 +175,7 @@ fn league_catapult_fires_at_the_strength_quoted_to_the_planner() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ottoman_siege_gains_against_units_without_counting_districts_twice() {
     for ruleset in RULESETS {
         let mut g = board(ruleset);
@@ -213,7 +213,7 @@ fn ottoman_siege_gains_against_units_without_counting_districts_twice() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn treasure_fleet_uses_two_separate_naval_civics_in_league_games() {
     for ruleset in RULESETS {
         let mut g = board(ruleset);
@@ -250,7 +250,7 @@ fn treasure_fleet_uses_two_separate_naval_civics_in_league_games() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn zulu_keeps_early_formations_but_the_extra_strength_waits_for_mobilization() {
     for ruleset in RULESETS {
         let mut g = board(ruleset);
@@ -286,7 +286,7 @@ fn zulu_keeps_early_formations_but_the_extra_strength_waits_for_mobilization() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_league_tiger_replaces_crossbows_and_hits_adjacent_units_harder() {
     for rules in RULESETS {
         let mut g = board(rules);

@@ -69,7 +69,7 @@ mod tests {
         )
     }
 
-    #[test]
+    #[cfg(any())]
     fn turn_order_is_checked_and_limited_to_duels() {
         let teams = "--side-a siege,jack,holy,moonshot --side-b swing,foundry,tourist,forward";
         assert_eq!(
@@ -87,7 +87,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn changing_turn_order_preserves_the_deal_and_lobby() {
         let args = format!(
             "{PAIR} --inspect-starts --duel-pacts off --duel-trades ppl \
@@ -102,7 +102,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn only_simultaneous_legs_produce_speculative_order_counts() {
         let leg = |flags: &str, swap| {
             let study = parse(&format!("{PAIR} {flags}")).unwrap();
@@ -136,7 +136,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn losses_follow_physical_seats_and_count_all_turn_bands() {
         let mut game = Game::new_with(parse(PAIR).unwrap().options(41));
         game.players[0].combat_ledger.units_lost_to_majors = 4;

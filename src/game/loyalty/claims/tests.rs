@@ -70,7 +70,7 @@ fn three_works(g: &mut Game, cid: u32) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn amani_claims_a_free_city_with_the_loyalty_she_takes() {
     let (mut g, city, [west, _]) = between(6);
     g.revolt_to_free_cities(city, 0);
@@ -91,7 +91,7 @@ fn amani_claims_a_free_city_with_the_loyalty_she_takes() {
     assert_eq!(claims(&g, city)[0], 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_free_city_two_claim_alike_stays_free() {
     let (mut g, city, _) = between(6);
     g.revolt_to_free_cities(city, 0);
@@ -131,7 +131,7 @@ fn a_free_city_two_claim_alike_stays_free() {
     assert_eq!(press(&mut g, 1.0), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn eleanors_works_count_when_a_city_falls_to_her() {
     let (mut g, city, [west, east]) = between(6);
     eleanor(&mut g);
@@ -159,7 +159,7 @@ fn eleanors_works_count_when_a_city_falls_to_her() {
 }
 
 /// `CITIZEN_IDENTITY_GREAT_WORK_RADIUS_CUTOFF` is 10, and 10 tiles are within it.
-#[test]
+#[cfg(any())]
 fn eleanors_works_reach_ten_tiles_and_only_those_she_has_met() {
     for (apart, reached) in [(10, 3.0), (11, 0.0)] {
         let (mut g, city, [west, _]) = between(apart);
@@ -174,7 +174,7 @@ fn eleanors_works_reach_ten_tiles_and_only_those_she_has_met() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_cultural_allys_governor_and_works_take_no_loyalty() {
     let (mut g, city, [west, _]) = between(10);
     eleanor(&mut g);

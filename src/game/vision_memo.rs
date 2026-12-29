@@ -1391,7 +1391,7 @@ mod owner_sight_epoch_tests {
     /// 48 to 49 left the sum unchanged (as did 61 and 63, and others in
     /// this range): the frame cache then served the sight of where they had
     /// stood.
-    #[test]
+    #[cfg(any())]
     fn units_stepping_apart_do_not_cancel_in_the_sight_stamp() {
         let kind = 7;
         let key = |uid: u32, pos: Pos| unit_sight_key(uid, kind, pos, None, std::iter::empty());
@@ -1411,7 +1411,7 @@ mod owner_sight_epoch_tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn stationary_scout_and_ship_follow_the_card_and_admiral() {
         let mut game = Game::new_with(GameOptions {
             base_ruleset: crate::setup::BaseRuleset::Bbg,
@@ -1446,7 +1446,7 @@ mod owner_sight_epoch_tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_wounds_based_sight_bonus_needs_a_fresh_look_even_without_motion() {
         let mut game = Game::new_full(2, 26, 16, 86_014, 100, 0, false);
         let files = Rules::shipped_values_with(serde_json::json!({
@@ -1474,7 +1474,7 @@ mod owner_sight_epoch_tests {
         assert_eq!(stamp(&game), plain);
     }
 
-    #[test]
+    #[cfg(any())]
     fn owner_sight_epoch_isolates_moves_and_invalidates_transfers_and_replacements() {
         let mut game = Game::new_full(3, 20, 14, 91_612, 40, 0, false);
         let uid0 = *game

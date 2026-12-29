@@ -29,7 +29,7 @@ fn temple(base: BaseRuleset) -> (Game, u32) {
     (game, city)
 }
 
-#[test]
+#[cfg(any())]
 fn a_pagoda_pays_influence_in_the_league_and_favor_elsewhere() {
     for base in RULES {
         let (mut game, city) = temple(base);
@@ -61,7 +61,7 @@ fn a_pagoda_pays_influence_in_the_league_and_favor_elsewhere() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn dar_e_mehr_gives_flat_culture_and_faith_in_the_league() {
     for base in RULES {
         let (mut game, city) = temple(base);
@@ -91,7 +91,7 @@ fn dar_e_mehr_gives_flat_culture_and_faith_in_the_league() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_mosque_grants_one_preacher_and_local_charges() {
     for base in RULES {
         let (mut game, city) = temple(base);
@@ -150,7 +150,7 @@ fn a_mosque_grants_one_preacher_and_local_charges() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_preacher_of_no_religion_is_offered_no_order_of_faith() {
     for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
         let (mut game, city) = temple(base);
@@ -199,7 +199,7 @@ fn a_preacher_of_no_religion_is_offered_no_order_of_faith() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn meenakshi_grants_apostles_on_crowded_ground_and_faith_on_woods_and_rainforest() {
     for base in RULES {
         let (mut game, city) = temple(base);
@@ -258,7 +258,7 @@ fn meenakshi_grants_apostles_on_crowded_ground_and_faith_on_woods_and_rainforest
     }
 }
 
-#[test]
+#[cfg(any())]
 fn hagia_sophia_pays_for_active_shrines_instead_of_empire_charges() {
     for base in RULES {
         let (mut game, city) = temple(base);

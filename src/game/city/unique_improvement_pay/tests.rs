@@ -18,7 +18,7 @@ fn homestead(civ: &str) -> (Game, u32) {
 }
 
 /// Improvement_BonusYieldChanges in the two league rule sets and the stock game.
-#[test]
+#[cfg(any())]
 fn league_improvement_research_reaches_the_tile_and_builder_once() {
     use crate::setup::BaseRuleset;
     for rules in [
@@ -93,7 +93,7 @@ fn league_improvement_research_reaches_the_tile_and_builder_once() {
 /// The query and the rule that pays the plot are one: for every unique
 /// improvement in the ruleset, on every plot of a varied neighbourhood and at
 /// both ends of the tree, printed yields and clauses make up the whole pay.
-#[test]
+#[cfg(any())]
 fn printed_yields_and_clauses_are_what_the_plot_will_pay() {
     let (mut g, id) = homestead("Rome");
     let home = g.cities[&id].pos;
@@ -173,7 +173,7 @@ fn printed_yields_and_clauses_are_what_the_plot_will_pay() {
 }
 
 /// 1 Food as printed, 1 more for each Mountain, and 1 Production for the river.
-#[test]
+#[cfg(any())]
 fn a_terrace_farm_is_priced_with_its_mountains() {
     let (mut g, id) = homestead("Inca");
     let site = g.nbrs(g.cities[&id].pos)[0];

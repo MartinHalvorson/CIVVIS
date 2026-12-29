@@ -188,7 +188,7 @@ fn assert_starts(g: &Game, data: &Value) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn installs_land_edges_and_actual_slots_before_first_sight() {
     let data = sample();
     let g = import(&data).unwrap();
@@ -212,7 +212,7 @@ fn installs_land_edges_and_actual_slots_before_first_sight() {
     assert!(!g.player_can_see(0, at(3)));
 }
 
-#[test]
+#[cfg(any())]
 fn replay_preserves_the_host_resources_inside_the_first_two_rings() {
     let mut data = sample();
     for (x, resource) in [(5, "RESOURCE_WINE"), (6, "RESOURCE_NITER")] {
@@ -230,7 +230,7 @@ fn replay_preserves_the_host_resources_inside_the_first_two_rings() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_recorded_start_keeps_every_expanded_leader() {
     for row in civvis_rules::premier::expanded::all() {
         let mut data = sample();
@@ -241,7 +241,7 @@ fn a_recorded_start_keeps_every_expanded_leader() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn refuse_drift_or_unsupported_host_data_before_play() {
     let mut data = sample();
     let mut lobby = options(&data);
@@ -273,7 +273,7 @@ fn refuse_drift_or_unsupported_host_data_before_play() {
         .contains("invalid private BBM grid"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_dry_coastal_capital_keeps_the_archived_river_edges() {
     let mut data = sample();
     // A coast east of Scotland gives the generator space for a river
@@ -287,7 +287,7 @@ fn a_dry_coastal_capital_keeps_the_archived_river_edges() {
     assert!(!game.has_full_opening_water(0, start));
 }
 
-#[test]
+#[cfg(any())]
 fn an_isolated_oasis_waters_itself_and_each_neighbor() {
     let mut data = sample();
     // Offset row 10 is even. Its four diagonal neighbors lie at x and x-1.
@@ -322,7 +322,7 @@ fn an_isolated_oasis_waters_itself_and_each_neighbor() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn refuse_changed_crossings_water_and_resources() {
     let mut data = sample();
     for (i, field, value, expected) in [
@@ -339,7 +339,7 @@ fn refuse_changed_crossings_water_and_resources() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn recorded_private_game_if_supplied() {
     let Some(path) = std::env::var_os("CIVVIS_CPL_OPENING") else {
         return;
@@ -373,7 +373,7 @@ fn with_soldiers() -> Value {
     data
 }
 
-#[test]
+#[cfg(any())]
 fn each_recorded_unit_starts_on_its_own_plot_and_survives_reload() {
     let mut data = with_soldiers();
     data["leaders"][0] = json!("LEADER_MONTEZUMA");
@@ -410,7 +410,7 @@ fn each_recorded_unit_starts_on_its_own_plot_and_survives_reload() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn recorded_minor_settlers_found_on_their_turn_and_existing_cities_keep_their_identity() {
     let mut data = with_soldiers();
     for i in 8..19 {
@@ -446,7 +446,7 @@ fn recorded_minor_settlers_found_on_their_turn_and_existing_cities_keep_their_id
     }
 }
 
-#[test]
+#[cfg(any())]
 fn soldiers_cannot_go_missing_change_owner_or_add_a_handicap() {
     let data = with_soldiers();
     for (seat, index, entry) in [

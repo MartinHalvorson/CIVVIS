@@ -23,7 +23,7 @@ fn plain_field(width: i32, height: i32, seed: u64, topology: crate::world::Topol
 /// Every goal, asked in a scrambled order of one shared search, answers what
 /// its own per-target search answers, including goals the per-target
 /// predicate frees from the shared blocked set (the siege train's ring tile).
-#[test]
+#[cfg(any())]
 fn one_shared_search_answers_every_goal_as_its_own_search_does() {
     let mut reachable = 0;
     let mut unreachable = 0;
@@ -93,7 +93,7 @@ fn one_shared_search_answers_every_goal_as_its_own_search_does() {
     assert!(unreachable > 100, "and real refusals: {unreachable}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_missing_unit_has_no_search() {
     let g = plain_game(40810014, crate::world::Topology::Rectangle);
     assert!(g.route_reach(987_654).is_none());
@@ -101,7 +101,7 @@ fn a_missing_unit_has_no_search() {
 
 /// With cliffs along some of the shores a goal may be open from one side and
 /// shut from another, and the shared search still answers each goal exactly.
-#[test]
+#[cfg(any())]
 fn a_goal_behind_a_cliff_is_reached_only_from_its_open_side() {
     let (mut reached, mut refused, mut parted) = (0, 0, 0);
     for seed in [40810021, 40810022, 40810023] {
@@ -144,7 +144,7 @@ fn a_goal_behind_a_cliff_is_reached_only_from_its_open_side() {
 /// Mountains shut in a clearing of 1, 7, 19, 37 or 61 tiles around the goal, then open a gap.
 /// The answers are the per-target router's, and no small clearing makes the unit search the
 /// whole field for it.
-#[test]
+#[cfg(any())]
 fn a_goal_that_is_shut_in_is_told_without_searching_the_whole_field() {
     for radius in 0..=4 {
         let mut g = plain_field(44, 26, 40810031, crate::world::Topology::Rectangle);

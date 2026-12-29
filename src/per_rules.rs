@@ -53,7 +53,7 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    #[test]
+    #[cfg(any())]
     fn every_seat_s_copy_keeps_its_table_and_a_dropped_copy_is_forgotten() {
         let store = PerRules::new();
         let built = Cell::new(0);

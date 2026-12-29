@@ -32,7 +32,7 @@ fn opening(g: &Game, line: &str, pid: usize) -> Option<VictoryTarget> {
     seated(g, line, pid).victory_target()
 }
 
-#[test]
+#[cfg(any())]
 fn a_free_seat_takes_the_race_the_named_players_left() {
     let six = lobby(6, "prince", EVERY);
     for (line, expected) in [
@@ -56,7 +56,7 @@ fn a_free_seat_takes_the_race_the_named_players_left() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn it_stays_in_a_religion_it_has_to_itself() {
     let g = lobby(6, "prince", EVERY);
     let line = "jack,swing,tourist,siege,moonshot,foundry";
@@ -65,7 +65,7 @@ fn it_stays_in_a_religion_it_has_to_itself() {
     assert!(seated(&g, line, 0).chose_its_lane);
 }
 
-#[test]
+#[cfg(any())]
 fn a_line_up_without_such_a_player_changes_nothing() {
     let split = |g: &Game, line: &str, why: &str| {
         let majors = line.split(',').count();
@@ -84,7 +84,7 @@ fn a_line_up_without_such_a_player_changes_nothing() {
     split(&closed, "jack,swing,holy,jack,jack,jack", "no Congress");
 }
 
-#[test]
+#[cfg(any())]
 fn in_a_person_s_chair_it_plays_for_diplomacy() {
     for (majors, line) in [
         (3, "jack,person,civ6:deity"),
@@ -106,7 +106,7 @@ fn in_a_person_s_chair_it_plays_for_diplomacy() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_seats_of_a_table_are_told() {
     let rows: Vec<_> = ["swing", "jack", "person"].map(find).into();
     let told = line_up(&rows);

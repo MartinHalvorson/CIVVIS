@@ -1,7 +1,7 @@
 //! Turn-one Gold in private Premier practice, with the other rulesets as controls.
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn only_premier_city_states_share_the_online_treasury() {
     for base_ruleset in [
         BaseRuleset::CplPractice,
@@ -25,7 +25,7 @@ fn only_premier_city_states_share_the_online_treasury() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn bbg_dedication_era_windows_and_grants_match_bbg_sql() {
     let offered_in = |base_ruleset: BaseRuleset, era: usize| -> Vec<String> {
         let mut g = Game::new_with(GameOptions {

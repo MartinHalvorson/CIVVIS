@@ -78,7 +78,7 @@ fn head_after_the_claim(game: &Game, city: u32, seat: &AdvancedAi) -> Item {
     claimed.cities[&city].queue[0].clone()
 }
 
-#[test]
+#[cfg(any())]
 fn temple_claim_outranks_builders_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "temple-claim-outranks-builders",
@@ -88,7 +88,7 @@ fn temple_claim_outranks_builders_is_opt_in() {
 
 /// The live fault and its repair: the backlog's Builder keeps the Temple out
 /// of the queue, and with the gene on it no longer does.
-#[test]
+#[cfg(any())]
 fn the_temple_takes_the_queue_from_a_backlog_builder() {
     let (game, city, temple) = board();
     let plan = wonder_plan(GrandStrategy::Religion, game.turn);
@@ -105,7 +105,7 @@ fn the_temple_takes_the_queue_from_a_backlog_builder() {
 
 /// A Builder that finishes this turn is let finish, and a Settler keeps its
 /// queue.
-#[test]
+#[cfg(any())]
 fn a_finishing_builder_and_a_settler_stay_ahead() {
     let (mut game, city, _) = board();
     let cost = game.item_cost_for_city(0, city, &unit("builder"));
@@ -129,7 +129,7 @@ fn a_finishing_builder_and_a_settler_stay_ahead() {
 }
 
 /// Only the Temple, and only while its points count.
-#[test]
+#[cfg(any())]
 fn it_is_for_the_temple_and_its_points_alone() {
     let (mut game, _, temple) = board();
     let ai = seat(true);

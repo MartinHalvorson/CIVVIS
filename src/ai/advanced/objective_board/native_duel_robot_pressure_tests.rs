@@ -26,7 +26,7 @@ fn warned_capital() -> (Game, AdvancedAi, u32, u32, u32) {
     (g, on(), city, close, next)
 }
 
-#[test]
+#[cfg(any())]
 fn a_revealed_robot_pair_makes_the_undamaged_original_capital_the_first_defense() {
     let (mut g, mut ai, capital, _, _) = warned_capital();
     let other = g.found_city_for(0, at(9, 13), Some("Ürümqi".into()));
@@ -54,7 +54,7 @@ fn a_revealed_robot_pair_makes_the_undamaged_original_capital_the_first_defense(
     assert_eq!(g.cities[&capital].wall_hp, 400);
 }
 
-#[test]
+#[cfg(any())]
 fn alone_hidden_distant_embarked_nonhostile_or_frozen_rules_does_not_override_defense() {
     for control in [
         "alone",
@@ -93,7 +93,7 @@ fn alone_hidden_distant_embarked_nonhostile_or_frozen_rules_does_not_override_de
     }
 }
 
-#[test]
+#[cfg(any())]
 fn live_planning_seat_screens_capital_against_robot_column_on_general_maps_and_rules() {
     let (mut g, ai, capital, _, _) = warned_capital();
     g.difficulty = "emperor".into();

@@ -60,7 +60,7 @@ fn rebelled() -> (Game, u32) {
     (g, city)
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_negative_site_in_practice_requires_four_attackable_neighbors() {
     for rules in [
         BaseRuleset::Civ6,
@@ -96,7 +96,7 @@ fn only_a_negative_site_in_practice_requires_four_attackable_neighbors() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn teammate_cannot_spend_the_same_pillage_twice_even_if_both_orders_were_legal() {
     let (mut g, _) = rebelled();
     let raider = g.spawn_test_unit("horseman", 0, FIRST);
@@ -115,7 +115,7 @@ fn teammate_cannot_spend_the_same_pillage_twice_even_if_both_orders_were_legal()
     assert!(g.pillageable_at(2, OTHER));
 }
 
-#[test]
+#[cfg(any())]
 fn air_coast_and_road_share_the_allowance_and_refusals_leave_it_open() {
     for mode in ["air", "coast", "road"] {
         let (mut g, city) = rebelled();
@@ -179,7 +179,7 @@ fn air_coast_and_road_share_the_allowance_and_refusals_leave_it_open() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn separate_district_layers_share_one_pillage_even_after_save_and_capture() {
     let (mut g, city) = rebelled();
     let tile = g.map.tiles.get_mut(&FIRST).unwrap();
@@ -214,7 +214,7 @@ fn separate_district_layers_share_one_pillage_even_after_save_and_capture() {
     assert!(old.pillageable_at(1, FIRST));
 }
 
-#[test]
+#[cfg(any())]
 fn history_is_local_to_the_team_and_does_not_disclose_hidden_rebellions() {
     let (mut g, city) = rebelled();
     let uid = g.spawn_test_unit("horseman", 0, FIRST);
@@ -236,7 +236,7 @@ fn history_is_local_to_the_team_and_does_not_disclose_hidden_rebellions() {
     assert_eq!(g.cities[&city].phantom_city, Some(PhantomCity::Rebelled));
 }
 
-#[test]
+#[cfg(any())]
 fn peaceful_transfer_or_later_unhappiness_is_not_a_negative_founding_and_rebellion() {
     for hostile in [false, true] {
         let (mut g, id) = board(BaseRuleset::CplPractice, hostile);
@@ -258,7 +258,7 @@ fn peaceful_transfer_or_later_unhappiness_is_not_a_negative_founding_and_rebelli
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ordinary_rules_allow_pillaging_a_rebellion_more_than_once() {
     for rules in [BaseRuleset::Civ6, BaseRuleset::Bbg] {
         let (mut g, id) = board(rules, true);

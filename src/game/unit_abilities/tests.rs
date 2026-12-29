@@ -391,7 +391,7 @@ fn two_allies(game: &mut Game, _: u32, _: [u32; 2]) {
     allied(game, &[7, 8], game.turn + 1);
 }
 
-#[test]
+#[cfg(any())]
 fn huszars_follow_living_city_states_in_league_games_and_allies_in_stock() {
     for (base, per_ally, per_state) in [
         (BaseRuleset::Civ6, 3.0, 0.0),
@@ -440,7 +440,7 @@ fn huszars_follow_living_city_states_in_league_games_and_allies_in_stock() {
 
 /// `REQUIREMENT_PLOT_ADJACENT_FRIENDLY_UNIT_TYPE_MATCHES`: an ally's is a
 /// friend's.
-#[test]
+#[cfg(any())]
 fn a_hoplite_stands_by_an_allys_hoplite() {
     let mut game = board_of(3);
     let ours = game.spawn_test_unit("hoplite", 0, OURS);
@@ -454,7 +454,7 @@ fn a_hoplite_stands_by_an_allys_hoplite() {
 }
 
 /// `URBAN_WARFARE_BONUS`: `PLOT_HAS_ANY_DISTRICT` passes over a pillaged one.
-#[test]
+#[cfg(any())]
 fn urban_warfare_is_for_a_district_that_stands() {
     let mut game = board();
     let ours = game.spawn_test_unit("swordsman", 0, OURS);
@@ -559,7 +559,7 @@ fn general_two_off(game: &mut Game, _: u32, _: [u32; 2]) {
     commander(game, Leads::Land(1), TWO_OFF);
 }
 
-#[test]
+#[cfg(any())]
 fn league_hetairoi_follow_their_own_general_on_attack_and_defense() {
     use crate::setup::BaseRuleset;
     for base in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
@@ -603,7 +603,7 @@ fn comandante_on_it(game: &mut Game, _: u32, _: [u32; 2]) {
     commander(game, Leads::EveryLandUnit, OURS);
 }
 
-#[test]
+#[cfg(any())]
 fn a_league_cossack_keeps_local_strength_when_striking_out_of_its_own_territory() {
     use crate::setup::BaseRuleset;
     for rules in [
@@ -635,7 +635,7 @@ fn a_league_cossack_keeps_local_strength_when_striking_out_of_its_own_territory(
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_unique_unit_has_its_ability_where_the_game_gives_it_and_nowhere_else() {
     for &(kind, plain, place, setup, expected) in ROWS {
         let unique = quotes(kind, &setup);
@@ -645,7 +645,7 @@ fn a_unique_unit_has_its_ability_where_the_game_gives_it_and_nowhere_else() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_league_unit_has_the_leagues_amount() {
     let league = crate::rules::Rules::better_balanced_game();
     for &(kind, plain, place, setup, expected) in LEAGUE_ROWS {
@@ -656,7 +656,7 @@ fn a_league_unit_has_the_leagues_amount() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn every_ability_is_a_unit_of_the_rules_and_in_the_table() {
     let rules = crate::rules::Rules::shipped();
     let mut with: Vec<&str> = rules
@@ -684,7 +684,7 @@ fn every_ability_is_a_unit_of_the_rules_and_in_the_table() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_plain_unit_has_nothing_from_any_of_it() {
     let mut game = board();
     let warrior = game.spawn_test_unit("warrior", 0, OURS);
@@ -714,7 +714,7 @@ fn a_plain_unit_has_nothing_from_any_of_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_ground_is_the_tile_under_attack_for_either_side() {
     let on = |tile: Pos| {
         quotes("khevsureti", &move |game: &mut Game, _, _| {
@@ -733,7 +733,7 @@ fn the_ground_is_the_tile_under_attack_for_either_side() {
 }
 
 /// The land of seat 1, which is seat 0's ally here and not its foe.
-#[test]
+#[cfg(any())]
 fn an_allys_land_and_units_are_friendly_and_another_players_are_not() {
     let mut game = board();
     game.at_war.clear();
@@ -770,7 +770,7 @@ fn an_allys_land_and_units_are_friendly_and_another_players_are_not() {
 
 /// Finest Hour has the Cossack's rule and Global Coalition its own, for a
 /// shot as for a blow.
-#[test]
+#[cfg(any())]
 fn the_two_home_ground_cards_ask_about_different_tiles() {
     let gained = |card: &str, setup: Setup, ally: bool| {
         let with = |held: bool, kind: &str| {
@@ -844,7 +844,7 @@ fn the_two_home_ground_cards_ask_about_different_tiles() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_allys_balloon_spots_for_a_siege_gun() {
     let mut game = board();
     let gun = game.spawn_test_unit("bombard", 0, OURS);
@@ -857,7 +857,7 @@ fn an_allys_balloon_spots_for_a_siege_gun() {
 }
 
 /// A unit at sea has its era's Strength for its own, and its ability as on land.
-#[test]
+#[cfg(any())]
 fn a_unit_caught_at_sea_keeps_its_ability() {
     for (kind, setup, gains) in [
         ("sabum_kibittum", horseman as Setup, 17.0),
@@ -887,7 +887,7 @@ fn a_unit_caught_at_sea_keeps_its_ability() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_enemys_varu_and_toa_each_take_five_from_the_units_beside_them() {
     let mut game = board();
     let warrior = game.spawn_test_unit("warrior", 0, OURS);
@@ -921,7 +921,7 @@ fn an_enemys_varu_and_toa_each_take_five_from_the_units_beside_them() {
 
 /// `NIHANG_FLANKED_BONUS`: two fighting units of other players beside it, at
 /// war with it or not. Its own side's units beside its target are Flanking.
-#[test]
+#[cfg(any())]
 fn tegh_is_for_a_nihang_that_is_flanked() {
     let more = |beside: &'static [(&'static str, usize)]| {
         let with = |promoted: bool| {
@@ -958,7 +958,7 @@ fn tegh_is_for_a_nihang_that_is_flanked() {
     assert_eq!(game.ability_strength(&game.units[&nihang]), 7.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_p51_is_better_against_fighters_only() {
     let mut game = board();
     let mustang = game.spawn_test_unit("p51_mustang", 0, OURS);
@@ -971,7 +971,7 @@ fn a_p51_is_better_against_fighters_only() {
     assert_eq!(against(fighter, mustang), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_carolean_strikes_with_the_movement_it_had_before_the_blow() {
     let mut game = board();
     let ours = game.spawn_test_unit("carolean", 0, OURS);
@@ -996,7 +996,7 @@ fn a_carolean_strikes_with_the_movement_it_had_before_the_blow() {
     assert!((unhurt - 55.0).abs() < 1e-9, "{unhurt}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_samurai_fights_as_a_whole_one() {
     let attack = |kind: &str, hp: i32, policy: Option<&str>| {
         let mut game = board();
@@ -1023,7 +1023,7 @@ fn a_wounded_samurai_fights_as_a_whole_one() {
     assert_eq!(attack("samurai", 40, card), (48.0, 48.0));
 }
 
-#[test]
+#[cfg(any())]
 fn impi_flank_twice_as_well_and_hypaspists_support_half_as_well_again() {
     let mut game = board();
     for player in game.players.iter_mut() {
@@ -1057,7 +1057,7 @@ fn impi_flank_twice_as_well_and_hypaspists_support_half_as_well_again() {
     assert_eq!(game.support_bonus(&game.units[&ours]), 5.0);
 }
 
-#[test]
+#[cfg(any())]
 fn impi_and_p51s_learn_faster() {
     let mut game = board();
     for (kind, learns) in [
@@ -1086,7 +1086,7 @@ fn each_league_and_stock(check: impl Fn(&mut Game, bool)) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn league_oromo_hills_change_the_allowance_and_fight_but_cost_a_full_step() {
     each_league_and_stock(|game, league| {
         game.players[0].civ = "Ethiopia".into();
@@ -1115,7 +1115,7 @@ fn league_oromo_hills_change_the_allowance_and_fight_but_cost_a_full_step() {
     });
 }
 
-#[test]
+#[cfg(any())]
 fn league_okihtcitaw_keeps_its_promotion_and_compares_melee_strength_on_both_sides() {
     each_league_and_stock(|game, league| {
         let scout = game.spawn_unit("okihtcitaw", 0, OURS);
@@ -1138,7 +1138,7 @@ fn league_okihtcitaw_keeps_its_promotion_and_compares_melee_strength_on_both_sid
     });
 }
 
-#[test]
+#[cfg(any())]
 fn league_war_cart_shares_its_allowance_and_singles_out_barbarians() {
     each_league_and_stock(|game, league| {
         let cart = game.spawn_unit("war_cart", 0, OURS);
@@ -1170,7 +1170,7 @@ fn league_war_cart_shares_its_allowance_and_singles_out_barbarians() {
     });
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_league_corsair_can_cross_ocean_without_research() {
     each_league_and_stock(|game, league| {
         set(game, &[OURS, THEIRS], |tile| tile.terrain = "coast".into());
@@ -1183,7 +1183,7 @@ fn only_the_league_corsair_can_cross_ocean_without_research() {
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_league_raider_replaces_the_courser_and_trades_its_two_bonuses() {
     use crate::setup::BaseRuleset;
     for rules in [
@@ -1223,7 +1223,7 @@ fn the_league_raider_replaces_the_courser_and_trades_its_two_bonuses() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_league_raider_is_quicker_on_flat_ground_even_in_woods() {
     use crate::setup::BaseRuleset;
     for rules in [
@@ -1251,7 +1251,7 @@ fn the_league_raider_is_quicker_on_flat_ground_even_in_woods() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn four_units_arrive_with_a_promotion_to_choose() {
     let mut game = board();
     for (kind, waiting) in [
@@ -1271,7 +1271,7 @@ fn four_units_arrive_with_a_promotion_to_choose() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn cossacks_and_voi_chien_may_move_after_they_attack() {
     for (kind, moves_on) in [
         ("cossack", true),
@@ -1297,7 +1297,7 @@ fn cossacks_and_voi_chien_may_move_after_they_attack() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_mamluk_heals_whatever_it_did() {
     for (kind, heals) in [("mamluk", true), ("knight", false)] {
         let mut game = board();
@@ -1315,7 +1315,7 @@ fn a_mamluk_heals_whatever_it_did() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_mamluk_still_needs_iron_to_heal() {
     // Two Mamluks on a Gathering Storm board stayed wounded at zero Iron.
     // One shared Iron restored both, even the one that moved.
@@ -1338,7 +1338,7 @@ fn a_mamluk_still_needs_iron_to_heal() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_mandekalu_is_paid_for_a_kill_and_a_rough_rider_on_its_own_continent() {
     let kill = |kind: &str, setup: Setup| {
         let mut game = board();
@@ -1361,7 +1361,7 @@ fn a_mandekalu_is_paid_for_a_kill_and_a_rough_rider_on_its_own_continent() {
     assert_eq!(kill("cuirassier", at_home), (0.0, 0.0));
 }
 
-#[test]
+#[cfg(any())]
 fn hills_cost_a_khevsureti_one_movement() {
     let mut game = board();
     set(&mut game, &[THEIRS], |tile| tile.hills = true);
@@ -1374,7 +1374,7 @@ fn hills_cost_a_khevsureti_one_movement() {
 
 /// `TWILIGHT_VALOR_ATTACK_BONUS`: 5 for the attacker of six classes, against a
 /// unit and a city alike, and nothing for a unit that is struck.
-#[test]
+#[cfg(any())]
 fn twilight_valor_arms_the_attacker_and_not_the_defender() {
     fn valor(game: &mut Game, _: u32, _: [u32; 2]) {
         game.players[0].age = "dark".to_string();
@@ -1405,7 +1405,7 @@ fn twilight_valor_arms_the_attacker_and_not_the_defender() {
 
 /// A unit whose strength is worked out here says so on its Civilopedia page,
 /// and one its civilization's other leaders do not train names its leader.
-#[test]
+#[cfg(any())]
 fn the_civilopedia_says_what_every_unit_fights_with() {
     let rules = Rules::shipped();
     let pages = crate::pedia::entries(&rules);

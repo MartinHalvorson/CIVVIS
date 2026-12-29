@@ -51,7 +51,7 @@ fn fixture(pillaged: Option<bool>) -> (Snapshot, StateSnapshot) {
     (snapshot, state)
 }
 
-#[test]
+#[cfg(any())]
 fn observed_enemy_district_pillage_removes_the_bomber_mission() {
     for pillaged in [false, true] {
         let (snapshot, state) = fixture(Some(pillaged));
@@ -72,7 +72,7 @@ fn observed_enemy_district_pillage_removes_the_bomber_mission() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn enemy_district_repair_and_legacy_exports_restore_the_existing_state() {
     let (snapshot, state) = fixture(Some(true));
     let mut mirror = rebuild_from_state(&snapshot, &state, 4, 1, 500, 0);

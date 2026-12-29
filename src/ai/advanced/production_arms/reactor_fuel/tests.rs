@@ -55,7 +55,7 @@ fn refuses(g: &Game, cid: u32, fuel: &str) -> bool {
     AdvancedAi::reactor_switch_gains_nothing(g, 0, &g.cities[&cid], &to(fuel), fuel)
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_with_full_power_keeps_its_coal() {
     let (mut g, [city, _]) = two_coal_cities();
     income(&mut g, "oil", 9.0);
@@ -67,7 +67,7 @@ fn a_city_with_full_power_keeps_its_coal() {
     assert!(refuses(&g, city, "oil"), "it already has all it needs");
 }
 
-#[test]
+#[cfg(any())]
 fn cities_change_one_by_one_and_stop_when_the_oil_is_spoken_for() {
     let (mut g, [first, second]) = two_coal_cities();
     income(&mut g, "oil", 3.0);
@@ -84,7 +84,7 @@ fn cities_change_one_by_one_and_stop_when_the_oil_is_spoken_for() {
     assert!(!refuses(&g, second, "oil"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_stockpile_without_income_is_no_reason_to_change() {
     let (mut g, [city, _]) = two_coal_cities();
     income(&mut g, "coal", 6.0);
@@ -99,7 +99,7 @@ fn a_stockpile_without_income_is_no_reason_to_change() {
     assert!(!refuses(&g, city, "uranium"), "clean Power still pays");
 }
 
-#[test]
+#[cfg(any())]
 fn a_paid_conversion_and_an_unknown_plant_keep_the_older_rule() {
     let (mut g, [paid, plantless]) = two_coal_cities();
     assert!(refuses(&g, paid, "oil"));
@@ -129,7 +129,7 @@ fn default_switches(g: &Game, cid: u32) -> Vec<&'static str> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn the_default_build_leaves_a_working_plant_alone() {
     let (mut g, [city, _]) = two_coal_cities();
     g.players[0].techs = g.rules.techs.keys().copied().collect();

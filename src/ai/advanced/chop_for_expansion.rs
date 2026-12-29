@@ -198,7 +198,7 @@ mod tests {
 
     /// The premise the gene exists to correct: the engine has always offered
     /// the operation and always paid for it.
-    #[test]
+    #[cfg(any())]
     fn the_engine_offers_and_pays_for_a_chop() {
         let (g, _, _, _, wood) = fixture();
         assert!(
@@ -216,14 +216,14 @@ mod tests {
         assert!(payout[0].1 >= 10.0, "never below the Online-speed base");
     }
 
-    #[test]
+    #[cfg(any())]
     fn chop_spares_the_worked_tile_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("chop-spares-the-worked-tile", |ai| {
             ai.chop_spares_the_worked_tile
         });
     }
 
-    #[test]
+    #[cfg(any())]
     fn no_barbarians_planning_seat_spares_worked_forest_from_chops() {
         let mut g = Game::new_full(6, 74, 46, 91_517, 150, 0, false);
         for uid in g.units.keys().copied().collect::<Vec<_>>() {

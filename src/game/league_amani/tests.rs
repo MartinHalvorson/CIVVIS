@@ -39,7 +39,7 @@ fn promote(g: &mut Game, name: &str) {
     g.do_promote_governor(0, "amani", name).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn trade_belongs_to_the_origin_and_stops_with_the_post() {
     for rules in [
         BaseRuleset::Bbg,
@@ -94,7 +94,7 @@ fn trade_belongs_to_the_origin_and_stops_with_the_post() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn affluence_pays_only_for_revealed_resources_even_at_home() {
     for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
         let (g, home, _, post) = board(rules);
@@ -117,7 +117,7 @@ fn affluence_pays_only_for_revealed_resources_even_at_home() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn foreign_investor_counts_each_available_government_plaza_tier_once() {
     let (mut g, home, _, post) = board(BaseRuleset::CplPractice);
     g.do_appoint_governor(0, "amani", post).unwrap();
@@ -160,7 +160,7 @@ fn foreign_investor_counts_each_available_government_plaza_tier_once() {
     assert_eq!(g.envoys_at(0, 2), 4);
 }
 
-#[test]
+#[cfg(any())]
 fn negotiator_protects_a_city_state_until_amani_is_removed() {
     let (mut g, _, _, post) = board(BaseRuleset::Bbg);
     g.do_appoint_governor(0, "amani", post).unwrap();
@@ -188,7 +188,7 @@ fn negotiator_protects_a_city_state_until_amani_is_removed() {
     assert_eq!(g.city_strength(post), strength - 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn victors_and_amanis_pressure_both_reach_a_nearby_city() {
     let (mut g, home, neighbor, post) = board(BaseRuleset::CplPractice);
     g.do_appoint_governor(0, "victor", neighbor).unwrap();

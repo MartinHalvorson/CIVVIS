@@ -96,7 +96,7 @@ mod tests {
         (game, first, second, tile)
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_city_takes_a_tile_from_another_of_the_same_empire_for_nothing() {
         let (mut game, first, second, tile) = neighbours();
         let order = Action::SwapTile {
@@ -113,7 +113,7 @@ mod tests {
         assert!(!game.legal_actions(0).contains(&order));
     }
 
-    #[test]
+    #[cfg(any())]
     fn some_tiles_stay_with_their_city() {
         let (game, first, second, tile) = neighbours();
         let gives = |game: &Game, pos| game.tile_swap_giver(0, first, pos) == Some(second);

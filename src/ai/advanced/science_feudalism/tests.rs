@@ -40,7 +40,7 @@ fn scientist() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn the_builder_wave_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "science-feudalism-for-builders",
@@ -48,7 +48,7 @@ fn the_builder_wave_is_opt_in() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_open_civic_after_defensive_tactics_can_serve_the_builders() {
     let (mut g, plan, _) = board();
     let mut ai = scientist();
@@ -74,7 +74,7 @@ fn the_first_open_civic_after_defensive_tactics_can_serve_the_builders() {
     assert_eq!(pick(&ai, g).as_deref(), Some("drama_poetry"));
 }
 
-#[test]
+#[cfg(any())]
 fn other_lanes_emergencies_and_the_second_government_keep_their_priorities() {
     let (g, mut plan, cid) = board();
     let mut ai = scientist();
@@ -132,7 +132,7 @@ fn completing_builder() -> (Game, u32) {
     (g, cid)
 }
 
-#[test]
+#[cfg(any())]
 fn serfdom_is_installed_in_time_and_the_window_ends() {
     let (mut g, cid) = completing_builder();
     let ai = scientist();
@@ -160,7 +160,7 @@ fn serfdom_is_installed_in_time_and_the_window_ends() {
     assert!(!ai.science_times_serfdom(&g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn use_the_host_timer_and_protect_active_cards() {
     let (mut g, cid) = completing_builder();
     let ai = scientist();

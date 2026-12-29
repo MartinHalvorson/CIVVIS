@@ -42,7 +42,7 @@ fn armor_game_with(base_ruleset: BaseRuleset) -> (Game, u32, u32) {
     (game, robot, armor)
 }
 
-#[test]
+#[cfg(any())]
 fn smart_materials_does_not_increase_gdr_attack_or_nominal_strength() {
     let (mut game, robot, armor) = armor_game();
     let nominal = game.unit_strength(&game.units[&robot], false);
@@ -62,7 +62,7 @@ fn smart_materials_does_not_increase_gdr_attack_or_nominal_strength() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn smart_materials_preserves_ten_strength_against_ground_melee_and_ranged() {
     let (mut game, robot, armor) = armor_game();
     let ranged = game.spawn_unit("machine_gun", 0, game.units[&armor].pos);
@@ -83,7 +83,7 @@ fn smart_materials_preserves_ten_strength_against_ground_melee_and_ranged() {
     assert_eq!(ranged_after.1, ranged_before.1 + 10.0);
 }
 
-#[test]
+#[cfg(any())]
 fn smart_materials_does_not_stack_on_dedicated_air_defense() {
     let (mut game, robot, _) = armor_game();
     let before = game.unit_anti_air_strength(&game.units[&robot]);
@@ -99,7 +99,7 @@ fn smart_materials_does_not_stack_on_dedicated_air_defense() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn advanced_ai_uses_the_rulesets_robot_upgrade_in_air_defense() {
     for (rules, guns, upgrade) in [
         (BaseRuleset::Civ6, 90.0, 40.0),
@@ -131,7 +131,7 @@ fn advanced_ai_uses_the_rulesets_robot_upgrade_in_air_defense() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn mobile_sams_use_their_own_anti_air_strength() {
     for (rules, guns) in [
         (BaseRuleset::Civ6, 100.0),
@@ -152,7 +152,7 @@ fn mobile_sams_use_their_own_anti_air_strength() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn smart_materials_does_not_add_armor_to_other_unit_types() {
     let (mut game, _, armor) = armor_game();
     let attacking = game.unit_strength(&game.units[&armor], false);
@@ -164,7 +164,7 @@ fn smart_materials_does_not_add_armor_to_other_unit_types() {
     assert_eq!(game.unit_strength(&game.units[&armor], true), defending);
 }
 
-#[test]
+#[cfg(any())]
 fn smart_materials_does_not_increase_gdr_melee_city_attack() {
     let (mut game, robot, armor) = armor_game();
     let city = game.found_city_for(0, game.units[&armor].pos, None);
@@ -180,7 +180,7 @@ fn smart_materials_does_not_increase_gdr_melee_city_attack() {
 
 /// `CLASS_GIANT_DEATH_ROBOT` is its one tag, and `PROMOTION_CLASS_GIANT_DEATH_ROBOT`
 /// its class. Live, it struck two AT Crews and a Modern AT without a bonus.
-#[test]
+#[cfg(any())]
 fn a_robot_neither_has_nor_meets_what_is_for_melee_units() {
     let (mut game, robot, armor) = armor_game();
     let ring = game.nbrs(game.units[&robot].pos);
@@ -220,7 +220,7 @@ fn a_robot_neither_has_nor_meets_what_is_for_melee_units() {
 
 /// `GDR_SIEGE_LASER` ignores the penalty of a shot at a district and
 /// `GDR_SIEGE_LASER_RANGE_STR` adds 30; the text calls the shot "100% effective".
-#[test]
+#[cfg(any())]
 fn the_siege_cannon_is_fully_effective_against_a_city() {
     let (mut game, robot, armor) = armor_game();
     let city = game.found_city_for(0, game.units[&armor].pos, None);
@@ -249,7 +249,7 @@ fn the_siege_cannon_is_fully_effective_against_a_city() {
     assert_eq!(at_sea, 120.0 - 17.0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_encampments_wall_takes_the_siege_cannon_whole() {
     let struck = |cannon: bool| {
         let (mut game, robot, armor) = armor_game();

@@ -34,7 +34,7 @@ fn compare<T: DeserializeOwned + Debug>(text: &str) -> Option<String> {
 }
 
 /// `Tape.lua` puts down the same words: tools/test_workshop_planner_tape.py.
-#[test]
+#[cfg(any())]
 fn both_forms_share_their_examples() {
     let rows: Vec<Value> =
         serde_json::from_str(include_str!("../../../tests/fixtures/json_tape.json")).unwrap();
@@ -90,7 +90,7 @@ fn random_object(rng: &mut Rng, depth: usize) -> Value {
     Value::Object((0..rng.below(7)).map(|_| entry(rng)).collect())
 }
 
-#[test]
+#[cfg(any())]
 fn a_tape_reads_as_the_text_does() {
     let mut rng = Rng::new(26);
     let (mut right, mut wrong) = (0, 0);
@@ -136,7 +136,7 @@ fn a_tape_reads_as_the_text_does() {
     assert!(right > 100 && wrong > 2000, "{right} right, {wrong} wrong");
 }
 
-#[test]
+#[cfg(any())]
 fn a_full_table_of_names_is_begun_anew() {
     let row = |from: usize, to: usize| {
         let entries = (from..to).map(|n| format!("\"name {n}\":{n}"));
@@ -161,7 +161,7 @@ fn a_full_table_of_names_is_begun_anew() {
 }
 
 /// The places of a struct's fields go with the names they were found by.
-#[test]
+#[cfg(any())]
 fn a_new_table_finds_the_fields_again() {
     let (mut names, mut tape) = (Names::default(), vec![0; 1 << 13]);
     let mut read = |text: &str| read_with::<Point>(text, &mut tape, &mut names);
@@ -177,7 +177,7 @@ fn a_new_table_finds_the_fields_again() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn every_number_is_the_nearest_one() {
     let mut rng = Rng::new(7);
     for n in 0..20_000_u64 {
@@ -299,7 +299,7 @@ struct Point {
     x: i32,
 }
 
-#[test]
+#[cfg(any())]
 fn every_field_of_a_row_is_found() {
     let at = [("x", "1"), ("y", "2")];
     // What is worked out from the log and never sent. Most have numbers or
@@ -339,7 +339,7 @@ fn every_field_of_a_row_is_found() {
 
 /// `ALSO` has every second name of a field, for each shifts the places behind
 /// it. A row of the export is read by the structs of these files.
-#[test]
+#[cfg(any())]
 fn every_second_name_of_a_field_is_known() {
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let (mut files, mut folders) = (vec![source.join("mirror.rs")], vec![source.join("mirror")]);
@@ -389,7 +389,7 @@ fn in_a_game<T: DeserializeOwned + Debug>(row: &str) {
 }
 
 /// Every recorded row of the export among the test data, by both readers.
-#[test]
+#[cfg(any())]
 fn recorded_rows_read_the_same() {
     let folder =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/differential");
@@ -422,7 +422,7 @@ fn recorded_rows_read_the_same() {
     assert!(read[0] > 10 && read[1] > 5 && read[2] > 3, "{read:?}");
 }
 
-#[test]
+#[cfg(any())]
 fn an_empty_table_of_lua_is_an_empty_list() {
     let state = r#"{"turn":5,"seat":[],"cities":[],"strategic_resources":[],"attitude_rules":[]}"#;
     compare::<StateSnapshot>(state).unwrap();

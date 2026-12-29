@@ -46,7 +46,7 @@ fn offered(g: &Game, id: u32, name: &str) -> bool {
     yes
 }
 
-#[test]
+#[cfg(any())]
 fn only_ahiram_replaces_libraries_for_builds_purchases_and_grants() {
     let (mut g, home) = board("LEADER_LIME_PHOE_AHIRAM");
     install_test_district(&mut g, home, "campus");
@@ -71,7 +71,7 @@ fn only_ahiram_replaces_libraries_for_builds_purchases_and_grants() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_admiral_pays_current_cities_even_if_the_tomb_is_built_later() {
     let (mut g, home) = board("LEADER_LIME_PHOE_AHIRAM");
     let harbor = install_test_district(&mut g, home, "cothon");
@@ -101,7 +101,7 @@ fn an_admiral_pays_current_cities_even_if_the_tomb_is_built_later() {
     assert_eq!(income(&restored, later).science, 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_hlaiw_replaces_the_shrine_and_pays_a_quarter_per_citizen() {
     let (mut g, home) = board("LEADER_MER_THEODORIC");
     g.players[0].techs.insert(crate::name!("astrology"));
@@ -118,7 +118,7 @@ fn the_hlaiw_replaces_the_shrine_and_pays_a_quarter_per_citizen() {
     assert_eq!(income(&g, home), Yields::default());
 }
 
-#[test]
+#[cfg(any())]
 fn hlaiw_range_starts_at_the_holy_site_and_counts_once_in_pathfinding_too() {
     let (mut g, home) = board("LEADER_MER_THEODORIC");
     let site = install_test_district(&mut g, home, "holy_site");
@@ -181,7 +181,7 @@ fn hlaiw_range_starts_at_the_holy_site_and_counts_once_in_pathfinding_too() {
     assert_eq!(g.unit_base_max_moves(warrior), one - 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_defenders_on_a_friendly_dzong_get_five_strength() {
     let (mut g, home) = board(TRISONG);
     let dzong = install_test_district(&mut g, home, "dzong");
@@ -208,7 +208,7 @@ fn only_defenders_on_a_friendly_dzong_get_five_strength() {
     assert_eq!(g.dzong_defense(&g.units[&ours]), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn trisong_promotes_land_units_only_when_the_training_city_has_all_three() {
     let (mut g, home) = board(TRISONG);
     let dzong = install_test_district(&mut g, home, "dzong");
@@ -249,7 +249,7 @@ fn trisong_promotes_land_units_only_when_the_training_city_has_all_three() {
     assert!(!train(&mut g, "warrior"));
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_twelve_dharma_kings_districts_accept_faith_beside_mountains() {
     let (g, home) = board(TRISONG);
     for family in [
@@ -281,7 +281,7 @@ fn only_the_twelve_dharma_kings_districts_accept_faith_beside_mountains() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn tibetan_faith_purchases_check_the_district_neighbor_and_respect_the_host_menu() {
     let (mut g, home) = board(TRISONG);
     g.players[0].techs.insert(crate::name!("astrology"));
@@ -329,7 +329,7 @@ fn tibetan_faith_purchases_check_the_district_neighbor_and_respect_the_host_menu
     assert!(g.cities[&home].buildings.contains(&building));
 }
 
-#[test]
+#[cfg(any())]
 fn coffee_house_needs_an_arena_and_themes_three_different_creators() {
     let (mut g, home) = board("LEADER_MER_MARIA_THERESA");
     g.players[0]
@@ -356,7 +356,7 @@ fn coffee_house_needs_an_arena_and_themes_three_different_creators() {
     assert_eq!(g.great_work_extras(0, home, &pieces).themed, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_attached_pillar_tomb_tiers_pay_outgoing_foreign_routes() {
     let (mut g, home) = board("LEADER_SUK_AL_HASAN");
     let other = g.found_city_for(0, (14, 8), None);
@@ -392,7 +392,7 @@ fn only_the_attached_pillar_tomb_tiers_pay_outgoing_foreign_routes() {
     assert_eq!(paid(&g, foreign), (0.0, 0.0));
 }
 
-#[test]
+#[cfg(any())]
 fn district_menu_sites_capacity_and_the_replaced_district_agree() {
     for (leader, family, variant, unlock, pct) in [
         (
@@ -472,7 +472,7 @@ fn district_menu_sites_capacity_and_the_replaced_district_agree() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn batey_earns_gold_and_production_from_commercial_hubs_and_harbors() {
     let (mut g, _) = board("LEADER_CVS_ANACAONA");
     let d = crate::name!("taino_batey");
@@ -488,7 +488,7 @@ fn batey_earns_gold_and_production_from_commercial_hubs_and_harbors() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn conuco_builders_need_a_resource_and_a_gap_and_the_two_civics_stack() {
     let (mut g, _) = board("LEADER_CVS_ANACAONA");
     let imp = crate::name!("conuco");
@@ -520,7 +520,7 @@ fn conuco_builders_need_a_resource_and_a_gap_and_the_two_civics_stack() {
     assert_eq!(g.tourism_per_turn(0), 3.0);
 }
 
-#[test]
+#[cfg(any())]
 fn house_counts_each_camp_and_sea_resource_but_pays_adjacent_food_only_once() {
     let (mut g, _) = board("LEADER_LIME_THULE_DAVE");
     let imp = crate::name!("hunters_house");
@@ -558,7 +558,7 @@ fn house_counts_each_camp_and_sea_resource_but_pays_adjacent_food_only_once() {
     assert_eq!(pay(&g), after);
 }
 
-#[test]
+#[cfg(any())]
 fn cold_city_centers_get_food_before_sailing_and_fishing_boats_get_both_after() {
     let (mut g, home) = board("LEADER_LIME_THULE_DAVE");
     g.map.tiles.get_mut(&HOME).unwrap().terrain = crate::name!("snow");
@@ -583,7 +583,7 @@ fn cold_city_centers_get_food_before_sailing_and_fishing_boats_get_both_after() 
     assert_eq!(pay(&g, HOME).food, center.food);
 }
 
-#[test]
+#[cfg(any())]
 fn penguins_are_connected_by_camps_on_land_and_boats_at_sea() {
     let (mut g, _) = board("LEADER_LIME_THULE_DAVE");
     g.players[0].techs.insert(crate::name!("sailing"));

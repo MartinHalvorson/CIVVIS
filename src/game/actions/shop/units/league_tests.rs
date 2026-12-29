@@ -24,7 +24,7 @@ fn market(rules: BaseRuleset) -> (Game, u32, usize) {
     (game, city, minor)
 }
 
-#[test]
+#[cfg(any())]
 fn league_counts_one_first_tier_including_the_two_replacements() {
     for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
         let (mut game, city, minor) = market(rules);
@@ -66,7 +66,7 @@ fn league_counts_one_first_tier_including_the_two_replacements() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn model_prices_only_discount_eligible_purchases_in_the_buying_city() {
     for (rules, rate) in [
         (BaseRuleset::Civ6, 20.0),

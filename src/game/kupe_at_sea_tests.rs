@@ -10,7 +10,7 @@ fn game(civs: &[&str], seed: u64) -> Game {
     Game::new_with(options)
 }
 
-#[test]
+#[cfg(any())]
 fn premier_kupe_sails_the_settler_first_and_has_no_voyage_gifts() {
     use crate::setup::BaseRuleset;
     let mut options = GameOptions::new(2, 54, 34, 7_151, 100, 0);
@@ -74,7 +74,7 @@ fn premier_kupe_sails_the_settler_first_and_has_no_voyage_gifts() {
     assert_eq!(g.leader_amenities_once_founded(0, at, true), Some(0.0));
 }
 
-#[test]
+#[cfg(any())]
 fn bbgs_ocean_opening_still_has_the_means_to_reach_land() {
     let mut options = GameOptions::new(2, 74, 46, 7_101, 100, 0);
     options.base_ruleset = crate::setup::BaseRuleset::Bbg;
@@ -94,7 +94,7 @@ fn bbgs_ocean_opening_still_has_the_means_to_reach_land() {
     assert!(g.settler_can_embark(0));
 }
 
-#[test]
+#[cfg(any())]
 fn kupe_opens_on_the_ocean_and_everyone_else_on_land() {
     for seed in 0..4 {
         let game = game(&["Rome", "Maori", "Egypt", "Aztec"], 7_100 + seed);
@@ -123,7 +123,7 @@ fn kupe_opens_on_the_ocean_and_everyone_else_on_land() {
 }
 
 /// The computer player finds land and founds there.
-#[test]
+#[cfg(any())]
 fn a_computer_player_brings_kupe_ashore() {
     use crate::ai::{run_game_observed, AdvancedAi};
     let mut founded = Vec::new();

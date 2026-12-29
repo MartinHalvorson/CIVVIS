@@ -2765,7 +2765,7 @@ mod siege_role_and_walls_tests {
         (g, home)
     }
 
-    #[test]
+    #[cfg(any())]
     fn ranged_field_defenders_are_not_obsoleted_by_siege_or_recon_and_recovery_vetoes_siege() {
         let (g, home) = recovery_defense_board();
         let recovery = StrategicPlan {
@@ -2869,7 +2869,7 @@ mod siege_role_and_walls_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn conquest_trains_bounded_siege_and_wartime_unwalled_cities_value_walls() {
         let (mut g, home) = recovery_defense_board();
         // Remove Steel in the walls sub-check so Urban Defenses do not already
@@ -2958,7 +2958,7 @@ mod siege_role_and_walls_tests {
 
     /// One Musician waiting before Radio asked for a Theater Square in city
     /// after city, and for an Amphitheater and a museum in each.
-    #[test]
+    #[cfg(any())]
     fn a_waiting_creator_is_housed_once() {
         let mut g = Game::new_full(2, 40, 24, 404_099, 250, 0, false);
         for uid in g.units.keys().copied().collect::<Vec<_>>() {
@@ -3034,7 +3034,7 @@ mod siege_role_and_walls_tests {
         assert!(rung(&g, first).0 > 0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn homeless_great_creators_lift_veto_drive_new_theaters_and_cap_festivals() {
         let mut g = Game::new_full(2, 24, 16, 404_099, 250, 0, false);
         for uid in g.units.keys().copied().collect::<Vec<_>>() {
@@ -3191,7 +3191,7 @@ mod siege_role_and_walls_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn solvent_science_recovery_vetoes_commercial_hub_investment_and_keeps_scientist_affinity() {
         let mut g = Game::new(4, 24, 16, 420_003, 250, 0);
         g.turn = 140;

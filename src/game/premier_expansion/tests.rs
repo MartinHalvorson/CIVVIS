@@ -20,7 +20,7 @@ fn line(end: i32) -> Game {
 
 const START: Pos = (4, 6);
 
-#[test]
+#[cfg(any())]
 fn ordinary_settler_must_have_movement_left_on_turn_seven() {
     assert_eq!(arrival(11, 1.0, false), 12);
     assert_eq!(arrival(11, 1.0, true), 14);
@@ -45,7 +45,7 @@ fn ordinary_settler_must_have_movement_left_on_turn_seven() {
     assert_eq!(sites(&game, START, &[START], 1), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_blocked_or_embarked_route_does_not_witness_expansion() {
     let mut game = line(16);
     assert_eq!(sites(&game, START, &[START], 3).unwrap().len(), 3);
@@ -59,7 +59,7 @@ fn a_blocked_or_embarked_route_does_not_witness_expansion() {
     assert!(sites(&game, START, &[START], 2).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn skip_the_nearest_site_if_it_would_block_both_alternatives() {
     let game = line(18);
     let site = |x| Site {

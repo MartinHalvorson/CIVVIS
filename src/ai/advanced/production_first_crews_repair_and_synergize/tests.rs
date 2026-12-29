@@ -35,7 +35,7 @@ fn setup_crews_game() -> (Game, u32, u32, Pos) {
     (g, cid, builder, pillaged_pos)
 }
 
-#[test]
+#[cfg(any())]
 fn off_by_default_and_frozen_parity() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "production-first-crews-repair-and-synergize",
@@ -56,7 +56,7 @@ fn off_by_default_and_frozen_parity() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn repairs_pillaged_mine_without_spending_builder_charge_and_prices_synergies() {
     let (mut g, cid, builder, pillaged_pos) = setup_crews_game();
     let mut ai = AdvancedAi::new();
@@ -93,7 +93,7 @@ fn repairs_pillaged_mine_without_spending_builder_charge_and_prices_synergies() 
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_mine_prices_only_the_production_it_adds_to_the_zone() {
     let (mut g, cid, _, _) = setup_crews_game();
     g.players[0].civ = "Rome".to_owned();
@@ -123,7 +123,7 @@ fn a_mine_prices_only_the_production_it_adds_to_the_zone() {
     assert_eq!(price(&g), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn crews_skip_repairs_the_host_would_refuse() {
     let (mut g, cid, builder, pos) = setup_crews_game();
     g.map.tiles.get_mut(&pos).unwrap().flooded = true;

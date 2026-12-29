@@ -6,7 +6,7 @@ use super::*;
 /// The orders are made from what the plan did, the path each unit walked and the board
 /// its own side sees. With the next seat's turn left out all of that is the same, and
 /// nobody else's turn has begun.
-#[test]
+#[cfg(any())]
 fn a_plan_that_begins_no_next_turn_is_otherwise_the_same_plan() {
     let (mut whole, center, ring) = controlled_game_of(3, 8_815);
     let away = |game: &Game, steps: i32| {

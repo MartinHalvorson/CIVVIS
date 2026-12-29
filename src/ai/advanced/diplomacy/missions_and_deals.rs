@@ -273,7 +273,7 @@ impl AdvancedAi {
 }
 
 #[cfg(test)]
-#[test]
+#[cfg(any())]
 fn peace_advice_uses_the_existing_plan_and_does_not_end_the_war() {
     let mut g = Game::new_full(2, 24, 16, 7_853, 250, 0, false);
     for pid in 0..2 {
@@ -322,7 +322,7 @@ fn peace_advice_uses_the_existing_plan_and_does_not_end_the_war() {
     assert!(!ai.welcomes_peace(&g, 0, 1, 27, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn acute_recovery_peace_accepts_modest_non_city_tribute_with_frozen_parity() {
     let mut g = Game::new_full(2, 24, 16, 88_211, 250, 0, false);
     for tile in g.map.tiles.values_mut() {

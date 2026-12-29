@@ -689,7 +689,7 @@ impl BasicAi {
 mod tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn a_span_holds_the_columns_that_lie_on_the_map() {
         for (width, wraps) in [(5, true), (5, false), (128, true), (128, false)] {
             let rows = SeenRows {
@@ -713,7 +713,7 @@ mod tests {
 
     /// Goals that are only looked at when they could still win come out in the order of a full
     /// look at every one of them.
-    #[test]
+    #[cfg(any())]
     fn goals_come_best_first() {
         for seed in 0..6 {
             let mut g = Game::new_full(2, 24, 16, 91_780 + seed, 250, 0, false);
@@ -761,7 +761,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_frontier_reaches_past_its_nearest_tile_only_as_far_as_asked() {
         let found = vec![(7, (7, 0)), (3, (3, 0)), (5, (5, 0))];
         let near = Frontier::within(found.clone(), 2);

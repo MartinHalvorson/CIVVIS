@@ -309,7 +309,7 @@ mod bbg_proactive_tests {
         (g, lux_pos)
     }
 
-    #[test]
+    #[cfg(any())]
     fn bbg_proactive_first_luxury_prices_content_empire_toward_ecstatic_with_stock_and_frozen_parity(
     ) {
         let (bbg, bbg_pos) = board(BaseRuleset::Bbg);

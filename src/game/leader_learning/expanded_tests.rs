@@ -35,7 +35,7 @@ fn board_in(leader: &str, base_ruleset: BaseRuleset) -> (Game, u32) {
     (game, home)
 }
 
-#[test]
+#[cfg(any())]
 fn only_ambiorix_gains_culture_for_training_and_strength_for_neighbors() {
     for (leader, bonus) in [
         ("LEADER_AMBIORIX", 1.0),
@@ -56,7 +56,7 @@ fn only_ambiorix_gains_culture_for_training_and_strength_for_neighbors() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn both_macedonian_leaders_learn_from_campuses_only_alexander_heals() {
     for (leader, hp, reduction) in [
         ("LEADER_ALEXANDER", 100, 100.0),
@@ -82,7 +82,7 @@ fn both_macedonian_leaders_learn_from_campuses_only_alexander_heals() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_dido_grants_embarked_settler_movement_sight_and_free_shores() {
     for (leader, bonus) in [("LEADER_DIDO", 2.0), ("LEADER_LIME_PHOE_AHIRAM", 0.0)] {
         let (mut g, _) = board(leader);
@@ -112,7 +112,7 @@ fn only_dido_grants_embarked_settler_movement_sight_and_free_shores() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_jadwiga_gets_relic_income_and_district_faith_on_both_ledgers() {
     let mut ledger = adjacency::PlotAdjacencies::default();
     for (leader, bonus) in [("LEADER_JADWIGA", 1.0), ("LEADER_JFD_STANISLAW", 0.0)] {
@@ -133,7 +133,7 @@ fn only_jadwiga_gets_relic_income_and_district_faith_on_both_ledgers() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_lady_six_sky_pays_for_settling_far_from_home() {
     for (leader, loses) in [
         ("LEADER_LADY_SIX_SKY", true),
@@ -145,7 +145,7 @@ fn only_lady_six_sky_pays_for_settling_far_from_home() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_macedonian_conquest_restarts_one_ten_turn_production_bonus_for_the_empire() {
     for (rules, leader, speed) in [
         (

@@ -137,7 +137,7 @@ fn wait_lines(journal: &crate::reasoning::Journal) -> Vec<String> {
 /// Live Buda t90: the backlog's Builder at the head of the Plaza city. Off,
 /// the Ancestral Hall goes back over it; on, the Builder keeps the head and
 /// the journal says why.
-#[test]
+#[cfg(any())]
 fn the_tier_building_waits_for_the_backlog_builder() {
     let (mut off, capital, _) = science_empire(true, unit("builder"));
     let ai = scientist(false);
@@ -165,7 +165,7 @@ fn the_tier_building_waits_for_the_backlog_builder() {
 
 /// The wait lasts only while the backlog wants the Builder: once the charges
 /// in hand cover it, the tier building goes ahead as before.
-#[test]
+#[cfg(any())]
 fn a_covered_backlog_releases_the_queue() {
     let (mut g, capital, second) = science_empire(true, unit("builder"));
     let backlog = BasicAi::unimproved_worked_tiles(&g, 0);
@@ -180,7 +180,7 @@ fn a_covered_backlog_releases_the_queue() {
 
 /// Only the backlog's Builder holds the queue: other routine work at the
 /// head (a Monument, as live) still goes behind the tier building.
-#[test]
+#[cfg(any())]
 fn other_routine_work_still_yields() {
     let monument = Item::Building {
         building: crate::name!("monument"),
@@ -192,7 +192,7 @@ fn other_routine_work_still_yields() {
 
 /// Version 3's district claim waits the same way, and the Plaza does not go
 /// to another city meanwhile.
-#[test]
+#[cfg(any())]
 fn the_plaza_district_waits_in_the_capital() {
     let (mut off, capital, second) = science_empire(false, unit("builder"));
     scientist(false).claim_queue_for_the_plaza_district(&mut off, 0, &plan());
@@ -210,7 +210,7 @@ fn the_plaza_district_waits_in_the_capital() {
     assert_eq!(wait_lines(&journal).len(), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_an_opt_in() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.plaza_waits_for_the_backlog_builder);

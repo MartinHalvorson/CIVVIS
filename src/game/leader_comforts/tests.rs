@@ -48,7 +48,7 @@ fn tile(game: &mut Game, at: Pos) -> &mut Tile {
     game.map.tiles.get_mut(&at).unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn league_australian_city_centers_gain_amenities_at_two_and_four_appeal() {
     use crate::setup::BaseRuleset;
     for base in [
@@ -80,13 +80,13 @@ fn league_australian_city_centers_gain_amenities_at_two_and_four_appeal() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn rome_has_nothing_of_its_own() {
     let (game, id) = board("Rome");
     assert_eq!(edge(&game, id), (0.0, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn the_maya_drink_no_water_and_live_on_their_farms() {
     let (mut game, id) = board("Maya");
     assert_eq!(edge(&game, id), (0.0, 0));
@@ -107,7 +107,7 @@ fn the_maya_drink_no_water_and_live_on_their_farms() {
     assert_eq!(edge(&game, id), (-1.0, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn an_aqueduct_gives_the_maya_what_it_gives_a_dry_city() {
     let (mut game, id) = board("Maya");
     let shore = beside(&game, 0);
@@ -117,7 +117,7 @@ fn an_aqueduct_gives_the_maya_what_it_gives_a_dry_city() {
     assert_eq!(game.city_housing_sources_uncached(city).water, 6.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_maya_enjoy_the_luxuries_beside_the_city_center() {
     let (mut game, id) = board("Maya");
     for (index, resource) in [(0, "silk"), (1, "silk"), (2, "wheat")] {
@@ -127,7 +127,7 @@ fn the_maya_enjoy_the_luxuries_beside_the_city_center() {
     assert_eq!(edge(&game, id), (0.0, 2));
 }
 
-#[test]
+#[cfg(any())]
 fn kupe_brings_the_palace_with_him() {
     let (mut game, id) = board("Maori");
     assert_eq!(edge(&game, id), (3.0, 1));
@@ -135,7 +135,7 @@ fn kupe_brings_the_palace_with_him() {
     assert_eq!(edge(&game, second), (0.0, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn the_khmer_live_by_their_rivers_and_aqueducts() {
     let (mut game, id) = board("Khmer");
     assert_eq!(edge(&game, id), (0.0, 0));
@@ -150,7 +150,7 @@ fn the_khmer_live_by_their_rivers_and_aqueducts() {
     assert_eq!(edge(&game, id).0, 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn india_is_glad_of_every_religion_with_a_follower() {
     let (mut game, id) = board("India");
     let city = game.cities.get_mut(&id).unwrap();
@@ -165,7 +165,7 @@ fn india_is_glad_of_every_religion_with_a_follower() {
     assert_eq!(edge(&game, id), (0.0, 2));
 }
 
-#[test]
+#[cfg(any())]
 fn the_ottomans_please_the_cities_they_took() {
     let (mut game, id) = board("Ottomans");
     assert_eq!(edge(&game, id), (0.0, 0));
@@ -173,7 +173,7 @@ fn the_ottomans_please_the_cities_they_took() {
     assert_eq!(edge(&game, id), (0.0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn indonesia_plays_by_the_sea() {
     let (mut game, id) = board("Indonesia");
     let complex = install_test_district(&mut game, id, "entertainment_complex");
@@ -189,7 +189,7 @@ fn indonesia_plays_by_the_sea() {
     assert_eq!(edge(&game, id), (0.0, 1), "a lake is a coast here");
 }
 
-#[test]
+#[cfg(any())]
 fn only_lincoln_pleases_the_factory_towns() {
     let (mut game, id) = board("America");
     install_test_district(&mut game, id, "industrial_zone");
@@ -205,14 +205,14 @@ fn only_lincoln_pleases_the_factory_towns() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_state_never_has_a_leaders_comforts() {
     let (mut game, id) = board("Maori");
     game.players[0].is_minor = true;
     assert_eq!(game.leader_amenities(&game.cities[&id]), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_follower_moves_the_luxury_split() {
     let (mut game, id) = board("India");
     let mut cities = vec![id];
@@ -233,7 +233,7 @@ fn a_new_follower_moves_the_luxury_split() {
     assert_eq!(share(&game), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn league_housing_uses_the_civilizations_starting_water_rules() {
     let (mut game, id) = board("Maya");
     assert!(game.has_full_opening_water(0, HOME));

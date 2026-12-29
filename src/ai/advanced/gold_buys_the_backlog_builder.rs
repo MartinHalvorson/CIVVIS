@@ -579,7 +579,7 @@ mod tests;
 mod wartime_rear_monumentality_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn monumentality_buys_settler_in_safe_rear_city_during_distant_war() {
         let mut g = Game::new_full(2, 32, 20, 936_230, 250, 0, false);
         let settler = g

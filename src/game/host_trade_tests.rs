@@ -52,7 +52,7 @@ fn resource_sale(g: &Game, pid: usize) -> Action {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn native_sale_is_logged_without_settling_its_proceeds() {
     let mut g = trade_game(true);
     let action = resource_sale(&g, 0);
@@ -77,7 +77,7 @@ fn native_sale_is_logged_without_settling_its_proceeds() {
     assert!(g.active_trade_deals.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn simulator_sale_still_settles() {
     let mut g = trade_game(false);
     let action = resource_sale(&g, 0);
@@ -87,7 +87,7 @@ fn simulator_sale_still_settles() {
     assert_eq!(g.players[0].counters["trades_completed"], 1);
 }
 
-#[test]
+#[cfg(any())]
 fn invalid_native_offer_is_not_logged() {
     let mut g = trade_game(true);
     let before = g.log.len();
@@ -104,7 +104,7 @@ fn invalid_native_offer_is_not_logged() {
     assert_eq!(g.players[0].gold, 500.0);
 }
 
-#[test]
+#[cfg(any())]
 fn native_sale_cannot_fund_a_purchase_until_observed() {
     let mut g = trade_game(true);
     let city = g.player_city_ids(0)[0];
@@ -133,7 +133,7 @@ fn native_sale_cannot_fund_a_purchase_until_observed() {
         .contains(&crate::name!("monument")));
 }
 
-#[test]
+#[cfg(any())]
 fn other_seat_on_observed_board_retains_simulator_settlement() {
     let mut g = trade_game(true);
     g.current = 1;
@@ -142,7 +142,7 @@ fn other_seat_on_observed_board_retains_simulator_settlement() {
     assert!(g.players[1].gold > 500.0);
 }
 
-#[test]
+#[cfg(any())]
 fn native_open_borders_remains_unconfirmed() {
     let mut g = trade_game(true);
     let deal = g

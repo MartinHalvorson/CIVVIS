@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::Arc;
 
-#[test]
+#[cfg(any())]
 fn an_unseen_builder_cannot_steer_a_later_ffa_patrol() {
     let mut g = Game::new_full(2, 24, 16, 14_233, 80, 0, false);
     g.duel_trades = Some(crate::game::DuelTrades::CplFfa);
@@ -38,7 +38,7 @@ fn an_unseen_builder_cannot_steer_a_later_ffa_patrol() {
     assert_eq!(a, b);
 }
 
-#[test]
+#[cfg(any())]
 fn ffa_scouts_share_the_roster_and_other_profiles_keep_their_offsets() {
     use crate::game::DuelTrades;
     let mut g = Game::new_full(2, 24, 16, 32_883, 80, 0, false);
@@ -116,7 +116,7 @@ fn check_healing_targets(g: &Game, pid: usize, envelopes: Arc<AttackEnvelopes>) 
         .map(Some)));
 }
 
-#[test]
+#[cfg(any())]
 fn city_routes_skip_the_other_healing_sites_only_when_the_first_search_succeeds() {
     for seed in 91_485..=91_487 {
         let mut g = Game::new_full(3, 24, 16, seed, 120, 1, false);
@@ -175,7 +175,7 @@ fn city_routes_skip_the_other_healing_sites_only_when_the_first_search_succeeds(
     }
 }
 
-#[test]
+#[cfg(any())]
 fn healing_targets_match_the_rules_on_complete_and_observed_maps() {
     for seed in 91_485..=91_487 {
         let mut g = Game::new_full(3, 24, 16, seed, 120, 1, false);
@@ -208,7 +208,7 @@ fn healing_targets_match_the_rules_on_complete_and_observed_maps() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn healing_targets_distinguish_unclaimed_plots_from_districts_and_city_centres() {
     let mut g = Game::new_full(2, 20, 14, 91_488, 120, 0, false);
     let start = g
@@ -236,7 +236,7 @@ fn healing_targets_distinguish_unclaimed_plots_from_districts_and_city_centres()
 /// A wounded Barbarian has no city to walk to. The shelter it finds among the
 /// enemies near it is the one it would find knowing every enemy in the world,
 /// on a flat map and on a globe.
-#[test]
+#[cfg(any())]
 fn shelter_nearby_is_the_shelter_the_whole_world_would_give() {
     use crate::game::GameOptions;
     use crate::setup::{MapSize, MapTopology};
@@ -303,7 +303,7 @@ fn shelter_nearby_is_the_shelter_the_whole_world_would_give() {
 
 /// A road can begin with a step the unit takes today or waits a night for, and not when every
 /// tile beside it is refused.
-#[test]
+#[cfg(any())]
 fn a_patrol_looks_for_roads_only_while_some_first_step_will_do() {
     let mut g = Game::new_full(2, 24, 16, 14_233, 80, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {

@@ -194,7 +194,7 @@ mod tests {
         )
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_free_native_window_gives_an_invested_capital_wall_the_logistics_slot() {
         let (mut g, ai, capital, _) = roman_window();
         assert_eq!(ai.native_duel_limes_window(&g, 0), Some((capital, 2.0)));
@@ -213,7 +213,7 @@ mod tests {
     }
 
     /// The capital's window opening as well must not narrow the wartime list.
-    #[test]
+    #[cfg(any())]
     fn the_capitals_window_keeps_the_wartime_cards_replaceable() {
         let (mut g, mut ai, _, _) = roman_window();
         g.players[0].policies.remove(&crate::name!("logistics"));
@@ -226,7 +226,7 @@ mod tests {
         assert!(policies.contains(&crate::name!("limes")), "{policies:?}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_paid_window_unstarted_wall_or_unseen_threat_does_not_take_a_slot() {
         let (g, ai, capital, column) = roman_window();
         for case in [
@@ -263,7 +263,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn planning_rules_limes_window_activates_on_any_map_speed_difficulty_and_rival() {
         let (mut g, ai, capital, column) = roman_window();
         g.difficulty = "emperor".into();

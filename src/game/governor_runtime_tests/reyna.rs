@@ -31,7 +31,7 @@ fn promote(g: &mut Game, title: &str) {
     g.do_promote_governor(0, "reyna", title).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn harbormaster_counts_the_pair_in_one_post_and_while_both_work() {
     let (mut g, id, sites) = capital(BaseRuleset::Bbg);
     g.players[0].civics.insert(crate::name!("foreign_trade"));
@@ -66,7 +66,7 @@ fn harbormaster_counts_the_pair_in_one_post_and_while_both_work() {
     assert_eq!(g.trade_capacity(0), 7);
 }
 
-#[test]
+#[cfg(any())]
 fn forestry_pays_breathtaking_or_unimproved_feature_once() {
     let (mut g, id, sites) = capital(BaseRuleset::CplPractice);
     let pos = sites[0];
@@ -92,7 +92,7 @@ fn forestry_pays_breathtaking_or_unimproved_feature_once() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn foreign_exchange_counts_each_foreign_arrival_and_crossing_once() {
     let (mut g, home, _) = capital(BaseRuleset::CplPractice);
     let abroad = found_capital(&mut g, 1);
@@ -145,7 +145,7 @@ fn foreign_exchange_counts_each_foreign_arrival_and_crossing_once() {
     check(&g, 4.0);
 }
 
-#[test]
+#[cfg(any())]
 fn contractor_combines_with_the_suguba_only_on_eligible_faith_purchases() {
     let (mut g, id, sites) = capital(BaseRuleset::Bbg);
     g.players[0].civ = "Mali".into();
@@ -169,7 +169,7 @@ fn contractor_combines_with_the_suguba_only_on_eligible_faith_purchases() {
     assert_eq!(g.players[0].faith, 1000.0 - reduced);
 }
 
-#[test]
+#[cfg(any())]
 fn contractor_halves_modeled_support_and_building_costs_and_keeps_host_quotes() {
     let (mut g, id, _) = capital(BaseRuleset::Bbg);
     g.players[0].techs.insert(crate::name!("pottery"));

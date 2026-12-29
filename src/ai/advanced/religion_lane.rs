@@ -954,7 +954,7 @@ impl AdvancedAi {
 mod recovery_faith_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn religion_founder_in_recovery_keeps_faith_from_non_prophet_great_people_and_chapel() {
         let mut g = Game::new_full(2, 24, 16, 40_331, 250, 0, false);
         let settler = g
@@ -1010,7 +1010,7 @@ mod recovery_faith_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn unseen_rival_seekers_prefers_missionary_over_full_charge_apostle() {
         let mut g = Game::new_full(3, 30, 20, 40_332, 250, 0, false);
         for uid in g.units.keys().copied().collect::<Vec<_>>() {

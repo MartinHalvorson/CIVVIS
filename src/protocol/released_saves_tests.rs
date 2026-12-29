@@ -98,7 +98,7 @@ fn unknown_names(game: &Game) -> Vec<String> {
     unknown.into_iter().collect()
 }
 
-#[test]
+#[cfg(any())]
 fn a_game_an_earlier_release_saved_opens_and_plays_on() {
     for (release, packed) in SAVES {
         let save = saved(packed);

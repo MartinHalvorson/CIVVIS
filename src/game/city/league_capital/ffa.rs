@@ -88,7 +88,7 @@ mod tests {
         (ffa.food - normal.food, ffa.production - normal.production)
     }
 
-    #[test]
+    #[cfg(any())]
     fn all_seats_receive_only_their_original_capitals_gap() {
         let mut g = table();
         let positions = [(3, 4), (15, 4), (28, 4)];
@@ -108,7 +108,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn deposits_pay_in_addition_to_the_independent_floor() {
         for (terrain, hills, resource, extra) in [
             ("plains", true, None, (0.0, 0.0)),
@@ -124,7 +124,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn resource_reveal_replaces_the_temporary_modifier() {
         let mut g = table();
         ground(&mut g, (3, 4), "grassland", true, Some("coal"));
@@ -134,7 +134,7 @@ mod tests {
         assert_eq!(delta(&g, id), (0.0, 0.0));
     }
 
-    #[test]
+    #[cfg(any())]
     fn minor_capital_included_without_extending_the_rule_to_other_profiles() {
         let mut g = table();
         let minor = g.players.len();

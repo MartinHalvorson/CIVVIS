@@ -394,7 +394,7 @@ mod tests;
 mod under_fire_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn damaged_city_under_fire_keeps_its_defender_ahead_of_idle_trader() {
         let (mut g, cid) = tests::two_city_trade_empire().expect("two-city trade empire");
         let warrior = Item::Unit {

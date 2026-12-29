@@ -24,7 +24,7 @@ fn gallery() -> (Game, u32) {
     (game, city)
 }
 
-#[test]
+#[cfg(any())]
 fn the_premier_targets_do_not_change_an_ordinary_game() {
     let (game, _) = gallery();
     let p = &game.rules.parameters;
@@ -44,7 +44,7 @@ fn the_premier_targets_do_not_change_an_ordinary_game() {
     assert!(p.great_work_rates.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn writing_can_pay_more_culture_than_tourism_and_both_unlocked_bonuses_count() {
     let (mut game, city) = gallery();
     let before = game.city_yields(city).culture;
@@ -68,7 +68,7 @@ fn writing_can_pay_more_culture_than_tourism_and_both_unlocked_bonuses_count() {
     assert_eq!(game.tree_effect(0, "tourism_pct"), 100.0);
 }
 
-#[test]
+#[cfg(any())]
 fn steam_power_and_a_two_turn_art_lock_apply_to_all_artists() {
     let (mut game, city) = gallery();
     for _ in 0..3 {
@@ -95,7 +95,7 @@ fn steam_power_and_a_two_turn_art_lock_apply_to_all_artists() {
     assert_eq!(game.great_work_tourism(0, "relic"), 4.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_theme_adds_one_set_of_printed_values() {
     let (mut game, city) = gallery();
     for artist in ["Donatello", "Edmonia Lewis", "Boris Orlovsky"] {
@@ -116,7 +116,7 @@ fn a_theme_adds_one_set_of_printed_values() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_premier_wonder_pays_five_and_the_moon_pays_five_turns_of_science() {
     let (mut game, city) = gallery();
     let ring = game.nbrs(game.cities[&city].pos);

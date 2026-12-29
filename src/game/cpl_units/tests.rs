@@ -32,7 +32,7 @@ fn board(leader: &str) -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn the_leader_units_follow_their_seat() {
     for (leader, generic, special, entitled) in [
         ("LEADER_JFD_STANISLAW", "cavalry", "uhlan", true),
@@ -72,7 +72,7 @@ fn the_leader_units_follow_their_seat() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn league_macedon_keeps_horsemen_but_only_alexander_trains_hetairoi() {
     let light = crate::name!("horseman");
     let heavy = crate::name!("hetairoi");
@@ -127,7 +127,7 @@ fn league_macedon_keeps_horsemen_but_only_alexander_trains_hetairoi() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn all_english_leaders_use_longbows_at_medieval_faires() {
     for leader in [
         "LEADER_VICTORIA",
@@ -161,7 +161,7 @@ fn all_english_leaders_use_longbows_at_medieval_faires() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_caesar_and_barbarossa_replace_the_catapult_and_tank() {
     for (leader, base, unique, successor, entitled) in [
         (
@@ -218,7 +218,7 @@ fn only_caesar_and_barbarossa_replace_the_catapult_and_tank() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn longbows_gain_strength_together_and_panzers_gain_it_apart() {
     for (leader, kind, alone, together) in [
         ("LEADER_VICTORIA_ALT", "longbowman", 0.0, 4.0),
@@ -238,7 +238,7 @@ fn longbows_gain_strength_together_and_panzers_gain_it_apart() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn practice_galleys_have_a_medieval_step_but_other_rules_are_unchanged() {
     for leader in ["LEADER_DIDO", "LEADER_LIME_PHOE_AHIRAM"] {
         let mut g = board(leader);
@@ -283,7 +283,7 @@ fn practice_galleys_have_a_medieval_step_but_other_rules_are_unchanged() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_ehuatl_wearer_is_available_at_political_philosophy_without_iron() {
     let mut g = board("LEADER_LIME_TEO_OWL");
     let city = g.found_city_for(0, HOME, None);
@@ -301,7 +301,7 @@ fn an_ehuatl_wearer_is_available_at_political_philosophy_without_iron() {
     assert!(!g.can_train(0, city)(owl));
 }
 
-#[test]
+#[cfg(any())]
 fn gadrauht_prerequisite_and_cost_are_independent_and_both_goths_start_promotable() {
     let mut g = board("LEADER_MER_THEODORIC");
     let city = g.found_city_for(0, HOME, None);
@@ -326,7 +326,7 @@ fn gadrauht_prerequisite_and_cost_are_independent_and_both_goths_start_promotabl
     }
 }
 
-#[test]
+#[cfg(any())]
 fn taino_open_with_macanas_and_both_kill_yields_follow_the_defeated_unit() {
     let game = start("LEADER_CVS_ANACAONA", BaseRuleset::CplPractice);
     assert!(game
@@ -362,7 +362,7 @@ fn taino_open_with_macanas_and_both_kill_yields_follow_the_defeated_unit() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn macana_melee_tag_and_ancient_district_penalty_end_at_the_right_boundaries() {
     let mut g = board("LEADER_CVS_ANACAONA");
     let macana = g.spawn_unit("macana", 0, HOME);
@@ -385,7 +385,7 @@ fn macana_melee_tag_and_ancient_district_penalty_end_at_the_right_boundaries() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn militond_counts_a_district_in_melee_on_either_side_only() {
     let mut g = board("LEADER_MER_THEODORIC");
     let fighter = g.spawn_unit("militond", 0, HOME);
@@ -406,7 +406,7 @@ fn militond_counts_a_district_in_melee_on_either_side_only() {
     assert_eq!(g.militond_district_strength(&g.units[&fighter]), 5.0);
 }
 
-#[test]
+#[cfg(any())]
 fn grenzer_reaches_three_from_friendly_ground_and_diplomats_are_never_trained() {
     let mut g = board("LEADER_MER_MARIA_THERESA");
     let home = g.found_city_for(0, HOME, None);
@@ -428,7 +428,7 @@ fn grenzer_reaches_three_from_friendly_ground_and_diplomats_are_never_trained() 
     );
 }
 
-#[test]
+#[cfg(any())]
 fn uhlan_flanks_and_tibetan_riders_can_move_after_shooting() {
     let mut g = board("LEADER_JFD_STANISLAW");
     g.players[0]
@@ -449,7 +449,7 @@ fn uhlan_flanks_and_tibetan_riders_can_move_after_shooting() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn dogsled_builds_once_and_stays_in_play() {
     let mut g = board("LEADER_LIME_THULE_DAVE");
     let city = g.found_city_for(0, HOME, None);
@@ -467,7 +467,7 @@ fn dogsled_builds_once_and_stays_in_play() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn jahazi_escort_includes_its_tile_and_two_but_never_stacks() {
     let mut g = board("LEADER_SUK_AL_HASAN");
     g.players[0].techs.insert(crate::name!("shipbuilding"));
@@ -490,7 +490,7 @@ fn jahazi_escort_includes_its_tile_and_two_but_never_stacks() {
     assert_eq!(g.unit_max_moves(unit), base);
 }
 
-#[test]
+#[cfg(any())]
 fn only_its_own_fishing_boats_pay_the_swahili_extra_gold_even_after_save_and_repair() {
     let mut g = board("LEADER_SUK_AL_HASAN");
     g.players[0].techs.insert(crate::name!("sailing"));

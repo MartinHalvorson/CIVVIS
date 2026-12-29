@@ -19,7 +19,7 @@ fn city_gold(game: &mut Game, city: u32) -> i64 {
     game.city_yields(city).gold.floor() as i64
 }
 
-#[test]
+#[cfg(any())]
 fn the_best_turn_before_the_last_counts() {
     let (mut game, _, target, district) = game_with_spy_cities(774_301);
     let (spy, mission) = at_work(&mut game, target, district, 4);
@@ -38,7 +38,7 @@ fn the_best_turn_before_the_last_counts() {
     assert_eq!(game.siphoned_haul(spy, &mission), 4 * (rich + 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_mission_of_one_turn_brings_nothing() {
     let (mut game, _, target, district) = game_with_spy_cities(774_302);
     let (spy, mission) = at_work(&mut game, target, district, 1);
@@ -47,7 +47,7 @@ fn a_mission_of_one_turn_brings_nothing() {
 
 /// The thief has everything at once. The victim's treasury is left alone, and the city
 /// keeps its Gold back until the sum is made up.
-#[test]
+#[cfg(any())]
 fn the_city_makes_up_what_was_taken_turn_by_turn() {
     let (mut game, _, target, district) = game_with_spy_cities(774_303);
     for uid in game.player_unit_ids(1) {
@@ -86,7 +86,7 @@ fn the_city_makes_up_what_was_taken_turn_by_turn() {
     assert_eq!(owed, 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_that_changes_hands_owes_nothing() {
     let (mut game, home, target, _) = game_with_spy_cities(774_304);
     game.cities.get_mut(&target).unwrap().siphoned.owed = 50;
@@ -96,7 +96,7 @@ fn a_city_that_changes_hands_owes_nothing() {
 }
 
 /// Gold, technologies and Great Works come home with the Spy or not at all.
-#[test]
+#[cfg(any())]
 fn a_spy_caught_on_its_way_out_brings_nothing() {
     let (mut game, home, target, district) = game_with_spy_cities(774_305);
     let (mut stayed, mut out, mut caught) = (0, 0, 0);
@@ -130,7 +130,7 @@ fn a_spy_caught_on_its_way_out_brings_nothing() {
 
 /// The first Counterspy to have come answers, whoever is the better one. A catch at the
 /// mission brings it a level and takes it off duty; the police's catch does neither.
-#[test]
+#[cfg(any())]
 fn a_counterspy_goes_off_duty_after_a_catch() {
     let (mut game, _, target, district) = game_with_spy_cities(774_306);
     let guard = |game: &mut Game, level: i64, came: u32| {

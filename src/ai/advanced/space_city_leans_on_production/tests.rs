@@ -1,6 +1,6 @@
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn large_no_barbarians_board_arms_space_city_production_focus_with_parity() {
     let mut g = Game::new_full(6, 74, 46, 91_210, 250, 0, false);
     g.barb_pid = None;

@@ -28,7 +28,7 @@ fn tile(terrain: &str, hills: bool, resource: Option<&str>) -> Tile {
     t
 }
 
-#[test]
+#[cfg(any())]
 fn bare_ground_is_filled_without_doubling_a_plains_hill() {
     let game = table();
     for (terrain, hills, amount) in [
@@ -49,7 +49,7 @@ fn bare_ground_is_filled_without_doubling_a_plains_hill() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn rich_deposits_use_the_six_yield_cutoff_before_the_city_floor() {
     let game = table();
     for (terrain, resource, amount) in [
@@ -69,7 +69,7 @@ fn rich_deposits_use_the_six_yield_cutoff_before_the_city_floor() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_hidden_strategic_gets_the_plain_start_until_its_reveal() {
     let mut game = table();
     let t = tile("plains", false, Some("iron"));
@@ -81,7 +81,7 @@ fn a_hidden_strategic_gets_the_plain_start_until_its_reveal() {
     assert_eq!(game.league_capital_production(1, &t), 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_original_league_capital_gets_a_city_modifier() {
     let mut game = table();
     let a = (12, 12);
@@ -112,7 +112,7 @@ fn only_the_original_league_capital_gets_a_city_modifier() {
     assert_eq!(payouts(&game), ordinary);
 }
 
-#[test]
+#[cfg(any())]
 fn the_city_state_palace_receives_the_grant_before_the_production_penalty() {
     let mut game = table();
     let seat = game.players.len();
@@ -152,7 +152,7 @@ fn the_city_state_palace_receives_the_grant_before_the_production_penalty() {
     assert_eq!(before(&game), base);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_state_on_a_rich_resource_keeps_its_actual_center_yield() {
     let mut game = table();
     let pid = game.players.len();

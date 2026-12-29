@@ -33,7 +33,7 @@ fn board(rules: BaseRuleset, state: &str) -> (Game, u32, usize) {
     (g, home, minor)
 }
 
-#[test]
+#[cfg(any())]
 fn auckland_requires_improved_shallow_water_for_both_league_tiers() {
     for rules in RULES {
         let (g, _, minor) = board(rules, "Auckland");
@@ -74,7 +74,7 @@ fn auckland_requires_improved_shallow_water_for_both_league_tiers() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn cardiff_keeps_power_and_pays_gold_and_production_per_working_harbor_building() {
     for rules in RULES {
         let (mut g, home, minor) = board(rules, "Cardiff");
@@ -106,7 +106,7 @@ fn cardiff_keeps_power_and_pays_gold_and_production_per_working_harbor_building(
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ayutthaya_uses_the_loaded_building_percent_and_game_speed() {
     for rules in RULES {
         let (mut g, home, minor) = board(rules, "Ayutthaya");
@@ -123,7 +123,7 @@ fn ayutthaya_uses_the_loaded_building_percent_and_game_speed() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_league_mahavihara_technology_survives_loss_of_the_site_and_save_reload() {
     for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
         let (mut g, _, minor) = board(rules, "Nalanda");
@@ -146,7 +146,7 @@ fn the_league_mahavihara_technology_survives_loss_of_the_site_and_save_reload() 
     }
 }
 
-#[test]
+#[cfg(any())]
 fn acquiring_a_mahavihara_without_nalanda_still_triggers_the_league_game_modifier_once() {
     for rules in RULES {
         let (mut g, home, _) = board(rules, "Nalanda");

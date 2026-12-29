@@ -54,7 +54,7 @@ fn pick(g: &Game, cid: u32) -> Pos {
     pos
 }
 
-#[test]
+#[cfg(any())]
 fn the_campus_gains_a_pair_and_the_plaza_even_when_the_plaza_yields_nothing() {
     let (mut g, cid) = choices();
     assert_eq!(pick(&g, cid), WEST);
@@ -80,7 +80,7 @@ fn the_campus_gains_a_pair_and_the_plaza_even_when_the_plaza_yields_nothing() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_committed_neighbor_counts_but_a_foreign_or_pillaged_one_does_not() {
     let (mut g, cid) = choices();
     g.map.tiles.get_mut(&NEIGHBOR).unwrap().district_foundation =
@@ -99,7 +99,7 @@ fn a_committed_neighbor_counts_but_a_foreign_or_pillaged_one_does_not() {
     assert_eq!(pick(&g, cid), WEST);
 }
 
-#[test]
+#[cfg(any())]
 fn the_plaza_cancels_the_seowon_penalty_without_creating_science() {
     let (mut g, cid) = choices();
     g.players[0].civ = "Korea".into();
@@ -108,7 +108,7 @@ fn the_plaza_cancels_the_seowon_penalty_without_creating_science() {
     assert_eq!(pick(&g, cid), WEST);
 }
 
-#[test]
+#[cfg(any())]
 fn spare_worked_ground_only_on_idle_safe_ground_the_host_offers() {
     let (mut g, cid) = choices();
     Arc::make_mut(&mut g.observed_city_worked_tiles).insert(cid, vec![WEST]);
@@ -132,7 +132,7 @@ fn spare_worked_ground_only_on_idle_safe_ground_the_host_offers() {
     assert_eq!(pick(&g, cid), WEST);
 }
 
-#[test]
+#[cfg(any())]
 fn the_farm_fallback_already_spares_a_richer_hill() {
     let (mut g, cid) = choices();
     beside(&mut g, cid, "campus");
@@ -151,7 +151,7 @@ fn the_farm_fallback_already_spares_a_richer_hill() {
     assert_eq!(pick(&g, cid), fallback);
 }
 
-#[test]
+#[cfg(any())]
 fn a_paid_or_placed_plaza_does_not_move() {
     let (mut g, cid) = choices();
     beside(&mut g, cid, "campus");

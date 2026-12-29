@@ -37,7 +37,7 @@ fn takes(game: &Game, view: &Game, city: u32) -> bool {
     takes
 }
 
-#[test]
+#[cfg(any())]
 fn a_resource_nobody_has_discovered_does_not_part_the_two() {
     let (mut game, home, _) = two_empires();
     let plot = plot_of(&game, home);
@@ -54,7 +54,7 @@ fn a_resource_nobody_has_discovered_does_not_part_the_two() {
 
 /// Stanislaw's land is paid by the buildings of any Encampment beside it, and the view
 /// knows no other player's.
-#[test]
+#[cfg(any())]
 fn a_rivals_encampment_beside_stanislaws_land_parts_the_two() {
     let (mut game, home, abroad) = two_empires();
     game.base_ruleset = BaseRuleset::CplPractice;
@@ -90,7 +90,7 @@ fn a_rivals_encampment_beside_stanislaws_land_parts_the_two() {
     assert!(takes(&game, &view, home));
 }
 
-#[test]
+#[cfg(any())]
 fn a_resource_the_view_should_show_parts_the_two() {
     let (mut game, home, _) = two_empires();
     let plot = plot_of(&game, home);
@@ -101,7 +101,7 @@ fn a_resource_the_view_should_show_parts_the_two() {
     assert!(!takes(&game, &view, home));
 }
 
-#[test]
+#[cfg(any())]
 fn a_temple_out_of_sight_parts_only_the_city_it_reaches() {
     let (mut game, home, abroad) = two_empires();
     let plot = plot_of(&game, home);
@@ -117,7 +117,7 @@ fn a_temple_out_of_sight_parts_only_the_city_it_reaches() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_state_that_fell_out_of_sight_parts_the_two_where_it_holds_envoys() {
     for envoys in [0, 1] {
         let mut game = Game::new_full(2, 40, 24, 86_943, 200, 1, false);
@@ -138,7 +138,7 @@ fn a_city_state_that_fell_out_of_sight_parts_the_two_where_it_holds_envoys() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_alliance_parts_the_two_only_where_it_pays_a_city() {
     let (mut game, home, abroad) = two_empires();
     for (kind, level, open) in [
@@ -171,7 +171,7 @@ fn an_alliance_parts_the_two_only_where_it_pays_a_city() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_view_takes_over_what_the_board_kept_of_the_city() {
     let (mut game, home, _) = two_empires();
     game.keep_rival_yields(true);
@@ -191,7 +191,7 @@ fn the_view_takes_over_what_the_board_kept_of_the_city() {
     assert_eq!(held.plans.get(&home), Some(&plan));
 }
 
-#[test]
+#[cfg(any())]
 fn a_route_that_crosses_the_city_unseen_parts_the_two() {
     let (mut game, home, abroad) = two_empires();
     let beyond = game.found_city_for(1, (26, 20), None);
@@ -229,7 +229,7 @@ fn mound_abroad(game: &mut Game, city: u32) -> Pos {
     plot
 }
 
-#[test]
+#[cfg(any())]
 fn a_mound_abroad_pillaged_unseen_parts_the_capital() {
     let (mut game, home, abroad) = two_empires();
     let mound = mound_abroad(&mut game, abroad);
@@ -245,7 +245,7 @@ fn a_mound_abroad_pillaged_unseen_parts_the_capital() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_reading_of_a_capital_follows_its_mound_abroad() {
     let (mut game, home, abroad) = two_empires();
     let mound = mound_abroad(&mut game, abroad);

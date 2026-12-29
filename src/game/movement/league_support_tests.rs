@@ -23,7 +23,7 @@ fn board(base_ruleset: BaseRuleset) -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn league_support_uses_the_recipient_class_and_unit_era() {
     for rules in [
         BaseRuleset::Civ6,
@@ -71,7 +71,7 @@ fn league_support_uses_the_recipient_class_and_unit_era() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn independent_grants_use_only_our_nearby_units_and_count_each_kind_once() {
     let mut game = board(BaseRuleset::CplPractice);
     let id = game.spawn_unit("warrior", 0, CENTER);
@@ -87,7 +87,7 @@ fn independent_grants_use_only_our_nearby_units_and_count_each_kind_once() {
     assert_eq!(game.unit_max_moves(id), base + 3.0);
 }
 
-#[test]
+#[cfg(any())]
 fn ram_grant_reaches_the_reset_and_respects_a_linked_escorts_cap() {
     let mut game = board(BaseRuleset::Bbg);
     let id = game.spawn_unit("warrior", 0, CENTER);

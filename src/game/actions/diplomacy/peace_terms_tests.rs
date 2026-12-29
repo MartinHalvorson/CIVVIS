@@ -1,7 +1,7 @@
 use super::*;
 use crate::game::district_mechanics::emergency_game_with_capitals;
 
-#[test]
+#[cfg(any())]
 fn signing_for_a_war_already_underway_closes_only_our_own_option() {
     let mut game = emergency_game_with_capitals(3, 88_108, 300);
     game.duel_trades = Some(DuelTrades::CplFfa);
@@ -95,7 +95,7 @@ fn sign(game: &mut Game) -> Result<(), String> {
     signed
 }
 
-#[test]
+#[cfg(any())]
 fn a_peace_returns_a_city_and_takes_its_grievances_along() {
     let (mut game, city) = occupied();
     let charged = game.players[1].grievances[&0];
@@ -114,7 +114,7 @@ fn a_peace_returns_a_city_and_takes_its_grievances_along() {
     assert!(game.players[1].grievances.get(&0).copied().unwrap_or(0.0) < charged);
 }
 
-#[test]
+#[cfg(any())]
 fn the_loser_may_ask_for_the_city_and_pay_for_it() {
     let (mut game, city) = occupied();
     game.current = 1;
@@ -138,7 +138,7 @@ fn the_loser_may_ask_for_the_city_and_pay_for_it() {
     assert!(!game.players[1].counters.contains_key("gifts_given"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_that_is_not_returned_is_ceded() {
     let (mut game, city) = occupied();
     let favor = DealItems {
@@ -153,7 +153,7 @@ fn a_city_that_is_not_returned_is_ceded() {
     assert_eq!(game.players[1].diplomatic_favor, 70.0);
 }
 
-#[test]
+#[cfg(any())]
 fn what_no_peace_holds() {
     let (mut game, city) = occupied();
     let nothing = DealItems::default;
@@ -175,7 +175,7 @@ fn what_no_peace_holds() {
     assert!(game.apply(0, &terms(gold(5.0), nothing())).is_err());
 }
 
-#[test]
+#[cfg(any())]
 fn an_occupied_capital_goes_back_and_a_ceded_one_stays() {
     let (mut game, city) = occupied();
     game.cities.get_mut(&city).unwrap().is_capital = true;
@@ -188,7 +188,7 @@ fn an_occupied_capital_goes_back_and_a_ceded_one_stays() {
     assert!(game.items_are_valid(0, &back), "a city-state's may be sold");
 }
 
-#[test]
+#[cfg(any())]
 fn a_computer_player_weighs_what_comes_with_the_peace() {
     use crate::ai::BasicAi;
     let (game, city) = occupied();

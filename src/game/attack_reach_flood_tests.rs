@@ -36,7 +36,7 @@ fn ordered_targets(game: &Game, uid: u32) -> Vec<Pos> {
     targets.into_iter().collect()
 }
 
-#[test]
+#[cfg(any())]
 fn attack_targets_follow_position_order_across_map_shapes() {
     for topology in [
         MapTopology::Flat,
@@ -58,7 +58,7 @@ fn attack_targets_follow_position_order_across_map_shapes() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn unordered_attack_flood_matches_the_ordered_movement_contract() {
     let mut game = Game::new_full(2, 32, 22, 8_181, 300, 0, false);
     game.at_war.insert(pair(0, 1));

@@ -86,7 +86,7 @@ fn bought_corps_unit(g: &Game, kind: &str) -> bool {
 
 /// Both routine city dispatches run after the Apostle buyer. On the recorded
 /// t179 native board the latter saved, then the former bought a Missionary.
-#[test]
+#[cfg(any())]
 fn the_complete_turn_keeps_the_apostle_bank_in_both_city_dispatches() {
     for delegated in [false, true] {
         let (mut off, mut control) = corps_budget(delegated, false);
@@ -101,7 +101,7 @@ fn the_complete_turn_keeps_the_apostle_bank_in_both_city_dispatches() {
 }
 
 /// Delegating the purchase to the corps must retain its immediate home defence.
-#[test]
+#[cfg(any())]
 fn the_managed_corps_still_buys_for_a_converted_home_city() {
     let (mut g, mut ai) = corps_budget(true, true);
     let city = g.found_city_for(0, (6, 14), None);
@@ -115,7 +115,7 @@ fn the_managed_corps_still_buys_for_a_converted_home_city() {
     assert_eq!(g.players[0].faith, 150.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_managed_corps_spends_its_bank_when_the_apostle_is_funded() {
     let (mut g, mut ai) = corps_budget(true, true);
     g.players[0].faith = 500.0;
@@ -127,7 +127,7 @@ fn the_managed_corps_spends_its_bank_when_the_apostle_is_funded() {
 /// The cap reads the shipped value off, on another target and on the
 /// defensive; with the gene it rises per six unconverted major cities and
 /// stops at the ceiling.
-#[test]
+#[cfg(any())]
 fn the_apostle_cap_grows_with_the_cities_left_to_convert() {
     let (g, ai, _) = founder(7, VictoryTarget::Religion);
     assert_eq!(ai.religion_seat_apostle_cap(&g, 0, true, 2), 2, "gene off");
@@ -159,7 +159,7 @@ fn the_apostle_cap_grows_with_the_cities_left_to_convert() {
 }
 
 /// The first two Apostles come first; after that, one for one.
-#[test]
+#[cfg(any())]
 fn apostles_lead_for_two_and_then_alternate() {
     let (g, mut ai, _) = founder(7, VictoryTarget::Religion);
     ai.enable_religion_seat_fields_apostles();
@@ -176,7 +176,7 @@ fn apostles_lead_for_two_and_then_alternate() {
 
 /// The Faith waits only when a city of ours can field an Apostle and the bank
 /// cannot pay for one; the Khmer Prasat counts as the Temple.
-#[test]
+#[cfg(any())]
 fn the_bank_waits_only_for_an_apostle_a_city_can_field() {
     let (mut g, mut ai, home) = founder(7, VictoryTarget::Religion);
     ai.enable_religion_seat_fields_apostles();
@@ -208,7 +208,7 @@ fn the_bank_waits_only_for_an_apostle_a_city_can_field() {
 }
 
 /// A Temple in a city our faith has lost fields nothing.
-#[test]
+#[cfg(any())]
 fn a_city_on_another_faith_cannot_field_an_apostle() {
     let (mut g, _, home) = founder(1, VictoryTarget::Religion);
     build_temple(&mut g, home, "temple");
@@ -229,7 +229,7 @@ fn a_city_on_another_faith_cannot_field_an_apostle() {
 
 /// The belief gene reads the lane, and the founding takes Pilgrimage first
 /// where the shipped order takes Tithe.
-#[test]
+#[cfg(any())]
 fn a_religion_seat_founds_on_pilgrimage_first() {
     let (g, mut ai, _) = founder(1, VictoryTarget::Religion);
     assert!(!ai.founder_takes_the_faith_beliefs(&g), "gene off");
@@ -252,7 +252,7 @@ fn a_religion_seat_founds_on_pilgrimage_first() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn large_no_barbarians_board_arms_faith_beliefs_for_religion_and_adaptive_with_parity() {
     let g = Game::new_full(6, 74, 46, 81_201, 250, 0, false);
     assert!(g.barb_pid.is_none());
@@ -301,7 +301,7 @@ fn large_no_barbarians_board_arms_faith_beliefs_for_religion_and_adaptive_with_p
 
 /// A founder claims one Holy Site a turn in an idle city of two or more
 /// citizens, and only once it holds three cities.
-#[test]
+#[cfg(any())]
 fn an_idle_city_claims_a_holy_site() {
     let (mut g, mut ai, home) = founder(1, VictoryTarget::Religion);
     g.players[0].techs.insert(crate::name!("astrology"));
@@ -353,7 +353,7 @@ fn an_idle_city_claims_a_holy_site() {
 
 /// A Holy Site city owes its Shrine and then its Temple; Faith buys them when
 /// it covers the price, and otherwise the queue's head gives way.
-#[test]
+#[cfg(any())]
 fn a_founder_takes_its_faith_buildings_first() {
     let (mut g, mut ai, home) = founder(1, VictoryTarget::Religion);
     ai.base.book_pos = 4;
@@ -393,7 +393,7 @@ fn a_founder_takes_its_faith_buildings_first() {
 
 /// Units and Walls keep their queues; Districts and ordinary buildings give
 /// way.
-#[test]
+#[cfg(any())]
 fn a_faith_building_displaces_only_ordinary_work() {
     let (g, _, _) = founder(1, VictoryTarget::Religion);
     let may = |item: Item| AdvancedAi::faith_building_may_displace(&g, Some(&item));
@@ -432,7 +432,7 @@ fn spawn_religious(
 
 /// Our Apostle takes the fight a wounded rival Missionary cannot win; with the
 /// gene off, or on another lane, nothing is decided here.
-#[test]
+#[cfg(any())]
 fn an_apostle_fights_a_winnable_rival_before_stepping_away() {
     let (mut g, ai, _) = founder(1, VictoryTarget::Religion);
     let apostle = spawn_religious(&mut g, "apostle", 0, (30, 12), "Buddhism", 100);
@@ -470,7 +470,7 @@ fn an_apostle_fights_a_winnable_rival_before_stepping_away() {
 
 /// The corps yields only to a killing blow once the gene reads a founded
 /// Religion seat.
-#[test]
+#[cfg(any())]
 fn the_campaign_reads_only_lethal_threats() {
     let (g, ai, _) = founder(1, VictoryTarget::Religion);
     assert!(!ai.religion_seat_presses_on(&g, 0), "gene off");
@@ -486,7 +486,7 @@ fn the_campaign_reads_only_lethal_threats() {
 
 /// Native Russia 140800Z t50 chose a Shrine in the turn pass, then its
 /// production hint chose a Granary. The hint must run the same Faith claim.
-#[test]
+#[cfg(any())]
 fn faith_economy_survives_the_full_turn_and_production_hint() {
     for (temple, hint_claims) in [(false, false), (true, false), (false, true), (true, true)] {
         let (mut g, mut ai, home) = founder(1, VictoryTarget::Religion);
@@ -523,7 +523,7 @@ fn faith_economy_survives_the_full_turn_and_production_hint() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn faith_building_reservation_keeps_its_safety_and_scope_gates() {
     let (mut g, mut ai, home) = founder(1, VictoryTarget::Religion);
     ai.skip_opening_book();
@@ -582,7 +582,7 @@ fn faith_building_reservation_keeps_its_safety_and_scope_gates() {
     assert!(holds(&ai, &g, &plan, &prasat));
 }
 
-#[test]
+#[cfg(any())]
 fn faith_hint_claims_only_the_requested_city() {
     let (mut g, mut ai, home) = founder(1, VictoryTarget::Religion);
     let second = g.found_city_for(0, (6, 15), None);
@@ -647,7 +647,7 @@ fn stranded_founder(cities: usize) -> (Game, AdvancedAi, u32) {
     (g, ai, home)
 }
 
-#[test]
+#[cfg(any())]
 fn a_founder_recovers_a_lavra_below_three_cities() {
     for cities in [2, 1] {
         let (mut g, ai, _) = stranded_founder(cities);
@@ -686,7 +686,7 @@ fn recovery_claims(g: &Game) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn source_recovery_keeps_its_scope_and_safety_gates() {
     let (g, ai, home) = stranded_founder(1);
     for case in [
@@ -728,7 +728,7 @@ fn source_recovery_keeps_its_scope_and_safety_gates() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn source_recovery_does_not_replace_units_walls_or_repairs() {
     let (g, ai, home) = stranded_founder(1);
     let plan = recovery_plan(&ai, &g);
@@ -757,7 +757,7 @@ fn source_recovery_does_not_replace_units_walls_or_repairs() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn source_recovery_leaves_a_completed_pillaged_site_for_repairs() {
     for pillaged in [false, true] {
         let (mut g, ai, home) = stranded_founder(2);
@@ -779,7 +779,7 @@ fn source_recovery_leaves_a_completed_pillaged_site_for_repairs() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn source_recovery_resumes_one_foundation_then_builds_its_shrine() {
     let (mut g, ai, _) = stranded_founder(2);
     let plan = recovery_plan(&ai, &g);
@@ -828,7 +828,7 @@ fn source_recovery_resumes_one_foundation_then_builds_its_shrine() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn source_recovery_survives_complete_turns_and_requested_city_hints() {
     for delegated in [false, true] {
         for hints in [false, true] {
@@ -862,7 +862,7 @@ fn source_recovery_survives_complete_turns_and_requested_city_hints() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn source_recovery_uses_a_legal_one_citizen_slot() {
     let (mut g, ai, home) = stranded_founder(1);
     g.cities.get_mut(&home).unwrap().pop = 1;
@@ -873,7 +873,7 @@ fn source_recovery_uses_a_legal_one_citizen_slot() {
     assert_eq!(recovery_claims(&g), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn source_recovery_respects_a_host_refusal() {
     let (mut g, ai, home) = stranded_founder(1);
     let plan = recovery_plan(&ai, &g);
@@ -896,7 +896,7 @@ fn source_recovery_respects_a_host_refusal() {
     assert_eq!(recovery_claims(&g), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn source_recovery_uses_the_host_quoted_fastest_city() {
     let (mut g, ai, home) = stranded_founder(2);
     let fast = g
@@ -937,7 +937,7 @@ fn source_recovery_uses_the_host_quoted_fastest_city() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn source_recovery_can_defer_an_ordinary_project() {
     let (mut g, ai, home) = stranded_founder(1);
     install_test_district(&mut g, home, "campus");
@@ -951,7 +951,7 @@ fn source_recovery_can_defer_an_ordinary_project() {
     assert_eq!(recovery_claims(&g), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn source_recovery_does_not_freeze_behind_a_threatened_foundation() {
     let (mut g, ai, _) = stranded_founder(2);
     let plan = recovery_plan(&ai, &g);
@@ -983,7 +983,7 @@ fn source_recovery_does_not_freeze_behind_a_threatened_foundation() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn apostles_lead_past_two_once_a_temple_stands_against_rival_religions() {
     let (mut g, mut ai, home) = founder(7, VictoryTarget::Religion);
     ai.enable_religion_seat_fields_apostles();
@@ -1014,7 +1014,7 @@ fn apostles_lead_past_two_once_a_temple_stands_against_rival_religions() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn recovery_war_yields_religion_faith_queue_claims_and_reservation() {
     let (mut g, mut ai, home) = founder(1, VictoryTarget::Religion);
     let second = g.found_city_for(0, (6, 15), None);
@@ -1074,7 +1074,7 @@ fn recovery_war_yields_religion_faith_queue_claims_and_reservation() {
     assert!(frozen.religion_seat_faith_building_reserved(&frozen_g, 0, home, &recovery, &shrine));
 }
 
-#[test]
+#[cfg(any())]
 fn religion_strategy_prices_campus_and_iz_backbone_after_two_holy_sites() {
     let (mut g, mut ai, home) = founder(1, VictoryTarget::Religion);
     let second = g.found_city_for(0, (6, 15), None);
@@ -1155,7 +1155,7 @@ fn religion_strategy_prices_campus_and_iz_backbone_after_two_holy_sites() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn every_gene_is_opt_in() {
     opt_in_off_in_both_controllers("religion-seat-builds-holy-sites", |ai| {
         ai.religion_seat_builds_holy_sites

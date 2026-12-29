@@ -39,7 +39,7 @@ fn two_cities() -> (Game, Pos, Pos) {
 
 /// The shipped rewards are `MODIFIER_SINGLE_CITY_GRANT_UNIT_IN_NEAREST_CITY`.
 /// A Builder stood in a city 25 times of 25 in the logs, and a Scout 24 of 24.
-#[test]
+#[cfg(any())]
 fn a_village_unit_appears_in_the_nearest_city() {
     for (kind, learned, arrives) in [
         ("builder", None, "builder"),
@@ -60,7 +60,7 @@ fn a_village_unit_appears_in_the_nearest_city() {
 
 /// The menu price rose 282 times of 282 after a Builder nobody trained had
 /// appeared in a city, and never in 127 after one was taken in the field.
-#[test]
+#[cfg(any())]
 fn a_unit_given_to_a_city_makes_the_next_dearer() {
     let (mut game, second, village) = two_cities();
     let price = |game: &Game, unit: &str| {

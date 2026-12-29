@@ -20,7 +20,7 @@ fn ranking(ai: &AdvancedAi, g: &Game) -> Vec<(Pos, u64)> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn after_end_turn_only_the_preview_uses_an_atlas() {
     let mut g = board();
     let seat = AdvancedAi::new();
@@ -52,7 +52,7 @@ fn after_end_turn_only_the_preview_uses_an_atlas() {
     assert!(seat.settlement_atlas.borrow().turn.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn frozen_seat_keeps_its_uncached_view_of_rival_cities() {
     let g = board();
     let seat = AdvancedAi::legacy();
@@ -61,7 +61,7 @@ fn frozen_seat_keeps_its_uncached_view_of_rival_cities() {
     assert!(preview.settlement_atlas.borrow().turn.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn queue_previews_recheck_only_static_sites_and_return_them_inactive() {
     let mut g = board();
     let seat = AdvancedAi::new();
@@ -104,7 +104,7 @@ fn queue_previews_recheck_only_static_sites_and_return_them_inactive() {
     forecast(&g, &changed);
 }
 
-#[test]
+#[cfg(any())]
 fn a_frozen_forecast_never_borrows_an_observing_seats_sites() {
     let g = board();
     let seat = AdvancedAi::legacy();

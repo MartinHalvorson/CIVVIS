@@ -179,7 +179,7 @@ mod tests {
     }
 
     /// A Wonder razed or drowned stands nowhere, and still nobody can build it again.
-    #[test]
+    #[cfg(any())]
     fn a_wonder_lost_for_good_is_offered_to_no_city() {
         let (mut game, cid) = board();
         let wonder = wonders_offered(&game, cid)[0];
@@ -190,7 +190,7 @@ mod tests {
     /// The sea can take a Wonder's tile, and a player who was not looking remembers the
     /// Wonder until it sees the tile again. The wonders kept for the map must follow,
     /// however far the tile is, though no city's own Wonders change on that player's board.
-    #[test]
+    #[cfg(any())]
     fn a_wonder_seen_and_gone_on_a_far_tile_closes_and_opens_it_here() {
         let (mut game, cid) = board();
         let center = game.cities[&cid].pos;

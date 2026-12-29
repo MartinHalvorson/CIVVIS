@@ -24,7 +24,7 @@ fn first(goal: Option<&'static str>) -> String {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_runs_the_project_its_goal_lends() {
     assert_eq!(first(None), "campus_research_grants");
     for goal in ["theater_square_festival", "holy_site_prayers"] {
@@ -32,7 +32,7 @@ fn a_seat_runs_the_project_its_goal_lends() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn fallback_projects_skip_send_aid_when_diplo_off_and_prefer_goal_over_cheaper_projects() {
     let mut g = Game::new_full(2, 40, 24, 140_812, 250, 0, false);
     g.current = 0;

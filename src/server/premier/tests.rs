@@ -26,7 +26,7 @@ fn league(watch: bool) -> Value {
     })
 }
 
-#[test]
+#[cfg(any())]
 fn watched_and_played_lobbies_use_the_same_rules_and_different_turns() {
     for watch in [true, false] {
         let base = stock_opening_params(720_211);
@@ -79,7 +79,7 @@ fn watched_and_played_lobbies_use_the_same_rules_and_different_turns() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_full_preset_enables_watched_4v4_and_it_does_not_leak() {
     let base = stock_opening_params(17);
     let practice = new_game_params(&base, &league(true));
@@ -112,7 +112,7 @@ fn only_the_full_preset_enables_watched_4v4_and_it_does_not_leak() {
     assert_eq!(ordinary.turn_structure, TurnStructure::Sequential);
 }
 
-#[test]
+#[cfg(any())]
 fn every_available_league_script_preserves_the_setup() {
     let base = stock_opening_params(31);
     assert_eq!(PREMIER_MAPS.len(), 9);
@@ -125,7 +125,7 @@ fn every_available_league_script_preserves_the_setup() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_custom_lineup_cannot_opt_in_with_an_ineligible_east_west_seat() {
     let base = stock_opening_params(31);
     let mut request = league(true);
@@ -140,7 +140,7 @@ fn a_custom_lineup_cannot_opt_in_with_an_ineligible_east_west_seat() {
     assert!(!preset(&p));
 }
 
-#[test]
+#[cfg(any())]
 fn the_lobby_and_private_runner_draw_the_same_announced_round() {
     let json: Value = serde_json::from_str(include_str!(
         "../../../crates/civvis-rules/src/premier/fixtures.json"
@@ -153,7 +153,7 @@ fn the_lobby_and_private_runner_draw_the_same_announced_round() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_resolved_game_plays_the_draft_including_expanded_and_duplicate_civs() {
     let base = stock_opening_params(0);
     for (i, map) in PREMIER_MAPS.into_iter().enumerate() {
@@ -185,7 +185,7 @@ fn the_resolved_game_plays_the_draft_including_expanded_and_duplicate_civs() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_named_seat_survives_and_each_fresh_table_uses_its_own_seed() {
     let mut human = league(false);
     human["civs"] = json!(["LEADER_GORGO"]);

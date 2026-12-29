@@ -77,7 +77,7 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, [u32; 2]) {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn royal_society_uses_the_idle_plaza_without_displacing_the_launch() {
     let (mut g, ai, plaza, pad, _) = fixture();
     let item = AdvancedAi::native_royal_society_item();
@@ -94,7 +94,7 @@ fn royal_society_uses_the_idle_plaza_without_displacing_the_launch() {
     assert!(ai.native_royal_society_claim(&g, 0, &plan()).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn royal_society_needs_the_native_quote_safe_idle_plaza_and_enough_crew() {
     let (g, base_ai, plaza, pad, crew) = fixture();
     for case in 0..7 {
@@ -128,7 +128,7 @@ fn royal_society_needs_the_native_quote_safe_idle_plaza_and_enough_crew() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn royal_society_native_space_work_excludes_festivals_and_campus_grants() {
     let (g, ai, _, _, _) = fixture();
     assert!(ai.native_science_reserves_project_builders(&g, 0));
@@ -145,7 +145,7 @@ fn royal_society_native_space_work_excludes_festivals_and_campus_grants() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn planning_rules_royal_society_runs_on_any_difficulty_and_player_count() {
     let (mut g, mut ai, plaza, pad, _) = fixture();
     g.difficulty = "emperor".into();

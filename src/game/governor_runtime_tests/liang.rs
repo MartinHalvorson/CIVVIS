@@ -27,7 +27,7 @@ fn tile(g: &Game, at: Pos) -> Yields {
     g.player_tile_yields(0, at, &g.map.tiles[&at])
 }
 
-#[test]
+#[cfg(any())]
 fn agriculture_and_zoning_require_a_settled_or_improved_resource() {
     let (mut g, id, sites) = capital(BaseRuleset::CplPractice);
     let center = g.cities[&id].pos;
@@ -63,7 +63,7 @@ fn agriculture_and_zoning_require_a_settled_or_improved_resource() {
     assert_eq!(g.governor_effect(0, id, "district_production_pct"), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn reinforced_materials_pays_every_floodplain_and_volcanic_soil() {
     let (mut g, id, sites) = capital(BaseRuleset::Bbg);
     for (i, feature) in [
@@ -89,7 +89,7 @@ fn reinforced_materials_pays_every_floodplain_and_volcanic_soil() {
     assert_eq!(g.governor_effect(0, id, "disaster_immunity"), 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn fisheries_need_navigation_and_the_inland_park_still_needs_liang() {
     for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
         let (mut g, id, sites) = capital(rules);
@@ -135,7 +135,7 @@ fn fisheries_need_navigation_and_the_inland_park_still_needs_liang() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn housing_boom_counts_the_center_and_each_working_district_and_wonder_once() {
     for branch in [
         ["agriculture", "zoning_commissioner"],

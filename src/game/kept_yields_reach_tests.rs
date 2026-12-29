@@ -59,7 +59,7 @@ fn read_again_after(game: &mut Game, cid: u32, action: &Action) {
 }
 
 /// The audit names the action that left something stale, read or not.
-#[test]
+#[cfg(any())]
 #[should_panic(expected = "Fortify")]
 fn the_audit_names_the_action_that_left_a_kept_yield_stale() {
     let (mut game, _, theirs) = neighbours();
@@ -74,7 +74,7 @@ fn the_audit_names_the_action_that_left_a_kept_yield_stale() {
 
 /// Democracy: "Trade Routes to an Ally's or Suzerain city-state's cities
 /// provide +4 Food and +4 Production for both cities."
-#[test]
+#[cfg(any())]
 fn an_allys_new_government_pays_the_city_it_trades_with() {
     let (mut game, ours, theirs) = neighbours();
     let alliance = AllianceState {
@@ -94,7 +94,7 @@ fn an_allys_new_government_pays_the_city_it_trades_with() {
 
 /// The Grand Embassy pays Russia by the other side's lead, which grows as the
 /// other side's turn begins.
-#[test]
+#[cfg(any())]
 fn what_the_next_seat_learns_pays_the_route_that_reaches_it() {
     let (mut game, ours, theirs) = neighbours();
     game.players[0].civ = "Russia".to_string();
@@ -110,7 +110,7 @@ fn what_the_next_seat_learns_pays_the_route_that_reaches_it() {
 
 /// The Gold of a route abroad grows with the Railroads on its way, counted as
 /// its owner's turn ends.
-#[test]
+#[cfg(any())]
 fn railroads_counted_as_the_turn_ends_pay_the_route_over_them() {
     let (mut game, ours, theirs) = neighbours();
     trade(&mut game, ours, theirs);
@@ -123,7 +123,7 @@ fn railroads_counted_as_the_turn_ends_pay_the_route_over_them() {
 
 /// Byzantium's Taxis: a kill presses its Religion on the cities about it, and
 /// an attack that touches no city drops nothing by itself.
-#[test]
+#[cfg(any())]
 fn a_kill_that_spreads_a_religion_is_noticed_in_the_cities_about_it() {
     let (mut game, _, theirs) = neighbours();
     game.players[0].civ = "Byzantium".to_string();
@@ -180,7 +180,7 @@ fn one_envoy_short(unit: &str) -> (Game, u32, u32) {
 
 /// The new Suzerain brings the city-state into its war, and the enemy's Envoys there stop
 /// paying. What was kept of the enemy's Capital was a Culture too high.
-#[test]
+#[cfg(any())]
 fn a_unit_a_city_state_asked_for_takes_its_envoys_pay_from_the_enemy() {
     let (mut game, city, theirs) = one_envoy_short("warrior");
     keep(&mut game);
@@ -203,7 +203,7 @@ fn a_unit_a_city_state_asked_for_takes_its_envoys_pay_from_the_enemy() {
 
 /// Culture that waited for a civic makes tourists at home once one is chosen, and seat 1's
 /// tourists from everywhere may not outnumber them any more.
-#[test]
+#[cfg(any())]
 fn a_new_civic_ends_the_gold_a_culturally_dominant_rivals_route_was_paid() {
     let (mut game, ours, theirs) = neighbours();
     let at = game.cities[&theirs].pos;

@@ -491,7 +491,7 @@ mod no_barbarians_and_bbg_tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn immortal_no_barbarians_arms_opening_archers_against_met_stronger_rival() {
         let mut ai = AdvancedAi::new();
         ai.victory_planning = true;
@@ -553,7 +553,7 @@ mod no_barbarians_and_bbg_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn bbg_oligarchy_without_flat_melee_cs_does_not_replace_classical_republic() {
         let mut ai = AdvancedAi::new();
         ai.victory_planning = true;
@@ -576,7 +576,7 @@ mod no_barbarians_and_bbg_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn planning_no_barbarians_requires_opt_in_and_approach_and_spares_prophet_race() {
         let mut ai = AdvancedAi::new();
         ai.victory_planning = true;

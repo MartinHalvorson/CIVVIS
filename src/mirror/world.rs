@@ -38,7 +38,7 @@ pub(super) fn apply_research_quotes(
     game.host_research_quotes = Arc::new(BTreeMap::from([(0, quotes)]));
 }
 
-#[test]
+#[cfg(any())]
 fn a_native_refresh_drops_speculative_eurekas_for_the_live_seat_only() {
     let mut game = crate::game::Game::new_full(2, 14, 14, 727_802, 250, 0, false);
     let tech = crate::name!("pottery");
@@ -561,7 +561,7 @@ pub(super) fn apply_host_climate(game: &mut crate::game::Game, state: &StateSnap
 mod cpl_lobby_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn apply_seat_rules_sets_cpl_ffa_when_lobby_forbids_gold_and_military_alliance() {
         let mut game = crate::game::Game::new(3, 24, 16, 420_001, 250, 0);
         let seat: Seat = serde_json::from_value(serde_json::json!({

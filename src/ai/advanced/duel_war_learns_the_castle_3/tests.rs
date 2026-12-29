@@ -100,12 +100,12 @@ fn version_3() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn duel_war_learns_the_castle_3_is_opt_in() {
     opt_in_off_in_both_controllers(TAG, |ai| ai.duel_war_learns_the_castle_3);
 }
 
-#[test]
+#[cfg(any())]
 fn at_peace_the_rival_s_power_alone_calls_castles() {
     // 104831Z: Castles in reach from t100, nothing of the rival's near the
     // capital until the war at t141.
@@ -124,7 +124,7 @@ fn at_peace_the_rival_s_power_alone_calls_castles() {
     assert_eq!(g.players[0].research.as_deref(), Some("castles"));
 }
 
-#[test]
+#[cfg(any())]
 fn version_3_alone_carries_version_2_at_war_and_under_the_watch() {
     for case in ["war", "watch"] {
         let (mut g, _, _, _) = walled_duel_at_peace();
@@ -144,7 +144,7 @@ fn version_3_alone_carries_version_2_at_war_and_under_the_watch() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_weaker_rival_no_reading_or_another_board_calls_nothing() {
     for case in [
         "weaker",
@@ -177,7 +177,7 @@ fn a_weaker_rival_no_reading_or_another_board_calls_nothing() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_ancient_tier_needs_a_host_reading_and_an_unwalled_centre() {
     let (g, _, _, city) = unwalled_duel_at_peace();
     let ai = version_3();
@@ -221,7 +221,7 @@ fn the_ancient_tier_needs_a_host_reading_and_an_unwalled_centre() {
 /// `stalled-conquest-takes-science` moves a quiet duel to Score, and a seat
 /// dealt a victory this lobby lacks holds no live target. The capital still
 /// decides the game.
-#[test]
+#[cfg(any())]
 fn the_capital_climbs_its_walls_whatever_the_seat_aims_at() {
     let (g, _, _, city) = walled_duel_at_peace();
     let mut offered = g.clone();

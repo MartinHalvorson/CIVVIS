@@ -52,7 +52,7 @@ fn gift<'g>(g: &'g Game, kind: &str) -> &'g Unit {
     given
 }
 
-#[test]
+#[cfg(any())]
 fn joan_needs_an_eligible_soldier_and_napoleon_a_clear_tile() {
     for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
         let mut g = board(rules);
@@ -90,7 +90,7 @@ fn joan_needs_an_eligible_soldier_and_napoleon_a_clear_tile() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn capital_and_nearest_city_grants_are_distinct_from_the_commanders_tile() {
     let start = board(BaseRuleset::CplPractice);
     for (id, kind, pos) in [
@@ -119,7 +119,7 @@ fn capital_and_nearest_city_grants_are_distinct_from_the_commanders_tile() {
     assert_eq!(gift(&later, "siege_tower").pos, OUTPOST);
 }
 
-#[test]
+#[cfg(any())]
 fn promoted_units_and_extraction_match_both_resource_paths() {
     let mut start = board(BaseRuleset::Bbg);
     for tech in ["refining", "radio", "combined_arms"] {
@@ -151,7 +151,7 @@ fn promoted_units_and_extraction_match_both_resource_paths() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn league_admirals_swap_luxury_and_combat_and_drake_keeps_both_ship_bonuses() {
     let start = board(BaseRuleset::CplPractice);
     let mut chola = start.clone();

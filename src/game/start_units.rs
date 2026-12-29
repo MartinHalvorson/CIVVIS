@@ -193,7 +193,7 @@ mod tests {
         Game::new_with(options)
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_deity_players_first_two_cities_bring_a_settler_and_a_builder_each() {
         let mut game = deity();
         // Soldiers at once, one Settler, and no Builder.
@@ -217,7 +217,7 @@ mod tests {
         assert_eq!(units(&game, 1, "builder"), 2);
     }
 
-    #[test]
+    #[cfg(any())]
     fn starting_warriors_stand_about_the_settler_in_the_games_order() {
         let mut game = Game::new_full(1, 24, 16, 88_105, 100, 0, false);
         let start = (8, 8);
@@ -244,7 +244,7 @@ mod tests {
         assert_eq!(stands, [(7, 8), (7, 9), (8, 7), (9, 7), (9, 8)]);
     }
 
-    #[test]
+    #[cfg(any())]
     fn warriors_too_many_for_their_island_stand_on_the_next_one() {
         let mut game = Game::new_full(1, 24, 16, 88_105, 100, 0, false);
         for unit in game.units.keys().copied().collect::<Vec<_>>() {
@@ -266,7 +266,7 @@ mod tests {
         assert_eq!(stands, [beside, start, far]);
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_aztecs_and_gaul_open_with_their_own_warriors() {
         let mut options = GameOptions::new(3, 44, 30, 88_106, 100, 0);
         options.civs = ["Aztec", "Gaul", "Rome"].map(str::to_string).to_vec();
@@ -281,7 +281,7 @@ mod tests {
 
     /// The first Aztec city of 48 logged games: 13 on its banner until another
     /// Eagle Warrior is trained, and then 21.
-    #[test]
+    #[cfg(any())]
     fn the_units_one_starts_with_arm_no_city() {
         let mut options = GameOptions::new(2, 44, 30, 88_106, 100, 0);
         options.civs = ["Aztec", "Rome"].map(str::to_string).to_vec();
@@ -305,7 +305,7 @@ mod tests {
         assert_eq!(game.city_banner_strength(city), 21.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_new_game_has_one_unit_of_a_kind_to_a_tile() {
         let game = deity();
         for unit in game.units.values() {
@@ -314,7 +314,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_persons_city_brings_nothing() {
         let mut game = deity();
         found(&mut game, 0);

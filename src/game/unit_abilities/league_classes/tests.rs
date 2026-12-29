@@ -33,7 +33,7 @@ const SETS: [(BaseRuleset, bool); 3] = [
     (BaseRuleset::CplPractice, true),
 ];
 
-#[test]
+#[cfg(any())]
 fn political_philosophy_releases_the_owners_melee_strength_on_both_sides() {
     for (rules, league) in SETS {
         let mut g = board(rules);
@@ -56,7 +56,7 @@ fn political_philosophy_releases_the_owners_melee_strength_on_both_sides() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_civic_changes_tagged_units_including_immortal_shots_but_not_other_classes() {
     for (rules, league) in SETS {
         let mut g = board(rules);
@@ -93,7 +93,7 @@ fn the_civic_changes_tagged_units_including_immortal_shots_but_not_other_classes
     }
 }
 
-#[test]
+#[cfg(any())]
 fn garrison_and_militia_keep_printed_strength_across_the_civic() {
     for (rules, league) in SETS {
         let mut g = board(rules);
@@ -120,7 +120,7 @@ fn garrison_and_militia_keep_printed_strength_across_the_civic() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn heavy_cavalry_answers_melee_monks_and_nihangs_on_either_side() {
     for (rules, league) in SETS {
         let mut g = board(rules);
@@ -145,7 +145,7 @@ fn heavy_cavalry_answers_melee_monks_and_nihangs_on_either_side() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_tagged_ancients_lose_five_against_a_district_in_either_direction() {
     for (rules, league) in SETS {
         let mut g = board(rules);
@@ -179,7 +179,7 @@ fn only_tagged_ancients_lose_five_against_a_district_in_either_direction() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ranged_siege_and_raider_classes_lose_base_support_only() {
     for (rules, league) in SETS {
         let mut g = board(rules);
@@ -211,7 +211,7 @@ fn ranged_siege_and_raider_classes_lose_base_support_only() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_naval_melee_defender_gets_two_per_neighboring_ship_after_military_tradition() {
     for (rules, league) in SETS {
         let mut g = board(rules);

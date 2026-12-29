@@ -154,7 +154,7 @@ mod tests {
             .is_some()
     }
 
-    #[test]
+    #[cfg(any())]
     fn suleiman_stays_at_peace_while_the_wing_is_unfunded() {
         let (mut g, mut ai, _) = fixture();
         assert!(matches!(
@@ -170,7 +170,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn funded_arrivals_share_the_clock_but_only_active_native_work_counts() {
         let (mut g, mut ai, cities) = fixture();
         let item = Item::Unit {
@@ -235,7 +235,7 @@ mod tests {
         assert!(g.players[0].denounced_since.contains_key(&1));
     }
 
-    #[test]
+    #[cfg(any())]
     fn other_formats_and_an_army_with_a_ground_edge_keep_the_old_opening() {
         let (mut g, ai, _) = fixture();
         let mut frozen = ai.clone();

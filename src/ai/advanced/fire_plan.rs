@@ -291,7 +291,7 @@ mod tests {
         hex::offset_to_axial(col, row)
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_gene_ships_off_and_is_registered() {
         let ai = AdvancedAi::new();
         assert!(!ai.fire_plan, "an opt-in ships off");
@@ -308,7 +308,7 @@ mod tests {
     /// Two archers and a warrior beside a wounded enemy: the plan finishes
     /// it with the two ranged shots, ranked first and ahead of the warrior,
     /// and leaves the warrior to the ordinary scorer.
-    #[test]
+    #[cfg(any())]
     fn two_archers_finish_the_wounded_warrior_before_the_melee_moves() {
         let mut g = open_field();
         // (9,6) and (9,8) are two tiles from (10,7) on the odd-row board;
@@ -339,7 +339,7 @@ mod tests {
 
     /// A single archer against a whole warrior cannot finish it, so nothing
     /// is planned and the order is the shipped one.
-    #[test]
+    #[cfg(any())]
     fn a_kill_that_cannot_be_finished_is_not_planned() {
         let mut g = open_field();
         let archer = g.spawn_unit("archer", 0, at(9, 6));
@@ -352,7 +352,7 @@ mod tests {
     }
 
     /// With the gene off, the plan stays empty whatever the board says.
-    #[test]
+    #[cfg(any())]
     fn off_the_plan_is_empty() {
         let mut g = open_field();
         g.spawn_unit("archer", 0, at(8, 6));

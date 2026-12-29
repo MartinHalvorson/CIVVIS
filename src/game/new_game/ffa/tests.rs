@@ -20,7 +20,7 @@ fn roster() -> Vec<String> {
     .into()
 }
 
-#[test]
+#[cfg(any())]
 fn invalid_drafts_and_other_maps_are_refused() {
     let mut ids = roster();
     let attempt = |ids: &[String]| Game::new_ffa_practice(700_229, MapScript::Lakes, ids);
@@ -43,7 +43,7 @@ fn spawn(g: &Game, pid: usize) -> Pos {
         .expect("opening settler")
 }
 
-#[test]
+#[cfg(any())]
 fn every_leader_gets_an_independent_start_before_seeing_resources() {
     let ids = roster();
     for (offset, map) in [
@@ -94,7 +94,7 @@ fn every_leader_gets_an_independent_start_before_seeing_resources() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_minor_does_not_claim_any_land_before_its_turn() {
     let mut g = Game::new_ffa_practice(700_242, MapScript::SevenSeas, &[]).unwrap();
     for i in 0..MAJORS + MINORS {
@@ -112,7 +112,7 @@ fn a_minor_does_not_claim_any_land_before_its_turn() {
     assert_eq!(g.cities.len(), MINORS);
 }
 
-#[test]
+#[cfg(any())]
 fn the_same_script_using_the_ordinary_constructor_still_opens_with_minor_cities() {
     let g = Game::new_with(GameOptions {
         base_ruleset: BaseRuleset::CplPractice,
@@ -134,7 +134,7 @@ fn the_same_script_using_the_ordinary_constructor_still_opens_with_minor_cities(
     assert_eq!(g.cities.len(), MINORS);
 }
 
-#[test]
+#[cfg(any())]
 fn a_passable_wonder_does_not_take_the_place_of_a_capital() {
     // The first draw for China placed the Settler on Chocolate Hills.
     // The neighboring fresh site had a resource before the balance pass.

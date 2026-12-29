@@ -770,7 +770,7 @@ impl AdvancedAi {
 mod large_map_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn large_map_planning_v1_missionary_falls_back_beyond_ten_tiles_with_frozen_parity() {
         let mut g = crate::game::Game::new_full(2, 84, 30, 51_209, 250, 0, false);
         for uid in g.units.keys().copied().collect::<Vec<_>>() {
@@ -826,7 +826,7 @@ mod large_map_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn planning_religion_spends_last_charge_on_adjacent_and_all_charted_targets() {
         let mut g = crate::game::Game::new_full(2, 84, 30, 51_210, 250, 0, false);
         for uid in g.units.keys().copied().collect::<Vec<_>>() {

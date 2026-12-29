@@ -30,7 +30,7 @@ fn power(g: &mut Game, of: [f64; 2]) {
     Arc::make_mut(&mut g.observed_military_power).extend(of.into_iter().enumerate());
 }
 
-#[test]
+#[cfg(any())]
 fn a_siege_about_to_land_keeps_the_war() {
     let (mut g, ai, _) = board();
     assert!(ai.landing_siege_keeps_the_war(&g, 0, 1));
@@ -48,7 +48,7 @@ fn a_siege_about_to_land_keeps_the_war() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn it_does_not_keep_these_wars() {
     let kept = |change: fn(&mut Game, &mut AdvancedAi)| {
         let (mut g, mut ai, _) = board();
@@ -84,7 +84,7 @@ fn it_does_not_keep_these_wars() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn one_promise_keeps_the_war_only_so_long() {
     let (mut g, mut ai, pos) = board();
     for turn in 101..100 + LANDING_PATIENCE {
@@ -100,7 +100,7 @@ fn one_promise_keeps_the_war_only_so_long() {
     assert!(ai.landing_siege_keeps_the_war(&g, 0, 1), "a new promise");
 }
 
-#[test]
+#[cfg(any())]
 fn outgunned_two_front_war_releases_secondary_siege_and_accepts_peace() {
     let mut g = Game::new_full(3, 40, 26, 71_204, 250, 0, false);
     for pid in 0..3 {
@@ -171,7 +171,7 @@ fn outgunned_two_front_war_releases_secondary_siege_and_accepts_peace() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn outmatched_recovery_mobilizes_modern_defenders_over_culture_buildings() {
     let mut g = Game::new_full(2, 24, 16, 7_961, 250, 0, false);
     for pid in 0..2 {

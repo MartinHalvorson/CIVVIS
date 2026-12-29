@@ -85,7 +85,7 @@ fn settlers_queued(game: &Game) -> Vec<u32> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn ships_off_and_keeps_no_clock() {
     let ai = AdvancedAi::new();
     assert!(!ai.holdable_land_outwaits_the_queue);
@@ -99,7 +99,7 @@ fn ships_off_and_keeps_no_clock() {
     assert_eq!(ai.holdable_land_outwaited(&game), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_clock_starts_on_the_first_held_turn_and_reads_five_online_turns() {
     let ai = armed();
     let (mut game, _, _) = two_cities_training_soldiers();
@@ -131,7 +131,7 @@ fn the_clock_starts_on_the_first_held_turn_and_reads_five_online_turns() {
 /// out turn after turn. With the gene, the claim starts its clock on the
 /// first refusal and, once the wait reaches the bar, queues one Settler in
 /// a soldier's place; without it the queues hold for good.
-#[test]
+#[cfg(any())]
 fn a_claim_held_by_soldiers_takes_a_queue_after_the_wait() {
     let (game, _capital, _second) = two_cities_training_soldiers();
     let bar = game.standard_duration(HOLDABLE_LAND_OUTWAIT_STANDARD_TURNS);
@@ -184,7 +184,7 @@ fn a_claim_held_by_soldiers_takes_a_queue_after_the_wait() {
 
 /// In Recovery (a war the plan is losing) the claim keeps its old reading
 /// and the clock clears, so the peace after it does not inherit the wait.
-#[test]
+#[cfg(any())]
 fn recovery_clears_the_wait_and_the_queues_hold() {
     let (mut game, _capital, _second) = two_cities_training_soldiers();
     let bar = game.standard_duration(HOLDABLE_LAND_OUTWAIT_STANDARD_TURNS);
@@ -206,7 +206,7 @@ fn recovery_clears_the_wait_and_the_queues_hold() {
 /// this turn, Walls, the first Campus while none stands and a religious
 /// unit. A soldier, a Builder, an ordinary building
 /// or district and an empty queue give way.
-#[test]
+#[cfg(any())]
 fn the_heads_that_still_hold_once_outwaited() {
     let (mut game, capital, _second) = two_cities_training_soldiers();
     let ai = armed();

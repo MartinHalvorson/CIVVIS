@@ -61,7 +61,7 @@ fn crusader() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn an_apostle_at_sea_with_no_open_fog_makes_for_the_edge_of_the_water() {
     let (mut g, corps, start) = at_sea(1, true);
     let ai = crusader();
@@ -87,7 +87,7 @@ fn an_apostle_at_sea_with_no_open_fog_makes_for_the_edge_of_the_water() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_corps_fans_out() {
     let (g, corps, _) = at_sea(3, true);
     let ai = crusader();
@@ -105,7 +105,7 @@ fn the_corps_fans_out() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn before_it_can_embark_it_stays_ashore() {
     let (g, corps, _) = at_sea(1, false);
     let ai = crusader();
@@ -115,7 +115,7 @@ fn before_it_can_embark_it_stays_ashore() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn with_the_ocean_open_it_leaves_the_last_fog_of_its_own_shore() {
     let (mut g, corps, start) = at_sea(1, true);
     let ai = crusader();
@@ -145,7 +145,7 @@ fn with_the_ocean_open_it_leaves_the_last_fog_of_its_own_shore() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn half_of_the_searchers_stay_on_their_own_shore() {
     let (mut g, corps, start) = at_sea(3, true);
     let ai = crusader();

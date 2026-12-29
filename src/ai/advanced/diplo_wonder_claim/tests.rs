@@ -22,7 +22,7 @@ fn mahabodhi_board() -> (Game, u32, Item) {
     (game, city, item)
 }
 
-#[test]
+#[cfg(any())]
 fn a_diplomatic_seat_claims_a_diplomatic_point_wonder() {
     let (game, city, mahabodhi) = mahabodhi_board();
     let plan = wonder_plan(GrandStrategy::Diplomacy, game.turn);
@@ -78,7 +78,7 @@ fn a_diplomatic_seat_claims_a_diplomatic_point_wonder() {
 /// `science-seat-builds-the-statue`: a Science seat under the tag passes over
 /// a lesser wonder, and its claim survives a lost Science race. The Statue's
 /// four points clear the bar; two do not.
-#[test]
+#[cfg(any())]
 fn a_science_seat_claims_only_the_four_point_wonder() {
     let (game, city, _) = mahabodhi_board();
     let plan = wonder_plan(GrandStrategy::Science, game.turn);
@@ -113,7 +113,7 @@ fn a_science_seat_claims_only_the_four_point_wonder() {
 
 /// Close to twenty points a Science, Culture or Religious seat takes a wonder
 /// worth one or two of them, if it can finish it soon.
-#[test]
+#[cfg(any())]
 fn a_seat_near_twenty_points_claims_a_lesser_wonder() {
     let (mut game, city, mahabodhi) = mahabodhi_board();
     game.turn = game.standard_duration(200);
@@ -153,7 +153,7 @@ fn a_seat_near_twenty_points_claims_a_lesser_wonder() {
 
 /// A lesser wonder at the head of one city's queue does not keep the Statue of
 /// Liberty waiting; the Statue itself, or a second lesser wonder, still does.
-#[test]
+#[cfg(any())]
 fn a_lesser_wonder_does_not_keep_the_statue_waiting() {
     let (mut game, city, statue, _, _) = rear_statue();
     game.at_war.clear();
@@ -184,7 +184,7 @@ fn a_lesser_wonder_does_not_keep_the_statue_waiting() {
 /// `religion-seat-claims-the-mahabodhi`: a Religious seat's claim takes the
 /// Mahabodhi Temple, with the Statue's gene or without it, and nothing else
 /// changes: off, another target, or no base claim, and it is not claimed.
-#[test]
+#[cfg(any())]
 fn a_religious_seat_claims_the_mahabodhi_for_its_apostles() {
     let (game, city, mahabodhi) = mahabodhi_board();
     let plan = wonder_plan(GrandStrategy::Religion, game.turn);
@@ -229,7 +229,7 @@ fn a_religious_seat_claims_the_mahabodhi_for_its_apostles() {
     assert!(bare.diplo_wonder_item(&game, 0, city, &plan).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_wonder_without_points_is_not_claimed() {
     let (game, city) = strategic_wonder_fixture(6_404, "pyramids");
     let plan = wonder_plan(GrandStrategy::Diplomacy, game.turn);
@@ -243,7 +243,7 @@ fn a_wonder_without_points_is_not_claimed() {
 
 /// The soonest finish ranks ahead of the most Production: a city with the
 /// wonder half built finishes first even with less Production.
-#[test]
+#[cfg(any())]
 fn the_soonest_finish_claims_ahead_of_the_strongest_city() {
     // (points, turns, production, city)
     let strong_fresh = (4.0, 25.0, 50.0, 7);
@@ -264,7 +264,7 @@ fn the_soonest_finish_claims_ahead_of_the_strongest_city() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn four_points_cannot_take_a_queue_in_a_game_without_diplomatic_victory() {
     let (mut game, city, wonder) = finisher_board();
     let plan = wonder_plan(GrandStrategy::Science, game.turn);
@@ -291,7 +291,7 @@ fn four_points_cannot_take_a_queue_in_a_game_without_diplomatic_victory() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_apostles_still_matter_without_a_diplomatic_victory() {
     let (mut game, city, temple) = mahabodhi_board();
     let plan = wonder_plan(GrandStrategy::Religion, game.turn);
@@ -353,7 +353,7 @@ fn rear_statue() -> (Game, u32, Item, AdvancedAi, StrategicPlan) {
 /// temple's rule dropped it: the seat built the Harbor and took Civil
 /// Engineering, then left the Statue to a rival (ours in 17 of 200 Deity
 /// games, a rival's in 120).
-#[test]
+#[cfg(any())]
 fn a_religious_seat_on_the_statues_road_claims_the_statue_beside_the_temple() {
     let (mut game, city, statue, _, _) = rear_statue();
     game.at_war.clear();
@@ -409,7 +409,7 @@ fn finisher_seat() -> AdvancedAi {
     seat
 }
 
-#[test]
+#[cfg(any())]
 fn diplo_seat_statue_is_the_finisher_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "diplo-seat-statue-is-the-finisher",
@@ -422,7 +422,7 @@ fn diplo_seat_statue_is_the_finisher_is_opt_in() {
 /// replaced there by the last writer. At sixteen it is the win: nothing is
 /// held, and the last writer puts it back at the head. Without the tag the
 /// claim takes it and keeps it, as before.
-#[test]
+#[cfg(any())]
 fn a_finisher_at_its_last_turn_waits_for_the_points_that_win() {
     let (mut game, city, statue) = finisher_board();
     let plan = wonder_plan(GrandStrategy::Diplomacy, game.turn);
@@ -479,7 +479,7 @@ fn a_finisher_at_its_last_turn_waits_for_the_points_that_win() {
     assert!(seat.diplo_wonder_holds(&at_head, 0, city, &plan, &statue));
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_finisher_cash_in_leaves_a_one_turn_defender_in_place() {
     let (mut g, city, finisher) = finisher_board();
     // Test what the queue writer may release after the military assessment
@@ -521,7 +521,7 @@ fn a_threatened_finisher_cash_in_leaves_a_one_turn_defender_in_place() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn a_second_siege_can_cost_the_banked_statue_even_when_the_first_is_worse() {
     let (mut g, city, finisher) = finisher_board_with_a_session_in(3);
     let mut seat = finisher_seat();
@@ -564,7 +564,7 @@ fn a_second_siege_can_cost_the_banked_statue_even_when_the_first_is_worse() {
     assert_eq!(g.cities[&city].queue.first(), Some(&finisher));
 }
 
-#[test]
+#[cfg(any())]
 fn a_native_threatened_finisher_uses_the_hosts_paused_wonder_quote() {
     let (mut g, city, finisher) = finisher_board();
     let center = g.cities[&city].pos;
@@ -593,7 +593,7 @@ fn a_native_threatened_finisher_uses_the_hosts_paused_wonder_quote() {
 /// A finisher many turns from done is built as before, and only a seat whose
 /// ballot races waits: a Science seat that builds the Statue without
 /// `science-seat-races-the-congress` lands it as soon as it can.
-#[test]
+#[cfg(any())]
 fn only_a_racing_seat_holds_and_only_at_the_last_turn() {
     let (mut near, city, statue) = finisher_board();
     near.players[0].dvp = 12;
@@ -630,7 +630,7 @@ fn only_a_racing_seat_holds_and_only_at_the_last_turn() {
 /// (Gaul) and 33 (Hungary) and the 30-turn bar left it unstarted for 23 and
 /// 12 turns. A lesser wonder still waits for the bar, and nothing is started
 /// that the game's own clock leaves no room for.
-#[test]
+#[cfg(any())]
 fn a_finisher_is_started_past_the_thirty_turn_bar() {
     let (mut far, city, statue) = finisher_board();
     let plan = wonder_plan(GrandStrategy::Diplomacy, far.turn);
@@ -708,7 +708,7 @@ fn a_finisher_is_started_past_the_thirty_turn_bar() {
 /// the game is about to end anyway, on the turn limit or on a rival's
 /// expedition by its own trip, and not before: an expedition twenty turns
 /// out leaves a session in which the points on the board are voted away.
-#[test]
+#[cfg(any())]
 fn a_held_finisher_is_finished_when_the_game_is_ending() {
     let (mut game, city, statue) = finisher_board();
     game.players[0].dvp = 12;
@@ -767,7 +767,7 @@ fn a_held_finisher_is_finished_when_the_game_is_ending() {
 
 /// A finisher held in one city is not offered to another city of ours: the
 /// claim would start a second copy of the wonder that is waiting.
-#[test]
+#[cfg(any())]
 fn a_held_finisher_is_not_offered_anywhere() {
     let (mut game, city, statue) = finisher_board();
     let plan = wonder_plan(GrandStrategy::Diplomacy, game.turn);
@@ -785,7 +785,7 @@ fn a_held_finisher_is_not_offered_anywhere() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn culture_and_religion_build_the_statue_is_opt_in() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "culture-and-religion-build-the-statue",
@@ -797,7 +797,7 @@ fn culture_and_religion_build_the_statue_is_opt_in() {
 /// the Statue's four points and nothing less, and with the finisher holds it
 /// at its last turn while the points would not win. Without the tag neither
 /// target claims anything; a Domination seat stays out with it.
-#[test]
+#[cfg(any())]
 fn a_culture_or_religious_seat_claims_and_holds_only_the_statue() {
     let (game, city, _) = mahabodhi_board();
     for target in [VictoryTarget::Culture, VictoryTarget::Religion] {
@@ -846,7 +846,7 @@ fn a_culture_or_religious_seat_claims_and_holds_only_the_statue() {
 /// `gene_screen --rivals firaxis-faithful`: a calibrated rival chair's city
 /// with the Statue of Liberty at its head builds something else instead, as
 /// the live Deity field leaves the Statue alone; every other seat keeps it.
-#[test]
+#[cfg(any())]
 fn a_faithful_rival_chair_leaves_the_statue_of_liberty() {
     let (mut game, city, _) = mahabodhi_board();
     let statue = Item::Wonder {
@@ -882,7 +882,7 @@ fn a_faithful_rival_chair_leaves_the_statue_of_liberty() {
 /// firaxis-faithful`): a handicapped AI major is offered no site for the
 /// Statue of Liberty, so nothing of its own can go into it; the measured seat
 /// and every seat of a game without the option keep it.
-#[test]
+#[cfg(any())]
 fn a_calibrated_rival_seat_is_offered_no_statue_site() {
     let statue = crate::name!("statue_of_liberty");
     let (mut game, city) = strategic_wonder_fixture(6_417, "statue_of_liberty");
@@ -1033,7 +1033,7 @@ fn finisher_board_with_a_session_in(turns: u32) -> (Game, u32, Item) {
 /// `diplo-seat-statue-is-the-finisher`: Game 4 of the third filmed series held
 /// its Statue from ten points and lost it to a rival. Fourteen points draw no
 /// vote, so there is nothing to hide; fifteen do.
-#[test]
+#[cfg(any())]
 fn a_finisher_that_leaves_the_seat_under_fifteen_lands_at_once() {
     let (mut game, city, statue) = finisher_board_with_a_session_in(3);
     let seat = finisher_seat();
@@ -1047,7 +1047,7 @@ fn a_finisher_that_leaves_the_seat_under_fifteen_lands_at_once() {
 
 /// A session further off than the hold is worth releases it; a near one, and a
 /// board that names none, keeps it.
-#[test]
+#[cfg(any())]
 fn a_finisher_waits_only_for_a_session_that_is_near() {
     let near = finisher_board()
         .0

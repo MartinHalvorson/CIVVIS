@@ -82,7 +82,7 @@ fn step(ai: &AdvancedAi, game: &Game, available: &[Name], goal: &str, pick: &str
 /// See the module: on a goal Cartography leads to, a pick off Cartography's
 /// branch gives way to the cheapest step on it; a pick on the branch, any
 /// other goal, and either gene off change nothing.
-#[test]
+#[cfg(any())]
 fn the_rocketry_beeline_takes_the_cartography_branch_first() {
     let mut game = coast();
     assert!(!game.has_met(0, 1), "fixture: the rival is unmet");

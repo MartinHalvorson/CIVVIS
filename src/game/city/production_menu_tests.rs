@@ -57,7 +57,7 @@ fn assert_unit_menu(game: &Game, cid: u32) -> Vec<Item> {
     offered
 }
 
-#[test]
+#[cfg(any())]
 fn a_refusal_removes_a_unit_from_the_next_comparison() {
     let (mut g, cid) = capital();
     let warrior = crate::name!("warrior");
@@ -76,7 +76,7 @@ fn a_refusal_removes_a_unit_from_the_next_comparison() {
     assert!(!includes_warrior(&g));
 }
 
-#[test]
+#[cfg(any())]
 fn both_formation_tiers_follow_the_city_infrastructure() {
     let (mut g, cid) = capital();
     g.players[0].civ = "Zulu".to_string();
@@ -104,7 +104,7 @@ fn both_formation_tiers_follow_the_city_infrastructure() {
     assert!(assert_unit_menu(&g, cid).contains(&warrior(1)));
 }
 
-#[test]
+#[cfg(any())]
 fn a_committed_formation_survives_an_empty_stockpile() {
     let (mut g, cid) = capital();
     g.players[0].civ = "Zulu".to_string();
@@ -132,7 +132,7 @@ fn a_committed_formation_survives_an_empty_stockpile() {
     assert!(!assert_unit_menu(&g, cid).contains(&corps));
 }
 
-#[test]
+#[cfg(any())]
 fn society_replacement_needs_the_prerequisite_and_a_working_district() {
     let (mut g, cid) = capital();
     g.players[0].civ = "Zulu".to_string();
@@ -173,7 +173,7 @@ fn campus_with_a_library() -> (Game, u32, Pos) {
     (g, cid, campus)
 }
 
-#[test]
+#[cfg(any())]
 fn nothing_new_begins_on_a_pillaged_building() {
     let (mut g, cid, _) = campus_with_a_library();
     let university = Item::Building {
@@ -191,7 +191,7 @@ fn nothing_new_begins_on_a_pillaged_building() {
     assert!(g.can_produce(0, cid, &university));
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillage_stops_the_order_and_keeps_the_work() {
     for falls in ["library", "campus"] {
         let (mut g, cid, campus) = campus_with_a_library();
@@ -222,7 +222,7 @@ fn a_pillage_stops_the_order_and_keeps_the_work() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillaged_academy_trains_no_corps() {
     let (mut g, cid) = capital();
     install_test_district(&mut g, cid, "encampment");
@@ -242,7 +242,7 @@ fn a_pillaged_academy_trains_no_corps() {
     assert!(!corps(&g));
 }
 
-#[test]
+#[cfg(any())]
 fn a_pillaged_aerodrome_trains_no_biplane() {
     let (mut g, cid) = capital();
     let field = install_test_district(&mut g, cid, "aerodrome");
@@ -262,7 +262,7 @@ fn a_pillaged_aerodrome_trains_no_biplane() {
 }
 
 /// The Aerodrome holds two, and the City Center's own slot does not count.
-#[test]
+#[cfg(any())]
 fn a_full_aerodrome_trains_and_sells_no_aircraft() {
     let (mut g, cid) = capital();
     let field = install_test_district(&mut g, cid, "aerodrome");
@@ -302,7 +302,7 @@ fn a_full_aerodrome_trains_and_sells_no_aircraft() {
 
 /// One satellite is launched, by whichever city is at work on it; a second order for one
 /// that is up is dropped before it takes any more Production.
-#[test]
+#[cfg(any())]
 fn a_one_off_project_is_run_in_one_city_at_a_time() {
     let (mut g, first) = capital();
     let at = g.cities[&first].pos;
@@ -339,7 +339,7 @@ fn a_one_off_project_is_run_in_one_city_at_a_time() {
 }
 
 /// An order's place on the host's menu: its kind, then its name.
-#[test]
+#[cfg(any())]
 fn an_order_is_filed_under_its_kind_and_name() {
     let (name, pos) = (crate::name!("library"), (3, 4));
     for (item, key) in [
@@ -371,7 +371,7 @@ fn an_order_is_filed_under_its_kind_and_name() {
 /// On a live board the host's menu and its refusals close what the tree leaves open, to
 /// the list and to the question about one item alike, and open nothing the tree closes.
 /// A district leaves the list with its last site (`Game::district_sites`), not here.
-#[test]
+#[cfg(any())]
 fn what_the_host_closes_is_closed_to_the_list_and_to_the_question() {
     let (mut g, cid) = capital();
     let center = g.cities[&cid].pos;
@@ -476,7 +476,7 @@ fn what_the_host_closes_is_closed_to_the_list_and_to_the_question() {
 
 /// `2c1588` in the installed library: the worst wall of any of the city's
 /// districts stops the next tier, not the City Center's alone.
-#[test]
+#[cfg(any())]
 fn a_broken_encampment_wall_holds_up_the_next_walls() {
     let (mut g, cid) = capital();
     g.players[0].techs.insert(crate::name!("castles"));

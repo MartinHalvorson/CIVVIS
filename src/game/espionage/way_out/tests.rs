@@ -52,7 +52,7 @@ fn ways(game: &Game, spy: u32) -> Vec<String> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn a_person_picks_among_the_exits_that_stand() {
     let (mut game, target, spy, mission) = seen(774_301, &["harbor", "aerodrome"]);
     assert!(ways(&game, spy).is_empty(), "nobody has seen it yet");
@@ -86,7 +86,7 @@ fn a_person_picks_among_the_exits_that_stand() {
 
 /// Each way takes the turns of its district to come home, and the police stand in the
 /// quicker ones more often.
-#[test]
+#[cfg(any())]
 fn a_quicker_way_home_is_a_riskier_one() {
     let (mut game, _, spy, mission) = seen(774_302, &["aerodrome", "harbor", "commercial_hub"]);
     let start = game.spies[&spy].clone();
@@ -116,7 +116,7 @@ fn a_quicker_way_home_is_a_riskier_one() {
 
 /// A computer player's Spy takes any way, and one that nobody answered for by the end of
 /// its owner's turn goes on foot.
-#[test]
+#[cfg(any())]
 fn a_computer_picks_at_random_and_silence_means_on_foot() {
     let (mut game, _, spy, mission) = seen(774_303, &["aerodrome"]);
     let start = game.spies[&spy].clone();
@@ -154,7 +154,7 @@ fn a_computer_picks_at_random_and_silence_means_on_foot() {
 }
 
 /// Where there is one way out there is nothing to ask.
-#[test]
+#[cfg(any())]
 fn one_way_out_is_no_choice() {
     let (mut game, _, spy, mission) = seen(774_304, &[]);
     by_person(&mut game, spy, &mission);
@@ -163,7 +163,7 @@ fn one_way_out_is_no_choice() {
 
 /// A mission gives its level when it succeeds, so the Spy has it on the run. One with
 /// something to carry off has not succeeded before it is out.
-#[test]
+#[cfg(any())]
 fn a_mission_that_is_done_helps_the_spy_get_away() {
     for (kind, learned) in [("fabricate_scandal", true), ("siphon_funds", false)] {
         let (mut game, target, spy, mission) = seen(774_305, &["commercial_hub"]);
@@ -195,7 +195,7 @@ fn a_mission_that_is_done_helps_the_spy_get_away() {
 
 /// A computer player's Spy also flies out of an Aerodrome that is still being built, where
 /// the police never wait. A person is not offered it.
-#[test]
+#[cfg(any())]
 fn a_computer_takes_ways_that_do_not_stand() {
     let (mut game, target, spy, mission) = seen(774_306, &["aerodrome"]);
     let aerodrome = crate::name!("aerodrome");

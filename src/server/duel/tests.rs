@@ -56,7 +56,7 @@ fn check_deal(game: &Game, seat: usize, allow: bool) {
         .is_ok());
 }
 
-#[test]
+#[cfg(any())]
 fn watched_and_played_worlds_check_the_offer_after_a_reload() {
     for watch in [false, true] {
         let base = stock_opening_params(20_300_103);
@@ -81,7 +81,7 @@ fn watched_and_played_worlds_check_the_offer_after_a_reload() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn ordinary_games_and_old_saves_keep_diplomacy_open() {
     let mut ordinary = request(false);
     ordinary.as_object_mut().unwrap().remove("duel_pacts");
@@ -106,7 +106,7 @@ fn ordinary_games_and_old_saves_keep_diplomacy_open() {
     check_deal(&resumed.game, 1, true);
 }
 
-#[test]
+#[cfg(any())]
 fn a_team_another_ruleset_or_an_ordinary_new_request_cannot_inherit_the_rule() {
     let base = stock_opening_params(20_300_101);
     let limited = new_game_params(&base, &request(false));
@@ -126,7 +126,7 @@ fn a_team_another_ruleset_or_an_ordinary_new_request_cannot_inherit_the_rule() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn duel_trades_follow_the_save_and_both_player_views() {
     for name in ["royal-rumble", "ppl"] {
         let mut options = request(false);

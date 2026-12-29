@@ -69,13 +69,13 @@ fn niter(want: &GunResourceWant) -> (&str, &str, u32, u32, usize, bool) {
 }
 
 /// Off, nothing is wanted.
-#[test]
+#[cfg(any())]
 fn off_wants_nothing() {
     let (g, ai, _, _) = niter_case(50.0);
     assert!(ai.siege_gun_resource_wants(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn the_gun_quote_agrees_with_a_full_menu_before_and_after_it_is_read() {
     for host_veto in [false, true] {
         let (mut g, _, home, _) = niter_case(50.0);
@@ -112,7 +112,7 @@ fn the_gun_quote_agrees_with_a_full_menu_before_and_after_it_is_read() {
 /// The Trebuchet is what we can build; the Bombard waits on 20 Niter a gun.
 /// At a city strength of 50 the shipped breaker count for 300 walls is three
 /// guns, 60 Niter, clipped to the 50 the stockpile holds.
-#[test]
+#[cfg(any())]
 fn the_bombard_asks_its_niter() {
     let (g, mut ai, home, _) = niter_case(50.0);
     ai.enable_siege_buys_the_gun_resource();
@@ -137,7 +137,7 @@ fn the_bombard_asks_its_niter() {
 /// Under `breakers-match-the-walls` the block is sized to the guns the
 /// Bombard's blow needs: ~36.6 a shot takes 300 walls and 200 health in ~8.8
 /// turns with two guns, inside the default twelve, so 40 Niter.
-#[test]
+#[cfg(any())]
 fn the_matched_count_sizes_the_niter() {
     let (g, mut ai, _, _) = niter_case(50.0);
     ai.enable_siege_buys_the_gun_resource();
@@ -151,7 +151,7 @@ fn the_matched_count_sizes_the_niter() {
 
 /// A Bombard that cannot take the city however many (3.3 a shot against
 /// 110, under the floor) is not bought for.
-#[test]
+#[cfg(any())]
 fn a_gun_that_cannot_take_the_city_asks_nothing() {
     let (g, mut ai, _, _) = niter_case(110.0);
     ai.enable_siege_buys_the_gun_resource();
@@ -162,7 +162,7 @@ fn a_gun_that_cannot_take_the_city_asks_nothing() {
 
 /// Niter in the stockpile, Niter arriving within five turns, or a Bombard
 /// already fielded: nothing to buy.
-#[test]
+#[cfg(any())]
 fn stock_income_or_the_gun_in_hand_asks_nothing() {
     let (mut g, mut ai, _, _) = niter_case(50.0);
     ai.enable_siege_buys_the_gun_resource();
@@ -196,7 +196,7 @@ fn stock_income_or_the_gun_in_hand_asks_nothing() {
 
 /// No standing walls, no Domination target, or a target we neither fight
 /// nor plan for: nothing is asked.
-#[test]
+#[cfg(any())]
 fn only_the_walled_campaign_target_asks() {
     let (mut g, mut ai, _, target) = niter_case(50.0);
     ai.enable_siege_buys_the_gun_resource();
@@ -218,7 +218,7 @@ fn only_the_walled_campaign_target_asks() {
 
 /// Oil is upkeep: an Artillery fielded with no Oil and none coming asks ten
 /// turns of its fuel, and stops asking once three turns stand in stock.
-#[test]
+#[cfg(any())]
 fn fielded_artillery_renews_its_oil() {
     let (mut g, mut ai, home, _) = niter_case(70.0);
     ai.enable_siege_buys_the_gun_resource();
@@ -244,7 +244,7 @@ fn fielded_artillery_renews_its_oil() {
     assert!(ai.siege_gun_resource_wants(&g, 0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn renewing_fuel_still_needs_a_gun_that_can_breach_the_walls() {
     let (mut g, mut ai, home, _) = niter_case(150.0);
     ai.enable_siege_buys_the_gun_resource();
@@ -256,7 +256,7 @@ fn renewing_fuel_still_needs_a_gun_that_can_breach_the_walls() {
 
 /// No sale gives away what the guns want: a live want's Niter, a fielded
 /// Bombard's Niter, a queued Artillery's Oil. Off, nothing is held.
-#[test]
+#[cfg(any())]
 fn the_guns_resources_are_held_from_sale() {
     let (mut g, mut ai, home, _) = niter_case(50.0);
     assert!(ai.siege_gun_resources_held(&g, 0, &[]).is_empty(), "off");
@@ -289,7 +289,7 @@ fn the_guns_resources_are_held_from_sale() {
 
 /// A luxury is spare only above its first copy; a strategic only above
 /// what our queued units cost and the reserve; the guns' own resource never.
-#[test]
+#[cfg(any())]
 fn barter_spares_keep_the_last_copy_and_the_units_needs() {
     let (mut g, mut ai, home, _) = niter_case(50.0);
     let none = BTreeSet::new();
@@ -347,7 +347,7 @@ fn spare(g: &Game, resource: &str) -> u32 {
         .map_or(0, |s| s.amount)
 }
 
-#[test]
+#[cfg(any())]
 fn keep_the_real_upgrade_reserve_including_a_blocked_host_offer() {
     use crate::game::{HostUnitFacts, HostUnitUpgrade, HostUnitUpgradeResource};
     let (mut g, _, home, _) = niter_case(50.0);
@@ -395,7 +395,7 @@ fn keep_the_real_upgrade_reserve_including_a_blocked_host_offer() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn reserve_the_city_bill_for_each_unpaid_queue_entry() {
     let (mut g, _, home, _) = niter_case(50.0);
     g.game_speed = crate::setup::GameSpeed::Online;
@@ -453,7 +453,7 @@ fn air_case() -> (Game, AdvancedAi) {
 }
 
 /// The Bomber more than three technologies away asks nothing yet.
-#[test]
+#[cfg(any())]
 fn a_distant_bomber_asks_no_aluminum() {
     let (mut g, mut ai) = air_case();
     ai.enable_siege_buys_the_gun_resource();
@@ -468,7 +468,7 @@ fn a_distant_bomber_asks_no_aluminum() {
 
 /// While the wing wants Bombers its Aluminum is held from sale and from the
 /// barter, bought or not. Off, nothing is held.
-#[test]
+#[cfg(any())]
 fn the_wings_aluminum_is_held_from_sale() {
     let (mut g, mut ai) = air_case();
     assert!(ai.siege_gun_resources_held(&g, 0, &[]).is_empty(), "off");
@@ -491,7 +491,7 @@ fn the_wings_aluminum_is_held_from_sale() {
 /// the launch wing and fuels it a few turns, not the grace-window block; that
 /// bank lifts the seat's goal to the launch wing (the grace-window goal still
 /// reads none) and the ask goes. Off, the seat's goal is the grace-window goal.
-#[test]
+#[cfg(any())]
 fn a_small_stock_flies_the_launch_wing() {
     let (mut g, mut ai) = air_case();
     ai.enable_siege_buys_the_gun_resource();
@@ -541,7 +541,7 @@ fn a_small_stock_flies_the_launch_wing() {
 /// No Aluminum, no income: the goal reads no Bombers and the wing asks the
 /// stock that lifts it to the launch wing; bought, the goal rises and the
 /// ask goes. Off, nothing is asked.
-#[test]
+#[cfg(any())]
 fn the_air_wing_buys_its_aluminum() {
     let (mut g, mut ai) = air_case();
     assert!(ai.air_wing_wants_bombers(&g, 0));

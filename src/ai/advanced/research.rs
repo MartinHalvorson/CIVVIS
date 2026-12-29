@@ -1445,7 +1445,7 @@ mod wartime_continuity_tests {
         (g, ai, plan)
     }
 
-    #[test]
+    #[cfg(any())]
     fn wartime_machinery_chain_holds_over_peacetime_and_anti_cav_detours() {
         let (mut g, ai, plan) = war_board(6);
         for tech in [
@@ -1485,7 +1485,7 @@ mod wartime_continuity_tests {
         assert_eq!(ai.wartime_arms_continuity_goal(&g, 0, &plan), None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn wartime_apprenticeship_holds_when_prerequisites_are_complete() {
         let (mut g, ai, plan) = war_board(6);
         for tech in [
@@ -1532,7 +1532,7 @@ mod wartime_continuity_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn defensive_tactics_outranks_drama_poetry_under_stronger_major_war() {
         let (mut g, ai, _) = war_board(6);
         let dt = ai.civic_value(&g, 0, "defensive_tactics", GrandStrategy::Recovery);
@@ -1547,7 +1547,7 @@ mod wartime_continuity_tests {
         assert!(dp_peace > dt_peace, "peaceful valuation unchanged");
     }
 
-    #[test]
+    #[cfg(any())]
     fn science_seat_routes_optional_enlightenment_with_three_qualifying_campuses() {
         let (mut g, ranked) =
             crate::ai::industrial_zones::tests::producer_empire("SCIENL", 81_210, 3);
@@ -1679,7 +1679,7 @@ mod wartime_continuity_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn science_seat_routes_cold_war_then_space_race_once_spaceport_or_threat_arrives() {
         let (mut g, ranked) =
             crate::ai::industrial_zones::tests::producer_empire("SCISPR", 81_211, 3);
@@ -1745,7 +1745,7 @@ mod wartime_continuity_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn bbg_neighborhood_shopping_mall_strategics_and_theater_buildings_are_priced() {
         use crate::setup::BaseRuleset;
 

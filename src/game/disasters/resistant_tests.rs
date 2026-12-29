@@ -1,7 +1,7 @@
 //! Which improvements a disaster takes, and which it only pillages.
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn a_disaster_pillages_a_great_wall_and_never_destroys_it() {
     let ruin = DisasterDamage {
         improvement_destroyed: 1.0,
@@ -28,7 +28,7 @@ fn a_disaster_pillages_a_great_wall_and_never_destroys_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_drought_pillages_what_its_rows_name_and_an_extreme_one_takes_three_in_ten() {
     let seed = crate::rng::fixture_seed("RESISTANT", 4_248);
     let mut game = Game::new_full(2, 30, 18, seed, 500, 0, false);

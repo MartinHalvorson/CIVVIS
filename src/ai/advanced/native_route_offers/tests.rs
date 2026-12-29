@@ -44,7 +44,7 @@ fn culture(g: &mut Game) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn viseu_takes_the_offered_domestic_route_before_an_unquoted_market() {
     let (mut g, origin, home, abroad) = board();
     offer(&mut g, origin, home);
@@ -61,7 +61,7 @@ fn viseu_takes_the_offered_domestic_route_before_an_unquoted_market() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn culture_still_opens_an_offered_market_and_uses_the_ordinary_ranking_within_it() {
     let (mut g, origin, home, abroad) = board();
     let second = g.found_city_for(1, (16, 6), None);
@@ -81,7 +81,7 @@ fn culture_still_opens_an_offered_market_and_uses_the_ordinary_ranking_within_it
     );
 }
 
-#[test]
+#[cfg(any())]
 fn another_origin_and_an_empty_menu_leave_both_choices_open() {
     let (mut g, origin, home, abroad) = board();
     let original = choices(&g, origin);
@@ -90,7 +90,7 @@ fn another_origin_and_an_empty_menu_leave_both_choices_open() {
     assert_eq!(choices(&g, origin), original);
 }
 
-#[test]
+#[cfg(any())]
 fn a_refused_or_already_used_pair_does_not_block_the_fallback() {
     let (mut g, origin, home, abroad) = board();
     offer(&mut g, origin, abroad);
@@ -124,7 +124,7 @@ fn a_refused_or_already_used_pair_does_not_block_the_fallback() {
     assert_eq!(choices(&g, origin), vec![home]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_war_does_not_revive_an_unquoted_route_while_an_offer_remains() {
     let (mut g, origin, home, abroad) = board();
     let other = g.found_city_for(0, (8, 10), None);

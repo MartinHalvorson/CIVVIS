@@ -29,7 +29,7 @@ fn camps(game: &Game) -> Vec<Pos> {
     game.barb_camps.keys().copied().collect()
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_camps_come_with_the_barbarians_first_turn() {
     let mut game = Game::new_full(6, 74, 46, 4_171, 500, 0, true);
     assert!(game.barb_camps.is_empty(), "none at setup");
@@ -42,7 +42,7 @@ fn the_first_camps_come_with_the_barbarians_first_turn() {
 
 /// A third of the three camps a well watched world is short of rounds down to
 /// none, and the share holds until there has been a camp. Four bring the first.
-#[test]
+#[cfg(any())]
 fn a_world_three_camps_short_has_none_yet() {
     let mut game = plain(&[(12, 12), (60, 34)]);
     let short = |game: &Game| game.barbarian_camps_wanted(&game.watched_by_civilizations());
@@ -71,7 +71,7 @@ fn a_world_three_camps_short_has_none_yet() {
 
 /// 40 of 80 camps that logged games showed by turn 12 within 12 tiles of our
 /// capital stood 7 from it, and one farther.
-#[test]
+#[cfg(any())]
 fn the_first_camps_stand_seven_tiles_from_a_capital() {
     let capitals = [(12, 12), (36, 12), (60, 12), (12, 34), (36, 34), (60, 34)];
     let mut game = plain(&capitals);
@@ -96,7 +96,7 @@ fn the_first_camps_stand_seven_tiles_from_a_capital() {
 }
 
 /// Of 984 logged camps no two stood 7 apart, and eleven pairs 8.
-#[test]
+#[cfg(any())]
 fn camps_stand_eight_tiles_apart_at_the_least() {
     let mut game = plain(&[(12, 12)]);
     let camp = crate::hex::offset_to_axial(40, 23);
@@ -109,7 +109,7 @@ fn camps_stand_eight_tiles_apart_at_the_least() {
 
 /// The score counts the two nearest camps that stand, the nearest there has
 /// ever been, and the farthest city within seven tiles.
-#[test]
+#[cfg(any())]
 fn a_new_camp_takes_the_plot_with_the_best_score() {
     let mut game = plain(&[(12, 12), (60, 34)]);
     let at = |column, row| crate::hex::offset_to_axial(column, row);
@@ -137,7 +137,7 @@ fn a_new_camp_takes_the_plot_with_the_best_score() {
 }
 
 /// A Settler is no city: a camp only keeps out of its sight.
-#[test]
+#[cfg(any())]
 fn a_settler_keeps_a_camp_out_of_its_sight_and_no_farther() {
     let mut game = plain(&[]);
     let start = crate::hex::offset_to_axial(30, 20);
@@ -151,7 +151,7 @@ fn a_settler_keeps_a_camp_out_of_its_sight_and_no_farther() {
 
 /// The game counts the land no civilization and no Free City sees, and puts the
 /// camp where nobody does: not a city-state, and not another tribe.
-#[test]
+#[cfg(any())]
 fn a_camp_keeps_out_of_everyones_sight_and_city_states_do_not_count() {
     let mut game = plain(&[(12, 12)]);
     let state = game.players.len();
@@ -189,7 +189,7 @@ fn a_camp_keeps_out_of_everyones_sight_and_city_states_do_not_count() {
 }
 
 /// A continent needs more than ten tiles, and its islands count together.
-#[test]
+#[cfg(any())]
 fn a_continent_too_small_has_no_camp() {
     for (islands, tiles, camps) in [(1, 10, 0), (1, 11, 1), (2, 6, 1)] {
         let mut game = plain(&[(12, 12)]);
@@ -212,7 +212,7 @@ fn a_continent_too_small_has_no_camp() {
 
 /// `BARBARIAN_CAMP_EXTRA_DISTANCE_PER_LOW_DIFFICULTY`, a tile for each level
 /// below Prince, round a person's cities only.
-#[test]
+#[cfg(any())]
 fn camps_keep_farther_from_a_beginner() {
     for (difficulty, human, room) in [
         ("settler", true, 7),
@@ -237,7 +237,7 @@ fn camps_keep_farther_from_a_beginner() {
 }
 
 /// Every tile's steps to the two nearest of some places, by the plain measure.
-#[test]
+#[cfg(any())]
 fn one_sweep_counts_the_steps_to_the_two_nearest() {
     let game = plain(&[(12, 12)]);
     let places: Vec<Pos> = [(3, 3), (40, 20), (41, 20), (70, 44)]

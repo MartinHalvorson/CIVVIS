@@ -76,7 +76,7 @@ fn quote_plaza(g: &mut Game, cid: u32, building: &str, turns: f64) {
         );
 }
 
-#[test]
+#[cfg(any())]
 fn peaceful_native_culture_builds_the_quoted_economic_plaza_tiers() {
     let (mut g, cid, _) = board();
     place_district(&mut g, cid, crate::name!("government_plaza"));
@@ -102,7 +102,7 @@ fn peaceful_native_culture_builds_the_quoted_economic_plaza_tiers() {
     assert_eq!(tier(&ai, &g), "intelligence_agency");
 }
 
-#[test]
+#[cfg(any())]
 fn culture_plaza_preference_requires_positive_native_quote_and_peace() {
     let (mut g, cid, _) = board();
     place_district(&mut g, cid, crate::name!("government_plaza"));

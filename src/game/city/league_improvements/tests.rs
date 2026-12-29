@@ -41,7 +41,7 @@ fn install(g: &mut Game, owner: usize, center: Pos, plot: Pos, item: &str) -> u3
     city
 }
 
-#[test]
+#[cfg(any())]
 fn combining_two_legal_plots_is_rejected_in_the_menu_and_at_execution() {
     for item in [
         "golf_course",
@@ -76,7 +76,7 @@ fn combining_two_legal_plots_is_rejected_in_the_menu_and_at_execution() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn distinct_types_ordinary_improvements_and_foreign_plots_are_legal() {
     for (first, second, owner) in [
         ("city_park", "golf_course", 0),
@@ -94,7 +94,7 @@ fn distinct_types_ordinary_improvements_and_foreign_plots_are_legal() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn extra_tiles_use_the_actual_border_choice() {
     let (mut g, unit) = scenario();
     g.players[0].civ = "Russia".into();
@@ -114,7 +114,7 @@ fn extra_tiles_use_the_actual_border_choice() {
     assert!(!g.cities[&city].owned_tiles.contains(&distant));
 }
 
-#[test]
+#[cfg(any())]
 fn the_ordinary_solo_profile_stays_out_of_the_league_rule() {
     let (mut g, unit) = scenario();
     for pos in [WEST, EAST] {

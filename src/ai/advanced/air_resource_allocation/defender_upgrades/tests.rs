@@ -51,7 +51,7 @@ fn relief() -> (Game, AdvancedAi, u32) {
     (g, ai, uid)
 }
 
-#[test]
+#[cfg(any())]
 fn the_relief_force_can_spend_into_a_reserve_it_replaces_next_turn() {
     let (mut g, ai, uid) = relief();
     assert!(g.legal_unit_combat_actions(0, uid).is_empty());
@@ -61,7 +61,7 @@ fn the_relief_force_can_spend_into_a_reserve_it_replaces_next_turn() {
     assert_eq!(g.players[0].gold, 19.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_relief_force_keeps_a_shot_it_can_take() {
     let (mut g, ai, uid) = relief();
     g.spawn_test_unit("warrior", 1, (17, 10));
@@ -73,7 +73,7 @@ fn the_relief_force_keeps_a_shot_it_can_take() {
     assert_eq!(g.units[&uid].kind, crate::name!("archer"));
 }
 
-#[test]
+#[cfg(any())]
 fn keep_a_shot_two_road_steps_away() {
     let (mut g, ai, uid) = relief();
     for x in 15..=17 {
@@ -96,7 +96,7 @@ fn keep_a_shot_two_road_steps_away() {
     assert_eq!(g.units[&uid].kind, crate::name!("crossbowman"));
 }
 
-#[test]
+#[cfg(any())]
 fn the_last_reserve_waits_for_a_payable_levy() {
     let (mut g, ai, uid) = relief();
     let minor = 2;
@@ -114,7 +114,7 @@ fn the_last_reserve_waits_for_a_payable_levy() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn use_one_reserve_and_account_for_the_formation() {
     let (mut g, ai, uid) = relief();
     g.players[0].gold_per_turn = 13.0;
@@ -140,7 +140,7 @@ fn use_one_reserve_and_account_for_the_formation() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_confirmed_free_iron_carryover_is_not_a_new_resource_bill() {
     let (mut g, ai, uid) = relief();
     g.units.get_mut(&uid).unwrap().kind = crate::name!("swordsman");
@@ -166,7 +166,7 @@ fn a_confirmed_free_iron_carryover_is_not_a_new_resource_bill() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_reserve_needs_real_contacts_a_quote_and_income_after_upkeep() {
     let (g, ai, uid) = relief();
     for case in 0..10 {

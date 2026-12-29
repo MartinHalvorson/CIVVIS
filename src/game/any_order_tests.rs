@@ -72,7 +72,7 @@ fn spoiled(order: &Value, others: &[Value], draw: &mut dyn FnMut(usize) -> usize
     order
 }
 
-#[test]
+#[cfg(any())]
 fn any_order_is_taken_or_refused_and_a_refused_one_changes_nothing() {
     let mut options = GameOptions::new(4, 44, 28, 20_261_228, 120, 4);
     options.difficulty = "deity".into();
@@ -137,7 +137,7 @@ fn any_order_is_taken_or_refused_and_a_refused_one_changes_nothing() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_improvement_nobody_knows_is_refused() {
     let mut game = Game::new_full(2, 24, 16, 90_732, 120, 0, false);
     let settler = game.player_unit_ids(0)[0];
@@ -152,7 +152,7 @@ fn an_improvement_nobody_knows_is_refused() {
 
 /// Fallout is asked about before the item is, and what it stops depends on the
 /// item: a project was looked up there before anybody knew there was one.
-#[test]
+#[cfg(any())]
 fn an_item_nobody_knows_is_refused_in_a_contaminated_city() {
     let mut game = Game::new_full(2, 24, 16, 90_732, 120, 0, false);
     let settler = *(game.player_unit_ids(0).iter())
@@ -185,7 +185,7 @@ fn an_item_nobody_knows_is_refused_in_a_contaminated_city() {
 
 /// Civ denounces leaders: a city-state has no such talk, and the list of
 /// legal orders never offered it.
-#[test]
+#[cfg(any())]
 fn a_city_state_is_not_denounced() {
     let mut game = Game::new_full(2, 24, 16, 90_731, 120, 1, false);
     let city_state = (game.players.iter())

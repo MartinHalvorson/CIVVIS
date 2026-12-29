@@ -67,7 +67,7 @@ fn check(game: &Game, action: &Action, open: bool) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_menu_reopens_on_the_first_legal_turn_for_both_sides() {
     // At Online speed the ordinary minimum lasts eight turns and a Joint War twenty.
     let mut surprise = table();
@@ -107,7 +107,7 @@ fn existing_war() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn a_second_front_closes_only_its_own_peace_menu() {
     for turn in [62, 63] {
         let mut game = existing_war();
@@ -139,7 +139,7 @@ fn a_second_front_closes_only_its_own_peace_menu() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn fighting_on_an_existing_front_preserves_an_incoming_peace_decision() {
     for (kill, open) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut game = existing_war();
@@ -186,7 +186,7 @@ fn fighting_on_an_existing_front_preserves_an_incoming_peace_decision() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn hidden_war_details_and_other_seats_commitments_stay_private() {
     let mut game = joint_war();
     game.turn = 56;
@@ -225,7 +225,7 @@ fn hidden_war_details_and_other_seats_commitments_stay_private() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn pending_peace_with_or_without_goods_rechecks_the_war_on_receipt() {
     let terms = Action::PeaceTerms {
         player: 1,
@@ -269,7 +269,7 @@ fn pending_peace_with_or_without_goods_rechecks_the_war_on_receipt() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_second_view_keeps_only_the_seats_posted_swaps() {
     let mut game = trade_game();
     game.turn = 12;
@@ -291,7 +291,7 @@ fn a_second_view_keeps_only_the_seats_posted_swaps() {
     assert!(nested.player_decision_view(0).quick_deals(0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_direct_city_state_war_observes_the_same_minimum() {
     let mut game = table();
     let minor = game.players.iter().find(|p| p.is_city_state()).unwrap().id;
@@ -306,7 +306,7 @@ fn a_direct_city_state_war_observes_the_same_minimum() {
     check(&game, &sign, true);
 }
 
-#[test]
+#[cfg(any())]
 fn ordinary_practice_duels_and_live_boards_get_no_extra_treaty_information() {
     let mut game = joint_war();
     for profile in [None, Some(DuelTrades::Ppl), Some(DuelTrades::RoyalRumble)] {

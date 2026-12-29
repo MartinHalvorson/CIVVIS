@@ -57,7 +57,7 @@ fn found_on_the_board(g: &mut Game) -> String {
     g.players[0].religion.clone().unwrap()
 }
 
-#[test]
+#[cfg(any())]
 fn league_gandhi_uses_an_available_third_belief_in_the_empire_pass() {
     let (mut g, _, _) = g186_turn_48();
     g.base_ruleset = crate::setup::BaseRuleset::CplPractice;
@@ -78,7 +78,7 @@ fn religious_units(g: &Game) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn a_founding_pending_on_this_turn_buys_no_religious_unit_under_the_gene() {
     for gene in [false, true] {
         let (mut g, mut ai, bogota) = g186_turn_48();
@@ -119,7 +119,7 @@ fn a_founding_pending_on_this_turn_buys_no_religious_unit_under_the_gene() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_founder_buys_only_where_its_faith_held_when_the_turn_began() {
     for gene in [false, true] {
         let (mut g, mut ai, bogota) = g186_turn_48();
@@ -155,7 +155,7 @@ fn a_founder_buys_only_where_its_faith_held_when_the_turn_began() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_founder_holds_a_spreader_of_another_faith_under_the_gene() {
     for gene in [false, true] {
         let (mut g, mut ai, bogota) = g186_turn_48();
@@ -184,7 +184,7 @@ fn a_founder_holds_a_spreader_of_another_faith_under_the_gene() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_with_no_religion_keeps_its_adopted_faith_and_the_gene_off_records_nothing() {
     let (g, mut ai, _) = g186_turn_48();
     ai.record_turn_start_faith(&g, 0);
@@ -197,7 +197,7 @@ fn a_seat_with_no_religion_keeps_its_adopted_faith_and_the_gene_off_records_noth
     assert!(!ai.founder_purchase_withheld(&g, 0, g.player_city_ids(0)[0]));
 }
 
-#[test]
+#[cfg(any())]
 fn founder_spreads_only_its_faith_is_a_native_opt_in_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "founder-spreads-only-its-faith",

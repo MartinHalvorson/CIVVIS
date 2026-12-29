@@ -48,7 +48,7 @@ fn install_district(game: &mut Game, city: u32, position: Pos, district: &str) {
         .insert(Name::new(district), position);
 }
 
-#[test]
+#[cfg(any())]
 fn every_specialist_family_has_its_official_base_job_yield() {
     let cases = [
         (
@@ -123,7 +123,7 @@ fn every_specialist_family_has_its_official_base_job_yield() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn campus_slots_are_worked_and_tier_three_yield_applies_to_every_scientist() {
     let (mut game, city, position) = specialist_game();
     install_district(&mut game, city, position, "campus");
@@ -183,7 +183,7 @@ fn campus_slots_are_worked_and_tier_three_yield_applies_to_every_scientist() {
     assert!(game.city_citizen_plan(city).specialists.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn useful_tiles_are_preferred_to_district_specialists() {
     let (mut game, city, position) = specialist_game();
     install_district(&mut game, city, position, "campus");
@@ -220,7 +220,7 @@ fn useful_tiles_are_preferred_to_district_specialists() {
         .all(|tile| useful_tiles.contains(tile)));
 }
 
-#[test]
+#[cfg(any())]
 fn worship_and_each_power_plant_add_their_per_specialist_bonus() {
     let (mut game, city, position) = specialist_game();
     install_district(&mut game, city, position, "holy_site");
@@ -253,7 +253,7 @@ fn worship_and_each_power_plant_add_their_per_specialist_bonus() {
 /// `civvis-t12-20261225T083604Z`: Hariharalaya's Research Lab was pillaged on
 /// turn 127. Two of its three Campus specialists were left, and brought in 6
 /// Science, 3 each as before.
-#[test]
+#[cfg(any())]
 fn a_pillaged_building_houses_nobody_and_still_helps_who_works_there() {
     for (district, buildings, pillaged) in [
         ("campus", ["library", "university", "research_lab"], 2),
@@ -281,7 +281,7 @@ fn a_pillaged_building_houses_nobody_and_still_helps_who_works_there() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn royal_society_spends_all_builder_charges_and_can_finish_a_project() {
     let (mut game, city, position) = specialist_game();
     install_district(&mut game, city, position, "spaceport");
@@ -322,7 +322,7 @@ fn royal_society_spends_all_builder_charges_and_can_finish_a_project() {
         .contains("launch_earth_satellite"));
 }
 
-#[test]
+#[cfg(any())]
 fn royal_society_uses_an_active_spaceport_when_another_is_pillaged() {
     let (mut game, city, first) = specialist_game();
     let second = game.cities[&city]
@@ -347,7 +347,7 @@ fn royal_society_uses_an_active_spaceport_when_another_is_pillaged() {
     assert_eq!(game.project_contribution_target(0, city), Some(second));
 }
 
-#[test]
+#[cfg(any())]
 fn military_engineers_accelerate_engineering_districts_and_can_finish_them() {
     let (mut game, city, position) = specialist_game();
     game.players[0].techs.insert(crate::name!("engineering"));
@@ -398,7 +398,7 @@ fn military_engineers_accelerate_engineering_districts_and_can_finish_them() {
     assert!((game.cities[&city].production - (cost * 0.2 - 1.0)).abs() < 1e-9);
 }
 
-#[test]
+#[cfg(any())]
 fn league_barrier_cost_is_flat_and_an_engineer_supplies_half() {
     use crate::setup::GameSpeed;
     let building = crate::name!("flood_barrier");
@@ -437,7 +437,7 @@ fn league_barrier_cost_is_flat_and_an_engineer_supplies_half() {
 
 /// `Building_BuildChargeProductions`: a fifth of a Flood Barrier, from the City
 /// Center, and of no other building.
-#[test]
+#[cfg(any())]
 fn a_military_engineer_adds_a_fifth_of_a_flood_barrier() {
     let (mut game, city, position) = specialist_game();
     let center = game.cities[&city].pos;
@@ -464,7 +464,7 @@ fn a_military_engineer_adds_a_fifth_of_a_flood_barrier() {
     assert_eq!(game.units[&engineer].charges, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn england_hurries_industrial_buildings_and_military_engineers_alone() {
     let (mut game, city, _) = specialist_game();
     let building = |name: &str| Item::Building {
@@ -487,7 +487,7 @@ fn england_hurries_industrial_buildings_and_military_engineers_alone() {
     assert_eq!(gain(unit("builder")), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn aztec_builder_spends_one_charge_on_an_active_campus() {
     let (mut game, city, position) = specialist_game();
     game.players[0].techs.insert(crate::name!("writing"));

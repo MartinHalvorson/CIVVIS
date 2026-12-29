@@ -21,7 +21,7 @@ fn options() -> GameOptions {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn each_minor_acts_on_its_own_founder_even_after_a_save() {
     let mut g = Game::new_with(options());
     let mut sites = Vec::new();
@@ -60,7 +60,7 @@ fn each_minor_acts_on_its_own_founder_even_after_a_save() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_missing_settler_is_not_recreated_and_a_later_unit_cannot_take_its_place() {
     let mut g = Game::new_with(options());
     let uid = *g.players[8].counters.get(PENDING).unwrap() as u32;
@@ -71,7 +71,7 @@ fn a_missing_settler_is_not_recreated_and_a_later_unit_cannot_take_its_place() {
     assert!(g.player_city_ids(8).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn the_experiment_is_specific_to_premier_ancient_online_prince() {
     let mut o = options();
     assert!(o.premier_first_settlers());

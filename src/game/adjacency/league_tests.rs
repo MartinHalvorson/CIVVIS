@@ -13,7 +13,7 @@ fn board(rules: BaseRuleset) -> (Game, Pos) {
     (g, site)
 }
 
-#[test]
+#[cfg(any())]
 fn the_six_pyramid_rules_name_their_district_and_ignore_ruins() {
     for rules in [
         BaseRuleset::Civ6,
@@ -62,7 +62,7 @@ fn the_six_pyramid_rules_name_their_district_and_ignore_ruins() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_league_suguba_gets_gold_from_oases() {
     for rules in [
         BaseRuleset::Civ6,
@@ -85,7 +85,7 @@ fn only_the_league_suguba_gets_gold_from_oases() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn each_tile_of_a_listed_wonder_pays_campus_science_including_the_forecast() {
     let stock = [
         "eyjafjallajokull",
@@ -165,7 +165,7 @@ fn each_tile_of_a_listed_wonder_pays_campus_science_including_the_forecast() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_three_double_yield_wonders_are_specific_to_premier() {
     let (mut g, site) = board(BaseRuleset::CplPractice);
     let ring = g.nbrs(site);

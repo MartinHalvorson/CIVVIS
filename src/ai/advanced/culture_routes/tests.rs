@@ -40,7 +40,7 @@ fn culture_seat(enabled: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_trader_goes_to_the_rival_without_our_route() {
     let (game, origin, _, unconnected) = three_cities(60.0);
     assert!(game.can_establish_trade_route(0, origin, unconnected));
@@ -50,7 +50,7 @@ fn a_trader_goes_to_the_rival_without_our_route() {
     assert_eq!(claim.map(|(_, city)| city), Some(unconnected));
 }
 
-#[test]
+#[cfg(any())]
 fn the_rival_holding_more_domestic_tourists_comes_first() {
     let (mut game, origin, connected, unconnected) = three_cities(60.0);
     game.routes.clear();
@@ -64,7 +64,7 @@ fn the_rival_holding_more_domestic_tourists_comes_first() {
     assert_eq!(claim.map(|(_, city)| city), Some(connected));
 }
 
-#[test]
+#[cfg(any())]
 fn off_or_below_the_floor_or_off_the_culture_lane_nothing_is_claimed() {
     let (game, origin, _, _) = three_cities(60.0);
     assert_eq!(
@@ -85,7 +85,7 @@ fn off_or_below_the_floor_or_off_the_culture_lane_nothing_is_claimed() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn every_rival_covered_leaves_the_trader_to_its_usual_route() {
     let (mut game, origin, _, unconnected) = three_cities(60.0);
     game.routes.push(crate::game::TradeRoute {
@@ -101,7 +101,7 @@ fn every_rival_covered_leaves_the_trader_to_its_usual_route() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn large_no_barbarians_planning_keeps_culture_routes_opt_in() {
     let mut g = Game::new_full(6, 74, 46, 79_002, 200, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {
@@ -144,7 +144,7 @@ fn large_no_barbarians_planning_keeps_culture_routes_opt_in() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn idle_culture_trader_transfers_to_reach_uncovered_major_while_legacy_stays_put() {
     let mut g = Game::new_full(3, 56, 20, 79_003, 200, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {

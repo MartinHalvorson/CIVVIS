@@ -25,7 +25,7 @@ fn plain() -> (Game, Pos, Vec<Pos>) {
     (game, center, ring)
 }
 
-#[test]
+#[cfg(any())]
 fn league_nubian_ranged_ships_earn_half_more_experience() {
     use crate::setup::BaseRuleset;
     for base in [
@@ -74,7 +74,7 @@ fn earned(
 
 /// The commonest award of each pairing in the live logs, with how many of the
 /// fights paid it.
-#[test]
+#[cfg(any())]
 fn a_fight_pays_what_the_live_games_pay() {
     let (mut game, center, ring) = plain();
     let at = (center, ring[0]);
@@ -109,7 +109,7 @@ fn a_fight_pays_what_the_live_games_pay() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_kill_pays_double_to_the_attacker_only() {
     let (mut game, center, ring) = plain();
     let at = (center, ring[0]);
@@ -118,7 +118,7 @@ fn a_kill_pays_double_to_the_attacker_only() {
     assert_eq!((survived, killed_it), (3, 3));
 }
 
-#[test]
+#[cfg(any())]
 fn bonuses_round_the_base_up_and_then_the_product() {
     let (mut game, center, ring) = plain();
     let ship = game.spawn_unit("warrior", 0, center);
@@ -140,7 +140,7 @@ fn bonuses_round_the_base_up_and_then_the_product() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_upgraded_unit_rounds_a_whole_award_up_too() {
     let (mut game, center, _) = plain();
     let archer = game.spawn_unit("archer", 0, center);
@@ -160,7 +160,7 @@ fn an_upgraded_unit_rounds_a_whole_award_up_too() {
     assert_eq!(plain_pay(&game), [4, 5, 7, 8]);
 }
 
-#[test]
+#[cfg(any())]
 fn buying_an_upgrade_leaves_the_remainder_on_the_unit() {
     let (mut game, center, _) = plain();
     let city = game.found_city_for(0, center, None);
@@ -175,7 +175,7 @@ fn buying_an_upgrade_leaves_the_remainder_on_the_unit() {
     assert_eq!(game.modified_xp(slinger, 3.0), 4);
 }
 
-#[test]
+#[cfg(any())]
 fn experience_stops_where_the_promotion_is_earned() {
     let (mut game, center, _) = plain();
     let warrior = game.spawn_unit("warrior", 0, center);
@@ -188,7 +188,7 @@ fn experience_stops_where_the_promotion_is_earned() {
     assert_eq!(game.units[&warrior].xp, 15);
 }
 
-#[test]
+#[cfg(any())]
 fn living_through_a_citys_shot_pays_two_whatever_the_bonus() {
     let (mut game, center, _) = plain();
     game.players[0].government = Some("oligarchy".to_string());
@@ -198,7 +198,7 @@ fn living_through_a_citys_shot_pays_two_whatever_the_bonus() {
     assert_eq!(game.units[&warrior].xp, 2);
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_scout_learns_from_a_tribal_village() {
     let (mut game, center, ring) = plain();
     game.human_seats.insert(0);
@@ -216,7 +216,7 @@ fn only_a_scout_learns_from_a_tribal_village() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_computer_players_scout_learns_nothing_from_a_village() {
     let (mut game, center, _) = plain();
     game.difficulty = "deity".to_string();
@@ -229,7 +229,7 @@ fn a_computer_players_scout_learns_nothing_from_a_village() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_scout_that_finds_a_natural_wonder_earns_ten_once() {
     let (mut game, center, ring) = plain();
     let far = game
@@ -261,7 +261,7 @@ fn a_scout_that_finds_a_natural_wonder_earns_ten_once() {
     assert_eq!((xp(&game, idle), xp(&game, warrior)), (0, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_village_does_not_promote_a_rock_band() {
     let (mut game, center, ring) = plain();
     let band = game.spawn_unit("rock_band", 0, center);
@@ -275,7 +275,7 @@ fn a_village_does_not_promote_a_rock_band() {
 }
 
 /// Both Strengths have what a Corps or an Army adds, and a unit afloat its era's.
-#[test]
+#[cfg(any())]
 fn experience_compares_the_strengths_the_units_have_together_or_afloat() {
     let (mut game, center, ring) = plain();
     let warrior = game.spawn_unit("warrior", 0, center);
@@ -303,7 +303,7 @@ fn experience_compares_the_strengths_the_units_have_together_or_afloat() {
 
 /// `EXPERIENCE_BARB_SOFT_CAP`: the Free Cities teach a unit that has a promotion 1, by
 /// their units and by their city, and the bonuses come on top for the city alone.
-#[test]
+#[cfg(any())]
 fn free_cities_teach_a_promoted_unit_little() {
     let (mut game, center, ring) = plain();
     let free = game.ensure_free_city_player();

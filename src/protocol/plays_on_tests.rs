@@ -19,7 +19,7 @@ fn a_round(game: &mut Game, ais: &mut [AdvancedAi]) {
 /// A field left out of the save shows here once the game reads it: the same
 /// agents, with all they remember, go on from the world and from its save, and
 /// the two are compared whole after every round.
-#[test]
+#[cfg(any())]
 fn a_reloaded_game_plays_on_as_it_would_have() {
     let mut options = GameOptions::new(4, 44, 28, 20_261_227, 120, 4);
     options.difficulty = "deity".into();

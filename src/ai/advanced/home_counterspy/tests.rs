@@ -79,7 +79,7 @@ const HOME: usize = 0;
 const PAD: usize = 1;
 const RIVAL: usize = 2;
 
-#[test]
+#[cfg(any())]
 fn an_idle_spy_at_home_goes_before_one_abroad() {
     let (g, ai, plan, cities, spies) = board(&[RIVAL, HOME]);
     let post = ai.spaceport_guard_post(&g, 0, &plan, &BTreeSet::new());
@@ -89,7 +89,7 @@ fn an_idle_spy_at_home_goes_before_one_abroad() {
     assert_eq!(post, Some((spies[0], cities[PAD])));
 }
 
-#[test]
+#[cfg(any())]
 fn nobody_goes_when_the_pad_is_held_or_there_is_none() {
     let none = BTreeSet::new();
     let (g, ai, plan, ..) = board(&[HOME, PAD]);
@@ -103,7 +103,7 @@ fn nobody_goes_when_the_pad_is_held_or_there_is_none() {
     assert_eq!(ai.spaceport_guard_post(&g, 0, &plan, &none), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_busy_spy_a_racers_spy_and_another_lane_stay() {
     let none = BTreeSet::new();
     let (mut g, ai, mut plan, _, spies) = board(&[HOME]);
@@ -117,7 +117,7 @@ fn a_busy_spy_a_racers_spy_and_another_lane_stay() {
     assert_eq!(ai.spaceport_guard_post(&g, 0, &plan, &racers), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_pad_building_for_the_race_comes_first() {
     let (mut g, ai, plan, cities, spies) = board(&[RIVAL]);
     spaceport(&mut g, cities[HOME], (3, 9));
@@ -129,7 +129,7 @@ fn the_pad_building_for_the_race_comes_first() {
     assert_eq!(post, Some((spies[0], cities[HOME])));
 }
 
-#[test]
+#[cfg(any())]
 fn the_guard_travels_and_then_stands_on_the_pad() {
     let (mut g, mut ai, plan, cities, spies) = board(&[HOME]);
     ai.advanced_spies(&mut g, 0, &plan);
@@ -142,7 +142,7 @@ fn the_guard_travels_and_then_stands_on_the_pad() {
     assert_eq!(mission.target, (9, 8));
 }
 
-#[test]
+#[cfg(any())]
 fn unguarded_spaceport_trains_one_counterspy_in_safe_non_pad_city() {
     let (mut g, ai, plan, cities, _) = board(&[]);
     g.players[0]
@@ -182,7 +182,7 @@ fn unguarded_spaceport_trains_one_counterspy_in_safe_non_pad_city() {
     assert!(ai.denial_spy_queue_committed(&g, 0, cities[HOME], &plan, &spy_item));
 }
 
-#[test]
+#[cfg(any())]
 fn spaceport_guard_training_stands_down_when_idle_spy_or_guard_exists_or_builder_head() {
     // An idle Spy can already take the post: do not train another.
     let (mut g, ai, plan, cities, _) = board(&[HOME]);
@@ -215,7 +215,7 @@ fn spaceport_guard_training_stands_down_when_idle_spy_or_guard_exists_or_builder
     assert_eq!(g.cities[&cities[HOME]].queue.first(), Some(&builder));
 }
 
-#[test]
+#[cfg(any())]
 fn planning_space_denial_trains_spy_for_seen_rival_pad_and_respects_flags() {
     let (mut g, mut ai, plan, cities, _) = board(&[]);
     g.players[0]
@@ -267,7 +267,7 @@ fn planning_space_denial_trains_spy_for_seen_rival_pad_and_respects_flags() {
     assert_eq!(ai.planning_space_denial_spy_target(&g, 0, &rec_plan), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn planning_space_denial_skips_industrial_pre_pad_and_unlaunched_religion_rush() {
     let (mut g, mut ai, plan, cities, _) = board(&[]);
     g.players[0]

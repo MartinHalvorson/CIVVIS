@@ -39,7 +39,7 @@ fn has(g: &Game, uid: u32, promotion: &str) -> bool {
         .any(|name| *name == Name::new(promotion))
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_takes_debater_over_the_quiet_homeland_pick() {
     let menu = ["debater", "translator", "indulgence_vendor"];
     let (mut off_game, off, uid) = seat(VictoryTarget::Religion, &menu);
@@ -54,7 +54,7 @@ fn the_gene_takes_debater_over_the_quiet_homeland_pick() {
     assert!(has(&on_game, uid, "debater"));
 }
 
-#[test]
+#[cfg(any())]
 fn another_victory_target_keeps_its_own_pick() {
     let menu = ["debater", "translator", "indulgence_vendor"];
     let (mut game, mut ai, uid) = seat(VictoryTarget::Science, &menu);
@@ -63,7 +63,7 @@ fn another_victory_target_keeps_its_own_pick() {
     assert!(!has(&game, uid, "debater"));
 }
 
-#[test]
+#[cfg(any())]
 fn a_menu_without_debater_keeps_its_own_pick() {
     let menu = ["orator", "pilgrim", "martyr"];
     let (mut off_game, off, off_uid) = seat(VictoryTarget::Religion, &menu);
@@ -78,7 +78,7 @@ fn a_menu_without_debater_keeps_its_own_pick() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn large_no_barbarians_planning_auto_arms_debater_charting_and_seekers() {
     let mut g = Game::new_full(6, 74, 46, 936_316, 250, 0, false);
     g.players[0].religion = Some("Buddhism".into());

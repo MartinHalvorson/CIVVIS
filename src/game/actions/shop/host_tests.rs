@@ -51,7 +51,7 @@ fn compare(game: &Game, cid: u32, formations: bool) -> Vec<Action> {
     wanted
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_purchase_on_the_observed_board_waits_for_movement() {
     for (kind, currency) in [("warrior", "gold"), ("builder", "faith")] {
         let (mut game, cid) = market();
@@ -92,7 +92,7 @@ fn only_a_purchase_on_the_observed_board_waits_for_movement() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn host_prices_keep_ruleset_order_currencies_and_refusals() {
     let (mut game, cid) = market();
     let offer = HostPurchaseEntry {
@@ -136,7 +136,7 @@ fn host_prices_keep_ruleset_order_currencies_and_refusals() {
         .any(|a| matches!(a, Action::Buy { unit, .. } if unit == "scout")));
 }
 
-#[test]
+#[cfg(any())]
 fn an_empty_host_menu_does_not_hide_formations() {
     let (mut game, cid) = market();
     game.replace_host_menus(

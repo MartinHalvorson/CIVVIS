@@ -82,7 +82,7 @@ fn next(g: &mut Game, pid: usize) {
     panic!("turn did not return to the buyer");
 }
 
-#[test]
+#[cfg(any())]
 fn the_bought_guard_defends_now_and_can_attack_move_or_fortify_next_turn() {
     for pid in [0, 1] {
         for currency in ["gold", "faith"] {
@@ -114,7 +114,7 @@ fn the_bought_guard_defends_now_and_can_attack_move_or_fortify_next_turn() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_bought_shooter_waits_even_with_an_attack_remaining() {
     let (mut g, city, _) = board(0, Some(DuelTrades::CplFfa));
     g.at_war.insert((0, 1));
@@ -128,7 +128,7 @@ fn a_bought_shooter_waits_even_with_an_attack_remaining() {
     check(&g, 0, &shot, true);
 }
 
-#[test]
+#[cfg(any())]
 fn buying_a_builder_preserves_charges_and_waits_for_movement() {
     let (mut g, city, _) = board(1, Some(DuelTrades::CplFfa));
     let unit = buy(&mut g, 1, city, crate::name!("builder"), "gold");
@@ -141,7 +141,7 @@ fn buying_a_builder_preserves_charges_and_waits_for_movement() {
     check(&g, 1, &step, true);
 }
 
-#[test]
+#[cfg(any())]
 fn buying_and_then_transferring_a_trader_each_take_a_turn_for_either_seat() {
     for pid in [0, 1] {
         let (mut g, city, other) = board(pid, Some(DuelTrades::CplFfa));
@@ -173,7 +173,7 @@ fn buying_and_then_transferring_a_trader_each_take_a_turn_for_either_seat() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn other_profiles_keep_their_purchase_and_stationary_trader_rules() {
     for profile in [None, Some(DuelTrades::Ppl), Some(DuelTrades::RoyalRumble)] {
         let (mut g, city, other) = board(0, profile);

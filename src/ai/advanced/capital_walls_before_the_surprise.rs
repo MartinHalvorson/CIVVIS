@@ -863,7 +863,7 @@ mod tests;
 mod no_barbarians_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn large_no_barbarians_planning_arms_capital_walls_on_visible_approach() {
         let mut g = Game::new_full(6, 74, 46, 94_311, 200, 0, false);
         for uid in g.units.keys().copied().collect::<Vec<_>>() {

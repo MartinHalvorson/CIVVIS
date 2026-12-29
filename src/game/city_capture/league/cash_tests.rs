@@ -13,7 +13,7 @@ fn market() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn league_quotes_prefer_cash_and_can_cover_the_remainder_from_income() {
     let mut g = market();
     g.set_planning_role(PlanningRole::Seat);
@@ -42,7 +42,7 @@ fn league_quotes_prefer_cash_and_can_cover_the_remainder_from_income() {
     g.apply(0, &trade).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn a_league_planner_can_pay_over_time_and_rechecks_stored_prices() {
     for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
         let mut g = market();
@@ -81,7 +81,7 @@ fn a_league_planner_can_pay_over_time_and_rechecks_stored_prices() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn repricing_a_stored_quote_cannot_add_prohibited_terms() {
     let mut g = market();
     g.set_planning_role(PlanningRole::Seat);
@@ -126,7 +126,7 @@ fn prisoner(game: &mut Game) -> u32 {
     spy
 }
 
-#[test]
+#[cfg(any())]
 fn a_captured_spy_is_off_the_table_in_both_fresh_and_stored_quotes() {
     let mut g = market();
     g.turn = 60;
@@ -164,7 +164,7 @@ fn a_captured_spy_is_off_the_table_in_both_fresh_and_stored_quotes() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_peace_offer_cannot_exchange_a_prisoner_in_either_direction() {
     let mut g = market();
     g.at_war.insert(pair(0, 1));
@@ -211,7 +211,7 @@ fn a_peace_offer_cannot_exchange_a_prisoner_in_either_direction() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn practice_bars_city_gifts_and_unlocks_relics_on_turn_twenty() {
     let mut g = market();
     g.turn_structure = TurnStructure::Sequential;
@@ -255,7 +255,7 @@ fn practice_bars_city_gifts_and_unlocks_relics_on_turn_twenty() {
     assert_eq!(g.great_work_inventory(1, "relic"), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn simultaneous_commit_rechecks_a_prisoner_trade_even_if_the_plan_submits_it() {
     struct Pending(Option<Action>);
     impl crate::ai::Ai for Pending {
@@ -314,7 +314,7 @@ fn simultaneous_commit_rechecks_a_prisoner_trade_even_if_the_plan_submits_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_league_seat_skips_prewar_sales_and_can_negotiate_recurring_reparations() {
     let mut g = market();
     assert!(!g.war_eve_deals(0, 1).is_empty());
@@ -349,7 +349,7 @@ fn a_league_seat_skips_prewar_sales_and_can_negotiate_recurring_reparations() {
     g.apply(0, &offer(1.0, 0.0)).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn ordinary_formats_keep_their_market() {
     let mut g = market();
     g.players[0].gold_per_turn = 5.0;

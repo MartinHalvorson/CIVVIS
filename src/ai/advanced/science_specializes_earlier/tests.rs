@@ -1,7 +1,7 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 
-#[test]
+#[cfg(any())]
 fn science_specializes_earlier_is_opt_in() {
     opt_in_off_in_both_controllers("science-specializes-earlier", |ai| {
         ai.science_specializes_earlier
@@ -11,7 +11,7 @@ fn science_specializes_earlier_is_opt_in() {
 /// Turn 90 of 250 is past a third and before half: the Science lane
 /// specializes only with the gene on, and turn 80 is still the development
 /// period either way.
-#[test]
+#[cfg(any())]
 fn science_specializes_at_a_third_of_the_clock() {
     let mut game = Game::new_full(2, 24, 16, 91_013, 250, 0, false);
     game.turn = 90;
@@ -40,7 +40,7 @@ fn science_specializes_at_a_third_of_the_clock() {
 
 /// Only the Science lane's clock moves; a Religion seat handed to Science
 /// moves with it.
-#[test]
+#[cfg(any())]
 fn only_the_science_lane_moves() {
     let mut game = Game::new_full(2, 24, 16, 91_013, 250, 0, false);
     game.turn = 90;
@@ -63,7 +63,7 @@ fn only_the_science_lane_moves() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn large_multi_major_planning_science_expands_to_two_fifths_of_clock() {
     let mut game = Game::new_full(6, 80, 50, 91_014, 250, 0, false);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);

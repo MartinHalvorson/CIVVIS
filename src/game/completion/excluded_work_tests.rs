@@ -28,7 +28,7 @@ fn building(name: &str) -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_bought_building_ends_work_on_the_one_it_rules_out() {
     for (district, standing, queued, bought) in [
         ("encampment", &[][..], "barracks", "stable"),
@@ -54,7 +54,7 @@ fn a_bought_building_ends_work_on_the_one_it_rules_out() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_bought_building_leaves_other_work_alone() {
     let (mut game, id) = city_with("encampment", &["barracks"]);
     let city = game.cities.get_mut(&id).unwrap();

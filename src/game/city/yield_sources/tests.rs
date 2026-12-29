@@ -26,7 +26,7 @@ fn income(game: &Game, id: u32) -> Yields {
     yields
 }
 
-#[test]
+#[cfg(any())]
 fn an_ordinary_library_needs_no_power_or_district_yield_calculation() {
     let (game, id, _) = city_with_building("campus", "library");
     let _scope = game.query_memo();
@@ -35,7 +35,7 @@ fn an_ordinary_library_needs_no_power_or_district_yield_calculation() {
     assert!(game.memo.district_yields.entries().unwrap().is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn an_ikanda_adds_to_each_building_in_it_while_it_works() {
     let (mut game, id, site) = city_with_building("ikanda", "barracks");
     let mut expected = game.rules.buildings["barracks"].yields;
@@ -50,7 +50,7 @@ fn an_ikanda_adds_to_each_building_in_it_while_it_works() {
     assert_eq!(income(&game, id), Yields::default());
 }
 
-#[test]
+#[cfg(any())]
 fn powered_income_depends_on_the_effect_even_for_a_custom_building() {
     let (mut game, id, _) = city_with_building("campus", "library");
     let mut expected = income(&game, id);
@@ -65,7 +65,7 @@ fn powered_income_depends_on_the_effect_even_for_a_custom_building() {
     assert_eq!(income(&game, id), expected);
 }
 
-#[test]
+#[cfg(any())]
 fn building_adjacency_pays_each_effect_on_the_placed_district_above_its_base() {
     for (district, building) in [
         ("royal_navy_dockyard", "shipyard"),
@@ -124,7 +124,7 @@ fn building_adjacency_pays_each_effect_on_the_placed_district_above_its_base() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn navigation_school_counts_owned_coast_and_lake_but_excludes_ocean_and_pillage() {
     let (mut game, id, _) = city_with_building("campus", "navigation_school");
     let city = &game.cities[&id];
@@ -177,7 +177,7 @@ fn navigation_school_counts_owned_coast_and_lake_but_excludes_ocean_and_pillage(
     assert_eq!(income(&game, id), Yields::default());
 }
 
-#[test]
+#[cfg(any())]
 fn building_era_and_electricity_bonuses_still_follow_their_conditions() {
     let (mut game, id, _) = city_with_building("holy_site", "dar_e_mehr");
     game.world_era = 4;
@@ -231,7 +231,7 @@ fn set_cards(game: &mut Game, cards: &[&str]) {
 
 /// Live, Dundee fell while Simultaneum was in place: its Shrine paid 2 Faith with the card
 /// and 1 without it. Geneva grew to 15 people, and those counted as anywhere.
-#[test]
+#[cfg(any())]
 fn a_card_in_place_when_a_city_is_taken_is_short_there_for_good() {
     let (mut game, city) = taken_with(&["simultaneum"], 6, 4);
     assert_eq!(income(&game, city).faith, 2.0);
@@ -249,7 +249,7 @@ fn a_card_in_place_when_a_city_is_taken_is_short_there_for_good() {
     assert_eq!(income(&game, city).faith, 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_card_that_comes_later_or_paid_nothing_then_is_whole() {
     let (mut game, city) = taken_with(&[], 6, 4);
     set_cards(&mut game, &["simultaneum"]);

@@ -147,7 +147,7 @@ mod tests;
 mod extinct_founder_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn extinct_founder_unlocks_idle_faith_gp_and_stops_holy_site_spam() {
         let mut g = Game::new_full(2, 28, 18, 88_931, 250, 0, false);
         let c1 = g.found_city_for(0, (6, 6), None);

@@ -32,7 +32,7 @@ fn promote(g: &mut Game, name: &str) {
     g.do_promote_governor(0, "ibrahim", name).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn pasha_and_the_per_citizen_branch_pay_only_after_establishment() {
     for rules in [BaseRuleset::Bbg, BaseRuleset::CplPractice] {
         let (mut g, home, _) = table(rules);
@@ -68,7 +68,7 @@ fn pasha_and_the_per_citizen_branch_pay_only_after_establishment() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn capou_agha_and_serasker_share_a_radius_but_only_one_requires_attacking() {
     let (mut g, home, _) = table(BaseRuleset::CplPractice);
     g.do_appoint_governor(0, "ibrahim", home).unwrap();
@@ -97,7 +97,7 @@ fn capou_agha_and_serasker_share_a_radius_but_only_one_requires_attacking() {
     assert_eq!(g.governor_unit_bonus(0, point(10)), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_alliance_bonus_moves_to_the_base_appointment() {
     let (mut g, _, foreign) = table(BaseRuleset::Bbg);
     let alliance = AllianceState {

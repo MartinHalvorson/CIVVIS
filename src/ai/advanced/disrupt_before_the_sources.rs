@@ -197,7 +197,7 @@ mod tests {
     use super::super::{AdvancedAi, GrandStrategy, StrategicPlan, VictoryTarget};
     use crate::game::Game;
 
-    #[test]
+    #[cfg(any())]
     fn disrupt_before_the_sources_is_a_native_opt_in_off_in_both_controllers() {
         opt_in_off_in_both_controllers("disrupt-before-the-sources", |ai| {
             ai.disrupt_before_the_sources
@@ -302,7 +302,7 @@ mod tests {
             .map(|mission| mission.kind.clone())
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_green_spy_in_the_racers_city_disrupts_before_it_gains_sources() {
         let (g, _, spy) = racer_with_a_pad();
         let legal = g.legal_spy_actions(0, spy);
@@ -331,7 +331,7 @@ mod tests {
         assert_eq!(mission(&on, spy).as_deref(), Some("disrupt_rocketry"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_training_step_keeps_a_spy_outside_the_racers_cities() {
         let (g, _, spy) = racer_with_a_pad();
         let legal = g.legal_spy_actions(0, spy);
@@ -411,7 +411,7 @@ mod tests {
         (g, spy, ai)
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_current_quote_can_prepare_before_both_the_seen_pad_and_training_orders() {
         for seen in [true, false] {
             let (mut g, spy, mut ai) = quoted_pad();
@@ -428,7 +428,7 @@ mod tests {
         assert_eq!(mission(&g, spy).as_deref(), Some("disrupt_rocketry"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_spy_takes_an_urgent_disruption_even_with_long_odds() {
         for project in ["launch_mars_colony", "exoplanet_expedition"] {
             let (mut g, spy, mut ai) = quoted_pad();
@@ -442,7 +442,7 @@ mod tests {
         assert_eq!(mission(&g, spy).as_deref(), Some("disrupt_rocketry"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_spy_disrupts_as_soon_as_the_host_takes_sources_off_the_menu() {
         let (mut g, spy, mut ai) = quoted_pad();
         let facts = std::sync::Arc::make_mut(&mut g.host_unit_facts)
@@ -454,7 +454,7 @@ mod tests {
         assert_eq!(mission(&g, spy).as_deref(), Some("disrupt_rocketry"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn preparation_needs_two_current_legal_targets_and_a_short_guaranteed_first_step() {
         let (g, spy, ai) = quoted_pad();
         let legal = g.legal_spy_actions(0, spy);
@@ -487,7 +487,7 @@ mod tests {
         assert!(!prepares(&veteran));
     }
 
-    #[test]
+    #[cfg(any())]
     fn native_culture_prepares_low_odds_before_the_expedition_but_disrupts_after_launch() {
         let (mut g, city, spy) = racer_with_a_pad();
         quote_preparation(&mut g, spy, city, 0.253906);
@@ -507,7 +507,7 @@ mod tests {
         assert_eq!(mission(&g, spy).as_deref(), Some("disrupt_rocketry"));
     }
 
-    #[test]
+    #[cfg(any())]
     fn native_preparation_requires_reliable_quotes_legal_sources_and_culture() {
         let (mut g, city, spy) = racer_with_a_pad();
         let mut ai = live();

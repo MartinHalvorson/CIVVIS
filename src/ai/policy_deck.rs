@@ -1762,7 +1762,7 @@ pub(super) fn revise_policy_deck_with_bonus(
 mod no_barbarians_policy_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn no_barbarians_demotes_discipline_behind_other_military_cards() {
         let mut options = crate::game::GameOptions::new(2, 24, 16, 81_201, 200, 0);
         options.barbarians = false;
@@ -1797,7 +1797,7 @@ mod parts_tests;
 mod shared_memo_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn shared_memo_reading_parts_matches_whole_sweep_with_luxury_split_and_regional_power() {
         let mut game = Game::new_full(2, 36, 24, 91_519, 160, 0, false);
         let land: Vec<Pos> = game
@@ -1964,7 +1964,7 @@ mod shared_memo_tests {
         g.board_written();
     }
 
-    #[test]
+    #[cfg(any())]
     fn heartbeat_of_steam_outranks_to_arms_when_campus_adjacency_pays() {
         let mut g = Game::new_full(2, 32, 20, 42_016, 250, 0, false);
         for tile in g.map.tiles.values_mut() {

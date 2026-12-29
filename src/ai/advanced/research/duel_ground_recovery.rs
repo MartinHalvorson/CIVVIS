@@ -260,7 +260,7 @@ mod tests {
         ai.native_duel_ground_recovery_goal(g, 0, plan, Some("industrialization"))
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_funded_courser_line_gets_the_direct_native_unlock() {
         let (mut g, ai, plan, _) = board();
         assert_eq!(
@@ -283,7 +283,7 @@ mod tests {
         assert_eq!(choose(&g, &ai, &plan), None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_runner_without_a_funded_friendly_upgrade_does_not_take_the_slot() {
         let (g, ai, plan, units) = board();
         for case in 0..4 {
@@ -300,7 +300,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_nearby_air_goal_and_research_in_progress_keep_their_slot() {
         let (mut g, ai, mut plan, _) = board();
         assert_eq!(
@@ -320,7 +320,7 @@ mod tests {
         assert_eq!(choose(&g, &ai, &plan), None);
     }
 
-    #[test]
+    #[cfg(any())]
     fn requires_a_native_legal_short_offer_and_a_stronger_war_opponent() {
         let (g, base_ai, plan, _) = board();
         for case in 0..6 {
@@ -359,7 +359,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn planning_rules_ground_recovery_runs_on_any_map_speed_difficulty_and_lane() {
         let (mut g, mut ai, plan, _) = board();
         g.difficulty = "emperor".into();

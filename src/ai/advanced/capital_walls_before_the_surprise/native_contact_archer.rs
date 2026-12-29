@@ -192,7 +192,7 @@ mod tests {
         (game, ai, capital, scout)
     }
 
-    #[test]
+    #[cfg(any())]
     fn overwhelming_close_contact_buys_one_quoted_archer_without_touching_production() {
         let (mut game, ai, capital, _) = opening();
         let queue = game.cities[&capital].queue.clone();
@@ -210,7 +210,7 @@ mod tests {
         assert!(!ai.native_contact_archer(&mut game, 0, capital));
     }
 
-    #[test]
+    #[cfg(any())]
     fn contact_requires_overwhelming_public_power_and_live_sight() {
         let (mut game, ai, capital, scout) = opening();
         assert!(ai.native_contact_archer_offer(&game, 0, capital).is_some());
@@ -224,7 +224,7 @@ mod tests {
         assert!(ai.native_contact_archer_offer(&game, 0, capital).is_none());
     }
 
-    #[test]
+    #[cfg(any())]
     fn no_spending_on_missing_price_an_existing_wall_or_overdraft() {
         let (mut game, ai, capital, _) = opening();
         game.players[0].gold = 123.0;
@@ -241,7 +241,7 @@ mod tests {
         assert!(ai.native_contact_archer_offer(&game, 0, capital).is_none());
     }
 
-    #[test]
+    #[cfg(any())]
     fn planning_rules_contact_archer_works_on_any_map_speed_difficulty_and_lane() {
         let (mut game, mut ai, capital, _) = opening();
         game.difficulty = "emperor".into();

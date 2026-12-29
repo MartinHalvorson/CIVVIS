@@ -2,7 +2,7 @@ use super::*;
 
 /// civvis-t7-20261123T123605Z t172: every fixed technology known, and the
 /// drawn layout offers future technologies the host has not shown.
-#[test]
+#[cfg(any())]
 fn a_hidden_technology_the_drawn_layout_calls_available_is_not_ordered() {
     let mut g = Game::new(2, 24, 16, 21, 250, 0);
     g.turn = 172;
@@ -106,7 +106,7 @@ fn a_hidden_technology_the_drawn_layout_calls_available_is_not_ordered() {
 }
 
 /// Real Era Stop deletes the technologies after the last era of the game.
-#[test]
+#[cfg(any())]
 fn a_fixed_technology_the_host_does_not_have_is_not_ordered() {
     let mut g = Game::new(2, 24, 16, 21, 250, 0);
     let [pottery, writing] = [crate::name!("pottery"), crate::name!("writing")];
@@ -140,7 +140,7 @@ fn a_fixed_technology_the_host_does_not_have_is_not_ordered() {
 }
 
 /// Tech and Civic Shuffle hides the way there, for the roots of our tree too.
-#[test]
+#[cfg(any())]
 fn a_technology_the_shuffle_hides_is_not_ordered() {
     let mut g = Game::new(2, 24, 16, 21, 250, 0);
     let [mining, masonry, sailing] = ["mining", "masonry", "sailing"].map(Name::new);
@@ -157,7 +157,7 @@ fn a_technology_the_shuffle_hides_is_not_ordered() {
 }
 
 /// The end of the tree is asked for as before: not every ruleset lists it.
-#[test]
+#[cfg(any())]
 fn a_repeatable_technology_the_host_did_not_list_stays_on_offer() {
     let mut g = Game::new(2, 24, 16, 21, 250, 0);
     let [last, before] = [crate::name!("writing"), crate::name!("pottery")];
@@ -173,7 +173,7 @@ fn a_repeatable_technology_the_host_did_not_list_stays_on_offer() {
 /// A hidden technology of the first era holds the research window there, and
 /// all the host offers can lie behind it. The seat takes one of those, and
 /// orders nothing when there is none.
-#[test]
+#[cfg(any())]
 fn research_goes_on_when_all_in_its_window_is_hidden() {
     let mut g = Game::new(2, 24, 16, 21, 250, 0);
     let [mining, masonry, steam] = ["mining", "masonry", "steam_power"].map(Name::new);

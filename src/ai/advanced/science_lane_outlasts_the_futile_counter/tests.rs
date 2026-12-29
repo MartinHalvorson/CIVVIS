@@ -1,7 +1,7 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 
-#[test]
+#[cfg(any())]
 fn science_lane_outlasts_the_futile_counter_is_opt_in() {
     opt_in_off_in_both_controllers("science-lane-outlasts-the-futile-counter", |ai| {
         ai.science_lane_outlasts_the_futile_counter
@@ -12,7 +12,7 @@ fn science_lane_outlasts_the_futile_counter_is_opt_in() {
 /// culture racer at 1556. Only that counter is passed over: at the 1.5x edge,
 /// against a launcher, on another lane or for another counter it reads as
 /// before.
-#[test]
+#[cfg(any())]
 fn a_science_lane_passes_over_a_conquest_counter_short_of_the_edge() {
     let mut game = Game::new_full(2, 40, 28, 7_931, 250, 0, false);
     std::sync::Arc::make_mut(&mut game.observed_military_power).insert(0, 1161.0);

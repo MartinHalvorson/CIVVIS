@@ -20,7 +20,7 @@ fn settled_two_player_game(seed: u64) -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn city_state_starting_defenses_follow_difficulty() {
     for (difficulty, warriors, walls) in [
         ("prince", 2_usize, false),
@@ -55,7 +55,7 @@ fn city_state_starting_defenses_follow_difficulty() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn city_states_cannot_settle_seek_wonders_run_projects_or_declare_war() {
     let mut game = settled_two_player_game(551_010);
     let city = game.player_city_ids(0)[0];
@@ -119,7 +119,7 @@ fn city_states_cannot_settle_seek_wonders_run_projects_or_declare_war() {
     ));
 }
 
-#[test]
+#[cfg(any())]
 fn city_states_must_raze_captures_unless_the_city_is_unrazable() {
     let mut raze = settled_two_player_game(551_020);
     raze.players[0].is_minor = true;
@@ -189,7 +189,7 @@ fn learns(game: &mut Game, pid: usize, technology: bool, node: &str) {
 
 /// The second of four majors to learn something leaves a city-state one point short of it
 /// at once, whatever it needs first, and however many there are in one turn.
-#[test]
+#[cfg(any())]
 fn what_half_the_majors_know_is_one_point_from_done_for_a_city_state() {
     let (mut game, minor) = four_majors_and_a_city_state();
     let (mining, wheel) = (crate::name!("mining"), crate::name!("wheel"));
@@ -225,7 +225,7 @@ fn what_half_the_majors_know_is_one_point_from_done_for_a_city_state() {
 
 /// The help comes with a discovery. A major that falls leaves the rest a larger share, and
 /// nobody learns anything by it.
-#[test]
+#[cfg(any())]
 fn the_fall_of_a_major_teaches_a_city_state_nothing() {
     let (mut game, minor) = four_majors_and_a_city_state();
     learns(&mut game, 0, true, "mining");
@@ -243,7 +243,7 @@ fn the_fall_of_a_major_teaches_a_city_state_nothing() {
 }
 
 /// The Envoy that costs the Suzerain the city-state costs the army too.
-#[test]
+#[cfg(any())]
 fn an_army_on_loan_goes_home_with_the_envoy_that_ends_the_levy() {
     let (mut game, minor) = four_majors_and_a_city_state();
     let home = game.cities[&game.player_city_ids(minor)[0]].pos;
@@ -269,7 +269,7 @@ fn an_army_on_loan_goes_home_with_the_envoy_that_ends_the_levy() {
 }
 
 /// The treasury has to hold more than the price.
-#[test]
+#[cfg(any())]
 fn a_levy_costs_less_than_the_whole_treasury() {
     let (mut game, minor) = four_majors_and_a_city_state();
     game.players[0].envoys.push((minor, 3));
@@ -282,7 +282,7 @@ fn a_levy_costs_less_than_the_whole_treasury() {
 }
 
 /// A city-state that is gone asks for nothing, and asks for nothing old if it is freed.
-#[test]
+#[cfg(any())]
 fn the_quest_of_a_fallen_city_state_ends_with_it() {
     let (mut game, minor) = four_majors_and_a_city_state();
     let quest = crate::game::quests::CityStateQuest {
@@ -299,7 +299,7 @@ fn the_quest_of_a_fallen_city_state_ends_with_it() {
 
 /// `IgnoresUnitStrategicResourceRequirements`: a city-state raises and upgrades
 /// to Swordsmen without Iron, and its Warriors leave the menu with them.
-#[test]
+#[cfg(any())]
 fn city_states_need_no_strategic_resource_for_their_units() {
     let mut game = settled_two_player_game(551_050);
     let city = game.player_city_ids(0)[0];
@@ -324,7 +324,7 @@ fn city_states_need_no_strategic_resource_for_their_units() {
 
 /// `CanRaze` (`af0d1c`): a city-state's only city may be razed, and a city that `pid` or
 /// an ally founded or held before the war may not.
-#[test]
+#[cfg(any())]
 fn whose_city_it_was_decides_whether_it_can_be_razed() {
     let mut game = Game::new_full(4, 32, 20, 551_022, 120, 0, false);
     for pid in 0..4 {

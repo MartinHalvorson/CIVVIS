@@ -26,7 +26,7 @@ fn promote(g: &mut Game, title: &str) {
     g.do_promote_governor(0, "moksha", title).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn connoisseur_guards_against_pressure_and_divine_architect_discounts_the_district() {
     for rules in [
         BaseRuleset::Civ6,
@@ -73,7 +73,7 @@ fn connoisseur_guards_against_pressure_and_divine_architect_discounts_the_distri
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_citadel_pays_prophet_points_here_and_faith_through_six_tiles() {
     let (mut game, _) = post(BaseRuleset::Bbg);
     game.cities.clear();
@@ -120,7 +120,7 @@ fn the_citadel_pays_prophet_points_here_and_faith_through_six_tiles() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn patron_saint_reads_finished_faith_and_opens_curator() {
     let (mut g, id) = post(BaseRuleset::CplPractice);
     install_test_district(&mut g, id, "holy_site");

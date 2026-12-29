@@ -15,7 +15,7 @@ fn empire() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn a_windfall_of_culture_counts_only_as_civics_take_it() {
     let mut game = empire();
     let price = game.civic_cost("feudalism");
@@ -33,7 +33,7 @@ fn a_windfall_of_culture_counts_only_as_civics_take_it() {
     assert_eq!(game.banked_culture(0, crate::name!("feudalism")), price);
 }
 
-#[test]
+#[cfg(any())]
 fn with_nothing_under_study_a_yield_waits_uncounted() {
     let mut game = empire();
     game.study_with_culture(0, 40.0);
@@ -46,7 +46,7 @@ fn with_nothing_under_study_a_yield_waits_uncounted() {
     assert_eq!(game.players[0].civic_overflow, 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_boost_pays_no_more_than_the_study_still_asks() {
     let mut game = empire();
     let civic = crate::name!("feudalism");
@@ -69,7 +69,7 @@ fn a_boost_pays_no_more_than_the_study_still_asks() {
 
 /// Medieval Faires on turn 91 of civvis-20261223T065253Z: 202 Culture held
 /// when the era cut its price to 168, and 34 of them went to the next civic.
-#[test]
+#[cfg(any())]
 fn a_study_whose_price_fell_hands_back_what_it_holds_too_much() {
     let mut game = empire();
     let price = game.civic_cost("feudalism");

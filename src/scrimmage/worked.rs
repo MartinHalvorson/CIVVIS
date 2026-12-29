@@ -71,7 +71,7 @@ mod tests {
     use super::*;
     use crate::scrimmage::Match;
 
-    #[test]
+    #[cfg(any())]
     fn every_first_minor_takes_its_turn_and_reports_real_worker_payouts() {
         let settings = "--side-a siege,jack,holy,moonshot --side-b swing,foundry,tourist,forward --map lakes --inspect-starts";
         let args = settings

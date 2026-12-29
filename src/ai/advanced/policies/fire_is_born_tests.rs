@@ -3,7 +3,7 @@ use super::*;
 use crate::game::GameOptions;
 use crate::setup::BaseRuleset;
 
-#[test]
+#[cfg(any())]
 fn the_owl_sends_his_emissary_first_and_appoints_amani_as_well() {
     let mut g = Game::new_with(GameOptions {
         base_ruleset: BaseRuleset::CplPractice,

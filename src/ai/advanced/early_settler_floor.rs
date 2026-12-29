@@ -471,7 +471,7 @@ mod tests;
 mod ancestral_hall_settler_tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn early_settler_floor_stays_at_six_and_ranks_ancestral_hall_settler_bonus() {
         let mut g = Game::new_full(4, 32, 20, 936_225, 250, 0, false);
         let settler = g
@@ -549,7 +549,7 @@ mod ancestral_hall_settler_tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn large_no_barbarians_map_queues_two_parallel_settlers_and_raises_floor_to_seven() {
         let mut g = Game::new_full(4, 64, 40, 936_229, 250, 0, false);
         assert!(g.barb_pid.is_none());

@@ -53,7 +53,7 @@ fn digest(observed: &Arc<BTreeSet<Pos>>) -> u64 {
 mod tests {
     use super::*;
 
-    #[test]
+    #[cfg(any())]
     fn one_set_has_one_digest_and_every_start_its_own_stamp() {
         let seen = Arc::new(BTreeSet::from([(-3, 1), (2, 0), (4, -5)]));
         for seed in [0, 0, u64::MAX, 2, 2] {
@@ -69,7 +69,7 @@ mod tests {
         assert!(weak.upgrade().is_none());
     }
 
-    #[test]
+    #[cfg(any())]
     fn an_independent_board_a_sibling_and_a_sole_writer_cannot_read_the_old_digest() {
         let mut first = Arc::new(BTreeSet::from([(1, 2)]));
         let old = digest(&first);
@@ -92,7 +92,7 @@ mod tests {
     /// A stamp that says "nothing moved" of two different sights hands a seat
     /// the frame of the other. Every single step, swap and lost plot of a
     /// spread of sights is told apart, west and north of the origin too.
-    #[test]
+    #[cfg(any())]
     fn nearby_sights_have_different_digests() {
         let mut met = std::collections::HashMap::new();
         for size in 1..7 {

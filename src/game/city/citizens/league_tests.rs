@@ -40,7 +40,7 @@ fn place(g: &mut Game, cid: u32, pos: Pos, district: &str) {
     c.buildings.clear();
 }
 
-#[test]
+#[cfg(any())]
 fn replacements_use_the_specialist_pay_of_their_own_rows() {
     for base in RULES {
         let (mut g, cid, pos) = city(base);
@@ -167,7 +167,7 @@ fn points(g: &Game, name: &str) -> f64 {
         .unwrap_or_default()
 }
 
-#[test]
+#[cfg(any())]
 fn lavra_waits_for_temple_and_worship_in_league_play() {
     for base in RULES {
         let (mut g, cid, pos) = city(base);

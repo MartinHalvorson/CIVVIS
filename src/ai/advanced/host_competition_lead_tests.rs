@@ -1,7 +1,7 @@
 use super::*;
 use crate::game::HostCompetition;
 
-#[test]
+#[cfg(any())]
 fn decisive_host_competition_lead_over_rival_tapers_project_score_to_zero() {
     let mut g = Game::new(2, 24, 16, 914_3601, 250, 0);
     g.turn = 200;

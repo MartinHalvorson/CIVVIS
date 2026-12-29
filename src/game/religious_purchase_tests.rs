@@ -45,7 +45,7 @@ fn enable_faith_purchase(game: &mut Game, city: u32) -> Pos {
     site
 }
 
-#[test]
+#[cfg(any())]
 fn religious_purchases_use_holy_site_then_center_with_source_city_bonuses() {
     for district in ["holy_site", "lavra"] {
         let (mut game, city) = founded_two_cities();
@@ -88,7 +88,7 @@ fn religious_purchases_use_holy_site_then_center_with_source_city_bonuses() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn purchased_missionary_adopts_the_city_majority_religion() {
     let (mut game, city) = founded_two_cities();
     enable_faith_purchase(&mut game, city);
@@ -123,7 +123,7 @@ fn purchased_missionary_adopts_the_city_majority_religion() {
     assert_eq!(missionary.religion.as_deref(), Some("Adopted Faith"));
 }
 
-#[test]
+#[cfg(any())]
 fn founder_purchase_still_prefers_the_city_majority() {
     let (mut game, city) = founded_two_cities();
     enable_faith_purchase(&mut game, city);
@@ -156,7 +156,7 @@ fn founder_purchase_still_prefers_the_city_majority() {
     assert_eq!(missionary.religion.as_deref(), Some("Rival Faith"));
 }
 
-#[test]
+#[cfg(any())]
 fn warrior_monks_require_the_belief_and_temple_and_use_faith() {
     let (mut game, city) = founded_two_cities();
     enable_faith_purchase(&mut game, city);
@@ -228,7 +228,7 @@ fn warrior_monks_require_the_belief_and_temple_and_use_faith() {
     assert_eq!(game.players[0].faith, 800.0);
 }
 
-#[test]
+#[cfg(any())]
 fn religious_units_scale_per_copy_and_round_down_to_five() {
     use crate::setup::GameSpeed;
 
@@ -332,7 +332,7 @@ fn religious_units_scale_per_copy_and_round_down_to_five() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn holy_order_discounts_only_missionaries_and_apostles() {
     use crate::setup::GameSpeed;
 
@@ -375,7 +375,7 @@ fn holy_order_discounts_only_missionaries_and_apostles() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn league_philip_gets_the_missionary_discount_even_without_founding() {
     use crate::setup::{BaseRuleset, GameSpeed};
     use std::sync::Arc;

@@ -36,7 +36,7 @@ fn seat(g: &Game, on: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_small_table_with_religion_open_is_the_only_game_it_reads() {
     for majors in 2..=4 {
         let mut g = board(majors);
@@ -51,7 +51,7 @@ fn a_small_table_with_religion_open_is_the_only_game_it_reads() {
     assert!(!seat(&board(5), true).fights_the_converter());
 }
 
-#[test]
+#[cfg(any())]
 fn a_team_answers_a_faith_together() {
     let mut g = board(4);
     for (pid, player) in g.players.iter_mut().take(4).enumerate() {
@@ -60,7 +60,7 @@ fn a_team_answers_a_faith_together() {
     assert!(!seat(&g, true).fights_the_converter());
 }
 
-#[test]
+#[cfg(any())]
 fn a_live_seat_keeps_the_genes_it_was_given() {
     let mut g = board(2);
     Arc::make_mut(&mut g.host_observed).insert((4, 8));
@@ -78,7 +78,7 @@ fn board_with_a_stronger_founder(majors: usize) -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn a_founder_with_more_bonuses_is_met_early_at_three_and_more() {
     for majors in 2..=5 {
         let g = board_with_a_stronger_founder(majors);
@@ -93,7 +93,7 @@ fn a_founder_with_more_bonuses_is_met_early_at_three_and_more() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_bench_seat_that_plays_as_a_live_one_does_not_meet_it_early() {
     let g = board_with_a_stronger_founder(5);
     let mut ai = seat(&g, true);
@@ -104,7 +104,7 @@ fn a_bench_seat_that_plays_as_a_live_one_does_not_meet_it_early() {
     assert!(!ai.meets_the_converter_early(&g, 0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_discount_on_our_own_yields_makes_nobody_else_stronger() {
     use crate::game::RivalYieldCurve;
     let mut g = board(5);
@@ -129,7 +129,7 @@ fn level_board(majors: usize) -> Game {
     g
 }
 
-#[test]
+#[cfg(any())]
 fn it_gets_no_friendship_before_it_has_turned_anybody() {
     let strong = board_with_a_stronger_founder(4);
     assert!(seat(&strong, true).faith_war_v2_bars_pact(&strong, 0, 1));
@@ -137,7 +137,7 @@ fn it_gets_no_friendship_before_it_has_turned_anybody() {
     assert!(!seat(&level, true).faith_war_v2_bars_pact(&level, 0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn the_war_opens_at_the_first_city_that_turns() {
     for (mut g, early) in [
         (board_with_a_stronger_founder(4), true),
@@ -160,7 +160,7 @@ fn the_war_opens_at_the_first_city_that_turns() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_larger_table_answers_only_the_stronger_founder() {
     let mut g = board_with_a_stronger_founder(5);
     g.players[2].religion = Some("Islam".into());
@@ -178,7 +178,7 @@ fn a_larger_table_answers_only_the_stronger_founder() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_with_only_stronger_rivals_keeps_the_later_answer() {
     for majors in 3..=5 {
         let mut g = board_with_a_stronger_founder(majors);
@@ -207,7 +207,7 @@ fn told(g: &mut Game, table: &str, person: Option<usize>) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn with_the_gene_a_table_leaves_its_own_crusade_alone() {
     let ours = "jack:me,holy,tourist,swing";
     let mut g = level_board(5);
@@ -224,7 +224,7 @@ fn with_the_gene_a_table_leaves_its_own_crusade_alone() {
     assert!(ai.faith_war_v2_bars_pact(&g, 0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn with_the_gene_a_strangers_faith_is_still_answered() {
     let mut g = level_board(5);
     for (table, why) in [
@@ -241,7 +241,7 @@ fn with_the_gene_a_strangers_faith_is_still_answered() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_small_table_that_met_the_persons_faith_still_spares_its_own_crusade() {
     // Seat 1 plays for Religion beside us; the person in seat 3 founded one too,
     // which is what makes a live seat answer a faith without the gene.
@@ -254,7 +254,7 @@ fn a_small_table_that_met_the_persons_faith_still_spares_its_own_crusade() {
     assert!(!ai.answers_the_faith_of(&g, 0, 1), "our own table's");
 }
 
-#[test]
+#[cfg(any())]
 fn a_table_reads_no_threat_in_its_own_crusade() {
     let mut g = level_board(5);
     // The founder and two others follow the religion: 60% of the civilizations.

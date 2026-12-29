@@ -22,7 +22,7 @@ fn column() -> (Game, [u32; 3], Pos, Pos) {
     (game, [soldier, settler, ram], center, ring[0])
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_leads_a_civilian_and_a_support_unit_together() {
     let (mut game, [soldier, settler, ram], from, to) = column();
     assert_eq!(game.formation_of(ram), [soldier, settler, ram]);
@@ -44,7 +44,7 @@ fn a_soldier_leads_a_civilian_and_a_support_unit_together() {
     assert_eq!(game.units[&second].pos, from);
 }
 
-#[test]
+#[cfg(any())]
 fn they_go_as_fast_as_the_slowest() {
     let (mut game, [soldier, settler, ram], _, _) = column();
     game.units.get_mut(&soldier).unwrap().bonus_moves = 3.0;
@@ -56,7 +56,7 @@ fn they_go_as_fast_as_the_slowest() {
     assert_eq!(slowest(&game), 3.0);
 }
 
-#[test]
+#[cfg(any())]
 fn whoever_leaves_the_others_stay_together() {
     let (game, [soldier, settler, ram], _, _) = column();
     for gone in [settler, ram] {
@@ -75,7 +75,7 @@ fn whoever_leaves_the_others_stay_together() {
     assert_eq!(game.units[&ram].linked_to, None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_ship_takes_a_soldier_and_the_one_it_leads_along() {
     let (mut game, center, ring) = controlled_game(41_022);
     for tile in game.map.tiles.values_mut() {

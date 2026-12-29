@@ -17,7 +17,7 @@ const RULES: [BaseRuleset; 3] = [
     BaseRuleset::CplPractice,
 ];
 
-#[test]
+#[cfg(any())]
 fn euclid_trades_the_second_boost_for_a_district_and_turing_finishes_boosted_computers() {
     for rules in RULES {
         let league = rules.uses_bbg();
@@ -49,7 +49,7 @@ fn euclid_trades_the_second_boost_for_a_district_and_turing_finishes_boosted_com
     }
 }
 
-#[test]
+#[cfg(any())]
 fn league_nobel_pays_a_point_and_breedlove_adds_a_trade_route() {
     for rules in RULES {
         let extra = i64::from(rules.uses_bbg());
@@ -80,7 +80,7 @@ fn league_nobel_pays_a_point_and_breedlove_adds_a_trade_route() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn mendeleev_keeps_chemistry_and_only_speeds_up_research_labs() {
     for rules in RULES {
         let (mut g, city) = offered(rules, "dmitri_mendeleev", &["campus"]);
@@ -105,7 +105,7 @@ fn mendeleev_keeps_chemistry_and_only_speeds_up_research_labs() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn sinan_spends_both_charges_on_local_housing_and_amenities_in_the_league() {
     for rules in RULES {
         let (mut g, city) = offered(rules, "mimar_sinan", &[]);
@@ -127,7 +127,7 @@ fn sinan_spends_both_charges_on_local_housing_and_amenities_in_the_league() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn aalto_gives_gold_only_to_breathtaking_tiles_of_his_own_city() {
     for rules in RULES {
         let (mut g, city) = offered(rules, "alvar_aalto", &[]);

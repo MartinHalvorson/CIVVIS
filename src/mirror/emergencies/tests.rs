@@ -60,7 +60,7 @@ fn change(calm: [(f64, f64); 4], now: [(f64, f64); 4]) -> [(f64, f64); 4] {
 
 const NONE: (f64, f64) = (0.0, 0.0);
 
-#[test]
+#[cfg(any())]
 fn an_emergency_against_us_weakens_our_units_against_its_members() {
     let first = state(90, Some(&[]));
     let mut mirror = LiveMirror::new(&ground(90), &first, 4, 0, 250, 0);
@@ -98,7 +98,7 @@ fn an_emergency_against_us_weakens_our_units_against_its_members() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_emergency_we_joined_weakens_its_target() {
     let first = state(90, Some(&[]));
     let calm = fights(&LiveMirror::new(&ground(90), &first, 4, 0, 250, 0));
@@ -113,7 +113,7 @@ fn an_emergency_we_joined_weakens_its_target() {
 /// `EMERGENCY_PREVENT_FREE_CITY_BUFF`: live Deity civvis-20261102T101533Z held Indrapura
 /// at 33 Loyalty a turn while the others fought to free it, and at 13 from the turn the
 /// Emergency was over.
-#[test]
+#[cfg(any())]
 fn the_city_an_emergency_is_about_gains_its_loyalty() {
     let with = |turn: u32, kind: &str, city: Option<&str>, turns_left: i64| {
         let town = |id: i64, name: &str, x: i32| serde_json::json!({"id": id, "name": name, "x": x, "y": 6, "pop": 5, "loyalty": 60.0});

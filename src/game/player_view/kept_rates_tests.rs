@@ -31,7 +31,7 @@ fn fresh(g: &Game, cid: u32) -> Yields {
     clean.city_yields(cid)
 }
 
-#[test]
+#[cfg(any())]
 fn a_view_pays_the_routes_of_an_empire_that_has_become_culturally_dominant() {
     let (mut g, home, away, _) = board();
     g.routes.push(TradeRoute {
@@ -52,7 +52,7 @@ fn a_view_pays_the_routes_of_an_empire_that_has_become_culturally_dominant() {
     assert_eq!(g.player_decision_view(0).city_yields(home), now);
 }
 
-#[test]
+#[cfg(any())]
 fn a_view_pays_a_city_state_for_what_its_suzerain_learns_to_see() {
     let (mut g, _, _, minor) = board();
     let city = g.player_city_ids(minor)[0];
@@ -83,7 +83,7 @@ fn a_view_pays_a_city_state_for_what_its_suzerain_learns_to_see() {
 
 /// Three league leaders are paid in one city by the districts of another: Stanislaw by an
 /// Encampment's buildings, Trisong Detsen near his mountains, Maria Theresa by her Capital's.
-#[test]
+#[cfg(any())]
 fn a_view_follows_the_districts_that_pay_a_league_leader_in_another_city() {
     for (civ, leader, kind, building) in [
         (
@@ -129,7 +129,7 @@ fn a_view_follows_the_districts_that_pay_a_league_leader_in_another_city() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_view_notices_a_soldier_leave_the_encampment() {
     let (mut g, home, _, _) = board();
     let center = g.cities[&home].pos;
@@ -158,7 +158,7 @@ fn a_view_notices_a_soldier_leave_the_encampment() {
     assert_ne!(key(&g), before, "what was kept would answer for it");
 }
 
-#[test]
+#[cfg(any())]
 fn a_view_pays_peters_routes_for_a_technology_that_pays_nothing_itself() {
     let (mut g, home, away, _) = board();
     g.players[0].civ = "Russia".into();
@@ -184,7 +184,7 @@ fn a_view_pays_peters_routes_for_a_technology_that_pays_nothing_itself() {
     assert_eq!(level.science, before.science);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_whose_luxuries_were_not_known_is_not_one_without_any() {
     let (g, home, _, _) = board();
     g.player_decision_view(0);

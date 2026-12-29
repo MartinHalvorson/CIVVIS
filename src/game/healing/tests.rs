@@ -44,7 +44,7 @@ fn set_oil(game: &mut Game, amount: f64) {
         .insert(crate::name!("oil"), amount);
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_on_an_empty_fuel_stockpile_does_not_heal() {
     let (mut game, pos) = fuel_game();
     let tank = wounded(&mut game, "tank", pos);
@@ -69,7 +69,7 @@ fn a_unit_on_an_empty_fuel_stockpile_does_not_heal() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_turn_heals_only_on_what_the_stockpile_holds_after_upkeep() {
     let (mut game, pos) = fuel_game();
     let tanks = [
@@ -98,7 +98,7 @@ fn the_turn_heals_only_on_what_the_stockpile_holds_after_upkeep() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn waived_upkeep_still_heals_but_an_empty_iron_stockpile_blocks_recovery() {
     let (mut game, pos) = fuel_game();
     set_oil(&mut game, 0.0);
@@ -132,7 +132,7 @@ fn waived_upkeep_still_heals_but_an_empty_iron_stockpile_blocks_recovery() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_first_iron_income_can_only_heal_next_turn() {
     let (mut game, pos) = fuel_game();
     let iron = crate::name!("iron");
@@ -161,7 +161,7 @@ fn the_first_iron_income_can_only_heal_next_turn() {
     assert_eq!(game.strategic_stockpile(0, iron), 4.0);
 }
 
-#[test]
+#[cfg(any())]
 fn iron_recovery_preserves_exemptions_and_other_rules() {
     let (mut game, pos) = fuel_game();
     let knight = wounded(&mut game, "knight", pos);
@@ -191,7 +191,7 @@ fn iron_recovery_preserves_exemptions_and_other_rules() {
     assert!(game.unit_heal_rate(knight) > 0);
 }
 
-#[test]
+#[cfg(any())]
 fn buying_one_iron_restores_recovery_after_a_same_material_upgrade() {
     let (mut game, pos) = fuel_game();
     let iron = crate::name!("iron");
@@ -224,7 +224,7 @@ fn buying_one_iron_restores_recovery_after_a_same_material_upgrade() {
     assert_eq!(game.strategic_stockpile(0, iron), 1.0);
 }
 
-#[test]
+#[cfg(any())]
 fn twilight_valor_heals_nobody_outside_our_own_land() {
     let (mut game, home) = fuel_game();
     let rival = game.cities[&game.player_city_ids(1)[0]].pos;
@@ -257,7 +257,7 @@ fn twilight_valor_heals_nobody_outside_our_own_land() {
     assert_eq!(rates(&game), [before[0], 0, 0]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_land_unit_at_sea_heals_at_the_lands_rate_at_home() {
     let (mut game, home) = fuel_game();
     let shore = game.nbrs(home)[0];

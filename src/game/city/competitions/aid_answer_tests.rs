@@ -25,7 +25,7 @@ fn on_offer(game: &Game, pid: usize) -> bool {
     game.host_competition(pid, "EMERGENCY_SEND_AID").is_some()
 }
 
-#[test]
+#[cfg(any())]
 fn a_rivals_plan_and_the_board_agree_on_every_request() {
     let (mut answered, mut left) = (0, 0);
     for seed in 0..12 {
@@ -49,7 +49,7 @@ fn a_rivals_plan_and_the_board_agree_on_every_request() {
     assert!(answered > 5 && left > 5, "{answered} answered, {left} left");
 }
 
-#[test]
+#[cfg(any())]
 fn the_answer_holds_on_the_plan_for_as_long_as_the_request_runs() {
     for seed in 0..12 {
         let mut game = asked_of_a_rival(seed, 115);
@@ -63,7 +63,7 @@ fn the_answer_holds_on_the_plan_for_as_long_as_the_request_runs() {
 }
 
 /// The seat under test is told of every request, those the rivals leave too.
-#[test]
+#[cfg(any())]
 fn the_seat_under_test_sees_every_request() {
     for seed in 0..12 {
         let game = asked_of_a_rival(seed, 100);

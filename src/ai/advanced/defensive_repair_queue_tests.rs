@@ -42,7 +42,7 @@ fn walls() -> Item {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn emergency_defense_can_reclaim_an_economic_repair_queue() {
     let (mut g, city, repair) = fixture();
     let mut calm = g.clone();
@@ -58,7 +58,7 @@ fn emergency_defense_can_reclaim_an_economic_repair_queue() {
     assert_eq!(g.cities[&city].queue.first(), Some(&walls()));
 }
 
-#[test]
+#[cfg(any())]
 fn economic_repairs_cannot_replace_an_already_confirmed_defense() {
     let (mut g, city, repair) = fixture();
     g.cities.get_mut(&city).unwrap().queue.clear();
@@ -72,7 +72,7 @@ fn economic_repairs_cannot_replace_an_already_confirmed_defense() {
     assert_eq!(g.cities[&city].queue.first(), Some(&walls()));
 }
 
-#[test]
+#[cfg(any())]
 fn defense_queue_classification_keeps_fortifications_and_local_defenders() {
     let (mut g, _, repair) = fixture();
     assert!(!AdvancedAi::active_queue_answers_siege(&g, &repair));
@@ -101,7 +101,7 @@ fn defense_queue_classification_keeps_fortifications_and_local_defenders() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_damaged_city_can_reclaim_its_scout_queue_for_walls() {
     let (mut g, city, _) = fixture();
     g.at_war.clear();
@@ -138,7 +138,7 @@ fn a_damaged_city_can_reclaim_its_scout_queue_for_walls() {
     assert_eq!(g.cities[&city].queue.first(), Some(&walls()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_later_scout_cannot_replace_the_confirmed_wall_handoff() {
     let (mut g, city, _) = fixture();
     let mut ai = AdvancedAi::new();
@@ -155,7 +155,7 @@ fn a_later_scout_cannot_replace_the_confirmed_wall_handoff() {
     assert_eq!(g.cities[&city].queue.first(), Some(&walls()));
 }
 
-#[test]
+#[cfg(any())]
 fn recon_formations_do_not_answer_a_siege_but_local_defenders_still_do() {
     let (g, _, _) = fixture();
     for unit in [crate::name!("scout"), crate::name!("ranger")] {

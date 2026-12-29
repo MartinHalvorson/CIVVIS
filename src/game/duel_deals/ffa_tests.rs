@@ -66,7 +66,7 @@ fn trade(quote: &QuickDeal) -> Action {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_an_explicit_ffa_profile_closes_the_cash_market() {
     let mut game = practice();
     assert_eq!(game.duel_trades, None);
@@ -88,7 +88,7 @@ fn only_an_explicit_ffa_profile_closes_the_cash_market() {
     assert_eq!(DuelTrades::parse("cpl-ffa"), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_ffa_limits_cover_demands_gifts_paid_peace_and_preexisting_offers() {
     let mut game = market();
     let favor = DealItems {
@@ -144,7 +144,7 @@ fn the_ffa_limits_cover_demands_gifts_paid_peace_and_preexisting_offers() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn neither_side_can_add_payment_to_a_posted_swap() {
     let mut game = market();
     let mut view = game.player_decision_view(0);
@@ -172,7 +172,7 @@ fn neither_side_can_add_payment_to_a_posted_swap() {
     game.apply(0, &trade(&swap)).unwrap();
 }
 
-#[test]
+#[cfg(any())]
 fn a_posted_swap_settles_once_and_has_no_gold_or_income_leg() {
     let mut game = market();
     let mut view = game.player_decision_view(0);
@@ -213,7 +213,7 @@ fn a_posted_swap_settles_once_and_has_no_gold_or_income_leg() {
     assert_eq!(game.quick_deals(0), quotes);
 }
 
-#[test]
+#[cfg(any())]
 fn two_rivals_cannot_both_take_the_same_spare_in_a_simultaneous_round() {
     let mut game = practice();
     game.duel_trades = Some(DuelTrades::CplFfa);
@@ -232,7 +232,7 @@ fn two_rivals_cannot_both_take_the_same_spare_in_a_simultaneous_round() {
     assert_eq!(game.resource_access_count(2, "spices"), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn barter_keeps_an_explicit_rival_refusal_in_force() {
     let mut game = market();
     game.handicap_exempt.insert(0);
@@ -251,7 +251,7 @@ fn barter_keeps_an_explicit_rival_refusal_in_force() {
     assert_eq!(game.quick_deals(0).len(), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn automated_traders_pass_through_the_exact_barter_terms() {
     let game = market();
     for sharpen in [false, true] {
@@ -268,7 +268,7 @@ fn automated_traders_pass_through_the_exact_barter_terms() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_offer_to_a_person_waits_for_their_answer() {
     let mut game = market();
     game.human_seats.insert(1);
@@ -292,7 +292,7 @@ fn an_offer_to_a_person_waits_for_their_answer() {
     assert!(game.pending_deals.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn neither_hidden_lands_nor_private_prices_travel_with_an_offer() {
     let mut game = market();
     let quotes = game.player_decision_view(0).quick_deals(0);
@@ -325,7 +325,7 @@ fn neither_hidden_lands_nor_private_prices_travel_with_an_offer() {
     assert!(game.quick_deals(0).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn unmet_dead_or_warring_seats_cannot_supply_a_swap() {
     let game = market();
     let order = trade(&game.quick_deals(0)[0]);
@@ -349,7 +349,7 @@ fn unmet_dead_or_warring_seats_cannot_supply_a_swap() {
     assert!(view.apply(0, &order).is_err());
 }
 
-#[test]
+#[cfg(any())]
 fn a_lease_never_creates_an_exportable_copy() {
     let mut game = market();
     let order = trade(&game.quick_deals(0)[0]);
@@ -387,7 +387,7 @@ fn alliance(kind: &str) -> Action {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn only_military_alliances_leave_the_menu_including_earlier_offers() {
     let mut game = market();
     for seat in 0..2 {

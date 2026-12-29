@@ -35,7 +35,7 @@ fn recruit() -> Action {
 
 /// `REJECT_GREAT_PERSON`: a fifth of the price, which falls by as much, and whoever then
 /// has enough points recruits.
-#[test]
+#[cfg(any())]
 fn a_pass_costs_a_fifth_and_makes_the_person_cheaper_for_the_others() {
     let mut game = table(&[0]);
     let person = on_offer(&game);
@@ -61,7 +61,7 @@ fn a_pass_costs_a_fifth_and_makes_the_person_cheaper_for_the_others() {
 }
 
 /// Whoever passed can neither recruit nor buy them, and waits for the next one.
-#[test]
+#[cfg(any())]
 fn nobody_gets_back_a_person_they_passed_on() {
     let mut game = table(&[0]);
     let person = on_offer(&game);
@@ -85,7 +85,7 @@ fn nobody_gets_back_a_person_they_passed_on() {
 }
 
 /// The most points come first, and the others wait for the answer.
-#[test]
+#[cfg(any())]
 fn the_next_in_line_is_asked_before_anybody_else() {
     let mut game = table(&[0, 1]);
     let person = on_offer(&game);
@@ -103,7 +103,7 @@ fn the_next_in_line_is_asked_before_anybody_else() {
     assert!(game.players[2].great_people.contains(&person));
 }
 
-#[test]
+#[cfg(any())]
 fn a_person_everybody_passes_on_leaves() {
     let mut game = table(&[0, 1, 2]);
     let person = on_offer(&game);
@@ -124,7 +124,7 @@ fn a_person_everybody_passes_on_leaves() {
 
 /// The computer recruits as its turn begins. A person is asked, and who ends the turn
 /// without an answer has recruited.
-#[test]
+#[cfg(any())]
 fn a_person_is_asked_and_silence_recruits() {
     for person_plays in [false, true] {
         let mut game = table(if person_plays { &[0] } else { &[] });

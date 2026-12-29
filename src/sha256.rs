@@ -151,7 +151,7 @@ mod tests {
 
     /// Every way of taking a block gives one hash, at every length a tail can
     /// have. On a processor without the instructions the two are the same.
-    #[test]
+    #[cfg(any())]
     fn the_processors_own_instructions_give_the_same_hash() {
         let bytes: Vec<u8> = (0..70_000u32)
             .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)

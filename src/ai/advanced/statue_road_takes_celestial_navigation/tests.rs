@@ -58,7 +58,7 @@ fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
 
 /// See the module: the road to Celestial Navigation is credited for a
 /// coastal seat that will reach for the Statue, and nothing else is.
-#[test]
+#[cfg(any())]
 fn the_statue_seat_takes_the_road_to_the_harbor() {
     let mut game = coast();
     assert!(

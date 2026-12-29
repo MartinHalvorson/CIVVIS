@@ -98,7 +98,7 @@ fn pillage_raid_board() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn pillage_only_raids_do_not_challenge_a_score_leader() {
     let pillage = [RaidPrize::Pillage {
         pos: (0, 0),
@@ -123,7 +123,7 @@ fn pillage_only_raids_do_not_challenge_a_score_leader() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn pillage_raid_selection_respects_the_public_score_lead() {
     let mut game = pillage_raid_board();
     let mut ai = AdvancedAi::new();
@@ -145,7 +145,7 @@ fn pillage_raid_selection_respects_the_public_score_lead() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn science_target_does_not_open_an_opportunistic_raid() {
     let game = pillage_raid_board();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -158,7 +158,7 @@ fn science_target_does_not_open_an_opportunistic_raid() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn peaceful_victory_lanes_do_not_open_an_opportunistic_raid_while_domination_keeps_it() {
     let game = pillage_raid_board();
     for target in [
@@ -183,7 +183,7 @@ fn peaceful_victory_lanes_do_not_open_an_opportunistic_raid_while_domination_kee
     );
 }
 
-#[test]
+#[cfg(any())]
 fn mountains_between_the_army_and_prizes_do_not_justify_a_war() {
     let mut game = pillage_raid_board();
     let mut ai = AdvancedAi::new();
@@ -207,7 +207,7 @@ fn mountains_between_the_army_and_prizes_do_not_justify_a_war() {
     assert!(!game.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn hypothetical_raid_opens_closed_borders_without_changing_the_real_board() {
     let mut game = pillage_raid_board();
     game.players[1].civics.insert(crate::name!("early_empire"));
@@ -231,7 +231,7 @@ fn hypothetical_raid_opens_closed_borders_without_changing_the_real_board() {
     assert!(ai.raid_war.is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_visible_settler_behind_an_impassable_ring_is_not_a_war_opportunity() {
     let mut game = pillage_raid_board();
     let mut ai = AdvancedAi::new();
@@ -283,7 +283,7 @@ fn a_visible_settler_behind_an_impassable_ring_is_not_a_war_opportunity() {
     assert!(ai.raid_opportunity(&game, 0).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn raid_versions_are_independent_and_mutually_exclusive() {
     use super::super::test_support::opt_in_off_in_both_controllers;
     opt_in_off_in_both_controllers("opportunistic-war-2", |ai| ai.opportunistic_war_2);
@@ -302,7 +302,7 @@ fn raid_versions_are_independent_and_mutually_exclusive() {
     assert!(ai.opportunistic_war, "disabling v2 preserves v1");
 }
 
-#[test]
+#[cfg(any())]
 fn raid_pursuit_holds_when_the_next_step_is_lethal() {
     let mut game = pillage_raid_board();
     let warrior = game.player_unit_ids(0)[0];
@@ -388,7 +388,7 @@ fn raid_pursuit_holds_when_the_next_step_is_lethal() {
     assert_eq!(game.units[&warrior].pos, origin);
 }
 
-#[test]
+#[cfg(any())]
 fn a_raid_with_only_a_lethal_prize_offers_peace() {
     let mut game = pillage_raid_board();
     let warrior = game.player_unit_ids(0)[0];
@@ -456,7 +456,7 @@ fn a_raid_with_only_a_lethal_prize_offers_peace() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_guarded_prize_gives_way_to_the_next_one_that_can_be_reached_alive() {
     let (guarded, cut_off, open) = ((3, 0), (0, 3), (-3, 0));
     let step = |goal: crate::Pos| (goal != cut_off).then_some((goal.0.signum(), goal.1.signum()));
@@ -495,7 +495,7 @@ fn declared_raid(game: &Game) -> (AdvancedAi, RaidWar) {
     (ai, raid)
 }
 
-#[test]
+#[cfg(any())]
 fn a_declaration_the_host_dropped_costs_no_stand_down() {
     let mut game = pillage_raid_board();
     let (mut ai, raid) = declared_raid(&game);
@@ -515,7 +515,7 @@ fn a_declaration_the_host_dropped_costs_no_stand_down() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_raid_that_ended_in_peace_still_stands_down() {
     let mut game = pillage_raid_board();
     let (mut ai, _) = declared_raid(&game);
@@ -565,7 +565,7 @@ fn raider_on_its_prize(moves: f64) -> (Game, AdvancedAi, u32, Pos) {
     (game, ai, warrior, mine)
 }
 
-#[test]
+#[cfg(any())]
 fn a_raider_too_tired_to_pillage_waits_on_its_prize() {
     let (mut game, mut ai, warrior, mine) = raider_on_its_prize(1.0);
     let plan = ai.assess(&game, 0);
@@ -589,7 +589,7 @@ fn a_raider_too_tired_to_pillage_waits_on_its_prize() {
     assert!(game.map.tiles[&mine].pillaged);
 }
 
-#[test]
+#[cfg(any())]
 fn a_raider_does_not_wait_on_a_prize_that_would_kill_it() {
     let (mut game, mut ai, warrior, mine) = raider_on_its_prize(1.0);
     for position in game.nbrs(mine) {

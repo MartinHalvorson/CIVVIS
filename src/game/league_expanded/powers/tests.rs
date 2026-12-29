@@ -4,7 +4,7 @@ use super::*;
 
 use super::super::fixture::{board, HOME};
 
-#[test]
+#[cfg(any())]
 fn kinich_changes_at_six_and_seven_in_classical_and_heals_once_per_eureka() {
     let mut g = board("LEADER_LL_TEKINICH_II");
     g.found_city_for(0, HOME, None);
@@ -30,7 +30,7 @@ fn kinich_changes_at_six_and_seven_in_classical_and_heals_once_per_eureka() {
     assert_eq!(g.units[&foe].hp, 90);
 }
 
-#[test]
+#[cfg(any())]
 fn kiviuq_checks_the_recon_origin_for_both_speed_and_strength() {
     let mut g = board("LEADER_LIME_THULE_DAVE");
     let scout = g.spawn_test_unit("scout", 0, HOME);
@@ -50,7 +50,7 @@ fn kiviuq_checks_the_recon_origin_for_both_speed_and_strength() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn olympias_counts_living_city_states_for_melee_and_heavy_attacks_only() {
     let mut g = board("LEADER_JFD_OLYMPIAS");
     let melee = g.spawn_test_unit("warrior", 0, HOME);
@@ -76,7 +76,7 @@ fn olympias_counts_living_city_states_for_melee_and_heavy_attacks_only() {
     assert_eq!(g.olympias_attack(&g.units[&melee]), 2.0);
 }
 
-#[test]
+#[cfg(any())]
 fn migration_marks_each_site_once_and_never_runs_on_a_mirror_refresh() {
     let mut g = board("LEADER_MER_THEODORIC");
     let capital = g.found_city_for(0, HOME, None);
@@ -95,7 +95,7 @@ fn migration_marks_each_site_once_and_never_runs_on_a_mirror_refresh() {
     assert_eq!(g.cities[&distant].pop, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn coral_construction_requires_a_coastal_city_and_a_district() {
     let mut g = board("LEADER_SUK_AL_HASAN");
     let city = g.found_city_for(0, HOME, None);

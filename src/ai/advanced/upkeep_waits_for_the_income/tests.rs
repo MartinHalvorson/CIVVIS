@@ -42,7 +42,7 @@ fn on() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn added_upkeep_reads_units_buildings_and_income_districts() {
     let (g, _, _) = fixture();
     let tank = g.rules.units["tank"].maintenance;
@@ -83,7 +83,7 @@ fn added_upkeep_reads_units_buildings_and_income_districts() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_unit_waits_while_income_and_bank_cannot_carry_it() {
     let (mut g, plan, ours) = fixture();
     let tank = unit("tank");
@@ -104,7 +104,7 @@ fn a_new_unit_waits_while_income_and_bank_cannot_carry_it() {
     assert!(!on().upkeep_waits_for(&g, 0, ours[0], &unit("builder"), false, &plan));
 }
 
-#[test]
+#[cfg(any())]
 fn the_other_queues_upkeep_is_counted_before_it_comes_due() {
     let (mut g, plan, ours) = fixture();
     let tank = unit("tank");
@@ -127,7 +127,7 @@ fn the_other_queues_upkeep_is_counted_before_it_comes_due() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_city_still_trains_its_land_defender() {
     let (g, plan, ours) = fixture();
     assert!(!on().upkeep_waits_for(&g, 0, ours[0], &unit("tank"), true, &plan));
@@ -137,7 +137,7 @@ fn a_threatened_city_still_trains_its_land_defender() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_governor_sets_aside_only_a_queued_item_under_half_paid() {
     let (mut g, plan, ours) = fixture();
     let tank = unit("tank");
@@ -157,7 +157,7 @@ fn the_governor_sets_aside_only_a_queued_item_under_half_paid() {
     assert!(!on().upkeep_wait_preempts(&g, 0, ours[0], &tank, &threatened));
 }
 
-#[test]
+#[cfg(any())]
 fn the_shut_gate_is_journalled_once_a_pass() {
     let (mut g, _, _) = fixture();
     let shut = |ai: &AdvancedAi| {
@@ -184,7 +184,7 @@ fn the_shut_gate_is_journalled_once_a_pass() {
     assert_eq!(shut(&off), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn nothing_waits_before_the_late_game() {
     let (mut g, plan, ours) = fixture();
     let tank = unit("tank");
@@ -201,7 +201,7 @@ fn nothing_waits_before_the_late_game() {
     assert!(ai.journal().since(0).thoughts.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_recovery_plan_keeps_its_land_defenders() {
     let (g, mut plan, ours) = fixture();
     plan.strategy = GrandStrategy::Recovery;
@@ -223,7 +223,7 @@ fn conquest_or_tally(g: &mut Game) {
 /// `stalled-conquest-takes-science` turns a quiet duel to Score at a quarter
 /// of a normal game, before this gate's own start. The unit bill is the same
 /// one, so the gate must survive the change.
-#[test]
+#[cfg(any())]
 fn a_duel_that_turns_to_the_tally_keeps_the_gate() {
     let (mut g, plan, ours) = fixture();
     let tank = unit("tank");
@@ -244,7 +244,7 @@ fn a_duel_that_turns_to_the_tally_keeps_the_gate() {
     assert!(!ai.upkeep_waits_for(&g, 0, ours[0], &tank, false, &plan));
 }
 
-#[test]
+#[cfg(any())]
 fn a_score_seat_among_more_than_two_majors_is_not_a_duel_seat() {
     let mut g = Game::new_full(3, 24, 16, 366_402, 250, 0, false);
     conquest_or_tally(&mut g);

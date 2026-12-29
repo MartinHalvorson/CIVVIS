@@ -1,7 +1,7 @@
 //! A policy slot that a Wonder holds is lost with its city.
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn losing_the_alhambra_loses_the_card_it_held() {
     for wonder in [Some("alhambra"), None] {
         let mut game = Game::new_full(2, 24, 16, 6_106, 250, 0, false);

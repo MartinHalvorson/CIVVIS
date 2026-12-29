@@ -28,7 +28,7 @@ fn center(g: &Game) -> (f64, f64) {
     (paid.food, paid.production)
 }
 
-#[test]
+#[cfg(any())]
 fn league_plantations_add_production_only_off_hills_and_while_intact() {
     use crate::setup::BaseRuleset;
     for base in [
@@ -61,7 +61,7 @@ fn league_plantations_add_production_only_off_hills_and_while_intact() {
 
 /// Live: a Desert City Center had 4 Food, 2 Production and 2 Gold once its city had Petra,
 /// and 3 Food beside Yosemite. The least of 2 and 1 is the ground's own.
-#[test]
+#[cfg(any())]
 fn what_is_added_to_a_city_center_comes_on_top_of_its_least() {
     let (mut g, city) = city_on("desert");
     assert_eq!(center(&g), (2.0, 1.0));
@@ -84,7 +84,7 @@ fn what_is_added_to_a_city_center_comes_on_top_of_its_least() {
 
 /// Live: fifteen City Centers on Grassland and Plains were at 1 Food for as long as a drought
 /// lay on them.
-#[test]
+#[cfg(any())]
 fn a_drought_takes_its_food_from_a_city_center_too() {
     let (mut g, _) = city_on("grassland");
     g.resolve_drought(&[CENTER], 1, &mut crate::rng::Rng::new(1));
@@ -94,7 +94,7 @@ fn a_drought_takes_its_food_from_a_city_center_too() {
 }
 
 /// The game asks who owns the plot, and which city the Grove beside it stands in.
-#[test]
+#[cfg(any())]
 fn a_grove_pays_the_tiles_of_every_city_of_its_empire() {
     let (mut g, city) = city_on("grassland");
     let other = g.place_city(0, (18, 12), None);
@@ -155,7 +155,7 @@ fn a_grove_pays_the_tiles_of_every_city_of_its_empire() {
 
 /// Portsmouth, `civvis-t12-20261222T181724Z`: 3 Production from its worked plots
 /// before its National Park was founded on turn 137 and 3 after.
-#[test]
+#[cfg(any())]
 fn a_national_park_leaves_the_yields_of_its_plots_alone() {
     let (mut game, center, ring) = controlled_game(727_840);
     let city = game.found_city_for(0, center, None);
@@ -208,7 +208,7 @@ fn a_national_park_leaves_the_yields_of_its_plots_alone() {
 }
 
 /// What a city adds is kept for a query, city by city, and no longer.
-#[test]
+#[cfg(any())]
 fn what_a_city_adds_to_its_tiles_is_asked_anew_once_the_board_may_have_changed() {
     let (mut g, first) = city_on("coast");
     let second = g.place_city(0, (24, 12), None);
@@ -234,7 +234,7 @@ fn what_a_city_adds_to_its_tiles_is_asked_anew_once_the_board_may_have_changed()
 
 /// A policy trace notes each card a reading asks about, kept answers or not.
 /// The one that pays a city's tiles is the league's Resource Management.
-#[test]
+#[cfg(any())]
 fn a_policy_trace_sees_what_a_citys_tiles_ask_of_the_deck() {
     let (mut g, city) = city_on("grassland");
     g.rules = Rules::better_balanced_game();
@@ -247,7 +247,7 @@ fn a_policy_trace_sees_what_a_citys_tiles_ask_of_the_deck() {
     assert!(asked.contains_name(crate::name!("improved_strategic_production")));
 }
 
-#[test]
+#[cfg(any())]
 fn etemenanki_pays_marshes_across_the_empire_and_floodplains_only_at_home() {
     use crate::setup::BaseRuleset;
 

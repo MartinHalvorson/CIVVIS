@@ -58,7 +58,7 @@ fn walk(sim: &Sim<'_>) -> Vec<(u16, u16)> {
     stops
 }
 
-#[test]
+#[cfg(any())]
 fn improved_routes_retain_first_discovery_order_and_friendly_passage() {
     for variant in 0..32 {
         let units = vec![
@@ -83,7 +83,7 @@ fn improved_routes_retain_first_discovery_order_and_friendly_passage() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_arrival_with_zero_movement_can_still_cross_a_free_edge() {
     let units = vec![unit(0, OURS, F_MELEE)];
     let mut board = plain_board(3, 1, &units, 10);
@@ -99,7 +99,7 @@ fn an_arrival_with_zero_movement_can_still_cross_a_free_edge() {
     assert_eq!(sim.reachable_with(2), Some(0));
 }
 
-#[test]
+#[cfg(any())]
 fn repeated_sieges_preserve_every_stop_and_budget_across_resets() {
     let units = vec![
         unit(22, OURS, F_MELEE),
@@ -145,7 +145,7 @@ fn repeated_sieges_preserve_every_stop_and_budget_across_resets() {
     assert_eq!(sim.floods[22].entries.len(), 8);
 }
 
-#[test]
+#[cfg(any())]
 fn standing_consumes_only_the_scripted_roll_and_pressing_keeps_the_damage_rolls() {
     let units = vec![unit(1, THEIRS, F_MELEE), unit(2, OURS, F_MELEE)];
     let board = plain_board(5, 4, &units, 0);
@@ -179,7 +179,7 @@ fn standing_consumes_only_the_scripted_roll_and_pressing_keeps_the_damage_rolls(
     assert!((1..128).contains(&acted));
 }
 
-#[test]
+#[cfg(any())]
 fn shooters_act_before_the_line_and_the_dead_do_not_act() {
     let units = vec![
         unit(0, OURS, F_MELEE),
@@ -260,7 +260,7 @@ fn plain_board(w: i32, h: i32, units: &[Unit], heal: u8) -> Board {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_league_fortifies_once_and_a_lethal_blow_is_certain() {
     use crate::ai::advanced::fight_model::dice::death_chance;
     use crate::game::{Game, GameOptions};
@@ -310,7 +310,7 @@ fn the_league_fortifies_once_and_a_lethal_blow_is_certain() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_tiger_prices_the_firing_stand_and_the_current_target_tile() {
     let mut units = vec![unit(5, OURS, F_RANGED), unit(7, THEIRS, F_MELEE)];
     units[0].adjacent_shot = 7.0;

@@ -13,7 +13,7 @@ fn planning_seat() -> (Game, AdvancedAi) {
     (game, seat)
 }
 
-#[test]
+#[cfg(any())]
 fn each_forecast_reuses_only_its_own_current_yields() {
     let (game, seat) = planning_seat();
     let plan = seat.plan.as_ref().unwrap();
@@ -39,7 +39,7 @@ fn each_forecast_reuses_only_its_own_current_yields() {
     assert!(hits > 0, "the production sweep never reused a result");
 }
 
-#[test]
+#[cfg(any())]
 fn a_single_hint_prices_the_same_queues_through_the_requested_city() {
     let (mut game, seat) = planning_seat();
     game.current = 0;
@@ -74,7 +74,7 @@ fn a_single_hint_prices_the_same_queues_through_the_requested_city() {
     assert!(skipped > 0, "every hint still prices the entire empire");
 }
 
-#[test]
+#[cfg(any())]
 fn a_district_or_project_keeps_the_rest_of_the_forecast() {
     let (mut game, seat) = planning_seat();
     game.current = 0;

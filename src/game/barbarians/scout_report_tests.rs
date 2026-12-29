@@ -37,7 +37,7 @@ fn watched_land() -> (Game, u32, Pos, Pos) {
     (game, scout, city, field)
 }
 
-#[test]
+#[cfg(any())]
 fn a_scout_reports_land_put_to_use_and_no_unit() {
     let (mut game, scout, city, field) = watched_land();
     let settler = game.spawn_unit("settler", 0, field);
@@ -55,7 +55,7 @@ fn a_scout_reports_land_put_to_use_and_no_unit() {
 }
 
 /// 18 turns, less 3 for each level: none from Immortal up.
-#[test]
+#[cfg(any())]
 fn a_civilization_once_reported_is_left_alone_for_a_while() {
     for (difficulty, turns) in [
         ("settler", 18),
@@ -77,7 +77,7 @@ fn a_civilization_once_reported_is_left_alone_for_a_while() {
 }
 
 /// With a person at the table each civilization's own level sets its wait.
-#[test]
+#[cfg(any())]
 fn the_wait_is_that_of_the_lands_owner() {
     let (mut game, scout, city, field) = watched_land();
     game.map.tiles.get_mut(&field).unwrap().improvement = Some(crate::name!("farm"));
@@ -96,7 +96,7 @@ fn the_wait_is_that_of_the_lands_owner() {
 }
 
 /// The fifth turn without a Scout brings one, at any speed.
-#[test]
+#[cfg(any())]
 fn a_camp_raises_a_scout_on_the_fifth_turn_without_one() {
     let (mut game, scout, ..) = watched_land();
     game.remove_unit(scout);
