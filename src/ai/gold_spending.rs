@@ -577,8 +577,9 @@ impl BasicAi {
     /// city that sells one cheapest while the backlog runs away from the
     /// charges (`WORKED_BACKLOG_RUNAWAY_RATIO`) and the treasury keeps the
     /// reserve `spend_gold` holds. One Builder at most per city.
-    pub(crate) fn buy_worked_backlog_builder(
+    pub(crate) fn buy_worked_backlog_builder_when_armed(
         &self,
+        armed: bool,
         g: &mut Game,
         pid: usize,
         city_ids: &[u32],
@@ -587,7 +588,7 @@ impl BasicAi {
         let n_cities = city_ids.len();
         // `besieged-capital-holds-the-chest`: no Builder is bought while the
         // original capital stands besieged; `false` with that gene off.
-        if !self.builders_cover_the_worked_backlog
+        if !armed
             || self.civil_purchases_held
             || self.minor
             || self.barb
