@@ -1,0 +1,121 @@
+diff --git a/src/ai/advanced/units/native_wartime_trade.rs b/src/ai/advanced/units/native_wartime_trade.rs
+index 7aed571d96..908ed2d1f7 100644
+--- a/src/ai/advanced/units/native_wartime_trade.rs
++++ b/src/ai/advanced/units/native_wartime_trade.rs
+@@ -75,10 +75,12 @@ impl AdvancedAi {
+         // Rome t21 (115254Z) had two direct exits. A barbarian Warrior
+         // stood on (53,29), and the Trader took the other exit (54,28).
+         // The Warrior stepped there and took it before our next turn.
+-        // Check visible raiders' actual movement from this frame. A camp
+-        // alone or a remembered enemy cannot close a departure.
++        // A rival army can take the first step too. Srinagar t76
++        // (045335Z) sent a Trader toward Calcutta past a Musketman
++        // two tiles out. Only use troops visible on this board.
+         let mut army = Vec::new();
+         let mut raids = Vec::new();
++        let mut rivals = Vec::new();
+         for tile in g.wdisk(from, 2) {
+             for &uid in g.unit_ids_at(tile) {
+                 let enemy = &g.units[&uid];
+@@ -86,6 +88,8 @@ impl AdvancedAi {
+                     army.push(tile);
+                     if g.barb_pid == Some(enemy.owner) {
+                         raids.push(g.threat_reach_arc(uid));
++                    } else {
++                        rivals.push(g.threat_reach_arc(uid));
+                     }
+                 }
+             }
+@@ -93,7 +97,8 @@ impl AdvancedAi {
+         if army.is_empty() {
+             return TraderDeparture::To(chosen);
+         }
+-        let covered = |step| raids.iter().any(|reach| reach.contains(&step));
++        let raided = |step| raids.iter().any(|reach| reach.contains(&step));
++        let exposed = |step| rivals.iter().any(|reach| reach.contains(&step));
+         let adjacent = g.nbrs(from);
+         let advancing = |goal: Pos, step: Pos| {
+             g.wdist(step, goal) < g.wdist(from, goal)
+@@ -105,6 +110,7 @@ impl AdvancedAi {
+         // The host chooses the actual path. Leave the original route
+         // alone if even one direct step is possible outside known danger.
+         let mut occupied = false;
++        let mut rival_only = false;
+         let mut has_exit = false;
+         for step in adjacent
+             .iter()
+@@ -114,8 +120,15 @@ impl AdvancedAi {
+             has_exit = true;
+             if army.contains(&step) {
+                 occupied = true;
+-            } else if !g.host_observed.contains(&step) || !covered(step) {
++            } else if !g.host_observed.contains(&step) {
+                 return TraderDeparture::To(chosen);
++            } else if !raided(step) {
++                if !exposed(step) {
++                    return TraderDeparture::To(chosen);
++                }
++                // A possible interception can justify taking another
++                // route. Keep this exit available if no detour exists.
++                rival_only = true;
+             }
+         }
+         if !has_exit {
+@@ -139,7 +152,8 @@ impl AdvancedAi {
+                     .filter(|&step| advancing(g.cities[&cid].pos, step));
+                 let open = |step| {
+                     g.host_observed.contains(&step)
+-                        && !covered(step)
++                        && !raided(step)
++                        && !exposed(step)
+                         && !army.iter().any(|&at| g.wdist(at, step) <= 1)
+                 };
+                 exits.next().is_some_and(open) && exits.all(open)
+@@ -163,7 +177,7 @@ impl AdvancedAi {
+                 "Trader leaves for {} by the open side", g.cities[&cid].name;
+                 "visible enemy troops cover every direct exit toward {}; the host quotes a domestic alternative", g.cities[&chosen].name);
+             TraderDeparture::To(cid)
+-        } else if occupied {
++        } else if occupied && !rival_only {
+             think!(self.journal(), Economy, Decision,
+                 "Trader waits in {} for an open exit", g.cities[&origin].name;
+                 "visible enemy troops cover every direct exit toward {} and no quoted domestic route has a clear direction", g.cities[&chosen].name);
+@@ -383,6 +397,38 @@ mod tests {
+         (g, ai, origin, front, rear, enemy)
+     }
+ 
++    #[test]
++    fn a_visible_rival_two_tiles_out_can_intercept_an_empty_exit() {
++        let (mut g, mut ai, origin, front, other, _) = board();
++        g.victory_conditions.science = true;
++        ai.enable_trader_fills_the_idle_route();
++        let rear = g.found_city_for(0, (8, 10), None);
++        let offers = Arc::make_mut(&mut g.observed_route_options);
++        let quote = offers.remove(&(origin, other)).unwrap();
++        offers.insert((origin, rear), quote);
++        let soldier = g.spawn_test_unit("musketman", 1, (14, 10));
++        assert!(g.threat_reach(soldier).contains(&(13, 10)));
++        let choose =
++            |g: &Game| ai.trader_departure_destination(g, 0, origin, GrandStrategy::Expansion);
++        Arc::make_mut(&mut g.observed_route_options)
++            .get_mut(&(origin, front))
++            .unwrap()
++            .food += 1.0;
++        assert_eq!(choose(&g), TraderDeparture::To(rear));
++        // A refused pair cannot supply a detour. A possible interception
++        // alone must leave the original route available.
++        let blocked = (g.cities[&origin].pos, g.cities[&rear].pos);
++        Arc::make_mut(&mut g.blocked_trade_routes).insert(blocked);
++        assert_eq!(choose(&g), TraderDeparture::To(front));
++        Arc::make_mut(&mut g.blocked_trade_routes).clear();
++        let second = g.spawn_test_unit("musketman", 1, (10, 10));
++        assert!(g.threat_reach(second).contains(&(11, 10)));
++        assert_eq!(choose(&g), TraderDeparture::To(front));
++        g.remove_unit(second);
++        Arc::make_mut(&mut g.host_observed).remove(&(14, 10));
++        assert_eq!(choose(&g), TraderDeparture::To(front));
++    }
++
+     #[test]
+     fn a_forecast_purchase_leaves_the_route_open_for_an_observed_trader() {
+         let (mut g, ai, origin, _, rear, _) = blocked_departure();
