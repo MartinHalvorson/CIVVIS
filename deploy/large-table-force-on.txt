@@ -6,6 +6,7 @@
 # Chosen with the second part of deploy/large-table-force-off.txt and tested only
 # together with it: docs/eval/2026-12-29-large-table-genome.md.
 capital-founds-before-it-flees
+claimed-holy-site-keeps-its-queue
 duel-lead-holds-the-handed-lane
 falling-city-calls-the-takers
 granary-before-the-army-2
