@@ -46,6 +46,27 @@ pub(super) const UNTIL_PERCENT: u32 = 50;
 
 impl AdvancedAi {
     pub(super) fn leave_a_trailing_science_race(&mut self, g: &Game, pid: usize) {
+        // EXPERIMENT, never merged: at a big table every other Science seat turns to
+        // the industrial plan at turn 75, as the league player does
+        // (`src/ffa/player/races.rs`, `stay_with_industry`).
+        if g.turn == 75
+            && pid % 2 == 0
+            && self.victory_target == Some(VictoryTarget::Science)
+            && Self::the_space_race_decides(g, pid)
+            && !g.at_war_with_a_major(pid)
+        {
+            let us = g.empire_reading(pid);
+            let theaters = g
+                .player_city_ids(pid)
+                .iter()
+                .filter(|id| {
+                    g.city_has_district_family(&g.cities[id], crate::name!("theater_square"))
+                })
+                .count();
+            if us.culture < 1.2 * us.science && theaters < 2 {
+                self.play_industry_first();
+            }
+        }
         if self.victory_target != Some(VictoryTarget::Science)
             || self.chose_its_lane
             || self.keeps_its_assignment
