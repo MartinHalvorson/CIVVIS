@@ -24,9 +24,9 @@ def each_game(corpus: Corpus, model: dict, what: str) -> np.ndarray:
     return np.array([model["tables"][kind][what] for kind in corpus.kinds])
 
 
-def worths(corpus: Corpus, of: np.ndarray, elo: np.ndarray, games: np.ndarray) -> np.ndarray:
-    """What each seat's rating and its bonus are worth, for rows of `games` with these ratings."""
-    return np.stack([elo * of[games][:, [0]], corpus.bonus[games] * of[games][:, [1]]], -1) / PER_LOGIT
+def worths(corpus: Corpus, of: np.ndarray, elo: np.ndarray, games: np.ndarray, hidden: int | None = None) -> np.ndarray:
+    """What each seat's strength and its bonus are worth, for rows of `games` with these ratings."""
+    return np.stack([corpus.strengths(elo, games, hidden) * of[games][:, [0]], corpus.bonus[games] * of[games][:, [1]]], -1) / PER_LOGIT
 
 
 def before(corpus: Corpus, of: np.ndarray, worth: np.ndarray, games: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -71,11 +71,20 @@ def fit_all(corpus: Corpus, train: np.ndarray, unrated: set[str]) -> dict:
     # What a rating is worth: at the plain tables of each size, then where bonuses or the
     # want of a faith change it, as the size that has those games says.
     plain = [kind for kind in here if kind == Kind(kind.size)]
-    pooled = worth_of(corpus, np.logical_or.reduce([here[kind] for kind in plain]), GUESS)
+    # Where recent form is read a point is one of form. Elsewhere it is one of the published
+    # rating, and `published` has what that is worth at the same tables, to start from.
+    together = np.logical_or.reduce([here[kind] for kind in plain])
+    pooled = worth_of(corpus, together, GUESS)
+    of_rating = worth_of(corpus, together, GUESS, form=False)
     strength = {kind: worth_of(corpus, here[kind], pooled) for kind in plain}
+    published = {kind: worth_of(corpus, here[kind], of_rating, form=False) for kind in plain}
+    for kind in here:
+        if kind not in strength and not measured(kind):
+            strength[kind] = worth_of(corpus, here[kind], strength.get(Kind(kind.size), pooled))
+            published[kind] = worth_of(corpus, here[kind], published.get(Kind(kind.size), of_rating), form=False)
     for kind in here:
         if kind not in strength:
-            near = strength.get(Kind(kind.size), pooled)
+            near = published.get(Kind(kind.size), of_rating)
             strength[kind] = worth_of(corpus, here[kind], near, *[HOUSE_GIVE] * kind.house)
     of = np.array([[*strength.get(kind, pooled), 1.0] for kind in kinds])
     every, rows = np.arange(len(train)), train[corpus.game]
@@ -99,11 +108,17 @@ def fit_all(corpus: Corpus, train: np.ndarray, unrated: set[str]) -> dict:
                       for game in corpus.games])
     seen = play_rows(corpus, np.where(rated, corpus.elo, np.nan)[corpus.game], rows)
     play = fit_play(*seen[:3], len(SIZES))
-    tables = every_kind(known, {"strength": np.array([*pooled, usual]), "win": whole, "order": first})
+    published = {kind: np.array([*worth, known[kind]["strength"][2]]) for kind, worth in published.items()}
+    tables = every_kind(known, {"strength": np.array([*pooled, usual]), "win": whole, "order": first}, published)
     return {"tables": tables, "play": play, "unsure": fit_unsure(*seen, play)}
 
 
-def every_kind(known: dict, usual: dict) -> dict:
+def measured(kind: Kind) -> bool:
+    """Whether the forecast goes by published ratings here, for want of recent form."""
+    return kind.bonus or kind.house
+
+
+def every_kind(known: dict, usual: dict, published: dict) -> dict:
     """The kinds no game was played at: the nearest plain table, changed as the tables of
     another size were by the same rule."""
     tables = dict(known)
@@ -113,24 +128,28 @@ def every_kind(known: dict, usual: dict) -> dict:
         for rule in (Kind(size, *rule) for rule in RULES):
             if rule in tables:
                 continue
-            table = tables[Kind(size)]
+            table, six = tables[Kind(size)], tables[Kind(6)]["strength"]
+            if measured(rule):
+                six = published.get(Kind(6), six)
+                table = {**table, "strength": published.get(Kind(size), six)}
             for one in (Kind(6, bonus=True), Kind(6, house=True), Kind(6, faithless=True)):
                 if one in known and any(mine and its for mine, its in zip(one[1:], rule[1:])):
                     of = tables[Kind(6)]
-                    table = {"strength": table["strength"] * known[one]["strength"] / of["strength"],
+                    worth = published.get(one, known[one]["strength"]) if measured(rule) else known[one]["strength"]
+                    table = {"strength": table["strength"] * worth / six,
                              "win": np.maximum(table["win"] + known[one]["win"] - of["win"], 0),
                              "order": np.maximum(table["order"] + known[one]["order"] - of["order"], 0)}
             tables[rule] = table
     return tables
 
 
-def outlook(corpus: Corpus, model: dict, elo: np.ndarray, rows: np.ndarray) -> tuple:
+def outlook(corpus: Corpus, model: dict, elo: np.ndarray, rows: np.ndarray, hidden: int | None = None) -> tuple:
     """The model at these rows, with these ratings: the chance of winning and the share of
     rivals finished ahead of, first as they sat down and then as they are now."""
     games, alive = corpus.game[rows], corpus.board["alive"][rows]
     board = {name: values[rows] for name, values in corpus.board.items()}
     of = each_game(corpus, model, "strength")
-    worth = worths(corpus, of, elo, games)
+    worth = worths(corpus, of, elo, games, hidden)
     chance0, versus0 = before(corpus, of, worth, games)
     wide = spread(worth, board)
     fitted = np.where(alive, shares(priced(wide, each_game(corpus, model, "win")[games]), alive)[1], 0)
@@ -177,7 +196,7 @@ def hidden(corpus: Corpus, model: dict, seat: int, rows: np.ndarray) -> dict:
     for off, part in ((0.0, 1.0), (-1.0, 1 / 6), (1.0, 1 / 6)):
         elo = corpus.elo[games].copy()
         elo[:, seat] = own + off * np.sqrt(3 * trust) * error
-        told = outlook(corpus, model, elo, rows)[:4]
+        told = outlook(corpus, model, elo, rows, seat)[:4]
         view = [values[:, seat] for values in told] + [told[2][np.arange(len(rows)), corpus.winner[games]]]
         middle = middle or view
         sums = view if sums is None else [total + part * (one - base) for total, one, base in zip(sums, view, middle)]
@@ -294,13 +313,12 @@ def show(name: str, figures: dict) -> None:
           f"p99 {steps['p99']:.0f}, most {steps['most']:.0f}")
 
 
-def measure(games: list[dict], published: dict, unrated: tuple[str, ...] = ("house",)) -> tuple[dict, dict]:
+def measure(games: list[dict], published: dict, forms: dict, unrated: tuple[str, ...] = ("house",)) -> tuple[dict, dict]:
     ratings = {name: row["elo"] for name, row in published["ratings"].items()}
     house = [name for name in unrated if name not in ratings]
     ratings |= {name: 1000.0 for name in house}
-    corpus = Corpus(games, ratings)
-    for name in house:
-        rate(corpus, name)
+    corpus = Corpus(games, ratings, forms)
+    unrated_form = {name: rate(corpus, name) for name in house}
     told = held_out(corpus, set(unrated))
     sets = np.array([game["set"] for game in games])
     record = {}
@@ -320,7 +338,8 @@ def measure(games: list[dict], published: dict, unrated: tuple[str, ...] = ("hou
         "unsure": short(whole["unsure"], 1),
         "unrated": {name: round(float(corpus.elo[np.array([[s == name for s in g["seats"]] + [False] * (
             corpus.most - g["players"]) for g in games])][0]), 1) for name in house
-            if any(name in g["seats"] for g in games)}}
+            if any(name in g["seats"] for g in games)},
+        "unrated_form": unrated_form}
     print("\n" + f"{'':>18}" + " ".join(f"{word[:8]:>8}" for word in INPUTS))
     for kind in sorted(set(corpus.kinds)):
         table = whole["tables"][kind]
@@ -328,33 +347,45 @@ def measure(games: list[dict], published: dict, unrated: tuple[str, ...] = ("hou
         for name in ("win", "order"):
             for half, part in zip(("open", "end"), table[name].reshape(2, -1)):
                 print(f"{name + ' ' + half:>18}" + " ".join(f"{value:8.2f}" for value in part))
-    print("unrated", model["unrated"])
+    print("unrated", model["unrated"], unrated_form)
     return model, record
 
 
-def rate(corpus: Corpus, name: str) -> None:
-    """Give a name nothing has rated the rating under which its results were likeliest."""
+def rate(corpus: Corpus, name: str) -> dict[str, float]:
+    """Give a name nothing has rated the rating under which its results were likeliest, and
+    a form in the same way at each size of table where the forecast goes by form."""
     at = np.array([[seat == name for seat in game["seats"]] + [False] * (corpus.most - game["players"])
                    for game in corpus.games])
-    chosen = at.any(1)
-    if not chosen.any():
-        return
-    # A rating is worth something else at each size of table.
-    size = np.array([kind.size for kind in corpus.kinds])
-    slope = np.array([worth_of(corpus, ~chosen & (size == one), GUESS)[0] if (~chosen & (size == one)).any() else GUESS[0]
-                      for one in SIZES])[[SIZES.index(one) for one in size]]
-    each, best = np.arange(chosen.sum()), None
-    for elo in range(0, 2600, 10):
-        worth = np.where(at, elo, corpus.elo)[chosen] * slope[chosen, None] / PER_LOGIT
-        loss = -shares(worth, corpus.dealt[chosen])[0][each, corpus.winner[chosen]].sum()
-        if best is None or loss < best[0]:
-            best = (loss, elo)
-    corpus.elo[at] = best[1]
+    chosen, size = at.any(1), np.array([kind.size for kind in corpus.kinds])
+    plain, every = np.array([not measured(kind) for kind in corpus.kinds]), np.arange(len(at))
+
+    def likeliest(tables: np.ndarray, strengths, form: bool) -> float:
+        # A point is worth something else at each size of table.
+        slope = np.full(len(size), GUESS[0])
+        for one in SIZES:
+            others = ~chosen & (size == one) & (plain | (not form))
+            if others.any():
+                slope[size == one] = worth_of(corpus, others, GUESS, form=form)[0]
+        each = np.arange(tables.sum())
+        return float(max(range(0, 2600, 10), key=lambda told: shares(
+            strengths(told)[tables] * slope[tables, None] / PER_LOGIT, corpus.dealt[tables])[0][
+                each, corpus.winner[tables]].sum()))
+
+    if chosen.any():
+        corpus.elo[at] = likeliest(chosen, lambda told: np.where(at, told, corpus.elo), False)
+    known = {}
+    for one in SIZES:
+        tables = chosen & plain & (size == one)
+        if tables.any():
+            form = likeliest(tables, lambda told: np.where(at, told, corpus.strengths(corpus.elo, every)), True)
+            corpus.form[at & tables[:, None]] = known[str(one)] = form
+    return known
 
 
-def check(games: list[dict], model: dict) -> int:
+def check(games: list[dict], model: dict, forms: dict) -> int:
     """Whether `game_elo.rs` reads these games as this file does, by the shipped model."""
-    corpus = Corpus(games, {seat: elo for game in games for seat, elo in zip(game["seats"], game["ratings"])})
+    corpus = Corpus(games, {seat: elo for game in games for seat, elo in zip(game["seats"], game["ratings"])}, forms,
+                    model["unrated_form"])
     tables = {str(kind): kind for kind in (Kind(size, *rule) for size in SIZES for rule in [(), *RULES])}
     held = {"tables": {tables[name]: {what: np.array(values) for what, values in table.items()}
                        for name, table in model["tables"].items()},

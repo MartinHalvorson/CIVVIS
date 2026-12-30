@@ -13005,7 +13005,7 @@ fn a_watched_table_seats_the_top_rated_agents_one_to_a_civ() {
         .map(|row| row.id)
         .collect();
     let mut seated = std::collections::BTreeSet::new();
-    let mut rated_odds: Vec<(i64, f64)> = Vec::new();
+    let mut opening_odds: Vec<(&str, f64)> = Vec::new();
     let mut shares = 0.0;
     let mut now_shares = 0.0;
     for player in &majors {
@@ -13034,7 +13034,7 @@ fn a_watched_table_seats_the_top_rated_agents_one_to_a_civ() {
         let start = player["odds_start"]
             .as_f64()
             .expect("every major has start odds");
-        rated_odds.push((elo, start));
+        opening_odds.push((row.id, start));
         shares += start;
         now_shares += player["odds_now"].as_f64().expect("and now odds");
         assert!(player["ai_name"].as_str().is_some_and(|n| !n.is_empty()));
@@ -13052,17 +13052,17 @@ fn a_watched_table_seats_the_top_rated_agents_one_to_a_civ() {
         (now_shares - 1.0).abs() < 0.02,
         "and so does the live answer: now odds summed to {now_shares}"
     );
-    // A higher rating is a better chance before a tile is drawn.
-    rated_odds.sort_by_key(|(elo, _)| *elo);
+    // Whoever plays better now has a better chance before a tile is drawn. The rating is
+    // the mean of days of games, and the agents change daily (`tools/game_elo/form.py`).
+    let form: Value =
+        serde_json::from_str(include_str!("../../data/strategy_elo_form.json")).unwrap();
+    let form = |id: &str| form["default4"]["elo"][id].as_f64().expect("a strength");
+    opening_odds.sort_by(|one, other| form(one.0).total_cmp(&form(other.0)));
     assert!(
-        rated_odds.windows(2).all(|pair| pair[0].1 <= pair[1].1),
-        "start odds follow the ratings: {rated_odds:?}"
+        opening_odds.windows(2).all(|pair| pair[0].1 <= pair[1].1),
+        "start odds follow how the agents play now: {opening_odds:?}"
     );
-    let (lowest, highest) = (rated_odds[0], rated_odds[rated_odds.len() - 1]);
-    assert!(
-        lowest.0 == highest.0 || lowest.1 < highest.1,
-        "{rated_odds:?}"
-    );
+    assert!(opening_odds[0].1 < opening_odds[opening_odds.len() - 1].1);
 
     // The deal belongs to the world: the same table resumed puts every
     // agent back in the seat it was playing.

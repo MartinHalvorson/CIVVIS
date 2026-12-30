@@ -62,6 +62,8 @@ const FAR: f64 = 400.0;
 const SIZES: [usize; 4] = [2, 4, 6, 8];
 /// The first Online turn an unrated player is read on.
 const FIRST_UNRATED: f64 = 10.0;
+/// What the fit calls the agent that plays when nobody was chosen.
+pub const HOUSE: &str = "house";
 /// Further from anybody than the board can put a seat: out of the game, or its
 /// winner.
 const BEYOND: f64 = 1e6;
@@ -89,6 +91,49 @@ struct Model {
     /// And of taking an unrated player for as strong as its rivals.
     newcomer: f64,
     unrated: BTreeMap<String, f64>,
+    /// How strong they are at an even table of each size, on the scale of [`Setup::elo`].
+    unrated_form: BTreeMap<String, BTreeMap<String, f64>>,
+}
+
+/// How strong each agent is now at one kind of table the ratings are measured at.
+/// `tools/game_elo/form.py` reads it off their newest games.
+#[derive(Deserialize)]
+struct Setup {
+    players: usize,
+    /// The victories that end a game there beside the Score.
+    victories: Vec<String>,
+    elo: BTreeMap<String, f64>,
+}
+
+fn setups() -> &'static BTreeMap<String, Setup> {
+    static SETUPS: OnceLock<BTreeMap<String, Setup>> = OnceLock::new();
+    SETUPS.get_or_init(|| {
+        serde_json::from_str(include_str!("../data/strategy_elo_form.json"))
+            .expect("data/strategy_elo_form.json is what tools/game_elo/form.py wrote")
+    })
+}
+
+/// How strong each agent is now at the measured kind of table nearest to this one: by
+/// its players, and then by the victories that can end it.
+fn form(game: &Game) -> &'static BTreeMap<String, f64> {
+    let on = game.effective_victory_conditions();
+    let on = [
+        ("science", on.science),
+        ("culture", on.culture),
+        ("religious", on.religious),
+        ("diplomatic", on.diplomatic),
+        ("domination", on.domination),
+    ];
+    let players = game.players.iter().filter(|seat| seat.is_major()).count();
+    let apart = |setup: &Setup| {
+        let named = |name: &str| setup.victories.iter().any(|other| other == name);
+        let other = on.iter().filter(|(name, on)| named(name) != *on).count();
+        (setup.players.abs_diff(players), other)
+    };
+    let nearest = setups()
+        .iter()
+        .min_by_key(|(name, setup)| (apart(setup), *name));
+    &nearest.expect("form.py writes every setup").1.elo
 }
 
 /// What a kind of table makes of ratings and boards.
@@ -128,7 +173,29 @@ fn model() -> &'static Model {
 /// The rating of the house rivals: the agent that plays when nobody was chosen.
 /// The fit measured it at tables of rated agents.
 pub fn house_elo() -> Option<f64> {
-    model().unrated.get("house").copied()
+    model().unrated.get(HOUSE).copied()
+}
+
+/// Somebody with a rating: the published one, and the agent it is the rating of, by its
+/// roster name or [`HOUSE`]. A bare number is a rating of nobody known.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rated {
+    pub elo: f64,
+    pub agent: Option<&'static str>,
+}
+
+impl From<f64> for Rated {
+    fn from(elo: f64) -> Self {
+        Rated { elo, agent: None }
+    }
+}
+
+/// The house rivals, or `None` if the fit met none.
+pub fn house() -> Option<Rated> {
+    house_elo().map(|elo| Rated {
+        elo,
+        agent: Some(HOUSE),
+    })
 }
 
 /// What the model says of one seat.
@@ -273,9 +340,13 @@ pub fn covers(game: &Game) -> bool {
 /// player's own, `None` where nothing has rated them; `clocks` are the published
 /// ones of a living seat's roads to a win. `None` where the model does not
 /// apply or no victory is on.
-pub fn table(
+///
+/// Where nobody has a bonus and somebody chose the agents, the chances go by how strong
+/// each is now at such a table ([`form`]). A rating is the mean of days of games at other
+/// tables, and the agents change daily. The reading still starts from the rating.
+pub fn table<R: Into<Rated>>(
     game: &Game,
-    rating: impl Fn(usize) -> Option<f64>,
+    rating: impl Fn(usize) -> Option<R>,
     clocks: impl Fn(usize) -> Vec<Clock>,
 ) -> Option<BTreeMap<usize, Forecast>> {
     if !covers(game) || !odds::any_victory_enabled(game) {
@@ -349,7 +420,7 @@ pub fn finish(game: &Game, clocks: impl Fn(usize) -> Vec<Clock>) -> Option<BTree
     if !covers(game) || !odds::any_victory_enabled(game) {
         return None;
     }
-    let seats = seated(game, |_| None, clocks);
+    let seats = seated(game, |_| None::<Rated>, clocks);
     let field = Field::new(game, &seats, f64::from(game.turn) / stretch(game));
     let order = field.places(
         &model().tables[&kind(game, &seats)],
@@ -361,27 +432,59 @@ pub fn finish(game: &Game, clocks: impl Fn(usize) -> Vec<Clock>) -> Option<BTree
 }
 
 /// The majors at the table with what they are rated and what they hold.
-fn seated(
+fn seated<R: Into<Rated>>(
     game: &Game,
-    rating: impl Fn(usize) -> Option<f64>,
+    rating: impl Fn(usize) -> Option<R>,
     clocks: impl Fn(usize) -> Vec<Clock>,
 ) -> Vec<Seat> {
     let majors = game.players.iter().filter(|player| player.is_major());
-    majors
+    let mut seats: Vec<Seat> = majors
         .map(|player| {
             let pid = player.id;
             let position =
                 odds::still_playing(game, pid, true).then(|| position(game, pid, &clocks(pid)));
+            let rated: Option<Rated> = rating(pid).map(Into::into);
             Seat {
                 pid,
                 side: player.team.map_or(Side::Alone(pid), Side::Team),
                 position,
-                own: rating(pid),
-                rated: rating(pid).is_some(),
-                house: rating(pid).is_some() && rating(pid) == house_elo(),
+                own: rated.map(|rated| rated.elo),
+                rated: rated.is_some(),
+                agent: rated.and_then(|rated| rated.agent),
+                form: None,
                 bonus: odds::handicap_elo(game, pid),
             }
         })
+        .collect();
+    if !among_house(&seats) && !any_bonus(&seats) {
+        let (known, size) = (form(game), size(seats.len()).1.to_string());
+        let others = |agent: &str| model().unrated_form.get(agent)?.get(&size).copied();
+        for seat in &mut seats {
+            let form = |agent| known.get(agent).copied().or_else(|| others(agent));
+            seat.form = seat.agent.and_then(form);
+        }
+    }
+    seats
+}
+
+/// One seat against the site's own rivals: what a person sits down to.
+fn among_house(seats: &[Seat]) -> bool {
+    let house = seats.iter().filter(|seat| seat.agent == Some(HOUSE));
+    house.count() + 1 >= seats.len()
+}
+
+/// Whether anybody plays with a bonus the others lack.
+fn any_bonus(seats: &[Seat]) -> bool {
+    seats.iter().any(|seat| seat.bonus != seats[0].bonus)
+}
+
+/// What the forecast takes each seat's strength to be, in Elo points: its form where that
+/// is known. A seat without stands as far from the others as its rating does from theirs.
+fn strengths(seats: &[Seat], elo: &[f64]) -> Vec<f64> {
+    let known = seats.iter().filter_map(|seat| Some(seat.form? - seat.own?));
+    let lift = mean(known).unwrap_or(0.0);
+    let each = seats.iter().zip(elo);
+    each.map(|(seat, elo)| seat.form.unwrap_or(elo + lift))
         .collect()
 }
 
@@ -408,8 +511,9 @@ struct Seat {
     position: Option<Position>,
     own: Option<f64>,
     rated: bool,
-    /// Played by the agent every rival is unless another was chosen.
-    house: bool,
+    agent: Option<&'static str>,
+    /// How strong that agent is now at such a table, where the forecast goes by it.
+    form: Option<f64>,
     bonus: f64,
 }
 
@@ -531,7 +635,7 @@ impl Field<'_> {
         let [rating, bonus, scale] = of.strength;
         let parts: Vec<[f64; 2]> = seats
             .iter()
-            .zip(elo)
+            .zip(strengths(seats, elo))
             .map(|(seat, elo)| [elo * rating / PER_LOGIT, seat.bonus * bonus / PER_LOGIT])
             .collect();
         let worth: Vec<f64> = parts.iter().map(|[rating, bonus]| rating + bonus).collect();
@@ -606,11 +710,9 @@ fn size(count: usize) -> (usize, usize) {
 /// person's (one seat against the site's own rivals) or one where anybody plays with a
 /// bonus the others lack, and whether faith can win.
 fn kind(game: &Game, seats: &[Seat]) -> String {
-    let house = seats.iter().filter(|seat| seat.house).count() + 1 >= seats.len();
-    let bonus = seats.iter().any(|seat| seat.bonus != seats[0].bonus);
     let faithless = !game.effective_victory_conditions().religious;
     size(seats.len()).1.to_string()
-        + match (house, bonus) {
+        + match (among_house(seats), any_bonus(seats)) {
             (true, _) => " house",
             (_, true) => " bonus",
             _ => "",

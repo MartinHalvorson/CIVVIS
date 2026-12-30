@@ -15,6 +15,7 @@
 //! (`tools/game_elo`).
 use civvis::ai::{AdvancedAi, Ai, BasicAi};
 use civvis::game::{Action, Game, GameOptions, VictoryConditions};
+use civvis::game_elo::Rated;
 use civvis::setup::MapSize;
 use civvis::strategies::{self, CIV6_REFERENCE, PRINCE};
 use serde_json::{json, Value};
@@ -109,13 +110,13 @@ fn snapshot(game: &Game, clock_growth: &[f64]) -> Value {
 const DEAL: u64 = 0x6A3E_E100;
 
 /// What a corpus calls a seat of the site's house rivals.
-const HOUSE: &str = "house";
+const HOUSE: &str = civvis::game_elo::HOUSE;
 
 /// What Game Elo is fitted on: each seat's position as the standings publish
 /// it, and the published clock of each road to a win. Its reading by the model
 /// in this build goes beside them, for `fit.py --check`.
-fn brief(game: &Game, ratings: &[f64]) -> Value {
-    let odds = civvis::odds::table(game, |pid| ratings[pid]);
+fn brief(game: &Game, rated: &[Rated]) -> Value {
+    let odds = civvis::odds::table(game, |pid| rated[pid].elo);
     let finish: std::collections::BTreeMap<usize, Vec<civvis::game_elo::Clock>> = odds
         .keys()
         .filter(|pid| game.players[**pid].alive)
@@ -129,10 +130,10 @@ fn brief(game: &Game, ratings: &[f64]) -> Value {
         .collect();
     let clocks = |pid: usize| finish.get(&pid).cloned().unwrap_or_default();
     let readings =
-        civvis::game_elo::table(game, |pid| Some(ratings[pid]), clocks).unwrap_or_default();
+        civvis::game_elo::table(game, |pid| Some(rated[pid]), clocks).unwrap_or_default();
     // The seat's reading when nothing has rated whoever plays it.
     let unrated = |pid: usize| {
-        let rating = |seat: usize| (seat != pid).then_some(ratings[seat]);
+        let rating = |seat: usize| (seat != pid).then_some(rated[seat]);
         let table = civvis::game_elo::table(game, rating, clocks)?;
         Some(table.get(&pid)?.reading?.elo)
     };
@@ -401,7 +402,7 @@ fn main() {
         let person = (house + 1 == players).then_some((place + house) % players);
         let alone = (roster && rung != PRINCE && person.is_none())
             .then_some((place / rungs.len()) % players);
-        let mut seats: Vec<&str> = Vec::new();
+        let mut seats: Vec<&'static str> = Vec::new();
         if roster {
             options.difficulty = rung.clone();
             options.barbarian_difficulty = "deity".to_string();
@@ -424,6 +425,11 @@ fn main() {
             .iter()
             .map(|id| published.get(*id).map_or(unrated, |r| r.elo))
             .collect();
+        let rated = seats.iter().zip(&ratings).map(|(id, elo)| Rated {
+            elo: *elo,
+            agent: Some(*id),
+        });
+        let rated: Vec<Rated> = rated.collect();
         let mut game = Game::new_with(options);
         assert!(
             game.rules.difficulties.contains_key(difficulty.as_str()),
@@ -468,7 +474,7 @@ fn main() {
                 && (game.turn == 1 || game.turn.is_multiple_of(every))
             {
                 samples.push(if short {
-                    brief(&game, &ratings)
+                    brief(&game, &rated)
                 } else {
                     snapshot(&game, &clock_growth)
                 });
@@ -487,7 +493,7 @@ fn main() {
         }
         // The board the result was read on. The odds of a decided game say who
         // won, so only what each seat had built is of use here.
-        let last = short.then(|| brief(&game, &ratings));
+        let last = short.then(|| brief(&game, &rated));
         let row = json!({
             "schema": "civvis-odds-v1", "seed": seed,
             "seats": seats, "ratings": ratings, "alone": alone, "fell": fell,

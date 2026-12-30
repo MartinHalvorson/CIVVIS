@@ -280,11 +280,12 @@ fn a_religious_clock_is_believed_less_as_the_game_goes_on() {
 #[test]
 fn a_persons_table_is_a_kind_of_its_own() {
     let mut game = game_of(4, vec![]);
-    let named = |game: &Game, rating: &dyn Fn(usize) -> Option<f64>| {
+    let named = |game: &Game, rating: &dyn Fn(usize) -> Option<Rated>| {
         kind(game, &seated(game, rating, |_| vec![]))
     };
-    let house = |pid: usize| if pid == 0 { None } else { house_elo() };
-    let chosen = |pid: usize| if pid < 2 { Some(1500.0) } else { house_elo() };
+    let rivals = house();
+    let house = |pid: usize| if pid == 0 { None } else { rivals };
+    let chosen = |pid: usize| if pid < 2 { Some(1500.0.into()) } else { rivals };
     assert_eq!(named(&game, &house), "4 house");
     assert_eq!(named(&game, &chosen), "4");
     game.difficulty = "deity".to_string();
@@ -300,4 +301,64 @@ fn a_persons_table_is_a_kind_of_its_own() {
             }
         }
     }
+}
+
+/// Between agents the chances go by how each plays now at such a table, and the reading
+/// still starts from the published rating.
+#[test]
+fn an_even_table_goes_by_how_the_agents_play_now() {
+    let mut game = game_of(6, vec![]);
+    let agents = ["holy", "swing", "jack", "forward", "foundry"];
+    let rated = |pid: usize| {
+        let agent = agents.get(pid).copied();
+        agent.map(|agent| Rated {
+            elo: 1500.0,
+            agent: Some(agent),
+        })
+    };
+    let none = |_: usize| vec![];
+    let known = &setups()["continents6"].elo;
+    let chances = |game: &Game| -> Vec<(f64, f64)> {
+        let table = table(game, rated, none).unwrap();
+        let seats = (0..5).map(|pid| (known[agents[pid]], table[&pid].start));
+        seats.collect()
+    };
+    let even = chances(&game);
+    for (form, chance) in &even {
+        for (other, its) in &even {
+            assert_eq!(form > other, chance > its, "{even:?}");
+        }
+    }
+    for pid in 0..5 {
+        let read = table(&game, rated, none).unwrap()[&pid].reading.unwrap();
+        assert_eq!((read.own, read.rated), (1500.0, true));
+    }
+    // Nobody measured how they do where some have a bonus, so there the rating counts.
+    game.difficulty = "deity".to_string();
+    game.human_seats.insert(5);
+    let uneven = chances(&game);
+    assert!(uneven.iter().all(|(_, chance)| *chance == uneven[0].1));
+}
+
+/// A table is read as the measured kind nearest to it, by size and then by victories.
+#[test]
+fn a_table_is_read_as_the_nearest_measured_kind() {
+    let nearest = |game: &Game| {
+        let of = form(game);
+        let found = setups()
+            .iter()
+            .find(|(_, setup)| std::ptr::eq(&setup.elo, of));
+        found.unwrap().0.as_str()
+    };
+    assert_eq!(nearest(&game_of(2, vec![])), "pangaea2");
+    assert_eq!(nearest(&game_of(4, vec![])), "default4");
+    let mut game = game_of(8, vec![]);
+    assert_eq!(nearest(&game), "continents6");
+    game.victory_conditions.diplomatic = false;
+    assert_eq!(nearest(&game), "continents6_no_diplo");
+    game.victory_conditions.religious = false;
+    assert_eq!(nearest(&game), "continents6_no_diplo_religion");
+    game.victory_conditions.culture = false;
+    game.victory_conditions.science = false;
+    assert_eq!(nearest(&game), "continents6_domination");
 }
