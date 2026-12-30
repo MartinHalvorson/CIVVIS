@@ -225,6 +225,9 @@ class SetupPage(unittest.TestCase):
         self.assertIn("if (hash) openTarget(hash);", PAGE)
         self.assertIn("CIVVIS last sightings", said(card))
         self.assertIn("Quick troubleshooting & FAQ", said(card))
+        self.assertIn("Does this mod change Civ VI rules, units, civs, or game balance?", said(card))
+        self.assertIn("How does the civvis.ai simulator relate to the Steam Workshop mod?", said(card))
+        self.assertIn("top-right toolbar in Civ VI", visible)
         self.assertIn("Do CIVVIS AI opponents cheat or get extra bonuses?", said(card))
         self.assertIn("Workshop updates are tested so existing CIVVIS saves keep loading cleanly", said(card))
         self.assertIn("Which rulesets, expansions & game modes work?", said(card))
@@ -248,7 +251,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn("win/loss stakes", visible)
         self.assertIn("Win 1720 / Loss 1390", visible)
         self.assertIn('title="Expand playbooks and counterplay tips for all eight built-in CIVVIS AI strategies"', card)
-        self.assertIn('title="Expand answers on LLM/offline myths, fair play, first-game difficulty, rulesets, mod compatibility, and Reports statuses"', card)
+        self.assertIn('title="Expand answers on Civ VI rules, how the simulator relates to the Steam mod, LLM/offline myths, fair play, first-game difficulty, rulesets, mod compatibility, and Reports statuses"', card)
         self.assertIn("Which difficulty should I pick first?", said(card))
         self.assertIn("What difficulty should I pick for my first game?", said(card))
         self.assertIn("First match? Try zero-bonus Prince first (see bonus tiers).", visible)
@@ -298,9 +301,9 @@ class SetupPage(unittest.TestCase):
         self.assertEqual(app["url"], URL)
         self.assertEqual(app["downloadUrl"], "https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201")
         faq = by_type["FAQPage"]["mainEntity"]
-        self.assertGreaterEqual(len(faq), 8)
+        self.assertGreaterEqual(len(faq), 10)
         joined = " ".join(q["name"] + " " + q["acceptedAnswer"]["text"] for q in faq)
-        for fact in ("deterministic", "fog of war", "first game", "Standard Rules", "Quick Deals", "Better Balanced Game (BBG)", "Tech and Civic Shuffle", "CQUI", "first 11 CIVVIS opponents", "RomanHoliday", "CIVVIS partial", "Faster CIVVIS turns", "optional desktop app"):
+        for fact in ("zero modded units", "open-source test lab", "deterministic", "fog of war", "first game", "Standard Rules", "Quick Deals", "Better Balanced Game (BBG)", "Tech and Civic Shuffle", "CQUI", "first 11 CIVVIS opponents", "RomanHoliday", "CIVVIS partial", "Faster CIVVIS turns", "optional desktop app"):
             self.assertIn(fact, joined)
 
     def test_windows_and_mac_are_tabs_at_the_top(self):

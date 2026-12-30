@@ -339,10 +339,10 @@ def card_three_step_setup() -> str:
       <div>
         <div class="eyebrow">CIVVIS AI fix · Single Player Quick Start</div>
         <h1>Start Your First Game in 3 Steps</h1>
-        <p class="sub">Close Civ VI, click <b>Subscribe</b>, let Steam finish downloading, then launch — no external app or API key needed.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
+    <p class="sub">Close Civ VI, click <b>Subscribe</b>, let Steam finish downloading, then launch — normal Civ VI rules, 100% offline, no external app or API key.</p>
     <div class="steps">
       <div class="step">
         <div class="step-bar">
@@ -374,7 +374,7 @@ def card_three_step_setup() -> str:
       <div class="step">
         <div class="step-bar">
           <div class="step-bar-left"><span class="num">3</span><span class="step-title">Reports → Global</span></div>
-          <span class="step-tag">Turn 2+</span>
+          <span class="step-tag">Top-right · Turn 2+</span>
         </div>
         <div class="step-body">
           <div class="tabs">
