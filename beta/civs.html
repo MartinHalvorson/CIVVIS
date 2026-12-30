@@ -709,7 +709,14 @@
     .civ-cap { font-size: 9px; padding: 0 1px; }
   }
   [data-chart][aria-busy="true"] { opacity: 0.45; }
-  .civ-none { margin: 8px 0 0; color: var(--faint); font-size: 12.5px; }
+  .civ-none { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 8px 0 0; color: var(--faint); font-size: 12.5px; }
+  .civ-none[hidden] { display: none; }
+  .civ-clear {
+    padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--panel-raised); color: var(--text); font: 600 12px/1.2 var(--sans); cursor: pointer;
+  }
+  .civ-clear:hover, .civ-clear:focus-visible { border-color: var(--accent); color: #fff; }
+  .civ-clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .civ-table { margin-top: 8px; overflow-x: auto; color: var(--muted); font-size: 12px; }
   .civ-table summary { width: max-content; cursor: pointer; color: var(--muted); }
   .civ-table summary:hover, .civ-table summary:focus-visible { color: #fff; }
@@ -886,7 +893,7 @@
     .fine > summary { padding: 9px 0; }
     .civ-table > summary { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; padding: 6px 4px; box-sizing: border-box; }
     .civ-steps-list a, .res-build { min-height: 36px; box-sizing: border-box; }
-    .civ-seg button, .civ-search, .rank-more, .foot-link { min-height: 36px; box-sizing: border-box; }
+    .civ-seg button, .civ-search, .civ-clear, .rank-more, .foot-link { min-height: 36px; box-sizing: border-box; }
     .civ-seg button { min-width: 36px; }
     .civ-play-link { display: inline-flex; align-items: center; min-height: 36px; }
     .civ-heat th button, .civ-heat th.civ-heat-cell button { min-height: 36px; }
@@ -1156,7 +1163,7 @@
         <header class="res-side-head">
           <div class="res-side-name">
             <h2 class="res-side-title" id="civ-filtered-title">Decisions 3 to 9: win rate by what CIVVIS did</h2>
-            <p class="res-counted" id="civ-counted"></p>
+            <p class="res-counted" id="civ-counted" aria-live="polite"></p>
           </div>
         </header>
         <div class="civ-filters">
@@ -2485,8 +2492,20 @@
           }
         }
         if (!listed.length) {
-          const none = el("p", "civ-none", q ? "No policy cards match “" + filterState.cardQuery.trim() + "”." : "No policy cards match the current filter.");
+          const none = el("p", "civ-none");
           none.setAttribute("aria-live", "polite");
+          none.append(el("span", "", q ? "No policy cards match \u201c" + filterState.cardQuery.trim() + "\u201d." : "No policy cards match the current filter."));
+          const reset = el("button", "civ-clear", "Reset filters");
+          reset.type = "button";
+          reset.addEventListener("click", () => {
+            filterState.cardQuery = "";
+            filterState.cardSlot = "all";
+            const input = tools.querySelector(".civ-search");
+            if (input) input.value = "";
+            cardsChart();
+            if (input) input.focus();
+          });
+          none.append(reset);
           body.replaceChildren(none);
           return;
         }
@@ -2685,8 +2704,18 @@
           host.replaceChildren(techBody);
         }
         if (!listed.length) {
-          const none = el("p", "civ-none", "No techs match “" + filterState.techQuery.trim() + "”.");
+          const none = el("p", "civ-none");
           none.setAttribute("aria-live", "polite");
+          none.append(el("span", "", "No techs match \u201c" + filterState.techQuery.trim() + "\u201d."));
+          const clear = el("button", "civ-clear", "Clear filter");
+          clear.type = "button";
+          clear.addEventListener("click", () => {
+            filterState.techQuery = "";
+            if (techSearch) techSearch.value = "";
+            techsChart();
+            if (techSearch) techSearch.focus();
+          });
+          none.append(clear);
           techBody.replaceChildren(none);
           return;
         }
@@ -2868,8 +2897,13 @@
       sortSeg.setAttribute("role", "group");
       sortSeg.setAttribute("aria-label", "Sort civilizations by");
       let sortMode = "rate", expanded = false;
-      const emptyNote = el("p", "civ-none", "");
+      const emptyNote = el("p", "civ-none");
       emptyNote.setAttribute("aria-live", "polite");
+      const emptyText = el("span", "", "");
+      const emptyClear = el("button", "civ-clear", "Clear filter");
+      emptyClear.type = "button";
+      emptyClear.addEventListener("click", () => { input.value = ""; apply(); input.focus(); });
+      emptyNote.append(emptyText, emptyClear);
       emptyNote.hidden = true;
       const ordered = () => {
         const copy = allRows.slice();
@@ -2888,7 +2922,7 @@
         shownRows.forEach((item, idx) => { item.querySelector(".rank-n").textContent = thin(item) ? "" : String(idx + 1); });
         listBox.replaceChildren(...shownRows);
         emptyNote.hidden = matching.length > 0;
-        if (!matching.length) emptyNote.textContent = "No civilizations match “" + input.value.trim() + "”.";
+        if (!matching.length) emptyText.textContent = "No civilizations match \u201c" + input.value.trim() + "\u201d.";
         if (moreBtn) moreBtn.hidden = !!q || expanded || !top || matching.length <= top;
       };
       for (const [id, label, tipText] of [

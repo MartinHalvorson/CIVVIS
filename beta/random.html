@@ -1413,7 +1413,7 @@
               <h3 class="ins-chart-title" id="ins-speed-chart-title" data-say="CIVVIS vs {level} AI">CIVVIS vs Lv 5 King AI</h3>
               <p class="ins-chart-kind">Turn Length and Victory Type Histogram of All Games</p>
             </div>
-            <p class="ins-counted" id="ins-speed-counted"></p>
+            <p class="ins-counted" id="ins-speed-counted" aria-live="polite"></p>
           </header>
           <ul class="ins-legend" id="ins-speed-legend" aria-label="Victory types"></ul>
           <div class="ins-plot" id="ins-speed-plot"></div>
@@ -1650,7 +1650,7 @@
            the Diplomatic victory either way, every day. The script shows the
            block once the slot holds figures. -->
       <div class="civ-part" id="rnd-civ-part" hidden>
-        <p class="res-counted" id="rnd-civ-counted"></p>
+        <p class="res-counted" id="rnd-civ-counted" aria-live="polite"></p>
         <div class="civ-filters">
           <div class="civ-filter" role="group" aria-labelledby="rnd-civ-f-rivals-name" id="rnd-civ-rivals" hidden>
             <span class="civ-filter-name" id="rnd-civ-f-rivals-name">Opponents</span>
@@ -1944,7 +1944,7 @@
             <summary>How it is counted</summary>
             <p class="rank-note">
               Our cities are those held at turn 100; a game with no record there is left out. The bars pool every week, and one over fewer than ten games is faint.
-              Citizens a city stay near six at every count (Deity, November 16 to December 4), so it is the cities that grow the economy.
+              Citizens per city stay near six at every count (Deity, November 16 to December 4), so it is the cities that grow the economy.
               A week of under ten games joins the week before it on a line; the table has every week apart. The Days switch does not change this chart.
             </p>
             <div class="civ-gap-wide" id="civ-cities-figures"></div>
@@ -2232,7 +2232,7 @@
             </div>
           </div>
         </div>
-        <p class="res-counted" id="rnd-perf-counted"></p>
+        <p class="res-counted" id="rnd-perf-counted" aria-live="polite"></p>
         <div class="res-plot" id="perf-spans-plot"></div>
         <p class="perf-tail" id="perf-tail" hidden></p>
         <details class="res-details">
