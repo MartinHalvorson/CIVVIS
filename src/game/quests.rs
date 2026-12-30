@@ -1079,6 +1079,37 @@ mod tests {
         game.remove_unit(warrior);
     }
 
+    /// A soldier on loan destroys the outpost, and the Envoy that pays for it finds that
+    /// the city-state it was levied from is gone. It walks its step to the end, and leaves
+    /// the board when the order is done.
+    #[test]
+    fn a_soldier_whose_levy_ends_in_its_own_step_finishes_the_step() {
+        let (mut game, minor, near, _) = three_camps();
+        let gone = game.players.len();
+        game.players.push(Player::new(gone, "Kabul", true));
+        game.players[gone].alive = false;
+        game.players[gone].levy_contract = Some((0, game.turn + 30));
+        let start = (game.wring(near[1], 1).into_iter())
+            .find(|pos| game.map.get(*pos).is_some() && game.unit_ids_at(*pos).is_empty())
+            .unwrap();
+        let warrior = game.spawn_test_unit("warrior", 0, start);
+        let loan = game.units.get_mut(&warrior).unwrap();
+        loan.levied_from = Some(gone);
+        loan.levied_until = 1_000;
+        let before = game.raw_envoys_at(0, minor);
+
+        game.current = 0;
+        let step = Action::Move {
+            unit: warrior,
+            to: near[1],
+        };
+        game.apply(0, &step).unwrap();
+        assert!(!game.barb_camps.contains_key(&near[1]));
+        assert_eq!(game.raw_envoys_at(0, minor), before + 1);
+        assert!(!game.units.contains_key(&warrior), "nobody to go home to");
+        assert_eq!(game.players[gone].levy_contract, None);
+    }
+
     /// Any outpost within five tiles of the capital is the one asked for, and
     /// the Envoy is there at once. One farther off is not, and a rival's work
     /// ends the quest only when it was the last.

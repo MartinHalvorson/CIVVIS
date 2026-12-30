@@ -936,7 +936,6 @@ impl Game {
         }
         envoys.retain(|(_, held)| *held > 0);
         self.papal_primacy_presses(pid, minor, 1);
-        self.end_broken_levies();
     }
 
     /// Papal Primacy: 200 Pressure for the religion `pid` founded on the
@@ -999,7 +998,6 @@ impl Game {
                 );
             }
         }
-        self.end_broken_levies();
     }
 
     /// Whether a levy takes `unit` along: whatever can fight, and the support
@@ -1157,6 +1155,10 @@ impl Game {
     /// An army on loan goes home in the change that costs its holder the city-state, and
     /// not when the holder's turn comes round (`2d6bb0`, which works out the Suzerain,
     /// calls `2d5e70` in the Windows library).
+    ///
+    /// ⚠ Asked when an order is done (`Game::take`), never in the middle of one: a walk, an
+    /// attack or a pillage can earn the Envoy that ends a levy, and the soldier it sends
+    /// home, or off the map, may be the one the order still speaks of.
     pub(super) fn end_broken_levies(&mut self) {
         let holder = |minor: &Player| Some((minor.id, minor.levy_contract?.0));
         let broken: Vec<usize> = (self.players.iter())
