@@ -2347,6 +2347,7 @@ const HUD_SORT_STORAGE_KEY = "civvis-player-hud-sort-v1";
 const HUD_COLUMN_LAYOUT_STORAGE_KEY = "civvis-hud-column-layout-v1";
 const playerHudColumnWidths = new Map(PLAYER_HUD_COLUMNS.map(c => [c.key, c.width]));
 let playerHudColumnOrder = PLAYER_HUD_COLUMNS.map(column => column.key);
+let playerHudPerformanceOnly = false;
 // The columns a fresh viewer starts without: the live Elo delta is a second
 // reading of the odds beside it, the AI's plan gives way to the closest victory
 // beside it, and the cities' loyalty, housing, food and both happiness readings
@@ -2383,6 +2384,7 @@ try {
 } catch (_) {}
 try {
   const saved = JSON.parse(localStorage.getItem(HUD_COLUMN_LAYOUT_STORAGE_KEY) || "{}");
+  playerHudPerformanceOnly = saved.performanceOnly === true;
   // A layout saved before Closest victory existed takes that change of
   // default with it — the new column right after Plan, and Plan checked out —
   // rather than keeping Plan and gaining the column at the far end.
@@ -2484,6 +2486,7 @@ function savePlayerHudColumnLayout() {
   try {
     localStorage.setItem(HUD_COLUMN_LAYOUT_STORAGE_KEY, JSON.stringify({
       order: playerHudColumnOrder,
+      performanceOnly: playerHudPerformanceOnly,
       hidden: [...playerHudHiddenColumns],
       min: Object.fromEntries(playerHudColumnMinPx),
       age_after_closest: true, wellbeing_off: true,
@@ -3351,6 +3354,8 @@ function resetPlayerHudColumns(persist = true) {
   for (const column of PLAYER_HUD_COLUMNS)
     playerHudColumnWidths.set(column.key, column.width);
   playerHudColumnOrder = PLAYER_HUD_COLUMNS.map(column => column.key);
+  playerHudPerformanceOnly = false;
+  gameEloSeats.clear();
   playerHudHiddenColumns = new Set(PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS);
   playerHudColumnMinPx.clear();
   syncPlayerHudColumns();
@@ -3546,6 +3551,9 @@ function setPlayerHudColumnVisible(key, visible) {
 }
 
 function renderHudColumnList() {
+  const source = playerHudPerformanceOnly ? "performance" : "forecast";
+  const radio = document.querySelector(`#game-elo-source input[value="${source}"]`);
+  if (radio) radio.checked = true;
   const list = document.getElementById("hud-column-list");
   if (!list) return;
   list.innerHTML = playerHudColumnOrder.map(key => {
@@ -9256,6 +9264,18 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
   if (newWorld) void adoptWorldRules(st);
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
+  // Once requested, keep this game's averages while comparing the two
+  // readings. A viewer who stays on Forecast pays no sampling cost.
+  if (!playerHudPerformanceOnly && newWorld) gameEloSeats.clear();
+  if (playerHudPerformanceOnly || gameEloSeats.size) {
+    // A Watch action on the same turn can keep the history of seats
+    // already visible when staying in this view or opening the whole map.
+    const keep = !newWorld && viewChanging && st.spectate &&
+      st.turn === state.turn && (!viewChanged || st.view_player === null);
+    updatePerformanceElo(st, newWorld || st.game_speed !== state.game_speed ||
+      (!keep && (viewChanged || st.spectate !== state.spectate)) ||
+      (!st.spectate && st.player !== state.player));
+  }
   if (newWorld || viewChanged) {
     watchedEmpireAutoFrame = Number.isInteger(st.view_player);
     pangaeaOverviewAutoFrame = isPangaeaOverview(st);
@@ -27804,7 +27824,7 @@ function playerHudStats(player, rank) {
   const y = player.yields || {};
   const goldPerTurn = Number.isFinite(+player.gold_per_turn) ? +player.gold_per_turn : +(y.gold || 0);
   return [
-    gameEloRow(player),
+    gameEloRow(player, playerHudPerformanceOnly),
     ["cities", "CITY", player.cities, `Cities controlled: ${exactStat(player.cities)}`],
     averageRow("loyalty", "LOY", player.avg_loyalty_per_turn, "Average loyalty per turn"),
     ["population", "POP", player.population, `Total population: ${exactStat(player.population)}`],
@@ -39524,6 +39544,12 @@ for (const button of document.querySelectorAll("[data-hud-widget-reset]")) {
     playerHudColumnOrder = [...new Set([...order, ...playerHudColumnOrder])];
     savePlayerHudColumnLayout();
     syncPlayerHudColumns();
+    if (state) drawPlayerHud();
+  });
+  document.getElementById("game-elo-source")?.addEventListener("change", event => {
+    playerHudPerformanceOnly = event.target.value === "performance";
+    savePlayerHudColumnLayout();
+    if (state && playerHudPerformanceOnly) updatePerformanceElo(state, false);
     if (state) drawPlayerHud();
   });
   document.getElementById("reset-hud-columns")
