@@ -363,6 +363,8 @@ impl AdvancedAi {
             return acted;
         }
         let mut march_ctx = None;
+        // Whether it can step anywhere at all, once a march got it nowhere.
+        let mut cornered = None;
         let mut idx = 0;
         while idx < targets.len() {
             let target = targets[idx].3;
@@ -423,8 +425,12 @@ impl AdvancedAi {
                     return g.apply(pid, &Action::Spread { unit: uid }).is_ok();
                 }
                 if let Some(decision) = picked_apostle {
+                    let step = decision.step();
                     if self.apply_apostle_march_decision(g, pid, uid, Some(decision)) {
                         return true;
+                    }
+                    if let Some(step) = step {
+                        self.march_refused(g, pid, uid, step, ctx.safe_steps());
                     }
                     continue;
                 }
@@ -432,6 +438,7 @@ impl AdvancedAi {
                     if self.field_march_step(g, pid, uid, next) {
                         return true;
                     }
+                    self.march_refused(g, pid, uid, next, ctx.safe_steps());
                     continue;
                 }
                 if offensive && ctx.field_active {
@@ -448,8 +455,13 @@ impl AdvancedAi {
                 }
                 break;
             }
-            if self.quiet_march_step(g, pid, uid, target, 1) {
-                return true;
+            if cornered == Some(true) && g.pass_through_destination(uid, target, 1).is_none() {
+                g.forget_road(uid);
+            } else {
+                if self.quiet_march_step(g, pid, uid, target, 1) {
+                    return true;
+                }
+                cornered.get_or_insert_with(|| self.cornered(g, pid, uid));
             }
             idx += 1;
         }
