@@ -43,6 +43,22 @@
       "mainEntity": [
         {
           "@type": "Question",
+          "name": "Does CIVVIS AI fix change Civilization VI rules, units, civs, or game balance?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No — normal Civilization VI rules stay untouched. CIVVIS adds zero modded units, civs, techs, wonders, or balance changes. It replaces only the Single Player AI brain (choosing research, cities, fair trades, and every unit move under full fog of war)."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How does the civvis.ai website and browser simulator relate to the Steam Workshop mod?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The browser simulator at civvis.ai is our free open-source test lab — you do not need the website to play the Steam mod. Because real Civ VI matches take 10–30 minutes each, we built a fast simulator that plays millions of Civ VI-rules games in seconds to find stronger no-cheat strategies, verified them beating Lv 8 Deity Firaxis AI in real Civ VI, and compiled that exact AI 100% offline inside the free Steam Workshop mod."
+          }
+        },
+        {
+          "@type": "Question",
           "name": "Is CIVVIS AI fix an LLM (like ChatGPT)? Does it need internet?",
           "acceptedAnswer": {
             "@type": "Answer",
@@ -1271,7 +1287,7 @@
               <b>Confirm in Reports</b>
               <svg class="bt-ws-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
             </div>
-            <div>After a computer turn, open <b>Reports → Global</b> and click the CIVVIS button (shows <b>CIVVIS ready</b> on turn 1, then <b>CIVVIS active</b> once running):</div>
+            <div>After a computer turn, open <b>Reports → Global</b> (top-right toolbar in Civ VI) and click the CIVVIS button (shows <b>CIVVIS ready</b> on turn 1, then <b>CIVVIS active</b> once running):</div>
             <ul class="bt-statuses">
               <li><span class="bt-stat-pill is-active">CIVVIS active</span> <span>built-in CIVVIS engine is issuing orders</span></li>
               <li><span class="bt-stat-pill is-conn">Connected</span> <span>mod sets strategy priorities, Civ VI moves units</span></li>
@@ -1303,7 +1319,7 @@
               <div class="bt-screen-cap">Leave on default or set AI bonuses separately from your difficulty.</div>
             </div>
             <div class="bt-screen">
-              <div class="bt-screen-bar"><span>Reports → Global</span> <small>Turn 2+</small></div>
+              <div class="bt-screen-bar"><span>Reports → Global</span> <small>Top-right · Turn 2+</small></div>
               <div class="bt-screen-body">
                 <div class="bt-mock-tabs">
                   <span class="bt-mock-tab">Yields</span>
@@ -1468,8 +1484,10 @@
         <p class="bt-bonus-note"><b>Which difficulty should I pick first?</b> Because CIVVIS commits to real victory paths instead of relying purely on huge handicaps, try <b>Lv 4 (Prince) - No bonuses</b> first (even if you normally beat Emperor&#8211;Deity), then step up toward King, Deity, or Deity+2.</p>
       </details>
       <details class="bt-ai-help" id="faq">
-        <summary title="Expand answers on LLM/offline myths, fair play, first-game difficulty, rulesets, mod compatibility, and Reports statuses">Quick troubleshooting &amp; FAQ</summary>
+        <summary title="Expand answers on Civ VI rules, how the simulator relates to the Steam mod, LLM/offline myths, fair play, first-game difficulty, rulesets, mod compatibility, and Reports statuses">Quick troubleshooting &amp; FAQ</summary>
         <ul class="bt-list">
+          <li><b>Does this mod change Civ VI rules, units, civs, or game balance?</b> No — normal <cite>Civilization VI</cite> rules stay untouched. CIVVIS adds zero modded units, civs, techs, wonders, or balance changes; it replaces only the Single Player AI brain (deciding tech, cities, fair trades, and every unit move under full fog of war).</li>
+          <li><b>How does the civvis.ai simulator relate to the Steam Workshop mod?</b> The browser simulator at <a href="../">civvis.ai</a> is our open-source test lab — you do not need the website to play the Steam mod. Because real Civ VI matches take 10–30 minutes each, we built a fast simulator that plays millions of games in seconds to discover stronger no-cheat strategies, verified them beating Lv 8 Deity Firaxis AI in real Civ VI, and compiled that exact AI 100% offline into the free Steam Workshop mod.</li>
           <li><b>Is this an LLM (like ChatGPT)? Does it need internet?</b> No — CIVVIS is a fast, deterministic game-strategy engine built directly into the mod. It needs no API keys, no cloud calls, no internet connection, and no account, and never alters base game files.</li>
           <li><b>Do CIVVIS AI opponents cheat or get extra bonuses?</b> No — every CIVVIS opponent obeys full fog of war and normal Civ VI rules with zero undocumented cheats. By default, <b>CIVVIS bonuses</b> matches your game difficulty; to remove even Civ VI&#8217;s built-in Prince AI yields (+8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP), pick <b>Lv 4 (Prince) - No bonuses</b> under <b>Advanced Setup → CIVVIS bonuses</b> (see the <a href="#bonus-levels">bonus table above</a>).</li>
           <li><b>What difficulty should I pick for my first game?</b> Because CIVVIS executes coordinated victory plans instead of relying on huge handicaps, start with <b>Lv 4 (Prince) - No bonuses</b> under <b>Advanced Setup → CIVVIS bonuses</b> for a true zero-cheat first match (even if you usually beat stock Emperor&#8211;Deity), then step up through King&#8211;Deity+2 as desired.</li>
