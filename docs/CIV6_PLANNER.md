@@ -339,10 +339,15 @@ integers, no bit operators and no `goto`. These rules keep the result fast:
   from what a branch has just tested and from addresses that were just used.
 * Each seat has one Lua table with a word for every four bytes. An aligned
   word is read in place as `m[a/4]`, a byte or half word as a part of it.
-  The initial image is dense. When memory grows beyond 192 Wasm pages,
-  untouched new words read as zero without filling the table. This can save
-  a seat from doubling its allocation when it crosses 256 pages. A missing
-  word outside that seat's memory still reads as `nil`.
+  The initial image is dense. A word takes 16 bytes, and Lua doubles a table
+  that is full: a seat's grew from 64 MB to 128 MB on its way past 256 Wasm
+  pages. In the game a seat therefore starts with a table of all the zeros it
+  will need for some turns, made in one call, and Lua makes that one exactly
+  as large. `M.fit` moves the seat to a larger one before a decision when
+  fewer than 8 pages are left. Standard Lua refuses a call with more than
+  8,000 results. There a seat keeps an ordinary table, whose pages beyond 192
+  read as zero without being filled. A missing word outside that seat's
+  memory still reads as `nil`.
 * A byte or half word promises nothing about the alignment of the record it is
   in. Fields 16 bytes or more from their pointer, and half words 4 or more, are
   read as if the record were aligned: `m[a/4+4]%256` instead of a remainder, a

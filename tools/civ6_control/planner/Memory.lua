@@ -30,14 +30,19 @@ do
     -- starts with. The game's Lua takes them all from one call. Standard Lua
     -- stops at 8,000, then the seat has an ordinary table. The stack that held
     -- them goes with the coroutine.
-    local page, first, refused = 16384, 0, false
+    local page, first, refused, told = 16384, 0, false, false
     function M.exact(words)
         if refused then return end
         local ok, m = coroutine.resume(coroutine.create(function()
             return {[0]=0, size=0, limit=0, fuel=0, yield=false, g0=0, room=words,
                 byte(string.rep("\0",words-1),1,words-1)}
         end))
-        if ok and type(m)=="table" then return m end
+        if ok and type(m)=="table" then
+            -- Once a game, so that Lua.log shows it worked there.
+            if not told then print("CIVVIS planner: a table of "..words.." words, made to measure") end
+            told = true
+            return m
+        end
         refused = true
     end
     -- Before a decision: a seat about to fill its table, or whose table Lua
