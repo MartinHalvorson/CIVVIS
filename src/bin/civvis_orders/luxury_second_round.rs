@@ -153,6 +153,12 @@ fn hotseat_round(state: &StateSnapshot) -> Result<Round, &'static str> {
 
 /// Append the round's asks; the reason for none, for the note.
 pub(super) fn append(state: &StateSnapshot, orders: &mut Vec<Order>) -> Option<&'static str> {
+    if state.seat.no_trading_all == Some(true)
+        || state.seat.no_trading_luxuries == Some(true)
+        || state.seat.no_trading_gold == Some(true)
+    {
+        return Some("luxury_second_hold:trade_banned");
+    }
     if state.turn % LUXURY_BUY_CADENCE != PHASE {
         return Some("luxury_second_hold:cadence");
     }

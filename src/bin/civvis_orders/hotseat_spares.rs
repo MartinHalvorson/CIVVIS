@@ -33,6 +33,9 @@ pub(super) fn asks(
     orders: &[Order],
     spares: &[BarterSpare],
 ) -> Vec<Order> {
+    if state.seat.no_trading_all == Some(true) || state.seat.no_trading_gold == Some(true) {
+        return Vec::new();
+    }
     let Some(board) = state.deals.as_ref().and_then(DealBoard::from_json) else {
         return Vec::new();
     };
@@ -67,25 +70,31 @@ pub(super) fn asks(
     } else {
         2.0
     };
-    let mut lots: Vec<(&str, i32, i32)> = state
-        .luxury_counts
-        .iter()
-        .flatten()
-        .filter(|(name, count)| {
-            count.is_finite() && **count >= keep && name.starts_with("RESOURCE_")
-        })
-        .map(|(name, _)| (name.as_str(), 1, LUXURY_BUY_CEILING_MIN))
-        .collect();
-    lots.extend(
-        STRATEGICS
-            .into_iter()
-            .filter(|name| {
-                spares.iter().any(|spare| {
-                    !spare.luxury && spare.resource == *name && spare.amount >= STRATEGIC_LOT
-                })
+    let mut lots: Vec<(&str, i32, i32)> = if state.seat.no_trading_luxuries == Some(true) {
+        Vec::new()
+    } else {
+        state
+            .luxury_counts
+            .iter()
+            .flatten()
+            .filter(|(name, count)| {
+                count.is_finite() && **count >= keep && name.starts_with("RESOURCE_")
             })
-            .map(|name| (name, STRATEGIC_LOT as i32, STRATEGIC_FLOOR)),
-    );
+            .map(|(name, _)| (name.as_str(), 1, LUXURY_BUY_CEILING_MIN))
+            .collect()
+    };
+    if state.seat.no_trading_strategics != Some(true) {
+        lots.extend(
+            STRATEGICS
+                .into_iter()
+                .filter(|name| {
+                    spares.iter().any(|spare| {
+                        !spare.luxury && spare.resource == *name && spare.amount >= STRATEGIC_LOT
+                    })
+                })
+                .map(|name| (name, STRATEGIC_LOT as i32, STRATEGIC_FLOOR)),
+        );
+    }
     let mut sold: BTreeSet<&str> = lots
         .iter()
         .map(|(name, ..)| *name)

@@ -262,10 +262,10 @@ impl AdvancedAi {
         // charge.
         let unworked_ring = tile
             .owner_city
-            .and_then(|cid| g.cities.get(&cid))
-            .is_some_and(|city| {
-                g.wdist_capped(city.pos, pos, crate::game::CITY_WORK_RANGE)
-                    > crate::game::CITY_WORK_RANGE
+            .and_then(|cid| g.cities.get(&cid).map(|city| (cid, city)))
+            .is_some_and(|(cid, city)| {
+                let work_range = g.city_work_range(cid);
+                g.wdist_capped(city.pos, pos, work_range) > work_range
             });
         let mut value = if unworked_ring {
             0.0
@@ -925,6 +925,9 @@ impl AdvancedAi {
             || !matches!(tile.terrain.as_str(), "grassland" | "plains" | "desert")
             || (!g.blocked_improvement_sites.is_empty()
                 && g.blocked_improvement_sites.contains(&pos))
+            || (!g.host_unmapped_improvements.is_empty()
+                && g.host_unmapped_improvements.contains(&pos))
+            || (!g.host_unmapped_districts.is_empty() && g.host_unmapped_districts.contains(&pos))
             || (!g.great_person_plots.is_empty() && g.great_person_plots.contains_key(&pos))
             || g.blocked_improvements
                 .get(&pos)
