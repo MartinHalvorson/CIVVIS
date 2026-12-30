@@ -177,6 +177,8 @@ impl AdvancedAi {
         g.victory_conditions.culture
             && Self::on_level_terms(g)
             && self.conquest_among_several(g, pid)
+            && !(g.victory_conditions.science
+                && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals >= 7))
     }
 
     /// Where a duel's stalled conquest goes. With Religion closed, Culture: it
