@@ -472,10 +472,6 @@ impl<T: Clone> SpecMap<T> {
             .iter()
             .zip(Arc::make_mut(&mut self.values).iter_mut())
     }
-
-    pub fn into_values(self) -> std::vec::IntoIter<T> {
-        self.values.to_vec().into_iter()
-    }
 }
 
 impl<T> std::ops::Index<&str> for SpecMap<T> {
