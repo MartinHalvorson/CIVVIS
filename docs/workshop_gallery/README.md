@@ -27,11 +27,11 @@ steps, and all 8 zero-cheat strategies at a glance.
 
 ![Real Civ VI and live browser simulator](04-real-civ6-and-simulator.jpg)
 
-## 5. Built-in tools, victory threat alerts & offline Your Elo
+## 5. Built-in tools, victory threat alerts & offline Your Elo (top-right Reports)
 
 ![Built-in tools, victory threat alerts, and offline Your Elo](05-in-game-tools-and-alerts.jpg)
 
-## 6. Independent AI bonuses (zero-bonus Prince to Deity+2)
+## 6. Independent AI bonuses (why start at zero-bonus Prince up to Deity+2)
 
 ![Independent AI bonuses from zero-bonus Prince to Deity+2](06-independent-ai-bonuses.jpg)
 
