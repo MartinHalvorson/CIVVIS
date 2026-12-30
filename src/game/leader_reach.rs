@@ -193,7 +193,7 @@ impl Game {
     }
 
     /// A Kongo not seen to be Nzinga Mbande's is Mvemba a Nzinga's.
-    pub(super) fn seats_mvemba(&self, pid: usize) -> bool {
+    pub(crate) fn seats_mvemba(&self, pid: usize) -> bool {
         self.owns_civ_unique(pid, "Kongo")
             && self
                 .observed_leader_types

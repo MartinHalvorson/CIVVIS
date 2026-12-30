@@ -781,11 +781,22 @@ fn edge_stand(g: &Game, pid: usize, uid: Option<u32>, pos: Pos) -> bool {
         .is_none_or(|owner| owner == pid || g.has_open_borders(pid, owner))
 }
 
-/// The living major whose civilization is `civ`.
-fn player_by_civ(g: &Game, civ: &str) -> Option<usize> {
+/// The living rival major whose civilization is `civ`, keeping the hinted seat
+/// when it still matches so alternate leaders sharing a civilization (e.g.
+/// Trajan and Julius Caesar, Pericles and Gorgo) never collide or self-target.
+fn player_by_civ(g: &Game, pid: usize, civ: &str, hint: Option<usize>) -> Option<usize> {
+    if let Some(id) = hint {
+        if id != pid
+            && g.players
+                .get(id)
+                .is_some_and(|player| player.alive && !player.is_minor && player.civ == civ)
+        {
+            return Some(id);
+        }
+    }
     g.players
         .iter()
-        .find(|player| player.alive && !player.is_minor && player.civ == civ)
+        .find(|player| player.id != pid && player.alive && !player.is_minor && player.civ == civ)
         .map(|player| player.id)
 }
 
@@ -2129,7 +2140,11 @@ impl AdvancedAi {
             return false;
         };
         match window.target.as_ref() {
-            Some(target) => player_by_civ(g, &target.owner_civ).unwrap_or(target.player) == other,
+            Some(target) => {
+                player_by_civ(g, pid, &target.owner_civ, Some(target.player))
+                    .unwrap_or(target.player)
+                    == other
+            }
             None => g
                 .players
                 .get(other)
@@ -2166,7 +2181,9 @@ impl AdvancedAi {
                 })
                 .and_then(|w| w.target.as_ref())
                 .is_some_and(|target| {
-                    player_by_civ(g, &target.owner_civ).unwrap_or(target.player) == other
+                    player_by_civ(g, pid, &target.owner_civ, Some(target.player))
+                        .unwrap_or(target.player)
+                        == other
                 })
     }
 
@@ -2961,7 +2978,7 @@ impl AdvancedAi {
             self.edge_close(g, pid, window, "the war lost its target");
             return;
         };
-        if let Some(rival) = player_by_civ(g, &target.owner_civ) {
+        if let Some(rival) = player_by_civ(g, pid, &target.owner_civ, Some(target.player)) {
             target.player = rival;
         }
         let rival = target.player;

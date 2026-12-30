@@ -95,6 +95,9 @@ fn is_late_space_project_head(item: Option<&Item>) -> bool {
             if matches!(
                 project.as_str(),
                 "launch_mars_colony"
+                    | "launch_mars_habitation"
+                    | "launch_mars_hydroponics"
+                    | "launch_mars_reactor"
                     | "exoplanet_expedition"
                     | "lagrange_laser_station"
                     | "terrestrial_laser_station"

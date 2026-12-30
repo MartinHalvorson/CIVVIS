@@ -251,6 +251,7 @@ impl AdvancedAi {
             }
         }
         if !spec.contextual_modifiers.is_empty()
+            && g.players.iter().any(|p| p.alive && p.is_city_state())
             && spec
                 .contextual_modifiers
                 .iter()

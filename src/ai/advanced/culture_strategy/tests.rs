@@ -1329,3 +1329,107 @@ fn large_no_barbarians_culture_defense_wakes_early_in_stock_and_bbg_with_parity(
         0.0
     );
 }
+
+#[test]
+fn base_and_rf_skip_missing_gs_environmentalism_and_refining() {
+    let mut g = board();
+    let mut rules = (*g.rules).clone();
+    rules.civics.remove("environmentalism");
+    rules.techs.remove("refining");
+    rules.techs.remove("buttress");
+    if let Some(oil) = rules.resources.get_mut("oil") {
+        oil.tech = Some("steel".into());
+    }
+    g.rules = std::sync::Arc::new(rules);
+    g.players[0].civics.insert(crate::name!("humanism"));
+    g.players[0].civics.insert(crate::name!("conservation"));
+    g.players[0].civics.insert(crate::name!("cold_war"));
+    g.players[0]
+        .civics
+        .insert(crate::name!("cultural_heritage"));
+    g.players[0].government = Some("democracy".into());
+
+    let mut cult = AdvancedAi::targeting(VictoryTarget::Culture);
+    cult.enable_culture_cold_war_window();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    };
+    assert_ne!(cult.culture_civic_goal(&g, 0), Some("environmentalism"));
+    assert_eq!(
+        cult.culture_post_cold_war_tourism_civic(&g, 0, GrandStrategy::Culture, &plan),
+        None
+    );
+
+    // Naval goal must skip nonexistent `refining` and proceed to `electricity` once `steam_power` is known.
+    g.players[0].techs.insert(crate::name!("celestial_navigation"));
+    g.players[0].techs.insert(crate::name!("shipbuilding"));
+    g.players[0].techs.insert(crate::name!("cartography"));
+    g.players[0].techs.insert(crate::name!("square_rigging"));
+    g.players[0].techs.insert(crate::name!("industrialization"));
+    g.players[0].techs.insert(crate::name!("rifling"));
+    g.players[0].techs.insert(crate::name!("steam_power"));
+    let naval_goal = AdvancedAi::water_research_goal(&g, 0, true);
+    assert_ne!(naval_goal, Some("refining"));
+    assert_eq!(naval_goal, Some("electricity"));
+}
+
+#[test]
+fn all_victories_disabled_falls_back_to_expansion_not_recovery() {
+    let mut g = board();
+    g.victory_conditions = crate::game::VictoryConditions {
+        science: false,
+        culture: false,
+        domination: false,
+        religious: false,
+        diplomatic: false,
+        score: false,
+    };
+    let ai = AdvancedAi::new();
+    assert_eq!(ai.victory_focus(&g, 0).strategy, GrandStrategy::Expansion);
+}
+
+#[test]
+fn custom_turn_limit_above_speed_cap_does_not_slow_opening_expansion() {
+    let mut g = board();
+    g.game_speed = crate::game::GameSpeed::Online;
+    g.max_turns = 250;
+    let stock_band = AdvancedAi::expansion_band_turn(&g);
+    g.max_turns = 1500;
+    let inflated_band = AdvancedAi::expansion_band_turn(&g);
+    assert_eq!(
+        inflated_band, stock_band,
+        "Turn Limit 1500 on Online speed must not stretch opening expansion beyond stock speed cap"
+    );
+}
+
+#[test]
+fn zero_city_states_deprioritizes_amani_for_diplomacy() {
+    let mut g = board();
+    for p in &mut g.players {
+        if p.is_city_state() {
+            p.alive = false;
+        }
+    }
+    let order = AdvancedAi::governor_priority(&g, GrandStrategy::Diplomacy);
+    assert_eq!(order[0], "pingala");
+    assert_eq!(*order.last().unwrap(), "amani");
+}
+
+#[test]
+fn nzinga_mbande_kongo_is_not_blocked_as_mvemba() {
+    let mut g = board();
+    g.players[0].civ = "Kongo".into();
+    assert!(g.seats_mvemba(0), "default Kongo without leader identity stays Mvemba");
+    std::sync::Arc::make_mut(&mut g.observed_leader_types)
+        .insert(0, "LEADER_NZINGA_MBANDE".into());
+    assert!(
+        !g.seats_mvemba(0),
+        "Leader Pass Nzinga Mbande must not be treated as Mvemba"
+    );
+}
+
