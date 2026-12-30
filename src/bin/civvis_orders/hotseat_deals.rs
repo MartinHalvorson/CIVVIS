@@ -66,7 +66,7 @@ pub(super) fn answer_orders_with_invitations(
     welcomes: impl Fn(usize, usize) -> bool,
 ) -> Replies {
     let mut replies = Replies::default();
-    if state.frame != 0 {
+    if !state.shows_the_opening() {
         return replies;
     }
     let Some(raw) = state.deals.as_ref() else {
@@ -1019,6 +1019,16 @@ mod tests {
         .orders
         .is_empty());
         offers(&mut state, serde_json::json!([ask]));
+        // A later look answers only what came after orders planned ahead of the turn.
+        for (planned_ahead, answers) in [(false, 0), (true, 1)] {
+            let mut later = state.clone();
+            (later.frame, later.planned_ahead) = (1, planned_ahead);
+            let reply =
+                answer_orders_with_invitations(&later, None, false, &Default::default(), |_, _| {
+                    true
+                });
+            assert_eq!(reply.orders.len(), answers);
+        }
         for approved in [false, true] {
             let reply = answer_orders_with_invitations(
                 &state,

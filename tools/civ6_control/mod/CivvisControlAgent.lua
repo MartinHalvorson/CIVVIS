@@ -946,6 +946,7 @@ do
 			chunks[#chunks + 1] = table.concat(out, "", 1, at - 1);
 			out.chunks = chunks;
 			at = 1;
+			if out.rest then out.rest(); end
 		end
 		local known = memo and memo[v];
 		if known then out[at] = known; return at; end
@@ -1003,8 +1004,8 @@ do
 		end
 		return at;
 	end
-	encode = function(v, memo)
-		local out = {};
+	encode = function(v, memo, rest)
+		local out = { rest = rest };
 		-- Lua distinguishes string, number and boolean keys. These
 		-- repeated values share the same event lifetime as quoted names.
 		if memo then memo[true], memo[false], memo[0], memo[1] = "true", "false", "0", "1"; end
@@ -1071,7 +1072,9 @@ local function emit(kind, payload)
 		-- pendingCount also includes watches. Only pushes represent real
 		-- queued requests. Keep the counter out of the worker's journal.
 		local queued = kind == "orders" and CivvisQueue.stats.queued or nil;
-		local accepted = CivvisSolo.channel.emit(kind, payload, encode(payload, memo), queued);
+		-- The state goes out of `exportState` itself. Others can go out inside a pcall.
+		local line = encode(payload, memo, kind == "state" and CivvisK.breathe or nil);
+		local accepted = CivvisSolo.channel.emit(kind, payload, line, queued);
 		if accepted and remember then remember(); end
 		return;
 	end
@@ -3208,7 +3211,34 @@ end
 --   were ever reached.
 --
 -- Per-iteration pcall costs nothing and makes one bad unit cost one unit.
-local function eachUnit(player, fn)
+-- A board read ahead of its turn (`CivvisSolo.look`) gives the draw back whenever its
+-- share of it is used up: the person is playing. Nothing to do on any other board.
+-- Only where no pcall lies between here and the thread that reads. Returns what it got.
+function CivvisK.breathe(...)
+	local read = CivvisTiles.reading;
+	if read and read.pause then read.pause(); end
+	return ...;
+end
+-- `rest`: such a read can stop after every so many of them. One that is gone by the
+-- time its turn comes is left out.
+function CivvisK.eachSlowly(player, list, fn, rest)
+	local ids = {};
+	CivvisK.guard(function()
+		for _, thing in player[list](player):Members() do ids[#ids + 1] = thing:GetID(); end
+	end);
+	for i, id in ipairs(ids) do
+		CivvisK.guard(function()
+			local thing = player[list](player):FindID(id);
+			if thing ~= nil then fn(thing); end
+		end);
+		if i % rest == 0 then CivvisK.breathe(); end
+	end
+end
+local function eachUnit(player, fn, rest)
+	if rest and CivvisTiles.reading and CivvisTiles.reading.pause then
+		CivvisK.eachSlowly(player, "GetUnits", fn, rest);
+		return;
+	end
 	CivvisK.guard(function()
 		for _, unit in player:GetUnits():Members() do
 			CivvisK.guard(function() fn(unit); end);
@@ -3216,7 +3246,11 @@ local function eachUnit(player, fn)
 	end);
 end
 
-local function eachCity(player, fn)
+local function eachCity(player, fn, rest)
+	if rest and CivvisTiles.reading and CivvisTiles.reading.pause then
+		CivvisK.eachSlowly(player, "GetCities", fn, rest);
+		return;
+	end
 	CivvisK.guard(function()
 		for _, city in player:GetCities():Members() do
 			CivvisK.guard(function() fn(city); end);
@@ -11612,9 +11646,7 @@ CivvisExportClock.mark = function(name)
 	local marks = CivvisExportClock.marks;
 	if marks == nil then return; end
 	marks[#marks + 1] = { name = name, at = CivvisExportClock.now() };
-	-- Between two sections a board read ahead of its turn gives the draw back.
-	local read = CivvisTiles.reading;
-	if read and read.pause and name ~= "start" then read.pause(); end
+	if name ~= "start" then CivvisK.breathe(); end
 end;
 -- ★ AND WHERE INSIDE `cities` IT GOES. In a 19-city empire (G138,
 -- civvis-20261005T150407Z) an export cost 117 ms, 46% of it `cities`, ~2.8 ms
@@ -13284,7 +13316,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			falls_to = loyalFallsTo,
 		};
 		CivvisExportClock.lap("record");
-	end);
+	end, 1);
 
 	-- Empty Great Work slots empire-wide, with the tiles they stand on. See
 	-- `CivvisGreatWorks` for the two defects this replaces: the old
@@ -13630,7 +13662,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			offered_promotions = CivvisPromotionChoices(unit, name, progress.xp, unitMoves),
 			rock_band_name = name == "UNIT_ROCK_BAND" and try(function() return unit:GetName(); end, nil) or nil,
 		};
-	end);
+	end, 4);
 
 	CivvisK.patrolBases(player, pid, units);
 	CivvisExportClock.mark("units");
@@ -13647,6 +13679,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	local rivals = {};
 	local diplomacy = try(function() return player:GetDiplomacy(); end);
 	for _, otherId in ipairs(aliveMajors) do
+		CivvisK.breathe();
 		if otherId ~= pid and diplomacy ~= nil
 				and try(function() return diplomacy:HasMet(otherId); end, false) then
 			local other = Players[otherId];
@@ -14247,6 +14280,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	local minors = {};
 	CivvisExportClock.mark("rivals");
 	for _, minor in ipairs(try(function() return PlayerManager.GetAliveMinors(); end, {})) do
+		CivvisK.breathe();
 		CivvisK.guard(function()
 			local mid = minor:GetID();
 			if diplomacy == nil or not diplomacy:HasMet(mid) then return; end
@@ -15085,10 +15119,10 @@ local function exportState(player, pid, turn, frame, eventKind)
 		research = research,
 		research_progress = research_progress,
 		research_quotes = research_quotes,
-		research_tree = CivvisMenus.research_tree(ptechs, techVisible),
+		research_tree = CivvisK.breathe(CivvisMenus.research_tree(ptechs, techVisible)),
 		civic = civic,
 		civic_progress = civic_progress,
-		civic_tree = CivvisMenus.civic_tree(pculture, civicVisible),
+		civic_tree = CivvisK.breathe(CivvisMenus.civic_tree(pculture, civicVisible)),
 		government = government,
 		used_governments = used_governments,
 		pantheon = pantheon,
@@ -15712,7 +15746,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		rivals = rivals,
 		-- Hotseat only: the deals other seats have put to us and ours to
 		-- them (`CivvisTrade.seatBoard`); nil, so absent, everywhere else.
-		deals = try(function() return CivvisTrade.seatBoard(player, pid, turn); end, nil),
+		deals = CivvisK.breathe(try(function() return CivvisTrade.seatBoard(player, pid, turn); end, nil)),
 		minors = minors,
 		-- Met city-states since destroyed; see CivvisGoneCityStates.
 		city_states_gone = CivvisGoneCityStates.count(diplomacy),
@@ -40106,7 +40140,7 @@ end
 
 -- Whether the game has answered all that the export itself follows up: a religion
 -- asked for, a city's food focus let go. The export asks again there, which a board
--- read ahead of the turn must not (`test_a_board_read_ahead_orders_nothing`).
+-- read ahead of the turn must not (planned_turn_test.lua).
 function CivvisTiles.settledOrders()
 	if pendingReligionChoice ~= nil then return false; end
 	for _, phase in pairs(CivvisCitizenGrowth.managed) do

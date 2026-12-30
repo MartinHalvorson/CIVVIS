@@ -41,6 +41,9 @@ pub(super) struct Session {
     /// What to go back to if the turn planned ahead opens differently.
     #[cfg(target_arch = "wasm32")]
     before: Option<Box<ahead::Before>>,
+    /// The turn whose first orders were planned ahead, until a board shows it.
+    #[cfg(target_arch = "wasm32")]
+    planned: Option<u32>,
 }
 
 /// What the host did or showed on an earlier frame that this frame's export leaves out.
@@ -125,6 +128,8 @@ impl Session {
             capture,
             #[cfg(target_arch = "wasm32")]
             before: None,
+            #[cfg(target_arch = "wasm32")]
+            planned: None,
         }
     }
 
@@ -201,6 +206,8 @@ impl Session {
         }
         if self.before.is_some() {
             ahead::open_the_turn(&mut state);
+        } else {
+            state.planned_ahead = self.planned.take() == Some(state.turn);
         }
         if !compact {
             return Ok(self.answer_frame(snapshot, state));
@@ -216,7 +223,7 @@ impl Session {
         );
         board.game.keep_only_who_was_there();
         self.board = Some(board);
-        let issued = rows
+        let issued: Vec<_> = rows
             .iter()
             .filter(|row| !VERDICT_ROW_KINDS.contains(&row.kind))
             .map(|row| IssuedOrder {
@@ -226,6 +233,10 @@ impl Session {
                 pos: row.pos,
             })
             .collect();
+        if self.before.is_some() {
+            let same_turn = &mut self.memory.host_move_refusals;
+            same_turn.keep_issued_production(&issued);
+        }
         self.record_issued(issued, state);
         rows.extend(verdicts);
         embedded::tsv(stamp, &rows)

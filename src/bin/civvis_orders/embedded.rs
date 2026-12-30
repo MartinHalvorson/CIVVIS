@@ -247,8 +247,8 @@ impl Worker {
         if undo {
             self.session.take_back();
             self.last = self.before.take();
-        } else if self.session.went_ahead() {
-            if let Some((turn, _)) = self.last {
+        } else if let Some((turn, _)) = self.last {
+            if self.session.went_ahead(turn) {
                 self.session.compact_journal(turn);
             }
         }

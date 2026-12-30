@@ -60,5 +60,5 @@ culture.IsCivicRevealed = function() error("unsupported") end
 assert(menus.civic_tree(culture) == nil)
 Game.GetCulture = function() error("unavailable") end
 assert(menus.civic_tree(culture) == nil)
-assert(source:find("civic_tree = CivvisMenus.civic_tree(pculture, civicVisible),", 1, true), "civic_tree observation is not wired to state")
+assert(source:find("civic_tree = CivvisK.breathe(CivvisMenus.civic_tree(pculture, civicVisible)),", 1, true), "civic_tree observation is not wired to state")
 print("native revealed civic tree export checks passed")

@@ -867,7 +867,8 @@ do
 			-- Whether a round in which every seat thinks as long as this one
 			-- has on this turn is a long wait: 2.5 seconds of thinking on a
 			-- fast computer. Counted in checkpoints and not by the clock, so
-			-- a game plays the same on every computer.
+			-- the speed of the computer does not count. What was thought
+			-- before the turn opened is no wait and is left out.
 			function port.costly(turn)
 				return quickTurns and w.turn == turn + late() and w.spent * seats > 75000;
 			end

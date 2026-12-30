@@ -768,6 +768,8 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				for key, value in pairs(now) do
 					if early.asked[key] ~= value then CivvisSolo.news = key; end
 				end
+				-- A surprise attack is told on the board of the turn itself.
+				if next(ExposedMembers.CivvisSoloOpen.surprises or {}) then CivvisSolo.news = "surprise"; end
 				return true;
 			end
 			while channel.busy() do coroutine.yield(); end

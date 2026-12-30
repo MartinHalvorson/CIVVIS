@@ -76,9 +76,14 @@ impl Session {
         mirror::rewind_embedded_events(before.log);
     }
 
-    /// The early orders were carried out. True if there were any.
-    pub(in super::super) fn went_ahead(&mut self) -> bool {
-        self.before.take().is_some()
+    /// The early orders of `turn` were carried out. True if there were any. The
+    /// next board of that turn is the first to show how it opened.
+    pub(in super::super) fn went_ahead(&mut self, turn: u32) -> bool {
+        let went = self.before.take().is_some();
+        if went {
+            self.planned = Some(turn);
+        }
+        went
     }
 
     /// Whether a turn is planned that has not opened yet.

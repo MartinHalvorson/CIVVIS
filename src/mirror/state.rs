@@ -2053,6 +2053,11 @@ pub struct StateSnapshot {
     /// with the units' movement and attacks as they now stand.
     #[serde(default)]
     pub frame: u32,
+    /// The orders of this turn's frame 0 were planned before it opened, so this
+    /// later board is the first to show what happened up to then. Set by the
+    /// session, see `civvis_orders/session/ahead.rs`.
+    #[serde(skip)]
+    pub planned_ahead: bool,
     /// The Single Player controller can still ask twice about empty queues
     /// this turn. Older controllers need the advance production choices.
     #[serde(default)]
@@ -2803,4 +2808,12 @@ pub struct StateSnapshot {
     /// look like successful mirroring while serde silently discards it.
     #[serde(skip)]
     pub schema_gaps: Vec<String>,
+}
+
+impl StateSnapshot {
+    /// Whether this is the first look at the turn as it opened: a finished build
+    /// leaves its city idle here, and an offer made in between waits for its answer.
+    pub fn shows_the_opening(&self) -> bool {
+        self.frame == 0 || self.planned_ahead
+    }
 }
