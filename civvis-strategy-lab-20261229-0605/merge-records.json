@@ -1,0 +1,110 @@
+[
+ {
+  "headRefOid": "118cc4f873b0d62b14bdee07d07247ad56506301",
+  "mergeCommit": {
+   "oid": "658baf3388489dbf662acdf0ddc72b316a94b2ad"
+  },
+  "mergedAt": "2026-12-29T07:35:04Z",
+  "state": "MERGED",
+  "title": "Test earlier Feudalism and timed Builder charges on Science seats",
+  "link": "https://civvis.ai/github/pull/12289",
+  "pr": 12289,
+  "successful_checks": 14
+ },
+ {
+  "headRefOid": "9e154d363fbbe4a2cda3f4ebdeb6a3b1cb5035f3",
+  "mergeCommit": {
+   "oid": "ff810b04cd03e53b015ad6fdb919933faea818e4"
+  },
+  "mergedAt": "2026-12-29T11:57:04Z",
+  "state": "MERGED",
+  "title": "Check occupied district slots before pricing route food",
+  "link": "https://civvis.ai/github/pull/12323",
+  "pr": 12323,
+  "successful_checks": 14
+ },
+ {
+  "headRefOid": "e53c1e28e1784111b345145ccd32a5b54caa9d82",
+  "mergeCommit": {
+   "oid": "b80ccd5d8ed3f4770ba0e0d6a85c600a79b9b07e"
+  },
+  "mergedAt": "2026-12-29T10:48:28Z",
+  "state": "MERGED",
+  "title": "Check every prerequisite before taking the two-Archer Machinery shortcut",
+  "link": "https://civvis.ai/github/pull/12352",
+  "pr": 12352,
+  "successful_checks": 14
+ },
+ {
+  "headRefOid": "192cc20f44bbec692febee9b944c2c34cebf1ad7",
+  "mergeCommit": {
+   "oid": "e8ca5b165c814618d8afe6d68cffb7f2c5eea06c"
+  },
+  "mergedAt": "2026-12-29T13:09:37Z",
+  "state": "MERGED",
+  "title": "Keep a repair Builder in place when the next step costs more than it has left",
+  "link": "https://civvis.ai/github/pull/12365",
+  "pr": 12365,
+  "successful_checks": 14
+ },
+ {
+  "headRefOid": "bceb1ca3501e09471ace51cbdf9a771d47914322",
+  "mergeCommit": {
+   "oid": "d8f64511eff44c93c2434188a65e1e1e1c82be74"
+  },
+  "mergedAt": "2026-12-29T14:11:46Z",
+  "state": "MERGED",
+  "title": "Keep the city defender at its post through Missionary pursuit",
+  "link": "https://civvis.ai/github/pull/12380",
+  "pr": 12380,
+  "successful_checks": 14
+ },
+ {
+  "headRefOid": "d3f29d3d8275d4d7129f78312960beaaa7d90121",
+  "mergeCommit": {
+   "oid": "8870539b9fd7cda3b85d1898e482b9141c459e91"
+  },
+  "mergedAt": "2026-12-29T13:55:21Z",
+  "state": "MERGED",
+  "title": "A crowded garrison sees the same breach as the battle planner",
+  "link": "https://civvis.ai/github/pull/12470",
+  "pr": 12470,
+  "successful_checks": 15
+ },
+ {
+  "headRefOid": "200ce1c7c1808175fa67d21eb4e81b4b876cf90b",
+  "mergeCommit": {
+   "oid": "2bba994e6bccdd0f2bc876ea843e03e6c91e32ce"
+  },
+  "mergedAt": "2026-12-29T14:28:54Z",
+  "state": "MERGED",
+  "title": "Let cities use the Production tiles they own before buying a third",
+  "link": "https://civvis.ai/github/pull/12492",
+  "pr": 12492,
+  "successful_checks": 14
+ },
+ {
+  "headRefOid": "e7ed6176520fb16aa38029d93d776eb3afe2c1e6",
+  "mergeCommit": {
+   "oid": "6587836cfcbb224a5349fb169e8cd059cf174b5e"
+  },
+  "mergedAt": "2026-12-30T04:47:30Z",
+  "state": "MERGED",
+  "title": "Check the opening Archer claim against each civilization\u2019s unit",
+  "link": "https://civvis.ai/github/pull/12404",
+  "pr": 12404,
+  "successful_checks": 15
+ },
+ {
+  "headRefOid": "a16815acfdd4e8ad3b93ac5d58ee1600bbf52662",
+  "mergeCommit": {
+   "oid": "6a822b7742adaa6430c30162884bab6cce534263"
+  },
+  "mergedAt": "2026-12-30T04:32:13Z",
+  "state": "MERGED",
+  "title": "Measure early development and the Science race on the current live strategies",
+  "link": "https://civvis.ai/github/pull/12280",
+  "pr": 12280,
+  "successful_checks": 14
+ }
+]
