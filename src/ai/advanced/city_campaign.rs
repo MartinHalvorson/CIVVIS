@@ -455,7 +455,9 @@ impl AdvancedAi {
                     .map(move |b| g.wdist(g.cities[a].pos, g.cities[b].pos))
             })
             .min()?;
-        let power_ratio = g.military_power(pid) / g.military_power(rival).max(1.0);
+        let proj = self.timing_push_ready_upgrade_projection(g, pid);
+        let power_ratio =
+            (g.military_power(pid) + proj.extra_power) / g.military_power(rival).max(1.0);
         Some(NeighbourAppraisal {
             rival,
             power_ratio,
@@ -606,7 +608,12 @@ impl AdvancedAi {
         if !self.war_bill_prices_the_tier_gap || rival == pid || rival >= g.players.len() {
             return 0.0;
         }
-        let (our_melee, our_ranged) = Self::tier_fielded_land(g, pid);
+        let (mut our_melee, mut our_ranged) = Self::tier_fielded_land(g, pid);
+        if self.timing_push_upgrade_wave {
+            let proj = self.timing_push_ready_upgrade_projection(g, pid);
+            our_melee = our_melee.max(proj.best_melee);
+            our_ranged = our_ranged.max(proj.best_ranged);
+        }
         // `tier-gap-reads-the-fielded-line`: the rival's line is what it
         // fields (its unlocked catalogue only when it fields no land
         // soldier), and ours is the better of our fielded ranged and melee
@@ -690,7 +697,10 @@ impl AdvancedAi {
             return None;
         }
         let army = self.campaign_field_army(g, pid);
-        let army_strength = Self::campaign_strength_of(g, &army);
+        let army_strength = Self::campaign_strength_of(g, &army)
+            + self
+                .timing_push_ready_upgrade_projection(g, pid)
+                .extra_power;
         let average_body = if army.is_empty() {
             DEFAULT_BODY_STRENGTH
         } else {
@@ -804,7 +814,10 @@ impl AdvancedAi {
             return None;
         }
         let army = self.campaign_field_army(g, pid);
-        let army_strength = Self::campaign_strength_of(g, &army);
+        let army_strength = Self::campaign_strength_of(g, &army)
+            + self
+                .timing_push_ready_upgrade_projection(g, pid)
+                .extra_power;
         let average_body = if army.is_empty() {
             DEFAULT_BODY_STRENGTH
         } else {
@@ -860,7 +873,10 @@ impl AdvancedAi {
             return false;
         }
         let army = self.campaign_field_army(g, pid);
-        let army_strength = Self::campaign_strength_of(g, &army);
+        let army_strength = Self::campaign_strength_of(g, &army)
+            + self
+                .timing_push_ready_upgrade_projection(g, pid)
+                .extra_power;
         let average_body = if army.is_empty() {
             DEFAULT_BODY_STRENGTH
         } else {

@@ -1183,6 +1183,11 @@ impl AdvancedAi {
         /// Opt-in `spies-take-machiavellianism`. See `policies/deck/spy_time.rs`.
         spies_take_machiavellianism => enable_spies_take_machiavellianism, disable_spies_take_machiavellianism;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `timing-push-upgrade-wave`: pre-tech hull pre-builds,
+        /// Upgrade Gold reserve, `Mercenaries` timing, post-upgrade campaign
+        /// power projection, and wave modernization; see
+        /// `advanced/timing_push_wave.rs`.
+        timing_push_upgrade_wave => enable_timing_push_upgrade_wave, disable_timing_push_upgrade_wave;
         /// Opt-in gene `temple-claim-outranks-builders`: the Mahabodhi Temple's
         /// claim takes a queue held only by a backlog Builder or a bound city's
         /// Granary; see `advanced/temple_claim_outranks_builders.rs`.
