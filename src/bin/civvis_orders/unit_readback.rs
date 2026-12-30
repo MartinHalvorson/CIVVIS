@@ -357,7 +357,22 @@ impl<'a> UnitReadback<'a> {
         );
         let fled = was.kind == "UNIT_SETTLER"
             && settler_capture_escape_reached(evidence, turn, self.id, want, hex(now));
-        if fled || start == 0 || end < start {
+        if fled || start == 0 {
+            return Verdict::Verified;
+        }
+        // Another plan can move the unit nearer to a tile it could not
+        // reach or farther away. Keep the first leg's explicit refusal.
+        // An actual visit to the target was checked before fell_short_of.
+        if later.moved
+            && hex(now) != hex(was)
+            && self
+                .events("order_refused")
+                .any(|event| host_move_refusal::no_path_from(event, before.frame, hex(was), want))
+            && host_move_refusal::unique_target(order, later.same_turn_orders)
+        {
+            return Verdict::failed("host_refused_no_path");
+        }
+        if end < start {
             return Verdict::Verified;
         }
         if end > start {
