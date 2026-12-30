@@ -1360,6 +1360,41 @@ order from before: above Prince with four or more civilizations Diplomacy where
 it is open. For its first hours the split reached that seat too and opened it on
 Culture. With Diplomacy closed that order said Science until the next section.
 
+### Among ten or more the rest play for Science, not Culture (2026-12-30)
+
+The split leaves most seats Culture on level terms. Among ten that race is among the
+weakest: its leader must out-draw the best of nine others. So from ten players on
+those seats open on Science and stay on it (see "Among ten or more a race given up goes
+to Science" below). Prince, Online, goals of the other seats dealt evenly, games won by free seats on
+the same maps:
+
+| Table | Maps | Culture | Building first | Science |
+|---|---:|---:|---:|---:|
+| League rules, 10 players | 200 | 13 of 276 (4.7%) | 26 (9.4%) | **53 (19.2%)** |
+| League rules, new maps | 150 | 12 (6.3%) | 21 of 191 (11.0%) | **40 (20.9%)** |
+| League rules, three in four seats free | 150 | 67 (5.9%) | 117 of 1,145 (10.2%) | **125 (10.9%)** |
+| Standard board, 10 players | 150 | 10 (5.3%) | 17 of 188 (9.0%) | **24 (12.8%)** |
+| Standard board, 12 players | 120 | 6 of 176 (3.4%) | | **19 (10.8%)** |
+
+"Building first" is ProdMaxxer's plan, which names Science at turn 120. It was the first
+candidate, and had won 20.3% against 4.6% while Science seats still left their race on
+turn 75. Beside Science seats that stay it is the weaker plan: over the two new league
+rows Science won 12.4%, building first 10.3% (z 3.8 between them) and Culture 5.9%
+(z 9.4 against Science). Where three in four seats were free the strangers fell from
+23.4% to 7.0%. The league rows are `gene_screen
+--table-mix cpl:100`, the others `gene_screen --players` with every victory open.
+
+**Beside named players nothing changes.** With the World Congress open the line-up
+sends free seats to Diplomacy, and there that is right: at a standard table of ten it won
+80 of 327 seats, and building first 53 of the same ones, most of the difference going to
+SwingVote. With Diplomacy closed it sends them to Science already, which won 42 of 244
+against 24 for building first.
+
+**Eight or nine players build first where Religion and Diplomacy are closed**: on 8
+seats free seats went from 5.0% to 20.5% (z 5.0). With every victory open eight gained
+nothing (10.8% to 12.2%, z 0.6) and keep the split. Nine were not played. Science that
+stays was not played below ten.
+
 ### Beside a person the others leave Religion to its seat (2026-12-27)
 
 The split gives one seat Religion, but the Culture and Diplomacy seats still
@@ -1778,6 +1813,33 @@ Continents, random civilizations). Games it won:
 That is within chance. It stays because the rule set before the last games were in was to
 stay if it did at least as well: a Science seat then plays its own race, and one more
 strategy plays Science. Tables of other sizes were not played again and keep leaving.
+
+### Among ten or more a race given up goes to Science, not Culture (2026-12-30)
+
+Both rules that give a race up for Culture on level terms were measured with three to
+eight players. At a table of ten nearly nine in ten Science seats left on turn 75, and
+few won: Culture's leader must out-draw the best of nine others there. So from ten
+players on a Science seat stays on Science, and a stalled conquest goes to Science.
+Prince, Online, the same maps under both rules, games won by the seats concerned:
+
+| Table | Seat | Maps | Before | Now | z |
+|---|---|---:|---:|---:|---:|
+| League rules | assigned Science | 200 | 36 of 281 (12.8%) | **59 (21.0%)** | 3.3 |
+| League rules | assigned Domination | 200 | 6 of 251 (2.4%) | **25 (10.0%)** | 4.0 |
+| League rules, new maps | assigned Science | 200 | 46 of 252 (18.3%) | **61 (24.2%)** | 2.2 |
+| League rules, new maps | assigned Domination | 200 | 5 of 237 (2.1%) | **21 (8.9%)** | 3.4 |
+| Standard board | MoonshotMaxxer | 200 | 16 of 233 (6.9%) | **45 (19.3%)** | 5.1 |
+| Standard board | SiegeTower | 200 | 0 of 260 (0.0%) | **30 (11.5%)** | 6.3 |
+
+The league rows are `gene_screen --table-mix cpl:100` with the goals dealt evenly; the
+standard rows `clock_export` with named players, every victory open. The last four rows
+carry other rules under test for other seats: free seats built first in all four, and in
+the last two seats that build first named Science at turn 75.
+
+Seats that build first pay for it. They used to win Science when the others left it: at
+the league table they fell from 25.9% to 10.5%. Culture seats gain, with fewer beside them
+(6.3% to 16.8%). Seven to nine players were not played and keep the old rules, as do
+live boards, teams and every level above Prince.
 
 ### In a duel without Religion both always play for Culture (2026-12-26)
 

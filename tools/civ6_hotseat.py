@@ -4915,12 +4915,12 @@ def quick_table_words(table: dict) -> str:
         words += f", leader {table['Leader']}"
     return words
 #: The same with `--quick-game` installed (`modinstall.front_scripts`): the game
-#: also sets our single-player table, confirms it and starts.
+#: also sets CIVVIS's single-player table, confirms it and starts.
 QUICK_STEPS = """\
 CIVVIS is installed. Now:
   1. {start}
-  2. Nothing else. Civ VI opens its Hot Seat setup page, sets it to our
-     single-player game ({table}), confirms it, seats the rows named CIVVIS
+  2. Nothing else. Civ VI opens its Hot Seat setup page, sets it to
+     CIVVIS's single-player game ({table}), confirms it, seats the rows named CIVVIS
      (up to {most}, playing fairly with no AI cheats or difficulty bonuses)
      and starts the game by itself.
 If it stops on the setup page or in the staging room, press Confirm Settings

@@ -101,7 +101,7 @@ on a building does something because the engine has a handler for that key, so
 a mod can move existing effects around freely and cannot invent a new kind of
 effect. Lifting that ceiling is what
 [FIDELITY.md](FIDELITY.md)'s modifier interpreter is for; see
-[UNCIV_LESSONS.md](UNCIV_LESSONS.md) for why we think it is the right shape.
+[UNCIV_LESSONS.md](UNCIV_LESSONS.md) for why CIVVIS uses this shape.
 
 ## Example
 

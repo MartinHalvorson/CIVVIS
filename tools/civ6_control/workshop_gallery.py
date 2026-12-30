@@ -191,7 +191,7 @@ def card_how_it_works() -> str:
       <div class="arrow">→</div>
       <div class="node is-mid">
         <b>2. CIVVIS engine plans offline</b>
-        <p>Built from our open-source simulator (civvis.ai) right into this Steam mod. Plans tech, cities, fair deals &amp; unit moves.</p>
+        <p>Built from CIVVIS's open-source simulator (civvis.ai) right into this Steam mod. Plans tech, cities, fair deals &amp; unit moves.</p>
       </div>
       <div class="arrow">→</div>
       <div class="node is-ok">
@@ -464,7 +464,7 @@ def card_eight_strategies() -> str:
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
-    <p class="sub">Zero-cheat victory strategies tested in our simulator &amp; real Civ VI — pick a mix or one strategy under Choose AI (kept on reload).</p>
+    <p class="sub">Zero-cheat victory strategies tested in CIVVIS's simulator &amp; real Civ VI — pick a mix or one strategy under Choose AI (kept on reload).</p>
     <div class="grid">
       {''.join(cards)}
     </div>
@@ -536,7 +536,7 @@ def card_real_and_simulator() -> str:
     <div class="top">
       <div>
         <div class="eyebrow">CIVVIS AI fix · Open-Source Simulator &amp; Live Benchmarks</div>
-        <h1>Tested in Our Simulator — Verified in Real Civ VI</h1>
+        <h1>Tested in the CIVVIS Simulator — Verified in Real Civ VI</h1>
         <p class="sub">Millions of fast simulator games build the AI; real Civilization VI matches prove it beats Lv 8 Deity with zero AI bonuses.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>

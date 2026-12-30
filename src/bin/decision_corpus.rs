@@ -41,11 +41,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use civvis::ai::decision_ranker::{
-    extract_city_site_features, extract_war_peace_features, extract_war_target_features,
-    CitySiteFeatures, CitySiteRanker, EarlyProdRanker, MidLateProdRanker, WarDecisionOverride,
-    WarDecisionRanker, EARLY_PROD_FEATURE_NAMES, EARLY_PROD_MAX_TURN, EARLY_PROD_RANKER_SCHEMA,
-    FEATURE_COUNT, FEATURE_NAMES, MID_LATE_PROD_FEATURE_NAMES, MID_LATE_PROD_MIN_TURN,
-    MID_LATE_PROD_RANKER_SCHEMA, WAR_FEATURE_COUNT, WAR_FEATURE_NAMES,
+    extract_city_site_features, extract_continue_war_features, extract_make_peace_features,
+    extract_war_peace_features, extract_war_target_features, CitySiteFeatures, CitySiteRanker,
+    EarlyProdRanker, MidLateProdRanker, PeaceTimingRanker, WarDecisionOverride, WarDecisionRanker,
+    EARLY_PROD_FEATURE_NAMES, EARLY_PROD_MAX_TURN, EARLY_PROD_RANKER_SCHEMA, FEATURE_COUNT,
+    FEATURE_NAMES, MID_LATE_PROD_FEATURE_NAMES, MID_LATE_PROD_MIN_TURN,
+    MID_LATE_PROD_RANKER_SCHEMA, PEACE_TIMING_FEATURE_COUNT, PEACE_TIMING_FEATURE_NAMES,
+    WAR_FEATURE_COUNT, WAR_FEATURE_NAMES,
 };
 use civvis::ai::player::{parse_targets, target_for};
 use civvis::ai::{AdvancedAi, Ai, VictoryTarget};
@@ -102,7 +104,9 @@ impl DeityProfile {
 
     fn default_horizon(self, domain: DecisionDomain) -> u32 {
         match domain {
-            DecisionDomain::WarGoNoGo | DecisionDomain::Production(_) => 40,
+            DecisionDomain::WarGoNoGo
+            | DecisionDomain::PeaceTiming
+            | DecisionDomain::Production(_) => 40,
             DecisionDomain::CitySite => match self {
                 Self::Rhai5Live => 40,
                 Self::DeityNoDiploReligion | Self::DeityDominationActive => 45,
@@ -126,6 +130,7 @@ enum DecisionDomain {
     CitySite,
     Production(ProdPhase),
     WarGoNoGo,
+    PeaceTiming,
 }
 
 impl DecisionDomain {
@@ -135,8 +140,9 @@ impl DecisionDomain {
             "early-prod-queue" => Ok(Self::Production(ProdPhase::Early)),
             "mid-late-prod-queue" => Ok(Self::Production(ProdPhase::MidLate)),
             "war-go-no-go" => Ok(Self::WarGoNoGo),
+            "peace-timing" => Ok(Self::PeaceTiming),
             other => Err(format!(
-                "unknown --domain {other:?}; use city-site|early-prod-queue|mid-late-prod-queue|war-go-no-go"
+                "unknown --domain {other:?}; use city-site|early-prod-queue|mid-late-prod-queue|war-go-no-go|peace-timing"
             )),
         }
     }
@@ -147,6 +153,7 @@ impl DecisionDomain {
             Self::Production(ProdPhase::Early) => "early-prod-queue",
             Self::Production(ProdPhase::MidLate) => "mid-late-prod-queue",
             Self::WarGoNoGo => "war-go-no-go",
+            Self::PeaceTiming => "peace-timing",
         }
     }
 
@@ -154,6 +161,7 @@ impl DecisionDomain {
         match self {
             Self::Production(_) => 6,
             Self::CitySite | Self::WarGoNoGo => 4,
+            Self::PeaceTiming => 2,
         }
     }
 }
@@ -292,8 +300,38 @@ struct WorldConfig {
     seat_target_override: Option<String>,
     seat_cheat_level_override: Option<usize>,
     city_ranker: Option<Arc<CitySiteRanker>>,
-    prod_ranker: Option<ProdRanker>,
+    early_prod_ranker: Option<Arc<EarlyProdRanker>>,
+    mid_late_prod_ranker: Option<Arc<MidLateProdRanker>>,
     war_ranker: Option<Arc<WarDecisionRanker>>,
+    peace_ranker: Option<Arc<PeaceTimingRanker>>,
+    /// DAgger expert mixing probability `beta` in `[0.0, 1.0]`. `0.0` (default)
+    /// always attaches configured rankers; `1.0` runs pure scripted expert.
+    dagger_beta: f64,
+}
+
+impl WorldConfig {
+    fn has_any_ranker(&self) -> bool {
+        self.city_ranker.is_some()
+            || self.early_prod_ranker.is_some()
+            || self.mid_late_prod_ranker.is_some()
+            || self.war_ranker.is_some()
+            || self.peace_ranker.is_some()
+    }
+
+    fn attach_rankers_for_seed(&self, seed: u64) -> bool {
+        if !self.has_any_ranker() || self.dagger_beta >= 1.0 {
+            return false;
+        }
+        if self.dagger_beta <= 0.0 {
+            return true;
+        }
+        let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+        let u = (z % 10_000) as f64 / 10_000.0;
+        u >= self.dagger_beta
+    }
 }
 
 fn default_one() -> usize {
@@ -443,6 +481,10 @@ struct SeatEvalOutcome {
     victory_type: String,
     ranker_decisions: u64,
     ranker_overrides: u64,
+    early_prod_ranker_decisions: u64,
+    early_prod_ranker_overrides: u64,
+    mid_late_prod_ranker_decisions: u64,
+    mid_late_prod_ranker_overrides: u64,
     prod_ranker_decisions: u64,
     prod_ranker_overrides: u64,
     war_ranker_decisions: u64,
@@ -461,8 +503,11 @@ struct EvalSummary {
     profile: String,
     war_pace_pct: u32,
     city_ranker_path: Option<String>,
+    early_prod_ranker_path: Option<String>,
+    mid_late_prod_ranker_path: Option<String>,
     prod_ranker_path: Option<String>,
     war_ranker_path: Option<String>,
+    peace_ranker_path: Option<String>,
     games: usize,
     start_seed: u64,
     turns: u32,
@@ -743,16 +788,32 @@ fn build_deity_world(profile: DeityProfile, seed: u64, cfg: &WorldConfig) -> (Ga
             ai.enable_live_bridge();
             ai.enable_tournament_ballots();
             target_for(seed, 0, &seat0_targets).give(&mut ai);
-            if let Some(ref r) = cfg.city_ranker {
-                ai.set_city_site_ranker(Some(Arc::clone(r)));
-            }
-            match &cfg.prod_ranker {
-                Some(ProdRanker::Early(r)) => ai.set_early_prod_ranker(Some(Arc::clone(r))),
-                Some(ProdRanker::MidLate(r)) => ai.set_mid_late_prod_ranker(Some(Arc::clone(r))),
-                None => {}
-            }
-            if let Some(ref r) = cfg.war_ranker {
-                ai.set_war_decision_ranker(Some(Arc::clone(r)));
+            if cfg.attach_rankers_for_seed(seed) {
+                if let Some(ref r) = cfg.city_ranker {
+                    ai.set_city_site_ranker(Some(Arc::clone(r)));
+                }
+                if let Some(ref r) = cfg.early_prod_ranker {
+                    ai.set_early_prod_ranker(Some(Arc::clone(r)));
+                }
+                if let Some(ref r) = cfg.mid_late_prod_ranker {
+                    ai.set_mid_late_prod_ranker(Some(Arc::clone(r)));
+                }
+                match (&cfg.war_ranker, &cfg.peace_ranker) {
+                    (Some(w), Some(p)) => {
+                        let combined = (**w)
+                            .clone()
+                            .with_peace_timing((**p).clone())
+                            .expect("validated peace_timing");
+                        ai.set_war_decision_ranker(Some(Arc::new(combined)));
+                    }
+                    (Some(w), None) => ai.set_war_decision_ranker(Some(Arc::clone(w))),
+                    (None, Some(p)) => {
+                        let carrier = WarDecisionRanker::from_peace_timing((**p).clone())
+                            .expect("validated peace_timing");
+                        ai.set_war_decision_ranker(Some(Arc::new(carrier)));
+                    }
+                    (None, None) => {}
+                }
             }
             seats.push(HostTacticsSeat::new(PacedSeat::new(ai, None), None));
         } else {
@@ -815,6 +876,13 @@ fn build_deity_world(profile: DeityProfile, seed: u64, cfg: &WorldConfig) -> (Ga
     world.set_fog_memory(true);
     world.set_war_ledger(true);
     (world, seats)
+}
+
+fn clear_rollout_rankers(ai: &mut AdvancedAi) {
+    ai.set_city_site_ranker(None);
+    ai.set_early_prod_ranker(None);
+    ai.set_mid_late_prod_ranker(None);
+    ai.set_war_decision_ranker(None);
 }
 
 fn clone_seats_for_repeat(seats: &[EvalSeat], repeat_index: usize) -> Vec<EvalSeat> {
@@ -1150,6 +1218,7 @@ fn collect_game_decisions(
                         for repeat_idx in 0..repeats {
                             let mut sim = world.clone();
                             let mut sim_seats = clone_seats_for_repeat(&seats, repeat_idx);
+                            clear_rollout_rankers(&mut sim_seats[0].inner.ai);
                             sim_seats[0]
                                 .inner
                                 .ai
@@ -1318,6 +1387,7 @@ fn collect_prod_game_decisions(
                         for repeat_idx in 0..repeats {
                             let mut sim = world.clone();
                             let mut sim_seats = clone_seats_for_repeat(&seats, repeat_idx);
+                            clear_rollout_rankers(&mut sim_seats[0].inner.ai);
                             sim_seats[0].inner.ai.set_forced_early_prod(Some((
                                 cid,
                                 decision_turn,
@@ -1604,6 +1674,7 @@ fn collect_war_game_decisions(
                                 for repeat_idx in 0..repeats {
                                     let mut sim = world.clone();
                                     let mut sim_seats = clone_seats_for_repeat(&seats, repeat_idx);
+                                    clear_rollout_rankers(&mut sim_seats[0].inner.ai);
                                     sim_seats[0]
                                         .inner
                                         .ai
@@ -1673,6 +1744,12 @@ fn collect_war_game_decisions(
                                     WarDecisionOverride::Declare(tid) => {
                                         (format!("declare:{tid}"), Some(tid))
                                     }
+                                    WarDecisionOverride::ContinueWar(tid) => {
+                                        (format!("continue_war:{tid}"), Some(tid))
+                                    }
+                                    WarDecisionOverride::MakePeace(tid) => {
+                                        (format!("make_peace:{tid}"), Some(tid))
+                                    }
                                 };
                                 outcomes.push(WarCandidateOutcome {
                                     action: action_str,
@@ -1719,6 +1796,243 @@ fn collect_war_game_decisions(
                         }
                     }
                 }
+            }
+        }
+        step_one_turn_for_current(&mut world, &mut seats);
+    }
+
+    records
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_peace_game_decisions(
+    profile: DeityProfile,
+    seed: u64,
+    horizon: u32,
+    cfg: &WorldConfig,
+    max_decisions: usize,
+    rollout_repeats: usize,
+) -> Vec<WarDecisionRecord> {
+    let repeats = rollout_repeats.max(1);
+    let (mut world, mut seats) = build_deity_world(profile, seed, cfg);
+    let max_decision_turn = world.max_turns.saturating_sub(15).max(85);
+    let mut records = Vec::new();
+    let mut last_sampled_turn: u32 = 0;
+
+    while world.winner.is_none()
+        && world.turn <= world.max_turns
+        && world.turn <= max_decision_turn
+        && records.len() < max_decisions
+    {
+        if world.current == 0
+            && world.players[0].alive
+            && world.turn >= 25
+            && (last_sampled_turn == 0 || world.turn >= last_sampled_turn.saturating_add(8))
+        {
+            let view = world.player_decision_view(0);
+            let partners = AdvancedAi::legal_major_peace_partners(&view, 0);
+            if let Some(&(rival, incoming_id, incoming_net_gold)) = partners.first() {
+                let decision_turn = world.turn;
+                last_sampled_turn = decision_turn;
+                let own_cities = world.player_city_ids(0).len();
+                let scripted_peaces = seats[0].inner.ai.probe_scripted_peace_partners(&view, 0);
+                let scripted_makes_peace = scripted_peaces.contains(&rival);
+                let target_lane = seats[0].inner.ai.victory_target();
+                let is_dom = target_lane == Some(VictoryTarget::Domination);
+                let is_peaceful = matches!(
+                    target_lane,
+                    Some(
+                        VictoryTarget::Science
+                            | VictoryTarget::Culture
+                            | VictoryTarget::Religion
+                            | VictoryTarget::Diplomacy
+                    )
+                );
+
+                let pool: [(
+                    WarDecisionOverride,
+                    &'static str,
+                    f64,
+                    [f64; PEACE_TIMING_FEATURE_COUNT],
+                ); 2] = if scripted_makes_peace {
+                    [
+                        (
+                            WarDecisionOverride::MakePeace(rival),
+                            "expert_peace",
+                            1.0,
+                            extract_make_peace_features(
+                                &view,
+                                0,
+                                rival,
+                                true,
+                                is_peaceful,
+                                is_dom,
+                                incoming_id.is_some(),
+                                incoming_net_gold,
+                            )
+                            .values,
+                        ),
+                        (
+                            WarDecisionOverride::ContinueWar(rival),
+                            "continue_war",
+                            0.0,
+                            extract_continue_war_features(false).values,
+                        ),
+                    ]
+                } else {
+                    [
+                        (
+                            WarDecisionOverride::ContinueWar(rival),
+                            "expert_continue",
+                            1.0,
+                            extract_continue_war_features(true).values,
+                        ),
+                        (
+                            WarDecisionOverride::MakePeace(rival),
+                            "peace_offer",
+                            0.0,
+                            extract_make_peace_features(
+                                &view,
+                                0,
+                                rival,
+                                false,
+                                is_peaceful,
+                                is_dom,
+                                incoming_id.is_some(),
+                                incoming_net_gold,
+                            )
+                            .values,
+                        ),
+                    ]
+                };
+
+                let own_cities_before: BTreeSet<u32> =
+                    world.player_city_ids(0).into_iter().collect();
+                let foreign_owned_before = world
+                    .player_city_ids(0)
+                    .into_iter()
+                    .filter(|cid| world.cities[cid].original_owner != 0)
+                    .count() as i32;
+
+                let mut outcomes = Vec::with_capacity(2);
+                for (choice, role, hscore, feat_vals) in pool {
+                    let mut repeat_payoffs = Vec::with_capacity(repeats);
+                    let mut survived_count = 0usize;
+                    let mut won_count = 0usize;
+                    let mut cap_delta_sum = 0i64;
+                    let mut lost_delta_sum = 0i64;
+                    let mut score_ratio_sum = 0.0;
+                    let mut prod_sum = 0.0;
+                    let mut sci_sum = 0.0;
+                    let mut cities_owned_sum = 0usize;
+                    let mut end_turn_sum = 0u64;
+
+                    for repeat_idx in 0..repeats {
+                        let mut sim = world.clone();
+                        let mut sim_seats = clone_seats_for_repeat(&seats, repeat_idx);
+                        clear_rollout_rankers(&mut sim_seats[0].inner.ai);
+                        sim_seats[0]
+                            .inner
+                            .ai
+                            .set_forced_war_decision(Some((decision_turn, choice)));
+                        let stop_turn = (decision_turn + horizon).min(sim.max_turns);
+                        while sim.winner.is_none() && sim.turn <= stop_turn && sim.players[0].alive
+                        {
+                            step_one_turn_for_current(&mut sim, &mut sim_seats);
+                        }
+
+                        let won = sim.winner == Some(0);
+                        let survived = sim.players[0].alive;
+                        let own_after: BTreeSet<u32> = sim.player_city_ids(0).into_iter().collect();
+                        let foreign_owned_after = own_after
+                            .iter()
+                            .filter(|cid| sim.cities[cid].original_owner != 0)
+                            .count() as i32;
+                        let cities_captured_delta =
+                            (foreign_owned_after - foreign_owned_before).max(0);
+                        let cities_lost_delta = own_cities_before
+                            .iter()
+                            .filter(|cid| !own_after.contains(cid))
+                            .count() as i32;
+                        let score_ratio = seat0_score_ratio(&sim);
+                        let (prod_pt, sci_pt) = seat0_yields(&sim);
+                        let cities_owned = own_after.len();
+                        let end_turn = sim.reported_turn();
+                        let p = compute_war_horizon_payoff(
+                            won,
+                            survived,
+                            cities_captured_delta,
+                            cities_lost_delta,
+                            score_ratio,
+                            prod_pt,
+                            sci_pt,
+                            cities_owned,
+                            decision_turn,
+                            end_turn,
+                            horizon,
+                        );
+                        repeat_payoffs.push(p);
+                        if survived {
+                            survived_count += 1;
+                        }
+                        if won {
+                            won_count += 1;
+                        }
+                        cap_delta_sum += i64::from(cities_captured_delta);
+                        lost_delta_sum += i64::from(cities_lost_delta);
+                        score_ratio_sum += score_ratio;
+                        prod_sum += prod_pt;
+                        sci_sum += sci_pt;
+                        cities_owned_sum += cities_owned;
+                        end_turn_sum += u64::from(end_turn);
+                    }
+
+                    let r_f = repeats as f64;
+                    let (payoff, payoff_std, payoff_spread) =
+                        summarize_repeat_payoffs(&repeat_payoffs);
+                    let action_str = match choice {
+                        WarDecisionOverride::ContinueWar(tid) => format!("continue_war:{tid}"),
+                        WarDecisionOverride::MakePeace(tid) => format!("make_peace:{tid}"),
+                        _ => unreachable!(),
+                    };
+                    outcomes.push(WarCandidateOutcome {
+                        action: action_str,
+                        target_pid: Some(rival),
+                        role: role.to_string(),
+                        heuristic_score: hscore,
+                        features: feat_vals.to_vec(),
+                        survived: survived_count * 2 >= repeats,
+                        won: won_count * 2 >= repeats,
+                        cities_captured_delta: ((cap_delta_sum as f64 / r_f).round()) as i32,
+                        cities_lost_delta: ((lost_delta_sum as f64 / r_f).round()) as i32,
+                        score_ratio: score_ratio_sum / r_f,
+                        prod_pt: prod_sum / r_f,
+                        sci_pt: sci_sum / r_f,
+                        cities_owned: (cities_owned_sum + repeats / 2) / repeats,
+                        end_turn: ((end_turn_sum + (repeats as u64 / 2)) / repeats as u64) as u32,
+                        payoff,
+                        payoff_std,
+                        payoff_spread,
+                        repeat_payoffs,
+                    });
+                }
+
+                records.push(WarDecisionRecord {
+                    schema: "civvis-peace-timing-corpus-v1".to_string(),
+                    profile: profile.name().to_string(),
+                    seed,
+                    turn: decision_turn,
+                    own_cities,
+                    scripted_target: scripted_makes_peace.then_some(rival),
+                    trigger: "active-war".to_string(),
+                    horizon,
+                    rollout_repeats: repeats,
+                    feature_names: PEACE_TIMING_FEATURE_NAMES
+                        .iter()
+                        .map(|s| s.to_string())
+                        .collect(),
+                    candidates: outcomes,
+                });
             }
         }
         step_one_turn_for_current(&mut world, &mut seats);
@@ -1836,10 +2150,12 @@ fn play_eval_leg(profile: DeityProfile, seed: u64, cfg: &WorldConfig) -> SeatEva
         .map(|s| s.inner.declared.len() as u32)
         .sum();
     let (ranker_decisions, ranker_overrides) = seats[0].inner.ai.city_site_ranker_stats();
-    let (prod_ranker_decisions, prod_ranker_overrides) = match &cfg.prod_ranker {
-        Some(ProdRanker::MidLate(_)) => seats[0].inner.ai.mid_late_prod_ranker_stats(),
-        _ => seats[0].inner.ai.early_prod_ranker_stats(),
-    };
+    let (early_prod_ranker_decisions, early_prod_ranker_overrides) =
+        seats[0].inner.ai.early_prod_ranker_stats();
+    let (mid_late_prod_ranker_decisions, mid_late_prod_ranker_overrides) =
+        seats[0].inner.ai.mid_late_prod_ranker_stats();
+    let prod_ranker_decisions = early_prod_ranker_decisions + mid_late_prod_ranker_decisions;
+    let prod_ranker_overrides = early_prod_ranker_overrides + mid_late_prod_ranker_overrides;
     let (war_ranker_decisions, war_ranker_overrides) =
         seats[0].inner.ai.war_decision_ranker_stats();
     SeatEvalOutcome {
@@ -1860,6 +2176,10 @@ fn play_eval_leg(profile: DeityProfile, seed: u64, cfg: &WorldConfig) -> SeatEva
         victory_type: world.victory_type.unwrap_or_else(|| "none".to_string()),
         ranker_decisions,
         ranker_overrides,
+        early_prod_ranker_decisions,
+        early_prod_ranker_overrides,
+        mid_late_prod_ranker_decisions,
+        mid_late_prod_ranker_overrides,
         prod_ranker_decisions,
         prod_ranker_overrides,
         war_ranker_decisions,
@@ -1960,6 +2280,86 @@ fn flag_usize_opt(args: &[String], name: &str) -> Result<Option<usize>, String> 
     }
 }
 
+fn flag_f64(args: &[String], name: &str, default: f64) -> Result<f64, String> {
+    match flag_str(args, name) {
+        Some(raw) => raw
+            .parse::<f64>()
+            .map_err(|_| format!("invalid float for {name}: {raw:?}")),
+        None => Ok(default),
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn load_ranker_flags(
+    args: &[String],
+) -> Result<
+    (
+        Option<Arc<CitySiteRanker>>,
+        Option<Arc<EarlyProdRanker>>,
+        Option<Arc<MidLateProdRanker>>,
+        Option<Arc<WarDecisionRanker>>,
+        Option<Arc<PeaceTimingRanker>>,
+    ),
+    String,
+> {
+    let city_path = flag_str(args, "--city-ranker").or_else(|| flag_str(args, "--ranker"));
+    let early_path = flag_str(args, "--early-prod-ranker");
+    let mid_late_path = flag_str(args, "--mid-late-prod-ranker");
+    let prod_path = flag_str(args, "--prod-ranker");
+    let war_path = flag_str(args, "--war-ranker");
+    let peace_path = flag_str(args, "--peace-ranker");
+
+    let city_ranker = match city_path {
+        Some(p) => Some(Arc::new(CitySiteRanker::load_path(Path::new(p))?)),
+        None => None,
+    };
+    let mut early_prod_ranker = match early_path {
+        Some(p) => Some(Arc::new(EarlyProdRanker::load_path(Path::new(p))?)),
+        None => None,
+    };
+    let mut mid_late_prod_ranker = match mid_late_path {
+        Some(p) => Some(Arc::new(MidLateProdRanker::load_path(Path::new(p))?)),
+        None => None,
+    };
+    if let Some(p) = prod_path {
+        let raw = fs::read_to_string(p).map_err(|err| format!("failed to read {p}: {err}"))?;
+        match ProdRanker::parse(&raw)? {
+            ProdRanker::Early(r) => {
+                if early_prod_ranker.is_some() {
+                    return Err(
+                        "cannot specify both --early-prod-ranker and an early --prod-ranker".into(),
+                    );
+                }
+                early_prod_ranker = Some(r);
+            }
+            ProdRanker::MidLate(r) => {
+                if mid_late_prod_ranker.is_some() {
+                    return Err(
+                        "cannot specify both --mid-late-prod-ranker and a mid-late --prod-ranker"
+                            .into(),
+                    );
+                }
+                mid_late_prod_ranker = Some(r);
+            }
+        }
+    }
+    let war_ranker = match war_path {
+        Some(p) => Some(Arc::new(WarDecisionRanker::load_path(Path::new(p))?)),
+        None => None,
+    };
+    let peace_ranker = match peace_path {
+        Some(p) => Some(Arc::new(PeaceTimingRanker::load_path(Path::new(p))?)),
+        None => None,
+    };
+    Ok((
+        city_ranker,
+        early_prod_ranker,
+        mid_late_prod_ranker,
+        war_ranker,
+        peace_ranker,
+    ))
+}
+
 fn cmd_collect(args: &[String]) -> Result<(), String> {
     let profile =
         DeityProfile::parse(flag_str(args, "--profile").unwrap_or("deity-duel-domination"))?;
@@ -1967,6 +2367,7 @@ fn cmd_collect(args: &[String]) -> Result<(), String> {
     let trigger = WarTrigger::parse(flag_str(args, "--trigger").unwrap_or("general"))?;
     let games = flag_usize(args, "--games", 24)?;
     let start_seed = flag_u64(args, "--start-seed", 95_000_000)?;
+    let turns_override = flag_u32_opt(args, "--turns")?;
     let horizon =
         flag_u32_opt(args, "--horizon")?.unwrap_or_else(|| profile.default_horizon(domain));
     let war_pace_override = flag_u32_opt(args, "--war-pace")?;
@@ -1980,20 +2381,29 @@ fn cmd_collect(args: &[String]) -> Result<(), String> {
     if rollout_repeats == 0 {
         return Err("--rollout-repeats must be >= 1".to_string());
     }
+    let dagger_beta = flag_f64(args, "--dagger-beta", 0.0)?;
+    if !dagger_beta.is_finite() || !(0.0..=1.0).contains(&dagger_beta) {
+        return Err("--dagger-beta must be finite and in [0.0, 1.0]".to_string());
+    }
+    let (city_ranker, early_prod_ranker, mid_late_prod_ranker, war_ranker, peace_ranker) =
+        load_ranker_flags(args)?;
     let jobs = flag_usize(args, "--jobs", 4)?;
     let out_path = PathBuf::from(
         flag_str(args, "--out").ok_or_else(|| "--out PATH.jsonl is required".to_string())?,
     );
 
     let cfg = WorldConfig {
-        turns_override: None,
+        turns_override,
         war_pace_override,
         rival_moods,
         seat_target_override,
         seat_cheat_level_override,
-        city_ranker: None,
-        prod_ranker: None,
-        war_ranker: None,
+        city_ranker,
+        early_prod_ranker,
+        mid_late_prod_ranker,
+        war_ranker,
+        peace_ranker,
+        dagger_beta,
     };
 
     let started = Instant::now();
@@ -2125,6 +2535,37 @@ fn cmd_collect(args: &[String]) -> Result<(), String> {
                 }
             }
         }
+        DecisionDomain::PeaceTiming => {
+            let per_game = run_parallel(games, jobs, |i| {
+                let seed = start_seed + i as u64;
+                collect_peace_game_decisions(
+                    profile,
+                    seed,
+                    horizon,
+                    &cfg,
+                    max_decisions,
+                    rollout_repeats,
+                )
+            });
+            for mut game_records in per_game {
+                if !game_records.is_empty() {
+                    games_with_decisions += 1;
+                }
+                game_records.sort_by_key(|r| (r.seed, r.turn));
+                for record in game_records {
+                    debug_assert_eq!(record.feature_names.len(), PEACE_TIMING_FEATURE_COUNT);
+                    if record.scripted_target.is_some() {
+                        scripted_war_decisions += 1;
+                    }
+                    total_decisions += 1;
+                    total_candidates += record.candidates.len();
+                    payoff_std_sum += record.candidates.iter().map(|c| c.payoff_std).sum::<f64>();
+                    serde_json::to_writer(&mut writer, &record)
+                        .map_err(|e| format!("serialization failed: {e}"))?;
+                    writeln!(writer).map_err(|e| format!("write failed: {e}"))?;
+                }
+            }
+        }
     }
     writer.flush().map_err(|e| format!("flush failed: {e}"))?;
 
@@ -2168,35 +2609,26 @@ fn cmd_eval(args: &[String]) -> Result<(), String> {
     let profile =
         DeityProfile::parse(flag_str(args, "--profile").unwrap_or("deity-duel-domination"))?;
     let city_ranker_path = flag_str(args, "--city-ranker").or_else(|| flag_str(args, "--ranker"));
+    let early_prod_ranker_path = flag_str(args, "--early-prod-ranker");
+    let mid_late_prod_ranker_path = flag_str(args, "--mid-late-prod-ranker");
     let prod_ranker_path = flag_str(args, "--prod-ranker");
     let war_ranker_path = flag_str(args, "--war-ranker");
+    let peace_ranker_path = flag_str(args, "--peace-ranker");
     let baseline_only = flag_present(args, "--baseline-only");
-    if city_ranker_path.is_none()
-        && prod_ranker_path.is_none()
-        && war_ranker_path.is_none()
+    let (city_ranker, early_prod_ranker, mid_late_prod_ranker, war_ranker, peace_ranker) =
+        load_ranker_flags(args)?;
+    if city_ranker.is_none()
+        && early_prod_ranker.is_none()
+        && mid_late_prod_ranker.is_none()
+        && war_ranker.is_none()
+        && peace_ranker.is_none()
         && !baseline_only
     {
         return Err(
-            "supply --city-ranker/--ranker, --prod-ranker, --war-ranker PATH.json, or --baseline-only"
+            "supply --city-ranker/--ranker, --early-prod-ranker, --mid-late-prod-ranker, --prod-ranker, --war-ranker, --peace-ranker PATH.json, or --baseline-only"
                 .to_string(),
         );
     }
-    let city_ranker = match city_ranker_path {
-        Some(path) => Some(Arc::new(CitySiteRanker::load_path(Path::new(path))?)),
-        None => None,
-    };
-    let prod_ranker = match prod_ranker_path {
-        Some(path) => {
-            let raw =
-                fs::read_to_string(path).map_err(|err| format!("failed to read {path}: {err}"))?;
-            Some(ProdRanker::parse(&raw)?)
-        }
-        None => None,
-    };
-    let war_ranker = match war_ranker_path {
-        Some(path) => Some(Arc::new(WarDecisionRanker::load_path(Path::new(path))?)),
-        None => None,
-    };
 
     let games = flag_usize(args, "--games", 48)?;
     let start_seed = flag_u64(args, "--start-seed", 96_000_000)?;
@@ -2215,19 +2647,24 @@ fn cmd_eval(args: &[String]) -> Result<(), String> {
         seat_target_override: None,
         seat_cheat_level_override: None,
         city_ranker: None,
-        prod_ranker: None,
+        early_prod_ranker: None,
+        mid_late_prod_ranker: None,
         war_ranker: None,
+        peace_ranker: None,
+        dagger_beta: 0.0,
     };
     let treat_cfg = WorldConfig {
         city_ranker,
-        prod_ranker,
+        early_prod_ranker,
+        mid_late_prod_ranker,
         war_ranker,
+        peace_ranker,
         ..ctrl_cfg.clone()
     };
 
     let started = Instant::now();
     eprintln!(
-        "decision_corpus eval: profile={} war_pace={} moods={} games={} seeds={}..{} turns={} jobs={} city_ranker={:?} prod_ranker={:?} war_ranker={:?}",
+        "decision_corpus eval: profile={} war_pace={} moods={} games={} seeds={}..{} turns={} jobs={} city={:?} early_prod={:?} mid_late_prod={:?} prod={:?} war={:?} peace={:?}",
         profile.name(),
         war_pace_pct,
         rival_moods,
@@ -2237,8 +2674,11 @@ fn cmd_eval(args: &[String]) -> Result<(), String> {
         turns,
         jobs,
         city_ranker_path,
+        early_prod_ranker_path,
+        mid_late_prod_ranker_path,
         prod_ranker_path,
         war_ranker_path,
+        peace_ranker_path,
     );
 
     let rows = run_parallel(games, jobs, |i| {
@@ -2325,8 +2765,11 @@ fn cmd_eval(args: &[String]) -> Result<(), String> {
         profile: profile.name().to_string(),
         war_pace_pct,
         city_ranker_path: city_ranker_path.map(str::to_string),
+        early_prod_ranker_path: early_prod_ranker_path.map(str::to_string),
+        mid_late_prod_ranker_path: mid_late_prod_ranker_path.map(str::to_string),
         prod_ranker_path: prod_ranker_path.map(str::to_string),
         war_ranker_path: war_ranker_path.map(str::to_string),
+        peace_ranker_path: peace_ranker_path.map(str::to_string),
         games: rows.len(),
         start_seed,
         turns,
@@ -2450,7 +2893,11 @@ fn cmd_eval(args: &[String]) -> Result<(), String> {
             summary.games,
         );
     }
-    if summary.total_prod_ranker_decisions > 0 || summary.prod_ranker_path.is_some() {
+    if summary.total_prod_ranker_decisions > 0
+        || summary.prod_ranker_path.is_some()
+        || summary.early_prod_ranker_path.is_some()
+        || summary.mid_late_prod_ranker_path.is_some()
+    {
         println!(
             "  prod ranker:    decisions={} overrides={} ({:.1}%) changed_games={}/{}",
             summary.total_prod_ranker_decisions,
@@ -2465,7 +2912,10 @@ fn cmd_eval(args: &[String]) -> Result<(), String> {
             summary.games,
         );
     }
-    if summary.total_war_ranker_decisions > 0 || summary.war_ranker_path.is_some() {
+    if summary.total_war_ranker_decisions > 0
+        || summary.war_ranker_path.is_some()
+        || summary.peace_ranker_path.is_some()
+    {
         println!(
             "  war ranker:     decisions={} overrides={} ({:.1}%) changed_games={}/{}",
             summary.total_war_ranker_decisions,
@@ -2672,5 +3122,74 @@ mod tests {
         assert!(war_win > war_capture);
         assert!(war_capture > war_lost);
         assert!(war_lost > war_dead);
+    }
+
+    #[test]
+    fn dual_prod_peace_and_dagger_schedule_work_simultaneously() {
+        assert_eq!(
+            DecisionDomain::parse("peace-timing").unwrap(),
+            DecisionDomain::PeaceTiming
+        );
+        let early = Arc::new(EarlyProdRanker {
+            schema: EARLY_PROD_RANKER_SCHEMA.into(),
+            feature_names: EARLY_PROD_FEATURE_NAMES
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            feature_means: vec![0.0; EARLY_PROD_FEATURE_NAMES.len()],
+            feature_stds: vec![1.0; EARLY_PROD_FEATURE_NAMES.len()],
+            weights: vec![0.0; EARLY_PROD_FEATURE_NAMES.len()],
+            bias: 0.0,
+            temperature: 1.0,
+            min_margin: 0.25,
+            horizon_turns: 25,
+        });
+        let mid_late = Arc::new(MidLateProdRanker {
+            schema: MID_LATE_PROD_RANKER_SCHEMA.into(),
+            feature_names: MID_LATE_PROD_FEATURE_NAMES
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            feature_means: vec![0.0; MID_LATE_PROD_FEATURE_NAMES.len()],
+            feature_stds: vec![1.0; MID_LATE_PROD_FEATURE_NAMES.len()],
+            weights: vec![0.0; MID_LATE_PROD_FEATURE_NAMES.len()],
+            bias: 0.0,
+            temperature: 1.0,
+            min_margin: 0.25,
+            horizon_turns: 25,
+        });
+        let peace = Arc::new(PeaceTimingRanker {
+            schema: civvis::ai::decision_ranker::PEACE_TIMING_RANKER_SCHEMA.into(),
+            feature_names: PEACE_TIMING_FEATURE_NAMES
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            feature_means: vec![0.0; PEACE_TIMING_FEATURE_COUNT],
+            feature_stds: vec![1.0; PEACE_TIMING_FEATURE_COUNT],
+            weights: vec![0.0; PEACE_TIMING_FEATURE_COUNT],
+            bias: 0.0,
+            temperature: 1.0,
+            min_margin: 0.25,
+        });
+
+        let mut cfg = WorldConfig {
+            early_prod_ranker: Some(early),
+            mid_late_prod_ranker: Some(mid_late),
+            peace_ranker: Some(peace),
+            dagger_beta: 0.5,
+            ..WorldConfig::default()
+        };
+        let attached = (95_000_000..95_000_100)
+            .filter(|&s| cfg.attach_rankers_for_seed(s))
+            .count();
+        assert!(
+            (35..=65).contains(&attached),
+            "DAgger beta=0.5 should attach on ~50% of trajectories, got {attached}/100"
+        );
+        cfg.dagger_beta = 0.0;
+        let (_world, seats) = build_deity_world(DeityProfile::Rhai5Live, 95_000_001, &cfg);
+        assert_eq!(seats[0].inner.ai.early_prod_ranker_stats(), (0, 0));
+        assert_eq!(seats[0].inner.ai.mid_late_prod_ranker_stats(), (0, 0));
+        assert_eq!(seats[0].inner.ai.war_decision_ranker_stats(), (0, 0));
     }
 }

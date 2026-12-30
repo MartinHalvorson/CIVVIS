@@ -269,7 +269,7 @@ local function game(refuse, set, X0)
 			end
 			assert(what == "collect"); g.cleared, g.memory = (g.cleared or 0) + 1, g.stays or 130
 		end,
-		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function() return nil end },
+		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function(owner, id) return g.found and g.found(owner, id) end },
 		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end,
 			IsVictoryEnabled = function(name) assert(not g.odd); return name ~= "VICTORY_CULTURE" end, GetLocalPlayer = function() return g.localPlayer end,
 			GetLocalObserver = function() return g.observer or g.localPlayer end,
@@ -4193,6 +4193,13 @@ end
 g.now = 46; g.frame(0.01)
 assert(g.X.CivvisSoloOpen.close == "timeout")
 
+-- The agent that ends its turn hears that no unit is to be parked any more this turn.
+g = game(); g.toFirst(); g.agent.CivvisQueue = {}
+g.agent.UI.RequestAction("other")
+assert(g.agent.CivvisQueue.handedOverTurn == nil)
+g.agent.UI.RequestAction("end")
+assert(g.X.CivvisSoloOpen.close == "agent" and g.agent.CivvisQueue.handedOverTurn == g.agent.Game.GetCurrentGameTurn())
+
 -- A fight nobody watches releases its strike.
 g = game(); g.toFirst()
 local done, killed = nil, nil
@@ -4202,6 +4209,27 @@ g.agent.CivvisFrames = { pendingStrikes = { [9] = { player = 1, unit = 70, turn 
 fire(g.hooks.fought, 2, 70, 4, 5); fire(g.hooks.fought, 1, 70, 4, 5)
 for _ = 1, 5 do g.frame(0.02) end
 assert(done == 9 and killed == "7:3,4" and g.agent.CivvisFrames.wakeHeld == true)
+-- The interface can still find a unit that was just killed. The core says that it is dead,
+-- so a second shot at its plot is not waited for, whoever struck the blow.
+for _, case in ipairs({
+	{ name = "a late death", unit = 70, death = "IsDelayedDeath", done = 9, killed = "7:3,4" },
+	{ name = "a melee unit's kill", unit = 71, death = "IsDead", killed = "7:5,6" },
+	{ name = "a wounded unit", unit = 70, done = 9 },
+}) do
+	g = game(); g.toFirst(); done, killed = nil, nil
+	local victim = { IsDead = function() return case.death == "IsDead" end, IsDelayedDeath = function() return case.death == "IsDelayedDeath" end,
+		GetX = function() return 5 end, GetY = function() return 6 end }
+	g.found = function(owner, id) assert(owner == 4 and id == 5); return victim end
+	g.agent.CivvisFrames = { pendingStrikes = { [9] = { player = 1, unit = 70, turn = 7, x = 3, y = 4 } },
+		finishStrike = function(ticket) done = ticket end,
+		releaseKilledTarget = function(t, x, y) killed = t .. ":" .. x .. "," .. y end }
+	fire(g.hooks.fought, 1, case.unit, 4, 5)
+	for _ = 1, 5 do g.frame(0.02) end
+	assert(done == case.done and killed == case.killed, case.name)
+end
+g = game(); g.toFirst()
+g.agent.CivvisFrames = { pendingStrikes = {}, finishStrike = function(ticket) done = ticket end,
+	releaseKilledTarget = function(t, x, y) killed = t .. ":" .. x .. "," .. y end }
 -- A final adjacent city blow has one district as its target. A delayed
 -- shot from the same attacker, even on that plot, is not that receipt.
 done, killed = nil, nil

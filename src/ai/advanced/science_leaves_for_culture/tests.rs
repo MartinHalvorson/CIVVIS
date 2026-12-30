@@ -89,6 +89,19 @@ fn with_six_players_and_no_congress_it_stays() {
 }
 
 #[test]
+fn among_ten_it_stays_whatever_else_is_open() {
+    for closed in ["", "religious", "diplomatic"] {
+        let mut g = trailing(10, "prince");
+        match closed {
+            "religious" => g.victory_conditions.religious = false,
+            "diplomatic" => g.victory_conditions.diplomatic = false,
+            _ => {}
+        }
+        assert_eq!(after(&g), VictoryTarget::Science, "{closed} closed");
+    }
+}
+
+#[test]
 fn a_trailing_duel_is_left_for_the_congress_or_culture() {
     let mut g = trailing(2, "prince");
     assert_eq!(after(&g), VictoryTarget::Diplomacy, "every victory open");

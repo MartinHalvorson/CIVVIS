@@ -5456,7 +5456,10 @@ local function parkReadyUnits(player, mayDeferSubmittedHead)
 	-- ran five more full parking sweeps after that host end event.
 	local turn = cfg.CivvisDecides and try(function() return Game.GetCurrentGameTurn(); end, -1) or -1;
 	local function phaseClosed()
-		return turn >= 0 and CivvisQueue ~= nil and CivvisQueue.parkingClosedTurn == turn;
+		-- A rival of the Workshop item has handed its turn over (CivvisSoloSeat.lua). The
+		-- game core then ends all moves that are left itself, in one request.
+		return turn >= 0 and CivvisQueue ~= nil
+			and (CivvisQueue.parkingClosedTurn == turn or CivvisQueue.handedOverTurn == turn);
 	end
 	if cfg.CivvisDecides
 		and (phaseClosed() or try(function() return player:IsTurnActive(); end, nil) == false) then

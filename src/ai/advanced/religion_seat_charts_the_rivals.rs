@@ -146,7 +146,7 @@ pub(crate) const CHARTED_SPARE_CITIES: usize = 1;
 /// pressure reaches ten (`RELIGION_SPREAD_ADJACENT_CITY_DISTANCE`).
 pub(super) const CHARTING_RADIUS: i32 = 9;
 
-/// The unexplored tiles tried for a route, nearest the rival's city first.
+/// The first reachable unexplored tiles, nearest the rival's city first.
 /// A unit takes one of them by its id, so a corps fans out instead of
 /// queueing for one tile.
 const CHARTING_ROUTE_TRIES: usize = 8;
@@ -445,6 +445,48 @@ impl AdvancedAi {
     }
 }
 
+/// Rank by distance to the city, then distance from it, then tile.
+/// Cities equally far from the unit must share one list. Once we have
+/// eight routes, no ground near a more distant city can enter that list.
+fn charting_choices(
+    g: &Game,
+    origin: Pos,
+    anchors: &[Pos],
+    mut open: impl FnMut(Pos) -> bool,
+    mut reachable: impl FnMut(Pos) -> bool,
+) -> Vec<Pos> {
+    let mut cities: Vec<_> = anchors.iter().map(|&p| (g.wdist(origin, p), p)).collect();
+    cities.sort_unstable();
+    let mut candidates = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut near = Vec::new();
+    for group in cities.chunk_by(|a, b| a.0 == b.0) {
+        for &(_, anchor) in group {
+            g.map.for_each_disk(anchor, CHARTING_RADIUS, |p| {
+                if open(p)
+                    && g.map
+                        .get(p)
+                        .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
+                {
+                    candidates.push((g.wdist(anchor, p), p));
+                }
+            });
+        }
+        candidates.sort_unstable();
+        for (_, p) in candidates.drain(..) {
+            // A tile shared by disks, or visited twice across the seam,
+            // gets just one route check, even when that check fails.
+            if seen.insert(p) && reachable(p) {
+                near.push(p);
+                if near.len() == CHARTING_ROUTE_TRIES {
+                    return near;
+                }
+            }
+        }
+    }
+    near
+}
+
 impl AdvancedAi {
     /// Where a charting spreader sails when no dry ground it knows of is left
     /// to chart and a major is still unmet or under-charted: the fog an
@@ -493,7 +535,7 @@ impl AdvancedAi {
         religion: &str,
         offensive: bool,
     ) -> bool {
-        let Some(goal) = self.religion_seat_charting_goal(g, pid, uid, religion, offensive) else {
+        let Some((goal, raiders)) = self.charting_course(g, pid, uid, religion, offensive) else {
             return false;
         };
         think!(self.journal(), Faith, Decision,
@@ -501,7 +543,8 @@ impl AdvancedAi {
             "religion-seat-charts-the-rivals: nothing we know is left to convert and a rival holds cities we have not seen; a religious unit crosses closed borders and the sea, so it makes for unexplored ground {} tiles away",
             g.wdist(g.units[&uid].pos, goal));
         let stop = self.charting_stop_range(g, uid, goal);
-        self.religious_step_toward_range(g, pid, uid, goal, stop)
+        let ctx = self.march_with_raiders(g, pid, uid, Some(raiders));
+        self.religious_step_toward_range_with_context(g, pid, uid, goal, stop, &ctx)
     }
 
     /// Cap the extra scouts by what the remaining units can actually cover.
@@ -592,6 +635,20 @@ impl AdvancedAi {
         religion: &str,
         offensive: bool,
     ) -> Option<Pos> {
+        self.charting_course(g, pid, uid, religion, offensive)
+            .map(|(goal, _)| goal)
+    }
+
+    /// Pass the raiders used for this goal straight to its first step.
+    /// Only the position stays in charting_goals across moves.
+    fn charting_course(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        religion: &str,
+        offensive: bool,
+    ) -> Option<(Pos, Vec<BarbarianCaptureThreat>)> {
         if !offensive
             || !self.religion_seat_charts_the_rivals_active(g, pid)
             || g.players[pid].religion.as_deref() != Some(religion)
@@ -607,7 +664,6 @@ impl AdvancedAi {
         };
         let mut unlocated = false;
         let mut all_anchors: Vec<Pos> = Vec::new();
-        let mut candidates: Vec<(i32, i32, Pos)> = Vec::new();
         {
             let seat = &g.players[pid];
             for rival in g.players.iter().filter(|rival| {
@@ -619,36 +675,20 @@ impl AdvancedAi {
                     && !self.religion_campaign_releases_civ(g, rival.id, religion)
                     && BasicAi::rival_is_under_charted(g, pid, rival.id)
             }) {
-                let mut anchors: Vec<Pos> = g.cities.with_ids_for_owner(rival.id, |cids| {
-                    cids.iter()
-                        .filter_map(|cid| {
-                            let pos = g.cities[cid].pos;
-                            seat.explored.contains(&pos).then_some(pos)
-                        })
-                        .collect()
+                let before = all_anchors.len();
+                g.cities.with_ids_for_owner(rival.id, |cids| {
+                    all_anchors.extend(cids.iter().filter_map(|cid| {
+                        let pos = g.cities[cid].pos;
+                        seat.explored.contains(&pos).then_some(pos)
+                    }));
                 });
-                anchors.extend(
+                all_anchors.extend(
                     seat.remembered_cities
                         .values()
                         .filter(|city| city.owner == rival.id && !g.cities.contains_key(&city.id))
                         .map(|city| city.pos),
                 );
-                unlocated |= anchors.is_empty();
-                all_anchors.extend(anchors.iter().copied());
-                for anchor in anchors {
-                    let reach = g.wdist(origin, anchor);
-                    candidates.extend(
-                        g.wdisk(anchor, CHARTING_RADIUS)
-                            .into_iter()
-                            .filter(|position| open(*position))
-                            .filter(|position| {
-                                g.map.get(*position).is_some_and(|tile| {
-                                    g.rules.is_passable(tile) && !g.rules.is_water(tile)
-                                })
-                            })
-                            .map(|position| (reach, g.wdist(anchor, position), position)),
-                    );
-                }
+                unlocated |= all_anchors.len() == before;
             }
         }
         let unmet = g.players.iter().any(|rival| {
@@ -677,19 +717,13 @@ impl AdvancedAi {
                         .iter()
                         .any(|anchor| g.wdist(*anchor, *goal) <= CHARTING_RADIUS))
         }) {
-            return Some(goal);
+            return Some((goal, threats));
         }
-        // The rival city nearest this unit first, then the unexplored ground
-        // nearest that city: into the rival's land, not round the edge of ours.
-        candidates.sort();
-        let mut seen = BTreeSet::new();
-        let near: Vec<Pos> = candidates
-            .iter()
-            .map(|(_, _, position)| *position)
-            .filter(|position| seen.insert(*position))
-            .filter(|position| g.route_step(uid, *position, 0).is_some())
-            .take(CHARTING_ROUTE_TRIES)
-            .collect();
+        // A unit keeping its goal only needs the cities above. Wait to
+        // search the ground around each city until the goal falls through.
+        let near = charting_choices(g, origin, &all_anchors, open, |p| {
+            g.route_step(uid, p, 0).is_some()
+        });
         let goal = if near.is_empty() {
             self.far_shore_goal(g, pid, uid, &threats)
                 .or_else(|| {
@@ -712,7 +746,7 @@ impl AdvancedAi {
                 goals.remove(&uid);
             }
         }
-        goal
+        goal.map(|destination| (destination, threats))
     }
 }
 

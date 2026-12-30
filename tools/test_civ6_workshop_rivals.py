@@ -261,7 +261,9 @@ class RivalsBuild(unittest.TestCase):
         self.assertIn("For your first game", modinfo)
         bonus_sql = (rivals.SOURCE / "CivvisBonusOptions.sql").read_text(encoding="utf-8")
         self.assertIn("First game? Try Lv 4 (Prince) - No bonuses", bonus_sql)
+        self.assertIn("CIVVIS beats Lv 8 Deity with zero AI bonuses", bonus_sql)
         self.assertIn("Recommended first game.", bonus_sql)
+        self.assertIn("Pure CIVVIS strategy proven beating Lv 8 Deity with zero AI cheats", bonus_sql)
         self.assertTrue(bonus_sql.isascii(), "Keep CivvisBonusOptions.sql ASCII-safe for every Civ VI font")
         self.assertIn("RomanHoliday's AI Rework / RHAI", rivals.DESCRIPTION)
         self.assertIn("no modded units, civs, or balance changes", rivals.DESCRIPTION)
@@ -278,8 +280,13 @@ class RivalsBuild(unittest.TestCase):
         self.assertIn("Same adaptive planner as JackOfAllTrades; founds new cities wherever another city pays back its cost.", report)
         self.assertIn("Adaptive expansion playbook that founds new cities wherever they pay back their cost.", report)
         self.assertNotIn("Aggressive expansion playbook", report)
-        self.assertIn("Normal Civ VI rules; zero hidden cheats.", report)
+        self.assertEqual(report.count("Normal Civ VI rules; zero hidden cheats."), 2)
+        self.assertIn("Open CIVVIS AI fix status, offline Your Elo, Victory pace, and all 8 strategy playbooks.", report)
+        self.assertNotIn("follows a rival religion", report)
         self.assertNotIn("Claim contested land early with aggressive Settlers", report)
+        player_elo = (rivals.SOURCE / "PlayerElo.lua").read_text(encoding="utf-8")
+        self.assertTrue(player_elo.isascii(), "Keep PlayerElo.lua ASCII-safe for every Civ VI font")
+        self.assertIn("Stays offline. Full breakdown: Reports (top-right) / Global / CIVVIS / Your Elo", player_elo)
 
     SETUP_TABLES = """
                 CREATE TABLE Parameters(
@@ -1543,6 +1550,41 @@ class NativeLists(unittest.TestCase):
                     "CIVVIS_FEARS_LEADER_MOD_ALT_ROME",
                 },
             )
+
+    def test_mp_determinism_and_autosave_rewind_safety(self):
+        work_lua = (rivals.SOURCE / "Work.lua").read_text(encoding="utf-8")
+        cities_lua = (rivals.SOURCE / "Cities.lua").read_text(encoding="utf-8")
+        cards_lua = (rivals.SOURCE / "Cards.lua").read_text(encoding="utf-8")
+        crew_lua = (rivals.SOURCE / "Crew.lua").read_text(encoding="utf-8")
+        settle_lua = (rivals.SOURCE / "Settle.lua").read_text(encoding="utf-8")
+        deals_lua = (rivals.SOURCE / "Deals.lua").read_text(encoding="utf-8")
+
+        # 1. Work.lua: pantheon ties break deterministically by lowest Belief Index,
+        # and denied/barred caches clear on autosave rewind.
+        self.assertIn("value == best and choice and row.Index < choice.Index", work_lua)
+        self.assertIn("if turn and denied._turn and turn < denied._turn then denied = {} end", work_lua)
+        self.assertIn("if turn and barred._turn and turn < barred._turn then barred = {} end", work_lua)
+
+        # 2. Cities.lua: powerPlants is an ordered array (no pairs(powerPlants) hash walk
+        # or overwriting an active power plant), Statue placement picks lowest plot index
+        # instead of arbitrary next(), and holdOn/directCities purge future-turn caches on rewind.
+        self.assertNotIn(" in pairs(powerPlants)", cities_lua)
+        self.assertIn(" in ipairs(powerPlants)", cities_lua)
+        self.assertIn('{"BUILDING_COAL_POWER_PLANT", "RESOURCE_COAL"}', cities_lua)
+        self.assertNotIn("next(offer and offer[CityOperationResults.PLOTS]", cities_lua)
+        self.assertIn("if now < last.turn then", cities_lua)
+        self.assertIn("if now and citiesTurn and now < citiesTurn then", cities_lua)
+
+        # 3. Cards.lua: 0-indexed policy slots iterate 0..total-1 instead of pairs(slots).
+        self.assertNotIn(" in pairs(slots)", cards_lua)
+
+        # 4. Crew.lua, Settle.lua & Deals.lua: autosave rewind purges future-turn state.
+        self.assertIn("if own.turn and turn < own.turn then", crew_lua)
+        self.assertIn("if crewTurn and turn < crewTurn then refused, aims, sent = {}, {}, {} end", crew_lua)
+        self.assertIn("counted[id].turn <= turn", settle_lua)
+        self.assertIn("if settleTurn and turn < settleTurn then", settle_lua)
+        self.assertIn("value == best.value and place.index < best.index", settle_lua)
+        self.assertIn("asked, vetoed, dealTurn = {}, {}, turn", deals_lua)
 
 
 if __name__ == "__main__":
