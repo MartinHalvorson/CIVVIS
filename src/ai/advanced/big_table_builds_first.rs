@@ -10,7 +10,9 @@
 //! 8,769 and 22.5% of 8,612.
 //!
 //! So where the opening would be Culture, such a seat plays that plan instead: no
-//! race until turn 120 Online, then Science.
+//! race until turn 120 Online, then Science. That holds beside named players too,
+//! where the line-up sends the seats off Culture to a race they all share
+//! (`reads_the_line_up.rs`). One that it leaves Religion to plays for Religion.
 
 use super::*;
 
@@ -26,14 +28,34 @@ impl AdvancedAi {
         pid: usize,
         opening: VictoryTarget,
     ) -> bool {
-        let builds = opening == VictoryTarget::Culture
+        let Some(rivals) = Self::rivals_without_teams(g, pid) else {
+            return false;
+        };
+        let majors = rivals + 1;
+        let builds = majors >= BIG_TABLE
             && g.victory_conditions.science
             && Self::on_level_terms(g)
-            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals + 1 >= BIG_TABLE);
+            && (opening == VictoryTarget::Culture
+                || self.was_sent_off_culture(g, pid, majors, opening));
         if builds {
             self.play_industry_first();
         }
         builds
+    }
+
+    /// Whether this seat's place deals it Culture and the line-up gave it `opening`
+    /// instead, a race it shares with every other free seat.
+    fn was_sent_off_culture(
+        &self,
+        g: &Game,
+        pid: usize,
+        majors: usize,
+        opening: VictoryTarget,
+    ) -> bool {
+        !self.line_up.is_empty()
+            && !g.is_human_seat(pid)
+            && opening != VictoryTarget::Religion
+            && Self::split_opening(g, pid, majors) == Some(VictoryTarget::Culture)
     }
 }
 
