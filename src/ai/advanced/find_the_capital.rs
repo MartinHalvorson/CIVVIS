@@ -100,14 +100,28 @@ impl AdvancedAi {
 
     /// The passage price the border-buy lane may pay `seat` for Open Borders:
     /// [`FIND_CAPITAL_PASSAGE_GOLD`] while we are at peace with a rival whose
-    /// needed capital we have never seen or with the Science racer
-    /// ([`Self::passage_racer`]), `None` otherwise (the lane keeps the
-    /// engine's own book).
+    /// needed capital we have never seen, with the Science racer
+    /// ([`Self::passage_racer`]), or — under `racer-chart-buys-the-passage`
+    /// past Online turn 80 — with a met major neighbour blocking transit while
+    /// [`Self::denial_racer`] charts an unseen Science racer; `None` otherwise
+    /// (the lane keeps the engine's own book).
     pub fn find_the_capital_passage_gold(&self, g: &Game, pid: usize, seat: usize) -> Option<f64> {
+        let racer_transit = seat != pid
+            && g.players
+                .get(seat)
+                .is_some_and(|player| player.alive && player.is_major())
+            && g.has_met(pid, seat)
+            && g.turn
+                >= super::city_state_harvest::harvest_floor(
+                    g,
+                    super::passage_waits_past_the_opening::PASSAGE_OPENING_ONLINE_TURNS,
+                )
+            && self.racer_chart_waiver(g, pid).is_some();
         (!g.is_at_war(pid, seat)
             && (self.hunted_rivals(g, pid).contains(&seat)
-                || self.passage_racer(g, pid) == Some(seat)))
-        .then_some(FIND_CAPITAL_PASSAGE_GOLD)
+                || self.passage_racer(g, pid) == Some(seat)
+                || racer_transit))
+            .then_some(FIND_CAPITAL_PASSAGE_GOLD)
     }
 
     /// The rivals the hunt aims at: those [`Self::unfound_capital_rivals`]

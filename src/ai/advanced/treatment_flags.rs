@@ -4492,9 +4492,10 @@ impl AdvancedAi {
     /// Opt-in gene `settler-shelters-from-the-war-2`, version two of
     /// `settler-shelters-from-the-war`; see
     /// `advanced/settler_shelters_from_the_war.rs`. A seat plays one version,
-    /// so this turns version one off.
+    /// so this turns version three off as well.
     pub fn enable_settler_shelters_from_the_war_2(&mut self) {
         self.settler_shelters_from_the_war_2 = true;
+        self.settler_shelters_from_the_war_3 = false;
     }
 
     /// The twin of `enable_settler_shelters_from_the_war_2`.
