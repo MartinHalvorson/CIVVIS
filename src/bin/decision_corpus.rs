@@ -1,5 +1,5 @@
 //! Deity counterfactual corpus collector and unseen paired A/B evaluator for
-//! fog-honest decision rankers (`city-site`, `early-prod-queue`, and `war-go-no-go`).
+//! fog-honest decision rankers for city sites, production queues and war.
 //!
 //! Uses the shared `civvis::rival_war_pace` (`PacedSeat` + `rival_army`) and
 //! `civvis::host_tactics` (`HostTacticsSeat`, `RHAI_RATES`, `FIRAXIS_RATES`)
@@ -22,12 +22,14 @@
 //!      in turns `1..=60`, pins each strategic-bucket candidate (Settler,
 //!      Military, Walls, District, Building, Civilian) until completion, and
 //!      rolls forward `H` turns (default 40).
+//!    - `--domain mid-late-prod-queue` samples idle cities from turn 61
+//!      using the 28 mid/late features and the same matched rollouts.
 //!    - `--domain war-go-no-go`: clones at eligible war-readiness / declaration
 //!      checkpoints (`--trigger general|declaration`), intervenes for one turn
 //!      (`StayAtPeace` vs `Declare(rival)`), and rolls forward `H` turns
 //!      (default 40).
 //! 2. `eval`: loads optional schema-validated `CitySiteRanker` (`--city-ranker`
-//!    / `--ranker`), `EarlyProdRanker` (`--prod-ranker`), and/or
+//!    / `--ranker`), either production ranker (`--prod-ranker`), and/or
 //!    `WarDecisionRanker` (`--war-ranker`) JSON artifacts and plays exact
 //!    paired Deity maps on unseen seeds.
 
@@ -40,13 +42,14 @@ use std::time::Instant;
 
 use civvis::ai::decision_ranker::{
     extract_city_site_features, extract_war_peace_features, extract_war_target_features,
-    CitySiteFeatures, CitySiteRanker, EarlyProdRanker, WarDecisionOverride, WarDecisionRanker,
-    EARLY_PROD_FEATURE_COUNT, EARLY_PROD_FEATURE_NAMES, EARLY_PROD_MAX_TURN, FEATURE_COUNT,
-    FEATURE_NAMES, WAR_FEATURE_COUNT, WAR_FEATURE_NAMES,
+    CitySiteFeatures, CitySiteRanker, EarlyProdRanker, MidLateProdRanker, WarDecisionOverride,
+    WarDecisionRanker, EARLY_PROD_FEATURE_NAMES, EARLY_PROD_MAX_TURN, EARLY_PROD_RANKER_SCHEMA,
+    FEATURE_COUNT, FEATURE_NAMES, MID_LATE_PROD_FEATURE_NAMES, MID_LATE_PROD_MIN_TURN,
+    MID_LATE_PROD_RANKER_SCHEMA, WAR_FEATURE_COUNT, WAR_FEATURE_NAMES,
 };
 use civvis::ai::player::{parse_targets, target_for};
 use civvis::ai::{AdvancedAi, Ai, VictoryTarget};
-use civvis::game::{Action, Game, GameOptions, RivalYieldCurve, VictoryConditions};
+use civvis::game::{Action, Game, GameOptions, Item, RivalYieldCurve, VictoryConditions};
 use civvis::host_tactics::{HostTactics, HostTacticsSeat, FIRAXIS_RATES, RHAI_RATES};
 use civvis::rival_war_pace::{rollout_seed_offset, Pace, PacedSeat};
 use civvis::setup::{GameSpeed, MapScript};
@@ -99,7 +102,7 @@ impl DeityProfile {
 
     fn default_horizon(self, domain: DecisionDomain) -> u32 {
         match domain {
-            DecisionDomain::WarGoNoGo | DecisionDomain::EarlyProdQueue => 40,
+            DecisionDomain::WarGoNoGo | DecisionDomain::Production(_) => 40,
             DecisionDomain::CitySite => match self {
                 Self::Rhai5Live => 40,
                 Self::DeityNoDiploReligion | Self::DeityDominationActive => 45,
@@ -121,7 +124,7 @@ impl DeityProfile {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DecisionDomain {
     CitySite,
-    EarlyProdQueue,
+    Production(ProdPhase),
     WarGoNoGo,
 }
 
@@ -129,10 +132,11 @@ impl DecisionDomain {
     fn parse(raw: &str) -> Result<Self, String> {
         match raw {
             "city-site" => Ok(Self::CitySite),
-            "early-prod-queue" => Ok(Self::EarlyProdQueue),
+            "early-prod-queue" => Ok(Self::Production(ProdPhase::Early)),
+            "mid-late-prod-queue" => Ok(Self::Production(ProdPhase::MidLate)),
             "war-go-no-go" => Ok(Self::WarGoNoGo),
             other => Err(format!(
-                "unknown --domain {other:?}; use city-site|early-prod-queue|war-go-no-go"
+                "unknown --domain {other:?}; use city-site|early-prod-queue|mid-late-prod-queue|war-go-no-go"
             )),
         }
     }
@@ -140,14 +144,15 @@ impl DecisionDomain {
     fn name(self) -> &'static str {
         match self {
             Self::CitySite => "city-site",
-            Self::EarlyProdQueue => "early-prod-queue",
+            Self::Production(ProdPhase::Early) => "early-prod-queue",
+            Self::Production(ProdPhase::MidLate) => "mid-late-prod-queue",
             Self::WarGoNoGo => "war-go-no-go",
         }
     }
 
     fn default_candidates(self) -> usize {
         match self {
-            Self::EarlyProdQueue => 6,
+            Self::Production(_) => 6,
             Self::CitySite | Self::WarGoNoGo => 4,
         }
     }
@@ -178,6 +183,107 @@ impl WarTrigger {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProdPhase {
+    Early,
+    MidLate,
+}
+
+struct ProdChoice {
+    item: Item,
+    bucket: &'static str,
+    role: String,
+    heuristic_score: f64,
+    scripted_rank: usize,
+    features: Vec<f64>,
+}
+
+impl ProdPhase {
+    fn turns(self, last: u32) -> std::ops::RangeInclusive<u32> {
+        match self {
+            Self::Early => 1..=last.min(EARLY_PROD_MAX_TURN),
+            Self::MidLate => MID_LATE_PROD_MIN_TURN..=last,
+        }
+    }
+
+    fn schema(self) -> (&'static str, &'static [&'static str]) {
+        match self {
+            Self::Early => ("civvis-early-prod-corpus-v1", &EARLY_PROD_FEATURE_NAMES),
+            Self::MidLate => (
+                "civvis-mid-late-prod-corpus-v1",
+                &MID_LATE_PROD_FEATURE_NAMES,
+            ),
+        }
+    }
+
+    // Both probes choose candidates on the player's view. Convert their
+    // differently sized feature arrays only at the corpus boundary.
+    fn probe(
+        self,
+        ai: &AdvancedAi,
+        view: &Game,
+        cid: u32,
+        limit: usize,
+    ) -> Option<(Item, Vec<ProdChoice>)> {
+        match self {
+            Self::Early => {
+                let (expert, choices) = ai.probe_early_prod_decision(view, 0, cid, limit)?;
+                let pool = choices
+                    .into_iter()
+                    .map(|c| ProdChoice {
+                        item: c.item,
+                        bucket: c.bucket.as_str(),
+                        role: c.role,
+                        heuristic_score: c.heuristic_score,
+                        scripted_rank: c.scripted_rank,
+                        features: c.features.values.to_vec(),
+                    })
+                    .collect();
+                Some((expert, pool))
+            }
+            Self::MidLate => {
+                let (expert, choices) = ai.probe_mid_late_prod_decision(view, 0, cid, limit)?;
+                let pool = choices
+                    .into_iter()
+                    .map(|c| ProdChoice {
+                        item: c.item,
+                        bucket: c.bucket.as_str(),
+                        role: c.role,
+                        heuristic_score: c.heuristic_score,
+                        scripted_rank: c.scripted_rank,
+                        features: c.features.values.to_vec(),
+                    })
+                    .collect();
+                Some((expert, pool))
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+enum ProdRanker {
+    Early(Arc<EarlyProdRanker>),
+    MidLate(Arc<MidLateProdRanker>),
+}
+
+impl ProdRanker {
+    fn parse(raw: &str) -> Result<Self, String> {
+        #[derive(Deserialize)]
+        struct Header {
+            schema: String,
+        }
+        let header: Header =
+            serde_json::from_str(raw).map_err(|err| format!("invalid production ranker: {err}"))?;
+        match header.schema.as_str() {
+            EARLY_PROD_RANKER_SCHEMA => Ok(Self::Early(Arc::new(EarlyProdRanker::from_json(raw)?))),
+            MID_LATE_PROD_RANKER_SCHEMA => {
+                Ok(Self::MidLate(Arc::new(MidLateProdRanker::from_json(raw)?)))
+            }
+            other => Err(format!("unsupported production ranker schema {other:?}")),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 struct WorldConfig {
     turns_override: Option<u32>,
@@ -186,7 +292,7 @@ struct WorldConfig {
     seat_target_override: Option<String>,
     seat_cheat_level_override: Option<usize>,
     city_ranker: Option<Arc<CitySiteRanker>>,
-    prod_ranker: Option<Arc<EarlyProdRanker>>,
+    prod_ranker: Option<ProdRanker>,
     war_ranker: Option<Arc<WarDecisionRanker>>,
 }
 
@@ -236,7 +342,7 @@ struct DecisionRecord {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct EarlyProdCandidateOutcome {
+struct ProdCandidateOutcome {
     item: String,
     bucket: String,
     role: String,
@@ -261,7 +367,7 @@ struct EarlyProdCandidateOutcome {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct EarlyProdDecisionRecord {
+struct ProdDecisionRecord {
     schema: String,
     profile: String,
     seed: u64,
@@ -274,7 +380,7 @@ struct EarlyProdDecisionRecord {
     #[serde(default = "default_one")]
     rollout_repeats: usize,
     feature_names: Vec<String>,
-    candidates: Vec<EarlyProdCandidateOutcome>,
+    candidates: Vec<ProdCandidateOutcome>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -640,8 +746,10 @@ fn build_deity_world(profile: DeityProfile, seed: u64, cfg: &WorldConfig) -> (Ga
             if let Some(ref r) = cfg.city_ranker {
                 ai.set_city_site_ranker(Some(Arc::clone(r)));
             }
-            if let Some(ref r) = cfg.prod_ranker {
-                ai.set_early_prod_ranker(Some(Arc::clone(r)));
+            match &cfg.prod_ranker {
+                Some(ProdRanker::Early(r)) => ai.set_early_prod_ranker(Some(Arc::clone(r))),
+                Some(ProdRanker::MidLate(r)) => ai.set_mid_late_prod_ranker(Some(Arc::clone(r))),
+                None => {}
             }
             if let Some(ref r) = cfg.war_ranker {
                 ai.set_war_decision_ranker(Some(Arc::clone(r)));
@@ -811,9 +919,9 @@ fn compute_horizon_payoff(
 }
 
 /// Composite win-, survival-, and early-tempo-aligned horizon utility for one
-/// counterfactual early-production-queue rollout. Higher is strictly better for seat 0.
+/// counterfactual production-queue rollout. Higher is strictly better for seat 0.
 #[allow(clippy::too_many_arguments)]
-fn compute_early_prod_horizon_payoff(
+fn compute_prod_horizon_payoff(
     won: bool,
     survived: bool,
     cities_lost_delta: i32,
@@ -1155,7 +1263,8 @@ fn collect_game_decisions(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn collect_early_prod_game_decisions(
+fn collect_prod_game_decisions(
+    phase: ProdPhase,
     profile: DeityProfile,
     seed: u64,
     horizon: u32,
@@ -1163,20 +1272,18 @@ fn collect_early_prod_game_decisions(
     max_decisions: usize,
     max_candidates: usize,
     rollout_repeats: usize,
-) -> Vec<EarlyProdDecisionRecord> {
+) -> Vec<ProdDecisionRecord> {
     let repeats = rollout_repeats.max(1);
     let (mut world, mut seats) = build_deity_world(profile, seed, cfg);
     let mut records = Vec::new();
     let mut last_sampled_turn: u32 = 0;
 
-    while world.winner.is_none()
-        && world.turn <= world.max_turns
-        && world.turn <= EARLY_PROD_MAX_TURN
-        && records.len() < max_decisions
-    {
+    let turns = phase.turns(world.max_turns);
+    let (schema, names) = phase.schema();
+    while world.winner.is_none() && world.turn <= *turns.end() && records.len() < max_decisions {
         if world.current == 0
             && world.players[0].alive
-            && world.turn >= 1
+            && turns.contains(&world.turn)
             && (last_sampled_turn == 0 || world.turn >= last_sampled_turn.saturating_add(6))
         {
             let idle_cities: Vec<u32> = world
@@ -1186,10 +1293,8 @@ fn collect_early_prod_game_decisions(
                 .collect();
             if let Some(&cid) = idle_cities.first() {
                 let view = world.player_decision_view(0);
-                if let Some((scripted_item, candidates)) = seats[0]
-                    .inner
-                    .ai
-                    .probe_early_prod_decision(&view, 0, cid, max_candidates)
+                if let Some((scripted_item, candidates)) =
+                    phase.probe(&seats[0].inner.ai, &view, cid, max_candidates)
                 {
                     let decision_turn = world.turn;
                     last_sampled_turn = decision_turn;
@@ -1238,7 +1343,7 @@ fn collect_early_prod_game_decisions(
                             let (prod_pt, sci_pt) = seat0_yields(&sim);
                             let cities_owned = own_after.len();
                             let end_turn = sim.reported_turn();
-                            let p = compute_early_prod_horizon_payoff(
+                            let p = compute_prod_horizon_payoff(
                                 won,
                                 survived,
                                 cities_lost_delta,
@@ -1268,13 +1373,13 @@ fn collect_early_prod_game_decisions(
                         let r_f = repeats as f64;
                         let (payoff, payoff_std, payoff_spread) =
                             summarize_repeat_payoffs(&repeat_payoffs);
-                        outcomes.push(EarlyProdCandidateOutcome {
+                        outcomes.push(ProdCandidateOutcome {
                             item: format!("{:?}", cand.item),
-                            bucket: cand.bucket.as_str().to_string(),
+                            bucket: cand.bucket.to_string(),
                             role: cand.role,
                             heuristic_score: cand.heuristic_score,
                             scripted_rank: cand.scripted_rank,
-                            features: cand.features.values.to_vec(),
+                            features: cand.features,
                             survived: survived_count * 2 >= repeats,
                             won: won_count * 2 >= repeats,
                             cities_lost_delta: ((lost_delta_sum as f64 / r_f).round()) as i32,
@@ -1291,8 +1396,8 @@ fn collect_early_prod_game_decisions(
                         });
                     }
 
-                    records.push(EarlyProdDecisionRecord {
-                        schema: "civvis-early-prod-corpus-v1".to_string(),
+                    records.push(ProdDecisionRecord {
+                        schema: schema.to_string(),
                         profile: profile.name().to_string(),
                         seed,
                         turn: decision_turn,
@@ -1302,10 +1407,7 @@ fn collect_early_prod_game_decisions(
                         scripted_item: format!("{scripted_item:?}"),
                         horizon,
                         rollout_repeats: repeats,
-                        feature_names: EARLY_PROD_FEATURE_NAMES
-                            .iter()
-                            .map(|s| s.to_string())
-                            .collect(),
+                        feature_names: names.iter().map(|s| s.to_string()).collect(),
                         candidates: outcomes,
                     });
                 }
@@ -1734,8 +1836,10 @@ fn play_eval_leg(profile: DeityProfile, seed: u64, cfg: &WorldConfig) -> SeatEva
         .map(|s| s.inner.declared.len() as u32)
         .sum();
     let (ranker_decisions, ranker_overrides) = seats[0].inner.ai.city_site_ranker_stats();
-    let (prod_ranker_decisions, prod_ranker_overrides) =
-        seats[0].inner.ai.early_prod_ranker_stats();
+    let (prod_ranker_decisions, prod_ranker_overrides) = match &cfg.prod_ranker {
+        Some(ProdRanker::MidLate(_)) => seats[0].inner.ai.mid_late_prod_ranker_stats(),
+        _ => seats[0].inner.ai.early_prod_ranker_stats(),
+    };
     let (war_ranker_decisions, war_ranker_overrides) =
         seats[0].inner.ai.war_decision_ranker_stats();
     SeatEvalOutcome {
@@ -1955,10 +2059,11 @@ fn cmd_collect(args: &[String]) -> Result<(), String> {
                 }
             }
         }
-        DecisionDomain::EarlyProdQueue => {
+        DecisionDomain::Production(phase) => {
             let per_game = run_parallel(games, jobs, |i| {
                 let seed = start_seed + i as u64;
-                collect_early_prod_game_decisions(
+                collect_prod_game_decisions(
+                    phase,
                     profile,
                     seed,
                     horizon,
@@ -1974,7 +2079,10 @@ fn cmd_collect(args: &[String]) -> Result<(), String> {
                 }
                 game_records.sort_by_key(|r| (r.seed, r.turn, r.city_id));
                 for record in game_records {
-                    debug_assert_eq!(record.feature_names.len(), EARLY_PROD_FEATURE_COUNT);
+                    debug_assert!(record
+                        .candidates
+                        .iter()
+                        .all(|c| c.features.len() == record.feature_names.len()));
                     total_decisions += 1;
                     total_candidates += record.candidates.len();
                     payoff_std_sum += record.candidates.iter().map(|c| c.payoff_std).sum::<f64>();
@@ -2078,7 +2186,11 @@ fn cmd_eval(args: &[String]) -> Result<(), String> {
         None => None,
     };
     let prod_ranker = match prod_ranker_path {
-        Some(path) => Some(Arc::new(EarlyProdRanker::load_path(Path::new(path))?)),
+        Some(path) => {
+            let raw =
+                fs::read_to_string(path).map_err(|err| format!("failed to read {path}: {err}"))?;
+            Some(ProdRanker::parse(&raw)?)
+        }
         None => None,
     };
     let war_ranker = match war_ranker_path {
@@ -2390,7 +2502,7 @@ fn main() {
         Some("collect") => cmd_collect(&args[1..]),
         Some("eval") => cmd_eval(&args[1..]),
         _ => Err(
-            "usage: decision_corpus <collect|eval> --profile <rhai-5-live|deity-no-diplo-religion|deity-duel-domination|deity-domination-active> [--domain city-site|early-prod-queue|war-go-no-go] [--trigger general|declaration] [--rollout-repeats R] ..."
+            "usage: decision_corpus <collect|eval> --profile <rhai-5-live|deity-no-diplo-religion|deity-duel-domination|deity-domination-active> [--domain city-site|early-prod-queue|mid-late-prod-queue|war-go-no-go] [--trigger general|declaration] [--rollout-repeats R] ..."
                 .to_string(),
         ),
     };
@@ -2403,6 +2515,45 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn production_phases_match_the_runtime_turn_boundary_and_model_schema() {
+        for (domain, phase, schema, width) in [
+            (
+                "early-prod-queue",
+                ProdPhase::Early,
+                EARLY_PROD_RANKER_SCHEMA,
+                32,
+            ),
+            (
+                "mid-late-prod-queue",
+                ProdPhase::MidLate,
+                MID_LATE_PROD_RANKER_SCHEMA,
+                28,
+            ),
+        ] {
+            let parsed = DecisionDomain::parse(domain).unwrap();
+            assert_eq!(parsed, DecisionDomain::Production(phase));
+            assert_eq!(parsed.name(), domain);
+            assert_eq!(phase.turns(120).contains(&60), phase == ProdPhase::Early);
+            assert_eq!(phase.turns(120).contains(&61), phase == ProdPhase::MidLate);
+            let (corpus, names) = phase.schema();
+            assert_eq!(corpus, schema.replace("ranker-v2", "corpus-v1"));
+            assert_eq!(names.len(), width);
+            let mut artifact = serde_json::json!({
+                "schema": schema, "feature_names": names, "weights": vec![0.0; width],
+                "feature_means": vec![0.0; width], "feature_stds": vec![1.0; width],
+                "temperature": 1.0, "min_margin": 0.2, "horizon_turns": 25,
+            });
+            let ranker = ProdRanker::parse(&artifact.to_string()).unwrap();
+            assert_eq!(
+                matches!(ranker, ProdRanker::MidLate(_)),
+                phase == ProdPhase::MidLate
+            );
+            artifact.as_object_mut().unwrap().remove("min_margin");
+            assert!(ProdRanker::parse(&artifact.to_string()).is_err());
+        }
+    }
 
     #[test]
     fn profiles_domains_triggers_and_sign_test_are_exact() {
@@ -2429,7 +2580,7 @@ mod tests {
         );
         assert_eq!(
             DecisionDomain::parse("early-prod-queue").unwrap(),
-            DecisionDomain::EarlyProdQueue
+            DecisionDomain::Production(ProdPhase::Early)
         );
         assert_eq!(
             DecisionDomain::parse("war-go-no-go").unwrap(),
@@ -2502,14 +2653,12 @@ mod tests {
         assert!(lost_city > dead_late);
         assert!(dead_late > dead_early);
 
-        let prod_win =
-            compute_early_prod_horizon_payoff(true, true, 0, 1.0, 60.0, 35.0, 4, 10, 50, 40);
+        let prod_win = compute_prod_horizon_payoff(true, true, 0, 1.0, 60.0, 35.0, 4, 10, 50, 40);
         let prod_clean =
-            compute_early_prod_horizon_payoff(false, true, 0, 0.7, 50.0, 30.0, 4, 10, 50, 40);
+            compute_prod_horizon_payoff(false, true, 0, 0.7, 50.0, 30.0, 4, 10, 50, 40);
         let prod_lost_city =
-            compute_early_prod_horizon_payoff(false, true, 1, 0.7, 50.0, 30.0, 3, 10, 50, 40);
-        let prod_dead =
-            compute_early_prod_horizon_payoff(false, false, 2, 0.0, 0.0, 0.0, 0, 10, 35, 40);
+            compute_prod_horizon_payoff(false, true, 1, 0.7, 50.0, 30.0, 3, 10, 50, 40);
+        let prod_dead = compute_prod_horizon_payoff(false, false, 2, 0.0, 0.0, 0.0, 0, 10, 35, 40);
         assert!(prod_win > prod_clean);
         assert!(prod_clean > prod_lost_city);
         assert!(prod_lost_city > prod_dead);
