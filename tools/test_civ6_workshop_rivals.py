@@ -264,10 +264,21 @@ class RivalsBuild(unittest.TestCase):
         self.assertIn("Recommended first game.", bonus_sql)
         self.assertTrue(bonus_sql.isascii(), "Keep CivvisBonusOptions.sql ASCII-safe for every Civ VI font")
         self.assertIn("RomanHoliday's AI Rework / RHAI", rivals.DESCRIPTION)
+        self.assertIn("no modded units, civs, or balance changes", rivals.DESCRIPTION)
+        self.assertIn("replaces the Single Player AI brain itself", rivals.DESCRIPTION)
+        self.assertIn("proven beating Lv 8 Deity with zero AI bonuses", rivals.DESCRIPTION)
         self.assertIn("without map flicker or opponent unit sounds", rivals.DESCRIPTION)
         self.assertIn("great for your first game", rivals.DESCRIPTION)
+        setup_sql = (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8")
+        self.assertTrue(setup_sql.isascii(), "Keep CivvisSetup.sql ASCII-safe for every Civ VI font")
+        self.assertIn("normal Civ VI rules (no modded units or balance changes)", setup_sql)
+        self.assertIn("proven beating Lv 8 Deity with zero AI bonuses", setup_sql)
         report = (rivals.SOURCE / "CivvisReport.lua").read_text(encoding="utf-8")
+        self.assertTrue(report.isascii(), "Keep CivvisReport.lua ASCII-safe for every Civ VI font")
         self.assertIn("Same adaptive planner as JackOfAllTrades; founds new cities wherever another city pays back its cost.", report)
+        self.assertIn("Adaptive expansion playbook that founds new cities wherever they pay back their cost.", report)
+        self.assertNotIn("Aggressive expansion playbook", report)
+        self.assertIn("Normal Civ VI rules; zero hidden cheats.", report)
         self.assertNotIn("Claim contested land early with aggressive Settlers", report)
 
     SETUP_TABLES = """
@@ -1494,6 +1505,41 @@ class NativeLists(unittest.TestCase):
         self.assertIn("spoiled[id] = spoiled[id] or {}", report_lua)
         self.assertIn("spoiled[id][index] = turn + 12", report_lua)
         self.assertNotIn("spoiled[index] = true", report_lua)
+
+    def test_fears_include_custom_major_leaders_without_leader_default(self):
+        payload = rivals.files()
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(self.TABLES)
+            db.execute("DELETE FROM Leaders")
+            db.executemany(
+                "INSERT INTO Leaders(LeaderType, Name, InheritFrom) VALUES (?, ?, ?)",
+                [
+                    ("LEADER_DEFAULT", "Default", None),
+                    ("LEADER_BARBARIAN", "Barbarian", None),
+                    ("LEADER_FREE_CITIES", "Free Cities", None),
+                    ("LEADER_MINOR_CIV_DEFAULT", "Minor Default", None),
+                    ("LEADER_MINOR_CIV_GENEVA", "Geneva", "LEADER_MINOR_CIV_SCIENTIFIC"),
+                    ("LEADER_CSE_HANOI", "Hanoi", "LEADER_MINOR_CIV_CSE_MARITIME"),
+                    ("LEADER_TRAJAN", "Trajan", "LEADER_DEFAULT"),
+                    ("LEADER_CAESAR_GREAT", "Caesar Great", None),
+                    ("LEADER_MOD_ALT_ROME", "Alt Rome", "LEADER_TRAJAN"),
+                ],
+            )
+            db.executescript(payload["CivvisPriorities.sql"])
+            fears = {
+                row[0]
+                for row in db.execute(
+                    "SELECT ModifierId FROM Modifiers WHERE ModifierId LIKE 'CIVVIS_FEARS_%'"
+                )
+            }
+            self.assertEqual(
+                fears,
+                {
+                    "CIVVIS_FEARS_LEADER_TRAJAN",
+                    "CIVVIS_FEARS_LEADER_CAESAR_GREAT",
+                    "CIVVIS_FEARS_LEADER_MOD_ALT_ROME",
+                },
+            )
 
 
 if __name__ == "__main__":

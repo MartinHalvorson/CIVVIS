@@ -78,6 +78,7 @@ class WorkshopGalleryTest(unittest.TestCase):
         setup = cards["02-three-step-setup.jpg"]
         for phrase in (
             "let Steam finish downloading",
+            "normal Civ VI rules, 100% offline",
             "Single Player → Create Game",
             "Choose AI",
             "CIVVIS - civvis.ai lineup",
@@ -88,6 +89,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             "CIVVIS open playbooks",
             "Hide HUD between turns",
             "Reports → Global",
+            "Top-right · Turn 2+",
             "CIVVIS ready",
             "CIVVIS active",
             "Additional Content → Mods",
@@ -119,6 +121,8 @@ class WorkshopGalleryTest(unittest.TestCase):
         for phrase in (
             "Tested in Our Simulator",
             "Verified in Real Civ VI",
+            "Beats Lv 8 Deity (0% Bonuses)",
+            "Zero-bonus CIVVIS beats Lv 8 Deity Firaxis AI",
             "RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+",
             "Try Live in Browser",
             "AI Debugger",

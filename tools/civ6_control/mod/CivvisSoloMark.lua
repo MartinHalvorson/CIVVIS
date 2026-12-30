@@ -1491,7 +1491,7 @@ end
 local told = nil;
 local function warn(open)
 	local ok, met = pcall(function() return Players[open.person]:GetDiplomacy():HasMet(open.seat); end);
-	local who = ok and met and Locale.Lookup(PlayerConfigurations[open.seat]:GetCivilizationShortDescription()) or "a rival";
+	local who = ok and met and Locale.Lookup(PlayerConfigurations[open.seat]:GetCivilizationShortDescription()) or "an opponent";
 	Controls.NoticeText:SetText("CIVVIS: the turn of " .. who .. " does not end. Load the last autosave to go on.");
 	Controls.Notice:SetHide(false);
 	told = open;
@@ -1506,7 +1506,7 @@ local function handedBack(dt)
 	local state = X.CivvisRivalsEngine;
 	if stopped == nil or cfg.SoloEmbedded ~= true or state == nil or running[state] then return; end
 	if stopped == 0 then
-		Controls.NoticeText:SetText("CIVVIS stopped, and Civ VI now plays your rivals. Load your save to bring CIVVIS back.");
+		Controls.NoticeText:SetText("CIVVIS stopped, and Civ VI now plays your opponents. Load your save to bring CIVVIS back.");
 		Controls.Notice:SetHide(false);
 	end
 	stopped = stopped + dt;
@@ -2022,6 +2022,7 @@ local function rivals()
 		end
 	end
 	if not confirmed then return; end
+	X.CivvisSoloPerson = me;
 	for _, id in ipairs(order) do
 		if PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_TAKEN then
 			X.CivvisSoloMark(id, false);

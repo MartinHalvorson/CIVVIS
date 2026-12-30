@@ -339,10 +339,10 @@ def card_three_step_setup() -> str:
       <div>
         <div class="eyebrow">CIVVIS AI fix · Single Player Quick Start</div>
         <h1>Start Your First Game in 3 Steps</h1>
-        <p class="sub">Close Civ VI, click <b>Subscribe</b>, let Steam finish downloading, then launch — no external app or API key needed.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
+    <p class="sub">Close Civ VI, click <b>Subscribe</b>, let Steam finish downloading, then launch — normal Civ VI rules, 100% offline, no external app or API key.</p>
     <div class="steps">
       <div class="step">
         <div class="step-bar">
@@ -374,7 +374,7 @@ def card_three_step_setup() -> str:
       <div class="step">
         <div class="step-bar">
           <div class="step-bar-left"><span class="num">3</span><span class="step-title">Reports → Global</span></div>
-          <span class="step-tag">Turn 2+</span>
+          <span class="step-tag">Top-right · Turn 2+</span>
         </div>
         <div class="step-body">
           <div class="tabs">
@@ -537,7 +537,7 @@ def card_real_and_simulator() -> str:
       <div>
         <div class="eyebrow">CIVVIS AI fix · Open-Source Simulator &amp; Live Benchmarks</div>
         <h1>Tested in Our Simulator — Verified in Real Civ VI</h1>
-        <p class="sub">Millions of fast self-play games find winning strategies; real Civilization VI matches prove they work.</p>
+        <p class="sub">Millions of fast simulator games build the AI; real Civilization VI matches prove it beats Lv 8 Deity with zero AI bonuses.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
@@ -545,10 +545,10 @@ def card_real_and_simulator() -> str:
       <div class="panel">
         <div class="panel-head">
           <span class="panel-title">1. Verified in Real Civ VI</span>
-          <span class="panel-tag">No-Cheat Benchmarks</span>
+          <span class="panel-tag">Beats Lv 8 Deity (0% Bonuses)</span>
         </div>
         <div class="shot-wrap"><img src="{civ6_img}" alt="Civilization VI match"></div>
-        <div class="panel-cap"><b>Zero-bonus CIVVIS vs. Firaxis AI (Prince–Deity) &amp; AI mods</b> (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+). Live ratings at <b>civvis.ai/charts/elo-rankings</b>.</div>
+        <div class="panel-cap"><b>Zero-bonus CIVVIS beats Lv 8 Deity Firaxis AI</b> &amp; plays vs. AI mods (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+). Live ratings at <b>civvis.ai/charts/elo-rankings</b>.</div>
       </div>
       <div class="panel is-sim">
         <div class="panel-head">
@@ -556,7 +556,7 @@ def card_real_and_simulator() -> str:
           <span class="panel-tag">Nothing to Install</span>
         </div>
         <div class="shot-wrap"><img src="{sim_img}" alt="CIVVIS browser simulator"></div>
-        <div class="panel-cap"><b>Watch 6 AI civs battle in seconds</b>, inspect any strategy’s turn-by-turn decisions, or rewind &amp; branch timelines in the <b>AI Debugger</b> at <b>civvis.ai</b>.</div>
+        <div class="panel-cap"><b>Watch 6 AI civs battle in seconds</b> (nothing to install), inspect turn-by-turn decisions, or rewind &amp; branch timelines in the <b>AI Debugger</b> at <b>civvis.ai</b>.</div>
       </div>
     </div>
   </div>
