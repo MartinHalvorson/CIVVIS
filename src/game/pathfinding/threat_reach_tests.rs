@@ -164,6 +164,74 @@ fn a_kept_threat_reach_outlives_a_step_far_away_and_not_one_beside_it() {
     );
 }
 
+/// Two holes in a wall of mountains, five tiles apart. A flood that starts
+/// beside one reads who stands at the other, and nobody in between.
+#[test]
+fn a_kept_flood_beside_a_tunnel_reads_who_stands_at_its_far_end() {
+    let (mut game, _, _) = plains_game(64_816);
+    for (pos, tile) in &mut game.map.tiles {
+        if pos.1 == 6 || pos.1 == 7 {
+            tile.terrain = crate::name!("mountain");
+        }
+        if [(6, 6), (11, 7)].contains(&pos) {
+            tile.improvement = Some(crate::name!("mountain_tunnel"));
+        }
+    }
+    let beside = |game: &Game, hole: Pos, row: i32| {
+        let near = game.nbrs(hole).into_iter();
+        near.filter(|pos| pos.1 == row).min().expect("a tile there")
+    };
+    let (here, there) = (beside(&game, (6, 6), 5), beside(&game, (11, 7), 8));
+    // One way out alone, so no other shows the flood what stands on it.
+    for pos in game.nbrs((11, 7)) {
+        if pos.1 == 8 && pos != there {
+            game.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("mountain");
+        }
+    }
+    let far = (20, 12);
+    let mover = game.spawn_unit("horseman", 1, here);
+    let walker = game.spawn_unit("warrior", 0, far);
+    game.at_war.insert((0, 1));
+    game.players[0].met.insert(1);
+    game.players[1].met.insert(0);
+    game.units.get_mut(&mover).unwrap().moves_left = 4.0;
+    let fresh = |game: &Game| {
+        let best = game.flow(mover, here, 4.0);
+        let stops = game.stops_in(mover, here, best.into_iter().map(|(pos, _)| pos));
+        (game.threat_reach_flood(mover, here), stops)
+    };
+    let asked = |game: &Game| (game.threat_reach(mover), game.reachable(mover));
+    let next = beside(&game, there, 9);
+    // Ground seen for the first time drops every kept flood, so the walker
+    // sees all of it first.
+    for at in [there, next, (20, 11), far] {
+        game.relocate(walker, at);
+    }
+    let roster = game.players.epoch_beyond_sight();
+    let first = asked(&game);
+    assert_eq!(first, fresh(&game));
+    assert!(first.0.contains(&there) && first.1.contains(&there));
+
+    // Far from both ends: the same answer, and it was kept.
+    game.relocate(walker, (20, 11));
+    let epoch = game.units.vision_epoch();
+    assert_eq!(asked(&game), first);
+    assert_eq!(kept_epoch(&game, mover), Some(epoch));
+    let held = game.query_memo.threat_reaches.borrow().stops[&mover].units_epoch;
+    assert_eq!(held, epoch);
+
+    // On the way out, where the flood is refused, then beside it, where its
+    // zone of control ends the trip, then gone again.
+    for (at, stands_open) in [(there, false), (next, true), (far, true)] {
+        game.relocate(walker, at);
+        let now = asked(&game);
+        assert_eq!(now, fresh(&game), "somebody at {at:?}");
+        assert_eq!(now.1.contains(&there), stands_open, "somebody at {at:?}");
+        assert_eq!(now == first, at == far, "somebody at {at:?}");
+    }
+    assert_eq!(game.players.epoch_beyond_sight(), roster);
+}
+
 #[test]
 fn a_write_to_the_mover_itself_drops_its_kept_reach() {
     let (mut game, center, _) = plains_game(64_811);

@@ -1721,12 +1721,13 @@ console.log(JSON.stringify(out));
         # the map area, but not the victory tracker or player stats area".
         room = self.app[self.app.index("const RESULT_ROOM_MIN = 320;"):self.app.index("// Put the canvas where the map area says")]
         script = """
-const MAP_AREA = {auto:true}, area = {getBoundingClientRect:() => ({left:0, top:0})}, said = {};
+let from = {left:0, top:0}, view = {width:1181, height:900}; const windowSize = () => view;
+const MAP_AREA = {auto:true}, area = {getBoundingClientRect:() => from}, said = {};
 const card = {style:said}, document = {getElementById:id => id === "winner" ? card : null};
 const setCssProp = (style, name, value) => { style[name] = value; };
 let open = null; const uncoveredMapBox = () => open;
 """ + room + """
-const at = (insets, width, height) => { syncResultRoom(insets, width, height); return ["x", "y", "width", "height"].map(k => parseFloat(said["--result-" + k])); };
+const at = (insets, width, height) => { syncResultRoom(insets, width, height); return ["x", "y", "left", "top", "width", "height"].map(k => parseFloat(said["--result-" + k])); };
 const out = [at({left:0, top:216, right:225, bottom:0}, 1181, 900)];
 // Set by hand, the map may run under both; the card still may not.
 MAP_AREA.auto = false; open = {left:0, top:216, right:956, bottom:900};
@@ -1734,13 +1735,25 @@ out.push(at({left:0, top:0, right:0, bottom:0}, 1181, 900));
 // A narrower map set by hand is all the card gets.
 out.push(at({left:100, top:300, right:400, bottom:50}, 1181, 900));
 // What a short window leaves is no room to read a result in.
-MAP_AREA.auto = true; out.push(at({left:0, top:350, right:0, bottom:0}, 800, 600), at({left:0, top:0, right:0, bottom:0}, 300, 600));
+MAP_AREA.auto = true; view = {width:800, height:600}; out.push(at({left:0, top:350, right:0, bottom:0}, 800, 600));
+view = {width:300, height:600}; out.push(at({left:0, top:0, right:0, bottom:0}, 300, 600));
+// Beside an open side panel the window's middle is that much nearer the map's left edge.
+from = {left:259, top:0}; view = {width:1440, height:900}; out.push(at({left:0, top:216, right:225, bottom:0}, 1181, 900));
 console.log(JSON.stringify(out));
 """
         run = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertEqual(json.loads(run.stdout), [[478, 558, 956, 684], [478, 558, 956, 684], [441, 575, 681, 550],
-                                                  [400, 300, 800, 600], [150, 300, 300, 600]])
+        self.assertEqual(json.loads(run.stdout), [[591, 450, 0, 216, 956, 684], [591, 450, 0, 216, 956, 684],
+                                                  [591, 450, 100, 300, 681, 550], [400, 300, 0, 0, 800, 600],
+                                                  [150, 300, 0, 0, 300, 600], [461, 450, 0, 216, 956, 684]])
+        # Operator, 2026-12-30: "more centered on the overall screen, not just
+        # centered vertically on the map area. still only covering the map
+        # area though". The middle asked for is the window's, and each way the
+        # card stops a panel's edge inside the ground it was given.
+        for side, start, size in (("x", "left", "width"), ("y", "top", "height")):
+            self.assertEqual(self.page.count(
+                f"clamp(var(--result-{start}) + var(--panel-edge), var(--result-{side}) - 50%, "
+                f"var(--result-{start}) + var(--result-{size}) - var(--panel-edge) - 100%)"), 1, side)
         # No rule sizes or places a result by the whole area again.
         rules = [block for block in re.findall(r"#winner[^{}]*\{[^{}]*\}", self.page) if "winner-content" not in block.split("{")[0].split("#winner", 1)[1].replace(":has(.winner-content > .final-standings)", "")]
         self.assertGreater(len(rules), 8)
