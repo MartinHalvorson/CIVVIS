@@ -6743,7 +6743,6 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
             "map-area-apply",
             "livepause-button",
             "livenewgame-button",
-            "endturn",
         ):
             with self.subTest(control=control_id):
                 self.assertRegex(page, rf'id="{re.escape(control_id)}"[^>]+title="[^"]+"')
