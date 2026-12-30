@@ -519,3 +519,86 @@ fn a_blow_that_leaves_the_soldier_to_die_to_the_reply_is_ruinous() {
     let fresh = with(AdvancedAi::enable_napoleon_objects_to_the_lost_blow);
     assert!(fresh.napoleon_ruinous_blow(&g, 0, ours, &blow));
 }
+
+#[test]
+fn large_nobarb_board_auto_arms_napoleon_report_check_and_pursuit() {
+    let make_board = |barb: bool| {
+        let mut g = Game::new_full(6, 74, 46, 741_300, 250, 0, barb);
+        for pid in 0..6 {
+            let pos = g.units[&g.player_unit_ids(pid)[0]].pos;
+            g.found_city_for(pid, pos, None);
+        }
+        g.at_war.insert((0, 1));
+        let home = g.cities[&g.player_city_ids(0)[0]].pos;
+        let stand = g
+            .nbrs(home)
+            .into_iter()
+            .find(|pos| g.unit_ids_at(*pos).is_empty())
+            .unwrap();
+        let target = g
+            .nbrs(stand)
+            .into_iter()
+            .find(|pos| *pos != home && g.city_at(*pos).is_none() && g.unit_ids_at(*pos).is_empty())
+            .unwrap();
+        let ours = g.spawn_test_unit("swordsman", 0, stand);
+        let enemy = g.spawn_test_unit("warrior", 1, target);
+        g.units.get_mut(&enemy).unwrap().hp = 40;
+        (g, ours, target)
+    };
+
+    let ai = AdvancedAi::new();
+    assert!(!ai.napoleon_checks_the_report && !ai.napoleon_keeps_pushing);
+
+    let (nobarb, ours, target) = make_board(false);
+    let weak_facts = BlowFacts {
+        target,
+        attack_value: -5.0,
+        threshold: 0.0,
+        eliminates_enemy_unit: false,
+        attacker_survives: true,
+        caution: 0.0,
+        objective: None,
+    };
+    let good_facts = BlowFacts {
+        attack_value: 10.0,
+        ..weak_facts
+    };
+    assert!(
+        ai.napoleon_blow(&nobarb, 0, &nobarb.units[&ours], false, weak_facts)
+            .refuse,
+        "large No-Barbarians board auto-arms napoleon-checks-the-report"
+    );
+    assert!(
+        ai.napoleon_blow(&nobarb, 0, &nobarb.units[&ours], false, good_facts)
+            .delta
+            > 0.0,
+        "large No-Barbarians board auto-arms napoleon-keeps-pushing on wounded target"
+    );
+
+    let (barb_g, b_ours, b_target) = make_board(true);
+    let b_weak = BlowFacts {
+        target: b_target,
+        ..weak_facts
+    };
+    let b_good = BlowFacts {
+        target: b_target,
+        ..good_facts
+    };
+    assert_eq!(
+        ai.napoleon_blow(&barb_g, 0, &barb_g.units[&b_ours], false, b_weak),
+        BlowVerdict::default(),
+        "Barbarian board keeps Napoleon blow maxims opt-in"
+    );
+    assert_eq!(
+        ai.napoleon_blow(&barb_g, 0, &barb_g.units[&b_ours], false, b_good),
+        BlowVerdict::default()
+    );
+
+    let mut frozen = AdvancedAi::new();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.napoleon_blow(&nobarb, 0, &nobarb.units[&ours], false, weak_facts),
+        BlowVerdict::default(),
+        "frozen rival keeps Napoleon blow maxims opt-in"
+    );
+}

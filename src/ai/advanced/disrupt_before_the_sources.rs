@@ -76,8 +76,9 @@ impl AdvancedAi {
             return false;
         }
         (racers.contains(&owner) || threats.contains(&owner))
-            // `disrupt-waits-for-the-match-point` raises the floor.
-            && Self::science_denial_stages(g, owner) >= self.disrupt_from_stages()
+            // `disrupt-waits-for-the-match-point` raises the floor unless
+            // `disrupt-from-the-first-landing` is active on this board.
+            && Self::science_denial_stages(g, owner) >= self.disrupt_from_stages_on(g)
             && Self::racer_spy_disrupt_offered(g, spy, legal)
     }
 

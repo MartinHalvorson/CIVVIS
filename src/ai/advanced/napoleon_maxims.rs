@@ -182,8 +182,10 @@ impl CoolHead {
 }
 
 impl AdvancedAi {
-    /// Whether any of the five blow genes is on.
-    fn napoleon_reads_blows(&self) -> bool {
+    /// Whether any of the blow genes is active on `g` (including large
+    /// No-Barbarians auto-armed `napoleon-checks-the-report` and
+    /// `napoleon-keeps-pushing`).
+    fn napoleon_reads_blows(&self, g: &Game) -> bool {
         self.napoleon_determined_courage
             || self.napoleon_objects_to_the_lost_blow
             || self.napoleon_refuses_prepared_ground
@@ -191,6 +193,7 @@ impl AdvancedAi {
             || self.napoleon_keeps_pushing
             || self.napoleon_checks_the_report
             || self.napoleon_one_chief
+            || self.large_no_barbarians_planning_game(g)
     }
 
     /// The blow genes' verdict on one candidate (`unit` strikes at
@@ -204,9 +207,10 @@ impl AdvancedAi {
         facts: BlowFacts,
     ) -> BlowVerdict {
         let mut verdict = BlowVerdict::default();
-        if !self.napoleon_reads_blows() {
+        if !self.napoleon_reads_blows(g) {
             return verdict;
         }
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
         let city = g.city_at(facts.target);
         let takes = facts.eliminates_enemy_unit || !facts.attack_value.is_finite();
         // LXXII: an order that costs the soldier and buys nothing.
@@ -215,7 +219,10 @@ impl AdvancedAi {
             return verdict;
         }
         // LXIII: the plan's reports cannot overrule the forecast.
-        if self.napoleon_checks_the_report && !takes && facts.attack_value < facts.threshold {
+        if (self.napoleon_checks_the_report || large_nobarb)
+            && !takes
+            && facts.attack_value < facts.threshold
+        {
             verdict.refuse = true;
             return verdict;
         }
@@ -274,7 +281,10 @@ impl AdvancedAi {
             }
         }
         // IX: pursue the beaten.
-        if self.napoleon_keeps_pushing && facts.attacker_survives && city.is_none() {
+        if (self.napoleon_keeps_pushing || large_nobarb)
+            && facts.attacker_survives
+            && city.is_none()
+        {
             if let Some(defender) = defender {
                 let wound = f64::from((100 - defender.hp).clamp(0, 99)) / 100.0;
                 verdict.delta += PURSUIT_WEIGHT * wound;
