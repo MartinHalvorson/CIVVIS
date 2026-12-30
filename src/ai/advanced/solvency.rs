@@ -258,17 +258,20 @@ impl AdvancedAi {
         Game::upkeep_after(new, discount) - Game::upkeep_after(old, discount)
     }
 
+    /// Whether `bankruptcy-exits-the-drain-2` is active: explicitly armed, or
+    /// auto-armed on large No-Barbarians planning boards.
+    fn drain_v2_active(&self, g: &Game) -> bool {
+        self.bankruptcy_exits_the_drain_2 || self.large_no_barbarians_planning_game(g)
+    }
+
     /// `bankruptcy-exits-the-drain`: income is negative and the treasury holds
-    /// less than one turn of it; under version two, less than
-    /// [`DRAIN_RUNWAY_TURNS`] turns.
+    /// less than one turn of it; under version two (and large No-Barbarians
+    /// planning boards), less than [`DRAIN_RUNWAY_TURNS`] turns.
     pub(super) fn drained(&self, g: &Game, pid: usize) -> bool {
         let player = &g.players[pid];
-        let runway = if self.bankruptcy_exits_the_drain_2 {
-            DRAIN_RUNWAY_TURNS
-        } else {
-            1.0
-        };
-        (self.bankruptcy_exits_the_drain || self.bankruptcy_exits_the_drain_2)
+        let v2 = self.drain_v2_active(g);
+        let runway = if v2 { DRAIN_RUNWAY_TURNS } else { 1.0 };
+        (self.bankruptcy_exits_the_drain || v2)
             && player.gold_per_turn < 0.0
             && player.gold < -player.gold_per_turn * runway
     }
@@ -277,7 +280,7 @@ impl AdvancedAi {
     /// visible soldier of an empire at war with `pid` within
     /// [`DRAIN_FRONT_RADIUS`]. Always false under version one.
     pub(super) fn drain_spares_the_front(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        if !self.bankruptcy_exits_the_drain_2 {
+        if !self.drain_v2_active(g) {
             return false;
         }
         let at = g.units[&uid].pos;
