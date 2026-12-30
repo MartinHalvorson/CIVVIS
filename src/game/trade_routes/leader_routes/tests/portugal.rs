@@ -3,9 +3,7 @@
 use super::*;
 
 fn portugal(rules: BaseRuleset) -> (Game, u32, u32, u32) {
-    let (mut g, home, second, abroad) = three_cities("Portugal");
-    g.base_ruleset = rules;
-    g.rules = crate::rules::Rules::base(rules);
+    let (mut g, home, second, abroad) = three_cities_with("Portugal", rules);
     led_by(&mut g, 0, "LEADER_JOAO_III");
     (g, home, second, abroad)
 }
