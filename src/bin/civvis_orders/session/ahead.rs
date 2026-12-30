@@ -58,9 +58,10 @@ pub(super) fn open_the_turn(state: &mut StateSnapshot) {
 pub(super) fn foresee(board: &mut LiveMirror, state: &mut StateSnapshot) -> Vec<(i64, String)> {
     let mut foreseen = Vec::new();
     for city in &mut state.cities {
-        let Some(done) = (city.producing.clone())
-            .filter(|_| (0.0..=1.0).contains(&city.production_turns))
-        else {
+        if !(0.0..=1.0).contains(&city.production_turns) {
+            continue;
+        }
+        let Some(done) = city.producing.clone() else {
             continue;
         };
         let stands = (board.cid_of.get(&city.id))
