@@ -79,8 +79,8 @@ native luxury order adapter.
 
 | Profile | Baseline | First seed of each block | Rules enabled |
 | --- | --- | --- | ---: |
-| [`rhai-5-live-whole`](https://github.com/MartinHalvorson/CIVVIS/actions/runs/52696195673) | `live` | 1951000000, 1951100000 | 630 |
-| [`rhai-5-live-science`](https://github.com/MartinHalvorson/CIVVIS/actions/runs/52696223774) | `live-science` | 1951300000, 1951400000 | 642 |
+| [`rhai-5-live-whole`](https://civvis.ai/github/actions/runs/52696195673) | `live` | 1951000000, 1951100000 | 630 |
+| [`rhai-5-live-science`](https://civvis.ai/github/actions/runs/52696223774) | `live-science` | 1951300000, 1951400000 | 642 |
 
 The first profile mixes targets with every victory open. The Science
 profile gives the measured seat Emperor bonuses and disables Diplomatic
@@ -90,7 +90,7 @@ and a 250-turn limit. Count wins by any allowed victory condition.
 ### An unassisted Science check
 
 After seeing the assisted production result, [test the research detour
-again](https://github.com/MartinHalvorson/CIVVIS/actions/runs/52704389691)
+again](https://civvis.ai/github/actions/runs/52704389691)
 at `77331266ff` with `--profile deity-no-diplo`, `--target-mix science`
 and `--baseline-genome live-science`, keeping the 150-map block
 size and stride. Begin at 1951600000 and 1951700000. This changes the
@@ -236,7 +236,7 @@ improve. Rivals won 239 of those 300 games by Science.
 
 ## What was decided
 
-Keep the new request order in [#12922](https://github.com/MartinHalvorson/CIVVIS/pull/12922). It recovered distinct asks while
+Keep the new request order in [#12922](https://civvis.ai/github/pull/12922). It recovered distinct asks while
 holding the sellers and terms fixed. Check actual prices, closes and
 next-turn holdings as live games on the new revision arrive.
 
