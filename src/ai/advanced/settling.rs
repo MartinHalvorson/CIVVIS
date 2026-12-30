@@ -324,24 +324,6 @@ impl SettlingRuleTables {
     #[inline]
     fn tile_sigs(&self, tile: &crate::world::Tile) -> (u64, u64) {
         let tid_u = tile.terrain.id() as usize;
-        // Most of a player's opening map is blank. In the Workshop
-        // planner each packed flag costs several Lua operations. With no
-        // improvement or pillage, passability cannot change the walk key.
-        #[cfg(any(test, feature = "embedded-orders"))]
-        if tile.feature.is_none()
-            && tile.district.is_none()
-            && tile.wonder.is_none()
-            && tile.improvement.is_none()
-            && !tile.pillaged
-            && !tile.hills
-            && !tile.assumed_traversable
-            && !tile.assumed_navigable
-            && tile.river_edges == [false; 6]
-        {
-            // The missing feature, district, wonder and improvement each
-            // have ID 0xffff. All other bits except the terrain are zero.
-            return (tid_u as u64 | (0xffff << 20), 0xffff_ffff_ffff);
-        }
         let fid = tile.feature.map_or(0xFFFFu64, |f| u64::from(f.id()));
         let re = tile.river_edges;
         let rbits = u64::from(re[0])
@@ -826,7 +808,7 @@ impl BoardSettlingCache {
         }
     }
 
-    fn new(g: &Game) -> Self {
+    fn new(g: &Game, track_changes: bool) -> Self {
         Self {
             rules_ptr: Arc::as_ptr(&g.rules) as usize,
             rules_weak: Arc::downgrade(&g.rules),
@@ -837,7 +819,11 @@ impl BoardSettlingCache {
             height: g.map.height,
             topology: g.map.topology,
             has_sphere: g.map.sphere().is_some(),
-            tile_sigs: Self::build_tile_sigs(g),
+            tile_sigs: if track_changes {
+                Self::build_tile_sigs(g)
+            } else {
+                Vec::new()
+            },
             settleable_base: None,
             wonder_proximity: None,
             river_neighbor_mask: None,
@@ -940,7 +926,12 @@ impl BoardSettlingCache {
                     slots[0] = forked;
                 }
             } else if slots.len() < BOARD_SETTLING_CACHE_CAP {
-                slots.insert(0, Self::new(g));
+                // The Workshop drops these boards at the end of each request.
+                // Start with exact grid matches only. A changed grid fails
+                // same_rules_and_shape without a signature for every tile.
+                // A recycled slot starts tracking changes in reset as usual.
+                let track_changes = !cfg!(feature = "embedded-orders") || settling_board_cache_audit();
+                slots.insert(0, Self::new(g, track_changes));
             } else {
                 slots.rotate_right(1);
                 slots[0].reset(g);
