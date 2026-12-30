@@ -18,6 +18,15 @@ ASSIGN = re.compile(r"((?:[vwst]\d+)(?:,[vwst]\d+)*)=(?!=)")
 REGISTER = re.compile(r"\b[qstuvw]\d+\b")
 DIRECT_RETURN = re.compile(r"(?m)^s0=([qstuvw]?\d+)\nreturn s0$")
 
+# The table lookup compares eight bytes at once. Both XOR results must
+# be overwritten by the mask itself. Restrict high inputs to high words
+# so neither can depend on the assignment of the low word.
+MATCH_BYTES = re.compile(
+    r"(?m)^(v\d+)=N\.bxor\(([vs]\d+),([vs]\d+)\)\n"
+    r"(w\d+)=N\.bxor\(([wt]\d+),([wt]\d+)\)\n"
+    r"\1,\4=N\.zero_byte_mask\(\1,\4\)$"
+)
+
 
 def compact(blocks: list[Block]) -> list[Block]:
     """Resolve trivial jumps, then coalesce simple fall-throughs."""
@@ -473,6 +482,8 @@ class Output:
             head += "".join(f"r[{where[n]}]=0\n" for n in self.zeros)
             yield from self.chunked(head, parts, where, chunk_locals)
             return
+        if "N.zero_byte_mask(" in code:
+            code = MATCH_BYTES.sub(r"\1=N.match_word(\2,\3,0)\n\4=N.match_word(\5,\6,\1)", code)
         # Each exit can return its register or integer directly. A call may
         # yield extra results, and split functions have a separate protocol.
         if "s0" in names and "return s0\n" in code:
