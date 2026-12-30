@@ -135,61 +135,6 @@ fn per_turn_gold_is_discounted_by_the_game_speed() {
 }
 
 #[test]
-fn reviewing_offers_keeps_only_the_prices_common_to_this_position() {
-    let mut seat = canada();
-    let offers = [
-        getting(vec![Item::GoldPerTurn(3)]),
-        getting(vec![silver()]),
-        getting(vec![sugar(), silver()]),
-        giving(vec![furs()]),
-        Deal {
-            give: vec![furs(), Item::Gold(1)],
-            get: vec![silver(), Item::GoldPerTurn(1)],
-        },
-        getting(vec![furs(), silver()]),
-    ];
-    for copies in [1, 2] {
-        seat.luxuries.insert("RESOURCE_FURS".into(), copies);
-        seat.rate *= 0.5;
-        let prices = seat.prices();
-        assert!(prices.annuity.get().is_none());
-        assert!(prices.luxuries.iter().all(|slot| slot.get().is_none()));
-        for deal in offers.iter().chain(offers.iter().rev()) {
-            assert_eq!(
-                prices.net(deal, None).to_bits(),
-                seat.net(deal, None).to_bits()
-            );
-        }
-        assert_eq!(prices.annuity.get(), Some(&seat.annuity(DEAL_TURNS)));
-        for (gained, slot) in prices.luxuries.iter().enumerate() {
-            assert_eq!(slot.get(), Some(&seat.luxury_types_value(gained, 0)));
-        }
-    }
-}
-
-#[test]
-fn shared_prices_still_check_the_partner_and_nonfinite_values() {
-    let state = board(OTTOMAN_T32);
-    let mut seat = ottoman();
-    let prices = seat.prices();
-    let friend = getting(vec![Item::Friendship]);
-    let mut person = rival(&state, 0);
-    assert!(prices.net(&friend, Some(&person)) > 0.0);
-    person.at_war = true;
-    assert_eq!(prices.net(&friend, Some(&person)), f64::NEG_INFINITY);
-
-    seat.cities[0].base_nonfood_gold = f64::INFINITY;
-    let prices = seat.prices();
-    assert!(seat.luxury_types_value(0, 0).is_nan());
-    for gold in [1, 2] {
-        assert_eq!(
-            prices.net(&getting(vec![Item::Gold(gold)]), None),
-            f64::NEG_INFINITY
-        );
-    }
-}
-
-#[test]
 fn a_seat_cannot_promise_what_it_does_not_have() {
     let ottoman = ottoman();
     assert_eq!(ottoman.cost_of_giving(&Item::Gold(47), None), 47.0);

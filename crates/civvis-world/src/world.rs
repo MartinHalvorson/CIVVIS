@@ -1668,30 +1668,15 @@ impl IndexedTileEdits<'_> {
 impl TileGrid {
     pub fn new(width: i32, height: i32) -> TileGrid {
         let mut tiles = Vec::with_capacity((width.max(0) * height.max(0)) as usize);
-        // A complete rectangle can be made in tile order (q, r). In the
-        // Workshop planner this saves sorting and moving the whole map
-        // when each rival first sees it. A column q spans just the rows
-        // where 0 <= q + floor(r / 2) < width.
-        if width > 0 && height > 0 {
-            let first = hex::offset_to_axial(0, height - 1).0;
-            for q in first..width {
-                let start = 2 * (-q).max(0);
-                let end = height.min(width.saturating_sub(q).saturating_mul(2));
-                for r in start..end {
-                    tiles.push(Tile::new((q, r)));
-                }
+        for row in 0..height {
+            for col in 0..width {
+                tiles.push(Tile::new(hex::offset_to_axial(col, row)));
             }
         }
-        Self::from_ordered_tiles(width, height, tiles)
+        Self::from_tiles(width, height, tiles)
     }
 
-    fn from_tiles(width: i32, height: i32, mut tiles: Vec<Tile>) -> TileGrid {
-        tiles.sort_unstable_by_key_shared(|tile| tile.pos);
-        tiles.dedup_by_key(|tile| tile.pos);
-        Self::from_ordered_tiles(width, height, tiles)
-    }
-
-    fn from_ordered_tiles(width: i32, height: i32, tiles: Vec<Tile>) -> TileGrid {
+    fn from_tiles(width: i32, height: i32, tiles: Vec<Tile>) -> TileGrid {
         let init_state = next_tile_state_nonce();
         let mut grid = TileGrid {
             width,
@@ -1743,9 +1728,10 @@ impl TileGrid {
         }
     }
 
-    fn rebuild(&mut self, tiles: Vec<Tile>) {
-        debug_assert!(tiles.windows(2).all(|pair| pair[0].pos < pair[1].pos));
+    fn rebuild(&mut self, mut tiles: Vec<Tile>) {
         self.note_write(None);
+        tiles.sort_unstable_by_key_shared(|tile| tile.pos);
+        tiles.dedup_by_key(|tile| tile.pos);
         let cells = (self.width.max(0) as usize) * (self.height.max(0) as usize);
         let mut slot = vec![EMPTY_SLOT; cells];
         for (index, tile) in tiles.iter().enumerate() {
@@ -2332,8 +2318,6 @@ fn ascending_ring(center: Pos, radius: i32) -> impl Iterator<Item = Pos> {
     })
 }
 
-#[cfg(test)]
-mod rectangular_grid_tests;
 #[cfg(test)]
 mod same_tile_tests;
 #[cfg(test)]

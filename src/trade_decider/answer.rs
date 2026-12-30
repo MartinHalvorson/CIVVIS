@@ -12,7 +12,7 @@
 //! terms twice.
 
 use super::board::{IncomingDeal, Terms};
-use super::value::{Position, Prices};
+use super::value::Position;
 use super::Deal;
 use crate::mirror::StateRival;
 use std::collections::{BTreeMap, BTreeSet};
@@ -44,12 +44,20 @@ pub enum Answer {
 /// The least a deal must gain us: [`ACCEPT_MARGIN_GOLD`], or
 /// [`ACCEPT_MARGIN_SHARE`] of the larger of what we receive and what we give.
 pub fn margin(position: &Position, deal: &Deal, partner: Option<&StateRival>) -> f64 {
-    margin_at(&position.prices(), deal, partner)
-}
-
-pub(super) fn margin_at(prices: &Prices<'_>, deal: &Deal, partner: Option<&StateRival>) -> f64 {
-    let received = prices.price(&[], &deal.get, partner);
-    let given = -prices.price(&deal.give, &[], partner);
+    let received = position.net(
+        &Deal {
+            give: Vec::new(),
+            get: deal.get.clone(),
+        },
+        partner,
+    );
+    let given = -position.net(
+        &Deal {
+            give: deal.give.clone(),
+            get: Vec::new(),
+        },
+        partner,
+    );
     let moved = received.abs().max(given.abs());
     if moved.is_finite() {
         ACCEPT_MARGIN_GOLD.max(ACCEPT_MARGIN_SHARE * moved)
@@ -78,13 +86,13 @@ fn round_up(gold: f64) -> i64 {
 /// candidate is worth at least the margin to us, and the one sent is the one
 /// that gains us least, so it leaves the other side the most.
 fn counter_terms(
-    prices: &Prices<'_>,
+    position: &Position,
     terms: &Terms,
     partner: Option<&StateRival>,
     own_works: &BTreeMap<String, String>,
     exchange: &Exchange,
 ) -> Option<Terms> {
-    let annuity = prices.annuity().max(1.0);
+    let annuity = position.annuity(super::value::DEAL_TURNS).max(1.0);
     // What our board says they hold; unknown reads as no limit, and the
     // host's own validation refuses what they cannot pay.
     let their_gold = partner
@@ -97,8 +105,8 @@ fn counter_terms(
         .map_or(i64::MAX, |gold| gold.floor() as i64);
     let worth = |candidate: &Terms| -> Option<f64> {
         let deal = candidate.deal(own_works)?;
-        let net = prices.net(&deal, partner);
-        (net.is_finite() && net >= margin_at(prices, &deal, partner)).then_some(net)
+        let net = position.net(&deal, partner);
+        (net.is_finite() && net >= margin(position, &deal, partner)).then_some(net)
     };
     // Each base: the terms as they are, and with one of our items dropped
     // while we still give something (a counter that gives nothing is a
@@ -116,8 +124,8 @@ fn counter_terms(
         let Some(deal) = base.deal(own_works) else {
             continue;
         };
-        let net = prices.net(&deal, partner);
-        let short = margin_at(prices, &deal, partner) - net;
+        let net = position.net(&deal, partner);
+        let short = margin(position, &deal, partner) - net;
         if base != *terms {
             candidates.push(base.clone());
         }
@@ -174,20 +182,19 @@ pub fn answer(
     exchange: &Exchange,
 ) -> Option<Answer> {
     let priced = deal.terms.deal(own_works)?;
-    let prices = position.prices();
-    let net = prices.net(&priced, partner);
+    let net = position.net(&priced, partner);
     // A gift costs nothing to take.
     if deal.terms.give.is_empty() && net >= 0.0 {
         return Some(Answer::Accept);
     }
-    if net.is_finite() && net >= margin_at(&prices, &priced, partner) {
+    if net.is_finite() && net >= margin(position, &priced, partner) {
         return Some(Answer::Accept);
     }
     if exchange.counters_sent >= MAX_COUNTERS {
         return Some(Answer::Reject("counters_spent"));
     }
     Some(
-        match counter_terms(&prices, &deal.terms, partner, own_works, exchange) {
+        match counter_terms(position, &deal.terms, partner, own_works, exchange) {
             Some(terms) => Answer::Counter(terms),
             None => Answer::Reject("no_terms_worth_it"),
         },

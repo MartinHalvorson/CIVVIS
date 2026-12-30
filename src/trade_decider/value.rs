@@ -36,9 +36,7 @@ use crate::hex::{distance, offset_to_axial};
 use crate::mirror::{StateCity, StateRival, StateSnapshot};
 use crate::shared_sort::SharedSort;
 use crate::Pos;
-use std::cell::OnceCell;
 use std::collections::BTreeMap;
-use std::slice;
 
 // ---- the clock -------------------------------------------------------------
 
@@ -718,6 +716,44 @@ impl Position {
             .sum()
     }
 
+    /// The Gold a change of luxury copies is worth (negative: what it costs),
+    /// by type: `changes` maps a host type name to copies received (positive)
+    /// or given (negative). `NEG_INFINITY` when a copy we do not hold is
+    /// given, or any copy is given while the board cannot say what we hold.
+    fn luxury_change_value(&self, changes: &BTreeMap<&str, i64>) -> f64 {
+        let mut gained = 0usize;
+        let mut lost = 0usize;
+        let mut spares_given = 0i64;
+        for (name, change) in changes {
+            if *change == 0 {
+                continue;
+            }
+            if *change < 0 && !self.luxuries_known {
+                return f64::NEG_INFINITY;
+            }
+            if *change > 0 && !self.luxuries_known {
+                // A first copy cannot be told from a duplicate: worth nothing
+                // for certain.
+                continue;
+            }
+            let held = self.luxuries.get(*name).copied().unwrap_or(0);
+            let after = held + change;
+            if after < 0 {
+                return f64::NEG_INFINITY;
+            }
+            if held == 0 && after > 0 {
+                gained += 1;
+            }
+            if held > 0 && after == 0 {
+                lost += 1;
+            }
+            if *change < 0 {
+                spares_given += if after > 0 { -change } else { -change - 1 };
+            }
+        }
+        self.luxury_types_value(gained, lost) - spares_given as f64 * LUXURY_SPARE_GOLD
+    }
+
     /// The Gold a change of one strategic stockpile is worth (negative: what
     /// it costs). Units received fill the seat's shortfall over the horizon at
     /// [`STRATEGIC_NEEDED_GOLD`], the rest at [`STRATEGIC_IDLE_GOLD`], none past
@@ -904,113 +940,6 @@ impl Position {
     /// amount. `partner` is the other side as our board sees it, for the items
     /// whose price depends on who they are (passage, hosting, friendship).
     pub fn net(&self, deal: &Deal, partner: Option<&StateRival>) -> f64 {
-        self.prices().net(deal, partner)
-    }
-
-    /// What receiving `item` alone is worth to this seat.
-    pub fn value_of_getting(&self, item: &Item, partner: Option<&StateRival>) -> f64 {
-        self.prices().value_of_getting(item, partner)
-    }
-
-    /// What giving `item` alone costs this seat (`INFINITY`: it cannot).
-    pub fn cost_of_giving(&self, item: &Item, partner: Option<&StateRival>) -> f64 {
-        self.prices().cost_of_giving(item, partner)
-    }
-
-    pub(super) fn prices(&self) -> Prices<'_> {
-        Prices {
-            position: self,
-            annuity: OnceCell::new(),
-            luxuries: Default::default(),
-        }
-    }
-}
-
-/// One review of one seat's offers. The position cannot change while any
-/// of these prices are in use. Only values independent of the other seat
-/// and of the particular items belong here.
-pub(super) struct Prices<'a> {
-    position: &'a Position,
-    annuity: OnceCell<f64>,
-    luxuries: [OnceCell<f64>; 2],
-}
-
-impl Prices<'_> {
-    pub(super) fn position(&self) -> &Position {
-        self.position
-    }
-
-    pub(super) fn annuity(&self) -> f64 {
-        *self
-            .annuity
-            .get_or_init(|| self.position.annuity(DEAL_TURNS))
-    }
-
-    // Most deals leave the mix of luxury types alone or add one type.
-    // Even an unchanged mix gets its original calculation, including
-    // any nonfinite result that must make the deal unacceptable.
-    pub(super) fn luxury_types_value(&self, gained: usize, lost: usize) -> f64 {
-        let price = || self.position.luxury_types_value(gained, lost);
-        if lost == 0 {
-            if let Some(slot) = self.luxuries.get(gained) {
-                return *slot.get_or_init(price);
-            }
-        }
-        price()
-    }
-
-    /// The Gold a change of luxury copies is worth (negative: what it costs),
-    /// by type: `changes` maps a host type name to copies received (positive)
-    /// or given (negative). `NEG_INFINITY` when a copy we do not hold is
-    /// given, or any copy is given while the board cannot say what we hold.
-    fn luxury_change_value(&self, changes: &BTreeMap<&str, i64>) -> f64 {
-        let mut gained = 0usize;
-        let mut lost = 0usize;
-        let mut spares_given = 0i64;
-        for (name, change) in changes {
-            if *change == 0 {
-                continue;
-            }
-            if *change < 0 && !self.position.luxuries_known {
-                return f64::NEG_INFINITY;
-            }
-            if *change > 0 && !self.position.luxuries_known {
-                // A first copy cannot be told from a duplicate: worth nothing
-                // for certain.
-                continue;
-            }
-            let held = self.position.luxuries.get(*name).copied().unwrap_or(0);
-            let after = held + change;
-            if after < 0 {
-                return f64::NEG_INFINITY;
-            }
-            if held == 0 && after > 0 {
-                gained += 1;
-            }
-            if held > 0 && after == 0 {
-                lost += 1;
-            }
-            if *change < 0 {
-                spares_given += if after > 0 { -change } else { -change - 1 };
-            }
-        }
-        self.luxury_types_value(gained, lost) - spares_given as f64 * LUXURY_SPARE_GOLD
-    }
-
-    pub(super) fn value_of_getting(&self, item: &Item, partner: Option<&StateRival>) -> f64 {
-        self.price(&[], slice::from_ref(item), partner)
-    }
-
-    pub(super) fn cost_of_giving(&self, item: &Item, partner: Option<&StateRival>) -> f64 {
-        -self.price(slice::from_ref(item), &[], partner)
-    }
-
-    pub(super) fn net(&self, deal: &Deal, partner: Option<&StateRival>) -> f64 {
-        self.price(&deal.give, &deal.get, partner)
-    }
-
-    pub(super) fn price(&self, give: &[Item], get: &[Item], partner: Option<&StateRival>) -> f64 {
-        let position = self.position;
         let mut total = 0.0;
         let mut gold = 0i64;
         let mut gold_per_turn = 0i64;
@@ -1019,7 +948,7 @@ impl Prices<'_> {
         let mut strategics: BTreeMap<&str, i64> = BTreeMap::new();
         let mut works: BTreeMap<&str, i64> = BTreeMap::new();
         let mut friendship = false;
-        for (sign, items) in [(1i64, get), (-1i64, give)] {
+        for (sign, items) in [(1i64, &deal.get), (-1i64, &deal.give)] {
             for item in items {
                 match item {
                     Item::Gold(amount)
@@ -1039,35 +968,57 @@ impl Prices<'_> {
                     }
                     Item::GreatWork(object) => *works.entry(object.as_str()).or_insert(0) += sign,
                     Item::Friendship => friendship = true,
-                    other if sign > 0 => total += position.get_value(other),
-                    other => total -= position.give_cost(other, partner),
+                    other if sign > 0 => total += self.get_value(other),
+                    other => total -= self.give_cost(other, partner),
                 }
             }
         }
-        if -gold > position.gold.floor() as i64
-            || -gold_per_turn > position.gold_per_turn.floor().max(0.0) as i64
-            || -favor > position.favor.floor() as i64
+        if -gold > self.gold.floor() as i64
+            || -gold_per_turn > self.gold_per_turn.floor().max(0.0) as i64
+            || -favor > self.favor.floor() as i64
         {
             return f64::NEG_INFINITY;
         }
         total += gold as f64;
-        total += gold_per_turn as f64 * self.annuity();
-        total += favor as f64 * position.favor_point_gold();
+        total += gold_per_turn as f64 * self.annuity(DEAL_TURNS);
+        total += favor as f64 * self.favor_point_gold();
         total += self.luxury_change_value(&luxuries);
         for (name, change) in strategics {
-            total += position.strategic_change_value(name, change);
+            total += self.strategic_change_value(name, change);
         }
         for (object, change) in works {
-            total += position.great_work_change_value(object, change);
+            total += self.great_work_change_value(object, change);
         }
         if friendship {
-            total += position.friendship_value(partner);
+            total += self.friendship_value(partner);
         }
         if total.is_nan() {
             f64::NEG_INFINITY
         } else {
             total
         }
+    }
+
+    /// What receiving `item` alone is worth to this seat.
+    pub fn value_of_getting(&self, item: &Item, partner: Option<&StateRival>) -> f64 {
+        self.net(
+            &Deal {
+                give: Vec::new(),
+                get: vec![item.clone()],
+            },
+            partner,
+        )
+    }
+
+    /// What giving `item` alone costs this seat (`INFINITY`: it cannot).
+    pub fn cost_of_giving(&self, item: &Item, partner: Option<&StateRival>) -> f64 {
+        -self.net(
+            &Deal {
+                give: vec![item.clone()],
+                get: Vec::new(),
+            },
+            partner,
+        )
     }
 }
 
