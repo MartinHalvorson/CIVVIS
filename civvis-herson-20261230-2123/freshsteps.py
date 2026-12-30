@@ -1,7 +1,7 @@
 import json,gzip
 from pathlib import Path
 from rhai_war_fit import hexdist as D
-cases=json.load(open("cases.json"))+json.load(open("extra.json"))
+cases=json.load(open("fresh/cases.json"))
 def inspect(r):
  tag=r['tag'];t=r['t'];q=next(v for v in cases if v['tag']==tag)
  a=r['baseline']['at'];u=r['baseline']['uid'];b=[r['baseline']['x'],r['baseline']['y']]
@@ -20,6 +20,7 @@ def inspect(r):
    v=json.loads(l)
    if v.get('subject')==u and v.get('turn')==t:print(v.get('kind'),v.get('reason',''))
  print()
-for f in ['holdout/decision-comparison.json','decision-comparison.json']:
+for f in ['fresh/safe-comparison.json']:
  if Path(f).is_file():
-  for r in json.load(open(f))['records']:inspect(r)
+  for r in json.load(open(f))['records']:
+   if r['baseline']:inspect(r)
