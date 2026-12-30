@@ -15740,6 +15740,13 @@ impl AdvancedAi {
                     total(slots),
                     total(g.gov_slots_under(pid, Some(&government))),
                 ),
+                None if g.players[pid].host_slot_shift.is_some() => (
+                    g.players[pid]
+                        .government
+                        .as_deref()
+                        .map_or(0, |gov| total(g.gov_slots_under(pid, Some(gov)))),
+                    total(g.gov_slots_under(pid, Some(&government))),
+                ),
                 None => (
                     g.players[pid]
                         .government

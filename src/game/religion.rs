@@ -290,6 +290,7 @@ impl Game {
             .iter()
             .filter(|belief| !self.rules.beliefs.pantheon.contains_key(belief))
             .count()
+            + self.players[pid].host_unmapped_religion_beliefs
     }
 
     pub(super) fn pantheon_effect(
