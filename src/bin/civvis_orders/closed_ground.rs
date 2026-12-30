@@ -33,6 +33,13 @@ use std::path::Path;
 #[path = "closed_ground/approach.rs"]
 mod approach;
 
+/// Whether a line of the log says this anywhere. A host refuses many orders in
+/// a long game. Reading each of those lines as JSON to turn most of them away
+/// takes far longer.
+fn has(line: &[u8], needle: &[u8]) -> bool {
+    memchr::memmem::find(line, needle).is_some()
+}
+
 /// Plots a `MOVE_TO` was refused onto as a war starter, in host offset
 /// coordinates, with every turn each was refused on. Every turn is kept, not
 /// the latest, so a replay reading a log that runs past its own turn answers
@@ -103,8 +110,7 @@ impl Ledger {
     /// `None`. A refused strike is the mirror's (`refused_strikes_on`), and
     /// the `war_refused` a declaration raises carries no plot.
     fn refused_move(line: &[u8]) -> Option<((i32, i32), u32)> {
-        let has = |needle: &[u8]| line.windows(needle.len()).any(|window| window == needle);
-        if !has(b"war_refused") || !has(b"MOVE_TO") {
+        if !has(line, b"war_refused") || !has(line, b"MOVE_TO") {
             return None;
         }
         let event: serde_json::Value = serde_json::from_slice(line).ok()?;
