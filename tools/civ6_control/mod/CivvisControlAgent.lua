@@ -775,6 +775,18 @@ CivvisPolicy.slotType = function(slotName)
 	end
 	return slotName;
 end;
+-- How many slots of each kind the host shows, whatever government gave them.
+-- Nil when no kind is known: an empty table would be written as a list, and
+-- the planner reads a table here.
+CivvisPolicy.slotTypes = function(details)
+	local result = {};
+	for _, slot in ipairs(details) do
+		local kind = CivvisPolicy.slotType(slot.slot_type);
+		if type(kind) == "string" then result[kind] = (result[kind] or 0) + 1; end
+	end
+	if next(result) == nil then return nil; end
+	return result;
+end;
 CivvisPolicy.availableNames = function(culture)
 	local ok, names = pcall(function()
 		local result = {};
@@ -14807,6 +14819,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 		policies = policies,
 		available_policies = CivvisPolicy.availableNames(pcult),
 		policy_slots = policy_slots,
+		policy_slot_types = CivvisPolicy.slotTypes(policy_slot_details),
 		policy_change = CivvisPolicy.unlockObservation(pcult),
 		hostiles = hostiles,
 		gold = try(function() return math.floor(player:GetTreasury():GetGoldBalance()); end, -1),
