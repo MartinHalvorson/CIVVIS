@@ -161,7 +161,7 @@ from hotseat_rating_profiles import ratings_for_setup  # noqa: E402
 import lane_force  # noqa: E402
 from civ6_control import gamelock, launcher, operator_presence, popup_clear, watch  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
-from civ6_control import player_mods, rival_mods  # noqa: E402
+from civ6_control import cpl, player_mods, rival_mods  # noqa: E402
 from civ6_control import screen_free  # noqa: E402
 from civ6_control import workshop  # noqa: E402
 from civ6_control.orders import mod_path, reset_orders_db  # noqa: E402
@@ -783,6 +783,8 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
     # their own deciders whatever the database says.
     settings.rival_mods = list(getattr(args, "rival_mods", None) or [])
     config = play.build_config(settings)
+    if getattr(args, "league", None):
+        config["League"] = args.league
     civvis_seats = getattr(args, "civvis_seats", None)
     slots = civvis_slots_of(args) if civvis_seats else None
     seats = jack_seats(args.players, civvis_seats, firaxis_of(args), slots)
@@ -1837,6 +1839,27 @@ def _norm(text: str) -> str:
 LAST_WINDOW: dict = {"bounds": None}
 
 
+#: Whether the setup screens are read a quarter at a time. The reader drops small
+#: text from a whole laptop screen: "Hot Seat" stood in the open menu for eight
+#: looks and was never seen, and was in every reading by quarters (2026-12-29).
+READ_QUARTERS = {"on": False}
+
+
+def quarters(bounds: tuple) -> list[tuple[tuple, tuple]]:
+    """The window in four: each quarter, and the larger area to read for it, so
+    that a line on the edge between two is whole in both."""
+    x, y, w, h = bounds
+    out = []
+    for top in (0, 1):
+        for left in (0, 1):
+            own = (x + left * w / 2, y + top * h / 2, w / 2, h / 2)
+            x0, y0 = max(x, int(own[0] - 0.06 * w)), max(y, int(own[1] - 0.06 * h))
+            x1 = min(x + w, int(own[0] + own[2] + 0.06 * w))
+            y1 = min(y + h, int(own[1] + own[3] + 0.06 * h))
+            out.append((own, (x0, y0, x1 - x0, y1 - y0)))
+    return out
+
+
 def read_screen(run_dir: Path, name: str,
                 fallback: tuple | None = None) -> tuple[tuple | None, list[dict]]:
     """The game window and every text line in it, in screen points. `fallback`
@@ -1861,14 +1884,18 @@ def read_screen(run_dir: Path, name: str,
     if screen is None:
         return bounds, []
     rows = []
-    for observation in play.recognize_once(shot, bounds):
-        point = play._observation_point(observation)
-        if point is None:
-            continue
-        x, y = int(point[0] * screen[0]), int(point[1] * screen[1])
-        if bounds[0] <= x <= bounds[0] + bounds[2] and bounds[1] <= y <= bounds[1] + bounds[3]:
-            rows.append({"text": str(observation.get("text", "")), "x": x, "y": y,
-                         "norm": _norm(observation.get("text", ""))})
+    for own, area in quarters(bounds) if READ_QUARTERS["on"] else [(bounds, bounds)]:
+        for observation in play.recognize_once(shot, area):
+            point = play._observation_point(observation)
+            if point is None:
+                continue
+            x, y = int(point[0] * screen[0]), int(point[1] * screen[1])
+            if not (own[0] <= x <= own[0] + own[2] and own[1] <= y <= own[1] + own[3]):
+                continue  # another quarter's line, or another window's
+            norm = _norm(observation.get("text", ""))
+            if any(r["norm"] == norm and abs(r["x"] - x) <= 8 and abs(r["y"] - y) <= 5 for r in rows):
+                continue  # on the edge itself, read by both
+            rows.append({"text": str(observation.get("text", "")), "x": x, "y": y, "norm": norm})
     return bounds, rows
 
 
@@ -2565,7 +2592,7 @@ TABLE = "table.json"
 #: command, `--resume` too, so a flag here is not always a person's choice.
 SAVE_OWN = ("players", "map", "map_size", "speed", "difficulty", "rival_difficulty", "leader",
             "victories_off", "agent_cheat_level", "firaxis_cheat_level", "rival_mods",
-            "free_for_all", "civvis_slots")
+            "free_for_all", "civvis_slots", "league")
 #: What the first run chose for the game: brought back unless asked again.
 CHOICES = ("name", "agents", "civvis_seats", "firaxis_seats", "auto_human", "victory", "max_turns",
            "save_every", "no_cover", "keep_handover", "cover_sound", "no_cover_timer",
@@ -2632,6 +2659,7 @@ def settings_from_config(config: dict) -> dict:
         "victories_off": list(config.get("VictoriesOff") or []),
         "rival_mods": list(config.get("RivalMods") or []),
         "free_for_all": bool(config.get("HotseatFreeForAll")),
+        "league": config.get("League"),
         "name": config.get("HotseatPersonName") or None,
         "agents": [agents[seat] for seat in ordered_agent_seats] or None,
         "victory": config.get("VictoryLane"),
@@ -4025,6 +4053,7 @@ class Monitor:
             self.read_back_victories(seat, event)
             self.read_back_rival_mods(seat, event)
             self.read_back_difficulties(seat, event)
+            self.read_back_league(seat, event)
             if getattr(self.args, "free_for_all", False):
                 teams = event.get("free_for_all_teams")
                 self.seat_info[seat].update(free_for_all=event.get("free_for_all"), teams=teams)
@@ -4113,6 +4142,23 @@ class Monitor:
                                 f"asked for {', '.join(want)}")
             self.log(f"⚠ {self.name(seat)}: {self.setup_fault}")
 
+    def read_back_league(self, seat: int, event: dict) -> None:
+        """A `--league` table is one only when the running game says so: Better
+        Balanced Game on, and each lobby switch the mod reports as the preset
+        has it. Anything else, an unread switch too, stops the table."""
+        if not getattr(self.args, "league", None):
+            return
+        off = [name for name in cpl.LEAGUE_SIGNS if event.get(name) is not True]
+        disasters = int(cpl.SERIES_OWN["Game"]["GAME_REALISM"])
+        if event.get("disasters") != disasters:
+            off.append(f"disaster intensity {disasters}")
+        if off:
+            if self.setup_fault is None:
+                self.setup_fault = "not the league's table, the game does not have: " + ", ".join(off)
+                self.log(f"⚠ {self.name(seat)}: {self.setup_fault}")
+        else:
+            self.say(f"{self.name(seat)}: the league's rules are on, read back from the game")
+
     def read_back_rival_mods(self, seat: int, event: dict) -> None:
         """The rival AI mods asked for are the ones the game has on only when
         the game says so: the seat's `seat` event lists every known rival mod
@@ -4124,7 +4170,7 @@ class Monitor:
         reported = event.get("rival_mods")
         if not isinstance(reported, list):
             return
-        self.rival_mods_active = rival_mods.names_for_ids(reported)
+        self.rival_mods_active = rival_mods.names_for_ids(reported, self.args.rival_mods)
         drift = play.rival_mods_drift(event, self.args)
         if drift:
             if self.setup_fault is None:
@@ -4254,6 +4300,7 @@ def table_record(monitor: Monitor, args: argparse.Namespace, seats: list[int],
         "rival_mods": sorted(getattr(args, "rival_mods", None) or []),
         "rival_mods_active": monitor.rival_mods_active,
         "free_for_all": bool(getattr(args, "free_for_all", False)),
+        **({"league": args.league} if getattr(args, "league", None) else {}),
         "setup_fault": monitor.setup_fault,
         "seat_stalls": monitor.seat_stalls,
         # What the CIVVIS seats played: the live ladder's genes or the stock
@@ -6098,6 +6145,7 @@ def ready_scripted_table(args: argparse.Namespace, parser: argparse.ArgumentPars
     refuse_if(read_people_flags(args))
     seat_the_table(args)
     refuse_if(read_rival_mods(args))
+    refuse_if(league_problem(args))
     check_cheat_levels(args)
     refuse_a_second_harness()
 
@@ -6186,7 +6234,16 @@ def seat_the_table(args: argparse.Namespace) -> None:
             )
         args.civvis_slots = parsed
     elif randomize:
-        args.civvis_slots = random.SystemRandom().sample(range(args.players), args.civvis_seats)
+        # Multiplayer Helper leaves the host's row alone: its list never opens,
+        # so in a league table the host is always one of ours (live 2026-12-29).
+        host = [0] if getattr(args, "league", None) else []
+        draw = random.SystemRandom()
+        slots = host + draw.sample(range(len(host), args.players), args.civvis_seats - len(host))
+        draw.shuffle(slots)
+        args.civvis_slots = slots
+    if getattr(args, "league", None) and args.civvis_seats and 0 not in (args.civvis_slots or [0]):
+        raise Refused("--league: Multiplayer Helper keeps the host's row a person's, so "
+                      "--civvis-slots needs seat 0")
 
 
 def check_cheat_levels(args: argparse.Namespace) -> None:
@@ -6253,6 +6310,15 @@ def read_rival_mods(args: argparse.Namespace) -> str | None:
         if why:
             return why
     return None
+
+
+def league_problem(args: argparse.Namespace) -> str | None:
+    """Why `--league` cannot be played here, or None."""
+    if not getattr(args, "league", None):
+        return None
+    if not getattr(args, "civvis_seats", None):
+        return "--league is for an unattended table (--civvis-seats or --self-play)"
+    return cpl.problem()
 
 
 def attached_table(config: dict) -> tuple[int, int | None]:
@@ -6403,7 +6469,10 @@ class ScriptedTable(HotseatRun):
         # The verification seat's half-screen window leaves room for its
         # viewer; a person playing wants the whole screen. The stub test
         # keeps the seat's layout.
-        if self.nobody_there:
+        # The league mods put forty more options on the setup page: at half a
+        # laptop's screen its text is too small to read (live 2026-12-29).
+        READ_QUARTERS["on"] = bool(getattr(self.args, "league", None))
+        if self.nobody_there and not getattr(self.args, "league", None):
             play.place_game(play.GAME_SIDE, play.GAME_FRACTION, play.GAME_VFRACTION)
         else:
             play.place_game("left", 1.0, 1.0)
@@ -6555,6 +6624,7 @@ def follow_installed_game(args: argparse.Namespace, config: dict) -> None:
     args.victories_off = list(config.get("VictoriesOff") or [])
     args.rival_mods = list(config.get("RivalMods") or [])
     args.free_for_all = bool(config.get("HotseatFreeForAll"))
+    args.league = config.get("League")
     args.agent_cheat_level = settings["agent_cheat_level"]
     args.firaxis_cheat_level = settings.get("firaxis_cheat_level")
     args.rival_difficulty = settings.get("rival_difficulty")

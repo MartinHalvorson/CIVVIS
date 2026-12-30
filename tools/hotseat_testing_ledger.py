@@ -362,7 +362,7 @@ def add_saved_rivals(row: dict, runs: list[Path], saves: Path) -> None:
         if not header.startswith(b"CIV6") or "4d2c8b16-7e05-49af-a3c1-6b90d5f2e841" not in ids:
             complete = False
             continue
-        names = rival_mods.names_for_ids(ids)
+        names = rival_mods.names_for_ids(ids, active)
         count += 1
         checked.add(tag)
         found.update(names)
