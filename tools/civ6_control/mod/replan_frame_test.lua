@@ -1092,6 +1092,46 @@ do
 	check("a new turn clears a pending departure", frames.departures, nil)
 end
 
+-- The engine inside the game looks again for new ground and for something new of
+-- our own, as the simulator does, and not for a plot that only came into sight.
+do
+	frames.reset()
+	host.units = { [1] = { id = 1, x = 0, y = 0, moves = 2, attacks = 1, kind = "UNIT_WARRIOR" } }
+	CivvisControlConfig.SoloEmbedded, CivvisControlConfig.SoloSeat = true, true
+	ExposedMembers = {}
+	local told = {}
+	CivvisSolo = { channel = { costly = function() return false end, whole = function() return false end,
+			emit = function(kind, payload) told[kind] = payload.plots end },
+		shipped = { Game = { GetCurrentGameTurn = function() return 12 end } } }
+	for k in pairs(revealed) do revealed[k] = nil end
+	tiles.known[PID], tiles.settled[PID] = nil, nil
+	revealed[key(0, 0)], revealed[key(1, 0)] = true, true
+	visible[key(1, 0)] = false
+	frames.newcomers(player, true)
+	frames.observe(player, PID, 12)
+	check("embedded: new ground counts", frames.revealed, 2)
+	check("embedded: new ground opens a look", frames.why(), "revealed")
+	visible[key(1, 0)], visible[key(0, 0)] = true, false
+	frames.observe(player, PID, 12)
+	check("embedded: a change of sight alone does not count", frames.revealed, 0)
+	check("embedded: nor does it open a look", frames.why(), nil)
+	check("embedded: the board still hears of it", told.tiles_delta, 2)
+	revealed[key(2, 0)] = true
+	frames.observe(player, PID, 12)
+	check("embedded: one new plot opens a look", frames.why(), "revealed")
+	host.units[2] = { id = 2, x = 1, y = 0, moves = 2, attacks = 1, kind = "UNIT_WARRIOR" }
+	frames.observe(player, PID, 12)
+	check("embedded: a unit the last board did not have", frames.revealed, 1)
+	frames.newcomers(player, true)
+	frames.observe(player, PID, 12)
+	check("embedded: the next board has it", frames.revealed, 0)
+	host.units[1].moves, host.units[2].moves = 0, 0
+	revealed[key(3, 0)] = true
+	frames.observe(player, PID, 12)
+	check("embedded: nobody left to use the ground", frames.why(), nil)
+	CivvisControlConfig.SoloEmbedded, CivvisControlConfig.SoloSeat = nil, nil
+end
+
 if failures > 0 then
 	print(string.format("\n%d check(s) failed", failures))
 	os.exit(1)

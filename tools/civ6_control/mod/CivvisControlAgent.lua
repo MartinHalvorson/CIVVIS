@@ -11915,6 +11915,9 @@ end
 -- END CivvisGoneCityStates
 
 local function exportState(player, pid, turn, frame, eventKind)
+	if eventKind == nil and cfg.SoloEmbedded == true and CivvisFrames ~= nil then
+		pcall(CivvisFrames.newcomers, player, true);
+	end
 	-- Victory uses a marked state export rather than a separate event type.
 	local terminalSnapshot = eventKind == "terminal_snapshot";
 	if terminalSnapshot then eventKind = nil; end
@@ -16113,7 +16116,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	pcall(function() width, height = Map.GetGridSize(); end);
 	if width <= 0 or height <= 0 then return; end
 
-	local chunk, chunks, index, fresh = {}, 0, 0, 0;
+	local chunk, chunks, index, fresh, uncovered = {}, 0, 0, 0, 0;
 	local function flush()
 		if #chunk == 0 then return; end
 		chunks = chunks + 1;
@@ -16395,6 +16398,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					and shared.owner == pid and shared.visible and shortfalls[shared.city]
 					and try(function() return plot:IsWater() == false; end, false);
 				if changed or refreshLand then
+					if known[key] == nil then uncovered = uncovered + 1; end
 					known[key] = mark;
 					if not spentSite then resource = resource or knownSite or visibleResourceName(player, plot); end
 					if resource == "RESOURCE_ANTIQUITY_SITE" or resource == "RESOURCE_SHIPWRECK" then
@@ -16577,11 +16581,12 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	if fresh > 0 then
 		emit("tiles_delta", { turn = turn, frame = frame or 0, plots = fresh, chunks = chunks });
 	end
-	return fresh;
+	return fresh, uncovered;
 end
 
 -- The delta alone, whatever the cadence: what this seat revealed or saw
--- change since the last board went out. Returns the plot count.
+-- change since the last board went out. Returns the plot count, and how many
+-- of them this seat had never seen before.
 CivvisTiles.sweep = function(player, pid, turn, frame)
 	return exportTiles(player, pid, turn, frame, true);
 end;
@@ -38080,14 +38085,37 @@ end;
 -- seat revealed since the last board went out (sent as a `tiles` delta in the
 -- same breath, so the frame's re-plan has them), and how many units could
 -- still act on them. Pure bookkeeping when frames are off.
+-- Our units and cities on the last board. `note` writes them down as it goes out.
+CivvisFrames.roster = {};
+CivvisFrames.newcomers = function(player, note)
+	local now, more = {}, 0;
+	local function count(kind)
+		return function(thing)
+			local id = try(function() return kind .. thing:GetID(); end, nil);
+			if id == nil then return; end
+			now[id] = true;
+			if not CivvisFrames.roster[id] then more = more + 1; end
+		end;
+	end
+	eachUnit(player, count("u"));
+	eachCity(player, count("c"));
+	if note then CivvisFrames.roster = now; end
+	return more;
+end;
 CivvisFrames.observe = function(player, pid, turn)
 	if CivvisFrames.replanMax() <= 0 then return true; end
 	-- Resume a long post-order scan through the same poll as the
 	-- opening board. On re-entry consume its count exactly once,
 	-- including zero, before deciding whether to ask for more orders.
 	if cfg.SoloEmbedded == true then
+		-- Most plots of a delta were known: they came into sight or left it as
+		-- a unit went by. Those alone opened over a third of the later looks
+		-- from turn 40 on, and in the simulator, where this AI is tuned, they
+		-- open none (`execute_past_refusals`). New ground does, and so does
+		-- something of our own that this turn's last board did not have.
 		if CivvisFrames.delta == nil and not CivvisTiles.openBoard(function()
-			CivvisFrames.delta = CivvisTiles.sweep(player, pid, turn, CivvisFrames.current + 1) or 0;
+			local changed, uncovered = CivvisTiles.sweep(player, pid, turn, CivvisFrames.current + 1);
+			CivvisFrames.delta = (uncovered or changed or 0) + CivvisFrames.newcomers(player);
 		end, player, pid, turn) then return false; end
 		CivvisFrames.revealed, CivvisFrames.delta = CivvisFrames.delta, nil;
 	else
