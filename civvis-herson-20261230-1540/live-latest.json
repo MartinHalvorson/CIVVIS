@@ -1,0 +1,12 @@
+{
+ "civvis-t12-20261230T171755Z": {
+  "revisions": [
+   "e6c396b644823c51dba14fb33282179d02a1c73b"
+  ],
+  "contains": true,
+  "armed": true,
+  "difficulty": "DIFFICULTY_DEITY",
+  "target": "religious",
+  "outcome": "defeat"
+ }
+}
