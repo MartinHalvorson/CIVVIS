@@ -233,7 +233,17 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		end
 		local function ask(kind)
 			local action = kind or "DECLARE_FRIENDSHIP";
-			if Players[CivvisSolo.seat]:GetDiplomacy():IsDiplomaticActionValid("DIPLOACTION_" .. action, to, true) ~= true then
+			local diploAction = "DIPLOACTION_" .. action;
+			if GameInfo and GameInfo.DiplomaticActions and GameInfo.DiplomaticActions[diploAction] == nil then
+				return false;
+			end
+			if kind ~= nil and GameInfo and GameInfo.Alliances and GameInfo.Alliances[kind] == nil then
+				return false;
+			end
+			local ok, valid = pcall(function()
+				return Players[CivvisSolo.seat]:GetDiplomacy():IsDiplomaticActionValid(diploAction, to, true);
+			end);
+			if not ok or valid ~= true then
 				return false;
 			end
 			UI.RequestPlayerOperation(CivvisSolo.seat, PlayerOperations.EXECUTE_SCRIPT,
@@ -298,7 +308,14 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				return false, "friendship_cooldown";
 			end
 		end
-		if diplomacy:IsDiplomaticActionValid("DIPLOACTION_DECLARE_FRIENDSHIP", to, true) ~= true then
+		if GameInfo and GameInfo.DiplomaticActions
+				and GameInfo.DiplomaticActions["DIPLOACTION_DECLARE_FRIENDSHIP"] == nil then
+			return false, "friendship_not_offered";
+		end
+		local validOk, valid = pcall(function()
+			return diplomacy:IsDiplomaticActionValid("DIPLOACTION_DECLARE_FRIENDSHIP", to, true);
+		end);
+		if not validOk or valid ~= true then
 			return false, "friendship_not_offered";
 		end
 		for _, ask in ipairs((ExposedMembers.CivvisSoloAsks or {})[CivvisSolo.seat] or {}) do

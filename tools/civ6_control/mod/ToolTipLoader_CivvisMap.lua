@@ -1,15 +1,20 @@
 -- ToolTipHelper runs before either manager has defined its handlers.
 local panel = ContextPtr and ContextPtr:GetID();
--- Simple UI Adjustments draws a preview in its own context. After the
--- cursor leaves it clears the tiles but can leave City_Yields enabled.
--- Each End Turn would then hide and restore an empty layer.
-if panel == "PlotInfo_Citizens" then
+-- Simple UI Adjustments (PlotInfo_Citizens) and CQUI (CityBannerManager_CQUI)
+-- draw a city-yield preview on hover. After the cursor leaves they clear the
+-- tiles without calling ToggleLayerOff, leaving City_Yields enabled so each
+-- End Turn would hide and restore an empty layer.
+if panel == "PlotInfo_Citizens" or panel == "CityBannerManager" then
 	if CivvisMapListening or not Game.GetLocalObserver or not UI.GetHeadSelectedCity then return; end
 	CivvisMapListening = true;
 	local installed = false;
 	LuaEvents.CivvisSoloPlaying.Add(function()
 		local mark, lens = ExposedMembers.CivvisSoloMark, UILens;
-		if installed or not mark or type(ShowCitizens) ~= "function" or type(HideCitizens) ~= "function"
+		local hasHooks = (panel == "PlotInfo_Citizens"
+				and type(ShowCitizens) == "function" and type(HideCitizens) == "function")
+			or (panel == "CityBannerManager"
+				and type(CQUI_OnBannerMouseEnter) == "function" and type(CQUI_OnBannerMouseExit) == "function");
+		if installed or not mark or not hasHooks
 				or not lens or not lens.SetLayerHexesArea or not lens.ToggleLayerOn or not lens.ClearLayerHexes
 				or not lens.ToggleLayerOff then return; end
 		local layer = lens.CreateLensLayerHash("City_Yields");
@@ -21,15 +26,17 @@ if panel == "PlotInfo_Citizens" then
 				and (mode == InterfaceModeTypes.SELECTION or mode == InterfaceModeTypes.MAKE_TRADE_ROUTE);
 		end
 
-		-- PlotInfo_Citizens.lua:100-101 paints then enables the layer.
-		-- Its enter and exit listeners can be registered after load.
-		-- Observe only the actual lens calls of this one context.
+		-- PlotInfo_Citizens.lua:100-101 and CityBannerManager_CQUI.lua:1599-1602
+		-- paint then enable the layer. Their enter/exit listeners can be registered
+		-- after load. Observe only the actual lens calls of this one context, and
+		-- preserve preview ownership across consecutive hovers without an exit.
 		local preview, shown;
 		local api = {};
 		function api.SetLayerHexesArea(key, player, ...)
 			if key == layer then
+				local mine = shown == player;
 				preview, shown = nil, nil;
-				if ordinary(player) and not lens.IsLayerOn(layer) then preview = player; end
+				if ordinary(player) and (mine or not lens.IsLayerOn(layer)) then preview = player; end
 			end
 			return lens.SetLayerHexesArea(key, player, ...);
 		end
