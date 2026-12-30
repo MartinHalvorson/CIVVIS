@@ -6508,6 +6508,10 @@ pub struct AdvancedAi {
     /// there, before the positions plan holds that soldier back. See
     /// `advanced/emptied_camp_is_taken.rs`. Off by default.
     emptied_camp_is_taken: bool,
+    /// `siege-assault-turn-solver`: joint same-turn city capture, river-aware
+    /// ZoC siege ring seal, and 2-ply counter-fire survival inside
+    /// `plan_battle`. See `advanced/siege_assault_solver.rs`. Off by default.
+    siege_assault_turn_solver: bool,
     /// `first-ship-closes-the-dark-age`: a seat one or two Era Score short of
     /// a Normal Age before the era closes trains or buys its first ship, a
     /// 2-point Historic Moment. See `advanced/first_ship_closes_the_age.rs`.
@@ -11052,6 +11056,8 @@ mod settler_walk_deadline;
 /// bar its fast foundings and threat detours are judged by. See
 /// `advanced/settler_walk_standard.rs`.
 mod settler_walk_standard;
+/// `siege-assault-turn-solver`: see `advanced/siege_assault_solver.rs`.
+mod siege_assault_solver;
 /// A barbarian ring on a city's doorstep is answered before anything else
 /// is built, and a Settler's guard cuts down the raider pinning it. Two
 /// genes; see `advanced/siege_response.rs`.
