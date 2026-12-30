@@ -465,7 +465,8 @@ impl AdvancedAi {
         // project bonus added after those caps would recreate the exact
         // overhang the caps were introduced to prevent.
         let mut value = self.yield_value(ongoing, plan.strategy) * horizon * 4.0
-            + self.science_drive_production_bonus(g, pid, cid, &item);
+            + self.science_drive_production_bonus(g, pid, cid, &item)
+            + self.critical_path_project_adjustment(g, pid, cid, project, plan, threatened);
 
         let gpp_awards = g.project_completion_gpp_awards(pid, project);
         let great_person_lane = if wartime_recovery_solvent {
