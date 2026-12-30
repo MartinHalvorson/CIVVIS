@@ -132,18 +132,11 @@ local function clear(seat)
 	kept = collectgarbage("count");
 end
 
--- "Reveal All" of a cheat menu makes the person watch as the observer (Cheat_Menu_Panel_Script.lua:216,
--- `PlayerManager.SetLocalObserverTo(PlayerTypes.OBSERVER)`). Returning control alone put the fog back.
-local function giveBack(open)
-	PlayerManager.SetLocalPlayerAndObserver(open.person);
-	if open.revealed then PlayerManager.SetLocalObserverTo(PlayerTypes.OBSERVER); end
-end
-
 -- The seat's turn is over, and only now does its mark come off.
 X.CivvisSoloRelease = function(expected)
 	local open = X.CivvisSoloOpen;
 	if type(open) ~= "table" or (expected ~= nil and expected ~= open) then return; end
-	if open.borrowed then giveBack(open); end
+	if open.borrowed then PlayerManager.SetLocalPlayerAndObserver(open.person); end
 	X.CivvisSoloOpen = nil;
 	-- Confirm the interface release in gameplay. A missed or late
 	-- deactivation still uses the ordinary release on the next turn.
@@ -417,7 +410,7 @@ GameEvents.CivvisSoloPressed.Add(function(pid)
 	-- Publish both changes together. The interface can end the turn
 	-- inside LocalPlayerChanged, while it still sees the right player.
 	if open.borrowed and (not ok or open.paired) then
-		giveBack(open);
+		PlayerManager.SetLocalPlayerAndObserver(open.person);
 		open.borrowed = nil;
 		-- On Mac this also changed the departing player's slot to a
 		-- computer. The core could run its tactics before the interface

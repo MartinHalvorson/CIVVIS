@@ -930,9 +930,6 @@ local function press(open, waking)
 	if open.asked ~= nil or open.prepared ~= nil or leaving(open) then return; end
 	if not waking then
 		if X.CivvisSoloHandoff and X.CivvisSoloHandoff ~= open then return; end
-		if not open.presses then
-			open.revealed = PlayerTypes ~= nil and Game.GetLocalObserver ~= nil and Game.GetLocalObserver() == PlayerTypes.OBSERVER;
-		end
 		-- A turn may still be active after a successful round trip.
 		-- Retry once without muting, only if this UI saw the return and
 		-- the person has both the map and control again. A lost change

@@ -1117,25 +1117,6 @@ for _, embedded in ipairs({true, false}) do
 	end
 end
 
--- A cheat menu's Reveal All, or a spectator: the person watches as the observer. The switch gives them that view back, and
--- nobody else's. Without one the observer is never set by itself: that made Civ VI publish the map twice.
-for _, case in ipairs({{watch=0}, {watch=1000}, {watch=3}, {watch=1000, covered=true}, {watch=0, covered=true}}) do
-	local h = game(0, {embedded=true, lineup="site", changes=true})
-	h.shared.PlayerTypes = {OBSERVER=1000}
-	fire(h.hooks.loaded); h.toFirst()
-	local open, back = h.X.CivvisSoloOpen, case.watch == 1000 and 1000 or 0
-	h.observer = case.watch
-	h.agent.UI.RequestAction("end")
-	for _ = 1, 15 do h.frame(.05); if open.prepared then break end end
-	assert(open.paired and h.localPlayer == 0 and h.observer == back, "observer " .. h.observer .. " after watching as " .. case.watch)
-	assert((h.pins or 0) == (back == 1000 and 1 or 0))
-	if case.covered then
-		h.observer, h.localPlayer, open.borrowed = 1, 1, true
-		h.X.CivvisSoloRelease(open)
-		assert(h.localPlayer == 0 and h.observer == back)
-	end
-end
-
 -- The End Turn button never says whose turn it is, not even between two frames: a screen reader speaks it at once.
 do
 	local h = game(0, {embedded=true, lineup="site", changes=true})
