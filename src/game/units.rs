@@ -223,7 +223,7 @@ impl Game {
                     ) as i32;
                 }
             }
-            if self.dedication_active(owner, "exodus_of_the_evangelists") {
+            if self.exodus_of_the_evangelists(owner) {
                 charges += 2;
             }
             charges += self.leader_spread_charges(owner, kind);

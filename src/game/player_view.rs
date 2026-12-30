@@ -641,126 +641,6 @@ struct ViewRatesContext {
     gov_policy_hash: Vec<Option<u64>>,
 }
 
-thread_local! {
-    static PROBE: std::cell::RefCell<Vec<(u64, u32, f64, String)>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-#[cold]
-fn probe_store(game: &Game, owner: usize, stamp: u64, culture: f64) {
-    if owner != 7 || game.turn < 95 || !public_rate_audit_enabled() {
-        return;
-    }
-    PROBE.with(|p| {
-        let mut p = p.borrow_mut();
-        if p.last().is_some_and(|l| l.0 == stamp) {
-            return;
-        }
-        if p.len() > 40 {
-            p.remove(0);
-        }
-        p.push((
-            stamp,
-            game.turn,
-            culture,
-            serde_json::to_string(game).unwrap(),
-        ));
-    });
-}
-fn probe_diff(at: &str, a: &serde_json::Value, b: &serde_json::Value, left: &mut usize) {
-    use serde_json::Value::{Array, Object};
-    if a == b || *left == 0 {
-        return;
-    }
-    match (a, b) {
-        (Object(x), Object(y)) => {
-            for (k, v) in x {
-                probe_diff(
-                    &format!("{at}/{k}"),
-                    v,
-                    y.get(k).unwrap_or(&serde_json::Value::Null),
-                    left,
-                );
-            }
-            for (k, v) in y {
-                if !x.contains_key(k) {
-                    probe_diff(&format!("{at}/{k}"), &serde_json::Value::Null, v, left);
-                }
-            }
-        }
-        (Array(x), Array(y)) if x.len() == y.len() => {
-            for (i, (v, w)) in x.iter().zip(y).enumerate() {
-                probe_diff(&format!("{at}/{i}"), v, w, left);
-            }
-        }
-        _ => {
-            *left -= 1;
-            let cut = |v: &serde_json::Value| v.to_string().chars().take(260).collect::<String>();
-            println!("PROBE DIFF {at}: {} -> {}", cut(a), cut(b));
-        }
-    }
-}
-#[cold]
-fn probe_report(game: &Game, owner: usize, stamp: u64, per_city: &[PerCityYieldRecord]) {
-    println!(
-        "PROBE owner {owner} {} turn {}",
-        game.players[owner].civ, game.turn
-    );
-    for &(cid, sig, lux, y) in per_city {
-        println!(
-            "PROBE city {cid} sig {sig} lux {lux:?} kept {y:?} fresh {:?}",
-            game.city_yields(cid)
-        );
-        println!(
-            "PROBE city now {}",
-            serde_json::to_string(&game.cities[&cid]).unwrap()
-        );
-    }
-    println!(
-        "PROBE player {}",
-        serde_json::to_string(&game.players[owner])
-            .unwrap()
-            .chars()
-            .take(6000)
-            .collect::<String>()
-    );
-    PROBE.with(|p| {
-        let p = p.borrow();
-        println!(
-            "PROBE stores {:?}",
-            p.iter().map(|x| (x.0, x.1, x.2)).collect::<Vec<_>>()
-        );
-        match p.iter().rev().find(|x| x.0 == stamp) {
-            None => println!("PROBE no store with stamp {stamp}"),
-            Some(kept) => {
-                println!("PROBE stored on turn {} with culture {}", kept.1, kept.2);
-                let a: serde_json::Value = serde_json::from_str(&kept.3).unwrap();
-                let b: serde_json::Value =
-                    serde_json::from_str(&serde_json::to_string(game).unwrap()).unwrap();
-                let mut left = 700;
-                if let (Some(x), Some(y)) = (a.as_object(), b.as_object()) {
-                    let mut keys: Vec<&String> = x.keys().collect();
-                    keys.sort_by_key(|k| {
-                        (
-                            k.contains("unit") || k.contains("log") || k.contains("memor"),
-                            k.len(),
-                        )
-                    });
-                    for k in keys {
-                        let mut some = 90.min(left);
-                        probe_diff(
-                            k,
-                            &x[k],
-                            y.get(k).unwrap_or(&serde_json::Value::Null),
-                            &mut some,
-                        );
-                    }
-                    left = 0;
-                }
-                let _ = left;
-            }
-        }
-    });
-}
-
 #[inline]
 fn public_rate_audit_enabled() -> bool {
     use std::sync::atomic::{AtomicU8, Ordering};
@@ -2963,7 +2843,6 @@ impl Game {
                 (cid, csig, lux, y)
             })
             .collect();
-        probe_store(self, pid, stamps.stamp, -1.0);
         let mut cache_guard = self.query_memo.public_city_rates.borrow_mut();
         let cache = &mut *cache_guard;
         if cache.entries.len() <= pid {
@@ -3013,14 +2892,6 @@ impl Game {
             if let Some(cached) = cached {
                 if public_rate_audit_enabled() {
                     let fresh = self.public_science_and_culture(other);
-                    if cached != fresh {
-                        let (stamp, per_city) = {
-                            let cache = self.query_memo.public_city_rates.borrow();
-                            let entry = cache.entries[other].as_ref().unwrap();
-                            (entry.stamps.stamp, entry.per_city.clone())
-                        };
-                        probe_report(self, other, stamp, &per_city);
-                    }
                     assert_eq!(
                         (cached.0.to_bits(), cached.1.to_bits()),
                         (fresh.0.to_bits(), fresh.1.to_bits()),
@@ -3120,7 +2991,6 @@ impl Game {
                     }
                     (science, culture) = self.with_empire_percent(other, science, culture);
                     let cids: Vec<u32> = per_city.iter().map(|&(cid, _, _, _)| cid).collect();
-                    probe_store(self, other, stamps.stamp, culture);
                     let amenities = self.capture_memo_amenities(other, &cids);
                     let mut cache_guard = self.query_memo.public_city_rates.borrow_mut();
                     let cache = &mut *cache_guard;
@@ -3198,7 +3068,6 @@ impl Game {
                 (cid, csig, lux, y)
             })
             .collect();
-        probe_store(self, other, stamps.stamp, culture);
         let mut cache_guard = self.query_memo.public_city_rates.borrow_mut();
         let cache = &mut *cache_guard;
         if cache.entries.len() <= other {
