@@ -235,6 +235,26 @@ fn a_mirrored_table_names_civilization_vis_ai_and_the_lane_we_play() {
         json!("Lv 7 (Immortal) CIVVIS AI fix")
     );
 
+    // At a Hot Seat table other seats are ours too. A lane nobody knows and a
+    // seat that is no number leave the rival's name standing.
+    load_uploaded(
+        &mut session,
+        &json!({"game": game, "mirror_player": 0, "mirror_rivals": "RHAI v5.227 Beta",
+            "mirror_seats": {"1": "religious", "2": "nonsense", "x": "science"}}),
+    )
+    .unwrap();
+    let seats = majors(&session.state());
+    assert_eq!(
+        seats[1]["ai_player"],
+        json!("Lv 7 (Immortal) CIVVIS LeapOfFaith")
+    );
+    for rival in &seats[2..4] {
+        assert_eq!(
+            rival["ai_player"],
+            json!("Lv 7 (Immortal) RHAI v5.227 Beta")
+        );
+    }
+
     // The same board as a world of our own is still dealt our agents: the
     // names above belong to the mirror, not to the save.
     let mut watched = params();
