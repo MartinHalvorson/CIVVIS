@@ -6602,3 +6602,31 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
         self.assertRegex(page, r'onclick=\'openPedia\(\)\' title="[^"]+"')
         self.assertRegex(page, r'onclick=\'openTree\("techs"\)\' title="[^"]+"')
         self.assertRegex(page, r'onclick=\'openTree\("civics"\)\' title="[^"]+"')
+        for control_id in (
+            "fd-play",
+            "fd-watch",
+            "fd-rivals",
+            "fd-map",
+            "fd-size",
+            "fd-speed",
+            "fd-advanced",
+            "fd-begin",
+            "warplayer",
+            "warstatus",
+            "eventplayer",
+            "eventkind",
+            "reset-hud-columns",
+            "reset-overlay-layout",
+        ):
+            with self.subTest(control=control_id):
+                self.assertRegex(page, rf'id="{re.escape(control_id)}"[^>]+title="[^"]+"')
+        for details_id in (
+            "map-overlays-settings",
+            "map-options-settings",
+            "performance-options-settings",
+            "host-resource-details",
+        ):
+            block = page.split(f'id="{details_id}"', 1)[1].split("</details>", 1)[0]
+            self.assertRegex(block, r'<summary title="[^"]+">')
+        for chk_id in ("gridchk", "reschk", "yieldchk", "artifactchk", "rocketanimchk", "inertiachk"):
+            self.assertRegex(page, rf'<label class="setting-row" title="[^"]+"><span><input type="checkbox" id="{chk_id}"')
