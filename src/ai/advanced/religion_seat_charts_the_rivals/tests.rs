@@ -761,3 +761,58 @@ fn eight_nearby_routes_leave_the_farther_city_unsearched() {
     );
     assert_eq!(choices.len(), CHARTING_ROUTE_TRIES);
 }
+
+#[test]
+fn charting_brings_raiders_to_the_first_step_but_does_not_keep_them() {
+    let (game, unit, _) = charted_out();
+    let mut ai = seat(VictoryTarget::Religion, true);
+    ai.enable_missionary_evades_raiders();
+    let (goal, clear) = ai
+        .charting_course(&game, 0, unit, "Buddhism", true)
+        .expect("there is ground to chart");
+    assert!(clear.is_empty());
+    let step = game.route_step(unit, goal, 0).unwrap();
+    let raider = BarbarianCaptureThreat {
+        capture_tiles: vec![step],
+        sea: false,
+    };
+    let march = ai.march_with_raiders(&game, 0, unit, Some(vec![raider.clone()]));
+    assert!(march.field_active);
+    assert_eq!(march.field_threats, [raider]);
+    assert!(!march.field_safe_legal_nbrs.tiles.contains(&step));
+
+    let (kept, raiders) = ai
+        .charting_course(&game, 0, unit, "Buddhism", true)
+        .expect("the goal is still worth the walk");
+    assert_eq!(kept, goal);
+    assert!(raiders.is_empty());
+    assert!(
+        !ai.march_with_raiders(&game, 0, unit, Some(raiders))
+            .field_active
+    );
+}
+
+#[test]
+fn a_clear_raider_report_still_checks_for_hostile_soldiers() {
+    let (mut game, unit, _) = charted_out();
+    let mut ai = seat(VictoryTarget::Religion, true);
+    ai.enable_corps_comes_home_alive();
+    let start = game.units[&unit].pos;
+    let next = game
+        .nbrs(start)
+        .into_iter()
+        .find(|&p| game.can_move(unit, p))
+        .unwrap();
+    game.at_war.extend([(0, 1), (1, 0)]);
+    game.spawn_test_unit("warrior", 1, next);
+    let raiders = ai.religious_raider_threats(&game, 0);
+    assert!(raiders.is_empty());
+    let direct = ai.religious_march_context(&game, 0, unit);
+    let shared = ai.march_with_raiders(&game, 0, unit, Some(raiders));
+    assert!(direct.field_active && !direct.field_threats.is_empty());
+    assert_eq!(direct.field_threats, shared.field_threats);
+    assert_eq!(
+        direct.field_safe_legal_nbrs.tiles,
+        shared.field_safe_legal_nbrs.tiles
+    );
+}

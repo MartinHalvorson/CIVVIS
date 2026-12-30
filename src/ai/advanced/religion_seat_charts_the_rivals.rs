@@ -535,7 +535,7 @@ impl AdvancedAi {
         religion: &str,
         offensive: bool,
     ) -> bool {
-        let Some(goal) = self.religion_seat_charting_goal(g, pid, uid, religion, offensive) else {
+        let Some((goal, raiders)) = self.charting_course(g, pid, uid, religion, offensive) else {
             return false;
         };
         think!(self.journal(), Faith, Decision,
@@ -543,7 +543,8 @@ impl AdvancedAi {
             "religion-seat-charts-the-rivals: nothing we know is left to convert and a rival holds cities we have not seen; a religious unit crosses closed borders and the sea, so it makes for unexplored ground {} tiles away",
             g.wdist(g.units[&uid].pos, goal));
         let stop = self.charting_stop_range(g, uid, goal);
-        self.religious_step_toward_range(g, pid, uid, goal, stop)
+        let ctx = self.march_with_raiders(g, pid, uid, Some(raiders));
+        self.religious_step_toward_range_with_context(g, pid, uid, goal, stop, &ctx)
     }
 
     /// Cap the extra scouts by what the remaining units can actually cover.
@@ -634,6 +635,20 @@ impl AdvancedAi {
         religion: &str,
         offensive: bool,
     ) -> Option<Pos> {
+        self.charting_course(g, pid, uid, religion, offensive)
+            .map(|(goal, _)| goal)
+    }
+
+    /// Pass the raiders used for this goal straight to its first step.
+    /// Only the position stays in charting_goals across moves.
+    fn charting_course(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        religion: &str,
+        offensive: bool,
+    ) -> Option<(Pos, Vec<BarbarianCaptureThreat>)> {
         if !offensive
             || !self.religion_seat_charts_the_rivals_active(g, pid)
             || g.players[pid].religion.as_deref() != Some(religion)
@@ -702,7 +717,7 @@ impl AdvancedAi {
                         .iter()
                         .any(|anchor| g.wdist(*anchor, *goal) <= CHARTING_RADIUS))
         }) {
-            return Some(goal);
+            return Some((goal, threats));
         }
         // A unit keeping its goal only needs the cities above. Wait to
         // search the ground around each city until the goal falls through.
@@ -731,7 +746,7 @@ impl AdvancedAi {
                 goals.remove(&uid);
             }
         }
-        goal
+        goal.map(|destination| (destination, threats))
     }
 }
 

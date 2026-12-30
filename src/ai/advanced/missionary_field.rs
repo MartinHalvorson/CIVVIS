@@ -119,9 +119,18 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> Vec<BarbarianCaptureThreat> {
-        let mut threats = self.religious_raider_threats(g, pid);
-        threats.extend(self.condemners_near(g, pid, uid));
-        threats
+        self.field_threats_from(g, pid, uid, self.religious_raider_threats(g, pid))
+    }
+
+    fn field_threats_from(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        mut raiders: Vec<BarbarianCaptureThreat>,
+    ) -> Vec<BarbarianCaptureThreat> {
+        raiders.extend(self.condemners_near(g, pid, uid));
+        raiders
     }
 
     /// Whether a religious unit standing on `pos` could be condemned before
@@ -301,6 +310,18 @@ impl AdvancedAi {
         pid: usize,
         uid: u32,
     ) -> ReligiousMarchContext {
+        self.march_with_raiders(g, pid, uid, None)
+    }
+
+    /// A charting unit has just checked visible raiders on this same board.
+    /// Soldiers and Apostles are separate checks for the step it takes.
+    pub(super) fn march_with_raiders(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        raiders: Option<Vec<BarbarianCaptureThreat>>,
+    ) -> ReligiousMarchContext {
         let apostle = self.apostle_march_context(g, pid, uid);
         if apostle.active || (!self.missionary_evades_raiders && !self.corps_comes_home_alive) {
             return ReligiousMarchContext {
@@ -310,7 +331,8 @@ impl AdvancedAi {
                 field_threats: Vec::new(),
             };
         }
-        let threats = self.religious_field_threats(g, pid, uid);
+        let raiders = raiders.unwrap_or_else(|| self.religious_raider_threats(g, pid));
+        let threats = self.field_threats_from(g, pid, uid, raiders);
         // A unit pressing the last rival (`apostle_army/last_rival.rs`) walks
         // its route here too: the ordinary step prices soldiers as if they
         // could attack it, and turned the wave round.
