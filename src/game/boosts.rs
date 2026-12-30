@@ -959,11 +959,65 @@ impl Game {
         }
     }
 
+    /// EXPERIMENT, never merged: whether this seat is given every boost. Half the
+    /// seats at a table of ten or more, by a coin of seed and seat, in the real
+    /// game only.
+    fn exp_given_boosts(&self, pid: usize) -> bool {
+        if self.planning_role != PlanningRole::Off
+            || self.players.iter().filter(|p| p.is_major()).count() < 10
+        {
+            return false;
+        }
+        let mut x = self.seed.wrapping_mul(16).wrapping_add(pid as u64);
+        x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        (x ^ (x >> 31)) & 1 == 1
+    }
+
+    /// EXPERIMENT, never merged: every open technology and civic with a boost.
+    fn exp_boosts_due(&self, pid: usize, rules: &crate::rules::Rules) -> (Vec<Name>, Vec<Name>) {
+        let p = &self.players[pid];
+        let parsed = cached_boost_rules(rules);
+        let techs = parsed.techs.iter().map(|entry| entry.node);
+        let civics = parsed.civics.iter().map(|entry| entry.node);
+        (
+            techs
+                .filter(|node| {
+                    !p.techs.contains(node)
+                        && !p.boosted_techs.contains(node)
+                        && rules.techs[node]
+                            .requires
+                            .iter()
+                            .all(|r| p.techs.contains(&Name::new(r)))
+                })
+                .collect(),
+            civics
+                .filter(|node| {
+                    !p.civics.contains(node)
+                        && !p.boosted_civics.contains(node)
+                        && rules.civics[node]
+                            .requires
+                            .iter()
+                            .all(|r| p.civics.contains(&Name::new(r)))
+                })
+                .collect(),
+        )
+    }
+
     pub(super) fn check_boosts(&mut self, pid: usize) {
         if self.players[pid].is_minor {
             return;
         }
         let rules = Arc::clone(&self.rules);
+        if self.exp_given_boosts(pid) {
+            let (techs, civics) = self.exp_boosts_due(pid, &rules);
+            for node in techs {
+                self.grant_eureka(pid, node);
+            }
+            for node in civics {
+                self.grant_civic_inspiration(pid, node);
+            }
+        }
         let parsed = cached_boost_rules(&rules);
         BOOST_TURN_SCRATCH.with(|cell| {
             let mut turn_cache = cell.borrow_mut();
