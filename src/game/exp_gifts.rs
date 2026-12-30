@@ -1,0 +1,74 @@
+//! EXPERIMENT, never merged: four things the best league players have and our
+//! seats lack, given away at a table of ten or more to price them. Each seat
+//! gets each gift or not by its own bit of a hash of the seed and the seat.
+//!
+//! - bit 0, Amenities: three more in every city from turn 40.
+//! - bit 1, Builders: one in every city on the turn Feudalism is known.
+//! - bit 2, Envoys: one every six turns from turn 12 to turn 66, ten in all.
+//! - bit 3, Governors: a title on turn 15 and one on turn 30.
+use super::*;
+
+const AMENITIES: &str = "exp_gift_amenities";
+const BUILDERS: &str = "exp_gift_builders";
+
+impl Game {
+    fn exp_gift_bits(&self, pid: usize) -> u64 {
+        if self.planning_role != PlanningRole::Off
+            || !self.players[pid].is_major()
+            || self.players.iter().filter(|p| p.is_major()).count() < 10
+        {
+            return 0;
+        }
+        let mut x = self.seed.wrapping_mul(16).wrapping_add(pid as u64);
+        x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        (x ^ (x >> 31)) & 15
+    }
+
+    /// The seat's planning board copies its own counters, so it sees these too.
+    pub(super) fn exp_gift_amenities(&self, pid: usize) -> i64 {
+        if self.turn < 40 {
+            return 0;
+        }
+        self.players[pid]
+            .counters
+            .get(AMENITIES)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    pub(super) fn exp_give_gifts(&mut self, pid: usize) {
+        let bits = self.exp_gift_bits(pid);
+        if bits == 0 {
+            return;
+        }
+        let given = |bit: u64| bits >> bit & 1 == 1;
+        if given(0) && self.turn >= 40 && !self.players[pid].counters.contains_key(AMENITIES) {
+            self.players[pid].counters.insert(AMENITIES.to_string(), 3);
+        }
+        if given(1)
+            && self.players[pid]
+                .civics
+                .contains(&crate::name!("feudalism"))
+            && !self.players[pid].counters.contains_key(BUILDERS)
+        {
+            let mut placed = 0;
+            for city in self.player_city_ids(pid) {
+                let pos = self.cities[&city].pos;
+                placed += i64::from(self.place_new_unit("builder", pid, pos).is_some());
+            }
+            self.players[pid]
+                .counters
+                .insert(BUILDERS.to_string(), placed);
+        }
+        if given(2) && (12..=66).contains(&self.turn) && self.turn % 6 == 0 {
+            self.players[pid].envoys_free += 1;
+        }
+        if given(3) && (self.turn == 15 || self.turn == 30) {
+            *self.players[pid]
+                .counters
+                .entry("district_governor_titles".to_string())
+                .or_insert(0) += 1;
+        }
+    }
+}

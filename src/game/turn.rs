@@ -458,6 +458,7 @@ impl Game {
         self.reconcile_closed_border_units(Some(pid));
         self.lose_what_an_enemy_stands_on(pid);
         self.process_routes(pid);
+        self.exp_give_gifts(pid);
         self.process_great_people(pid);
         // Districts and buildings score a competition for being *maintained*,
         // so they pay once a turn like the yields above.

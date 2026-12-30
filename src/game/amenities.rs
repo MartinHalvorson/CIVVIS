@@ -948,7 +948,7 @@ impl Game {
         // Dealing luxuries to the neediest cities already counts their
         // local supply together. Let this city's lookup use that count.
         let shared = self.city_luxury_amenities(city);
-        self.city_local_amenities(city) + shared + adj
+        self.city_local_amenities(city) + shared + adj + self.exp_gift_amenities(city.owner)
     }
 
     pub fn city_amenity_surplus(&self, city: &City) -> i64 {

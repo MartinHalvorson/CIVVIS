@@ -561,6 +561,7 @@ pub(crate) mod defending_district_tests;
 mod espionage;
 /// Experience: what a unit earns from fights and from exploring. See
 /// `game/experience.rs`.
+mod exp_gifts;
 mod experience;
 mod government_legacies;
 mod great_people;
