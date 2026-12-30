@@ -1,0 +1,42 @@
+name: exp-planner-pages
+# Never merged: builds the planner pages of open pull requests for a test in Civ VI's own Lua on Windows.
+on:
+  pull_request:
+    paths: [".github/workflows/exp-planner-pages.yml"]
+permissions:
+  contents: read
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: ahead, ref: b10b32360fcc17415948fe4853955cb0d4aefe33}
+          - {name: numbers, ref: 95b41795ec1023bf1df6defc966d28d9381e2147}
+          - {name: bytes, ref: deb23015eaf7c08c3b7cc5a2dc2230f259a471c2}
+          - {name: base, ref: 7d0dcbc30c}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.name != 'base' && matrix.ref || 'main' }}
+          fetch-depth: ${{ matrix.name == 'base' && 60 || 1 }}
+      - if: matrix.name == 'base'
+        run: git checkout -q ${{ matrix.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: |
+          set -euo pipefail
+          bash .github/scripts/install-apt-packages.sh lua5.1 binaryen
+          CARGO_PROFILE_RELEASE_OPT_LEVEL=0 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=128 CIVVIS_WORKSHOP_CARGO_DIR=target \
+            python3 -u tools/workshop_planner.py --jobs 4 --refresh > planner.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pages-${{ matrix.name }}
+          path: |
+            target/workshop-planner.zip
+            planner.json
+          compression-level: 0
+          retention-days: 3
