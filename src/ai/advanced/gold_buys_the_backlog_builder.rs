@@ -124,6 +124,11 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> bool {
+        // EXPERIMENT: a Religion seat's Faith buys no Builder, Settler or Trader.
+        if self.victory_target == Some(VictoryTarget::Religion) && self.base.x_set("rel_nobuilder")
+        {
+            return false;
+        }
         if !self.victory_planning
             || self.base.minor
             || self.base.barb

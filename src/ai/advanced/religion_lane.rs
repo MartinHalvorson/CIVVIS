@@ -578,10 +578,27 @@ impl AdvancedAi {
         let Some(religion) = g.players[pid].religion.clone() else {
             return;
         };
-        // EXPERIMENT: Missionaries first until turn 65; none beside a Temple from turn 90.
+        // EXPERIMENT: Missionaries first until turn 65; from then on whichever spreader's
+        // charge is cheaper, an Apostle's counting for half as much again.
         let both = self.base.x_set("rel_both");
         let early = offensive && g.turn < 65 && (both || self.base.x_set("rel_m_early"));
-        let late = offensive && g.turn >= 90 && (both || self.base.x_set("rel_a_late"));
+        let cheaper = offensive
+            && !early
+            && g.religion_belief_count(pid) >= 4
+            && (both || self.base.x_set("rel_value"))
+            && {
+                let quote = |unit: &str| {
+                    g.player_city_ids(pid)
+                        .into_iter()
+                        .filter(|cid| g.city_religion(&g.cities[cid]) == Some(religion.as_str()))
+                        .filter_map(|cid| g.unit_purchase_cost(pid, cid, unit, "faith"))
+                        .min_by(f64::total_cmp)
+                };
+                match (quote("missionary"), quote("apostle")) {
+                    (Some(missionary), Some(apostle)) => apostle > 1.5 * missionary,
+                    _ => false,
+                }
+            };
         let ordinary_reserve = if early { 0.0 } else { ordinary_reserve };
         // See `founding_pending` (`founder-spreads-only-its-faith`).
         if self.founding_pending(g, pid) {
@@ -661,7 +678,9 @@ impl AdvancedAi {
         // allowing one faith purchase every turn to fill the map. On Large+
         // maps (8+ majors), lift the offensive cap from 6 to 8 so 70-90 foreign
         // cities do not stall behind a 6-player corps ceiling.
-        let missionary_ceiling = if early {
+        let missionary_ceiling = if cheaper {
+            60
+        } else if early {
             10
         } else if large_map {
             8
@@ -671,7 +690,12 @@ impl AdvancedAi {
         let missionary_cap = if spread_targets == 0 {
             0
         } else if offensive {
-            (2 + spread_targets.div_ceil(4)).min(missionary_ceiling)
+            (if cheaper {
+                60
+            } else {
+                2 + spread_targets.div_ceil(4)
+            })
+            .min(missionary_ceiling)
         } else {
             // `religious_defence_scales` reads the shipped constant and, when
             // it is on, answers one spreader per threatened city instead.
@@ -743,18 +767,14 @@ impl AdvancedAi {
         };
         let priorities: &[&str] = if early && !inquisitor_corps_short {
             &["missionary", "apostle", "guru"]
-        } else if late
-            && !inquisitor_corps_short
-            && self
-                .religion_seat_apostle_price(g, pid, &religion)
-                .is_some()
-        {
-            &["apostle", "guru"]
+        } else if cheaper && !inquisitor_corps_short {
+            &["missionary", "apostle", "guru"]
         } else {
             priorities
         };
         if apostle_led
             && !early
+            && !cheaper
             && !self.missionaries_outrank_the_apostle_fund(g, missionaries, missionary_cap)
             && !home_under_pressure
             && !match_point_defense
@@ -783,7 +803,8 @@ impl AdvancedAi {
             1
         };
         let apostle_price = self.religion_seat_apostle_price(g, pid, &religion);
-        let apostle_only_second_buy = !inquisitor_corps_short
+        let apostle_only_second_buy = !cheaper
+            && !inquisitor_corps_short
             && (apostle_led || (g.religions_founded() > 1 && apostle_price.is_some()));
         let mut buys = 0usize;
         let mut bought_cities = BTreeSet::new();

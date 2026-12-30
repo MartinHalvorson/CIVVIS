@@ -3338,10 +3338,11 @@ const X_FACTORS: &[&[&str]] = &[
     &["rel_nowiden"],
     &["rel_finish", "rel_cheap"],
     &["rel_spare0", "rel_spare2"],
-    &["rel_m_early", "rel_a_late", "rel_both"],
+    &["rel_m_early", "rel_value", "rel_both"],
     &["rel_theocracy"],
     &["rel_brave"],
     &["rel_nohome"],
+    &["rel_nobuilder"],
 ];
 pub(crate) const X_WONDERS: &[&str] = &[
     "alhambra",
