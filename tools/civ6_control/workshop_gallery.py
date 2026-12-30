@@ -198,7 +198,7 @@ def card_how_it_works() -> str:
         <tr>
           <th>Feature</th>
           <th>Stock Firaxis AI</th>
-          <th>Weight-Tweak Mods (RHAI, AI+)</th>
+          <th>Weight-Tweak AI Mods</th>
           <th class="is-ours">CIVVIS AI fix</th>
         </tr>
       </thead>
@@ -206,7 +206,7 @@ def card_how_it_works() -> str:
         <tr>
           <td>Who plays AI turns</td>
           <td>Civ VI’s built-in AI</td>
-          <td>Built-in AI + tweaked XML weights</td>
+          <td>Built-in AI + tweaked XML weights (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+)</td>
           <td class="is-ours"><b>CIVVIS’s own AI engine</b> plans cities, tech, fair deals &amp; unit moves</td>
         </tr>
         <tr>
@@ -219,7 +219,7 @@ def card_how_it_works() -> str:
           <td>Strategy depth</td>
           <td>Generic defaults</td>
           <td>Hand-tuned modifier weights</td>
-          <td class="is-ours"><b>8 distinct strategies</b> tested in an open-source Civ VI simulator</td>
+          <td class="is-ours"><b>8 distinct victory strategies</b> tested across millions of simulator games</td>
         </tr>
         <tr>
           <td>In-game tools &amp; alerts</td>
@@ -542,7 +542,7 @@ def card_real_and_simulator() -> str:
           <span class="panel-tag">No-Cheat Benchmarks</span>
         </div>
         <div class="shot-wrap"><img src="{civ6_img}" alt="Civilization VI match"></div>
-        <div class="panel-cap"><b>Zero-bonus CIVVIS vs. Firaxis AI (Prince to Deity) &amp; AI mods.</b> Every win rate and Elo rating is published live at <b>civvis.ai/charts/elo-rankings</b>.</div>
+        <div class="panel-cap"><b>Zero-bonus CIVVIS vs. Firaxis AI (Prince–Deity) &amp; AI mods</b> (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+). Live ratings at <b>civvis.ai/charts/elo-rankings</b>.</div>
       </div>
       <div class="panel is-sim">
         <div class="panel-head">
