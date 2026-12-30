@@ -974,6 +974,15 @@ impl Game {
     /// Niter at +8 to 40 with three grants, and England in
     /// civvis-t11-20261213T130646Z held 30 Horses with one Lighthouse.
     pub fn strategic_stockpile_capacity(&self, pid: usize) -> f64 {
+        let capacity = || self.count_stockpile_capacity(pid);
+        // A trace of what the policy cards are asked has to see every question.
+        if self.query_memo.policy_reads_on.get() {
+            return capacity();
+        }
+        self.memo.stockpile_capacity.remembered(pid, capacity)
+    }
+
+    fn count_stockpile_capacity(&self, pid: usize) -> f64 {
         let english = self.players[pid].civ == "England";
         let mut capacity = 50.0;
         let stockpile_eff = crate::name!("strategic_stockpile");
