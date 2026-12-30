@@ -307,7 +307,7 @@ mod tests {
                 pos: None,
             },
             super::super::Order {
-                kind: "build",
+                kind: "produce",
                 subject: Some(65536),
                 verb: Some("BUILDING_BAD\tNAME".into()),
                 pos: None,
