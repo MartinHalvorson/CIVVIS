@@ -386,6 +386,110 @@ impl AdvancedAi {
         learned_clock::fitted_for(g)
     }
 
+    /// Coupled Space Race critical-path snapshot `(launch_cid, research_ready,
+    /// production_ready)` using `YieldGrowth::EXPECTED` for O(1)-cached per-turn
+    /// bottleneck scoring (`victory-clock-critical-path`).
+    pub(super) fn science_critical_path_snapshot(g: &Game, pid: usize) -> Option<(u32, f64, f64)> {
+        let _memo = g.query_memo();
+        let player = g.players.get(pid)?;
+        if player.science_projects.contains("exoplanet_expedition") {
+            return None;
+        }
+        let cid = Self::science_drive_pick_launch_city_v2(g, pid)?;
+        let city = g.cities.get(&cid)?;
+        let yields = empire_yields(g, pid);
+        let production = g.city_yields(cid).production;
+        if production <= 0.0 || yields.science <= 0.0 {
+            return None;
+        }
+        let growth = YieldGrowth::EXPECTED;
+        let science = yields.science;
+        let origin = growth_origin(g);
+        let grown = |flat: f64, delay: f64| grown_turns(flat, delay, growth.economy, origin);
+        let pad = crate::name!("spaceport");
+        let mut production_ready: f64 = 0.0;
+        let mut research = ResearchOwed::read(g, pid);
+        research.toward(crate::name!("rocketry"));
+        if !Self::city_has_spaceport(g, cid) {
+            let pos = city
+                .queue
+                .iter()
+                .find_map(|item| match item {
+                    Item::District { district, pos } if *district == pad => Some(*pos),
+                    _ => None,
+                })
+                .or_else(|| g.district_sites(cid, pad).into_iter().next())?;
+            let item = Item::District { district: pad, pos };
+            let bank = if city.queue.first() == Some(&item) {
+                city.production
+            } else {
+                0.0
+            };
+            let r_turns = grown(research.total() / science, 0.0);
+            production_ready = r_turns
+                + grown(
+                    (g.item_cost_for_city(pid, cid, &item) - bank).max(0.0)
+                        / (production * g.item_prod_mult(pid, cid, Some(&item))).max(0.1),
+                    r_turns,
+                );
+        }
+        let mut research_ready: f64 = 0.0;
+        for &name in g.rules.space_race() {
+            if player.science_projects.contains(name) {
+                continue;
+            }
+            let project = g.rules.projects.get(name)?;
+            let item = Item::Project {
+                project: Name::new(name),
+            };
+            if let Some(tech) = project.tech {
+                research.toward(tech);
+            }
+            let ready = grown(research.total() / science, 0.0);
+            research_ready = research_ready.max(ready);
+            let bank = if city.queue.first() == Some(&item) {
+                city.production
+            } else {
+                0.0
+            };
+            let build = (g.item_cost_for_city(pid, cid, &item) - bank).max(0.0)
+                / (production * g.item_prod_mult(pid, cid, Some(&item))).max(0.1);
+            let start = production_ready.max(ready);
+            production_ready = start + grown(build, start);
+        }
+        Some((cid, research_ready, production_ready))
+    }
+
+    /// `(culture_finish_turn, culture_readiness, science_finish_turn)` under
+    /// `YieldGrowth::EXPECTED` for conditional Culture viability.
+    pub(super) fn culture_vs_science_clocks(
+        g: &Game,
+        pid: usize,
+    ) -> (Option<f64>, f64, Option<f64>) {
+        let _memo = g.query_memo();
+        let yields = empire_yields(g, pid);
+        let cul = Self::forecast_culture(g, pid, yields, YieldGrowth::EXPECTED);
+        let sci = Self::forecast_science(g, pid, yields, YieldGrowth::EXPECTED);
+        (cul.finish_turn, cul.readiness, sci.finish_turn)
+    }
+
+    /// Shortest remaining turns to a Culture Victory among met living major rivals.
+    pub(super) fn fastest_rival_culture_eta(g: &Game, pid: usize) -> Option<f64> {
+        if !g.victory_conditions.culture {
+            return None;
+        }
+        let _memo = g.query_memo();
+        opponents(g, pid)
+            .into_iter()
+            .filter_map(|rival| {
+                let yields = empire_yields(g, rival);
+                let est = Self::forecast_culture(g, rival, yields, YieldGrowth::EXPECTED);
+                est.finish_turn
+                    .map(|fin| (fin - f64::from(g.turn)).max(0.0))
+            })
+            .min_by(f64::total_cmp)
+    }
+
     /// Every lane's clock with income rising by the power `k`. For replay
     /// audits of the growth a published clock should assume.
     #[cfg(feature = "developer-tools")]
