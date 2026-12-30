@@ -191,7 +191,7 @@ impl Worker {
         }
         let worker = slot.as_mut().unwrap();
         let path = std::path::Path::new("/seat/events.jsonl");
-        mirror::append_embedded_events(path, lines, worker.last.is_none());
+        mirror::append_embedded_board(path, lines, worker.last.is_none(), stamp.0);
         // The journal has them now. Lua keeps every byte this memory ever grew
         // to, times four, so nothing stays that the decision does not need.
         drop(text);

@@ -97,6 +97,18 @@ fn mirror_load_never_publishes_an_unseated_frame() {
         assert_eq!(frame["map"], expected["map"]);
         assert_eq!(frame["visible"], expected["visible"]);
     }
+
+    // Owned upload path (`load_uploaded` taking `Value` by move) produces the
+    // exact same state without deep-cloning the game payload.
+    let mut owned_session = Session::new(params());
+    load_uploaded(
+        &mut owned_session,
+        json!({"game": game, "mirror_player": 0}),
+    )
+    .unwrap();
+    let owned_frame = owned_session.state();
+    assert_eq!(owned_frame["map"], expected["map"]);
+    assert_eq!(owned_frame["visible"], expected["visible"]);
 }
 
 /// Handing a game to an agent changes who plays on, not what has been built, so the

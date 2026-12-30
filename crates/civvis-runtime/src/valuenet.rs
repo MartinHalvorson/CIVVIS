@@ -153,7 +153,7 @@ impl ValueNet {
     /// Read a net from `dir`, falling back to a committed snapshot under
     /// `data/`.
     ///
-    /// This is the resolution [`crate::evolve::load_champion`] already uses
+    /// This is the resolution `civvis::evolve::load_champion` already uses
     /// for the genome, and it is here for the same reason. The previous body
     /// was a single read of `<dir>/valuenet.json` against the **current
     /// working directory**, so whether an agent had a learned evaluator at all

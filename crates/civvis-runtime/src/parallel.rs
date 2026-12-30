@@ -242,7 +242,7 @@ impl WorkPool {
 
     /// Evaluate owned inputs that are `Send` but do not have to be `Sync`.
     ///
-    /// A [`crate::game::Game`] deliberately contains worker-local `RefCell`
+    /// A `civvis::game::Game` deliberately contains worker-local `RefCell`
     /// caches, so an immutable game cannot be shared between threads. Search
     /// code can instead clone each branch on the simulation thread and move
     /// those independent worlds into this method. The small per-input mutex
@@ -289,7 +289,7 @@ impl WorkPool {
 
     /// Evaluate a stateful batch with no more than `max_workers` active jobs.
     ///
-    /// A state may be a whole cloned [`crate::game::Game`], so a small batch
+    /// A state may be a whole cloned `civvis::game::Game`, so a small batch
     /// can benefit from fewer snapshots even when the persistent pool serves
     /// wider frontiers elsewhere in the same simulation. Work remains
     /// dynamically balanced and results remain ordered exactly as in

@@ -256,8 +256,11 @@ fn some_traders_cannot_be_plundered() {
     let mut at_sea = game.clone();
     at_sea.map.tiles.get_mut(&(7, 10)).unwrap().terrain = crate::name!("coast");
     assert_eq!(at_sea.traders_open_to(1).len(), 1);
+    let sea_raider = at_sea.spawn_test_unit("galley", 1, (7, 10));
+    assert!(at_sea.can_plunder_trade_route(1, &at_sea.units[&sea_raider]));
     at_sea.spawn_test_unit("bireme", 0, (7, 12));
     assert!(at_sea.traders_open_to(1).is_empty());
+    assert!(!at_sea.can_plunder_trade_route(1, &at_sea.units[&sea_raider]));
 }
 
 /// `LETTEROFMARQUE_PLUNDER_BONUS`: twice the Gold, for a land unit too.

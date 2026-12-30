@@ -969,6 +969,11 @@ impl AdvancedAi {
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `simultaneous-turn-initiative`: urgent stationary
+        /// defense, civilian retreat, and CPL-FFA frontier assault initiative
+        /// at the start of `TurnStructure::Simultaneous` turns; see
+        /// `advanced/simultaneous_initiative.rs`.
+        simultaneous_turn_initiative => enable_simultaneous_turn_initiative, disable_simultaneous_turn_initiative;
         /// Opt-in gene `siege-assault-turn-solver`: joint same-turn city
         /// capture, river-aware ZoC siege ring sealing, and 2-ply counter-fire
         /// survival inside `plan_battle`; see
@@ -2271,6 +2276,9 @@ impl AdvancedAi {
         /// Opt-in gene `match-point-interception-ignores-power`; see
         /// [`Self::last_holdout_interception`].
         match_point_interception_ignores_power => enable_match_point_interception_ignores_power, disable_match_point_interception_ignores_power;
+        /// Opt-in gene `converter-gets-no-pact`; see
+        /// [`Self::converter_bars_pact`].
+        converter_gets_no_pact => enable_converter_gets_no_pact, disable_converter_gets_no_pact;
         /// Opt-in gene `counterweight-finishes-one-shrine`; see
         /// [`Self::counterweight_shrine_city`] and [`Self::counterweight_bank_held`].
         counterweight_finishes_one_shrine => enable_counterweight_finishes_one_shrine, disable_counterweight_finishes_one_shrine;
@@ -4489,9 +4497,10 @@ impl AdvancedAi {
     /// Opt-in gene `settler-shelters-from-the-war-2`, version two of
     /// `settler-shelters-from-the-war`; see
     /// `advanced/settler_shelters_from_the_war.rs`. A seat plays one version,
-    /// so this turns version one off.
+    /// so this turns version three off as well.
     pub fn enable_settler_shelters_from_the_war_2(&mut self) {
         self.settler_shelters_from_the_war_2 = true;
+        self.settler_shelters_from_the_war_3 = false;
     }
 
     /// The twin of `enable_settler_shelters_from_the_war_2`.

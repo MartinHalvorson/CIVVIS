@@ -21,6 +21,12 @@
 //!    features (`EARLY_PROD_FEATURE_COUNT`) across Settler, Military, Walls,
 //!    District, Building, and Civilian candidates, scored via pool-size-calibrated
 //!    listwise softmax margin gating (`"civvis-early-prod-ranker-v2"`).
+//! 4. **Mid/late production queue (`MidLateProdRanker`, turns 61+)**: extracts
+//!    28 fog-honest victory-clock, Space Race, chop/trade infrastructure, and
+//!    threat interaction features (`MID_LATE_PROD_FEATURE_COUNT`) across
+//!    VictoryProject, District, Building, Military, Civilian, and
+//!    WonderOrDefense candidates, scored via pool-size-calibrated listwise
+//!    Plackett-Luce softmax margin gating (`"civvis-mid-late-prod-ranker-v2"`).
 //!
 //! Artifacts are produced by `tools/train_decision_ranker.py`. Malformed,
 //! non-finite, or feature-mismatched artifacts fail closed, and weak margins
@@ -29,7 +35,8 @@
 //! Production `AdvancedAi` leaves all rankers unset (`None`) unless empirically
 //! promoted on unseen Deity seeds; offline evaluation and counterfactual corpus
 //! collection attach them explicitly through `AdvancedAi::set_city_site_ranker`,
-//! `AdvancedAi::set_war_decision_ranker`, and `AdvancedAi::set_early_prod_ranker`.
+//! `AdvancedAi::set_war_decision_ranker`, `AdvancedAi::set_early_prod_ranker`,
+//! and `AdvancedAi::set_mid_late_prod_ranker`.
 
 use std::fs;
 use std::path::Path;
@@ -54,8 +61,14 @@ pub const WAR_DECISION_RANKER_SCHEMA: &str = "civvis-war-decision-ranker-v2";
 /// Canonical early production queue ranker schema shared with `tools/train_decision_ranker.py`.
 pub const EARLY_PROD_RANKER_SCHEMA: &str = "civvis-early-prod-ranker-v2";
 
+/// Canonical mid/late production queue ranker schema shared with `tools/train_decision_ranker.py`.
+pub const MID_LATE_PROD_RANKER_SCHEMA: &str = "civvis-mid-late-prod-ranker-v2";
+
 /// Inclusive upper raw turn bound for the early production queue domain (`1..=60`).
 pub const EARLY_PROD_MAX_TURN: u32 = 60;
+
+/// Inclusive lower raw turn bound for the mid/late production queue domain (`61..`).
+pub const MID_LATE_PROD_MIN_TURN: u32 = EARLY_PROD_MAX_TURN + 1;
 
 /// Stack-allocated pool limit for allocation-free softmax ranking on the hot path.
 const STACK_POOL_CAP: usize = 64;
@@ -2277,6 +2290,682 @@ impl EarlyProdRanker {
     }
 }
 
+/// Number of fog-honest features per candidate production item in the turns
+/// `61+` mid/late production queue domain.
+pub const MID_LATE_PROD_FEATURE_COUNT: usize = 28;
+
+/// Canonical feature names in exact vector order for [`MidLateProdRanker`].
+/// Every loaded artifact must match this list verbatim.
+pub const MID_LATE_PROD_FEATURE_NAMES: [&str; MID_LATE_PROD_FEATURE_COUNT] = [
+    "is_scripted_choice",
+    "scripted_rank_inv",
+    "bucket_victory_project",
+    "bucket_district",
+    "bucket_building",
+    "bucket_military",
+    "bucket_civilian",
+    "bucket_wonder_or_defense",
+    "is_space_race_item",
+    "is_spy_or_builder_or_trader",
+    "is_siege_or_air_military",
+    "is_science_or_prod_infra",
+    "is_culture_or_trade_infra",
+    "turns_to_complete",
+    "item_cost_norm",
+    "ix_space_x_late_turn",
+    "ix_space_x_own_space_stage",
+    "ix_space_x_high_prod_city",
+    "ix_spy_x_rival_space_threat",
+    "ix_builder_x_chop_and_tiles",
+    "ix_trader_x_route_slack",
+    "ix_military_x_threat",
+    "ix_military_x_power_gap",
+    "ix_siege_air_x_active_war",
+    "ix_sci_prod_infra_x_runway",
+    "ix_cult_trade_infra_x_peace",
+    "ix_defense_x_local_threat",
+    "ix_turns_x_urgency",
+];
+
+/// High-leverage strategic bucket for a mid/late-game (turns `61+`) city
+/// production candidate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum MidLateProdBucket {
+    VictoryProject,
+    District,
+    Building,
+    Military,
+    Civilian,
+    WonderOrDefense,
+    Other,
+}
+
+impl MidLateProdBucket {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::VictoryProject => "victory_project",
+            Self::District => "district",
+            Self::Building => "building",
+            Self::Military => "military",
+            Self::Civilian => "civilian",
+            Self::WonderOrDefense => "wonder_or_defense",
+            Self::Other => "other",
+        }
+    }
+}
+
+fn is_space_race_project_name(name: &str) -> bool {
+    matches!(
+        name,
+        "launch_earth_satellite"
+            | "launch_moon_landing"
+            | "launch_mars_colony"
+            | "exoplanet_expedition"
+            | "terrestrial_laser_station"
+            | "lagrange_laser_station"
+    )
+}
+
+/// Classify any legal production [`Item`] into its strategic mid/late-game bucket.
+pub fn classify_mid_late_prod_bucket(g: &Game, item: &Item) -> MidLateProdBucket {
+    match item {
+        Item::Project { .. } => MidLateProdBucket::VictoryProject,
+        Item::District { district, .. } => {
+            if g.district_family(*district) == "spaceport" {
+                MidLateProdBucket::VictoryProject
+            } else {
+                MidLateProdBucket::District
+            }
+        }
+        Item::Building { building } => {
+            if g.rules.is_wall(*building) {
+                MidLateProdBucket::WonderOrDefense
+            } else {
+                MidLateProdBucket::Building
+            }
+        }
+        Item::Wonder { .. } | Item::Repair { .. } => MidLateProdBucket::WonderOrDefense,
+        Item::Unit { unit } => {
+            if matches!(
+                unit.as_str(),
+                "builder" | "trader" | "spy" | "settler" | "naturalist" | "rock_band"
+            ) {
+                MidLateProdBucket::Civilian
+            } else if let Some(spec) = g.rules.units.get(*unit) {
+                if spec.promotion_class == "recon" {
+                    MidLateProdBucket::Civilian
+                } else if spec.class == "military" {
+                    MidLateProdBucket::Military
+                } else {
+                    MidLateProdBucket::Other
+                }
+            } else {
+                MidLateProdBucket::Other
+            }
+        }
+        _ => MidLateProdBucket::Other,
+    }
+}
+
+/// Extracted fog-honest features for one mid/late production queue candidate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MidLateProdFeatures {
+    pub values: [f64; MID_LATE_PROD_FEATURE_COUNT],
+}
+
+impl MidLateProdFeatures {
+    #[inline]
+    pub fn as_slice(&self) -> &[f64] {
+        &self.values
+    }
+}
+
+/// Precomputed city & empire fog-honest context shared across all candidate
+/// items evaluated for a single mid/late city production decision.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MidLateProdContext {
+    pub late_turn_progress: f64,
+    pub own_space_stages_norm: f64,
+    pub rival_space_race_threat: f64,
+    pub chop_and_tile_pressure: f64,
+    pub trade_route_slack: f64,
+    pub visible_enemy_near_city: f64,
+    pub visible_enemy_near_empire: f64,
+    pub nearest_foreign_city_prox: f64,
+    pub active_major_wars: f64,
+    pub ln_military_power_ratio: f64,
+    pub city_has_walls: f64,
+}
+
+impl MidLateProdContext {
+    /// Extract strictly fog-honest mid/late city, victory-clock, and threat
+    /// context for city `cid` of player `pid`.
+    pub fn extract_with_visibility(
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        is_visible: impl Fn(Pos) -> bool,
+    ) -> Self {
+        let player = &g.players[pid];
+        let explored = &player.explored;
+        let city = &g.cities[&cid];
+        let city_pos = city.pos;
+
+        let mut own_city_positions: Vec<Pos> = Vec::new();
+        let mut nearest_foreign_dist = i32::MAX;
+        let mut trade_hub_count = 0usize;
+        for c in g.cities.values() {
+            if c.owner == pid {
+                own_city_positions.push(c.pos);
+                let has_trade_district = c.districts.iter().any(|(d, _)| {
+                    matches!(g.district_family(*d).as_str(), "commercial_hub" | "harbor")
+                });
+                if has_trade_district {
+                    trade_hub_count += 1;
+                }
+            } else if explored.contains(&c.pos)
+                && g.players
+                    .get(c.owner)
+                    .is_some_and(|pl| pl.alive && pl.is_major())
+            {
+                let d = g.wdist(city_pos, c.pos);
+                if d < nearest_foreign_dist {
+                    nearest_foreign_dist = d;
+                }
+            }
+        }
+
+        let mut enemy_near_city = 0.0_f64;
+        let mut enemy_near_empire = 0.0_f64;
+        let mut own_builders = 0usize;
+        let mut own_traders = 0usize;
+        for unit in g.units.values() {
+            if unit.owner == pid {
+                if unit.kind == "builder" {
+                    own_builders += 1;
+                } else if unit.kind == "trader" {
+                    own_traders += 1;
+                }
+                continue;
+            }
+            if !is_visible(unit.pos) || !g.unit_visible_to(unit.id, pid) {
+                continue;
+            }
+            let spec = &g.rules.units[unit.kind];
+            if spec.class != "military" {
+                continue;
+            }
+            let weight = if g.is_at_war(pid, unit.owner) || g.players[unit.owner].is_barbarian {
+                1.0
+            } else if g.players[unit.owner].is_major() && !g.same_team(pid, unit.owner) {
+                0.35
+            } else {
+                0.0
+            };
+            if weight <= 0.0 {
+                continue;
+            }
+            let eff = effective_strength(g.unit_strength(unit, false), unit.hp).max(1.0);
+            let d_city = g.wdist_capped(unit.pos, city_pos, 7);
+            if d_city <= 5 {
+                let prox = (6 - d_city) as f64 / 5.0;
+                enemy_near_city += weight * eff * prox;
+            }
+            let mut min_emp_dist = d_city;
+            for &op in &own_city_positions {
+                let d = g.wdist_capped(unit.pos, op, 7);
+                if d < min_emp_dist {
+                    min_emp_dist = d;
+                }
+            }
+            if min_emp_dist <= 6 {
+                let prox = (7 - min_emp_dist) as f64 / 6.0;
+                enemy_near_empire += weight * eff * prox;
+            }
+        }
+
+        let mut active_wars = 0usize;
+        let mut max_met_rival_power = 0.0_f64;
+        let mut max_rival_space_stages = 0usize;
+        for other in &g.players {
+            if other.id == pid || !other.alive || !other.is_major() {
+                continue;
+            }
+            if g.is_at_war(pid, other.id) {
+                active_wars += 1;
+            }
+            if g.has_met(pid, other.id) {
+                let p = public_hud_military_power(g, pid, other.id, &is_visible);
+                if p > max_met_rival_power {
+                    max_met_rival_power = p;
+                }
+                let stages = other.science_projects.len();
+                if stages > max_rival_space_stages {
+                    max_rival_space_stages = stages;
+                }
+            }
+        }
+        let own_power = public_hud_military_power(g, pid, pid, &is_visible);
+        let ln_military_power_ratio = if max_met_rival_power > 0.0 {
+            libm::log((own_power + 10.0) / (max_met_rival_power + 10.0)).clamp(-2.5, 2.5)
+        } else {
+            0.0
+        };
+
+        let mountain_name = crate::name!("mountain");
+        let mut chop_and_tile_score = 0.0_f64;
+        g.map.for_each_disk(city_pos, 3, |p| {
+            if p == city_pos || !explored.contains(&p) {
+                return;
+            }
+            let Some(tile) = g.map.get(p) else {
+                return;
+            };
+            if tile.terrain.as_str() == "unknown" || tile.owner_city != Some(cid) {
+                return;
+            }
+            if g.rules.is_water(tile)
+                || !g.rules.is_passable(tile)
+                || tile.terrain == mountain_name
+                || g.tile_is_natural_wonder(tile)
+                || city.districts.iter().any(|(_, dp)| *dp == p)
+            {
+                return;
+            }
+            if tile.improvement.is_none() {
+                chop_and_tile_score += 1.0;
+                if let Some(res) = tile.resource {
+                    if g.resource_visible_to(pid, res) {
+                        chop_and_tile_score += 0.5;
+                    }
+                }
+            }
+            if tile
+                .feature
+                .is_some_and(|feat| matches!(feat.as_str(), "woods" | "rainforest" | "marsh"))
+                && tile.improvement.is_none()
+            {
+                chop_and_tile_score += 0.75;
+            }
+        });
+        let chop_and_tile_pressure = (chop_and_tile_score
+            / ((city.pop.max(1) as f64 + 1.0) * (1.0 + own_builders as f64)))
+            .clamp(0.0, 2.5);
+
+        let approx_route_cap = 1usize.saturating_add(trade_hub_count);
+        let trade_route_slack =
+            (approx_route_cap.saturating_sub(own_traders) as f64 / 3.0).clamp(0.0, 1.5);
+
+        Self {
+            late_turn_progress: (g.turn.saturating_sub(EARLY_PROD_MAX_TURN) as f64 / 140.0)
+                .clamp(0.0, 1.5),
+            own_space_stages_norm: (player.science_projects.len() as f64 / 4.0).clamp(0.0, 1.5),
+            rival_space_race_threat: (max_rival_space_stages as f64 / 3.0).clamp(0.0, 1.5),
+            chop_and_tile_pressure,
+            trade_route_slack,
+            visible_enemy_near_city: (enemy_near_city / 120.0).clamp(0.0, 2.5),
+            visible_enemy_near_empire: (enemy_near_empire / 180.0).clamp(0.0, 2.5),
+            nearest_foreign_city_prox: if nearest_foreign_dist == i32::MAX {
+                0.0
+            } else {
+                (1.0 - nearest_foreign_dist as f64 / 16.0).clamp(0.0, 1.0)
+            },
+            active_major_wars: (active_wars as f64 / 3.0).clamp(0.0, 1.5),
+            ln_military_power_ratio,
+            city_has_walls: if g.city_max_wall_hp(city) > 0 {
+                1.0
+            } else {
+                0.0
+            },
+        }
+    }
+}
+
+/// Extract all 28 strictly fog-honest features for one mid/late production
+/// candidate `item` in city `cid` given precomputed [`MidLateProdContext`].
+pub fn extract_mid_late_prod_features_with_context(
+    g: &Game,
+    pid: usize,
+    cid: u32,
+    item: &Item,
+    ctx: &MidLateProdContext,
+    is_scripted_choice: bool,
+    scripted_rank: usize,
+) -> MidLateProdFeatures {
+    let bucket = classify_mid_late_prod_bucket(g, item);
+    let bucket_victory_project = if bucket == MidLateProdBucket::VictoryProject {
+        1.0
+    } else {
+        0.0
+    };
+    let bucket_district = if bucket == MidLateProdBucket::District {
+        1.0
+    } else {
+        0.0
+    };
+    let bucket_building = if bucket == MidLateProdBucket::Building {
+        1.0
+    } else {
+        0.0
+    };
+    let bucket_military = if bucket == MidLateProdBucket::Military {
+        1.0
+    } else {
+        0.0
+    };
+    let bucket_civilian = if bucket == MidLateProdBucket::Civilian {
+        1.0
+    } else {
+        0.0
+    };
+    let bucket_wonder_or_defense = if bucket == MidLateProdBucket::WonderOrDefense {
+        1.0
+    } else {
+        0.0
+    };
+
+    let is_space_race_item = match item {
+        Item::District { district, .. } if g.district_family(*district) == "spaceport" => 1.0,
+        Item::Project { project } if is_space_race_project_name(project.as_str()) => 1.0,
+        _ => 0.0,
+    };
+
+    let (is_spy, is_builder, is_trader, is_siege_or_air_military): (f64, f64, f64, f64) = match item
+    {
+        Item::Unit { unit } => {
+            let spec = g.rules.units.get(*unit);
+            let siege_or_air = spec.is_some_and(|s| {
+                s.class == "military"
+                    && (s.domain.as_deref() == Some("air")
+                        || s.promotion_class == "siege"
+                        || s.bombard_strength > 0.0)
+            });
+            (
+                if *unit == "spy" { 1.0 } else { 0.0 },
+                if *unit == "builder" { 1.0 } else { 0.0 },
+                if *unit == "trader" { 1.0 } else { 0.0 },
+                if siege_or_air { 1.0 } else { 0.0 },
+            )
+        }
+        _ => (0.0, 0.0, 0.0, 0.0),
+    };
+    let is_spy_or_builder_or_trader = (is_spy + is_builder + is_trader).min(1.0);
+
+    let (is_science_or_prod_infra, is_culture_or_trade_infra, is_wall_or_repair) = match item {
+        Item::District { district, .. } => {
+            let fam = g.district_family(*district);
+            (
+                if matches!(fam.as_str(), "campus" | "industrial_zone") {
+                    1.0
+                } else {
+                    0.0
+                },
+                if matches!(fam.as_str(), "theater" | "commercial_hub" | "harbor") {
+                    1.0
+                } else {
+                    0.0
+                },
+                0.0,
+            )
+        }
+        Item::Building { building } => {
+            if g.rules.is_wall(*building) {
+                (0.0, 0.0, 1.0)
+            } else {
+                let dist_fam = g
+                    .rules
+                    .buildings
+                    .get(*building)
+                    .and_then(|b| b.district.as_ref())
+                    .map(|d| g.district_family(*d).as_str())
+                    .unwrap_or("");
+                (
+                    if matches!(dist_fam, "campus" | "industrial_zone") {
+                        1.0
+                    } else {
+                        0.0
+                    },
+                    if matches!(dist_fam, "theater" | "commercial_hub" | "harbor") {
+                        1.0
+                    } else {
+                        0.0
+                    },
+                    0.0,
+                )
+            }
+        }
+        Item::Repair { .. } => (0.0, 0.0, 1.0),
+        _ => (0.0, 0.0, 0.0),
+    };
+
+    let remaining_cost = g.item_remaining_cost_for_city(pid, cid, item).max(0.0);
+    let city_prod = g.city_production_for_item(cid, item).max(1.0);
+    let city_prod_norm = (city_prod / 60.0).clamp(0.0, 2.5);
+    let turns_to_complete = ((remaining_cost / city_prod) / 15.0).clamp(0.0, 2.5);
+    let item_cost_norm = (remaining_cost / 400.0).clamp(0.0, 2.5);
+
+    let war_pressure = ctx.active_major_wars.min(1.0);
+    let threat_local =
+        (ctx.visible_enemy_near_city + 0.75 * war_pressure + 0.4 * ctx.nearest_foreign_city_prox)
+            .clamp(0.0, 2.5);
+    let threat_empire = (ctx.visible_enemy_near_empire
+        + 0.75 * war_pressure
+        + 0.5 * (-ctx.ln_military_power_ratio).max(0.0))
+    .clamp(0.0, 2.5);
+    let peace_safe = ((1.0 - war_pressure)
+        * (1.0 - (ctx.visible_enemy_near_empire / 1.5).clamp(0.0, 1.0)))
+    .clamp(0.0, 1.0);
+
+    let ix_space_x_late_turn = is_space_race_item * ctx.late_turn_progress;
+    let ix_space_x_own_space_stage = is_space_race_item * (0.5 + ctx.own_space_stages_norm);
+    let ix_space_x_high_prod_city = is_space_race_item * city_prod_norm;
+    let ix_spy_x_rival_space_threat = is_spy * (0.4 + ctx.rival_space_race_threat);
+    let ix_builder_x_chop_and_tiles = is_builder * ctx.chop_and_tile_pressure * peace_safe;
+    let ix_trader_x_route_slack = is_trader * ctx.trade_route_slack;
+    let ix_military_x_threat = bucket_military * threat_empire;
+    let ix_military_x_power_gap = bucket_military * (-ctx.ln_military_power_ratio).clamp(-1.5, 2.0);
+    let ix_siege_air_x_active_war = is_siege_or_air_military * (0.3 + war_pressure);
+    let ix_sci_prod_infra_x_runway = is_science_or_prod_infra
+        * (1.2 - 0.6 * ctx.late_turn_progress).clamp(0.2, 1.2)
+        * peace_safe;
+    let ix_cult_trade_infra_x_peace = is_culture_or_trade_infra * peace_safe;
+    let ix_defense_x_local_threat =
+        is_wall_or_repair * threat_local * (1.0 - 0.5 * ctx.city_has_walls);
+    let ix_turns_x_urgency =
+        turns_to_complete * (threat_local + ctx.rival_space_race_threat).clamp(0.0, 2.5);
+
+    MidLateProdFeatures {
+        values: [
+            if is_scripted_choice { 1.0 } else { 0.0 },
+            1.0 / (1.0 + scripted_rank as f64),
+            bucket_victory_project,
+            bucket_district,
+            bucket_building,
+            bucket_military,
+            bucket_civilian,
+            bucket_wonder_or_defense,
+            is_space_race_item,
+            is_spy_or_builder_or_trader,
+            is_siege_or_air_military,
+            is_science_or_prod_infra,
+            is_culture_or_trade_infra,
+            turns_to_complete,
+            item_cost_norm,
+            ix_space_x_late_turn,
+            ix_space_x_own_space_stage,
+            ix_space_x_high_prod_city,
+            ix_spy_x_rival_space_threat,
+            ix_builder_x_chop_and_tiles,
+            ix_trader_x_route_slack,
+            ix_military_x_threat,
+            ix_military_x_power_gap,
+            ix_siege_air_x_active_war,
+            ix_sci_prod_infra_x_runway,
+            ix_cult_trade_infra_x_peace,
+            ix_defense_x_local_threat,
+            ix_turns_x_urgency,
+        ],
+    }
+}
+
+/// Convenience wrapper computing visibility and context once for a single
+/// mid/late production candidate `item` in city `cid`.
+pub fn extract_mid_late_prod_features(
+    g: &Game,
+    pid: usize,
+    cid: u32,
+    item: &Item,
+    is_scripted_choice: bool,
+    scripted_rank: usize,
+) -> MidLateProdFeatures {
+    let vis = g.player_visibility(pid);
+    let ctx = MidLateProdContext::extract_with_visibility(g, pid, cid, |pos| vis.contains(&pos));
+    extract_mid_late_prod_features_with_context(
+        g,
+        pid,
+        cid,
+        item,
+        &ctx,
+        is_scripted_choice,
+        scripted_rank,
+    )
+}
+
+/// Schema-validated, listwise Plackett-Luce softmax-margin linear ranker over
+/// [`MidLateProdFeatures`] (turns `61+` mid/late production queue domain).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct MidLateProdRanker {
+    pub schema: String,
+    pub feature_names: Vec<String>,
+    pub feature_means: Vec<f64>,
+    pub feature_stds: Vec<f64>,
+    pub weights: Vec<f64>,
+    #[serde(default)]
+    pub bias: f64,
+    pub temperature: f64,
+    /// Listwise softmax probability margin threshold `P_softmax(best) - P_softmax(expert)`
+    /// strictly in `(0.0, 1.0)`.
+    pub min_margin: f64,
+    /// Turns of scripted play that followed each choice when its payoff was
+    /// measured (`0` sets no limit).
+    #[serde(default)]
+    pub horizon_turns: u32,
+}
+
+impl MidLateProdRanker {
+    /// Validate every schema, dimension, feature-name, and finiteness invariant.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.schema != MID_LATE_PROD_RANKER_SCHEMA {
+            return Err(format!(
+                "unsupported mid-late-prod ranker schema {:?}; expected {:?}",
+                self.schema, MID_LATE_PROD_RANKER_SCHEMA
+            ));
+        }
+        if self.feature_names.len() != MID_LATE_PROD_FEATURE_COUNT
+            || self.feature_means.len() != MID_LATE_PROD_FEATURE_COUNT
+            || self.feature_stds.len() != MID_LATE_PROD_FEATURE_COUNT
+            || self.weights.len() != MID_LATE_PROD_FEATURE_COUNT
+        {
+            return Err(format!(
+                "mid-late-prod ranker feature dimensions must all equal {MID_LATE_PROD_FEATURE_COUNT}"
+            ));
+        }
+        for (idx, expected) in MID_LATE_PROD_FEATURE_NAMES.iter().enumerate() {
+            if self.feature_names[idx] != *expected {
+                return Err(format!(
+                    "mid-late-prod feature name mismatch at index {idx}: got {:?}, expected {:?}",
+                    self.feature_names[idx], expected
+                ));
+            }
+        }
+        if !self.feature_means.iter().all(|v| v.is_finite()) {
+            return Err("non-finite mid-late-prod feature mean".into());
+        }
+        if !self.feature_stds.iter().all(|v| v.is_finite() && *v > 0.0) {
+            return Err("mid-late-prod feature stds must be strictly positive and finite".into());
+        }
+        if !self.weights.iter().all(|v| v.is_finite()) || !self.bias.is_finite() {
+            return Err("non-finite mid-late-prod weight or bias".into());
+        }
+        if !self.temperature.is_finite() || self.temperature <= 0.0 {
+            return Err("mid-late-prod temperature must be strictly positive and finite".into());
+        }
+        if !self.min_margin.is_finite() || self.min_margin <= 0.0 || self.min_margin >= 1.0 {
+            return Err(
+                "mid-late-prod min_margin must be finite and strictly in (0.0, 1.0)".into(),
+            );
+        }
+        Ok(())
+    }
+
+    /// Parse and validate a JSON mid/late-prod ranker artifact.
+    pub fn from_json(raw: &str) -> Result<Self, String> {
+        let parsed: Self = serde_json::from_str(raw)
+            .map_err(|err| format!("invalid mid-late-prod ranker JSON: {err}"))?;
+        parsed.validate()?;
+        Ok(parsed)
+    }
+
+    /// Load and validate a JSON mid/late-prod ranker artifact from disk.
+    pub fn load_path(path: &Path) -> Result<Self, String> {
+        let raw = fs::read_to_string(path)
+            .map_err(|err| format!("failed to read {}: {err}", path.display()))?;
+        Self::from_json(&raw)
+    }
+
+    /// Deterministic, allocation-free linear score for one production candidate.
+    #[inline]
+    pub fn score_features(&self, features: &[f64; MID_LATE_PROD_FEATURE_COUNT]) -> Option<f64> {
+        let mut acc = self.bias;
+        for (i, &x) in features.iter().enumerate() {
+            if !x.is_finite() {
+                return None;
+            }
+            let z = (x - self.feature_means[i]) / self.feature_stds[i];
+            acc += self.weights[i] * z;
+        }
+        acc.is_finite().then_some(acc)
+    }
+
+    /// Rank candidate production items against `expert_index` using full-pool
+    /// stack-allocated listwise softmax margin gating (`libm::exp`).
+    pub fn rank_candidates(
+        &self,
+        candidates: &[MidLateProdFeatures],
+        expert_index: usize,
+    ) -> Option<RankDecision> {
+        if candidates.is_empty() || expert_index >= candidates.len() {
+            return None;
+        }
+        if candidates.len() <= STACK_POOL_CAP {
+            let mut scores = [0.0; STACK_POOL_CAP];
+            let n = candidates.len();
+            for i in 0..n {
+                scores[i] = self.score_features(&candidates[i].values)?;
+            }
+            rank_scores(
+                &scores[..n],
+                expert_index,
+                self.temperature,
+                Some(self.min_margin),
+                0.5,
+            )
+        } else {
+            let mut scores = Vec::with_capacity(candidates.len());
+            for c in candidates {
+                scores.push(self.score_features(&c.values)?);
+            }
+            rank_scores(
+                &scores,
+                expert_index,
+                self.temperature,
+                Some(self.min_margin),
+                0.5,
+            )
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3149,6 +3838,189 @@ mod tests {
         assert_eq!(
             baseline, after,
             "hidden rival tiles, cities/walls, units, or treasuries leaked into early-prod features"
+        );
+    }
+
+    fn sample_mid_late_prod_ranker(
+        weight_space_late: f64,
+        weight_spy_threat: f64,
+        min_margin: f64,
+    ) -> MidLateProdRanker {
+        let mut weights = vec![0.0; MID_LATE_PROD_FEATURE_COUNT];
+        weights[15] = weight_space_late; // ix_space_x_late_turn
+        weights[18] = weight_spy_threat; // ix_spy_x_rival_space_threat
+        MidLateProdRanker {
+            schema: MID_LATE_PROD_RANKER_SCHEMA.to_string(),
+            feature_names: MID_LATE_PROD_FEATURE_NAMES
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            feature_means: vec![0.0; MID_LATE_PROD_FEATURE_COUNT],
+            feature_stds: vec![1.0; MID_LATE_PROD_FEATURE_COUNT],
+            weights,
+            bias: 0.0,
+            temperature: 1.0,
+            min_margin,
+            horizon_turns: 0,
+        }
+    }
+
+    #[test]
+    fn mid_late_prod_ranker_validates_fails_closed_and_matches_softmax_margin() {
+        let ranker = sample_mid_late_prod_ranker(2.2, 1.3, 0.25);
+        assert!(ranker.validate().is_ok());
+
+        let mut bad_schema = ranker.clone();
+        bad_schema.schema = "bad-mid-late-prod-schema".into();
+        assert!(bad_schema.validate().is_err());
+
+        let mut bad_name = ranker.clone();
+        bad_name.feature_names[15] = "drifted_feature".into();
+        assert!(bad_name.validate().is_err());
+
+        let mut nan_weight = ranker.clone();
+        nan_weight.weights[0] = f64::NAN;
+        assert!(nan_weight.validate().is_err());
+
+        let mut bad_margin = ranker.clone();
+        bad_margin.min_margin = 1.0;
+        assert!(bad_margin.validate().is_err());
+
+        let json = serde_json::to_string(&ranker).expect("serialize");
+        let parsed = MidLateProdRanker::from_json(&json).expect("round-trip");
+        assert_eq!(parsed, ranker);
+
+        let expert = MidLateProdFeatures {
+            values: [0.0; MID_LATE_PROD_FEATURE_COUNT],
+        };
+        let mut space = expert;
+        space.values[2] = 1.0;
+        space.values[15] = 1.0;
+        let mut spy = expert;
+        spy.values[6] = 1.0;
+        spy.values[18] = 0.5;
+
+        let d = ranker
+            .rank_candidates(&[expert, space, spy], 0)
+            .expect("valid decision");
+        assert_eq!(d.best_index, 1);
+        assert_eq!(d.override_index, Some(1));
+        assert!(d.softmax_margin >= 0.25);
+
+        let mut strict = ranker.clone();
+        strict.min_margin = 0.92;
+        assert_eq!(
+            strict
+                .rank_candidates(&[expert, space, spy], 0)
+                .expect("strict abstention")
+                .override_index,
+            None
+        );
+
+        let mut bad_cand = space;
+        bad_cand.values[15] = f64::NEG_INFINITY;
+        assert!(ranker.rank_candidates(&[expert, bad_cand], 0).is_none());
+    }
+
+    #[test]
+    fn mid_late_prod_feature_extractor_is_strictly_fog_honest() {
+        let mut g = Game::new(4, 36, 22, 149, 250, 2);
+        for pid in [0usize, 1, 2] {
+            g.current = pid;
+            let settler = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|uid| g.units[uid].kind.as_str() == "settler")
+                .expect("starting settler");
+            g.apply(pid, &crate::game::Action::FoundCity { unit: settler })
+                .expect("found capital");
+        }
+        g.current = 0;
+        g.turn = 135;
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
+
+        let p0_city = g.player_city_ids(0)[0];
+        let view_before = g.player_decision_view(0);
+        let vis = view_before.player_visibility(0);
+        let explored = view_before.players[0].explored.clone();
+
+        let probe_items = [
+            Item::Project {
+                project: name!("launch_earth_satellite"),
+            },
+            Item::Building {
+                building: name!("research_lab"),
+            },
+            Item::Building {
+                building: name!("walls"),
+            },
+            Item::Unit { unit: name!("spy") },
+            Item::Unit {
+                unit: name!("builder"),
+            },
+            Item::Unit {
+                unit: name!("trader"),
+            },
+            Item::Unit {
+                unit: name!("bombard"),
+            },
+        ];
+
+        let baseline: Vec<MidLateProdFeatures> = probe_items
+            .iter()
+            .enumerate()
+            .map(|(rank, item)| {
+                extract_mid_late_prod_features(&view_before, 0, p0_city, item, rank == 0, rank)
+            })
+            .collect();
+        for f in &baseline {
+            assert!(f.values.iter().all(|v| v.is_finite()));
+        }
+
+        let mut mutated = view_before.clone();
+        let hidden_tiles: Vec<Pos> = mutated
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .filter(|pos| !explored.contains(pos) && !vis.contains(pos))
+            .take(12)
+            .collect();
+        assert!(!hidden_tiles.is_empty());
+        for pos in &hidden_tiles {
+            if let Some(tile) = mutated.map.tiles.get_mut(pos) {
+                tile.hills = !tile.hills;
+                tile.resource = Some(name!("aluminum"));
+            }
+        }
+        for city in mutated.cities.values_mut() {
+            if city.owner != 0 && !vis.contains(&city.pos) {
+                city.pop = 26;
+                city.wall_hp = 400;
+                city.buildings.push(name!("walls"));
+            }
+        }
+        for unit in mutated.units.values_mut() {
+            if unit.owner != 0 && !vis.contains(&unit.pos) {
+                unit.hp = 9;
+                unit.pos = hidden_tiles[0];
+            }
+        }
+        mutated.players[1].gold = 99_999.0;
+        mutated.players[2].gold = 88_888.0;
+        mutated.players[3].gold = 77_777.0;
+
+        let after: Vec<MidLateProdFeatures> = probe_items
+            .iter()
+            .enumerate()
+            .map(|(rank, item)| {
+                extract_mid_late_prod_features(&mutated, 0, p0_city, item, rank == 0, rank)
+            })
+            .collect();
+        assert_eq!(
+            baseline, after,
+            "hidden rival tiles, cities/walls, units, or treasuries leaked into mid-late-prod features"
         );
     }
 }

@@ -2269,6 +2269,11 @@ pub const GENES: &[Gene] = &[
     // condemns its spreader at home opens at 0.7 times its steady power.
     // See `match_point_last_holdout::last_holdout_interception`.
     Gene { tag: "match-point-interception-ignores-power", field: "match_point_interception_ignores_power", kind: Kind::OptIn, enable: AdvancedAi::enable_match_point_interception_ignores_power, disable: AdvancedAi::disable_match_point_interception_ignores_power },
+    // `converter-gets-no-pact`: rides `faith-war-at-match-point-2`. A
+    // friendship or alliance signed while a faith was already converting others
+    // kept our soldiers off its converters to the end. See
+    // `advanced/faith_war_at_match_point_2.rs`, `converter_bars_pact`.
+    Gene { tag: "converter-gets-no-pact", field: "converter_gets_no_pact", kind: Kind::OptIn, enable: AdvancedAi::enable_converter_gets_no_pact, disable: AdvancedAi::disable_converter_gets_no_pact },
     // `counterweight-finishes-one-shrine`: live Emperor G425 queued its one
     // Hindu city's Shrine 19 times (turns 86-92) while the siege reservation
     // replaced it with a Trebuchet each turn, started Holy Sites in five
@@ -5084,6 +5089,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
     // ---- append: s-s ------------------------------------------------
+    // In `TurnStructure::Simultaneous`, fire urgent stationary city/ranged
+    // defense shots, one-step threatened civilian retreats, and CPL-FFA
+    // visible frontier-city assault volleys at the start of the turn before
+    // slow research, production, and treasury passes. Opt-in; see
+    // `advanced/simultaneous_initiative.rs`.
+    Gene { tag: "simultaneous-turn-initiative", field: "simultaneous_turn_initiative", kind: Kind::OptIn, enable: AdvancedAi::enable_simultaneous_turn_initiative, disable: AdvancedAi::disable_simultaneous_turn_initiative },
     // Joint same-turn city capture, river-aware ZoC siege ring sealing (+20
     // HP/turn heal denial), and 2-ply counter-fire survival inside
     // `plan_battle`. Opt-in; see `advanced/siege_assault_solver.rs`.

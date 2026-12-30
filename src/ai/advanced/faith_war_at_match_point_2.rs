@@ -313,7 +313,7 @@ impl AdvancedAi {
     /// accepting a Declaration of Friendship or Alliance with `rival`, so a
     /// pact never locks out our religious defense war.
     pub(crate) fn faith_war_v2_bars_pact(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        let Some((faith, majors, _converted)) = self.faith_war_v2_rival_tally(g, pid, rival) else {
+        let Some((faith, majors, converted)) = self.faith_war_v2_rival_tally(g, pid, rival) else {
             return false;
         };
         if majors <= 2 {
@@ -322,9 +322,49 @@ impl AdvancedAi {
             return true;
         }
         self.meets_the_converter_early(g, pid, rival)
+            || (self.refuses_converters()
+                && Self::faith_holds_a_third(g, rival, faith, converted, majors))
             || Self::we_are_the_last_holdout(g, pid, rival)
             || self.faith_at_match_point(g, rival)
             || self.local_conversion_wave(g, pid, rival, faith).is_some()
+    }
+
+    /// `converter-gets-no-pact`: with the gene, or guarding our faith at a
+    /// table.
+    fn refuses_converters(&self) -> bool {
+        self.converter_gets_no_pact || self.guards_its_faith
+    }
+
+    /// `converter-gets-no-pact`: the pact bar for the two alliance offers that
+    /// never asked it, the coalition's and the shield's. A pact outlasts the
+    /// conversions still missing. Of 25 simulated six-player games a Religion
+    /// seat won against five of ours that all answered it at match point, the
+    /// last holdout was its declared friend in 23, its soldiers standing beside
+    /// converters they had no right to condemn; of 34 four-player games it was
+    /// the ally in 13, and in 11 of those it signed after the faith held two of
+    /// the three others.
+    pub(super) fn converter_bars_pact(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.refuses_converters() && self.faith_war_v2_bars_pact(g, pid, rival)
+    }
+
+    /// Whether `faith` holds at least a third of the living majors other than
+    /// its founder, ourselves among them: one of three, two of five, three of
+    /// nine. At the first convert the bar gave up friendships over faiths that
+    /// were never going to win; at three fifths it came too late.
+    ///
+    /// Counted from the public tally, `converted` of `majors`, which covers the
+    /// civilizations we have never met. By name alone, of 29 last holdouts that
+    /// lost a four-player game behind a pact 20 had signed it with the faith at
+    /// one of three. The four replayed had all met the founder before its convert.
+    fn faith_holds_a_third(
+        g: &Game,
+        founder: usize,
+        faith: &str,
+        converted: usize,
+        majors: usize,
+    ) -> bool {
+        let holds = converted.saturating_sub(usize::from(g.civ_follows_religion(founder, faith)));
+        holds > 0 && holds * 3 >= majors.saturating_sub(1)
     }
 
     /// Whether a match-point founder's visible spreaders and leaning cities
