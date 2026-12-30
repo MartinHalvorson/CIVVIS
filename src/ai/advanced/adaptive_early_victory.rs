@@ -108,7 +108,7 @@ const LAUNCH_BONUS_LEVEL: usize = 2;
 /// The most civilizations a crusade is the better opening among on level terms.
 pub(super) const CRUSADE_MAJORS: usize = 4;
 /// Start eras, counted from the Ancient era at 0.
-const MEDIEVAL: usize = 2;
+pub(super) const MEDIEVAL: usize = 2;
 const INDUSTRIAL: usize = 4;
 
 impl AdvancedAi {

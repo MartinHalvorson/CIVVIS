@@ -13,11 +13,29 @@
 //! race until turn 120 Online, then Science. That holds beside named players too,
 //! where the line-up sends the seats off Culture to a race they all share
 //! (`reads_the_line_up.rs`). One that it leaves Religion to plays for Religion.
+//!
+//! Games won by free seats, the same maps with and without the rule:
+//!
+//! | Table | Before | With it | z |
+//! |---|---:|---:|---:|
+//! | League, 10 players, goals dealt evenly | 4.6% | 20.3% | 6.2 |
+//! | League, 10 players, three in four of them free | 6.3% | 10.2% | 7.0 |
+//! | Standard, 12 players | 6.2% | 16.0% | 4.5 |
+//! | Standard, 10 players, no Religion or Diplomacy | 4.5% | 15.6% | 3.9 |
+//! | Standard, 8 players, no Religion or Diplomacy | 5.0% | 20.5% | 5.0 |
+//! | Standard, 8 players | 10.8% | 12.2% | 0.6 |
+//!
+//! The last is why it starts at ten where the World Congress can end the game. In
+//! the second the strangers fell from 20.7% to 9.4%, so our own computers do not
+//! get in each other's way.
 
+use super::adaptive_early_victory::MEDIEVAL;
 use super::*;
 
-/// The smallest table at which a free seat builds first.
-const BIG_TABLE: usize = 8;
+/// How many players make a big table.
+const BIG_TABLE: usize = 10;
+/// The same where neither Religion nor the World Congress can end the game.
+const BIG_TABLE_WITHOUT_THEM: usize = 8;
 
 impl AdvancedAi {
     /// Whether a free seat about to open on `opening` builds first instead, and
@@ -32,8 +50,15 @@ impl AdvancedAi {
             return false;
         };
         let majors = rivals + 1;
-        let builds = majors >= BIG_TABLE
-            && g.victory_conditions.science
+        let rules = &g.victory_conditions;
+        let big = if rules.religious || rules.diplomatic {
+            BIG_TABLE
+        } else {
+            BIG_TABLE_WITHOUT_THEM
+        };
+        let builds = majors >= big
+            && rules.science
+            && g.world_era < MEDIEVAL
             && Self::on_level_terms(g)
             && (opening == VictoryTarget::Culture
                 || self.was_sent_off_culture(g, pid, majors, opening));

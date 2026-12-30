@@ -36,11 +36,14 @@ const ALL: &str = "science,culture,religious,diplomatic,domination,score";
 
 #[test]
 fn a_big_table_builds_first_and_a_small_one_races_for_culture() {
-    for (players, builds) in [(5, false), (6, false), (7, false), (8, true), (10, true)] {
-        let ai = opened(&table(players, ALL), 0);
-        assert_eq!(ai.plays_industry_first, builds, "{players} players");
-        let culture = (!builds).then_some(VictoryTarget::Culture);
-        assert_eq!(ai.victory_target(), culture, "{players} players");
+    for (victories, from) in [(ALL, 10), ("science,culture,domination,score", 8)] {
+        for players in [5, 6, 7, 8, 9, 10] {
+            let ai = opened(&table(players, victories), 0);
+            let builds = players >= from;
+            assert_eq!(ai.plays_industry_first, builds, "{players}, {victories}");
+            let culture = (!builds).then_some(VictoryTarget::Culture);
+            assert_eq!(ai.victory_target(), culture, "{players}, {victories}");
+        }
     }
 }
 
@@ -71,6 +74,10 @@ fn an_assigned_race_a_bonus_and_a_lobby_without_science_change_nothing() {
     let mut deity = table(10, ALL);
     deity.difficulty = "deity".to_string();
     assert!(!opened(&deity, 0).plays_industry_first);
+
+    let mut late = table(10, ALL);
+    late.world_era = 3;
+    assert!(!opened(&late, 0).plays_industry_first);
 
     let closed = table(10, "culture,religious,diplomatic,domination,score");
     assert!(!opened(&closed, 0).plays_industry_first);

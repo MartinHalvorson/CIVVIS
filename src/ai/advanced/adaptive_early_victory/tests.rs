@@ -101,7 +101,9 @@ fn culture_opens_beside_science_at_any_size_and_level() {
     for players in [2, 3, 4, 6, 8] {
         let mut g = opening(players);
         lobby(&mut g, "science,culture,domination,score");
-        assert_eq!(choice(&g), Some(VictoryTarget::Culture));
+        // Eight on level terms build first (`big_table_builds_first.rs`).
+        let culture = (players < 8).then_some(VictoryTarget::Culture);
+        assert_eq!(choice(&g), culture);
         for rung in ["king", "emperor", "immortal", "deity"] {
             g.difficulty = rung.to_string();
             assert_eq!(
