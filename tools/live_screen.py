@@ -946,7 +946,8 @@ def plan_refill(
     menu_order = list(rules_map)
     if prefer == "ranking":
         diffs = _ranking_diff_map(repo)
-        menu_order.sort(key=lambda tag: (-(diffs.get(tag, -999.0)), menu_order.index(tag)))
+        order_index = {tag: idx for idx, tag in enumerate(menu_order)}
+        menu_order.sort(key=lambda tag: (-(diffs.get(tag, -999.0)), order_index[tag]))
 
     proposed = list(kept)
     source_by_tag = {tag: "existing" for tag in kept}

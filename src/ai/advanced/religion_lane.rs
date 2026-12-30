@@ -642,6 +642,12 @@ impl AdvancedAi {
         } else {
             peaceful_foreign_targets
         };
+        // See `advanced/large_table_missions.rs`.
+        let foreign_targets = if offensive {
+            foreign_targets.max(self.cities_owed_out_of_sight(g, pid))
+        } else {
+            foreign_targets
+        };
         let spread_targets = defensive_targets + usize::from(offensive) * foreign_targets;
         let veto_spreaders = Self::religious_veto_extra_spreaders(veto.as_ref());
         let living_majors = g

@@ -2223,6 +2223,53 @@ class Drawn(unittest.TestCase):
         _, _, tip = said((8, 1, 58, 9, 40, 40), (8, 2, 58, 4, 40, 0))
         self.assertIn("won 57% of 120 games; the rest, 5.0% of 160 games. Among like games +24, 95% range +14 to +35.", tip)
 
+    def test_biggest_levers_explains_when_mix_shift_flips_raw_and_matched_change(self):
+        """Simpson's paradox guard: never write '29% of recent games, up from 34%'
+        when the stratified change rises while a shifted game mix lowers the raw share."""
+        def render(rows):
+            record = levers_record()
+            fields = record["games"]["fields"]
+            mark = {"level": 8, "city2": -1, "city3": -1, "invaded": -1, "cities50": -1, "science100": -1, "founder": -1,
+                    "rival_cities50": 4, "victories_on": 1, "victory": 1}
+            record["games"]["rows"] = [[{**mark, **row}.get(name, 0) for name in fields] for row in rows]
+            (self.stage / "paradox.html").write_text(civs_page.fill(PAGE, civs_page.split(record, PAGE)[0]), encoding="utf-8")
+            self.opened(1440, "paradox.html")
+            return json.loads(self.dev.evaluate(
+                "JSON.stringify([document.getElementById('civ-levers-say').textContent,"
+                " document.querySelector('#civ-levers-list a').dataset.tipText,"
+                " [...document.querySelectorAll('#civ-levers .is-head span[title]')].map((s) => s.title)])"))
+
+        def batch(diplo, day, count, reached, win_hit, win_miss):
+            out = []
+            for i in range(count):
+                hit = i < reached
+                won = int(i < win_hit) if hit else int(i - reached < win_miss)
+                out.append({"diplo": diplo, "day": day, "cities100": 9 if hit else 4, "won": won})
+            return out
+
+        # Stratified UP (+20pp in diplo=1 and +20pp in diplo=0) while raw share falls (52% earlier -> 29% recent).
+        up_rows = (
+            batch(1, 10, 100, 60, 48, 4) + batch(0, 10, 20, 2, 2, 0)
+            + batch(1, 40, 20, 16, 13, 0) + batch(0, 40, 100, 20, 16, 4)
+        )
+        say, tip, head_tips = render(up_rows)
+        self.assertIn("CIVVIS reached it in 30% of recent games, up 15 points among similar games (52% overall earlier).", say)
+        self.assertNotIn("up from 52%", say)
+        self.assertIn("In the last two weeks 30% of games had them, up 15 points among similar games (52% overall earlier).", tip)
+        self.assertEqual(len(head_tips), 2)
+        self.assertIn("Percentage-point win rate lead", head_tips[0])
+        self.assertIn("last 14 days", head_tips[1])
+
+        # Opposite direction: stratified DOWN while raw share rises (25% earlier -> 60% recent).
+        down_rows = (
+            batch(1, 10, 20, 18, 15, 0) + batch(0, 10, 100, 12, 10, 4)
+            + batch(1, 40, 100, 70, 56, 4) + batch(0, 40, 20, 0, 0, 0)
+        )
+        say_down, tip_down, _ = render(down_rows)
+        self.assertRegex(say_down, r"CIVVIS reached it in 58% of recent games, down \d+ points among similar games \(25% overall earlier\)\.")
+        self.assertNotIn("down from 25%", say_down)
+        self.assertRegex(tip_down, r"In the last two weeks 58% of games had them, down \d+ points among similar games \(25% overall earlier\)\.")
+
     def test_a_lead_is_set_against_games_of_as_many_cities(self):
         """Until 2026-12-24 the list held no districts, which led it, and said
         to start with cities. More cities bring more districts, so the answer
@@ -2576,6 +2623,10 @@ class TheTablesNotOpenedOn(unittest.TestCase):
             'corner.title = "Policy card slotted by CIVVIS during the game";',
             "Typical position in CIVVIS’s research order",
             "How many tech-tree slots earlier (+) or later (−)",
+            'sum.title = "Expand the underlying counts, win rates, par, and 95% confidence intervals as a table";',
+            'reset.title = "Clear the search query and slot filter to show all policy cards";',
+            'clear.title = "Clear the tech search query to show all technologies";',
+            'emptyClear.title = "Clear the civilization search query to show all civilizations";',
         ):
             self.assertIn(phrase, PAGE)
 

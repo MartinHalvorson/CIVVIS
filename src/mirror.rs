@@ -3592,6 +3592,7 @@ const RIVAL_KEYS: &[&str] = &[
     "tradeable_luxuries",
     "luxury_asks_unpriced",
     "our_tradeable_resources",
+    "our_luxury_menu_complete",
     "tradeable_strategics",
     "captives_of_ours",
     "opinion_modifiers",
@@ -8977,13 +8978,22 @@ pub fn rebuild_from_state(
                 // Potala Palace or its like: civvis-20261223T054123Z lost
                 // Scripture, Wars of Religion and Raj from turn 138 on.
                 game.players[0].government = Some(name);
+                game.players[0].host_unmapped_government = false;
+                game.players[0].host_policy_slots = None;
             }
             None => {
+                game.players[0].government = None;
+                game.players[0].host_unmapped_government = true;
+                game.players[0].host_policy_slots =
+                    (state.policy_slots > 0).then_some(state.policy_slots);
                 if !unmapped.contains(civ6) {
                     unmapped.push(civ6.clone());
                 }
             }
         }
+    } else {
+        game.players[0].host_unmapped_government = false;
+        game.players[0].host_policy_slots = None;
     }
     // The seat's government HISTORY, not just its present. Returning to a
     // used government costs Anarchy and `do_government` charges it — but only
@@ -10482,9 +10492,20 @@ impl LiveMirror {
             if let Some(name) = civvis_node_name(&self.game.rules.governments, civ6, "GOVERNMENT_")
             {
                 self.game.players[0].government = Some(name);
-            } else if !self.unmapped.contains(civ6) {
-                self.unmapped.push(civ6.clone());
+                self.game.players[0].host_unmapped_government = false;
+                self.game.players[0].host_policy_slots = None;
+            } else {
+                self.game.players[0].government = None;
+                self.game.players[0].host_unmapped_government = true;
+                self.game.players[0].host_policy_slots =
+                    (state.policy_slots > 0).then_some(state.policy_slots);
+                if !self.unmapped.contains(civ6) {
+                    self.unmapped.push(civ6.clone());
+                }
             }
+        } else {
+            self.game.players[0].host_unmapped_government = false;
+            self.game.players[0].host_policy_slots = None;
         }
         // History too, same as the rebuild path: without it the planner prices
         // a return switch as Anarchy-free and re-proposes it forever.

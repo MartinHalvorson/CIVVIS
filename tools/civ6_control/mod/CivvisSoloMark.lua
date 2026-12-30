@@ -213,8 +213,9 @@ local LENS_LAYERS = {
 	"Hex_Coloring_Great_People", "Cultural_Identity_Lens",
 	"Power_Lens",
 };
-local yields, hidden = {}, {};
+local yields, hidden, hiddenModal = {}, {}, {};
 local ICONS = {"Yield_Icons", "City_Yields"};
+local ICON_SET = { Yield_Icons = true, City_Yields = true };
 -- Hide the HUD across the whole wait when requested. Each individual
 -- handoff still owns its input, audio, notification and privacy guard.
 local hideHUD, waitHUD = false, nil;
@@ -236,19 +237,33 @@ end
 local function hideYield(name, paint)
 	local layer, on = readYield(name);
 	if layer == nil then return; end
-	if hidden[layer] == nil then hidden[layer] = on; end
+	if hidden[layer] == nil then
+		hidden[layer] = on;
+		-- SelectedUnit.OnLocalPlayerChanged exits VIEW_MODAL_LENS into Default/SELECTION
+		-- and tears down ModalLensPanel/More Lenses state. Remember modal layers so
+		-- restoreYield does not re-enable them as orphaned layers in SELECTION mode.
+		if on and not ICON_SET[name] and UILens.IsLensActive and UI.GetInterfaceMode
+				and InterfaceModeTypes and InterfaceModeTypes.VIEW_MODAL_LENS ~= nil
+				and (not UILens.IsLensActive("Default")
+					or UI.GetInterfaceMode() == InterfaceModeTypes.VIEW_MODAL_LENS) then
+			hiddenModal[layer] = true;
+		end
+	end
 	if on and not (paint and paint[layer]) then UILens.ToggleLayerOff(layer); end
 end
 local function restoreYield(layer)
 	local paint = view and view.paint;
-	if hidden[layer] then
+	local modalTornDown = hiddenModal[layer] and UILens.IsLensActive and UI.GetInterfaceMode
+		and InterfaceModeTypes and InterfaceModeTypes.SELECTION ~= nil
+		and UILens.IsLensActive("Default") and UI.GetInterfaceMode() == InterfaceModeTypes.SELECTION;
+	if hidden[layer] and not modalTornDown then
 		if not (paint and paint[layer]) or not UILens.IsLayerOn(layer) then UILens.ToggleLayerOn(layer); end
 	elseif (layer == yields.Yield_Icons or layer == yields.City_Yields) and UILens.IsLayerOn(layer) then
 		-- Both player changes can arrive before the next publication.
 		-- Discard a late repaint of a layer the person had off.
 		UILens.ToggleLayerOff(layer);
 	end
-	hidden[layer] = nil;
+	hidden[layer], hiddenModal[layer] = nil, nil;
 end
 
 -- NotificationPanel cannot suppress sounds played by Civ VI itself
@@ -856,6 +871,29 @@ end
 -- or fade the HUD. Never act on an old load, an echo or the person's turn.
 local canPair = cfg.RequireHarness == true and Events.LocalPlayerChanged ~= nil;
 local moving, combat;
+local function notePlaybackActivity(owner)
+	local open = X.CivvisSoloOpen;
+	if type(open) == "table" and not open.close and (owner == nil or open.seat == owner) then
+		open.activity = true;
+		if cfg.SoloEmbedded == true and CivvisEmbedded and CivvisEmbedded.noteActivity then
+			CivvisEmbedded.noteActivity(open);
+		end
+	end
+end
+if Events.UnitMoveComplete then
+	Events.UnitMoveComplete.Add(function(owner) notePlaybackActivity(owner); end);
+end
+if not canPair then
+	if Events.UnitMoved then
+		Events.UnitMoved.Add(function(owner) notePlaybackActivity(owner); end);
+	end
+	if Events.CombatVisBegin then
+		Events.CombatVisBegin.Add(function(members)
+			local attacker = type(members) == "table" and CombatVisType and members[CombatVisType.ATTACKER];
+			notePlaybackActivity(type(attacker) == "table" and attacker.playerID or nil);
+		end);
+	end
+end
 if canPair then
 	-- A restored slot takes a network update to change. Once the
 	-- turn really ends, request its release in time for the next
@@ -875,13 +913,26 @@ if canPair then
 	if Events.UnitMoved and Events.GameCoreEventPlaybackComplete then
 		Events.UnitMoved.Add(function(owner)
 			local open = X.CivvisSoloOpen;
-			if open and open.seat == owner then moving = open; end
+			if open and open.seat == owner then
+				moving = open;
+				notePlaybackActivity(owner);
+			end
 		end);
-		Events.GameCoreEventPlaybackComplete.Add(function() moving = nil; end);
+		Events.GameCoreEventPlaybackComplete.Add(function()
+			if moving and moving == X.CivvisSoloOpen then notePlaybackActivity(moving.seat); end
+			moving = nil;
+		end);
 	end
 	if Events.CombatVisBegin and Events.CombatVisEnd then
-		Events.CombatVisBegin.Add(function() combat = X.CivvisSoloOpen; end);
-		Events.CombatVisEnd.Add(function() combat = nil; end);
+		Events.CombatVisBegin.Add(function(members)
+			combat = X.CivvisSoloOpen;
+			local attacker = type(members) == "table" and CombatVisType and members[CombatVisType.ATTACKER];
+			notePlaybackActivity(type(attacker) == "table" and attacker.playerID or nil);
+		end);
+		Events.CombatVisEnd.Add(function()
+			if combat and combat == X.CivvisSoloOpen then notePlaybackActivity(combat.seat); end
+			combat = nil;
+		end);
 	end
 	-- After a move, a batch can publish the new local ID before either
 	-- change is delivered. Protect the view as soon as the batch ends
@@ -1292,6 +1343,24 @@ X.CivvisSoloSpeak = function(me)
 	local turn, offered = Game.GetCurrentGameTurn(), false;
 	telling, showing, hearer = {}, nil, me;
 	for seat = 0, 62 do
+		if (X.CivvisSoloSeats or listed)[seat] then
+			pcall(function()
+				local mePlayer, seatPlayer = Players[me], Players[seat];
+				local mDiplo = mePlayer and mePlayer.GetDiplomacy and mePlayer:GetDiplomacy();
+				local sDiplo = seatPlayer and seatPlayer.GetDiplomacy and seatPlayer:GetDiplomacy();
+				local alliedNow = (mDiplo and mDiplo.GetAllianceType and (tonumber(mDiplo:GetAllianceType(seat)) or -1) >= 0)
+					or (sDiplo and sDiplo.GetAllianceType and (tonumber(sDiplo:GetAllianceType(me)) or -1) >= 0);
+				if alliedNow then
+					local allied = X.CivvisSoloAllied;
+					local saved = mePlayer and mePlayer.GetProperty and mePlayer:GetProperty("CivvisSoloAllied1_" .. seat);
+					if (type(allied) == "table" and allied[seat] ~= nil) or (type(saved) == "string" and saved ~= "") then
+						if type(allied) == "table" then allied[seat] = nil; end
+						UI.RequestPlayerOperation(me, PlayerOperations.EXECUTE_SCRIPT,
+							{ OnStart = "CivvisSoloHeard", Target = seat, Turn = turn, Kind = "ALLIANCE" });
+					end
+				end
+			end);
+		end
 		local ask = word(seat, me, turn);
 		if ask ~= nil then
 			local peace = ask.kind == "MAKE_DEAL" and isPeaceDeal(ask.items);
@@ -1310,6 +1379,10 @@ X.CivvisSoloSpeak = function(me)
 					local prev = allied[seat];
 					if prev == nil or prev.turn ~= turn then
 						allied[seat] = { turn = turn, times = (prev ~= nil and prev.times or 0) + 1 };
+						if (X.CivvisSoloSeats or listed)[seat] then
+							pcall(UI.RequestPlayerOperation, me, PlayerOperations.EXECUTE_SCRIPT,
+								{ OnStart = "CivvisSoloHeard", Target = seat, Turn = turn, Kind = "ALLIANCE" });
+						end
 					end
 				end
 			end
@@ -1471,7 +1544,10 @@ end
 local homeless = {};
 if GameInfo and GameInfo.GovernorsCannotAssign then
 	for row in GameInfo.GovernorsCannotAssign() do
-		if row.CannotAssign then homeless[GameInfo.Governors[row.GovernorType].Index] = true; end
+		if row.CannotAssign then
+			local gov = GameInfo.Governors and GameInfo.Governors[row.GovernorType];
+			if gov and gov.Index ~= nil then homeless[gov.Index] = true; end
+		end
 	end
 end
 local function governed(seat)
@@ -1491,8 +1567,9 @@ local function governed(seat)
 	if title and type(list) ~= "table" then return false; end
 	for _, governor in ipairs(list or {}) do
 		local kind = governor:GetType();
-		if title and governors:CanPromoteGovernor(GameInfo.Governors[kind].Hash) ~= false then return false; end
-		if governor:GetAssignedCity() == nil and not homeless[kind] then
+		local row = GameInfo and GameInfo.Governors and GameInfo.Governors[kind];
+		if title and (not row or row.Hash == nil or governors:CanPromoteGovernor(row.Hash) ~= false) then return false; end
+		if governor:GetAssignedCity() == nil and not (homeless[kind] or (row and homeless[row.Index])) then
 			-- GovernorDetailsPanel.lua:89 disables assignment while a
 			-- spy has neutralized this Governor. Check again next turn.
 			if not (governor:GetNeutralizedTurns() > 0) then return false; end
@@ -1726,8 +1803,8 @@ local since, seat, peeked, pulsed, drawn = nil, nil, 0, 0, 0;
 -- Civ VI's End Turn button names every *person* it is waiting for, and a rival CIVVIS
 -- plays is marked as one for its turn: WAITING FOR JOHN CURTIN, met or not
 -- (ActionPanel.lua:777, `SetEndTurnWaiting`). With no other person in the game the
--- button says PLEASE WAIT, so it says that here. The panel has no wildcard include and
--- a Mod can replace it, so its words are put right and its file is left alone.
+-- button says PLEASE WAIT, so it says that here. A Mod can replace the panel, so its words
+-- are put right and its file is left alone.
 local function quietButton(open)
 	if GameConfiguration.IsAnyMultiplayer() then return; end
 	local me = type(open) == "table" and open.person or home();
@@ -1751,6 +1828,10 @@ local function quietButton(open)
 			button:SetToolTipString(message);
 		end
 	end
+end
+-- The panel calls this as soon as it has named somebody (ToolTipLoader_CivvisProduction.lua).
+X.CivvisSoloWaiting = function()
+	if X.CivvisSoloMark == thisMark then quietButton(X.CivvisSoloOpen); end
 end
 ContextPtr:SetUpdate(function(dt)
 	-- Load Game can replace the shared turn before this context shuts down.
@@ -1826,6 +1907,7 @@ ContextPtr:SetUpdate(function(dt)
 		-- poll. A publication before the poll still skips this draw.
 		open.polling = true;
 		pcall(function() LuaEvents.CivvisControlPeek(); end);
+		if open.reading and open.readSlice and not open.close then notePlaybackActivity(open.seat); end
 		open.polling, open.readSlice = nil, nil;
 	end
 	if pulsed >= 0.5 then
@@ -1837,8 +1919,21 @@ ContextPtr:SetUpdate(function(dt)
 	if cfg.SoloEmbedded == true then CivvisEmbedded.finishFrame(); end
 	-- A seat whose controller stopped (no engine, an error) must not hold the
 	-- person's game: past the limit its turn is closed for it.
-	if seat ~= open.seat then since, seat = clock(), open.seat; return; end
-	if open.close == nil and clock() - since > (tonumber(cfg.SoloTurnSeconds) or 45) then
+	if seat ~= open.seat or not open.watchdogOpened then
+		local t = clock();
+		since, seat, open.watchdogOpened, open.watchdogDrawn = t, open.seat, t, t;
+		return;
+	end
+	if now - open.watchdogDrawn > 5 then
+		open.watchdogOpened = open.watchdogOpened + now - open.watchdogDrawn - 5;
+	end
+	open.watchdogDrawn = now;
+	if open.activity and not open.close then
+		open.activity, since = nil, now;
+	end
+	local turnLimit = tonumber(cfg.SoloTurnSeconds) or 45;
+	local turnCap = tonumber(cfg.SoloTurnMaxSeconds) or math.max(300, turnLimit * 4);
+	if open.close == nil and (now - since > turnLimit or now - open.watchdogOpened > turnCap) then
 		X.CivvisSoloClose(open.seat, "timeout");
 		if cfg.SoloEmbedded == true then CivvisEmbedded.timeout(); end
 	end
@@ -2048,8 +2143,15 @@ local function announce(list, lineup, agents)
 	end
 	pcall(function()
 		local open = {};
+		local victories = GameInfo and GameInfo.Victories;
 		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC", "CONQUEST" }) do
-			if Game.IsVictoryEnabled("VICTORY_" .. victory) then open[#open + 1] = '"' .. victory:lower() .. '"'; end
+			local key = "VICTORY_" .. victory;
+			local enabled = (victories == nil or victories[key] ~= nil) and Game.IsVictoryEnabled(key);
+			if not enabled and victory == "CONQUEST"
+					and victories ~= nil and victories.VICTORY_TRADITIONAL_DOMINATION ~= nil then
+				enabled = Game.IsVictoryEnabled("VICTORY_TRADITIONAL_DOMINATION");
+			end
+			if enabled then open[#open + 1] = '"' .. victory:lower() .. '"'; end
 		end
 		races = races .. string.format(',"seed":"%s","open":[%s],"no_religion":[%s]',
 			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(withoutProphet(list), ","));
@@ -2086,9 +2188,11 @@ end
 -- Restore the spacing between different leaders as well as the waiting
 -- period for the one who asked. A pre-update save has no such history.
 local function loadFriendships(list)
-	local player = Players[Game.GetLocalPlayer()];
+	local me = Game.GetLocalPlayer();
+	local player = Players[me];
 	if not player or not player.GetProperty then return; end
-	local now, heard = Game.GetCurrentGameTurn(), {};
+	local diplo = player.GetDiplomacy and player:GetDiplomacy();
+	local now, heard, allied = Game.GetCurrentGameTurn(), {}, {};
 	for _, seat in ipairs(list) do
 		local saved = player:GetProperty("CivvisSoloFriend1_" .. seat);
 		if type(saved) == "string" then
@@ -2098,8 +2202,20 @@ local function loadFriendships(list)
 				heard[seat] = { turn = turn, times = times };
 			end
 		end
+		local savedAlly = player:GetProperty("CivvisSoloAllied1_" .. seat);
+		if type(savedAlly) == "string" then
+			local turn, times = savedAlly:match("^(%d+)|(%d+)$");
+			turn, times = tonumber(turn), tonumber(times);
+			local sDiplo = Players[seat] and Players[seat].GetDiplomacy and Players[seat]:GetDiplomacy();
+			local activeAlliance = (diplo and diplo.GetAllianceType and (tonumber(diplo:GetAllianceType(seat)) or -1) >= 0)
+				or (sDiplo and sDiplo.GetAllianceType and (tonumber(sDiplo:GetAllianceType(me)) or -1) >= 0);
+			if not activeAlliance and turn and turn <= now and times > 0 and times <= turn + 1 then
+				allied[seat] = { turn = turn, times = times };
+			end
+		end
 	end
 	X.CivvisSoloWooed = heard;
+	X.CivvisSoloAllied = allied;
 end
 local function start()
 	planLoad, X.CivvisSoloPlans, X.CivvisSoloApp = nil, nil, nil;

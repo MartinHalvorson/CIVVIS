@@ -9492,6 +9492,14 @@ pub struct Player {
     pub is_free_city: bool,
     #[serde(default)]
     pub government: Option<String>,
+    /// True when a live host reports an active modded government outside the
+    /// vanilla ruleset so the planner does not downgrade into Anarchy.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub host_unmapped_government: bool,
+    /// Policy-slot capacity observed on the host when `host_unmapped_government`
+    /// is active.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_policy_slots: Option<i64>,
     /// Every form of government this civilization has already run. Trying one
     /// for the first time is free; the people remember the rest, and going
     /// back to one of them costs Anarchy.
@@ -9849,6 +9857,8 @@ impl Player {
             is_barbarian: false,
             is_free_city: false,
             government: None,
+            host_unmapped_government: false,
+            host_policy_slots: None,
             past_governments: CowSet::new(),
             tier_one_government: None,
             tier_one_legacy_unlocked: false,
@@ -15256,13 +15266,11 @@ impl Game {
             .collect()
     }
 
-    /// Gathering Storm scoring, per the Civilopedia Score/Time rules:
-    /// 3/civic, 5/city, 2/district that takes a population slot (4 if unique,
-    /// `city_district_score`), 1/building with wonders among them, 1/Citizen,
-    /// 5/Great Person, 10 for founding a religion + 2 per foreign city
-    /// following it, 2/technology, 15/wonder, plus Era Score. Units and
-    /// population multipliers are deliberately absent — they score nothing
-    /// in the shipped game.
+    /// Use the reported total when available. Otherwise sum the categories
+    /// in [`Game::score_parts`], with the ruleset's multipliers applied once
+    /// in `Game::score_lines`. This includes the BBG weights for both
+    /// league rulesets. A rival's private details can be absent from a
+    /// player's view even when its public score is known.
     pub fn score(&self, pid: usize) -> i64 {
         if let Some(score) = self.observed_score.get(&pid) {
             return (*score).max(0);

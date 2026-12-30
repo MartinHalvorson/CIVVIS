@@ -308,3 +308,101 @@ fn an_unaffordable_purchase_beyond_the_limit_cannot_erase_a_complete_request() {
     );
     assert_eq!(g.players[0].gold, cost);
 }
+
+// A proposed Professional Army can make orders look affordable, then
+// disappear from the one hand that this turn can actually confirm.
+fn upgrade_sketch(keep_card: bool) -> (Game, u32, Vec<Action>, f64) {
+    let mut g = position();
+    g.players[0].civ = "Egypt".into();
+    g.players[0].techs.insert(civvis::name!("archery"));
+    g.players[0].civics.insert(civvis::name!("mercenaries"));
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|id| g.units[id].kind == "settler")
+        .unwrap();
+    let pos = g.units[&settler].pos;
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let unit = g.spawn_unit("slinger", 0, pos);
+    for order in [chiefdom(), put("god_king"), put("discipline")] {
+        g.apply(0, &order).unwrap();
+    }
+    let amount = g.unit_gold_upgrade_detail(0, unit).unwrap().1;
+    let mut orders = vec![remove("discipline"), put("professional_army")];
+    let mut test = g.clone();
+    for action in &orders {
+        test.apply(0, action).unwrap();
+    }
+    let price = test.unit_gold_upgrade_detail(0, unit).unwrap().1;
+    assert!(price < amount);
+    g.players[0].gold = price;
+    orders.push(Action::UpgradeUnit { unit });
+    if !keep_card {
+        orders.extend([remove("professional_army"), put("discipline")]);
+    }
+    orders.push(research());
+    (g, unit, orders, price)
+}
+
+#[test]
+fn losing_a_discount_still_allows_a_later_research_order() {
+    let (mut g, unit, orders, price) = upgrade_sketch(false);
+    let limit = g.log.len() + 1;
+    assert_eq!(issue(&mut g, limit, &orders), [research()]);
+    assert_eq!(g.units[&unit].kind, "slinger");
+    assert_eq!(g.players[0].gold, price);
+    assert!(g.players[0].policies.contains(&civvis::name!("discipline")));
+}
+
+#[test]
+fn keeping_the_discount_preserves_the_affordable_upgrade() {
+    let (mut g, unit, orders, _) = upgrade_sketch(true);
+    assert_eq!(issue(&mut g, usize::MAX, &orders), orders);
+    assert_eq!(g.units[&unit].kind, "archer");
+    assert_eq!(g.players[0].gold, 0.);
+}
+
+#[test]
+fn after_losing_a_discount_a_failed_unit_purchase_still_stops_the_plan() {
+    let (mut g, unit, _, _) = upgrade_sketch(false);
+    let city = g.player_city_ids(0)[0];
+    // The failed purchase could have assigned an id used by a later order.
+    // Use the recovery boundary directly with a deliberately broken suffix.
+    let orders = [
+        Action::UpgradeUnit { unit },
+        Action::Buy {
+            city,
+            unit: civvis::name!("builder"),
+            formation: 0,
+            currency: "gold".into(),
+        },
+        research(),
+    ];
+    let plan = g.clone();
+    let mark = g.log.len();
+    let next = g.next_id;
+    let refs = orders.iter().collect::<Vec<_>>();
+    resume(&mut g, 0, &refs, 0, usize::MAX, &plan);
+    assert_eq!(g.log.len(), mark);
+    assert_eq!(g.next_id, next);
+}
+
+#[test]
+fn a_failed_embassy_cannot_shift_a_human_offer_id() {
+    for human in [false, true] {
+        let mut g = Game::new_full(2, 26, 16, 7401, 300, 0, false);
+        g.current = 0;
+        if human {
+            g.human_seats.insert(1);
+        }
+        let mark = g.log.len();
+        let next = g.next_deal_id;
+        let plan = g.clone();
+        let embassy = Action::SendEmbassy { player: 1 };
+        let science = research();
+        assert!(g.apply(0, &embassy).is_err());
+        resume(&mut g, 0, &[&embassy, &science], 0, usize::MAX, &plan);
+        assert_eq!(g.log.len() - mark, usize::from(!human));
+        assert_eq!(g.next_deal_id, next);
+    }
+}

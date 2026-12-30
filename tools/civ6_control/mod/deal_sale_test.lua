@@ -165,6 +165,7 @@ local function fixture(opts)
 	end
 
 	local outgoing = {}
+	function outgoing:GetItemCount() return #state.items end
 	function outgoing:AddItemOfType(kind, owner)
 		call("add_" .. tostring(kind))
 		local item = newItem(kind)
@@ -383,6 +384,49 @@ do
 		check("Hot Seat reads our actual limit", offers.RESOURCE_NITER, 3)
 		check("Hot Seat does not add the other side's items", offers.RESOURCE_JADE, nil)
 	end
+	-- The proposal code can trust a missing luxury only when the working
+	-- deal is empty and the read did not hide a promise or lose a quote.
+	partner = "civvis"
+	local function readMenu()
+		env.completeLuxuryMenu = nil
+		local offers = export()
+		return env.completeLuxuryMenu == true, offers
+	end
+	check("empty outgoing deal, full seller menu", readMenu(), true)
+	local current = DealManager.GetWorkingDeal(DealDirection.OUTGOING, 7, 3)
+	local count = current.GetItemCount
+	current.GetItemCount = function() return 1 end
+	check("working offer can tie up a copy", readMenu(), false)
+	current.GetItemCount = function() error("no deal count") end
+	local complete, offered = readMenu()
+	check("missing count keeps the old menu", offered.RESOURCE_AMBER, 1)
+	check("missing count leaves absence unknown", complete, false)
+	current.GetItemCount = count
+	local old = trade.pending
+	local key = "RESOURCES:" .. resourceRows.RESOURCE_AMBER.Index
+	trade.pending = { [4] = { gave = { [key] = 1 } } }
+	complete, offered = readMenu()
+	check("promised Amber is still hidden", offered.RESOURCE_AMBER, nil)
+	check("hidden Amber is not evidence against the sale", complete, false)
+	trade.pending = { [4] = { gave = { ["RESOURCES:931"] = 1 } } }
+	check("a prior promise may already be off the list", readMenu(), false)
+	trade.pending = old
+	local query = DealManager.GetPossibleDealItems
+	DealManager.GetPossibleDealItems = function()
+		return { { ForType = resourceRows.RESOURCE_AMBER.Index, IsValid = true } }
+	end
+	check("a missing price leaves the menu incomplete", readMenu(), false)
+	DealManager.GetPossibleDealItems = function() return nil end
+	check("no list cannot disprove the sale", readMenu(), false)
+	DealManager.GetPossibleDealItems = function() return {} end
+	check("a successful empty read accounts for all luxuries", readMenu(), true)
+	DealManager.GetPossibleDealItems = function()
+		return { [2] = { ForType = resourceRows.RESOURCE_AMBER.Index, MaxAmount = 1 } }
+	end
+	check("an incomplete sequence leaves absence uncertain", readMenu(), false)
+	DealManager.GetPossibleDealItems = query
+	env.frame = 1
+	check("a replan has no new seller menu", readMenu(), false)
 	env.cfg.Hotseat, env.turn, env.frame = false, 94, 0
 	env.theirLuxuries = { "RESOURCE_JADE" }
 	local limits = assert(export())

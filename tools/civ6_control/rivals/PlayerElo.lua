@@ -196,7 +196,7 @@ function reading(seats, turn, result)
     me.elo = own
     if result ~= nil then
         sum[3], sum[4] = result and 1 or 0, result and 1 or 0
-        if not result and me.told then
+        if not result and me.told and faced > 0 then
             -- The losers finish in the order of how close to winning each was.
             local final = worth(seats, model.win, turn, true)
             -- A place is a place, however close it was.
@@ -368,7 +368,7 @@ function elo.page(id, winner, defeated)
         page.you = {score, math.max(0, science), math.max(0, culture)}
         page.prince, page.deity = referenceAt(math.max(age, first))
         if age >= first or finished then told = figures(player, true) end
-        page.tip = "How strongly you are playing this game. It starts from the empire you built, then moves with your chance of winning and how many rivals you are ahead of."
+        page.tip = "How strongly you are playing this game. It starts from the empire you built, then moves with your chance of winning and how many opponents you are ahead of."
             .. "[NEWLINE]A win ends above where you started and a loss does not. Beating stronger opponents is worth more."
             .. "[NEWLINE]Fitted to recorded games of CIVVIS against Firaxis AI. Early readings can be hundreds of points off. Stays offline and is never uploaded."
         page.caption = games .. " recorded games    /    Prince 1000    /    Deity 1944"
@@ -377,7 +377,7 @@ function elo.page(id, winner, defeated)
     local seats, scale, met = seated(player, winner, told)
     if finished then
         local won = winner ~= nil and winner == side(player)
-        page.tip = "Opponent difficulty uses the Firaxis scale. Levels outside Prince to Deity use the nearest benchmark."
+        page.tip = "Opponent difficulty uses the Firaxis scale. Levels outside Prince to Deity use the nearest benchmark.[NEWLINE]Stays offline and is never uploaded."
         if seats then
             local count = #seats - 1
             page.final = rounded((reading(seats, age, won)))

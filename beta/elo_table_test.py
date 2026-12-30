@@ -316,7 +316,9 @@ class OneTable(unittest.TestCase):
         # Its title (operator 2026-12-10: "change elo rankings to ELO
         # Leaderboard: Civ 6 no-cheat AI (and swaps to ...Civ 6 AI)").
         self.assertIn('<h2 class="res-side-title" id="home-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
-        self.assertIn('<p class="home-bench-more"><a href="../charts/elo-rankings/#elo-over-time">Elo over time</a></p>', section)
+        self.assertIn('<a href="../battle-civvis-ai-in-civ-6/#strategies" title="See playbooks and counterplay for all 8 CIVVIS AI strategies">Meet the 8 strategies</a>', section)
+        self.assertIn('<a href="../charts/elo-rankings/#elo-over-time" title="View historical Elo trend lines for CIVVIS strategies and Firaxis AI levels">Elo over time</a>', section)
+        self.assertIn('<th class="is-n" scope="col" title="Rank in the currently sorted column (ties share a place; Human Dev sits unmedaled above the AI podium)"><span aria-label="Place">#</span></th>', section)
         self.assertIn(FAIR_MARKUP, section)
         self.assertEqual(section.count("<table "), 1)
         # Tournaments: the first thing in the left column, the same
@@ -339,6 +341,7 @@ class OneTable(unittest.TestCase):
         section = cut(elo, '<section class="elo-leaderboard" id="elo-leaderboard" data-elo-card hidden aria-labelledby="elo-leaderboard-title">', "</section>")
         self.assertIn('<h2 class="rank-title" id="elo-leaderboard-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
         self.assertIn('<p class="fair-elo-scale" data-fair-scale>Firaxis play · Scale of Cheating: no stars</p>', section)
+        self.assertIn('whenTh.title = "UTC timestamp of each published rating fit or benchmark snapshot";', elo)
         self.assertIn(FAIR_MARKUP, section)
         self.assertEqual((section.count("<table "), section.count("data-fair-title"), section.count("data-fair-scale")), (1, 1, 1))
 

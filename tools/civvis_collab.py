@@ -928,6 +928,126 @@ def path_is_claimed(path: str, patterns: Iterable[str]) -> bool:
     return any(fnmatch.fnmatchcase(normalized, pattern) for pattern in patterns)
 
 
+def unclaimed_paths(files: Iterable[str], claims: Dict[str, str]) -> List[str]:
+    """The changed files that no pattern of an ownership block covers.
+
+    None at all for a block without patterns: that is a field left empty, which
+    the check says in its own words.
+    """
+    patterns = split_paths(claims.get("paths", ""))
+    return [name for name in files if patterns and not path_is_claimed(name, patterns)]
+
+
+def claim_refusal(repo: Path, branch: str, tip: str,
+                  trunk: str = f"origin/{DEFAULT_BRANCH}") -> str:
+    """Why the check will refuse a push of `tip` to `branch` over its claimed
+    paths, and what puts it right; empty when it will not, or cannot be told.
+
+    ★ THE ONE THING THE REQUIRED CHECK REFUSES ON A DRAFT THAT AN AUTHOR MEETS
+    EVERY DAY, and it was found out on a runner: 34 of the 50 newest commits
+    whose `collaboration-policy` had failed by 2026-12-30 had a file nobody had
+    claimed. Each cost a red check, a mail to the operator and a second run.
+    `ship` asks the same thing (`ship_policy_errors`), but only at the end.
+
+    The pre-push hook asks here (`tools/civvis_push_guard.py`) and refuses,
+    where layout and a rule's record are only notes: unfinished work may go to
+    its draft with those, and a draft is never let through with this one. The
+    description is read from GitHub, so a claim made a moment ago counts.
+    Nothing is asked when the push changes no file, which is every `start`,
+    and nothing is refused when GitHub does not answer: the check still will.
+    """
+    def changed() -> List[str]:
+        names = git(repo, "-c", "core.quotePath=false", "diff", "--name-only", "-M",
+                    f"{trunk}...{tip}")
+        return [name for name in names.splitlines() if name]
+
+    files = changed()
+    if not files:
+        return ""
+    answer = run(
+        ("gh", "pr", "list", "--repo", REPOSITORY, "--head", branch, "--state", "open",
+         "--json", "number,body,isCrossRepository"),
+        cwd=repo, check=False, timeout=CLAIM_READ_SECONDS,
+    )
+    if answer.returncode:
+        return ""
+    rows = [row for row in json.loads(answer.stdout or "[]") if not row.get("isCrossRepository")]
+    if len(rows) != 1:
+        return ""
+    claims = parse_claims(str(rows[0].get("body") or ""))
+    if not unclaimed_paths(files, claims):
+        return ""
+    # A `main` merged from anywhere but `origin` leaves this clone's copy of
+    # it behind, and then the files of others look like this task's.
+    run(("git", "-C", str(repo), "fetch", "--quiet", "origin", DEFAULT_BRANCH),
+        check=False, timeout=CLAIM_READ_SECONDS)
+    names = unclaimed_paths(changed(), claims)
+    if not names:
+        return ""
+    shown = ", ".join(names[:12]) + (f" and {len(names) - 12} more" if len(names) > 12 else "")
+    return (
+        f"PR #{rows[0]['number']} does not claim {shown}, and collaboration-policy refuses that "
+        "on a draft too. Revert what is not part of this task. Claim the rest, then push again: "
+        f"python3 tools/civvis_collab.py claim {' '.join(shlex.quote(name) for name in names[:12])}"
+    )
+
+
+#: The longest a push waits for GitHub to say what its pull request claims.
+#: It answers in about half a second. After this the push goes on unasked.
+CLAIM_READ_SECONDS = 15.0
+
+
+def with_claimed_paths(body: str, paths: Sequence[str]) -> str:
+    """`body` with `paths` added to the claim it makes, and nothing else of it
+    changed. A path that a pattern already covers is not added again."""
+    claims, _, has_heading = scan_claims(body)
+    invalid = [path for path in paths if not valid_claim_pattern(path)]
+    if invalid:
+        raise CommandError("invalid claimed path patterns: " + ", ".join(invalid))
+    held = split_paths(claims.get("paths", ""))
+    if claims.get("paths", "").strip().lower() in PLACEHOLDERS | {"none"}:
+        held = []
+    wanted = list(held)
+    for path in paths:
+        if path not in wanted and not path_is_claimed(path, wanted):
+            wanted.append(path)
+    if wanted == held:
+        return body
+    # `prose` keeps the numbering, so a line found there is that line here.
+    lines, readable = body.splitlines(), prose(body).splitlines()
+    start = 0
+    if has_heading:
+        start = next(at for at, line in enumerate(readable) if OWNERSHIP_HEADING.fullmatch(line))
+    label = FIELD_LABELS["paths"]
+    for at in range(start, len(readable)):
+        match = CLAIM_LINE.fullmatch(readable[at])
+        if match and match.group("label").strip().lower() == label.lower():
+            head = lines[at][: match.start("value")].rstrip()
+            lines[at] = f"{head} " + ", ".join(f"`{path}`" for path in wanted)
+            return "\n".join(lines) + ("\n" if body.endswith("\n") else "")
+    raise CommandError(f"this pull request's description has no '- {label}:' line to add to")
+
+
+def claim_command(args: argparse.Namespace) -> int:
+    """Add paths to what this task's pull request claims."""
+    root = repo_root()
+    branch = git(root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False)
+    if not BRANCH_RE.fullmatch(branch):
+        raise CommandError("claim must run from this task's conforming agent branch")
+    pr = gh_json(("pr", "view", branch, "--repo", REPOSITORY, "--json", "number,body,state"),
+                 cwd=root)
+    if pr.get("state") != "OPEN":
+        raise CommandError(f"PR #{pr.get('number')} is not open")
+    body = str(pr.get("body") or "")
+    claimed = with_claimed_paths(body, args.paths)
+    if claimed == body:
+        print(f"PR #{pr['number']} claims that already")
+        return 0
+    run(("gh", "pr", "edit", str(pr["number"]), "--repo", REPOSITORY, "--body", claimed), cwd=root)
+    print(f"PR #{pr['number']} now claims: {parse_claims(claimed)['paths']}")
+    return 0
+
+
 def claim_patterns_overlap(left: str, right: str) -> bool:
     if left == right:
         return True
@@ -1317,12 +1437,11 @@ def validate_pr(
     invalid = [pattern for pattern in patterns if not valid_claim_pattern(pattern)]
     if invalid:
         errors.append("invalid claimed path patterns: " + ", ".join(invalid))
-    for changed in files:
-        if patterns and not path_is_claimed(changed, patterns):
-            errors.append(
-                f"changed path is not claimed: {changed}; either revert it or add "
-                f"`{changed}` to the 'Claimed paths:' line of this PR body"
-            )
+    for changed in unclaimed_paths(files, claims):
+        errors.append(
+            f"changed path is not claimed: {changed}; either revert it or add "
+            f"`{changed}` to the 'Claimed paths:' line of this PR body"
+        )
 
     for subject in commit_subjects:
         if subject.lower().startswith("autosync:"):
@@ -6121,7 +6240,9 @@ def worktree_distances(repo: Path, origin_main: str, heads: Iterable[str]) -> Di
         if (len(words) != 1 + len(batch) * 2 or words[0] != origin_main
                 or not all(n.isdigit() for n in words[1:])):
             continue
-        for tip, behind, ahead in zip(batch, words[1::2], words[2::2], strict=True):
+        # The lengths agree, checked above. `zip(strict=True)` is Python 3.10's
+        # and the five-minute job may run on a Mac's own Python, which is 3.9.
+        for tip, behind, ahead in zip(batch, words[1::2], words[2::2]):
             distances[tip] = (int(ahead), int(behind))
     return distances
 
@@ -8647,6 +8768,12 @@ def build_parser() -> argparse.ArgumentParser:
         "install-hooks", help="install the shared local pre-push guard for this clone"
     )
     install_hooks.set_defaults(func=install_hooks_command)
+
+    claim = sub.add_parser(
+        "claim", help="add paths to what this task's pull request claims"
+    )
+    claim.add_argument("paths", nargs="+", metavar="PATH", help="path or glob to claim")
+    claim.set_defaults(func=claim_command)
 
     why = sub.add_parser(
         "why", help="say which tests failed in this task's red checks, and what each said"

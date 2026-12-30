@@ -603,6 +603,8 @@
   .bt-ws-head b { color: #fff; font-size: 14px; font-weight: 800; line-height: 1.25; }
   .bt-ws-ico { width: 18px; height: 18px; margin-left: auto; flex: none; color: #73cfff; opacity: 0.9; }
   .bt-ws-step b { color: #fff; }
+  .bt-ws-step a { color: var(--accent); text-decoration: none; }
+  .bt-ws-step a:hover, .bt-ws-step a:focus-visible { text-decoration: underline; }
   .bt-ws-foot {
     margin-top: auto; padding-top: 8px;
     border-top: 1px solid rgba(102, 192, 244, 0.14);
@@ -1249,6 +1251,7 @@
               <svg class="bt-ws-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="17" cy="17" r="2.5"/></svg>
             </div>
             <div>Leave <b>Choose AI</b> on its default (below <b>Game Modes</b> in Gathering Storm) with <b>Computer</b> opponents — usual bonuses from Prince up, or set <b>CIVVIS bonuses</b> independently in Advanced Setup.</div>
+            <div><b>First match?</b> Try zero-bonus Prince first (<a href="#bonus-levels" title="Open the full table of independent CIVVIS AI bonus levels from zero-bonus Prince to Deity+2">see bonus tiers</a>).</div>
             <div class="bt-ws-foot">Windows, macOS &amp; Linux · Standard Rules, Rise &amp; Fall &amp; Gathering Storm (disable other AI overhauls like RomanHoliday&#8217;s AI Rework / RHAI; UI mods like Quick Deals work).</div>
           </li>
           <li class="bt-ws-step">
@@ -1342,7 +1345,7 @@
           <li><b>Finding the menu:</b> In <b>Advanced Setup</b>, look for <b>Choose AI</b> above <b>Game Difficulty</b>. Because the Steam Workshop mod is pure SQL/Lua inside Civ VI, it runs on Windows, macOS, and Linux / Steam Deck with Standard Rules, Rise and Fall, and Gathering Storm (primarily tested on macOS). If the menu is missing, open <b>Additional Content → Mods</b> from the main menu and make sure <b>CIVVIS AI fix</b> is enabled.</li>
           <li><b>Mod versions &amp; defaults:</b> Steam keeps the mod up to date, and <b>Additional Content → Mods</b> shows your version. From version 12 the default is <b>CIVVIS - civvis.ai lineup</b>. In earlier versions it is <b>CIVVIS - Mixed AI Strategies</b>.</li>
           <li><b>Built-in planner (version 13+):</b> In Single Player, the mod runs cities, research, deals and unit orders inside Civ VI — leave the app closed to use it. If the report says <b>CIVVIS stopped</b>, Civ VI takes over moves; reload the save to try again.</li>
-          <li><b>Lineups:</b> The <b>civvis.ai lineup</b> weights opponents toward the highest-ranked strategies on this site, and each opponent keeps its strategy when you reload a save. Choose <b>Mixed AI Strategies</b> with at least <b>five Computer opponents</b> and <b>all victory types</b> in Gathering Storm to meet all five specialists (Culture, Religion, Science, Diplomacy and Domination). Choose <b>Strongest</b> to focus opponents on Science and Culture (in Single Player with three, five, or seven opponents and all victories enabled, one can also pursue Religion). Choose <b>CIVVIS + Firaxis</b> with at least two <b>Computer</b> opponents to alternate slot by slot (starting with CIVVIS), or <b>Firaxis (original AI)</b> to turn CIVVIS off for a game.</li>
+          <li><b>Lineups:</b> The <b>civvis.ai lineup</b> weights opponents toward the highest-ranked strategies on this site, and each opponent keeps its strategy when you reload a save. Choose <b>Mixed AI Strategies</b> with at least <b>five Computer opponents</b> and <b>all victory types</b> in Gathering Storm to meet all five specialists (Culture, Religion, Science, Diplomacy and Domination). Choose <b>Strongest</b> to focus opponents on Science and Culture (in Single Player with three, five, seven, or nine opponents and all victories enabled, one can also pursue Religion). Choose <b>CIVVIS + Firaxis</b> with at least two <b>Computer</b> opponents to alternate slot by slot (starting with CIVVIS), or <b>Firaxis (original AI)</b> to turn CIVVIS off for a game.</li>
           <li><b>Bonuses &amp; difficulty:</b> <b>CIVVIS bonuses</b> defaults to <b>Match game difficulty</b>. From Prince up, it gives CIVVIS and Firaxis opponents the same difficulty bonuses. To set CIVVIS separately, open <b>Advanced Setup → CIVVIS bonuses</b> (extending two levels past Deity to Lv 10). From <b>version 10</b> onward, pick <b>Lv 4 (Prince) - No bonuses</b> or <b>Lv 8 (Deity)</b> in any regular starting era; Version 9 needs Ancient Era starts and uses Prince&#8217;s usual Firaxis bonuses.</li>
           <li><b>Built-in victory warnings:</b> Stock Civ VI only warns about Culture Victory. CIVVIS AI fix also adds fair World-Rankings alerts when an opponent nears a Religious, Science, or Diplomatic victory — click an alert to jump straight to the decisive city or seen capital.</li>
           <li><b>CIVVIS competition tactics</b> is on by default in Single Player and adds economic and military rules tuned for competitive Civ VI games (uncheck it for baseline civvis.ai strategy settings).</li>
@@ -1737,7 +1740,7 @@
         <li>From source (Apple&#8217;s Command Line Tools and <a href="https://rustup.rs" target="_blank" rel="noopener">Rust</a>): <a href="../download/#build">get the code</a>, then in its folder <code>cargo build --release --locked --bin civvis_orders</code> and <code>python3 tools/civ6_hotseat.py --manual-lobby --front-lobby --quick-game</code>. Start Civ 6 and the game sets itself up. Ctrl-C stops CIVVIS.</li>
         <li>What has and hasn&#8217;t been tested: <a href="https://civvis.ai/github/blob/main/docs/CIV6_HOTSEAT_RELEASE.md" target="_blank" rel="noopener">the full guide</a>.</li>
         <li><a href="https://civvis.ai/github/blob/main/docs/CIV6_WORKSHOP.md" target="_blank" rel="noopener">Workshop mod guide</a> for setup, strategy choices and troubleshooting.</li>
-        <li>Free, open source, and it runs on your own computer. One ask: don&#8217;t use AI against other players in online multiplayer.</li>
+        <li>Free, open source, and it runs on your own computer. One ask: don&#8217;t use AI against other players in online multiplayer without their consent.</li>
       </ul>
     </details>
   </main>
@@ -1810,7 +1813,7 @@
     for (const link of document.querySelectorAll('a[href^="#"]')) {
       link.addEventListener("click", () => {
         const hash = link.getAttribute("href").slice(1);
-        if (hash && location.hash === `#${hash}`) openTarget(hash);
+        if (hash) openTarget(hash);
       });
     }
     // A phone or tablet, an iPad too (it says it is a Mac, and has a touch

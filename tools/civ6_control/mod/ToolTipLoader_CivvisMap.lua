@@ -3,6 +3,9 @@ local panel = ContextPtr and ContextPtr:GetID();
 -- Simple UI Adjustments draws a preview in its own context. After the
 -- cursor leaves it clears the tiles but can leave City_Yields enabled.
 -- Each End Turn would then hide and restore an empty layer.
+-- CQUI's banners do the same (CityBannerManager_CQUI.lua:1604) and are left
+-- alone: switching the layer off is told to PlotInfo.lua:1050 a draw later,
+-- which clears the tiles of the next banner if the cursor is there by then.
 if panel == "PlotInfo_Citizens" then
 	if CivvisMapListening or not Game.GetLocalObserver or not UI.GetHeadSelectedCity then return; end
 	CivvisMapListening = true;
@@ -23,13 +26,15 @@ if panel == "PlotInfo_Citizens" then
 
 		-- PlotInfo_Citizens.lua:100-101 paints then enables the layer.
 		-- Its enter and exit listeners can be registered after load.
-		-- Observe only the actual lens calls of this one context.
+		-- Observe only the actual lens calls of this one context, and keep
+		-- a preview's owner when the next one follows without an exit.
 		local preview, shown;
 		local api = {};
 		function api.SetLayerHexesArea(key, player, ...)
 			if key == layer then
+				local mine = shown == player;
 				preview, shown = nil, nil;
-				if ordinary(player) and not lens.IsLayerOn(layer) then preview = player; end
+				if ordinary(player) and (mine or not lens.IsLayerOn(layer)) then preview = player; end
 			end
 			return lens.SetLayerHexesArea(key, player, ...);
 		end

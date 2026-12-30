@@ -511,7 +511,7 @@ fn lay_rivers_of(
             continue;
         }
         let delta = crate::hex::DIRS[direction];
-        let neighbour = (pos.0 + delta.0, pos.1 + delta.1);
+        let neighbour = game.map.folded((pos.0 + delta.0, pos.1 + delta.1));
         let across = crate::hex::axial_to_offset(neighbour.0, neighbour.1);
         if snapshot.plot(across).is_some_and(|plot| plot.w) {
             continue;

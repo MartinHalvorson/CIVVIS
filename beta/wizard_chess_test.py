@@ -43,6 +43,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import http.server
+import json
 import pathlib
 import re
 import shutil
@@ -163,6 +164,18 @@ class Page(unittest.TestCase):
         # And the page says whose work the opponent and the drawing are.
         self.assertIn("https://github.com/official-stockfish/Stockfish", PAGE)
         self.assertIn("https://threejs.org/", PAGE)
+
+    def test_structured_metadata_and_control_tooltips(self):
+        match = re.search(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', PAGE, re.S)
+        self.assertIsNotNone(match, "Wizard Chess should expose Schema.org VideoGame JSON-LD metadata")
+        data = json.loads(match.group(1))
+        self.assertEqual(data.get("@context"), "https://schema.org")
+        self.assertEqual(data.get("@type"), "VideoGame")
+        self.assertEqual(data.get("url"), "https://civvis.ai/wizard-chess/")
+        self.assertEqual(data.get("offers", {}).get("price"), "0")
+        for control_id in ("elo", "typed", "ended-again", "ended-look", "risk-go", "risk-stay"):
+            with self.subTest(control=control_id):
+                self.assertRegex(PAGE, rf'id="{re.escape(control_id)}"[^>]+title="[^"]+"')
 
     def test_nothing_in_the_game_is_written_twice(self):
         # A merge of two branches that both carry the same new code can leave

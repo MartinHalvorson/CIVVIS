@@ -122,29 +122,7 @@ impl Game {
             return *capacity;
         }
         let p = &self.players[pid];
-        // TRAIT_JOAO_TRADE_ROUTE_ON_MEET grants one slot on first contact
-        // with each major. The permanent contact set remembers even an
-        // eliminated rival. In civvis-t11-20261208T225622Z Portugal has a
-        // slot on t15, six turns before Foreign Trade unlocks the Trader.
-        let contacts = if self.owns_civ_unique(pid, "Portugal")
-            && self
-                .observed_leader_types
-                .get(&pid)
-                .is_none_or(|leader| leader == "LEADER_JOAO_III")
-        {
-            p.met
-                .iter()
-                .filter(|&&other| {
-                    other != pid
-                        && self.players.get(other).is_some_and(|player| {
-                            !player.is_minor && !player.is_barbarian && !player.is_free_city
-                        })
-                })
-                .count() as i64
-        } else {
-            0
-        };
-        let leader_routes = contacts
+        let leader_routes = self.joao_trade_routes(pid)
             + self.reyna_trade_capacity(pid)
             + self.sahel_merchants_trade_routes(pid)
             + self.pax_britannica_trade_routes(pid)

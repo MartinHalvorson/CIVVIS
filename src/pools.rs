@@ -26,12 +26,19 @@ use std::ptr;
 /// Sizes are rounded up to a multiple of this. It is also the alignment of
 /// every pooled block.
 const STEP: usize = 16;
-/// The largest block a pool serves.
-const LARGEST: usize = 2048;
+/// The Workshop mod's planner. Lua takes four bytes for each byte this memory
+/// ever grew to, and a rival keeps its own for the whole game, so there room
+/// counts for more than a few calls. See `lib.rs` for the browser's side.
+const IN_LUA: bool = cfg!(feature = "embedded-orders");
+/// The largest block a pool serves. A pooled block is never joined to its
+/// neighbours, so one of the wrong size stays idle: with 2,048 a recorded game
+/// had 2.5 MB of its 5.75 MB of slabs idle, most of it left by the rules as
+/// they were read. At 256 bytes the pools still answer twelve requests of thirteen.
+const LARGEST: usize = if IN_LUA { 256 } else { 2048 };
 const POOLS: usize = LARGEST / STEP;
 /// What the allocator underneath is asked for when a list is empty and the
 /// slab in hand cannot fit the block.
-const SLAB: usize = 256 * 1024;
+const SLAB: usize = if IN_LUA { 64 * 1024 } else { 256 * 1024 };
 
 struct Lists {
     /// The first free block of each size; a free block's first word is the

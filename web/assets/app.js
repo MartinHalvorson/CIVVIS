@@ -2347,6 +2347,7 @@ const HUD_SORT_STORAGE_KEY = "civvis-player-hud-sort-v1";
 const HUD_COLUMN_LAYOUT_STORAGE_KEY = "civvis-hud-column-layout-v1";
 const playerHudColumnWidths = new Map(PLAYER_HUD_COLUMNS.map(c => [c.key, c.width]));
 let playerHudColumnOrder = PLAYER_HUD_COLUMNS.map(column => column.key);
+let playerHudPerformanceOnly = false;
 // The columns a fresh viewer starts without: the live Elo delta is a second
 // reading of the odds beside it, the AI's plan gives way to the closest victory
 // beside it, and the cities' loyalty, housing, food and both happiness readings
@@ -2383,6 +2384,7 @@ try {
 } catch (_) {}
 try {
   const saved = JSON.parse(localStorage.getItem(HUD_COLUMN_LAYOUT_STORAGE_KEY) || "{}");
+  playerHudPerformanceOnly = saved.performanceOnly === true;
   // A layout saved before Closest victory existed takes that change of
   // default with it — the new column right after Plan, and Plan checked out —
   // rather than keeping Plan and gaining the column at the far end.
@@ -2484,6 +2486,7 @@ function savePlayerHudColumnLayout() {
   try {
     localStorage.setItem(HUD_COLUMN_LAYOUT_STORAGE_KEY, JSON.stringify({
       order: playerHudColumnOrder,
+      performanceOnly: playerHudPerformanceOnly,
       hidden: [...playerHudHiddenColumns],
       min: Object.fromEntries(playerHudColumnMinPx),
       age_after_closest: true, wellbeing_off: true,
@@ -3351,6 +3354,8 @@ function resetPlayerHudColumns(persist = true) {
   for (const column of PLAYER_HUD_COLUMNS)
     playerHudColumnWidths.set(column.key, column.width);
   playerHudColumnOrder = PLAYER_HUD_COLUMNS.map(column => column.key);
+  playerHudPerformanceOnly = false;
+  gameEloSeats.clear();
   playerHudHiddenColumns = new Set(PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS);
   playerHudColumnMinPx.clear();
   syncPlayerHudColumns();
@@ -3546,6 +3551,9 @@ function setPlayerHudColumnVisible(key, visible) {
 }
 
 function renderHudColumnList() {
+  const source = playerHudPerformanceOnly ? "performance" : "forecast";
+  const radio = document.querySelector(`#game-elo-source input[value="${source}"]`);
+  if (radio) radio.checked = true;
   const list = document.getElementById("hud-column-list");
   if (!list) return;
   list.innerHTML = playerHudColumnOrder.map(key => {
@@ -9256,6 +9264,18 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
   if (newWorld) void adoptWorldRules(st);
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
+  // Once requested, keep this game's averages while comparing the two
+  // readings. A viewer who stays on Forecast pays no sampling cost.
+  if (!playerHudPerformanceOnly && newWorld) gameEloSeats.clear();
+  if (playerHudPerformanceOnly || gameEloSeats.size) {
+    // A Watch action on the same turn can keep the history of seats
+    // already visible when staying in this view or opening the whole map.
+    const keep = !newWorld && viewChanging && st.spectate &&
+      st.turn === state.turn && (!viewChanged || st.view_player === null);
+    updatePerformanceElo(st, newWorld || st.game_speed !== state.game_speed ||
+      (!keep && (viewChanged || st.spectate !== state.spectate)) ||
+      (!st.spectate && st.player !== state.player));
+  }
   if (newWorld || viewChanged) {
     watchedEmpireAutoFrame = Number.isInteger(st.view_player);
     pangaeaOverviewAutoFrame = isPangaeaOverview(st);
@@ -27804,7 +27824,7 @@ function playerHudStats(player, rank) {
   const y = player.yields || {};
   const goldPerTurn = Number.isFinite(+player.gold_per_turn) ? +player.gold_per_turn : +(y.gold || 0);
   return [
-    gameEloRow(player),
+    gameEloRow(player, playerHudPerformanceOnly),
     ["cities", "CITY", player.cities, `Cities controlled: ${exactStat(player.cities)}`],
     averageRow("loyalty", "LOY", player.avg_loyalty_per_turn, "Average loyalty per turn"),
     ["population", "POP", player.population, `Total population: ${exactStat(player.population)}`],
@@ -34169,12 +34189,12 @@ function drawSide(force = true) {
       competitions.map(running => competitionRow(running, seat)).join("");
     if (!SPEC && dedications.length) {
       politics += `<div class="row"><span class="muted">Dedicate this ${titleCase(me.age)} Age</span> <b>${me.dedication_choices || 1} to choose</b></div>` +
-        dedications.map(a => `<button class="worded" onclick='send(${JSON.stringify(a)})'>✦ ${titleCase(a.dedication)} ` +
+        dedications.map(a => `<button class="worded" title="${escapeAttr(`Choose ${titleCase(a.dedication)} for this ${titleCase(me.age)} Age: ${dedicationWords(a.dedication)}`)}" onclick='send(${JSON.stringify(a)})'>✦ ${titleCase(a.dedication)} ` +
           `<small>${escapeAttr(dedicationWords(a.dedication))}</small></button>`).join("");
     }
     if (!SPEC && societies.length) {
       politics += `<div class="row"><span class="muted">Secret Society</span> <b>Choose membership</b></div>` +
-        societies.map(a => `<button onclick='send(${JSON.stringify(a)})'>◈ ${titleCase(a.society)}</button>`).join("");
+        societies.map(a => `<button title="${escapeAttr(`Join ${titleCase(a.society)} as your Secret Society for the rest of the game`)}" onclick='send(${JSON.stringify(a)})'>◈ ${titleCase(a.society)}</button>`).join("");
     }
     if (!SPEC && congressVotes.length) {
       politics += `<div class="row"><span class="muted">World Congress</span> <b>${compactStat(me.diplomatic_favor)} Favor</b></div>` +
@@ -34185,7 +34205,7 @@ function drawSide(force = true) {
         sessionCalls.map(a => {
           const request = (state.pending_emergencies || []).find(e => e.id === a.request) || {};
           const target = state.players[request.target]?.civ || `player ${request.target}`;
-          return `<button class="worded" onclick='send(${JSON.stringify(a)})'>⚖ ${request.target === seat ? "Ask for" : `${target}:`} ${REQUEST_NAMES[request.kind] || titleCase(request.kind)} ` +
+          return `<button class="worded" title="${escapeAttr(`Spend 30 Diplomatic Favor to call a Special World Congress session: ${sessionWords(request)}`)}" onclick='send(${JSON.stringify(a)})'>⚖ ${request.target === seat ? "Ask for" : `${target}:`} ${REQUEST_NAMES[request.kind] || titleCase(request.kind)} ` +
             `<small>${escapeAttr(sessionWords(request))}</small></button>`;
         }).join("");
     }
@@ -34197,7 +34217,7 @@ function drawSide(force = true) {
         aidActions.map(a => {
           const target = requests.get(a.emergency)?.target;
           const civilization = target === undefined ? "recipient" : (state.players[target]?.civ || `player ${target}`);
-          return `<button onclick='send(${JSON.stringify(a)})'>◈ Send ${a.gold} Gold to ${civilization}</button>`;
+          return `<button title="${escapeAttr(`Send ${a.gold} Gold toward ${civilization}’s active Aid Request for competition score`)}" onclick='send(${JSON.stringify(a)})'>◈ Send ${a.gold} Gold to ${civilization}</button>`;
         }).join("");
     }
     if (!SPEC && levies.length) {
@@ -34211,7 +34231,7 @@ function drawSide(force = true) {
           const first = dealReplies.findIndex(other => other.deal === a.deal) === index;
           return (first && deal ? `<div class="action-sub">${escapeAttr(`${(state.players[deal.from] || {}).civ || "A rival"} proposes — ${dealWords(deal, true)}`)}${dealReplies.some(other => other.deal === a.deal && other.type === "accept_deal")
             ? "" : ". You cannot accept it as things stand."}</div>` : "") +
-            `<button class="${a.type === "accept_deal" ? "primary" : ""}" onclick='send(${JSON.stringify(a)})'>${a.type === "accept_deal" ? "Accept" : "Reject"}</button>`;
+            `<button class="${a.type === "accept_deal" ? "primary" : ""}" title="${a.type === "accept_deal" ? "Accept this diplomatic deal proposal" : "Decline this diplomatic deal proposal"}" onclick='send(${JSON.stringify(a)})'>${a.type === "accept_deal" ? "Accept" : "Reject"}</button>`;
         }).join("");
     }
     const govEl = document.getElementById("gov");
@@ -34581,7 +34601,7 @@ function openTree(kind, redraw = false) {
     `</span><span class="tree-tally">${tally.done} of ${total} done · ${tally.avail} open</span>` +
     (plan.length
       ? `<span class="tree-plan">Then ${escapeAttr(plan.map(r => studyName(kind, r)).join(" › "))}` +
-        ` <button type="button" onclick='clearStudyPlan("${kind}")'>Clear path</button></span>`
+        ` <button type="button" title="Clear the queued research path" onclick='clearStudyPlan("${kind}")'>Clear path</button></span>`
       : `<span class="tree-tally">Click any node to plan a path to it</span>`) +
     `</small>`;
   const holder = document.getElementById("treecols");
@@ -35732,16 +35752,17 @@ for (const button of document.querySelectorAll("[data-map-lens]"))
 function drawLensPicker() {
   const picker = document.getElementById("lens-picker");
   if (!picker || picker.hidden) return;
-  const choice = (attributes, icon, label, pressed, extra = "") =>
-    `<button type="button" class="lens-choice${extra}" ${attributes} aria-pressed="${pressed}">` +
+  const choice = (attributes, icon, label, pressed, tip = "", extra = "") =>
+    `<button type="button" class="lens-choice${extra}" ${attributes} aria-pressed="${pressed}"${tip ? ` title="${escapeAttr(tip)}"` : ""}>` +
     `<span aria-hidden="true">${icon}</span>${escapeAttr(label)}</button>`;
   picker.innerHTML = [...document.querySelectorAll("#map-lens-strip [data-map-lens]")]
     .filter(button => !button.hidden)
     .map(button => choice(`data-lens="${escapeAttr(button.dataset.mapLens)}"`,
       button.querySelector(".map-lens-icon")?.textContent || "◎",
       button.querySelector(".map-lens-label")?.textContent || button.dataset.mapLens,
-      mapLens === button.dataset.mapLens)).join("") +
-    choice(`data-lens-yields`, "⛁", "Tile yields", SHOW_YIELDS, " lens-choice-all");
+      mapLens === button.dataset.mapLens,
+      button.title || "")).join("") +
+    choice(`data-lens-yields`, "⛁", "Tile yields", SHOW_YIELDS, "Toggle Food, Production, Gold, Science, Culture, and Faith yield icons on every map tile", " lens-choice-all");
 }
 function toggleLensPicker(open) {
   const picker = document.getElementById("lens-picker");
@@ -37615,7 +37636,7 @@ function paintForecast(answer) {
   // land on it, and has the order as a button.
   const byFinger = mapPointerType === "touch";
   card.classList.toggle("by-finger", byFinger);
-  if (byFinger) card.insertAdjacentHTML("beforeend", `<button type="button" class="cf-strike">Attack</button>`);
+  if (byFinger) card.insertAdjacentHTML("beforeend", `<button type="button" class="cf-strike" title="Order the selected unit to attack this target">Attack</button>`);
   card.hidden = false;
   if (tileTipVisible) refreshTileTip();
 }
@@ -39524,6 +39545,12 @@ for (const button of document.querySelectorAll("[data-hud-widget-reset]")) {
     playerHudColumnOrder = [...new Set([...order, ...playerHudColumnOrder])];
     savePlayerHudColumnLayout();
     syncPlayerHudColumns();
+    if (state) drawPlayerHud();
+  });
+  document.getElementById("game-elo-source")?.addEventListener("change", event => {
+    playerHudPerformanceOnly = event.target.value === "performance";
+    savePlayerHudColumnLayout();
+    if (state && playerHudPerformanceOnly) updatePerformanceElo(state, false);
     if (state) drawPlayerHud();
   });
   document.getElementById("reset-hud-columns")

@@ -157,6 +157,44 @@ pub(super) fn luxury_swap(
     }
 }
 
+/// The host picks a type for each LUXURY_ANY in order, skipping types
+/// already requested this turn. On 014207Z t94 it took Gypsum from a seller
+/// with Amber too, leaving the Gypsum-only seller with `buy_no_luxury`.
+/// Move that seller just ahead of the first competing menu. Keep every
+/// seller's own payment, and keep unpriced offers behind fresh ones.
+pub(super) fn order_luxury_round(state: &mirror::StateSnapshot, round: &mut [Order]) {
+    if round.len() < 2 {
+        return;
+    }
+    let seller = |ask: &Order| {
+        state
+            .rivals
+            .iter()
+            .find(|rival| ask.subject == Some(rival.player as i64))
+    };
+    for i in 1..round.len() {
+        let Some(rival) = seller(&round[i]) else {
+            continue;
+        };
+        if rival.luxury_asks_unpriced {
+            continue;
+        }
+        let Some([only]) = rival.tradeable_luxuries.as_deref() else {
+            continue;
+        };
+        let Some((first, flexible)) = round[..i].iter().enumerate().find_map(|(j, ask)| {
+            let other = seller(ask)?;
+            let menu = other.tradeable_luxuries.as_ref()?;
+            menu.contains(only).then_some((j, menu.len() > 1))
+        }) else {
+            continue;
+        };
+        if flexible {
+            round[first..=i].rotate_right(1);
+        }
+    }
+}
+
 /// `luxury-asks-pay-in-strategics`: no spare copy fits, so the slot pays in
 /// strategics the army does not need. See `append_luxury_strategic_ask`.
 fn luxury_for_strategics(
@@ -318,6 +356,62 @@ mod tests {
         let (mut orders, mut note) = (Vec::new(), Vec::new());
         luxury_swap(ai, &mirror, &state, &mut orders, &mut note);
         (orders, note)
+    }
+
+    #[test]
+    fn an_only_choice_survives_the_swap_and_keeps_its_own_price() {
+        let (_, mut state) = board(2.0);
+        state.rivals[0].tradeable_luxuries =
+            Some(vec!["RESOURCE_AMBER".into(), "RESOURCE_GYPSUM".into()]);
+        state.rivals.push(StateRival {
+            player: 2,
+            tradeable_luxuries: Some(vec!["RESOURCE_GYPSUM".into()]),
+            ..StateRival::default()
+        });
+        let mut asks = Vec::new();
+        assert_eq!(append_luxury_swap_order(&state, &mut asks, None), None);
+        assert_eq!(asks[0].subject, Some(4));
+        assert_eq!(append_luxury_buy_order(&state, &mut asks), None);
+        assert_eq!(asks.len(), 2);
+        let swap_price = asks[0].pos;
+        let cash_price = asks[1].pos;
+        order_luxury_round(&state, &mut asks);
+        assert_eq!((asks[0].subject, asks[0].pos), (Some(2), cash_price));
+        assert_eq!(asks[0].verb.as_deref(), Some("LUXURY_ANY"));
+        assert_eq!((asks[1].subject, asks[1].pos), (Some(4), swap_price));
+        assert_eq!(
+            asks[1].verb.as_deref(),
+            Some("LUXURY_ANY;RESOURCE_SPICES=1")
+        );
+    }
+
+    #[test]
+    fn independent_sellers_and_duplicate_only_offers_keep_their_priority() {
+        let mut state = StateSnapshot::default();
+        let mut asks = Vec::new();
+        for (player, menu) in [
+            (1, vec!["A", "B"]),
+            (2, vec!["C"]),
+            (3, vec!["B"]),
+            (4, vec!["B"]),
+            (5, vec!["A"]),
+        ] {
+            state.rivals.push(StateRival {
+                player,
+                tradeable_luxuries: Some(menu.into_iter().map(String::from).collect()),
+                luxury_asks_unpriced: player == 5,
+                ..StateRival::default()
+            });
+            asks.push(Order {
+                kind: "buy",
+                subject: Some(player as i64),
+                verb: Some("LUXURY_ANY".into()),
+                pos: Some((75, 0)),
+            });
+        }
+        order_luxury_round(&state, &mut asks);
+        let ids = asks.iter().map(|a| a.subject.unwrap()).collect::<Vec<_>>();
+        assert_eq!(ids, [3, 1, 2, 4, 5]);
     }
 
     #[test]

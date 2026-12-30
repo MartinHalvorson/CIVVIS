@@ -67,3 +67,41 @@ culture-counter-declares = diplomacy
 # War-declaration production parity measures the rival's front production
 # rather than empire-wide total (`src/ai/advanced/one_war.rs`).
 parity-reads-the-front = diplomacy
+
+# A healthy shooter whose rehearsed ladder pass would hold or walk past a safe
+# legal shot fires first (`src/ai/advanced/free_shot.rs`).
+free-shot-is-taken = army orders
+
+# Prices each turn of a Settler's walk dearer the longer the Settler has been
+# out of a city (`src/ai/advanced/settler_never_idles.rs`,
+# `src/ai/advanced/commitments.rs`, `src/ai/advanced/lens_reads_beside_the_site.rs`).
+settle-sooner = settling
+
+# Holds one more defender's Gold reserve past a full capital garrison while an
+# unfriendly or denouncing major fields twice our power near the unwalled
+# capital (`src/ai/advanced/defender_gold_outlasts_the_full_garrison.rs`).
+defender-gold-outlasts-the-full-garrison = gold purchases
+
+# On a Religion seat, an Apostle offered the Debater promotion takes it
+# (`src/ai/advanced/religion_seat_takes_the_debater.rs`).
+religion-seat-takes-the-debater = religion
+
+# When the capital cannot fall within two enemy turns, promotes Defend rows of
+# cities that can fall within two enemy turns ahead of the capital's row
+# (`src/ai/advanced/safe_capital_yields_the_falling_city.rs`,
+# `src/ai/advanced/war_policy.rs`).
+safe-capital-yields-the-falling-city = army orders, diplomacy
+
+# Adds a bounded Builder improvement tie-break premium solely for the final
+# remaining trigger of the technology or civic under active study
+# (`src/ai/advanced/deity_habits.rs`, `src/ai/advanced/chase_every_boost.rs`).
+eureka-chasing-builder-2 = army orders
+
+# Keeps healthy ranged defenders assigned to a threatened city within its
+# two-tile firing radius (`src/ai/advanced/defense_formation.rs`).
+defenders-keep-the-city-in-reach = army orders
+
+# Walks idle or nearby Builders within six tiles to clear features for the
+# launch city's Spaceport or space-race project while four or more turns of
+# Production remain (`src/ai/advanced/chop_feeds_the_long_build.rs`).
+first-pad-calls-the-builders = army orders

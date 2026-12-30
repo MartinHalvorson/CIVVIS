@@ -6716,3 +6716,80 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
             '<label class="game-stats-log" title="Switch vertical yield axes to a logarithmic scale so early-game and late-game growth are both easy to read">',
             moments,
         )
+
+    def test_simulator_menus_trade_filters_and_final_standings_headers_have_tooltips(self):
+        page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
+        standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        self.assertIn(
+            '<th scope="col" class="final-civ" title="Civilization (badge shows its map color; highlighted row marks the winner)">Civ</th>',
+            standings,
+        )
+        self.assertIn(
+            '<th scope="col" class="final-player" title="Bonus level, AI maker/strategy, and version date (hover any row to read its playbook and bonus details)">Level-Player-Version</th>',
+            standings,
+        )
+        for control_id in (
+            "fd-resume",
+            "fd-save",
+            "fd-settings",
+            "fd-sound",
+            "fd-exit",
+            "fd-intro-go",
+            "fd-back",
+            "site-pick-cancel",
+            "phone-pause",
+            "map-area-reset",
+            "map-area-cancel",
+            "map-area-apply",
+            "livepause-button",
+        ):
+            with self.subTest(control=control_id):
+                self.assertRegex(page, rf'id="{re.escape(control_id)}"[^>]+title="[^"]+"')
+        for filt in ("all", "sell", "buy", "luxury", "strategic", "great_work"):
+            with self.subTest(trade_filter=filt):
+                self.assertRegex(page, rf'data-filter="{filt}"[^>]+title="[^"]+"')
+        self.assertRegex(page, r'<th scope="col" title="[^"]+">Team</th>')
+        self.assertRegex(page, r'<th scope="col" title="[^"]+">Civ — leader</th>')
+        self.assertRegex(page, r'<label title="[^"]+"><input type="radio" name="game-elo-source" value="forecast"')
+        self.assertRegex(page, r'<label title="[^"]+"><input type="radio" name="game-elo-source" value="performance"')
+        for guide_cls in ("watch", "play"):
+            block = page.split(f'<details class="sim-guide {guide_cls}">', 1)[1].split("</details>", 1)[0]
+            for link in re.findall(r"<a\b[^>]*>", block):
+                self.assertIn('title="', link)
+
+    def test_lens_picker_forwards_titles_and_play_mode_actions_have_tooltips(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        for expected in (
+            'title="${escapeAttr(`Choose ${titleCase(a.dedication)} for this ${titleCase(me.age)} Age: ${dedicationWords(a.dedication)}`)}"',
+            'title="${escapeAttr(`Join ${titleCase(a.society)} as your Secret Society for the rest of the game`)}"',
+            'title="${escapeAttr(`Spend 30 Diplomatic Favor to call a Special World Congress session: ${sessionWords(request)}`)}"',
+            'title="${escapeAttr(`Send ${a.gold} Gold toward ${civilization}’s active Aid Request for competition score`)}"',
+            'title="${a.type === "accept_deal" ? "Accept this diplomatic deal proposal" : "Decline this diplomatic deal proposal"}"',
+            'title="Clear the queued research path"',
+            'title="Order the selected unit to attack this target"',
+        ):
+            self.assertIn(expected, app)
+        self.assertIn('title="${escapeAttr(`Load saved game ${save.name} (Turn ${save.turn})`)}"', setup)
+        block = app[app.index("function drawLensPicker()"):]
+        block = block[:block.index("\n}\n") + 3]
+        script = (
+            'const assert = require("node:assert/strict");\n'
+            'const escapeAttr = s => String(s).replace(/"/g, "&quot;");\n'
+            'let mapLens = "settler", SHOW_YIELDS = true;\n'
+            'const picker = { hidden: false, innerHTML: "" };\n'
+            'const stripButtons = [\n'
+            '  { hidden: false, dataset: { mapLens: "settler" }, title: "Settler lens: show fresh water and loyalty",\n'
+            '    querySelector: sel => sel === ".map-lens-icon" ? { textContent: "⛺" } : { textContent: "Settler" } },\n'
+            '];\n'
+            'const document = {\n'
+            '  getElementById: id => id === "lens-picker" ? picker : null,\n'
+            '  querySelectorAll: () => stripButtons,\n'
+            '};\n'
+            + block
+            + '\ndrawLensPicker();\n'
+            'assert.ok(picker.innerHTML.includes(\'title="Settler lens: show fresh water and loyalty"\'), picker.innerHTML);\n'
+            'assert.ok(picker.innerHTML.includes(\'title="Toggle Food, Production, Gold, Science, Culture, and Faith yield icons on every map tile"\'), picker.innerHTML);\n'
+        )
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())

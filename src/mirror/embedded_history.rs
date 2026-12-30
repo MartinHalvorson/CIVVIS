@@ -18,8 +18,9 @@ use record::Record;
 
 /// Rows about the orders of their own turn. Once those are settled nobody reads
 /// them again, and they were half of a long game's log.
-const SETTLED: [&str; 9] = [
+const SETTLED: [&str; 10] = [
     "host_move",
+    "move_noop",
     "orders_peek_wake",
     "orders_dispatch",
     "combat_policy_applied",

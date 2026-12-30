@@ -30,8 +30,8 @@
 //!    operation ([`RACER_SPY_RISKY_OPERATIONS`]);
 //! 2. an idle Spy outside every racer's cities, or one whose operation has
 //!    just ended, is posted to the leading racer: its free city nearest a
-//!    Spaceport we have seen, else its capital, else its city nearest the
-//!    capital — before any pad is seen;
+//!    Spaceport we have seen. Before the first launch, the native pad
+//!    search checks the capital, then visible construction, then city size;
 //! 3. in a racer's city it runs Disrupt Rocketry when offered, and otherwise
 //!    only Listening Post or Gain Sources, so it keeps its slot for the
 //!    disruption.
@@ -413,9 +413,9 @@ impl AdvancedAi {
     /// the leader's city not searched lately that was searched least recently
     /// (never first), prioritizing the capital and highest-population core
     /// cities (where high-production Spaceports sit) before nearer low-pop
-    /// frontier towns; none left, it stays. When posting from outside with no
-    /// pad seen yet, the capital still goes first, followed by highest-pop
-    /// core cities and nearness to the capital on a tie.
+    /// frontier towns; none left, it stays. Before the first project, rank
+    /// a visible Spaceport foundation after the capital but before the
+    /// population guess. A standing or previously found pad still wins.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn racer_spy_post(
         g: &Game,
@@ -466,6 +466,13 @@ impl AdvancedAi {
             .map(|city| city.pos);
         let fresh =
             |cid: u32| search.is_none_or(|search| !Self::racer_spy_searched_lately(g, search, cid));
+        // The native mirror reports the exact parent only in current sight.
+        // Once a project lands, a finished pad exists somewhere. Keep looking
+        // for it instead of chasing another city's unfinished construction.
+        let staging = pid == crate::game::MIRRORED_SEAT
+            && search.is_some()
+            && !g.host_visible_spaceport_foundations.is_empty()
+            && Self::science_denial_stages(g, leader) == 0;
         cities
             .into_iter()
             .filter(|cid| {
@@ -501,6 +508,9 @@ impl AdvancedAi {
                     std::cmp::Reverse(seen_pad(*cid)),
                     searched_at,
                     std::cmp::Reverse(city.is_capital),
+                    std::cmp::Reverse(
+                        staging && g.host_visible_spaceport_foundations.contains(cid),
+                    ),
                     std::cmp::Reverse(city.pop),
                     distance,
                     *cid,

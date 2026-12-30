@@ -7365,6 +7365,44 @@ fn anchor_at(game: &Game, home: Pos, distance: i32) -> Pos {
 }
 
 #[test]
+fn army_size_follows_the_strongest_front_that_can_reach_us() {
+    let mut game = Game::new_full(3, 40, 12, 931_036, 300, 0, false);
+    for id in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(id);
+    }
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = if (4..=8).contains(&tile.pos.1)
+            && ((3..=12).contains(&tile.pos.0) || (24..=34).contains(&tile.pos.0))
+        {
+            crate::name!("grassland")
+        } else {
+            crate::name!("ocean")
+        };
+        tile.feature = None;
+    }
+    game.found_city_for(0, (4, 6), None);
+    game.found_city_for(1, (28, 6), None);
+    game.found_city_for(2, (11, 6), None);
+    game.spawn_test_unit("warrior", 0, (5, 6));
+    game.at_war.extend([(0, 1), (0, 2)]);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_army_target_weighs_the_enemy();
+    let power = game.land_military_power(0);
+    assert!(power > 1.0);
+    let reports = std::sync::Arc::make_mut(&mut game.observed_military_power);
+    reports.insert(1, 4.0 * power);
+    reports.insert(2, 1.25 * power);
+    assert!(!ai.rival_reachable_by_land(&game, 0, 1));
+    assert!(ai.rival_reachable_by_land(&game, 0, 2));
+    // The distant rival would hit the ceiling. The nearer one raises
+    // the target a quarter. A visible landing makes the first count too.
+    assert_eq!(ai.enemy_weighted_army_target(&game, 0, 12), 15);
+    game.spawn_test_unit("warrior", 1, (6, 6));
+    assert!(ai.rival_visible_near_home(&game, 0, 1, 12));
+    assert_eq!(ai.enemy_weighted_army_target(&game, 0, 12), 24);
+}
+
+#[test]
 fn ships_do_not_satisfy_a_domination_land_army_target() {
     let (mut game, _capital, home) = empire_with_a_capital(71_108);
     let muster = game

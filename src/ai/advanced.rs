@@ -4853,6 +4853,10 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `claimed-holy-site-keeps-its-queue`: the production governor leaves a
+    /// Religion seat's newly claimed Holy Site in the queue. See
+    /// `advanced/claimed_holy_site_keeps_its_queue.rs`. Off by default.
+    claimed_holy_site_keeps_its_queue: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -6869,6 +6873,9 @@ pub struct AdvancedAi {
     /// Opening queues before the native adapter releases foreign production.
     /// Consumed by this frame's Builder policy check.
     native_builder_review: Option<builder_policy::BuilderReview>,
+    /// Paid builds near completion before the native adapter
+    /// pauses queues. Consumed on this frame's planning board.
+    native_opening_finishes: Option<(u32, outgunned_seat_opens_armed::OpeningFinishes)>,
     /// Original capital's host queue before any production is paused on the
     /// planning clone. The interceptor only claims a genuinely open slot.
     native_capital_ground_queue_observation: Option<(u32, u32, bool)>,
@@ -10736,6 +10743,9 @@ mod outgunned_seat_opens_armed;
 mod passed_person_needs_a_taker;
 mod queue_production_cards;
 pub use passed_person_needs_a_taker::UnwantedPerson;
+/// `claimed-holy-site-keeps-its-queue`: see
+/// `advanced/claimed_holy_site_keeps_its_queue.rs`.
+mod claimed_holy_site_keeps_its_queue;
 mod peacetime_republic;
 /// `research-parks-at-boost-line`: see
 /// `advanced/research_parks_at_boost_line.rs`.
@@ -15635,19 +15645,25 @@ impl AdvancedAi {
                 })
             };
             let returning = g.players[pid].past_governments.contains(&government);
+            let unmapped_gov = g.players[pid].host_unmapped_government;
             let current_capacity = g.players[pid]
                 .government
                 .as_deref()
-                .map_or(0, policy_capacity);
+                .map_or(0, policy_capacity)
+                .max(if unmapped_gov {
+                    g.players[pid].host_policy_slots.unwrap_or(i64::MAX)
+                } else {
+                    0
+                });
             let choice_capacity = policy_capacity(&government);
             // A newly tried government is free, but dropping from a mature
             // eight-slot government to a six-slot faith or military stopgap
             // invites an expensive return as soon as the adaptive plan moves
             // again. Never give up policy capacity; among equal-capacity
-            // governments a first adoption remains free, while a repeat is
-            // still blocked by the Anarchy guard below.
+            // governments a first adoption remains free, while a repeat (or an
+            // active modded government of equal capacity) is blocked.
             if choice_capacity < current_capacity
-                || (returning && choice_capacity == current_capacity)
+                || ((returning || unmapped_gov) && choice_capacity == current_capacity)
             {
                 think!(self.journal(), Government, Detail,
                        "Staying under {}",
@@ -19209,6 +19225,7 @@ impl AdvancedAi {
             let faith_building_commitment = committed.as_ref().is_some_and(|(_, item)| {
                 self.religion_seat_faith_building_reserved(g, pid, cid, plan, item)
                     || self.religion_seat_recovery_site_reserved(g, pid, cid, plan, item)
+                    || self.claimed_holy_site_holds(g, pid, cid, plan, item)
             });
             // `prophet-race-earns-its-points`: the race's Shrine finishes
             // before routine rescoring can claim its Holy Site city.
@@ -20455,16 +20472,6 @@ impl AdvancedAi {
     }
 
     fn enemy_weighted_army_target(&self, g: &Game, pid: usize, shipped: usize) -> usize {
-        // The target below sizes LAND bodies. In a Domination campaign a
-        // Caravel on another coast cannot make a nearby field army safe, even
-        // though the host includes it in total military power.
-        let domination = self.active_victory_target(g) == Some(VictoryTarget::Domination);
-        let ours = if domination {
-            g.land_military_power(pid)
-        } else {
-            g.military_power(pid)
-        }
-        .max(1.0);
         if !self.army_target_weighs_the_enemy {
             return shipped;
         }
@@ -20475,33 +20482,57 @@ impl AdvancedAi {
         if planning && g.players[pid].gold_per_turn < 0.0 {
             return shipped;
         }
-        let no_front = self.no_front_rivals(g, pid);
-        let strongest = g
+        let mut foes = g
             .players
             .iter()
             .filter(|player| {
-                player.id != pid
-                    && player.alive
-                    && player.is_major()
-                    && g.is_at_war(pid, player.id)
-                    && !no_front.contains(&player.id)
-                    && (!planning
-                        || g.cities.with_ids_for_owner(player.id, <[u32]>::is_empty)
-                        || self.rival_reachable_by_land(g, pid, player.id)
-                        || self.rival_visible_near_home(g, pid, player.id, 12))
+                player.id != pid && player.alive && player.is_major() && g.is_at_war(pid, player.id)
             })
-            // Rival units can be hidden by fog. Keep their reported total
-            // as a conservative bound; only our roster can be split by domain.
-            .map(|player| g.military_power(player.id))
-            .fold(0.0_f64, f64::max);
-        let cold_non_domination = planning
-            && !domination
-            && self.planned_threatened_city(g, pid).is_none()
-            && !self.home_war_contact_within(g, pid, 10, 6);
-        if cold_non_domination || strongest <= 0.0 {
+            .peekable();
+        if foes.peek().is_none() {
             return shipped;
         }
-        let ratio = (strongest / ours).clamp(1.0, WARTIME_ARMY_CEILING);
+        let domination = self.active_victory_target(g) == Some(VictoryTarget::Domination);
+        if planning
+            && !domination
+            && self.planned_threatened_city(g, pid).is_none()
+            && !self.home_war_contact_within(g, pid, 10, 6)
+        {
+            return shipped;
+        }
+        // The target below sizes LAND bodies. In a Domination campaign a
+        // Caravel on another coast cannot make a nearby field army safe, even
+        // though the host includes it in total military power.
+        let ours = if domination {
+            g.land_military_power(pid)
+        } else {
+            g.military_power(pid)
+        }
+        .max(1.0);
+        let no_front = self.no_front_rivals(g, pid);
+        let mut ratio = 1.0;
+        for foe in foes {
+            if no_front.contains(&foe.id) {
+                continue;
+            }
+            // Rival units can be hidden by fog. Keep their reported total.
+            // Only search the map if this rival could raise the target.
+            let weight = g.military_power(foe.id) / ours;
+            if weight > ratio
+                && (!planning
+                    || g.cities.with_ids_for_owner(foe.id, <[u32]>::is_empty)
+                    || self.rival_visible_near_home(g, pid, foe.id, 12)
+                    || self.rival_reachable_by_land(g, pid, foe.id))
+            {
+                ratio = weight.min(WARTIME_ARMY_CEILING);
+                if ratio == WARTIME_ARMY_CEILING {
+                    break;
+                }
+            }
+        }
+        if ratio == 1.0 {
+            return shipped;
+        }
         let scaled = ((shipped as f64) * ratio).ceil() as usize;
         if planning && !domination {
             let cities = g.player_city_ids(pid).len();

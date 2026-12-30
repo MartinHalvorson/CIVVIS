@@ -208,6 +208,10 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `claimed-holy-site-keeps-its-queue`: a Religion seat's
+        /// claimed Holy Site outlasts the governor's rescoring; see
+        /// `advanced/claimed_holy_site_keeps_its_queue.rs`.
+        claimed_holy_site_keeps_its_queue => enable_claimed_holy_site_keeps_its_queue, disable_claimed_holy_site_keeps_its_queue;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See

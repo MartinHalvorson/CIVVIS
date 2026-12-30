@@ -414,6 +414,7 @@ fn keep_paid_queues(
     let game = &mirror.game;
     ai.observe_native_frontier_wall_production(game, 0);
     ai.observe_native_builder_queue(game, 0, state.frame);
+    ai.observe_opening_finishes(game, 0);
     for city in &state.cities {
         let unit = city.producing.as_deref();
         let Some(unit) = unit.filter(|head| head.starts_with("UNIT_")) else {
@@ -1255,6 +1256,10 @@ impl Turn<'_> {
         notes.push_count("deferred_unowned_improves", held);
         let cancelled = formation_cancellation::cancel(orders, state);
         notes.push_count("cancelled_escort_pairs", cancelled);
+        notes.push_count(
+            "shared_escort_steps",
+            escorts_part_ways::keep_shared_steps(orders, state),
+        );
         notes.push_count("parted_escorts", escorts_part_ways::part(orders, state));
         if state.seat.order_queue {
             // The actions that still ride the mod's queue for a unit this frame.
@@ -1601,6 +1606,17 @@ impl Turn<'_> {
             &mut self.orders,
             &mut self.notes,
         );
+        // A replan can lose the very seller whose menu overlaps. Order only
+        // the requests going out together, without crossing any other order.
+        for round in self.orders.split_mut(|order| {
+            order.kind != "buy"
+                || !order
+                    .verb
+                    .as_deref()
+                    .is_some_and(|verb| verb == "LUXURY_ANY" || verb.starts_with("LUXURY_ANY;"))
+        }) {
+            resource_asks::order_luxury_round(state, round);
+        }
     }
 
     fn reply(&self) -> String {
@@ -1651,6 +1667,63 @@ mod tests {
     use super::*;
     use civvis::mirror::TilesChunk;
     use serde_json::json;
+
+    #[test]
+    fn only_sellers_left_in_the_reply_compete_for_a_luxury() {
+        let chunk: TilesChunk = serde_json::from_value(json!({
+            "turn": 130, "width": 20, "height": 12,
+            "plots": [{"x": 4, "y": 4, "t": "TERRAIN_GRASS", "vis": true}]
+        }))
+        .unwrap();
+        let snapshot = Snapshot::from_chunks(&[chunk]);
+        let mut state: StateSnapshot = serde_json::from_value(json!({
+            "turn": 130,
+            "cities": [{"id": 7, "name": "Capital", "x": 4, "y": 4, "pop": 4}],
+            "rivals": [
+                {"player": 3, "tradeable_luxuries": ["RESOURCE_HONEY", "RESOURCE_TEA"]},
+                {"player": 5, "tradeable_luxuries": ["RESOURCE_CITRUS", "RESOURCE_OLIVES"]},
+                {"player": 1, "tradeable_luxuries": ["RESOURCE_TEA"]},
+                {"player": 2, "tradeable_luxuries": ["RESOURCE_CITRUS"]}
+            ]
+        }))
+        .unwrap();
+        let mirror = LiveMirror::new(&snapshot, &state, 5, 1, 250, 0);
+        let ask = |id| Order {
+            kind: "buy",
+            subject: Some(id),
+            verb: Some("LUXURY_ANY".into()),
+            pos: Some((106, 0)),
+        };
+        let mut memory = DecisionMemory::default();
+        memory.host_move_refusals.suppress_same_turn_replays(
+            &mut vec![ask(3)],
+            &state,
+            &mut memory.ours,
+        );
+        state.frame = 1;
+        let mut ai = AdvancedAi::new();
+        ai.enable_live_bridge();
+        let mut turn = Turn::plan(
+            &mirror,
+            &mut ai,
+            &snapshot,
+            &state,
+            &mut memory,
+            false,
+            false,
+        );
+        turn.orders = vec![ask(3), ask(5), ask(1), ask(2)];
+        turn.drop_replays();
+        turn.close();
+        // Seller 3 was asked already, so Tea no longer competes. Citrus still does.
+        let sellers = turn
+            .orders
+            .iter()
+            .filter(|o| o.kind == "buy")
+            .map(|o| o.subject.unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(sellers, [2, 5, 1]);
+    }
 
     /// The plan ends its turn on the board it was given. The next seat's turn does
     /// not begin there, with an income and a growth that nobody reads.

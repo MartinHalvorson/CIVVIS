@@ -121,6 +121,56 @@ fn railroads_counted_as_the_turn_ends_pay_the_route_over_them() {
     read_again_after(&mut game, ours, &Action::EndTurn);
 }
 
+/// An Ice Hockey Rink on `theirs` land with `ours`'s Entertainment Complex beside it, a
+/// Stadium short.
+fn a_rink_and_no_stadium(game: &mut Game, ours: u32, theirs: u32) -> Name {
+    let center = game.cities[&theirs].pos;
+    let plot = game.nbrs(center)[0];
+    let site = (game.nbrs(plot).into_iter())
+        .find(|at| game.wdist(*at, center) == 2)
+        .unwrap();
+    game.map.tiles.get_mut(&plot).unwrap().improvement = Some(crate::name!("ice_hockey_rink"));
+    let complex = crate::name!("entertainment_complex");
+    let tile = game.map.tiles.get_mut(&site).unwrap();
+    (tile.owner_city, tile.district) = (Some(ours), Some(complex));
+    game.cities.get_mut(&theirs).unwrap().pop = 12;
+    let city = game.cities.get_mut(&ours).unwrap();
+    city.owned_tiles.push(site);
+    city.districts.insert(complex, site);
+    (city.buildings).extend([crate::name!("arena"), crate::name!("zoo")]);
+    let owner = city.owner;
+    let civic = crate::name!("professional_sports");
+    game.players[owner].civics.insert(civic);
+    crate::name!("stadium")
+}
+
+#[test]
+fn a_stadium_bought_beside_a_rivals_rink_pays_the_rink() {
+    let (mut game, ours, theirs) = neighbours();
+    let building = a_rink_and_no_stadium(&mut game, ours, theirs);
+    game.players[0].gold = 100_000.0;
+    keep(&mut game);
+    let buy = Action::BuyBuilding {
+        city: ours,
+        building,
+        currency: "gold".to_string(),
+    };
+    read_again_after(&mut game, theirs, &buy);
+}
+
+/// Seat 1's turn begins as seat 0's ends, and its Stadium is finished then.
+#[test]
+fn a_stadium_finished_as_its_owners_turn_begins_pays_a_rivals_rink() {
+    let (mut game, theirs, ours) = neighbours();
+    let building = a_rink_and_no_stadium(&mut game, ours, theirs);
+    let city = game.cities.get_mut(&ours).unwrap();
+    city.queue = vec![Item::Building { building }];
+    city.production = 10_000.0;
+    keep(&mut game);
+    read_again_after(&mut game, theirs, &Action::EndTurn);
+    assert!(game.cities[&ours].buildings.contains(&building));
+}
+
 /// Byzantium's Taxis: a kill presses its Religion on the cities about it, and
 /// an attack that touches no city drops nothing by itself.
 #[test]
