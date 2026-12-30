@@ -837,7 +837,8 @@ mod tests {
             // All of the map unseen, then ever less of it, then a few tiles far away, and
             // last the sea alone, which this Scout cannot enter.
             let far = |g: &Game, pos: &Pos| g.wdist(origin, *pos) > 11 && land(g, pos);
-            let kept: [&dyn Fn(&Game, usize, &Pos) -> bool; 5] = [
+            type Unseen<'a> = &'a dyn Fn(&Game, usize, &Pos) -> bool;
+            let kept: [Unseen; 5] = [
                 &|_, _, _| true,
                 &|_, at, _| at % 7 == 3,
                 &|_, at, _| at % 97 == 5,
