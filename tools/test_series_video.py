@@ -169,6 +169,22 @@ const labels = (rows, cities) => civLabels({rows, cities}, (x, y) => [x, y], g);
 """ + check, text=True, capture_output=True, timeout=15)
         self.assertEqual(run.returncode, 0, run.stderr)
 
+    def test_turn_box_names_the_match_before_play_through_the_result(self):
+        self.check_map("""
+const fields = {};
+const document = {getElementById: id => fields[id] ??= {style: {}}};
+for (const [series, game] of [[1, 17], [5, 9], [5, 10], [12, 103]]) {
+  for (const over of [false, true]) {
+    drawTurn({series, title: `Game ${game}`, turn: over ? 137 : 1, max: 250,
+              score: [3, over ? 6 : 5], era: 'Modern Era', over});
+    assert.equal(fields.name.textContent, `Series ${series} Game ${game}`);
+    assert.equal(fields.era.textContent, 'Modern Era');
+    assert.equal(fields.turn.innerHTML, over ? 'TURN <b>137</b>FINAL' : 'TURN <b>1</b>/ 250');
+    assert.equal(fields.tally.innerHTML, `CIVVIS 3<u>–</u><b>${over ? 6 : 5} RHAI</b>`);
+  }
+}
+""")
+
     def test_civs_follow_known_homes_and_exit_on_defeat(self):
         self.check_map("""
 const a = civ(0, 'Zulu'), b = civ(1, 'Germany');
