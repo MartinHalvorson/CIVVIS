@@ -673,8 +673,25 @@ rest of the deal costs the rival little and does not disguise underpriced goods.
 When the optional mod Quick Deals is installed, the same two answers decide
 there: an offer of a CIVVIS rival is listed only when Civ VI's AI takes it and
 it meets the rival's own price, in Sale, Purchase and Exchange. Its row opens
-the trade screen with those terms for you to accept. The other rivals keep
-Quick Deals' own behavior.
+the trade screen with those terms for you to accept. In Sale and Exchange the
+other rivals keep Quick Deals' own behavior.
+
+Purchase lists everything a rival can sell you, one row for each good. Quick
+Deals itself puts all that a rival has to spare, and you lack, into one offer
+at one price, and shows nothing when that is more than you have. With this mod
+the last copy of a luxury, one you own already and a stockpile below Quick
+Deals' limit have their rows too, and the list of kinds also has Open Borders,
+cities and captured Spies. Each row shows the least Gold for which both the
+rival and Civ VI's AI let the good go, to the coin. This holds for every AI
+rival, also one that Civ VI's AI plays.
+
+A price above your means stays in the list in red, and its tooltip says what
+you have. A rival's own price is known however high it is. What has no such
+price, a city for example, shows `>` and your Gold: Civ VI's AI was offered all
+of it and refused. That is not the same as "for no sum", so the list never says
+priceless. What the trade screen greys out, as a capital, is left out. "View
+deal" on a row you cannot pay opens the trade screen with the good alone, for
+you to offer something else.
 
 ### Research, cards and envoys
 
