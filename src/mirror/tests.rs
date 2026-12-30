@@ -11795,11 +11795,13 @@ fn a_city_offers_and_prices_only_what_the_hosts_menus_list() {
                 t: "BUILDING_GRANARY".to_string(),
                 g: Some(340.0),
                 f: None,
+                ..StatePurchaseItem::default()
             },
             StatePurchaseItem {
                 t: "UNIT_BUILDER".to_string(),
                 g: Some(210.0),
                 f: Some(105.0),
+                ..StatePurchaseItem::default()
             },
         ]),
         queue: Some(vec![StateQueueItem {

@@ -163,6 +163,9 @@ pub(super) fn choose(
     grants_borders: bool,
     tried: impl Fn(usize) -> bool,
 ) -> Result<Gift, &'static str> {
+    if state.seat.no_trading_all == Some(true) || state.seat.no_trading_gold == Some(true) {
+        return Err("friend_gift_hold:trade_banned");
+    }
     let Some(rules) = state.attitude_rules.as_ref() else {
         return Err("friend_gift_hold:no_rules");
     };
@@ -175,6 +178,7 @@ pub(super) fn choose(
         return Err("friend_gift_hold:no_rules");
     };
     let grants_borders = grants_borders
+        && state.seat.no_trading_agreements != Some(true)
         && state
             .civics
             .iter()
