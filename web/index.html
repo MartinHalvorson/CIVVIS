@@ -6904,6 +6904,9 @@
     top: var(--solo-below-bars); right: var(--panel-edge); bottom: var(--solo-corner-clearance);
     flex-direction: column-reverse; justify-content: flex-start; align-items: flex-end;
   }
+  @container map-stage (min-width: 761px) {
+    body.civ6-frame #notify:has(~ #leaderribbon:not([hidden])) { top: calc(var(--solo-below-bars) + 58px); }
+  }
   body.civ6-frame .notice:hover { transform: translateY(-3px); }
 
   /* ---- the selected unit (UnitPanel.xml) ---------------------------- */
@@ -6954,7 +6957,8 @@
     color: var(--muted); font-size: var(--type-label); font-weight: 750; letter-spacing: .04em;
   }
   #actionoptions {
-    display: grid; gap: 4px; max-height: min(36vh, 320px); overflow: hidden auto; scrollbar-width: thin;
+    display: grid; grid-auto-rows: max-content; align-content: start; gap: 4px;
+    max-height: min(36vh, 320px); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin;
   }
   #actionoptions:empty { display: none; }
   .action-option {
@@ -7290,6 +7294,11 @@
      rail keeps room to stand between the corner and the bars. */
   @media (max-height: 820px) {
     body.civ6-frame #actionoptions { max-height: 22vh; }
+  }
+  @media (max-height: 520px) and (min-width: 641px) {
+    body.civ6-frame #actionpanel.asks #actionoptions { max-height: 38vh; }
+    body.civ6-frame #notify:has(~ #actionpanel.asks),
+    body.civ6-frame #leaderribbon:has(~ #actionpanel.asks) { display: none; }
   }
 
   /* ------------------------------------------------- the front door
