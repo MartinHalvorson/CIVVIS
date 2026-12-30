@@ -1231,6 +1231,10 @@ impl Turn<'_> {
         notes.push_count("deferred_unowned_improves", held);
         let cancelled = formation_cancellation::cancel(orders, state);
         notes.push_count("cancelled_escort_pairs", cancelled);
+        notes.push_count(
+            "shared_escort_steps",
+            escorts_part_ways::keep_shared_steps(orders, state),
+        );
         notes.push_count("parted_escorts", escorts_part_ways::part(orders, state));
         if state.seat.order_queue {
             // The actions that still ride the mod's queue for a unit this frame.
