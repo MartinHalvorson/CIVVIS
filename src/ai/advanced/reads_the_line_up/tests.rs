@@ -82,7 +82,11 @@ fn a_line_up_without_such_a_player_changes_nothing() {
     split(&six, "jack,forward,jack,jack,forward,jack", "all free");
     split(&six, "jack,foundry,jack,person,jack,stock", "nobody named");
     let closed = lobby(6, "prince", "science,culture,religious,domination,score");
-    split(&closed, "jack,swing,holy,jack,jack,jack", "no Congress");
+    split(
+        &closed,
+        "jack,forward,jack,jack,forward,jack",
+        "no Congress",
+    );
 }
 
 #[test]
@@ -98,12 +102,23 @@ fn beside_a_named_player_no_free_seat_runs_for_culture() {
             );
         }
     }
-    // Without a World Congress it has nowhere better to go.
-    let closed = lobby(6, "prince", "science,culture,religious,domination,score");
-    assert_eq!(
-        opening(&closed, "jack,siege,jack,jack,jack,jack", 0),
-        Some(Culture)
-    );
+    // Without a World Congress it goes to space, and without that it stays.
+    for (victories, race) in [
+        (
+            "science,culture,religious,domination,score",
+            VictoryTarget::Science,
+        ),
+        ("science,culture,domination,score", VictoryTarget::Science),
+        ("culture,religious,domination,score", Culture),
+    ] {
+        for majors in [4, 6] {
+            let g = lobby(majors, "prince", victories);
+            let named = ["jack", "siege", "jack", "jack", "jack", "jack"][..majors].join(",");
+            assert_eq!(opening(&g, &named, 0), Some(race), "{victories}, {majors}");
+            let free = vec!["jack"; majors].join(",");
+            assert_eq!(opening(&g, &free, 0), Some(Culture), "all free, {majors}");
+        }
+    }
 }
 
 #[test]
