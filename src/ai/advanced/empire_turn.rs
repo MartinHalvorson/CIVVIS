@@ -263,6 +263,12 @@ impl AdvancedAi {
         // hopeless past mid-game plays Score until the walls open. See
         // `advanced/hopeless_duel_plays_for_score.rs`.
         self.play_a_hopeless_duel_for_score(g, pid);
+        // `gene_screen --lane-at`.
+        if let Some((_, target)) = self.lane_at.filter(|&(turn, _)| g.turn >= turn) {
+            self.lane_at = None;
+            self.retarget(target);
+            self.dealt_lane = self.victory_target;
+        }
         // `last_civ_standing`: whatever those chose, conquest it stays.
         self.plays_for_the_last_civ(g, pid);
     }

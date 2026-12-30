@@ -127,6 +127,15 @@ pub(super) fn set_process_switches(args: &[String]) {
     if present(args, "--assigned-lanes-stay") {
         let _ = ASSIGNED_LANES_STAY.set(());
     }
+    // See `LANE_AT`.
+    if let Some(at) = text(args, "--lane-at") {
+        let read = at
+            .split_once(':')
+            .and_then(|(turn, lane)| Some((turn.parse().ok()?, lane.parse().ok()?)));
+        let _ = LANE_AT.set(read.unwrap_or_else(|| {
+            refuse(format!("--lane-at takes TURN:VICTORY, as 80:science, not {at:?}"))
+        }));
+    }
     // See `MEASURED_PACTS_OFF`.
     if present(args, "--no-measured-pacts") {
         let _ = MEASURED_PACTS_OFF.set(());

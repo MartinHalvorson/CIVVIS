@@ -264,6 +264,11 @@ static HOST_JOIN_OFF: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 /// idle Domination seat does from turn 75 instead of leaving for Science at 119.
 static ASSIGNED_LANES_STAY: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 
+/// `--lane-at TURN:VICTORY` (2026-12-30): the measured seats play for this
+/// victory from this turn (`AdvancedAi::set_lane_at`), so runs that differ only
+/// in the victory share every turn before it.
+static LANE_AT: std::sync::OnceLock<(u32, VictoryTarget)> = std::sync::OnceLock::new();
+
 /// `--no-measured-pacts` (2026-12-25): the measured seats sign no friendship
 /// and no alliance with each other (`Game::seats_without_pacts`). At the seven
 /// filmed Hot Seat tables of 12-24 and 12-25 no two CIVVIS seats were declared

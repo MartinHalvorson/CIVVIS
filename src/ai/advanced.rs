@@ -6863,6 +6863,9 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `gene_screen --lane-at`: the turn this seat takes another victory, and
+    /// which. See [`AdvancedAi::set_lane_at`].
+    lane_at: Option<(u32, VictoryTarget)>,
     /// `magnus-chop-and-cluster-diamonds`: `Public Works` / `Serfdom` charge
     /// waves, Magnus Spaceport/wonder chop placement, uncrewed chop Builder
     /// supply, and multi-city district cluster diamond adjacency. See
@@ -12417,6 +12420,12 @@ impl AdvancedAi {
     pub fn set_keeps_its_assignment(&mut self) {
         self.keeps_its_assignment = true;
         self.dealt_lane = self.victory_target;
+    }
+
+    /// `gene_screen --lane-at TURN:VICTORY`: play as before until `turn`, then
+    /// for `target`. Games that differ only here are the same up to that turn.
+    pub fn set_lane_at(&mut self, turn: u32, target: VictoryTarget) {
+        self.lane_at = Some((turn, target));
     }
 
     pub fn retarget(&mut self, target: VictoryTarget) {

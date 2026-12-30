@@ -374,6 +374,9 @@ impl<'a> Table<'a> {
         if ASSIGNED_LANES_STAY.get().is_some() {
             ai.set_keeps_its_assignment();
         }
+        if let Some(&(turn, target)) = LANE_AT.get() {
+            ai.set_lane_at(turn, target);
+        }
         ai
     }
 

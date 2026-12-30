@@ -117,6 +117,7 @@ pub(super) const GROUPS: &[(&str, &[Flag])] = &[
             flag("--rival-contests-diplomacy", "", "The chairs contest the leader of the Diplomatic race."),
             flag("--no-host-join", "", "The measured seats do not join the World Congress as the live game's seat does."),
             flag("--assigned-lanes-stay", "", "A measured seat assigned Religion, Science, Culture or Diplomacy never leaves it for another victory, and one assigned Domination leaves it only at the live clock; it opens and answers a rival's faith as a live seat does."),
+            flag("--lane-at", "TURN:VICTORY", "The measured seats play for this victory from this turn on. Runs that differ only here share every turn before it."),
             flag("--no-measured-pacts", "", "The measured seats sign no friendship or alliance with each other, as at a filmed Hot Seat table."),
         ],
     ),
