@@ -3754,8 +3754,6 @@ const RESPONSIVE_TEXT_RULES = [
   {selector:"#playerhud .turn-settings", min:8, max:12, slack:4},
   // A tourney's record, under its Mode, is fitted on its own across the block, so it never shrinks the block.
   {selector:"#playerhud .turn-mode-record", min:6, max:12, slack:2, parentWidth:true},
-  // Max Speed and the setup line under it are fitted apart: as a pair, the menu's width shrank both.
-  {selector:"#playerhud .turn-pace-line", min:8.5, max:12, slack:4},
   {selector:"#playerhud .turn-setup-line", min:8, max:12, slack:4},
   {selector:"#victoryhud .hud-section-heading > span", min:8.5, max:12, parentWidth:true},
   // "CIVVIS Arena Stats" is fitted at most widths, where a shorter heading
@@ -7653,26 +7651,28 @@ function updateSpecPauseButtons() {
   // the untouched opening position; a paused world there is started, not
   // resumed. Every later paused position resumes in the ordinary sense.
   const atStart = state?.turn === 1 && state?.current === 0 && !gameFinished(state);
-  const action = specPaused ? (atStart ? "Start" : "Resume") : "Pause";
-  const icon = specPaused ? "▶" : "⏸\uFE0E";
+  // A paused world on its way to another turn is moving, and Pause stops it.
+  const held = specPaused && !TURN_SEEK.step;
+  const action = held ? (atStart ? "Start" : "Resume") : "Pause";
+  const icon = held ? "▶" : "⏸\uFE0E";
   const main = document.getElementById("specpause");
   const collapsed = document.getElementById("collapsepause");
   // Asked on every turn, so a label that already reads so is left alone.
   if (main.textContent !== `${icon} ${action}`) main.textContent = `${icon} ${action}`;
-  main.setAttribute("aria-pressed", String(specPaused));
+  main.setAttribute("aria-pressed", String(held));
   if (collapsed.textContent !== icon) collapsed.textContent = icon;
   collapsed.title = `${action} simulation`;
   collapsed.setAttribute("aria-label", `${action} simulation`);
-  collapsed.setAttribute("aria-pressed", String(specPaused));
+  collapsed.setAttribute("aria-pressed", String(held));
   collapsed.hidden = !SPEC;
   // The result card's Pause is this same pause, and it reads Unpause
   // while it holds (operator 2026-12-23).
-  const held = document.getElementById("finale-pause");
-  if (held) held.textContent = specPaused ? "Unpause" : "Pause";
-  held?.setAttribute("aria-pressed", String(specPaused));
+  const finale = document.getElementById("finale-pause");
+  if (finale) finale.textContent = specPaused ? "Unpause" : "Pause";
+  finale?.setAttribute("aria-pressed", String(specPaused));
 }
 function toggleSpecPause() {
-  if (!SPEC) return;
+  if (!SPEC || (stopTurnSeek() && specPaused)) return;
   specPaused = !specPaused;
   syncLiveClockRun();
   paintLiveClock();
@@ -8313,8 +8313,11 @@ let specFetchGeneration = 0;
 // written on, and a `let` cannot be read before then.
 let lastSpecFrameAt = Date.now();
 let specRestUntil = 0; // a finished world is asked about at a rest (`heldFinishedWorld`)
+// The turn buttons' presses, and the one being carried out (app_setup.js). The
+// loop below asks for nothing while there is one: it would play on past it.
+const TURN_SEEK = {step: null, steps: [], pressed: null, stop: false, run: 0, drawing: false, turnMs: 100};
 function specFetch() {
-  if (!SPEC || specFetching || specPending || worldTransitionPending()) return;
+  if (!SPEC || specFetching || specPending || TURN_SEEK.step || worldTransitionPending()) return;
   if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
   const generation = specFetchGeneration;
   const controller = new AbortController();
@@ -8551,10 +8554,11 @@ document.addEventListener("visibilitychange", () => {
   else keepUnitOrders(); // a phone may never come back to it
 });
 window.addEventListener("pagehide", keepUnitOrders);
-// Max Speed is a whole-turn budget shown as a cap: in turns/s down to one a
-// second and in s/turn below it, where a rate is a fraction nobody reads at a
-// glance (operator 12-22: Max default, then 10, 5, 2, 1 turns/s and 2, 5,
-// 10 s/turn; the list is `#specspeed`). Max is zero: no wait at all. A
+// The speed ceiling is a whole-turn budget shown as a cap: in turns/s down to
+// one a second and in s/turn below it, where a rate is a fraction nobody reads
+// at a glance (operator 12-22: 10, 5, 2, 1 turns/s and 2, 5, 10 s/turn; the
+// list is `#specspeed`). The default is zero, no wait at all, which the control
+// calls None and everything else here Max. A
 // pick has to outlive the server that received it: every game is a new
 // process on the server's default (Max since 11-15; it was half a second),
 // where a viewer's slower cap would quietly lapse at the next world. So a pace
@@ -8571,17 +8575,15 @@ let paceAsserted = null; // the server pace we have already answered with a push
 // what the next full game goes back to.
 let pacePreference = null;
 function paceHeldOpen() {
-  return [document.getElementById("specspeed"), document.querySelector("[data-hud-pace]")]
-    .some(select => select && document.activeElement === select);
+  const select = document.getElementById("specspeed");
+  return !!select && document.activeElement === select;
 }
-// Only the standings' own copies of these selects die when the standings
-// repaint, so only those copies need to hold the repaint while one is held
-// open — the turn plate's fog select is the same kind of hostage as its
-// pace select. The sidebar #specspeed lives outside #playerhud and never
+// The turn plate's fog select dies when the standings repaint, so it holds the
+// repaint while it is held open. #specspeed lives outside #playerhud and never
 // has this problem.
-function hudPaceHeldOpen() {
-  return [...document.querySelectorAll("[data-hud-pace], [data-hud-fog]")]
-    .some(select => document.activeElement === select);
+function hudFogHeldOpen() {
+  const select = document.querySelector("[data-hud-fog]");
+  return !!select && document.activeElement === select;
 }
 function paceOffered(select, ms) {
   return [...select.options].some(o => +o.value === ms);
@@ -8640,7 +8642,7 @@ function specPace() {
   const select = document.getElementById("specspeed");
   return select ? +select.value : 0;
 }
-// The interval is a browser preference like Max Speed rather than a world
+// The interval is a browser preference like the speed ceiling rather than a world
 // setting. A supervised successor is a fresh process, so remember it here and
 // reassert it if that process opens at the stock ten seconds.
 const BETWEEN_GAME_COUNTDOWN_KEY = "civvis-between-game-countdown";
@@ -8819,7 +8821,7 @@ function updateBetweenGameCountdownControl(st) {
              betweenGameCountdownOffered(select, betweenGameCountdownChoice) &&
              !betweenGameCountdownHeldOpen()) {
     // A newly spawned supervised process begins at its safe default. The
-    // viewer's saved choice wins, just as it does for Max Speed.
+    // viewer's saved choice wins, just as it does for the speed ceiling.
     select.value = String(betweenGameCountdownChoice);
     if (betweenGameCountdownAsserted !== serverMs) {
       betweenGameCountdownAsserted = serverMs;
@@ -9278,7 +9280,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   if (documentCommit === null && typeof st.server_commit === "string" &&
       st.server_commit !== "unknown")
     documentCommit = st.server_commit;
-  const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
+  // The turn buttons took this world back: an earlier turn of the same game,
+  // under the same camera and the same clock.
+  const rewound = TURN_SEEK.drawing && !!state && st.seed === state.seed && st.turn < state.turn;
+  const newWorld = !state || st.seed !== state.seed || (st.turn < state.turn && !rewound);
   if (newWorld) void adoptWorldRules(st);
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
   // Once requested, keep this game's averages while comparing the two
@@ -9289,7 +9294,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     // already visible when staying in this view or opening the whole map.
     const keep = !newWorld && viewChanging && st.spectate &&
       st.turn === state.turn && (!viewChanged || st.view_player === null);
-    updatePerformanceElo(st, newWorld || st.game_speed !== state.game_speed ||
+    updatePerformanceElo(st, newWorld || rewound || st.game_speed !== state.game_speed ||
       (!keep && (viewChanged || st.spectate !== state.spectate)) ||
       (!st.spectate && st.player !== state.player));
   }
@@ -9300,15 +9305,16 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     watchedEmpireUnitUntil.clear();
     watchedEmpireSubjectsCache = {state:null, player:null, subjects:[]};
   }
-  if (recordChronicle && !viewChanged) chronicle(state, st);
+  if (rewound) forgetLaterTurns(st);
+  else if (recordChronicle && !viewChanged) chronicle(state, st);
   const sameWorld = state && state.seed === st.seed;
   // A new world inherits none of the last one's motion. Only a change of
   // observed seat used to clear this, so on the game AFTER a game — which is
   // every few minutes in an exhibition — the previous world's damage numbers,
   // spark bursts and territory pulses kept drawing over a brand new map, at
   // coordinates that meant nothing there, until they timed out.
-  if (newWorld) resetAnim();
-  if (newWorld) SKY_SETTLED_SITES.clear();
+  if (newWorld || rewound) resetAnim();
+  if (newWorld || rewound) SKY_SETTLED_SITES.clear();
   // A hand that held the last world still does not hold this one.
   if (newWorld) restoreWorldSpin();
   if (newWorld && mobiusMap(st) && localStorage.getItem(WORLD_SPIN_STORAGE_KEY) === null)
@@ -9322,11 +9328,11 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   // Movement, search and paint all need the incoming map. Only patch an
   // index known to describe the previous snapshot in this same view.
   mobiusSync(st);
-  const reuse = !newWorld && !viewChanged && st !== state && indexedTiles === state.map.tiles;
+  const reuse = !newWorld && !rewound && !viewChanged && st !== state && indexedTiles === state.map.tiles;
   TMAP = nextTileIndex(TMAP, reuse ? indexedTiles : null, st.map.tiles);
   indexedTiles = st.map.tiles;
   if (!viewChanged) {
-    animateDiff(sameWorld ? state : null, st);
+    animateDiff(sameWorld && !rewound ? state : null, st);
   } else {
     resetAnim();
     anim.moves.clear(); anim.floats.length = 0; anim.sparks.length = 0;
@@ -9365,6 +9371,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   syncLiveClock(st, newWorld);
   updateSpecPauseButtons();
   if (SPEC) updatePaceControl(st);
+  syncTurnSeek(st);
   updateBetweenGameCountdownControl(st);
   syncAlwaysPlayOn(st);
   // An observation has arrived, so the seat is no longer a guess and the
@@ -9412,7 +9419,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
     // Tactics world counts down in 3s unless the viewer has picked an
     // interval by hand.
     applyBetweenGameCountdownDefault(tactics);
-    // And Max Speed: a Tactics world opens at 2 turns/s, a full game at
+    // And the speed ceiling: a Tactics world opens at 2 turns/s, a full game at
     // whatever the viewer's own pace is.
     applyWorldPaceDefault(tactics);
     const majors = st.players.filter(p => !p.is_minor && !p.is_barbarian).length;
@@ -27362,18 +27369,6 @@ function hudTurnPlate() {
   // is played at (operator 2026-10-14: "Difficulty/Speed: Lv 6 / Online"),
   // read off the host game's export like its speed.
   const liveLevel = livePause.available ? difficultyLevel(state.difficulty) : null;
-  const paceSelect = document.getElementById("specspeed");
-  const paceOption = paceSelect?.selectedOptions[0];
-  const watchPace = SPEC ? paceOption?.textContent.trim() || "Max" : "Manual";
-  const watchPaceOptions = SPEC && paceSelect
-    ? [...paceSelect.options].map(option =>
-        `<option value="${escapeAttr(option.value)}"${option.value === paceOption?.value ? " selected" : ""}>` +
-        `${escapeAttr(option.textContent.trim())}</option>`).join("")
-    : "";
-  const watchPaceValue = SPEC
-    ? `<span class="turn-pace-choice"><select data-hud-pace title="Change max speed" ` +
-      `aria-label="Max speed">${watchPaceOptions}</select><span class="turn-pace-caret" aria-hidden="true">⌄</span></span>`
-    : `<b>${watchPace}</b>`;
   // The map first, as the lobby names it: how many civilizations were dealt
   // and on which script ("4P Pangaea"). The dealt count includes the fallen.
   const dealtCivs = state.players.filter(p => !p.is_minor && !p.is_barbarian).length;
@@ -27454,7 +27449,6 @@ function hudTurnPlate() {
     : ``;
   const plateLabel = `${context}; ${ageLabel}; turn ${turn} of ${turnCap}; ` +
     (liveTime ? `live time ${liveTime.spoken}; ` : ``) +
-    `max speed ${watchPace}; ` +
     `map ${mapRowValue}; ` +
     (liveLevel ? `difficulty level ${liveLevel.level}, ${liveLevel.name}; ` : ``) +
     `game speed ${speedName}; ` +
@@ -27475,10 +27469,9 @@ function hudTurnPlate() {
     `<span>${label}</span><b>${escapeAttr(value)}</b></div>` +
     (record ? `<div class="turn-mode-record" title="${escapeAttr(title)}"><b>${escapeAttr(record)}</b></div>` : ``);
   // The stopwatch is the plate's own top section, above the age (operator
-  // 2026-10-14). Max Speed sits directly under it (2026-11-09, restored after
-  // a 2026-11-15 detour under the counter), then the map, level and speed,
-  // game settings too (2026-11-24: "should be more highly visible"). Mode and
-  // POV stay below the turn counter.
+  // 2026-10-14), then the map, level and speed, which are game settings
+  // (2026-11-24: "should be more highly visible"). Mode and POV stay below the
+  // turn counter. The speed ceiling stands in the deck (2026-12-30).
   return `<section class="victory-turn${liveTimeText !== null ? " has-live-time" : ""}" ` +
     `title="${escapeAttr(context)}" aria-label="${escapeAttr(plateLabel)}">` +
     hudFoldButton("turnplate", "turn box", "turn-plate-fold") +
@@ -27488,7 +27481,6 @@ function hudTurnPlate() {
         `<b><span data-live-time>${liveTimeText}</span>` +
         `<span class="live-fraction"><span data-hundredths="${liveTime.hundredths}"></span></span></b></div>`
       : ``) +
-    `<div class="turn-setting turn-pace-line"><span>Max Speed:</span>${watchPaceValue}</div>` +
     `<div class="turn-setting turn-setup-line" title="${escapeAttr(setupTitle)}"><b>${escapeAttr(setupLine)}</b></div>` +
     `<span class="turn-era">${ageLabel}</span>` +
     `<div class="${turnCountClasses}"><span class="turn-label">Turn</span>` +
@@ -28360,7 +28352,7 @@ function drawPlayerHud() {
   // open snaps the menu shut before a pick can land. Hold the repaint while
   // that select is focused; the ribbon's focusout listener catches it up.
   if (html === hudHtml || hudLayoutGesture?.name === "players" || playerHudColumnGesture
-      || playerHudReorderGesture || hudPaceHeldOpen()) {
+      || playerHudReorderGesture || hudFogHeldOpen()) {
     reframeIfMapFocusBoundsChanged(priorBounds, priorFocus);
     return;
   }
@@ -28760,22 +28752,17 @@ hudRibbon.addEventListener("change", ev => {
   const fog = ev.target.closest?.("[data-hud-fog]");
   if (fog) {
     chooseTacticsFog(fog.value === "1");
+    // The pick has landed, so nothing is holding the menu open any more —
+    // release the focus hold so the standings resume repainting immediately
+    // rather than staying frozen until the viewer happens to click elsewhere.
     fog.blur();
-    return;
   }
-  const pace = ev.target.closest?.("[data-hud-pace]");
-  if (!pace) return;
-  chooseWatchPace(pace.value);
-  // The pick has landed, so nothing is holding the menu open any more —
-  // release the focus hold so the standings resume repainting immediately
-  // rather than staying frozen until the viewer happens to click elsewhere.
-  pace.blur();
 });
-// Focus on the watch-pace select holds the standings repaint (drawPlayerHud)
+// Focus on the fog select holds the standings repaint (drawPlayerHud)
 // so the open menu's anchor survives the next snapshot. The moment focus
 // leaves it, paint whatever those held snapshots changed.
 hudRibbon.addEventListener("focusout", ev => {
-  if (ev.target.closest?.("[data-hud-pace], [data-hud-fog]") && state) drawPlayerHud();
+  if (ev.target.closest?.("[data-hud-fog]") && state) drawPlayerHud();
 });
 hudRibbon.addEventListener("mousedown", ev => {
   if (ev.button !== 0) return;

@@ -104,7 +104,7 @@
   // a strategic map sprite atlas, and goes to the network untouched.
   const ENGINE_ROUTES = new Set([
     "/state", "/status", "/runtime", "/rules", "/gene-program", "/pedia", "/save", "/saves",
-    "/load", "/action", "/travel", "/step", "/autoplay", "/debug", "/play-on", "/route", "/forecast", "/shop", "/city-focus", "/city-citizen", "/view", "/fog-honest", "/chaos",
+    "/load", "/action", "/travel", "/step", "/autoplay", "/debug", "/play-on", "/seek", "/route", "/forecast", "/shop", "/city-focus", "/city-citizen", "/view", "/fog-honest", "/chaos",
     "/intel", "/spectator-status", "/next-game-settings", "/new",
     "/supervisor-new", "/pace", "/next-game", "/forks", "/autosearch",
     "/machine-metrics", "/civ6", "/civ6/start", "/policy-effects", "/reasoning", "/map-search-buildings",
@@ -2100,7 +2100,10 @@
     // A spectator asking for the next turn. On a socket this request is held
     // until a stepper thread has played past the frame the page named; here
     // the request *is* the step, so the wait that paces it happens after.
-    const wantsNextTurn = path === "/state" && /[?&]have=/.test(target);
+    // A turn button's own picture (`seek=1`, app_setup.js) is of a turn that
+    // has been played already, so it is not held, paced or read past.
+    const sought = /[?&]seek=1/.test(target);
+    const wantsNextTurn = !sought && path === "/state" && /[?&]have=/.test(target);
     if (wantsNextTurn) report.paints++;
     if (wantsNextTurn && paused) await pausedHold();
 
@@ -2122,7 +2125,7 @@
     // The page's own read of the world — the watching loop's, or the read it
     // opens on — and so the one whose successor it will ask for next. The
     // planet's geometry is read through `/state` too and is neither.
-    if (worldRead && (wantsNextTurn || /[?&]painted=/.test(target))) {
+    if (worldRead && !sought && (wantsNextTurn || /[?&]painted=/.test(target))) {
       // The opening read names a thought whatever the page shows (its baked
       // answer is found by it), so it does not say that one is read.
       readAhead(answer, wantsNextTurn ? queryValue(target, "think") : null, queryValue(target, "sight") === "tiles");

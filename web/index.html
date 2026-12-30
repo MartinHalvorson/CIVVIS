@@ -310,6 +310,8 @@
     grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0;
   }
   html.exhibition-boot:not(.seat-known) .spec-controls #specpause { display: block; }
+  html.exhibition-boot:not(.seat-known) #specbar > .pace-row { display: flex; }
+  html.exhibition-boot:not(.seat-known) #specbar > .seek-row { display: grid; }
   #world-transition::before {
     content: ""; position: absolute; inset: -35%; z-index: -1;
     opacity: .18; transform: rotate(-8deg);
@@ -1569,15 +1571,14 @@
   .turn-mode-record b { color: #dce6e1; font-weight: 900; font-variant-numeric: tabular-nums; }
   #playerhud.turn-plate-wide .turn-mode-record { grid-column: 1 / -1; }
   #playerhud.turn-plate-wide .turn-settings { grid-auto-flow: row dense; }
-  /* Max Speed and the setup line under it ("6P Continents · Lv 8 · Online")
-     sit between the stopwatch and the age, in the settings block's type.
-     `safe` starts an overflowing row at its left edge, so the type fitter's
-     scrollWidth still measures all of it. */
-  .turn-pace-line, .turn-setup-line {
+  /* The setup line ("6P Continents · Lv 8 · Online") sits between the
+     stopwatch and the age, in the settings block's type. `safe` starts an
+     overflowing row at its left edge, so the type fitter's scrollWidth still
+     measures all of it. */
+  .turn-setup-line {
     justify-content: safe center; color: #9fb0a9;
     font-size: var(--type-small); font-weight: 700; letter-spacing: -.015em; line-height: 1.2;
   }
-  .turn-pace-line { margin: 0 0 2px; }
   .turn-setup-line { margin: 0 0 4px; }
   /* The stopwatch and the game settings read as one section; the rule closes it. */
   .has-live-time .turn-setup-line { padding-bottom: 4px; border-bottom: 1px solid #d7b66a24; }
@@ -1642,28 +1643,26 @@
      has wide-monitor room, while a viewer's dragged width remains decisive. */
   #playerhud.turn-plate-wide .victory-turn {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: repeat(3, max-content) minmax(0, 1fr);
+    grid-template-rows: repeat(2, max-content) minmax(0, 1fr);
     column-gap: 10px; align-items: center;
   }
-  #playerhud.turn-plate-wide .turn-pace-line { grid-column: 1 / -1; grid-row: 1; }
   /* The map, level and speed line is one reading: it keeps the whole width. */
-  #playerhud.turn-plate-wide .turn-setup-line { grid-column: 1 / -1; grid-row: 2; }
-  #playerhud.turn-plate-wide .turn-era { grid-column: 1; grid-row: 3; text-align: left; }
+  #playerhud.turn-plate-wide .turn-setup-line { grid-column: 1 / -1; grid-row: 1; }
+  #playerhud.turn-plate-wide .turn-era { grid-column: 1; grid-row: 2; text-align: left; }
   #playerhud.turn-plate-wide .turn-count {
-    grid-column: 2; grid-row: 3; margin: 0; justify-content: flex-end;
+    grid-column: 2; grid-row: 2; margin: 0; justify-content: flex-end;
   }
   #playerhud.turn-plate-wide .turn-settings {
-    grid-column: 1 / -1; grid-row: 4; align-self: start;
+    grid-column: 1 / -1; grid-row: 3; align-self: start;
     grid-template-columns: repeat(2, minmax(max-content, 1fr)); column-gap: 14px;
   }
-  #playerhud.turn-plate-wide .victory-turn.has-live-time { grid-template-rows: repeat(4, max-content) minmax(0, 1fr); }
+  #playerhud.turn-plate-wide .victory-turn.has-live-time { grid-template-rows: repeat(3, max-content) minmax(0, 1fr); }
   #playerhud.turn-plate-wide .turn-live { grid-column: 1 / -1; grid-row: 1; margin: 0 0 4px; padding: 0 16px; }
   #playerhud.turn-plate-wide .turn-live .turn-label { font-size: 1em; }
-  #playerhud.turn-plate-wide .has-live-time .turn-pace-line { grid-row: 2; }
-  #playerhud.turn-plate-wide .has-live-time .turn-setup-line { grid-row: 3; }
+  #playerhud.turn-plate-wide .has-live-time .turn-setup-line { grid-row: 2; }
   #playerhud.turn-plate-wide .has-live-time .turn-era,
-  #playerhud.turn-plate-wide .has-live-time .turn-count { grid-row: 4; }
-  #playerhud.turn-plate-wide .has-live-time .turn-settings { grid-row: 5; }
+  #playerhud.turn-plate-wide .has-live-time .turn-count { grid-row: 3; }
+  #playerhud.turn-plate-wide .has-live-time .turn-settings { grid-row: 4; }
   /* Tabular figures so a count changing from 10 to 9 moves the row by exactly
      one digit's width instead of an arbitrary one — the block is refitted on
      that width, and a proportional 1 would re-size all four rows mid-game. */
@@ -2698,7 +2697,7 @@
   #livepause.live-pending #livepause-note { color: #aebeb7; font-style: italic; }
   #livepause.live-error #livepause-note { color: #f2b8a8; border-color: #8a4740; font-style: normal; }
   /* On that mirror the spectator Pause would start simulating the mirrored
-     world instead of holding the real one, and Restart sim would replace the
+     world instead of holding the real one, and New game would replace the
      mirrored world with a simulated one while the real game played on — so the
      live controls are the only pause and the only restart it offers. */
   body.live-pause-available #specpause,
@@ -2818,7 +2817,8 @@
   body:not(.watching-sim) .spec-controls:has(#restart-sim) {
     grid-template-columns: minmax(0, 1fr); margin: 0 0 7px;
   }
-  body:not(.watching-sim) .spec-controls #specpause { display: none; }
+  body:not(.watching-sim) .spec-controls #specpause,
+  body:not(.watching-sim) #specbar > :is(.pace-row, .seek-row) { display: none; }
   /* 2P Pangaea New Game and 6P Continents New Game, side by side over Start
      new game in a played game (the AI Debugger, Edge of Tomorrow): each sets
      World size and Map on Game Setup and starts the game as Start new game
@@ -4233,34 +4233,51 @@
     border-color: #3b5049; font-size: var(--type-control); font-weight: 800;
     letter-spacing: .05em; text-transform: uppercase;
   }
-  .spec-controls #restart-sim::before { content: "↻"; margin-right: 5px; font-size: var(--type-body); }
   /* A narrow deck leaves this button a word and a glyph's width; the word was
      running out over the button's own edge. */
   #side[data-type-size="compact"] .spec-controls #restart-sim { padding-inline: 4px; font-size: var(--type-secondary); letter-spacing: 0; }
   #side[data-type-size="compact"] .spec-controls #restart-sim::before { margin-right: 3px; }
-  /* Pause and Restart sim each keep their name on one line, and so stand at
-     one height with room round it (operator, 2026-12-30: "the sizing onthe
-     buttons looks off"). The arrow is part of the name, and the name a
-     block, so the type fitter has a width to measure: as a run of text it
-     had none, was always set at the fitter's largest size and folded after
-     RESTART. On a narrow deck the longer name has the wider column. */
+  /* New game and Pause each keep their name on one line, and so stand at one
+     height with room round it (operator, 2026-12-30: "the sizing onthe
+     buttons looks off"). The name is a block, so the type fitter has a width
+     to measure: a run of text has none, and was always set at the fitter's
+     largest size and folded. */
   .spec-controls #specpause { padding-inline: 4px; white-space: nowrap; }
   .spec-controls #restart-sim:not(.human-start) { padding-inline: 8px; }
-  .spec-controls #restart-sim:not(.human-start)::before { content: none; }
   .spec-controls #restart-sim:not(.human-start) .lbl { display: block; white-space: nowrap; }
-  .spec-controls #restart-sim:not(.human-start) .lbl::before { content: "\21BB"; margin-right: .3em; }
   #side[data-type-size="compact"] .spec-controls #specpause { padding-inline: 2px; letter-spacing: 0; }
-  #side[data-type-size="compact"] .spec-controls:not(:has(#restart-sim.human-start)) { grid-template-columns: minmax(0, 3fr) minmax(0, 4fr); }
   #side[data-type-size="compact"] .spec-controls #restart-sim:not(.human-start) { padding-inline: 6px; }
+  /* The speed ceiling is a line of words, thinner than the buttons over it. */
+  .pace-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin: 6px 0 0; padding: 0 2px; color: var(--muted);
+    font-size: var(--type-small); font-weight: 750;
+  }
+  .pace-row > span { flex: 0 0 auto; white-space: nowrap; }
+  .pace-row > select {
+    flex: 0 1 auto; width: auto; min-width: 0; min-height: 24px; height: 24px; margin: 0;
+    padding-block: 0; font-size: var(--type-small); font-weight: 800;
+  }
+  /* Back on the left, on to the right, the nearest in the middle, and each as
+     wide as its words ask on the narrowest deck. */
+  .seek-row { display: grid; grid-template-columns: 1.4fr 1.2fr 1fr 1fr 1.2fr 1.4fr; gap: 4px; margin-top: 6px; }
+  .seek-row[hidden] { display: none !important; }
+  .seek-row button {
+    min-width: 0; min-height: 30px; margin: 0; padding: 0; color: #c7ccca;
+    font-size: var(--type-secondary); font-weight: 800; font-variant-numeric: tabular-nums;
+    letter-spacing: -.01em; white-space: nowrap;
+  }
+  .seek-row button:disabled { opacity: .4; }
+  .seek-row button.going { color: #17130c; background: linear-gradient(135deg, #d8b663, #b58435); border-color: #d8b763; }
   /* Choosing single player turns this one control into the way into that game,
-     so it says which game it starts instead of leaving "Restart sim" over a
-     single-player subtitle. A start is not a restart: the glyph changes too.
+     so it says which game it starts instead of leaving "New game" over a
+     single-player subtitle, and wears a glyph of its own.
      It stays on the same row as Pause/Resume — the two controls are the same
      decision (keep watching, or leave for your own game) and reading them as a
      pair is worth more than one long line. The name does not fit two equal
      columns, so the row stops being equal: Pause shrinks to its own label and
      the start takes everything left, which is enough for two lines. */
-  .spec-controls:has(#restart-sim.human-start) { grid-template-columns: 96px minmax(0, 1fr); }
+  .spec-controls:has(#restart-sim.human-start) { grid-template-columns: minmax(0, 1fr) 96px; }
   .spec-controls #restart-sim.human-start { text-wrap: balance; }
   .spec-controls #restart-sim.human-start::before { content: "▶"; font-size: var(--type-control); }
   /* Side by side the two would be gold together and neither would read as the
@@ -7312,7 +7329,6 @@
     #empire, #diplomacy, #tree, #pedia, #trade { inset: 4px 6px; border-radius: 14px; }
     #playerhud > .victory-turn { padding: 4px 6px; overflow-y: auto; scrollbar-width: thin; }
     #playerhud > .victory-turn .turn-live { margin: 0 12px 1px 0; font-size: 12px; }
-    #playerhud > .victory-turn .turn-pace-line { margin: 0; }
     #playerhud > .victory-turn .turn-setup-line { margin: 0 0 2px; }
     #playerhud > .victory-turn.has-live-time .turn-setup-line { padding-bottom: 2px; }
     #playerhud > .victory-turn .turn-era { font-size: 12px; }
@@ -8712,8 +8728,8 @@
           <button type="button" id="league-game" title="Practice 4v4 in CPL seat order with no difficulty bonuses. Watch simultaneous AI planning or take a seat for sequential turns. Standard map, Online speed, Balanced starts, New world, no Barbarians, minimum disasters and CPL practice rules."><span class="lbl">8P League 4v4</span> <span class="sub">New Game</span></button>
         </div>
         <div class="spec-controls">
+          <button id="restart-sim" title="Start a new game with the same settings, on a fresh map"><span class="lbl">New game</span><span class="sub">same settings</span></button>
           <button class="primary" id="specpause" title="Pause or resume the live AI simulation to inspect the map, cities, and AI reasoning">⏸&#xFE0E; Pause</button>
-          <button id="restart-sim" title="Start a new game with the same settings, on a fresh map"><span class="lbl">Restart sim</span><span class="sub">same settings</span></button>
         </div>
         <script>
           // A supervised restart replaces this whole page. Restore the label
@@ -8727,6 +8743,29 @@
                 paused ? "▶ Resume" : "⏸\uFE0E Pause";
           } catch (e) {}
         </script>
+        <!-- Under New game and Pause (operator 2026-12-30): how fast the
+             simulation may play, then the buttons that take it back and on
+             (`TURN_SEEK`, app_setup.js). -->
+        <label class="pace-row" title="The fastest the simulation may play. None is as fast as this computer can; every other choice is a cap, in turns a second down to one and in seconds a turn below it"><span>Speed Ceiling:</span>
+          <select id="specspeed" aria-label="Speed ceiling">
+            <option value="0" selected>None</option>
+            <option value="100">10 turns/s</option>
+            <option value="200">5 turns/s</option>
+            <option value="500">2 turns/s</option>
+            <option value="1000">1 turn/s</option>
+            <option value="2000">2 s/turn</option>
+            <option value="5000">5 s/turn</option>
+            <option value="10000">10 s/turn</option>
+          </select>
+        </label>
+        <div class="seek-row" id="seek-row" role="group" aria-label="Move the simulation to another turn">
+          <button type="button" data-seek-era="-1" title="Go back to the start of this era or, from there, of the era before">−era</button>
+          <button type="button" data-seek="-10" title="Go back 10 turns">−10</button>
+          <button type="button" data-seek="-1" title="Go back 1 turn">−1</button>
+          <button type="button" data-seek="1" title="Play 1 turn">+1</button>
+          <button type="button" data-seek="10" title="Play 10 turns">+10</button>
+          <button type="button" data-seek-era="1" title="Play on to the start of the next era">+era</button>
+        </div>
       </div>
       <!-- The turn itself is played from the map: End Turn stands in the
            action corner (`#actionpanel`), where Civilization VI keeps it.
@@ -9307,18 +9346,6 @@
           <div class="view-row"><span>Watch as</span>
             <select id="viewplayer" aria-label="Observation perspective" title="Switch between full Spectator map visibility and any individual civilization’s fog-of-war view">
               <option value="spectator">Spectator - Full Map Visibility</option>
-            </select>
-          </div>
-          <div class="speed-row"><span>Max Speed</span>
-            <select id="specspeed" aria-label="Simulation speed" title="The fastest the simulation may play: Max is unpaced, every other choice is a cap, in turns a second down to one and in seconds a turn below it">
-              <option value="0" selected>Max</option>
-              <option value="100">10 turns/s</option>
-              <option value="200">5 turns/s</option>
-              <option value="500">2 turns/s</option>
-              <option value="1000">1 turn/s</option>
-              <option value="2000">2 s/turn</option>
-              <option value="5000">5 s/turn</option>
-              <option value="10000">10 s/turn</option>
             </select>
           </div>
           <div class="speed-row"><span>Unit Tail (Turns)</span>

@@ -66,6 +66,8 @@ mod duel;
 /// one this process plays.
 mod panes;
 mod premier;
+/// The turns a watched game keeps to be taken back to.
+mod watched;
 
 /// The socket server, from a request to its answer: reading one and writing
 /// the other, the files the page is made of, and the routes.
@@ -774,6 +776,8 @@ pub struct Session {
     /// The turns a played game can be walked back to, the breakpoints a run
     /// stops on and the decisions lent to the seat's agent (`debugger.rs`).
     debugger: debugger::Timeline,
+    /// The turns a watched game can be taken back to (`watched.rs`).
+    trail: watched::Trail,
 }
 
 /// The identity of a person playing a seat.
@@ -1761,10 +1765,10 @@ const STATE_LONG_POLL: Duration = Duration::from_millis(1_000);
 const UNLIMITED_BREATH_MS: u64 = 100;
 /// The pace a new server opens at: Max, no wait between turns (operator
 /// 2026-11-15, after Max became the page's default). It was half a second a
-/// turn. The page's Max Speed control slows a world down, and the live
+/// turn. The page's speed ceiling slows a world down, and the live
 /// mirror opens on its own game's pace.
 const DEFAULT_PACE_MS: u64 = 0;
-/// 2 turns/s (once Blitz) is the fastest Max Speed cap where every player's
+/// 2 turns/s (once Blitz) is the highest speed ceiling where every player's
 /// completed turn becomes its own frame. Max, 10 and 5 turns/s keep one frame
 /// per round; every offered cap at or above this threshold is seat-by-seat.
 const PLAYER_TURN_FRAME_MIN_PACE_MS: u64 = 500;
@@ -2455,6 +2459,7 @@ impl Session {
             simultaneous_census: crate::simultaneous::SimultaneousCensus::default(),
             simultaneous_jobs: 1,
             debugger: debugger::Timeline::default(),
+            trail: watched::Trail::default(),
         };
         session.seat_fog();
         session.debugger_begins();
@@ -2645,6 +2650,7 @@ impl Session {
             simultaneous_census: crate::simultaneous::SimultaneousCensus::default(),
             simultaneous_jobs: 1,
             debugger: debugger::Timeline::default(),
+            trail: watched::Trail::default(),
         };
         session.seat_fog();
         session.debugger_begins();
@@ -3299,6 +3305,10 @@ impl Session {
             if self.mirror.is_none() {
                 o["disaster_frequency"] = json!(self.game.disaster_frequency());
             }
+            // Where the row of turn buttons may go (`watched.rs`).
+            if let Some(trail) = self.trail_json() {
+                o["trail"] = trail;
+            }
             // Lets a long-running spectator notice that its server was
             // rebuilt/restarted between games and reload the latest UI.
             o["server_instance"] = json!(process_identity());
@@ -3468,6 +3478,7 @@ impl Session {
     pub fn set_fog_honest(&mut self, on: bool) {
         self.fog_honest = on;
         self.seat_fog();
+        self.trail_parts();
     }
 
     /// Put the table's setting on every agent seated, including one that was
@@ -3491,6 +3502,7 @@ impl Session {
         }
         self.game.set_disaster_frequency(frequency);
         self.params.disaster_frequency = self.game.disaster_frequency();
+        self.trail_parts();
         Ok(())
     }
 
@@ -3533,6 +3545,17 @@ impl Session {
     /// action of every turn for a reader that does not exist was the only
     /// difference.
     pub fn step_quietly(&mut self) -> usize {
+        self.trail_begins();
+        let turn = self.game.turn;
+        let pid = self.play_seat();
+        if self.game.turn != turn {
+            self.trail_turn_opened();
+        }
+        pid
+    }
+
+    /// Whoever is up takes their turn. A simultaneous game plays the round.
+    fn play_seat(&mut self) -> usize {
         let g = &mut self.game;
         let pid = g.current;
         if g.is_finished() {
@@ -3894,6 +3917,7 @@ impl Session {
             }
             self.debugger_turn_opened(false);
         }
+        self.trail_played_on();
         true
     }
 
