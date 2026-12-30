@@ -15589,6 +15589,7 @@ end
 -- One bare global table (200-local ceiling).
 CivvisTiles = { known = {}, districtPillage = {}, districtHealth = {}, districtParent = {} };
 CivvisTiles.improvementOwners = {};
+CivvisTiles.settled = {};
 CivvisTiles.archaeologicalSites = {};
 
 -- Research can change the map without changing a single plot scalar.
@@ -16029,6 +16030,35 @@ function CivvisTiles.pollBoard()
 	return true;
 end
 
+-- ★★ NINE RIVALS READ THE SAME GROUND. Each of them asked Civ VI some fifteen
+-- things about every plot it has explored, on every board: about 7,000 plots at
+-- turn 88 of a Large game. All but its own sight is the same for everybody. So
+-- the first rival to come by a plot in a round reads it for all of them. A rival
+-- with that plot in the fog, then as now, asks for its sight alone, and goes on
+-- when nobody has seen a change since its own last board.
+--
+-- What a rival sees, what it owns and what counts down in the fog is read in
+-- full as before. What changes in the fog later in the round reaches it in the
+-- next one: a person would not know of it at all.
+--
+-- `stamp` is the round a plot was last read in, `ver` goes up when what was
+-- read differs from `sig`. Single Player only: a round there is one game turn.
+-- Every agent copy starts it afresh as it loads, before anybody's first turn.
+function CivvisTiles.sharedGround(width, height)
+	if cfg.SoloEmbedded ~= true or cfg.SharedGround == false or type(ExposedMembers) ~= "table" then return nil; end
+	local round = try(function() return CivvisSolo.shipped.Game.GetCurrentGameTurn(); end, nil);
+	if type(round) ~= "number" then return nil; end
+	local ground = ExposedMembers.CivvisSoloGround;
+	-- An earlier turn is an earlier save.
+	if type(ground) ~= "table" or ground.width ~= width or ground.height ~= height or round < ground.round then
+		ground = { width = width, height = height, round = round, stamp = {}, ver = {}, sig = {} };
+		ExposedMembers.CivvisSoloGround = ground;
+	end
+	ground.round = round;
+	return ground;
+end
+if type(ExposedMembers) == "table" then ExposedMembers.CivvisSoloGround = nil; end
+
 local function exportTiles(player, pid, turn, frame, deltaOnly)
 	if cfg.ExportState ~= true then return; end
 	local every = cfg.TileExportEvery or 25;
@@ -16139,6 +16169,15 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	-- so Lua can keep those keys in the array part of the table.
 	if not known[pid] then known[pid] = {}; end
 	known = known[pid];
+	-- The version of each foggy plot this seat has sent (`sharedGround`).
+	-- A new ground counts its versions from the start again.
+	local ground = CivvisTiles.sharedGround(width, height);
+	local settled = CivvisTiles.settled[pid];
+	if not settled or settled.ground ~= ground then settled = { ground = ground }; end
+	CivvisTiles.settled[pid] = settled;
+	local sight = ground and try(function() return PlayersVisibility[pid]; end, nil);
+	-- Whether a row's foggy plots are still in the fog. A failed read says no.
+	local function foggy(x, y) return sight:IsVisible(x, y) == false; end
 	-- Share one key across the sparse fallout and district tables. Use
 	-- the actual row width and reserve a full map for each observer.
 	local seatStart = pid * width * height;
@@ -16173,10 +16212,19 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 		for x = 0, width - 1 do
 			-- Unexplored ground stays a hole in this seat's mirror. Check
 			-- before fetching the plot, especially on early full-map sweeps.
-			if plotRevealed(pid, x, y) then
+			local key = y * width + x;
+			local same = false;
+			if ground and not full and settled[key] and settled[key] == ground.ver[key]
+					and ground.stamp[key] == ground.round then
+				local asked, hidden = pcall(foggy, x, y);
+				same = asked and hidden;
+			end
+			if same then
+				visited = visited + .125;
+			elseif plotRevealed(pid, x, y) then
 				visited = visited + 1;
-				local key = y * width + x;
 				local seatKey = seatStart + key;
+				settled[key] = nil;
 				local read, plot = pcall(getPlot, x, y);
 				if not read then
 					if CivvisK then CivvisK.noteError(plot, "try"); end
@@ -16251,9 +16299,29 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					-- weather event, or sight change may require a new payload.
 					-- A modded feature index can exceed 1022. Give it its own
 					-- field so a border change cannot cancel a feature change.
-					mark = field[shared.owner] .. field[shared.feature] .. field[shared.appeal] .. ":"
+					local lay = field[shared.owner] .. field[shared.feature] .. field[shared.appeal] .. ":"
 						.. (flag[shared.lake] or "?") .. (flag[shared.flooded] or "?")
-						.. (flag[shared.submerged] or "?") .. (shared.visible and "1" or "0");
+						.. (flag[shared.submerged] or "?");
+					mark = lay .. (shared.visible and "1" or "0");
+					if ground and observed and batchSurface then
+						-- What everybody reads alike, in sight or not. A district's
+						-- damage and its parent are each seat's own last sighting.
+						if shared.improvement ~= -1 or shared.district ~= -1 or shared.wonder ~= -1
+							or shared.route ~= -1 or shared.routePillaged or shared.park then
+							lay = lay .. field[shared.improvement] .. field[shared.route]
+								.. field[shared.district] .. field[shared.wonder]
+								.. ":" .. (flag[shared.complete] or "?") .. (shared.routePillaged and "1" or "0")
+								.. (shared.park and "1" or "0")
+								.. (shared.improvement ~= -1 and shared.pillaged and "1" or "0");
+						end
+						if ground.sig[key] ~= lay then
+							ground.sig[key], ground.ver[key] = lay, (ground.ver[key] or 0) + 1;
+						end
+						ground.stamp[key] = ground.round;
+						if not shared.visible and shared.owner ~= pid and not shared.fallout then
+							settled[key] = ground.ver[key];
+						end
+					end
 					-- Most plots carry none of the following. Leave the entire
 					-- suffix off only when all of its fields have their defaults.
 					if shared.improvement ~= -1 or shared.district ~= -1 or shared.city ~= nil
