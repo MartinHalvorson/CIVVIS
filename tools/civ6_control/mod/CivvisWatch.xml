@@ -6,7 +6,8 @@
      Nothing here takes a click or a key: no control consumes the mouse and the
      script sets no input handler, so the map, the HUD and the game's own
      screens work as they always do. Plain Boxes and Labels: nothing to load,
-     nothing to miss.
+     nothing to miss. Only the Ticker is shown unless the table was started with
+     `watch-all-panels` (`HotseatWatchOneWindow`).
 
        Banner   whose turn it is (top, under the game's own bar)
        Caption  the action on screen now (bottom centre)
