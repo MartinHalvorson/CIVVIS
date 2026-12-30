@@ -103,7 +103,7 @@ impl BasicAi {
         for (_, belief, worth) in ranked.iter_mut() {
             *worth = self.pantheon_worth_on_the_land(g, pid, belief);
         }
-        ranked.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
+        ranked.sort_by_shared(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
     }
 
     /// What `belief` pays this empire a turn, in points of Production.
