@@ -1019,8 +1019,9 @@ local function emit(kind, payload)
 	-- written is the `state` the brain must answer, so the loop deadlocked waiting
 	-- for a line that was already on disk. Terminating it here fixes every reader
 	-- rather than relying on some later event to flush the earlier one.
+	local remember;
 	if cfg.SoloSeat == true and (kind == "tiles" or kind == "state") then
-		payload = CivvisK.lastSighting(kind, payload);
+		payload, remember = CivvisK.lastSighting(kind, payload);
 	end
 	local memo = (kind == "state" or kind == "tiles") and {} or nil;
 	for own, base in pairs(CivvisK.ownKinds and CivvisK.ownKinds.told or {}) do
@@ -1033,7 +1034,8 @@ local function emit(kind, payload)
 		-- pendingCount also includes watches. Only pushes represent real
 		-- queued requests. Keep the counter out of the worker's journal.
 		local queued = kind == "orders" and CivvisQueue.stats.queued or nil;
-		CivvisSolo.channel.emit(kind, payload, encode(payload, memo), queued);
+		local accepted = CivvisSolo.channel.emit(kind, payload, encode(payload, memo), queued);
+		if accepted and remember then remember(); end
 		return;
 	end
 	local line = CivvisK.PREFIX .. encode(payload, memo);
@@ -1356,7 +1358,7 @@ do
 				keep(prior.owner, c);
 			end
 		end
-		memory.cities = nextBoard;
+		return nextBoard;
 	end
 
 	local enabled, seats = nil, {};
@@ -1373,7 +1375,13 @@ do
 		if kind == "tiles" then
 			packet.plots = plots(prior.plots, row.plots);
 		else
-			cities(prior, seat, packet);
+			local nextBoard = cities(prior, seat, packet);
+			-- A late export can arrive after handoff. Only advance city
+			-- memory when the channel takes the board for this planner.
+			if cfg.SoloEmbedded == true then
+				return packet, function() prior.cities = nextBoard; end;
+			end
+			prior.cities = nextBoard;
 		end
 		return packet;
 	end
@@ -36042,6 +36050,40 @@ CivvisBoard.findSettlerCaptureEscape = function(settler, fromX, fromY, wantX, wa
 	return best;
 end;
 
+-- The host checks paths before any of these orders land. Two Builders
+-- both chose (55,37) on turn 106. On turn 82 a Settler and a Builder
+-- both chose (63,11). In each case the second walk got no path.
+-- Give the first order in each safety pass first choice, independent of
+-- the order Lua happens to visit the unit IDs in the hold table.
+CivvisBoard.heldCivilianLegs = function(rows, held)
+	local first = next(held);
+	if first == nil or next(held, first) == nil then return next, held; end
+	local i = 0;
+	return function()
+		while i < #rows do
+			i = i + 1;
+			local row = rows[i];
+			local id = tonumber(row.subject);
+			local leg = held[id];
+			if leg and leg.row == row then return id, leg; end
+		end
+	end
+end;
+
+CivvisBoard.civilianEscape = function(pid, id, leg, threats, reaches, taken, lesser)
+	local function free(x, y)
+		local owner = taken[x .. ":" .. y];
+		return owner == nil or owner == leg.row;
+	end
+	local escape = CivvisBoard.findSettlerCaptureEscape(liveUnit(pid, id),
+		leg.fromX, leg.fromY, leg.wantX, leg.wantY, threats, reaches, pid, lesser, free);
+	if escape then
+		taken[escape.x .. ":" .. escape.y] = leg.row;
+		leg.row.x, leg.row.y = escape.x, escape.y;
+	end
+	return escape;
+end;
+
 CivvisBoard.isCombatEscort = function(unit)
 	return try(function()
 		local definition = GameInfo.Units[unit:GetUnitType()];
@@ -36420,7 +36462,7 @@ end;
 -- has proved can share that leg remains a valid escort.  This is an actuation
 -- floor, not a genome or route-selection policy: the planner still owns the
 -- destination and can retry it after the immediate capture geometry clears.
-CivvisBoard.holdVisibleScoutCaptureLegs = function(pid, turn, rows)
+CivvisBoard.holdVisibleScoutCaptureLegs = function(pid, turn, rows, taken)
 	local player = try(function() return Players[pid]; end, nil);
 	if player == nil then return; end
 	local scouts = {};
@@ -36492,7 +36534,7 @@ CivvisBoard.holdVisibleScoutCaptureLegs = function(pid, turn, rows)
 	-- hostile phase to capture the stationary civilian.  This is a host-only
 	-- actuation repair; the original planner target remains in the event so a
 	-- subsequent turn can resume the intended route.
-	for settlerId, heldLeg in pairs(held) do
+	for settlerId, heldLeg in CivvisBoard.heldCivilianLegs(rows, held) do
 		local function scoutReaches(scout, x, y)
 			local distance = tonumber(try(function()
 				return Map.GetPlotDistance(x, y, scout.x, scout.y);
@@ -36508,11 +36550,9 @@ CivvisBoard.holdVisibleScoutCaptureLegs = function(pid, turn, rows)
 			end
 		end
 		if currentThreat then
-			local escape = CivvisBoard.findSettlerCaptureEscape(
-				liveUnit(pid, settlerId), heldLeg.fromX, heldLeg.fromY,
-				heldLeg.wantX, heldLeg.wantY, scouts, scoutReaches, pid);
+			taken = taken or {};
+			local escape = CivvisBoard.civilianEscape(pid, settlerId, heldLeg, scouts, scoutReaches, taken);
 			if escape ~= nil then
-				heldLeg.row.x, heldLeg.row.y = escape.x, escape.y;
 				emit("settler_capture_escape", {
 					turn = turn, settler = settlerId,
 					from = { heldLeg.fromX, heldLeg.fromY },
@@ -36634,7 +36674,7 @@ end;
 -- travelling as well as on its first city departure.  Its matching escort row
 -- is held too, so refusing the civilian cannot leave the soldier walking into
 -- the threat or being moved by the host.
-CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
+CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows, taken)
 	local player = try(function() return Players[pid]; end, nil);
 	if player == nil then return; end
 	local visible = function(x, y)
@@ -36812,7 +36852,13 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 	-- Refusing a leg does not save a Settler that is already standing in the
 	-- hostile's envelope.  Before falling back to a hold, use the host's own
 	-- one-step path answers to retreat outside every visible combat threat.
-	for settlerId, heldLeg in pairs(held) do
+	for settlerId, heldLeg in CivvisBoard.heldCivilianLegs(rows, held) do
+		-- This leg will be held or redirected. Release any earlier escape
+		-- chosen against a Scout before looking for a new one.
+		if taken then
+			local old = heldLeg.wantX .. ":" .. heldLeg.wantY;
+			if taken[old] == heldLeg.row then taken[old] = nil; end
+		end
 		heldLeg.sheltered = CivvisBoard.ownCityShelters(pid, heldLeg.fromX, heldLeg.fromY);
 		local currentThreat = false;
 		for _, threat in ipairs(threats) do
@@ -36844,11 +36890,10 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 					end
 				end);
 			end
-			local escape = CivvisBoard.findSettlerCaptureEscape(
-				liveUnit(pid, settlerId), heldLeg.fromX, heldLeg.fromY,
-				heldLeg.wantX, heldLeg.wantY, threats, threatReaches, pid, lesser);
+			taken = taken or {};
+			local escape = CivvisBoard.civilianEscape(pid, settlerId, heldLeg,
+				threats, threatReaches, taken, lesser);
 			if escape ~= nil then
-				heldLeg.row.x, heldLeg.row.y = escape.x, escape.y;
 				if escape.lesser then
 					CivvisBoard.stats.settler_capture_lesser_exposure =
 						CivvisBoard.stats.settler_capture_lesser_exposure + 1;
@@ -37135,7 +37180,7 @@ end;
 -- refuse the hand-off when no co-located combat escort is proven to take that
 -- exact leg.  The planner still owns the destination and the existing opt-in
 -- advanced Builder gene remains independent of this actuation floor.
-CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
+CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows, taken)
 	-- Reset at this boundary, not at the start of the player turn: each
 	-- orders receipt should count only reuse in its own batch.
 	CivvisBoard.stats.builder_threat_reach_probes_shared = nil;
@@ -37413,7 +37458,7 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 	-- own city centers is treated as a safe origin: moving it out of the city is
 	-- not required to answer a threatened destination, and the city itself is a
 	-- separate defense problem.
-	for builderId, heldLeg in pairs(held) do
+	for builderId, heldLeg in CivvisBoard.heldCivilianLegs(rows, held) do
 		if not onOwnCity(heldLeg.fromX, heldLeg.fromY) then
 			local currentThreat = false;
 			for _, threat in ipairs(threats) do
@@ -37423,11 +37468,10 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 				end
 			end
 			if currentThreat then
-				local escape = CivvisBoard.findSettlerCaptureEscape(
-					liveUnit(pid, builderId), heldLeg.fromX, heldLeg.fromY,
-					heldLeg.wantX, heldLeg.wantY, threats, threatReaches, pid);
+				taken = taken or {};
+				local escape = CivvisBoard.civilianEscape(pid, builderId, heldLeg,
+					threats, threatReaches, taken);
 				if escape ~= nil then
-					heldLeg.row.x, heldLeg.row.y = escape.x, escape.y;
 					CivvisBoard.stats.builder_capture_escaped =
 						CivvisBoard.stats.builder_capture_escaped + 1;
 					emit("builder_capture_escape", {
@@ -37440,7 +37484,9 @@ CivvisBoard.holdVisibleBuilderCaptureLegs = function(pid, turn, rows)
 						threat_pos = { heldLeg.threat.x, heldLeg.threat.y },
 					});
 					held[builderId] = nil;
-				elseif retreatsFromAdjacentRaiders(heldLeg) then
+				elseif not taken[heldLeg.sentX .. ":" .. heldLeg.sentY]
+						and retreatsFromAdjacentRaiders(heldLeg) then
+					taken[heldLeg.sentX .. ":" .. heldLeg.sentY] = heldLeg.row;
 					heldLeg.row.x, heldLeg.row.y = heldLeg.sentX, heldLeg.sentY;
 					emit("builder_capture_retreat", {
 						turn = turn, builder = builderId,
@@ -38596,9 +38642,10 @@ local function applyOrders(player, pid, turn, rows)
 	-- counts and verdict: it is an actuation safety repair, not a new decision.
 	CivvisBoard.syncCappedSettlerEscorts(pid, turn, rows);
 	CivvisBoard.allowImmediateFoundingShelterLegs(pid, turn, rows);
-	CivvisBoard.holdVisibleScoutCaptureLegs(pid, turn, rows);
-	CivvisBoard.holdVisibleBarbarianCombatCaptureLegs(pid, turn, rows);
-	CivvisBoard.holdVisibleBuilderCaptureLegs(pid, turn, rows);
+	local escapes = {};
+	CivvisBoard.holdVisibleScoutCaptureLegs(pid, turn, rows, escapes);
+	CivvisBoard.holdVisibleBarbarianCombatCaptureLegs(pid, turn, rows, escapes);
+	CivvisBoard.holdVisibleBuilderCaptureLegs(pid, turn, rows, escapes);
 	CivvisBoard.holdActiveFireCivilianLegs(pid, turn, rows);
 	for i, row in ipairs(rows) do
 		if row.kind == "unit" and row.verb == "ACTIVATE_GREAT_PERSON"
