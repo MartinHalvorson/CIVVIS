@@ -4408,6 +4408,40 @@ class AProgramThisMachineLacksTests(unittest.TestCase):
         )
 
 
+class ApplesPythonTests(unittest.TestCase):
+    """The five-minute job runs on whichever Python last ran `start`, and on a
+    Mac `python3` is the system's 3.9. The gate runs 3.12, so it cannot meet
+    what 3.9 lacks.
+
+    On 2026-12-29 one `zip(strict=True)` ended that job with a TypeError after
+    such a `start`: `main` still moved, but there was no heartbeat and no newer
+    push guard was put in place, until a `start` under a newer Python.
+    """
+
+    #: Calls that need Python 3.10 or later, as (function, keyword).
+    NEWER = {("zip", "strict"), ("dataclass", "slots"), ("dataclass", "kw_only")}
+
+    def newer_calls(self, source):
+        # Syntax first: a `match` or a parenthesized `with` is refused here.
+        for node in ast.walk(ast.parse(source, feature_version=(3, 9))):
+            if isinstance(node, ast.Call):
+                name = getattr(node.func, "id", getattr(node.func, "attr", ""))
+                for keyword in node.keywords:
+                    if (name, keyword.arg) in self.NEWER:
+                        yield f"line {node.lineno}: {name}({keyword.arg}=...)"
+
+    def test_neither_file_needs_a_newer_python(self):
+        for name in ("civvis_collab.py", "civvis_push_guard.py"):
+            with self.subTest(file=name):
+                source = (Path(collab.__file__).parent / name).read_text(encoding="utf-8")
+                self.assertEqual(list(self.newer_calls(source)), [])
+
+    def test_a_newer_call_is_found(self):
+        self.assertEqual(list(self.newer_calls("x = 1\nzip(a, b, strict=True)\n")),
+                         ["line 2: zip(strict=...)"])
+        self.assertEqual(list(self.newer_calls("zip(a, b)\n")), [])
+
+
 class LayoutBeforeThePushTests(unittest.TestCase):
     """`ship` passes on what the gate's own tool says about layout."""
 
