@@ -8,7 +8,8 @@ Three rules, checked on every update git is about to send:
   (``validate_push_update``);
 * who it credits, on EVERY ref, branches, tags and the ``refs/civvis/`` rescue
   namespace alike (``identity_errors``);
-* whether its pull request claims the files it changes (``unclaimed_error``).
+* whether its pull request claims the files it changes, and names the recent
+  work of others it deletes (``unclaimed_error``).
 """
 
 from __future__ import annotations
@@ -396,16 +397,18 @@ ADVISERS = (("rust_quality", "layout_advice"), ("gene_fires", "record_advice"))
 
 def unclaimed_error(remote_ref: str, local_sha: str) -> str:
     """What `collaboration-policy` will refuse of this push over the paths its
-    pull request claims (`civvis_collab.claim_refusal`); empty when nothing,
-    or when it cannot be told.
+    pull request claims (`civvis_collab.claim_refusal`), or `overwrite-guard`
+    over recent work it deletes without a word (`overwrite_refusal`); empty
+    when nothing, or when it cannot be told.
 
-    A refusal, unlike the notes below: that check blocks a draft over this as
-    well, so there is no push it would let through.
+    A refusal, unlike the notes below: those checks block a draft over this as
+    well, so there is no push they would let through.
     """
     branch = remote_ref.removeprefix(HEAD_PREFIX)
     if not remote_ref.startswith(HEAD_PREFIX) or not BRANCH_RE.fullmatch(branch):
         return ""
-    return gate_note("civvis_collab", "claim_refusal", branch, local_sha)
+    return (gate_note("civvis_collab", "claim_refusal", branch, local_sha)
+            or gate_note("civvis_collab", "overwrite_refusal", branch, local_sha))
 
 
 def gate_note(tool: str, question: str, *about: str) -> str:

@@ -151,8 +151,14 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `claimed-holy-site-keeps-its-queue` | off (unmeasured) | Opt-in gene `claimed-holy-site-keeps-its-queue`: a Religion seat's claimed Holy Site outlasts the governor's rescoring; see `advanced/claimed_holy_site_keeps_its_queue.rs`. | 1 \| 1 |
+| `converter-gets-no-pact` | off (unmeasured) | Opt-in gene `converter-gets-no-pact`; see `Self::converter_bars_pact`. | 1 \| 1 |
+| `friendship-asks-the-embattled` | off (unmeasured) | Opt-in gene `friendship-asks-the-embattled`: a cold rival at war with another person is asked for a friendship every few turns; see `advanced/friendship_asks_the_embattled.rs`. | 1 \| 1 |
+| `magnus-chop-and-cluster-diamonds` | off (unmeasured) | Opt-in gene `magnus-chop-and-cluster-diamonds`: `Public Works` / `Serfdom` charge waves, Magnus Spaceport/wonder chop placement, uncrewed chop Builder supply, and multi-city district cluster diamonds; see `advanced/magnus_chop_clusters.rs`. | 1 \| 1 |
 | `siege-assault-turn-solver` | off (unmeasured) | Opt-in gene `siege-assault-turn-solver`: joint same-turn city capture, river-aware ZoC siege ring sealing, and 2-ply counter-fire survival inside `plan_battle`; see `advanced/siege_assault_solver.rs`. | 1 \| 1 |
+| `simultaneous-turn-initiative` | off (unmeasured) | Opt-in gene `simultaneous-turn-initiative`: urgent stationary defense, civilian retreat, and CPL-FFA frontier assault initiative at the start of `TurnStructure::Simultaneous` turns; see `advanced/simultaneous_initiative.rs`. | 1 \| 1 |
 | `spies-take-machiavellianism` | off (unmeasured) | Opt-in `spies-take-machiavellianism`. | 1 \| 1 |
+| `timing-push-upgrade-wave` | off (unmeasured) | Opt-in gene `timing-push-upgrade-wave`: pre-tech hull pre-builds, Upgrade Gold reserve, `Mercenaries` timing, post-upgrade campaign power projection, and wave modernization; see `advanced/timing_push_wave.rs`. | 1 \| 1 |
+| `victory-clock-critical-path` | off (unmeasured) | Opt-in gene `victory-clock-critical-path`: coupled Space Race critical-path DAG bottleneck scoring, vanilla standing-Theater `Amphitheater` / `Broadcast Center` unblock, and conditional Culture-clock lane retention; see `advanced/victory_clock_critical_path.rs`. | 1 \| 1 |
 
 ## Removed from the code
 

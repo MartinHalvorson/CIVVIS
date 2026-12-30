@@ -188,10 +188,11 @@ class SetupPage(unittest.TestCase):
             "Built-in victory threat alerts",
             "Germany Needs One More Launch",
             "Portrait hover & offline Your Elo",
-            "Lv 4 (Prince) CIVVIS MoonshotMaven",
+            "Lv 4 (Prince, no bonuses) CIVVIS MoonshotMaven",
             "Your Elo · 1580",
         ):
             self.assertIn(note, visible)
+        self.assertIn(".bt-workshop .bt-sep { display: none; }", PAGE)
         source = (ROOT / "src" / "strategies.rs").read_text(encoding="utf-8")
         deployed = [re.search(r'handle: "(\w+)"', row).group(1)
                     for row in re.findall(r"PlayerStrategy \{([^{}]*)\}", source)

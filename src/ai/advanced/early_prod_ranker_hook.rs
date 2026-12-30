@@ -11,8 +11,10 @@
 use std::collections::BTreeSet;
 
 use crate::ai::decision_ranker::{
-    classify_early_prod_bucket, extract_early_prod_features_with_context, EarlyProdBucket,
-    EarlyProdContext, EarlyProdFeatures, EARLY_PROD_MAX_TURN,
+    classify_early_prod_bucket, classify_mid_late_prod_bucket,
+    extract_early_prod_features_with_context, extract_mid_late_prod_features_with_context,
+    EarlyProdBucket, EarlyProdContext, EarlyProdFeatures, MidLateProdBucket, MidLateProdContext,
+    MidLateProdFeatures, EARLY_PROD_MAX_TURN, MID_LATE_PROD_MIN_TURN,
 };
 use crate::game::{Action, Game, Item};
 use crate::shared_sort::SharedSort;
@@ -23,6 +25,22 @@ use super::{AdvancedAi, StrategicPlan};
 /// `decision_corpus collect --domain early-prod-queue` and live `EarlyProdRanker`
 /// evaluation so training and live inference see the exact same pool shape.
 pub const EARLY_PROD_DEFAULT_POOL_CAP: usize = 6;
+
+/// Canonical maximum strategic candidate pool size for `MidLateProdRanker`
+/// (`turns >= 61`).
+pub const MID_LATE_PROD_DEFAULT_POOL_CAP: usize = 6;
+
+/// One legal mid/late production candidate (`turns >= 61`) with its strategic
+/// role, scripted heuristic score/rank, and strictly fog-honest features.
+#[derive(Clone, Debug)]
+pub struct MidLateProdCandidate {
+    pub item: Item,
+    pub bucket: MidLateProdBucket,
+    pub role: String,
+    pub heuristic_score: f64,
+    pub scripted_rank: usize,
+    pub features: MidLateProdFeatures,
+}
 
 /// One legal early production candidate with its strategic role, scripted
 /// heuristic score/rank, and extracted strictly fog-honest features.
@@ -213,6 +231,145 @@ pub(crate) fn build_early_prod_candidate_pool(
         .collect()
 }
 
+fn mid_late_item_role_label(g: &Game, item: &Item, is_expert: bool) -> String {
+    let bucket = classify_mid_late_prod_bucket(g, item);
+    let prefix = if is_expert { "expert_" } else { "" };
+    match item {
+        Item::Unit { unit } => format!("{prefix}{}:{}", bucket.as_str(), unit.as_str()),
+        Item::Building { building } => format!("{prefix}{}:{}", bucket.as_str(), building.as_str()),
+        Item::District { district, .. } => {
+            format!("{prefix}{}:{}", bucket.as_str(), district.as_str())
+        }
+        Item::Wonder { wonder, .. } => format!("{prefix}wonder:{}", wonder.as_str()),
+        Item::Project { project } => format!("{prefix}project:{}", project.as_str()),
+        Item::Repair { repair, .. } => format!("{prefix}repair:{}", repair.as_str()),
+        _ => format!("{prefix}{}", bucket.as_str()),
+    }
+}
+
+/// Build a deterministic, deduplicated mid/late strategic candidate pool
+/// (candidate 0 = `scripted_item`) across VictoryProject, District, Building,
+/// Military, Civilian, and WonderOrDefense buckets.
+pub(crate) fn build_mid_late_prod_candidate_pool(
+    g: &Game,
+    pid: usize,
+    cid: u32,
+    scripted_item: &Item,
+    scored_items: &[(Item, f64)],
+    max_candidates: usize,
+) -> Vec<MidLateProdCandidate> {
+    if max_candidates == 0 || !g.cities.contains_key(&cid) {
+        return Vec::new();
+    }
+
+    let mut ranked: Vec<(Item, f64, String)> = scored_items
+        .iter()
+        .filter(|(item, _)| g.can_produce(pid, cid, item))
+        .map(|(item, score)| (item.clone(), *score, item_stable_key(item)))
+        .collect();
+    ranked.sort_by_shared(|a, b| b.1.total_cmp(&a.1).then_with(|| a.2.cmp(&b.2)));
+
+    let scripted_score_for = |target: &Item| -> (f64, usize) {
+        if let Some(pos) = ranked.iter().position(|(it, _, _)| it == target) {
+            (ranked[pos].1, pos)
+        } else {
+            (0.0, ranked.len())
+        }
+    };
+
+    let mut picked_items: Vec<(Item, bool)> = Vec::with_capacity(max_candidates);
+    let mut seen_keys: BTreeSet<String> = BTreeSet::new();
+    let mut seen_buckets: BTreeSet<MidLateProdBucket> = BTreeSet::new();
+
+    seen_keys.insert(item_stable_key(scripted_item));
+    seen_buckets.insert(classify_mid_late_prod_bucket(g, scripted_item));
+    picked_items.push((scripted_item.clone(), true));
+
+    let core_buckets = [
+        MidLateProdBucket::VictoryProject,
+        MidLateProdBucket::District,
+        MidLateProdBucket::Building,
+        MidLateProdBucket::Military,
+        MidLateProdBucket::Civilian,
+        MidLateProdBucket::WonderOrDefense,
+    ];
+    for bucket in core_buckets {
+        if picked_items.len() >= max_candidates {
+            break;
+        }
+        if seen_buckets.contains(&bucket) {
+            continue;
+        }
+        if let Some((item, _, key)) = ranked.iter().find(|(it, _, key)| {
+            !seen_keys.contains(key) && classify_mid_late_prod_bucket(g, it) == bucket
+        }) {
+            seen_keys.insert(key.clone());
+            seen_buckets.insert(bucket);
+            picked_items.push((item.clone(), false));
+        }
+    }
+
+    let sub_predicates: [fn(&Game, &Item) -> bool; 6] = [
+        |_g, it| matches!(it, Item::Unit { unit } if *unit == "spy"),
+        |_g, it| matches!(it, Item::Unit { unit } if *unit == "builder"),
+        |_g, it| matches!(it, Item::Unit { unit } if *unit == "trader"),
+        |g, it| matches!(it, Item::Unit { unit } if g.rules.units.get(*unit).is_some_and(|s| s.class == "military" && (s.domain.as_deref() == Some("air") || s.promotion_class == "siege" || s.bombard_strength > 0.0))),
+        |g, it| classify_mid_late_prod_bucket(g, it) == MidLateProdBucket::Building,
+        |g, it| classify_mid_late_prod_bucket(g, it) == MidLateProdBucket::Military,
+    ];
+    for pred in sub_predicates {
+        if picked_items.len() >= max_candidates {
+            break;
+        }
+        if picked_items.iter().any(|(it, _)| pred(g, it)) {
+            continue;
+        }
+        if let Some((item, _, key)) = ranked
+            .iter()
+            .find(|(it, _, key)| !seen_keys.contains(key) && pred(g, it))
+        {
+            seen_keys.insert(key.clone());
+            picked_items.push((item.clone(), false));
+        }
+    }
+
+    let vis = g.player_visibility(pid);
+    let ctx = MidLateProdContext::extract_with_visibility(g, pid, cid, |p| vis.contains(&p));
+
+    picked_items
+        .into_iter()
+        .enumerate()
+        .map(|(pool_idx, (item, is_expert))| {
+            let (_raw_score, rank) = scripted_score_for(&item);
+            let effective_rank = if is_expert { 0 } else { rank.saturating_add(1) };
+            let heuristic_score = if is_expert {
+                1.0
+            } else {
+                0.5 / (1.0 + pool_idx as f64)
+            };
+            let features = extract_mid_late_prod_features_with_context(
+                g,
+                pid,
+                cid,
+                &item,
+                &ctx,
+                is_expert,
+                effective_rank,
+            );
+            let bucket = classify_mid_late_prod_bucket(g, &item);
+            let role = mid_late_item_role_label(g, &item, is_expert);
+            MidLateProdCandidate {
+                item,
+                bucket,
+                role,
+                heuristic_score,
+                scripted_rank: effective_rank,
+                features,
+            }
+        })
+        .collect()
+}
+
 impl AdvancedAi {
     /// Probe the scripted early production choice and full strategic candidate
     /// pool for idle city `cid` on fog-honest decision view `view`, without
@@ -237,6 +394,7 @@ impl AdvancedAi {
         // governors, and `claim_opening_archer`).
         let mut probe_ai = self.clone();
         probe_ai.early_prod_ranker = None;
+        probe_ai.mid_late_prod_ranker = None;
         probe_ai.forced_early_prod = None;
         probe_ai.early_prod_turn_decisions.borrow_mut().clear();
         probe_ai.war_decision_ranker = None;
@@ -257,6 +415,58 @@ impl AdvancedAi {
         let scored: Vec<(Item, f64)> = items.into_iter().zip(scores).collect();
 
         let candidates = build_early_prod_candidate_pool(
+            view,
+            pid,
+            cid,
+            &scripted_item,
+            &scored,
+            max_candidates,
+        );
+        if candidates.len() < 2 {
+            return None;
+        }
+        Some((scripted_item, candidates))
+    }
+
+    /// Probe the scripted mid/late (`turns >= 61`) production choice and full
+    /// strategic candidate pool for idle city `cid` on fog-honest decision view
+    /// `view`, without mutating `self` or `view`.
+    pub fn probe_mid_late_prod_decision(
+        &self,
+        view: &Game,
+        pid: usize,
+        cid: u32,
+        max_candidates: usize,
+    ) -> Option<(Item, Vec<MidLateProdCandidate>)> {
+        if view.turn < MID_LATE_PROD_MIN_TURN {
+            return None;
+        }
+        let city = view.cities.get(&cid)?;
+        if city.owner != pid || !city.queue.is_empty() {
+            return None;
+        }
+
+        let mut probe_ai = self.clone();
+        probe_ai.early_prod_ranker = None;
+        probe_ai.mid_late_prod_ranker = None;
+        probe_ai.forced_early_prod = None;
+        probe_ai.early_prod_turn_decisions.borrow_mut().clear();
+        probe_ai.war_decision_ranker = None;
+        probe_ai.forced_war_decision = None;
+        let mut probe_g = view.clone();
+        probe_ai.plan_observed_turn(&mut probe_g, pid);
+        let scripted_item = probe_g.cities.get(&cid)?.queue.first()?.clone();
+        if !view.can_produce(pid, cid, &scripted_item) {
+            return None;
+        }
+
+        let plan = probe_ai.assess(view, pid);
+        let counts = probe_ai.counts_without_city_queue(view, pid, cid);
+        let items = view.producible_items(pid, cid);
+        let scores = probe_ai.production_values(view, pid, cid, &items, &plan, counts);
+        let scored: Vec<(Item, f64)> = items.into_iter().zip(scores).collect();
+
+        let candidates = build_mid_late_prod_candidate_pool(
             view,
             pid,
             cid,
@@ -317,8 +527,13 @@ impl AdvancedAi {
             }
         }
 
-        // 2. Runtime listwise `EarlyProdRanker` evaluation (turns 1..=60).
-        if g.turn == 0 || g.turn > EARLY_PROD_MAX_TURN {
+        // 2. Runtime listwise `EarlyProdRanker` (turns 1..=60) or
+        //    `MidLateProdRanker` (turns 61+) evaluation.
+        if g.turn == 0 {
+            return;
+        }
+        if g.turn >= MID_LATE_PROD_MIN_TURN {
+            self.apply_mid_late_prod_ranker(g, pid, plan, idle_cities_before);
             return;
         }
         let Some(ranker) = self.early_prod_ranker.clone() else {
@@ -427,6 +642,109 @@ impl AdvancedAi {
             .any(|(&(made, _), chosen)| chosen.is_some() && turn < made.saturating_add(horizon))
     }
 
+    fn apply_mid_late_prod_ranker(
+        &mut self,
+        g: &mut Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        idle_cities_before: &[u32],
+    ) {
+        let Some(ranker) = self.mid_late_prod_ranker.clone() else {
+            return;
+        };
+
+        self.early_prod_turn_decisions
+            .borrow_mut()
+            .retain(|&(t, _), chosen| t == g.turn || chosen.is_some());
+
+        for &cid in idle_cities_before {
+            let Some(city) = g.cities.get(&cid) else {
+                continue;
+            };
+            if city.owner != pid {
+                continue;
+            }
+            if let Some(cached) = self
+                .early_prod_turn_decisions
+                .borrow()
+                .get(&(g.turn, cid))
+                .cloned()
+            {
+                if let Some(override_item) = cached {
+                    if g.can_produce(pid, cid, &override_item) {
+                        let _ = g.apply(
+                            pid,
+                            &Action::Produce {
+                                city: cid,
+                                item: override_item,
+                            },
+                        );
+                    }
+                }
+                continue;
+            }
+            if self.early_prod_override_stands(g.turn, ranker.horizon_turns) {
+                continue;
+            }
+
+            let Some(scripted_item) = city.queue.first().cloned() else {
+                continue;
+            };
+            if !g.can_produce(pid, cid, &scripted_item) {
+                continue;
+            }
+
+            let counts = self.counts_without_city_queue(g, pid, cid);
+            let items = g.producible_items(pid, cid);
+            let scores = self.production_values(g, pid, cid, &items, plan, counts);
+            let scored: Vec<(Item, f64)> = items.into_iter().zip(scores).collect();
+
+            let candidates = build_mid_late_prod_candidate_pool(
+                g,
+                pid,
+                cid,
+                &scripted_item,
+                &scored,
+                MID_LATE_PROD_DEFAULT_POOL_CAP,
+            );
+            if candidates.len() < 2 {
+                self.early_prod_turn_decisions
+                    .borrow_mut()
+                    .insert((g.turn, cid), None);
+                continue;
+            }
+
+            let feats: Vec<MidLateProdFeatures> = candidates.iter().map(|c| c.features).collect();
+            let (decisions, overrides) = self.mid_late_prod_ranker_stats.get();
+            let chosen_override = if let Some(decision) = ranker.rank_candidates(&feats, 0) {
+                if let Some(idx) = decision.override_index {
+                    self.mid_late_prod_ranker_stats
+                        .set((decisions + 1, overrides + 1));
+                    Some(candidates[idx].item.clone())
+                } else {
+                    self.mid_late_prod_ranker_stats
+                        .set((decisions + 1, overrides));
+                    None
+                }
+            } else {
+                None
+            };
+
+            if let Some(ref override_item) = chosen_override {
+                let _ = g.apply(
+                    pid,
+                    &Action::Produce {
+                        city: cid,
+                        item: override_item.clone(),
+                    },
+                );
+            }
+            self.early_prod_turn_decisions
+                .borrow_mut()
+                .insert((g.turn, cid), chosen_override);
+        }
+    }
+
     /// Re-assert any active `forced_early_prod` pin or same-turn
     /// `EarlyProdRanker` override after late turn-closing writers (such as
     /// `claim_opening_archer`). Exact no-op when no override was made.
@@ -448,7 +766,12 @@ impl AdvancedAi {
             }
             return;
         }
-        if self.early_prod_ranker.is_none() || g.turn > EARLY_PROD_MAX_TURN {
+        let active_for_turn = if g.turn >= MID_LATE_PROD_MIN_TURN {
+            self.mid_late_prod_ranker.is_some()
+        } else {
+            self.early_prod_ranker.is_some() && g.turn > 0
+        };
+        if !active_for_turn {
             return;
         }
         let overrides: Vec<(u32, Item)> = self
@@ -479,8 +802,9 @@ mod tests {
 
     use super::*;
     use crate::ai::decision_ranker::{
-        EarlyProdRanker, EARLY_PROD_FEATURE_COUNT, EARLY_PROD_FEATURE_NAMES,
-        EARLY_PROD_RANKER_SCHEMA,
+        EarlyProdRanker, MidLateProdRanker, EARLY_PROD_FEATURE_COUNT, EARLY_PROD_FEATURE_NAMES,
+        EARLY_PROD_RANKER_SCHEMA, MID_LATE_PROD_FEATURE_COUNT, MID_LATE_PROD_FEATURE_NAMES,
+        MID_LATE_PROD_RANKER_SCHEMA,
     };
     use crate::ai::Ai;
     use crate::name;
@@ -648,5 +972,85 @@ mod tests {
         ai.take_turn(&mut g, 0);
 
         assert_eq!(g.cities[&cid].queue.first(), Some(&forced_item));
+    }
+
+    fn mid_late_prod_ranker(bucket_idx: usize, weight: f64, min_margin: f64) -> MidLateProdRanker {
+        let mut weights = vec![0.0; MID_LATE_PROD_FEATURE_COUNT];
+        weights[bucket_idx] = weight;
+        MidLateProdRanker {
+            schema: MID_LATE_PROD_RANKER_SCHEMA.to_string(),
+            feature_names: MID_LATE_PROD_FEATURE_NAMES
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            feature_means: vec![0.0; MID_LATE_PROD_FEATURE_COUNT],
+            feature_stds: vec![1.0; MID_LATE_PROD_FEATURE_COUNT],
+            weights,
+            bias: 0.0,
+            temperature: 1.0,
+            min_margin,
+            horizon_turns: 0,
+        }
+    }
+
+    #[test]
+    fn abstaining_mid_late_prod_ranker_matches_stock_and_confident_ranker_overrides() {
+        let mut base_game = Game::new(2, 32, 20, 109, 200, 2);
+        base_game.current = 0;
+        let settler = base_game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| base_game.units[uid].kind.as_str() == "settler")
+            .expect("starting settler");
+        base_game
+            .apply(0, &Action::FoundCity { unit: settler })
+            .expect("found capital");
+        let cid = base_game.player_city_ids(0)[0];
+        base_game.cities.get_mut(&cid).unwrap().queue.clear();
+        base_game.turn = 85;
+        base_game.current = 0;
+
+        let mut abstain_game = base_game.clone();
+        let mut override_game = base_game.clone();
+
+        let mut base_ai = AdvancedAi::new();
+        base_ai.enable_live_bridge();
+        let mut abstain_ai = base_ai.clone();
+        abstain_ai.set_mid_late_prod_ranker(Some(Arc::new(mid_late_prod_ranker(0, 0.0, 0.90))));
+
+        let view = base_game.player_decision_view(0);
+        let (scripted, pool) = base_ai
+            .probe_mid_late_prod_decision(&view, 0, cid, MID_LATE_PROD_DEFAULT_POOL_CAP)
+            .expect("probed mid-late candidates");
+        assert!(pool.len() >= 2);
+        let target_bucket_idx =
+            if classify_mid_late_prod_bucket(&view, &scripted) == MidLateProdBucket::Civilian {
+                5 // bucket_military
+            } else {
+                6 // bucket_civilian
+            };
+        let mut override_ai = base_ai.clone();
+        override_ai.set_mid_late_prod_ranker(Some(Arc::new(mid_late_prod_ranker(
+            target_bucket_idx,
+            6.0,
+            0.20,
+        ))));
+
+        base_ai.take_turn(&mut base_game, 0);
+        abstain_ai.take_turn(&mut abstain_game, 0);
+        override_ai.take_turn(&mut override_game, 0);
+
+        assert_eq!(
+            base_game.cities[&cid].queue, abstain_game.cities[&cid].queue,
+            "abstaining mid-late-prod ranker must match stock production queue bit-identically"
+        );
+        assert_eq!(abstain_ai.mid_late_prod_ranker_stats(), (1, 0));
+
+        assert_ne!(
+            base_game.cities[&cid].queue.first(),
+            override_game.cities[&cid].queue.first(),
+            "confident mid-late-prod ranker must override stock queue"
+        );
+        assert_eq!(override_ai.mid_late_prod_ranker_stats(), (1, 1));
     }
 }

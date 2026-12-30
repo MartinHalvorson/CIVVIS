@@ -964,17 +964,10 @@ def claim_refusal(repo: Path, branch: str, tip: str,
     files = changed()
     if not files:
         return ""
-    answer = run(
-        ("gh", "pr", "list", "--repo", REPOSITORY, "--head", branch, "--state", "open",
-         "--json", "number,body,isCrossRepository"),
-        cwd=repo, check=False, timeout=CLAIM_READ_SECONDS,
-    )
-    if answer.returncode:
+    pr = open_pull_request(repo, branch)
+    if pr is None:
         return ""
-    rows = [row for row in json.loads(answer.stdout or "[]") if not row.get("isCrossRepository")]
-    if len(rows) != 1:
-        return ""
-    claims = parse_claims(str(rows[0].get("body") or ""))
+    claims = parse_claims(str(pr.get("body") or ""))
     if not unclaimed_paths(files, claims):
         return ""
     # A `main` merged from anywhere but `origin` leaves this clone's copy of
@@ -986,7 +979,7 @@ def claim_refusal(repo: Path, branch: str, tip: str,
         return ""
     shown = ", ".join(names[:12]) + (f" and {len(names) - 12} more" if len(names) > 12 else "")
     return (
-        f"PR #{rows[0]['number']} does not claim {shown}, and collaboration-policy refuses that "
+        f"PR #{pr['number']} does not claim {shown}, and collaboration-policy refuses that "
         "on a draft too. Revert what is not part of this task. Claim the rest, then push again: "
         f"python3 tools/civvis_collab.py claim {' '.join(shlex.quote(name) for name in names[:12])}"
     )
@@ -995,6 +988,20 @@ def claim_refusal(repo: Path, branch: str, tip: str,
 #: The longest a push waits for GitHub to say what its pull request claims.
 #: It answers in about half a second. After this the push goes on unasked.
 CLAIM_READ_SECONDS = 15.0
+
+
+def open_pull_request(repo: Path, branch: str) -> Optional[Dict[str, Any]]:
+    """The number and description of this branch's one open pull request, for
+    the pre-push hook; None when GitHub names none, several or nothing."""
+    answer = run(
+        ("gh", "pr", "list", "--repo", REPOSITORY, "--head", branch, "--state", "open",
+         "--json", "number,body,isCrossRepository"),
+        cwd=repo, check=False, timeout=CLAIM_READ_SECONDS,
+    )
+    if answer.returncode:
+        return None
+    rows = [row for row in json.loads(answer.stdout or "[]") if not row.get("isCrossRepository")]
+    return rows[0] if len(rows) == 1 else None
 
 
 def with_claimed_paths(body: str, paths: Sequence[str]) -> str:
@@ -1028,23 +1035,67 @@ def with_claimed_paths(body: str, paths: Sequence[str]) -> str:
     raise CommandError(f"this pull request's description has no '- {label}:' line to add to")
 
 
-def claim_command(args: argparse.Namespace) -> int:
-    """Add paths to what this task's pull request claims."""
-    root = repo_root()
+def this_tasks_description(root: Path, command: str) -> Tuple[int, str]:
+    """The number and description of this worktree's own open pull request."""
     branch = git(root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False)
     if not BRANCH_RE.fullmatch(branch):
-        raise CommandError("claim must run from this task's conforming agent branch")
+        raise CommandError(f"{command} must run from this task's conforming agent branch")
     pr = gh_json(("pr", "view", branch, "--repo", REPOSITORY, "--json", "number,body,state"),
                  cwd=root)
     if pr.get("state") != "OPEN":
         raise CommandError(f"PR #{pr.get('number')} is not open")
-    body = str(pr.get("body") or "")
+    return int(pr["number"]), str(pr.get("body") or "")
+
+
+def claim_command(args: argparse.Namespace) -> int:
+    """Add paths to what this task's pull request claims."""
+    root = repo_root()
+    number, body = this_tasks_description(root, "claim")
     claimed = with_claimed_paths(body, args.paths)
     if claimed == body:
-        print(f"PR #{pr['number']} claims that already")
+        print(f"PR #{number} claims that already")
         return 0
-    run(("gh", "pr", "edit", str(pr["number"]), "--repo", REPOSITORY, "--body", claimed), cwd=root)
-    print(f"PR #{pr['number']} now claims: {parse_claims(claimed)['paths']}")
+    run(("gh", "pr", "edit", str(number), "--repo", REPOSITORY, "--body", claimed), cwd=root)
+    print(f"PR #{number} now claims: {parse_claims(claimed)['paths']}")
+    return 0
+
+
+def with_replaced_work(body: str, names: Sequence[str]) -> str:
+    """`body` saying `Supersedes: #N` for the work in `names` it does not name
+    yet, above its `## Validation` or at its end, and nothing else changed."""
+    wanted = []
+    for name in names:
+        match = REPLACED_WORK.fullmatch(name)
+        if not match:
+            raise CommandError(f"'{name}' is neither a pull request's number nor a commit")
+        told = f"#{match.group('number')}" if match.group("number") else match.group("commit")
+        # As `overwrite_guard.acknowledged` reads it: a number ends where it ends.
+        if not re.search(re.escape(told) + r"\b", body) and told not in wanted:
+            wanted.append(told)
+    if not wanted:
+        return body
+    said = f"Supersedes: {', '.join(wanted)}"
+    lines = body.splitlines()
+    for at, line in enumerate(prose(body).splitlines()):
+        if line.strip().lower() == "## validation":
+            return "\n".join([*lines[:at], said, "", *lines[at:]]) + ("\n" if body.endswith("\n") else "")
+    return f"{body.rstrip()}\n\n{said}\n".lstrip("\n")
+
+
+#: What `supersedes` takes: a pull request, or a commit for work that had none.
+REPLACED_WORK = re.compile(r"#?(?P<number>\d{1,6})|(?P<commit>[0-9a-f]{7,40})")
+
+
+def supersedes_command(args: argparse.Namespace) -> int:
+    """Say in this task's pull request whose recent work it replaces."""
+    root = repo_root()
+    number, body = this_tasks_description(root, "supersedes")
+    told = with_replaced_work(body, args.work)
+    if told == body:
+        print(f"PR #{number} says that already")
+        return 0
+    run(("gh", "pr", "edit", str(number), "--repo", REPOSITORY, "--body", told), cwd=root)
+    print(f"PR #{number} now says that it replaces {', '.join(args.work)}")
     return 0
 
 
@@ -2947,6 +2998,17 @@ def ship_overwrite_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
     request ready and let the check say it half a minute later, by which time
     `ship` was waiting on a pull request that could not merge. From
     2026-12-13 00:00 UTC to 2026-12-14 05:00, 13 branches met that check red.
+    """
+    said, note = overwrite_verdict(repo, str(pr.get("body") or ""), "HEAD", OVERWRITE_SECONDS)
+    if note:
+        print(note, file=sys.stderr, flush=True)
+    return [f"the overwrite guard refuses this: {line}" for line in said]
+
+
+def overwrite_verdict(repo: Path, description: str, tip: str,
+                      seconds: float) -> Tuple[List[str], str]:
+    """What `main`'s overwrite guard refuses of `tip` under this description,
+    and a note when it could not judge.
 
     `main`'s copy of the guard is what runs, as in the check's workflow: an
     old branch may carry an older guard, and no branch chooses its own judge.
@@ -2962,30 +3024,63 @@ def ship_overwrite_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
         check=False,
     )
     if source.returncode or not (source.stdout or "").strip():
-        return []
+        return [], ""
     with tempfile.TemporaryDirectory(prefix="civvis-ship-guard-") as raw:
         tool = Path(raw) / "overwrite_guard.py"
         tool.write_text(source.stdout, encoding="utf-8")
         described = Path(raw) / "description.txt"
-        described.write_text(str(pr.get("body") or ""), encoding="utf-8")
+        described.write_text(description, encoding="utf-8")
         verdict = run(
             (sys.executable, str(tool), "--base", f"origin/{DEFAULT_BRANCH}",
-             "--head", "HEAD", "--body-file", str(described)),
-            cwd=repo, check=False, timeout=OVERWRITE_SECONDS,
+             "--head", tip, "--body-file", str(described)),
+            cwd=repo, check=False, timeout=seconds,
         )
     if verdict.returncode != OVERWRITE_REFUSED:
-        if verdict.returncode:
-            print(
-                f"the overwrite guard could not be asked here (exit {verdict.returncode}); "
-                "its check on the pull request will say",
-                file=sys.stderr, flush=True,
-            )
-        return []
+        return [], (f"the overwrite guard could not be asked here (exit {verdict.returncode}); "
+                    "its check on the pull request will say") if verdict.returncode else ""
     said = [line.strip() for line in OVERWRITE_SAID.findall(verdict.stdout or "")]
+    return said or ["deletes recent work from another pull request without saying so "
+                    "(run `python3 tools/overwrite_guard.py --body-file <description>` to see which)"], ""
+
+
+#: The longest a push waits for the guard, each of the two times it may ask.
+OVERWRITE_PUSH_SECONDS = 20.0
+
+#: Whose work a refusal of the guard names: `deletes 39 recent lines from #10534 (...`.
+OVERWRITE_NAMES = re.compile(r"^deletes \d+ recent lines from (#\d+|[0-9a-f]{7,40}) ")
+
+
+def overwrite_refusal(repo: Path, branch: str, tip: str) -> str:
+    """Why the `overwrite-guard` check will refuse a push of `tip` to `branch`,
+    and what puts it right; empty when it will not, or cannot be told.
+
+    `ship` has asked since 2026-12-14, but the check runs on every push to a
+    draft: from 2026-12-29 05:00 UTC to 2026-12-30 09:34 it was red 25 times,
+    and each was a mail to the operator over a line the author could write.
+
+    The guard is asked first as if the description said nothing. It reads only
+    what is here, and most pushes delete no recent work, so most ask GitHub
+    nothing. The description is read only for a push it would refuse.
+    """
+    if not overwrite_verdict(repo, "", tip, OVERWRITE_PUSH_SECONDS)[0]:
+        return ""
+    pr = open_pull_request(repo, branch)
+    if pr is None:
+        return ""
+    # As in `claim_refusal`: with an old copy of `main`, what others deleted
+    # looks like this task's.
+    run(("git", "-C", str(repo), "fetch", "--quiet", "origin", DEFAULT_BRANCH),
+        check=False, timeout=CLAIM_READ_SECONDS)
+    said, _ = overwrite_verdict(repo, str(pr.get("body") or ""), tip, OVERWRITE_PUSH_SECONDS)
     if not said:
-        said = ["deletes recent work from another pull request without saying so "
-                "(run `python3 tools/overwrite_guard.py --body-file <description>` to see which)"]
-    return [f"the overwrite guard refuses this: {line}" for line in said]
+        return ""
+    names = [match.group(1).lstrip("#") for match in map(OVERWRITE_NAMES.match, said) if match]
+    return (
+        f"PR #{pr['number']} {'; it '.join(line.split('. If replacing')[0] for line in said)}. "
+        "overwrite-guard refuses that on a draft too. If it is not meant, put those lines back. "
+        "If this work replaces them, say so, then push again: "
+        f"python3 tools/civvis_collab.py supersedes {' '.join(names) or '<number>'}"
+    )
 
 
 def ship_errors(repo: Path, pr: Dict[str, Any], branch: str) -> List[str]:
@@ -8774,6 +8869,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     claim.add_argument("paths", nargs="+", metavar="PATH", help="path or glob to claim")
     claim.set_defaults(func=claim_command)
+
+    supersedes = sub.add_parser(
+        "supersedes", help="say in this task's pull request whose recent work it replaces"
+    )
+    supersedes.add_argument("work", nargs="+", metavar="NUMBER",
+                            help="the pull request replaced, or a commit that had none")
+    supersedes.set_defaults(func=supersedes_command)
 
     why = sub.add_parser(
         "why", help="say which tests failed in this task's red checks, and what each said"

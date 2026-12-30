@@ -155,7 +155,7 @@ pub(super) fn append_board_note(
         .collect();
     note.push(format!(
         "war_legal={} met={:?} players=[{}]",
-        game.legal_actions(0)
+        game.legal_actions_within(0, civvis::game::ActionFamilies::DIPLOMACY)
             .iter()
             .filter(|action| declares_war(action))
             .count(),

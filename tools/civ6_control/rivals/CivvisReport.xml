@@ -29,10 +29,14 @@
     <Container ID="EloTable" Anchor="C,T" Offset="0,198" Size="478,125" Hidden="1">
       <Box Size="parent,parent" Color="23,47,63,255"/>
       <Box Offset="147,0" Size="100,125" Color="35,67,79,255"/>
-      <Label Offset="16,9" Style="FontNormal14" Color="176,194,206,255" String="PACE"/>
-      <Label Anchor="R,T" Offset="247,9" Style="FontNormal14" Color="255,207,112,255" String="YOU"/>
-      <Label Anchor="R,T" Offset="125,9" Style="FontNormal14" Color="176,194,206,255" String="PRINCE"/>
-      <Label Anchor="R,T" Offset="16,9" Style="FontNormal14" Color="176,194,206,255" String="DEITY"/>
+      <Label Offset="16,9" Style="FontNormal14" Color="176,194,206,255" ConsumeMouse="1"
+             ToolTip="Compares your current empire against median Firaxis AI benchmarks at your game speed." String="PACE"/>
+      <Label Anchor="R,T" Offset="247,9" Style="FontNormal14" Color="255,207,112,255" ConsumeMouse="1"
+             ToolTip="Your current Score, Science per turn and Culture per turn." String="YOU"/>
+      <Label Anchor="R,T" Offset="125,9" Style="FontNormal14" Color="176,194,206,255" ConsumeMouse="1"
+             ToolTip="Median Lv 4 (Prince) Firaxis AI pace at this turn (1000 Elo benchmark)." String="PRINCE"/>
+      <Label Anchor="R,T" Offset="16,9" Style="FontNormal14" Color="176,194,206,255" ConsumeMouse="1"
+             ToolTip="Median Lv 8 (Deity) Firaxis AI pace at this turn (1944 Elo benchmark)." String="DEITY"/>
       <Box Offset="12,33" Size="454,1" Color="128,215,203,80"/>
       <Label Offset="16,44" Style="FontNormal16" String="Score[NEWLINE]Science / turn[NEWLINE]Culture / turn"/>
       <Label ID="EloYou" Align="right" Anchor="R,T" Offset="247,44" Style="FontNormal16" Color="255,207,112,255" String=""/>

@@ -32,17 +32,20 @@
 //! Science clock, or a native Science seat once the racer has reached
 //! Rocketry and we hold a Spy; and we know fewer of the racer's cities than
 //! the host's public count), the passage gate's military clause is waived
-//! for every met major. Every lane the gate filters then weighs passage
+//! for every met major, and `find_the_capital_passage_gold` prices third-party
+//! met major transit borders at `FIND_CAPITAL_PASSAGE_GOLD` even when
+//! `passage-waits-past-the-opening` is off so `unseen-capital-is-unseen` and
+//! `raise_passage_ceilings` do not drop or cap the border buy at the 28 Gold
+//! book price. Every lane the gate filters then weighs passage
 //! again as it does with the gate off: the planner's six-turn trade slot,
 //! `culture-keeps-every-border-open`'s lump buys, and the live bridge's
 //! passage lane (`find-the-capital`, `siege-buys-the-passage`). The opening
 //! clause stays: no passage is bought before turn 80 Online. Once every city
 //! of the racer is known, or the chart closes for any other reason, the
-//! military clause is back. On the seat's six-turn trade slot, a waiver
-//! that frees a rival the clause would have held journals one line naming
-//! the racer and those rivals.
-//! Off, or with `denial-charts-the-racer` or `passage-waits-past-the-opening`
-//! off, nothing changes.
+//! military clause and book price are back. On the seat's six-turn trade slot,
+//! a waiver that frees a rival the clause would have held journals one line
+//! naming the racer and those rivals.
+//! Off, or with `denial-charts-the-racer` off, nothing changes.
 use super::AdvancedAi;
 use crate::game::Game;
 use crate::think;

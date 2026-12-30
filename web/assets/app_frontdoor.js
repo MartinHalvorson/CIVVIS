@@ -125,7 +125,7 @@ function fdRivalsNote(name, difficulty) {
   if (row) return FD_ESCAPE(row.blurb || "");
   const hard = (RULES?.difficulties?.[difficulty]?.order ?? 0) > (RULES?.difficulties?.prince?.order ?? 3);
   return "Each rival goes for a victory of its own and plays as well as it can." + (first && !hard
-    ? ` <div>For a first game, pick <button type="button" class="fd-link" id="fd-first-rivals">${FD_ESCAPE(first.username || first.name)}</button></div>` : "");
+    ? ` <div>For a first game, pick <button type="button" class="fd-link" title="Select a simpler scripted opponent built for a first game" id="fd-first-rivals">${FD_ESCAPE(first.username || first.name)}</button></div>` : "");
 }
 function fdSelectOptions(id) {
   return [...(fdElement(id)?.options || [])]

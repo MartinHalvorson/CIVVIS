@@ -2,46 +2,55 @@
 //!
 //! A turn settles dozens of possible order outcomes, almost all absent. In the
 //! Lua build even the fast native byte search for each one is expensive. Index
-//! only recent appends. The journal and the exact per-reader hits still span
+//! only the turn that is played. The journal and the exact per-reader hits still span
 //! the whole game. An infrequent reader scans its older gap the usual way.
 
 use super::line_hits;
-use std::collections::VecDeque;
 
 type Range = (usize, usize);
 
+/// The newest append is indexed as it comes. The rows of the turn that stand
+/// before it are indexed when a reader asks for them, as those do that settle
+/// the turn's orders on the next one's first board.
 #[derive(Default)]
 pub(super) struct Recent {
-    frames: VecDeque<Frame>,
+    /// Where the turn begins that is still played. The readers that come to
+    /// what is before are few.
+    open: usize,
+    earlier: Option<Frame>,
+    newest: Frame,
 }
 
 impl Recent {
-    pub(super) fn replace_suffix(&mut self, raw: &str, start: usize) {
-        // Keep the allocations. The changed suffix is the only part the
-        // readers that were current need to search again.
-        self.frames.truncate(1);
-        if let Some(frame) = self.frames.front_mut() {
-            frame.index(raw, start);
+    /// The text was cut, and `moved` tells where a byte went. The newest append
+    /// only moves if the last cut, which ends at `cut`, lies before it.
+    pub(super) fn follow(
+        &mut self,
+        raw: &str,
+        through: usize,
+        cut: usize,
+        moved: impl Fn(usize) -> usize,
+    ) {
+        self.open = through;
+        self.earlier = None;
+        let start = moved(self.newest.start);
+        if cut <= self.newest.start && through <= start {
+            self.newest.words = start + (self.newest.words - self.newest.start);
+            self.newest.end = raw.len();
+            self.newest.start = start;
         } else {
-            self.append(raw, start);
+            self.newest.index(raw, through, line_ends(&raw[through..]));
         }
     }
 
-    pub(super) fn append(&mut self, raw: &str, from: usize) {
-        // The opening board also settles *every* frame of the preceding
-        // turn. Keep its opening sweep, up to six replans and the new frame
-        // together until retirement replaces the suffix. A longer sequence
-        // remains correct through the ordinary scan of an expired gap.
-        if self.frames.len() == 8 {
-            self.frames.rotate_left(1);
-        } else {
-            self.frames.push_back(Frame::default());
-        }
-        self.frames.back_mut().unwrap().index(raw, from);
+    /// `ends` are the line ends of what was appended, counted from `from`.
+    pub(super) fn append(&mut self, raw: &str, from: usize, ends: Vec<usize>) {
+        self.earlier = None;
+        self.newest.index(raw, from, ends);
     }
 
     pub(super) fn hits(
-        &self,
+        &mut self,
         raw: &str,
         mut from: usize,
         needle: &str,
@@ -51,19 +60,23 @@ impl Recent {
         if needle.len() < WHOLE || needle.as_bytes().contains(&b'\n') {
             return line_hits(raw, from, needle, out);
         }
-        for frame in &self.frames {
-            if from < frame.start {
-                from = line_hits(&raw[..frame.start], from, needle, out);
-            }
-            if from == frame.start {
-                frame.hits(raw.as_bytes(), needle.as_bytes(), out);
-                from = frame.end;
-            }
+        let start = self.newest.start;
+        if from < self.open.min(start) {
+            from = line_hits(&raw[..self.open.min(start)], from, needle, out);
         }
-        if from < raw.len() {
-            return line_hits(raw, from, needle, out);
+        if from < start {
+            let open = self.open;
+            let earlier = self.earlier.get_or_insert_with(|| {
+                let mut frame = Frame::default();
+                frame.index(&raw[..start], open, line_ends(&raw[open..start]));
+                frame
+            });
+            earlier.hits(raw.as_bytes(), from, needle.as_bytes(), out);
+            from = start;
         }
-        from
+        self.newest
+            .hits(raw.as_bytes(), from, needle.as_bytes(), out);
+        self.newest.end
     }
 }
 
@@ -83,6 +96,7 @@ struct Frame {
     // one-based word indices relative to `words`.
     heads: Vec<u32>,
     previous: Vec<u32>,
+    /// Counted from `start`.
     newlines: Vec<usize>,
 }
 
@@ -109,8 +123,19 @@ fn line_break(text: &[u8]) -> Option<usize> {
     memchr::memchr(b'\n', text)
 }
 
+/// Where the lines of `text` end.
+pub(super) fn line_ends(text: &str) -> Vec<usize> {
+    let mut ends = Vec::new();
+    let mut from = 0;
+    while let Some(at) = line_break(&text.as_bytes()[from..]) {
+        ends.push(from + at);
+        from += at + 1;
+    }
+    ends
+}
+
 impl Frame {
-    fn index(&mut self, raw: &str, start: usize) {
+    fn index(&mut self, raw: &str, start: usize, newlines: Vec<usize>) {
         let bytes = &raw.as_bytes()[start..];
         self.start = start;
         self.end = raw.len();
@@ -128,28 +153,24 @@ impl Frame {
         }
         let heads = self.heads.as_mut_slice().try_into().unwrap();
         link_words(words, heads, &mut self.previous);
-        self.newlines.clear();
-        let mut from = 0;
-        while let Some(at) = line_break(&bytes[from..]) {
-            self.newlines.push(start + from + at);
-            from += at + 1;
-        }
+        self.newlines = newlines;
     }
 
-    fn hits(&self, raw: &[u8], needle: &[u8], out: &mut Vec<Range>) {
+    /// The lines from `from` on, which is where one begins.
+    fn hits(&self, raw: &[u8], from: usize, needle: &[u8], out: &mut Vec<Range>) {
         let base = out.len();
         let mut record = |hit: usize| {
             // Only the entire literal, in the original bytes, is evidence.
             if !raw[hit..self.end].starts_with(needle) {
                 return;
             }
-            let line = self.newlines.partition_point(|&nl| nl < hit);
+            let line = self.newlines.partition_point(|&nl| self.start + nl < hit);
             let start = if line == 0 {
                 self.start
             } else {
-                self.newlines[line - 1] + 1
+                self.start + self.newlines[line - 1] + 1
             };
-            let mut end = self.newlines[line];
+            let mut end = self.start + self.newlines[line];
             if raw[end - 1] == b'\r' {
                 end -= 1;
             }
@@ -163,10 +184,12 @@ impl Frame {
             let mut word = self.heads[bucket(word.try_into().unwrap())] as usize;
             while word != 0 {
                 let at = self.words + (word - 1) * 4;
-                word = self.previous[word - 1] as usize;
-                if at >= self.start + skip {
-                    record(at - skip);
+                // The words of a chain stand in it from the last to the first.
+                if at < from + skip {
+                    break;
                 }
+                word = self.previous[word - 1] as usize;
+                record(at - skip);
             }
         }
         // Different byte alignments can name the same line. Earlier calls
@@ -198,7 +221,7 @@ fn recent_and_expired_frames_match_fresh_scans() {
              \"state\" \"state\"\n\"seat\" \"seat\"\n\"combat\"\n\"gp\"\n",
             "x".repeat(n)
         ));
-        index.append(&log, starts[n]);
+        index.append(&log, starts[n], line_ends(&log[starts[n]..]));
         for needle in [
             "",
             "\"gp\"",
@@ -219,6 +242,68 @@ fn recent_and_expired_frames_match_fresh_scans() {
                 let mut got = fresh.iter().copied().take_while(|r| r.0 < from).collect();
                 assert_eq!(index.hits(&log, from, needle, &mut got), log.len());
                 assert_eq!(got, fresh, "{needle:?} from {from}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_cut_text_is_searched_as_a_fresh_one() {
+    let needles = [
+        "\"state\"",
+        "\"order_refused\"",
+        "filling",
+        "missing",
+        "\"seat\"",
+    ];
+    for skew in 0..4 {
+        for whole in [false, true] {
+            let mut index = Recent::default();
+            let mut log = format!("{}\n", "o".repeat(skew));
+            let settled = log.len();
+            let mut starts = Vec::new();
+            for n in 0..5 {
+                starts.push(log.len());
+                log.push_str(&format!(
+                    "\"order_refused\" {n}\n\"state\" {} filling\r\n\"seat\"\n",
+                    "x".repeat(300 + n)
+                ));
+                index.append(&log, starts[n], line_ends(&log[starts[n]..]));
+            }
+            // The boards of all appends but the last, or of that one as well.
+            let mut boards = Vec::new();
+            line_hits(&log, 0, "\"state\"", &mut boards);
+            boards.truncate(if whole { 5 } else { 4 });
+            let moved = |at: usize| {
+                let gone = |&(start, end): &Range| (at.min(end) - start) - 7;
+                at - boards
+                    .iter()
+                    .take_while(|b| b.0 < at)
+                    .map(gone)
+                    .sum::<usize>()
+            };
+            let mut short = log.clone();
+            for &(start, end) in boards.iter().rev() {
+                short.replace_range(start..end, "\"state\"");
+            }
+            index.follow(&short, settled, boards.last().unwrap().1, moved);
+            let newest = if whole { settled } else { moved(starts[4]) };
+            assert_eq!(index.newest.start, newest);
+            let new = short.len();
+            short.push_str("\"order_refused\"\n\"state\" filling\n");
+            index.append(&short, new, line_ends(&short[new..]));
+            for needle in needles {
+                let mut fresh = vec![];
+                line_hits(&short, 0, needle, &mut fresh);
+                for from in starts
+                    .iter()
+                    .map(|&start| moved(start))
+                    .chain([0, settled, new])
+                {
+                    let mut got = fresh.iter().copied().take_while(|r| r.0 < from).collect();
+                    assert_eq!(index.hits(&short, from, needle, &mut got), short.len());
+                    assert_eq!(got, fresh, "{needle:?} from {from}");
+                }
             }
         }
     }

@@ -3836,6 +3836,7 @@ local function operate(unit, hash, params)
 	if (hash == OP["UNITOPERATION_MOVE_TO"] or hash == OP["UNITOPERATION_SWAP_UNITS"])
 			and CivvisQueue ~= nil and CivvisClock ~= nil then
 		CivvisQueue.unitOrderAt = CivvisClock.now();
+		CivvisQueue.noteOrder();
 	end
 	if params == nil or next(params) == nil then
 		-- UnitPanel.lua:2535 calls parameterless operations with exactly two
@@ -10246,6 +10247,61 @@ CivvisMenus.upgrade_resource_cost = function(unit)
 	end, nil);
 end;
 
+-- Static GameInfo row catalogs, weak-keyed on each table object so tests that
+-- swap GameInfo tables invalidate automatically while live matches avoid
+-- tens of thousands of repeated SQLite C++ row proxy lookups per turn.
+local menuCatalogCache = setmetatable({}, { __mode = "k" });
+local menuYieldCache = setmetatable({}, { __mode = "k" });
+
+CivvisMenus.catalog = function(source, kindField)
+	if source == nil then return {}; end
+	local byField = menuCatalogCache[source];
+	if byField and byField[kindField] then return byField[kindField]; end
+	local rows, clean = { limited = {} }, true;
+	local ok = pcall(function()
+		for row in source() do
+			local kind = row[kindField];
+			if type(kind) ~= "string" then clean = false; return; end
+			rows[#rows + 1] = {
+				kind = kind,
+				hash = row.Hash,
+				index = row.Index,
+				internalOnly = row.InternalOnly == true,
+				mustPurchase = row.MustPurchase == true,
+				purchaseYield = row.PurchaseYield,
+				resourceClass = row.ResourceClassType,
+			};
+			-- What a player, or the world, may have only so many of.
+			if row.MakeTradeRoute == true or (tonumber(row.MaxPlayerInstances) or -1) >= 0
+					or (tonumber(row.MaxWorldInstances) or -1) >= 0 or (tonumber(row.MaxPerPlayer) or -1) >= 0 then
+				rows.limited[row.Hash] = true;
+			end
+		end
+	end);
+	if not clean then return {}; end
+	if ok then
+		byField = byField or {};
+		byField[kindField] = rows;
+		menuCatalogCache[source] = byField;
+	end
+	return rows;
+end;
+
+-- What a city can work on, and the field that names it.
+CivvisMenus.kinds = { Districts = "DistrictType", Buildings = "BuildingType", Units = "UnitType", Projects = "ProjectType" };
+
+CivvisMenus.yieldIndices = function(yields)
+	if yields == nil then return nil, nil; end
+	local cached = menuYieldCache[yields];
+	if cached then return cached[1], cached[2]; end
+	local gold = try(function() return yields["YIELD_GOLD"].Index; end);
+	local faith = try(function() return yields["YIELD_FAITH"].Index; end);
+	if type(gold) == "number" and type(faith) == "number" then
+		menuYieldCache[yields] = { gold, faith };
+	end
+	return gold, faith;
+end;
+
 CivvisMenus.buildable = function(city)
 	local queue = city:GetBuildQueue();
 	if queue == nil then return nil; end
@@ -10274,30 +10330,30 @@ CivvisMenus.buildable = function(city)
 		return false, nil;
 	end
 	local out = {};
-	for row in GameInfo.Districts() do
-		if not row.InternalOnly and listed(row.Hash) and startable(row.Hash) then
+	for _, row in ipairs(CivvisMenus.catalog(GameInfo and GameInfo.Districts, "DistrictType")) do
+		if not row.internalOnly and listed(row.hash) and startable(row.hash) then
 			local offered, plots = CivvisMenus.plots(
-				city, CityOperationTypes.PARAM_DISTRICT_TYPE, row.Hash);
+				city, CityOperationTypes.PARAM_DISTRICT_TYPE, row.hash);
 			out[#out + 1] = {
-				t = row.DistrictType,
-				c = try(function() return queue:GetDistrictCost(row.Index); end, -1),
-				p = try(function() return queue:GetTurnsLeft(row.DistrictType); end, -1),
+				t = row.kind,
+				c = try(function() return queue:GetDistrictCost(row.index); end, -1),
+				p = try(function() return queue:GetTurnsLeft(row.kind); end, -1),
 				-- ProductionPanel.lua reads saved work by database INDEX, not hash.
 				-- Missing accessor is unknown; it must not become zero or guessed work.
-				pr = try(function() return queue:GetDistrictProgress(row.Index); end, nil),
+				pr = try(function() return queue:GetDistrictProgress(row.index); end, nil),
 				n = offered,
 				s = plots,
 			};
 		end
 	end
-	for row in GameInfo.Buildings() do
-		if not row.MustPurchase and listed(row.Hash) and startable(row.Hash) then
+	for _, row in ipairs(CivvisMenus.catalog(GameInfo and GameInfo.Buildings, "BuildingType")) do
+		if not row.mustPurchase and listed(row.hash) and startable(row.hash) then
 			out[#out + 1] = {
-				t = row.BuildingType,
-				c = try(function() return queue:GetBuildingCost(row.Index); end, -1),
-				p = try(function() return queue:GetTurnsLeft(row.Hash); end, -1),
+				t = row.kind,
+				c = try(function() return queue:GetBuildingCost(row.index); end, -1),
+				p = try(function() return queue:GetTurnsLeft(row.hash); end, -1),
 				-- Saved work on a paused building (`saved-work-is-seen`).
-				pr = try(function() return queue:GetBuildingProgress(row.Index); end, nil),
+				pr = try(function() return queue:GetBuildingProgress(row.index); end, nil),
 			};
 		end
 	end
@@ -10307,22 +10363,22 @@ CivvisMenus.buildable = function(city)
 	local standard = tiers.STANDARD_MILITARY_FORMATION or tiers.STANDARD_FORMATION;
 	local corps = tiers.CORPS_MILITARY_FORMATION or tiers.CORPS_FORMATION;
 	local army = tiers.ARMY_MILITARY_FORMATION or tiers.ARMY_FORMATION;
-	for row in GameInfo.Units() do
-		if not row.MustPurchase then
-			local arg = row.Hash;
+	for _, row in ipairs(CivvisMenus.catalog(GameInfo and GameInfo.Units, "UnitType")) do
+		if not row.mustPurchase then
+			local arg = row.hash;
 			if standard ~= nil then
-				form.UnitType, form.MilitaryFormationType = row.Hash, standard;
+				form.UnitType, form.MilitaryFormationType = row.hash, standard;
 				arg = form;
 			end
 			if listed(arg) then
 				local can, results = startable(arg);
 				if can then
 					out[#out + 1] = {
-						t = row.UnitType,
-						c = try(function() return queue:GetUnitCost(row.Index); end, -1),
-						p = try(function() return queue:GetTurnsLeft(row.Hash); end, -1),
-						r = CivvisMenus.resource_cost(queue, row.Index, standard),
-						pr = try(function() return queue:GetUnitProgress(row.Index); end, nil),
+						t = row.kind,
+						c = try(function() return queue:GetUnitCost(row.index); end, -1),
+						p = try(function() return queue:GetTurnsLeft(row.hash); end, -1),
+						r = CivvisMenus.resource_cost(queue, row.index, standard),
+						pr = try(function() return queue:GetUnitProgress(row.index); end, nil),
 					};
 					-- `ProductionPanel.lua:2150-2172`: the results table says whether
 					-- a Corps or Army may be trained here; each tier is asked again.
@@ -10332,39 +10388,39 @@ CivvisMenus.buildable = function(city)
 						return results[CityOperationResults.CAN_TRAIN_CORPS] == true;
 					end, false);
 					if corps ~= nil and canCorps
-							and startable(formation(row.Hash, corps)) then
+							and startable(formation(row.hash, corps)) then
 						out[#out + 1] = {
-							t = row.UnitType,
+							t = row.kind,
 							f = 1,
-							c = try(function() return queue:GetUnitCorpsCost(row.Index); end, -1),
-							p = try(function() return queue:GetTurnsLeft(row.Hash, corps); end, -1),
-							r = CivvisMenus.resource_cost(queue, row.Index, corps),
+							c = try(function() return queue:GetUnitCorpsCost(row.index); end, -1),
+							p = try(function() return queue:GetTurnsLeft(row.hash, corps); end, -1),
+							r = CivvisMenus.resource_cost(queue, row.index, corps),
 						};
 					end
 					local canArmy = results ~= nil and try(function()
 						return results[CityOperationResults.CAN_TRAIN_ARMY] == true;
 					end, false);
 					if army ~= nil and canArmy
-							and startable(formation(row.Hash, army)) then
+							and startable(formation(row.hash, army)) then
 						out[#out + 1] = {
-							t = row.UnitType,
+							t = row.kind,
 							f = 2,
-							c = try(function() return queue:GetUnitArmyCost(row.Index); end, -1),
-							p = try(function() return queue:GetTurnsLeft(row.Hash, army); end, -1),
-							r = CivvisMenus.resource_cost(queue, row.Index, army),
+							c = try(function() return queue:GetUnitArmyCost(row.index); end, -1),
+							p = try(function() return queue:GetTurnsLeft(row.hash, army); end, -1),
+							r = CivvisMenus.resource_cost(queue, row.index, army),
 						};
 					end
 				end
 			end
 		end
 	end
-	for row in GameInfo.Projects() do
-		if listed(row.Hash) and startable(row.Hash) then
+	for _, row in ipairs(CivvisMenus.catalog(GameInfo and GameInfo.Projects, "ProjectType")) do
+		if listed(row.hash) and startable(row.hash) then
 			out[#out + 1] = {
-				t = row.ProjectType,
-				c = try(function() return queue:GetProjectCost(row.Index); end, -1),
-				p = try(function() return queue:GetTurnsLeft(row.ProjectType); end, -1),
-				pr = try(function() return queue:GetProjectProgress(row.Index); end, nil),
+				t = row.kind,
+				c = try(function() return queue:GetProjectCost(row.index); end, -1),
+				p = try(function() return queue:GetTurnsLeft(row.kind); end, -1),
+				pr = try(function() return queue:GetProjectProgress(row.index); end, nil),
 			};
 		end
 	end
@@ -10372,8 +10428,7 @@ CivvisMenus.buildable = function(city)
 end;
 
 CivvisMenus.purchasable = function(city)
-	local gold = try(function() return GameInfo.Yields["YIELD_GOLD"].Index; end);
-	local faith = try(function() return GameInfo.Yields["YIELD_FAITH"].Index; end);
+	local gold, faith = CivvisMenus.yieldIndices(GameInfo and GameInfo.Yields);
 	if gold == nil or faith == nil then return nil; end
 	local wallet = try(function() return city:GetGold(); end);
 	if wallet == nil then return nil; end
@@ -10421,8 +10476,8 @@ CivvisMenus.purchasable = function(city)
 	-- Faith elsewhere. A missing owner leaves the engine menu intact.
 	local owner = cfg.Hotseat == true and try(function() return city:GetOwner(); end) or nil;
 	local unitPrice = priceReader(CityCommandTypes.PARAM_UNIT_TYPE);
-	for row in GameInfo.Units() do
-		local hash, currency = row.Hash, row.PurchaseYield;
+	for _, row in ipairs(CivvisMenus.catalog(GameInfo and GameInfo.Units, "UnitType")) do
+		local hash, currency = row.hash, row.purchaseYield;
 		local g, f = nil, nil;
 		if currency == "YIELD_GOLD" then
 			g = unitPrice(hash, gold);
@@ -10431,13 +10486,13 @@ CivvisMenus.purchasable = function(city)
 			f = unitPrice(hash, faith);
 		end
 		if (g ~= nil or f ~= nil)
-			and (owner == nil or not CivvisHotseatSpreaderRefused(owner, city, row.UnitType)) then
-			record(row.UnitType, g, f);
+			and (owner == nil or not CivvisHotseatSpreaderRefused(owner, city, row.kind)) then
+			record(row.kind, g, f);
 		end
 	end
 	local buildingPrice = priceReader(CityCommandTypes.PARAM_BUILDING_TYPE);
-	for row in GameInfo.Buildings() do
-		local hash, currency = row.Hash, row.PurchaseYield;
+	for _, row in ipairs(CivvisMenus.catalog(GameInfo and GameInfo.Buildings, "BuildingType")) do
+		local hash, currency = row.hash, row.purchaseYield;
 		local g, f = nil, nil;
 		if currency == "YIELD_GOLD" then
 			g = buildingPrice(hash, gold);
@@ -10445,14 +10500,14 @@ CivvisMenus.purchasable = function(city)
 		if currency == "YIELD_FAITH" or buildingFaith(hash) == true then
 			f = buildingPrice(hash, faith);
 		end
-		record(row.BuildingType, g, f);
+		record(row.kind, g, f);
 	end
 	local districtPrice = priceReader(CityCommandTypes.PARAM_DISTRICT_TYPE);
-	for row in GameInfo.Districts() do
-		if not row.InternalOnly then
-			record(row.DistrictType,
-				districtPrice(row.Hash, gold),
-				districtPrice(row.Hash, faith));
+	for _, row in ipairs(CivvisMenus.catalog(GameInfo and GameInfo.Districts, "DistrictType")) do
+		if not row.internalOnly then
+			record(row.kind,
+				districtPrice(row.hash, gold),
+				districtPrice(row.hash, faith));
 		end
 	end
 	return out;
@@ -10865,18 +10920,19 @@ function CivvisK.routeSurvey(player, pid, pause)
 			yields = yields, total = total,
 		};
 	end
+	local allClean = true;
 	for i = 1, #origins do
 		-- The shortlist can omit a real route, including when a yield read
 		-- fails. Only explicit denials throughout the survey prove an empty menu.
 		origin, options, denied, complete = origins[i], {}, false, true;
 		for j = 1, #owners do
 			owner = owners[j];
-			if not owner.whole or owner.id < 0 then complete = false; end
+			if not owner.whole or owner.id < 0 then complete, allClean = false, false; end
 			for k = 1, #owner.cities do
 				city = owner.cities[k];
 				if owner.id ~= pid or city.id ~= origin.id then
 					if pause then pause(); end
-					if not CivvisK.attempt(ask) then complete = false; break; end
+					if not CivvisK.attempt(ask) then complete, allClean = false, false; break; end
 				end
 			end
 		end
@@ -10887,7 +10943,7 @@ function CivvisK.routeSurvey(player, pid, pause)
 			survey.options[#survey.options + 1] = options[k];
 		end
 	end
-	return survey;
+	return survey, allClean;
 end
 
 function CivvisK.routeOptions(player, pid, cities, tradeRoutes)
@@ -10913,11 +10969,208 @@ function CivvisK.wallSeconds()
 	return t and t > 0 and t < math.huge and t or nil;
 end
 
+-- Stub-safe numeric and boolean probes for intra-turn `readAhead` fingerprints.
+-- A test stub metatable answers table values rather than numbers or booleans.
+local function aheadNum(fn, fallback)
+	local ok, v = pcall(fn);
+	if ok and type(v) == "number" and v == v then return v; end
+	return fallback;
+end
+
+local function aheadBool(fn)
+	local ok, v = pcall(fn);
+	if ok and type(v) == "boolean" then return v and "1" or "0"; end
+	return "?";
+end
+
+function CivvisK.empireMenuStamps(player, cities)
+	local parts = { "C", table.concat(cities, ",") };
+	local unitCoords = {};
+	if player and player.GetUnits ~= nil then
+		pcall(function()
+			local units = player:GetUnits();
+			if units == nil or units.Members == nil then return; end
+			for _, u in units:Members() do
+				local uid = aheadNum(function() return u:GetID(); end, nil);
+				if uid == nil then break; end
+				local ut = aheadNum(function() return u.GetUnitType and u:GetUnitType() or u:GetType(); end, -1);
+				local charges = aheadNum(function() return u:GetBuildCharges(); end, -1);
+				local form = aheadNum(function() return u:GetMilitaryFormation(); end, -1);
+				parts[#parts + 1] = string.format("u%d:%d:%d:%d", uid, ut, charges, form);
+				local ux = aheadNum(function() return u:GetX(); end, nil);
+				local uy = aheadNum(function() return u:GetY(); end, nil);
+				if ux ~= nil and uy ~= nil then
+					unitCoords[#unitCoords + 1] = { id = uid, x = ux, y = uy };
+				end
+			end
+		end);
+	end
+	if player and player.GetTechs ~= nil then
+		local techs = try(function() return player:GetTechs(); end);
+		if techs ~= nil then
+			parts[#parts + 1] = "T" .. aheadNum(function() return techs:GetNumTechsResearched(); end, -1)
+				.. ":" .. aheadNum(function() return techs:GetResearchingTech(); end, -1);
+		end
+	end
+	if player and player.GetCulture ~= nil then
+		local culture = try(function() return player:GetCulture(); end);
+		if culture ~= nil then
+			parts[#parts + 1] = "V" .. aheadNum(function() return culture:GetNumCivicsCompleted(); end, -1)
+				.. ":" .. aheadNum(function() return culture:GetProgressingCivic(); end, -1)
+				.. ":" .. aheadNum(function() return culture:GetCurrentGovernment(); end, -1);
+			local slots = aheadNum(function() return culture:GetNumPolicySlots(); end, 0);
+			for s = 0, math.min(slots, 32) - 1 do
+				parts[#parts + 1] = "p" .. aheadNum(function() return culture:GetSlotPolicy(s); end, -1);
+			end
+		end
+	end
+	if player and player.GetResources ~= nil then
+		local res = try(function() return player:GetResources(); end);
+		if res ~= nil then
+			for _, row in ipairs(CivvisMenus.catalog(GameInfo and GameInfo.Resources, "ResourceType")) do
+				if row.resourceClass == "RESOURCECLASS_STRATEGIC" and type(row.index) == "number" then
+					parts[#parts + 1] = "r" .. row.index .. ":" .. aheadNum(function() return res:GetResourceAmount(row.index); end, -1);
+				end
+			end
+		end
+	end
+	local routeBase = table.concat(parts, "|");
+	-- The last Trader, the Government Plaza or a wonder leaves the menus of the
+	-- other cities as soon as one city works on it.
+	pcall(function()
+		for _, city in player:GetCities():Members() do
+			local hash = city:GetBuildQueue():GetCurrentProductionTypeHash();
+			for name, field in pairs(CivvisMenus.kinds) do
+				local limited = CivvisMenus.catalog(GameInfo and GameInfo[name], field).limited;
+				if limited and limited[hash] then
+					parts[#parts + 1] = "w" .. city:GetID() .. ":" .. hash;
+				end
+			end
+		end
+	end);
+	local buildBase = table.concat(parts, "|");
+	local goldBal = aheadNum(function() return player:GetTreasury():GetGoldBalance(); end, -1);
+	local faithBal = aheadNum(function() return player:GetReligion():GetFaithBalance(); end, -1);
+	return buildBase, string.format("%s|G%.2f|F%.2f", buildBase, goldBal, faithBal), unitCoords, routeBase;
+end
+
+function CivvisK.cityMenuStamp(city, unitCoords)
+	if city == nil then return nil; end
+	local cid = aheadNum(function() return city:GetID(); end, nil);
+	if cid == nil then return nil; end
+	local cx = aheadNum(function() return city:GetX(); end, -999);
+	local cy = aheadNum(function() return city:GetY(); end, -999);
+	local pop = aheadNum(function() return city:GetPopulation(); end, -1);
+	local queue = try(function() return city:GetBuildQueue(); end);
+	local qHash = queue and aheadNum(function() return queue:GetCurrentProductionTypeHash(); end, -1) or -2;
+	local qSize = queue and aheadNum(function() return queue:GetSize(); end, -1) or -2;
+	local qTurns = queue and aheadNum(function() return queue:GetTurnsLeft(); end, -1) or -2;
+	local qProg = queue and aheadNum(function() return queue:GetProgress(); end, -1) or -2;
+	local yProd = aheadNum(function() return city:GetYield(YieldTypes and YieldTypes.PRODUCTION or 1); end, -1);
+	local yFood = aheadNum(function() return city:GetYield(YieldTypes and YieldTypes.FOOD or 0); end, -1);
+	local happy = aheadNum(function() return city:GetGrowth():GetHappinessNonFoodYieldModifier(); end, -999);
+	local dNum = aheadNum(function() return city:GetDistricts():GetNumDistricts(); end, -1);
+	local dAllow = aheadNum(function() return city:GetDistricts():GetNumAllowedDistricts(); end, -1);
+	local govType = aheadNum(function() return city:GetAssignedGovernor():GetType(); end, -1);
+	local govEst = aheadBool(function() return city:GetAssignedGovernor():IsEstablished(); end);
+	local pCount = -1;
+	if Map and type(Map.GetCityPlots) == "function" then
+		local plots = try(function() return Map.GetCityPlots():GetPurchasedPlots(city); end);
+		if type(plots) == "table" then pCount = #plots; end
+	end
+	local bCount, bPillaged = 0, 0;
+	if city.GetBuildings ~= nil then
+		local blds = try(function() return city:GetBuildings(); end);
+		if blds ~= nil and type(blds.HasBuilding) == "function" then
+			for _, row in ipairs(CivvisMenus.catalog(GameInfo and GameInfo.Buildings, "BuildingType")) do
+				if type(row.index) == "number" and aheadBool(function() return blds:HasBuilding(row.index); end) == "1" then
+					bCount = bCount + 1;
+					if aheadBool(function() return blds:IsPillaged(row.index); end) == "1" then
+						bPillaged = bPillaged + 1;
+					end
+				end
+			end
+		end
+	end
+	local parts = {
+		string.format("%d:%d:%d:%d|%d:%d:%d:%.1f|%.2f:%.2f:%d|%d:%d:%d:%s:%d:%d:%d",
+			cid, cx, cy, pop, qHash, qSize, qTurns, qProg, yProd, yFood, happy,
+			dNum, dAllow, govType, govEst, pCount, bCount, bPillaged),
+	};
+	-- Any unit standing on or within 3 plots of this city can block/unblock a
+	-- spawn plot (`CanStartCommand` purchase) or district site (`CanProduce`).
+	for i = 1, #unitCoords do
+		local u = unitCoords[i];
+		if math.abs(u.x - cx) <= 3 and math.abs(u.y - cy) <= 3 then
+			parts[#parts + 1] = string.format("%d@%d,%d", u.id, u.x, u.y);
+		end
+	end
+	return table.concat(parts, ";");
+end
+
+function CivvisK.routeStamp(player, pid, active, base)
+	if type(pid) ~= "number" or player == nil then return nil; end
+	local trade = try(function() return player:GetTrade(); end);
+	if trade == nil then return nil; end
+	local cap = aheadNum(function() return trade:GetOutgoingRouteCapacity(); end, nil);
+	if cap == nil then return nil; end
+	local parts = { string.format("R%d:%d:%d|%s", pid, active, cap, base or "") };
+	for _, tag in ipairs({ "FOOD", "PRODUCTION", "GOLD", "SCIENCE", "CULTURE", "FAITH" }) do
+		local idx = YieldTypes and YieldTypes[tag];
+		if type(idx) == "number" then
+			parts[#parts + 1] = string.format("%.3f", aheadNum(function() return trade:GetInternationalYieldModifier(idx); end, 1));
+		end
+	end
+	local okOwn = pcall(function()
+		for _, city in player:GetCities():Members() do
+			local routes = city:GetTrade():GetOutgoingRoutes() or {};
+			for i = 1, #routes do
+				local r = routes[i];
+				parts[#parts + 1] = string.format("o%s>%s:%s",
+					tostring(r.OriginCityID or city:GetID()),
+					tostring(r.DestinationCityPlayer or -1),
+					tostring(r.DestinationCityID or -1));
+			end
+		end
+	end);
+	if not okOwn then return nil; end
+	local diplo = player.GetDiplomacy and try(function() return player:GetDiplomacy(); end) or nil;
+	local players = try(function() return Game.GetPlayers(); end);
+	if type(players) ~= "table" then return nil; end
+	for _, other in ipairs(players) do
+		local oid = aheadNum(function() return other:GetID(); end, nil);
+		if oid == nil or oid < 0 then return nil; end
+		local war = (oid ~= pid and diplo) and aheadBool(function() return diplo:IsAtWarWith(oid); end) or "0";
+		local ob = (oid ~= pid and diplo) and aheadBool(function() return diplo:HasOpenBordersFrom(oid); end) or "0";
+		local ally = (oid ~= pid and diplo) and aheadNum(function() return diplo:GetAllianceType(oid); end, -1) or -1;
+		parts[#parts + 1] = string.format("P%d:%s:%s:%d", oid, war, ob, ally);
+		local whole = CivvisK.attempt(function()
+			for _, city in other:GetCities():Members() do
+				local cid = aheadNum(function() return city:GetID(); end, nil);
+				local cx = aheadNum(function() return city:GetX(); end, nil);
+				local cy = aheadNum(function() return city:GetY(); end, nil);
+				if cid == nil or cx == nil or cy == nil then error("incomplete city"); end
+				local rev = oid == pid and "1" or aheadBool(function()
+					return PlayersVisibility[pid]:IsRevealed(cx, cy) == true;
+				end);
+				local dNum = oid == pid and aheadNum(function() return city:GetDistricts():GetNumDistricts(); end, -1) or 0;
+				parts[#parts + 1] = string.format("c%d:%d,%d:%s:%d", cid, cx, cy, rev, dNum);
+			end
+		end);
+		if not whole then return nil; end
+	end
+	return table.concat(parts, "|");
+end
+
 -- The slow parts of the coming board, 16 ms a draw and 32 once they have taken
 -- 0.8 s, like the terrain (`exportTiles`): the routes, and what each city can
 -- build and buy (about 2 ms a city at turn 88). Orders wait for the board, so
 -- nothing of ours changes in between. Runs inside `CivvisTiles.openBoard`; where
 -- that could not make a thread, the board reads everything itself as before.
+--
+-- Across intra-turn replan frames of the same `read.open` turn session, reuse
+-- `routeSurvey` and per-city `buildable`/`purchasable` menus whenever their
+-- host legality and price inputs have not changed since the earlier look.
 function CivvisK.readAhead(player)
 	local read = CivvisTiles.reading;
 	if read == nil then return; end
@@ -10929,6 +11182,13 @@ function CivvisK.readAhead(player)
 		end
 	end);
 	if not listed then return; end
+	local open = type(read.open) == "table" and read.open or nil;
+	local cache = open and open.aheadCache;
+	if open and (type(cache) ~= "table" or cache.seat ~= open.seat or cache.turn ~= read.turn) then
+		cache = { seat = open.seat, turn = read.turn, menus = {} };
+		open.aheadCache = cache;
+	end
+	local buildBase, buyBase, unitCoords, routeBase = CivvisK.empireMenuStamps(player, cities);
 	-- Count the tail of the map scan against this same draw.
 	local asked = 0;
 	-- `weight` is in pairs of cities. The clock is read after every 16.
@@ -10945,15 +11205,41 @@ function CivvisK.readAhead(player)
 		asked = 0;
 	end
 	if try(function() return player:GetTrade():GetOutgoingRouteCapacity() > active; end, false) then
-		read.routes = CivvisK.routeSurvey(player, read.open.seat, pause);
-		asked = 0;
+		local rStamp = cache and CivvisK.routeStamp(player, open.seat, active, routeBase) or nil;
+		if cache and rStamp ~= nil and cache.routeStamp == rStamp and cache.routes ~= nil then
+			read.routes = cache.routes;
+		else
+			local survey, clean = CivvisK.routeSurvey(player, read.open.seat, pause);
+			read.routes = survey;
+			asked = 0;
+			if cache and rStamp ~= nil and clean and survey ~= nil then
+				cache.routeStamp, cache.routes = rStamp, survey;
+			end
+		end
 	end
 	read.menus = {};
 	for _, id in ipairs(cities) do
+		local city = try(function() return player:GetCities():FindID(id); end);
+		local cStamp = cache and CivvisK.cityMenuStamp(city, unitCoords) or nil;
+		local entry = (cache and cStamp ~= nil) and cache.menus[id] or nil;
 		local menus = {};
 		for _, name in ipairs({ "buildable", "purchasable" }) do
-			pause(16);
-			menus[name] = try(function() return CivvisMenus[name](player:GetCities():FindID(id)); end);
+			local fn = CivvisMenus[name];
+			local fullStamp = cStamp and ((name == "buildable" and buildBase or buyBase) .. "#" .. cStamp);
+			if entry and entry[name] ~= nil and entry[name .. "Stamp"] == fullStamp and entry[name .. "Fn"] == fn then
+				menus[name] = entry[name];
+			else
+				pause(16);
+				local built = try(function() return fn(city); end);
+				menus[name] = built;
+				if cache and fullStamp ~= nil and built ~= nil then
+					entry = entry or {};
+					entry[name] = built;
+					entry[name .. "Stamp"] = fullStamp;
+					entry[name .. "Fn"] = fn;
+					cache.menus[id] = entry;
+				end
+			end
 		end
 		read.menus[id] = menus;
 	end
@@ -20497,6 +20783,22 @@ end;
 -- `HotseatAiPeaceAcceptMisses` (default 2) misses that war goes back to the
 -- offer back above. Off with `HotseatAiPeaceAccepts = false`.
 --
+-- ★★ A DEAL OF OURS BESIDE THEIRS IS NO REASON TO WAIT. Hotseat
+-- rhai5-ffa-20261230T043713Z: Korea declared on seat 9 at turn 56 and at 66,
+-- the first turn the engine makes peace, sent it peace for nothing. The
+-- engine also reads a deal from us to them as pending beside an AI's fresh
+-- offer, with no item in it (`seatBoard` knows it for no proposal of ours),
+-- so the arm withdrew that empty deal, which closed Korea's offer with it,
+-- and proposed peace instead. Korea countered, that ask then stood pending
+-- beside every later package, and the war ran to turn 105 and cost a town.
+-- An accept goes through all the same: `seatAcceptAi` never waited, and of
+-- the 89 AI trade deals the seats of the league tables of 2026-12-30 accepted
+-- with a deal of ours pending 86 landed; in the one game whose
+-- `DiplomacyDeals.log` was kept the engine enacts all 27.
+-- So their package is accepted whatever of ours is pending, and an ask of
+-- ours still pending once the war is over is withdrawn
+-- (`CivvisHotseatAiPeaceTick`). Off with `HotseatAiPeaceOverOurs = false`.
+--
 -- ★★ NOT INSIDE THE WAR'S FIRST TEN TURNS. The engine makes no peace in a
 -- war's first turns (10 in the shipped `DIPLOMACY_WAR_MIN_TURNS`). Hotseat
 -- rhai5-match-20261218T054224Z: Khmer declared on the Culture seat at turn
@@ -20562,9 +20864,9 @@ CivvisHotseatAiPeace = function(player, pid, subject, turn)
 	local ours, theirsLeft = CivvisTrade.aiPeacePair(pid, subject);
 	row.ours_pending = ours;
 	local accepting = CivvisTrade.aiPeaceAccepts(subject);
-	-- Their package as it stands, when nothing of ours stands in the way.
-	if accepting and not ours and theirsLeft then
-		local sent, why = CivvisTrade.aiPeaceAccept(pid, subject, turn);
+	-- Their package as it stands, over any deal of ours beside it.
+	if accepting and theirsLeft and (not ours or cfg.HotseatAiPeaceOverOurs ~= false) then
+		local sent, why = CivvisTrade.aiPeaceAccept(pid, subject, turn, ours);
 		if sent then
 			row.phase = "accepted";
 			emit("peace_ai_offer", row);
@@ -20759,11 +21061,12 @@ end;
 -- Accept their pending package as it stands, as `seatSend` accepts a seat's
 -- deal: our OUTGOING copy of it (`seatMirror`, or the INCOMING copy when
 -- that is where it reached us), then ACCEPTED. True once sent; else why not.
-CivvisTrade.aiPeaceAccept = function(pid, subject, turn)
+-- `ours`: a deal of ours was pending beside it.
+CivvisTrade.aiPeaceAccept = function(pid, subject, turn, ours)
 	local sent, why = CivvisTrade.aiAcceptSend(pid, subject);
 	if not sent then return false, why; end
 	CivvisTrade.aiPeaceAccepted = CivvisTrade.aiPeaceAccepted or {};
-	CivvisTrade.aiPeaceAccepted[subject] = { turn = turn };
+	CivvisTrade.aiPeaceAccepted[subject] = { turn = turn, ours = ours or nil };
 	return true;
 end;
 -- The send itself, no session: an AI's pending deal to us, accepted as it
@@ -21020,8 +21323,15 @@ CivvisHotseatAiPeaceTick = function(player, pid, turn)
 			local accepted = CivvisTrade.aiPeaceAccepted ~= nil and CivvisTrade.aiPeaceAccepted[subject] or nil;
 			if accepted ~= nil and (not atWar or turn > accepted.turn) then
 				CivvisTrade.aiPeaceAccepted[subject] = nil;
-				emit("peace_ai_offer", { turn = turn, target = subject, accepted_turn = accepted.turn,
-					phase = atWar and "accept_missed" or "accept_landed" });
+				local row = { turn = turn, target = subject, accepted_turn = accepted.turn,
+					phase = atWar and "accept_missed" or "accept_landed" };
+				-- The peace settles the ask of ours it was accepted over.
+				if not atWar and accepted.ours and (CivvisTrade.aiPeacePair(pid, subject)) then
+					row.withdrawn = CivvisK.attempt(function()
+						DealManager.SendWorkingDeal(DealProposalAction.CLOSED, pid, subject);
+					end) == true;
+				end
+				emit("peace_ai_offer", row);
 				if atWar then
 					CivvisTrade.aiPeaceAcceptMissed = CivvisTrade.aiPeaceAcceptMissed or {};
 					CivvisTrade.aiPeaceAcceptMissed[subject] =
@@ -24354,6 +24664,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 	-- `FriendshipAsksNeutral` (`friendship-asks-the-neutral`): a Neutral rival
 	-- is asked too. That ask has its own clock and its own reason, so a
 	-- refusal does not hold back the ask of a rival Friendly the next turn.
+	-- `FriendshipAsksEmbattled` (`friendship-asks-the-embattled`): the planner
+	-- also asks an Unfriendly rival that is at war with another person.
 	if kind == "friendship" then
 		local diplomacy = try(function() return player:GetDiplomacy(); end);
 		if diplomacy == nil then return false, "no_diplomacy"; end
@@ -24373,7 +24685,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			return row ~= nil and row.StateType or nil;
 		end);
 		local neutralAsk = state == "DIPLO_STATE_NEUTRAL" and cfg.FriendshipAsksNeutral == true;
-		if state ~= nil and state ~= "DIPLO_STATE_FRIENDLY" and not neutralAsk then
+		local coldAsk = state == "DIPLO_STATE_UNFRIENDLY" and cfg.FriendshipAsksEmbattled == true;
+		if state ~= nil and state ~= "DIPLO_STATE_FRIENDLY" and not neutralAsk
+				and not coldAsk then
 			return false, "friendship_not_friendly";
 		end
 		-- Our gift's session with this rival is still open: a second one beside
@@ -24381,14 +24695,16 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		if CivvisTrade.sessionThisTurn(subject, turn, "borders") then
 			return false, "friendship_deal_open";
 		end
-		local key = (neutralAsk and "DECLARE_FRIEND_NEUTRAL" or "DECLARE_FRIEND") .. subject;
+		local key = ((neutralAsk or coldAsk) and "DECLARE_FRIEND_NEUTRAL" or "DECLARE_FRIEND")
+			.. subject;
 		local asked = peaceAsked[key];
 		if asked ~= nil and (turn - asked) < (cfg.PeaceRetryTurns or 5) then
 			return false, "friendship_cooldown";
 		end
 		local ok = CivvisTrade.visit(pid, subject, "DECLARE_FRIEND", turn);
 		if ok then peaceAsked[key] = turn; end
-		return ok, ok and (neutralAsk and "friendship_asked_neutral" or "friendship_asked") or "throw";
+		return ok, ok and (neutralAsk and "friendship_asked_neutral"
+			or coldAsk and "friendship_asked_unfriendly" or "friendship_asked") or "throw";
 	end
 
 	-- See `CivvisAllianceStep`: the planner's alliance, on a Diplomatic seat.
@@ -38358,7 +38674,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	awaiting.frame = CivvisFrames.current;
 	CivvisFrames.requested = false;
 	CivvisFrames.contact = nil;
-	awaiting.done = false;
+	awaiting.done, awaiting.carriedOut = false, nil;
 	awaiting.polls = 0;
 	awaiting.peekWake = false;
 	awaiting.ticks = 0;
@@ -38751,6 +39067,8 @@ local function applyOrders(player, pid, turn, rows)
 	if cfg.SoloSeat == true and awaiting.source == "civvis" and not awaiting.peekWake and #rows > 0 then
 		emit("orders_dispatch", { turn = turn, frame = awaiting.frame or 0, seen = #rows });
 	end
+	-- Orders for cities and research need the same draw as the units' do.
+	CivvisQueue.noteOrder();
 	-- `--watch`: the watch context reads the board before the frame lands.
 	CivvisPace.batch(pid, turn, "before", rows);
 	-- Consume only the recognized batch directive. Attach the policy to the
@@ -40130,7 +40448,7 @@ local function beginTurn(player, pid, turn)
 	awaiting.ticks = 0;
 	awaiting.polls = 0;
 	awaiting.peekWake = false;
-	awaiting.done = false;
+	awaiting.done, awaiting.carriedOut = false, nil;
 	awaiting.source = "pending";
 	awaiting.openingPathWait = 0;
 	awaiting.frame = 0;
@@ -41734,6 +42052,14 @@ CivvisQueue.unitsSettling = function(turn, now)
 	if type(now) ~= "number" or type(at) ~= "number" or now ~= now or now < at then return false; end
 	local since = now - at;
 	if since >= (tonumber(cfg.HotseatOrderSettleSeconds) or 0.15) then return false; end
+	-- A Single Player rival does not send End Turn itself: CivvisSoloMark.lua ends
+	-- its turn behind a script of ours that the core runs after every order. So the
+	-- first draw that finds the core idle is late enough. Half of all rival turns
+	-- waited out the whole 0.15 s, 0.16 s at the median (700 turns, 2026-12-29).
+	if cfg.SoloSeat == true then
+		if CivvisQueue.ordersDone() then return false; end
+		awaiting.carriedOut = nil;
+	end
 	local held = CivvisQueue.settleHeld;
 	if held == nil or held.turn ~= turn then
 		held = { turn = turn, n = 0 };
@@ -43864,6 +44190,35 @@ end
 -- wins. The Heartbeat's peek pulse reads the same rule.
 CivvisQueue.peekSeconds = function()
 	return tonumber(cfg.OrdersPeekSeconds) or (cfg.HotseatFastTurns == true and 0.02) or 0.05;
+end;
+-- Single Player (CivvisSoloSeat.lua): whether Civ VI has done what this seat last
+-- asked for. It takes a request up only when the script is done, so an idle core
+-- means nothing before the next draw (`beats`). ActionPanel.lua asks the same of
+-- `UI.IsProcessingMessages` before it ends a turn.
+CivvisQueue.noteOrder = function()
+	local beats = cfg.SoloSeat == true and CivvisSolo ~= nil and CivvisSolo.beats;
+	if type(beats) ~= "number" then return; end
+	local open = ExposedMembers.CivvisSoloOpen;
+	local inPeek = type(open) == "table" and open.polling == true;
+	-- A peek has counted itself. After any other event one more can follow
+	-- within the same draw.
+	CivvisQueue.orderBeat = beats + (inPeek and 0 or 1);
+end;
+CivvisQueue.ordersDone = function()
+	return CivvisSolo.beats > (CivvisQueue.orderBeat or 0)
+		and try(function() return UI.IsGameCoreBusy() or UI.IsProcessingMessages(); end, true) == false;
+end;
+-- True once for each answer, on the first peek that finds its orders carried out.
+-- The seat looks at the board again, or ends its turn, on that peek and not on the
+-- next fifth one, 0.12 s apart at 120 Hz and 0.17 s at 60. What counts ticks
+-- (`OrderQueueMaxTicks`) keeps its pace: not while an order is queued or watched.
+CivvisQueue.carriedOut = function()
+	if not awaiting.done or awaiting.carriedOut or CivvisQueue.pendingCount() > 0
+			or not CivvisQueue.ordersDone() then
+		return false;
+	end
+	awaiting.carriedOut = true;
+	return true;
 end;
 CivvisQueue.ordersLanded = function()
 	if cfg.Play == false or not cfg.CivvisDecides or awaiting.done

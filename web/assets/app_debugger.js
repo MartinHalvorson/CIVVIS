@@ -1595,7 +1595,7 @@ async function debugDrawSaves() {
   list.innerHTML = saves.length
     ? saves.slice(0, 10).map(save =>
         `<div class="dbg-line"><span style="flex:1;width:auto;color:inherit"><b>${escapeAttr(save.name)}</b> · turn ${escapeAttr(String(save.turn))}</span>` +
-        `<button data-dbg-load="${escapeAttr(save.name)}">Load</button></div>`).join("")
+        `<button data-dbg-load="${escapeAttr(save.name)}" title="Load this saved turn snapshot">Load</button></div>`).join("")
     : `<p>Nothing saved yet.</p>`;
 }
 
@@ -1835,7 +1835,7 @@ function debugBuildBar() {
       <div class="dbg-grid" id="dbg-category-list"></div>
       <label><input type="checkbox" data-dbg-field="important"> Any important event</label>
       <label><input type="checkbox" data-dbg-field="every_seat"> Every civilization’s events, not only mine</label>
-      <div class="dbg-line"><button data-dbg="break-clear">Clear all</button></div>
+      <div class="dbg-line"><button data-dbg="break-clear" title="Clear all active debugger breakpoints">Clear all</button></div>
     </div>`;
   document.body.appendChild(bar);
   debugBar = bar;
@@ -4503,7 +4503,7 @@ function strangeResultDraw(fate) {
       `<strong class="sr-title">${escapeAttr(fate.title)}</strong>` +
       (fate.verdict ? `<span class="sr-verdict">${escapeAttr(fate.verdict)}</span>` : "") +
       `<span class="sr-meta">Turn ${fate.turn} · Score ${count(me.score)} · ${count(cityCount)} ${cityCount === 1 ? "city" : "cities"}</span>` +
-      `<div class="sr-actions"><button type="button" data-sr="map">View map</button>` +
+      `<div class="sr-actions"><button type="button" data-sr="map" title="Hide this result card and inspect the finished map">View map</button>` +
       `<button type="button" data-sr="close">Close</button></div>`;
     chip.textContent = `${fate.how === "won" ? "★" : "✕"} ${fate.kicker} · turn ${fate.turn}`;
     chip.title = "Show this world’s result again";

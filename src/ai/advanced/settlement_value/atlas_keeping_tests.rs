@@ -208,3 +208,161 @@ fn a_kept_site_is_valued_again_when_malis_centers_begin_to_pay() {
         assert_eq!(after, ai.settlement_static_value_uncached(&game, 0, site));
     }
 }
+
+/// `game` as the live bridge would lay it out again: every city but `pid`'s
+/// under another number, on the board and on the tiles it holds.
+fn renumbered(game: &Game, pid: usize) -> Game {
+    let mut again = game.clone();
+    let rivals: Vec<u32> = (game.cities.values())
+        .filter(|city| city.owner != pid)
+        .map(|city| city.id)
+        .collect();
+    let number = |id: u32| 2_000 - id;
+    for &id in &rivals {
+        again.renumber_city(id, number(id));
+    }
+    let plots: Vec<Pos> = game.map.tiles.keys().copied().collect();
+    for plot in plots {
+        let holder = game.map.tiles[&plot].owner_city;
+        if let Some(id) = holder.filter(|id| rivals.contains(id)) {
+            again.map.tiles.get_mut(&plot).unwrap().owner_city = Some(number(id));
+        }
+    }
+    again
+}
+
+/// A controller that keeps an atlas, and one lookup of every site of `game`.
+fn keeper(game: &Game) -> AdvancedAi {
+    let mut ai = AdvancedAi::new();
+    ai.wonder_adjacent_sites_2 = true;
+    ai.coastal_city_sites_2 = true;
+    ai.settlement_atlas.borrow_mut().production_preview = true;
+    assert!(kept_and_right(&ai, game) == 0);
+    ai
+}
+
+/// How many sites the atlas kept when it met `game`. Every site it answers
+/// for is worth what the site derives afresh.
+fn kept_and_right(ai: &AdvancedAi, game: &Game) -> usize {
+    let sites: Vec<Pos> = game.map.tiles.keys().copied().collect();
+    ai.settlement_atlas_values(game, 0, &sites[..1]);
+    let kept = ai.settlement_atlas.borrow().values.len() - 1;
+    ai.settlement_atlas_values(game, 0, &sites);
+    let bare: Vec<(Pos, Option<f64>)> = sites.iter().map(|&at| (at, None)).collect();
+    for (at, fresh) in ai.settlement_static_values_uncached(game, 0, &bare) {
+        let answer = ai.settlement_atlas_value(game, 0, at);
+        assert_eq!(
+            answer.to_bits(),
+            fresh.whole.to_bits(),
+            "the site at {at:?}"
+        );
+    }
+    kept
+}
+
+/// The live bridge numbers the rivals' cities afresh at every look at the
+/// board. No site is worth another figure for that, so all are kept.
+#[test]
+fn sites_are_kept_when_the_rivals_cities_are_renumbered() {
+    let (game, _) = played(3_770_005, SettlementAtlasTest::default());
+    let mut game = game.player_decision_view(0);
+    game.players[0].explored = game.map.tiles.keys().copied().collect();
+    let ai = keeper(&game);
+    let mut again = renumbered(&game, 0);
+    let held = |game: &Game, at: &Pos| game.map.tiles[at].owner_city;
+    let moved = (game.map.tiles.keys()).filter(|at| held(&game, at) != held(&again, at));
+    assert!(moved.count() > 100, "the rivals hold too little ground");
+    assert_eq!(kept_and_right(&ai, &again), again.map.tiles.len() - 1);
+
+    // One of them falls as they are renumbered once more: only the sites
+    // around its ground go.
+    let lost = (again.cities.values())
+        .find(|city| city.owner != 0 && !again.players[city.owner].is_barbarian)
+        .map(|city| city.id)
+        .unwrap();
+    again.cities.get_mut(&lost).unwrap().owner = 0;
+    let taken = renumbered(&again, 0);
+    let kept = kept_and_right(&ai, &taken);
+    assert!(
+        kept > 300 && kept < taken.map.tiles.len() - 1,
+        "{kept} kept"
+    );
+}
+
+/// Two cities trade numbers and no tile is written: the ground is another
+/// player's now, and the sites beside it are valued again.
+#[test]
+fn a_number_that_passes_to_another_city_moves_the_sites_on_its_ground() {
+    let (game, _) = played(3_770_006, SettlementAtlasTest::default());
+    let mut game = game.player_decision_view(0);
+    game.players[0].explored = game.map.tiles.keys().copied().collect();
+    let ours = (game.cities.values())
+        .find(|city| city.owner == 0)
+        .unwrap()
+        .id;
+    let theirs = (game.cities.values())
+        .find(|city| city.owner != 0 && !game.players[city.owner].is_barbarian)
+        .unwrap()
+        .id;
+    // A district pays the sites of whoever holds it.
+    let mut placed = 0;
+    let plots: Vec<Pos> = game.map.tiles.keys().copied().collect();
+    for plot in plots {
+        let tile = game.map.tiles[&plot];
+        let held = tile.owner_city == Some(ours) || tile.owner_city == Some(theirs);
+        if held && game.city_at(plot).is_none() && game.rules.is_passable(&tile) {
+            let tile = game.map.tiles.get_mut(&plot).unwrap();
+            tile.district = Some(crate::name!("campus"));
+            placed += 1;
+        }
+    }
+    assert!(placed > 4);
+    let ai = keeper(&game);
+    let mut traded = game.clone();
+    traded.renumber_city(ours, 2_000);
+    traded.renumber_city(theirs, ours);
+    traded.renumber_city(2_000, theirs);
+    assert!(traded.map.tiles.shares_tiles_with(&game.map.tiles));
+    let bare: Vec<(Pos, Option<f64>)> = game.map.tiles.keys().map(|&at| (at, None)).collect();
+    let was = ai.settlement_static_values_uncached(&game, 0, &bare);
+    let is = ai.settlement_static_values_uncached(&traded, 0, &bare);
+    let moved = was.iter().zip(&is);
+    let moved = moved.filter(|((_, was), (_, is))| was.whole != is.whole);
+    assert!(
+        moved.count() > 0,
+        "the trade moved no site, so this proves nothing"
+    );
+    kept_and_right(&ai, &traded);
+}
+
+/// The host answers for one more plot each time one is explored. Only the
+/// site on that plot asks.
+#[test]
+fn a_new_answer_on_fresh_water_moves_its_own_site_alone() {
+    let (game, _) = played(3_770_007, SettlementAtlasTest::default());
+    let mut game = game.player_decision_view(0);
+    let sites: Vec<Pos> = game.map.tiles.keys().copied().collect();
+    let told = |game: &mut Game, at: Pos, fresh: bool| {
+        std::sync::Arc::make_mut(&mut game.observed_fresh_water).insert(at, fresh);
+    };
+    for &at in sites.iter().step_by(2) {
+        told(&mut game, at, false);
+    }
+    let ai = keeper(&game);
+    let settled: Vec<Pos> = sites.iter().copied().skip(200).step_by(157).collect();
+    for (round, &at) in settled.iter().enumerate() {
+        let first = !game.observed_fresh_water.contains_key(&at);
+        told(&mut game, at, true);
+        let kept = kept_and_right(&ai, &game);
+        assert_eq!(
+            kept,
+            sites.len() - 2,
+            "round {round}, a first answer: {first}"
+        );
+    }
+    std::sync::Arc::make_mut(&mut game.observed_fresh_water).remove(&settled[0]);
+    assert_eq!(kept_and_right(&ai, &game), sites.len() - 2);
+    // No answers at all is another board: nothing is kept.
+    game.observed_fresh_water = Default::default();
+    assert_eq!(kept_and_right(&ai, &game), 0);
+}

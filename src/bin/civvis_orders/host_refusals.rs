@@ -1019,7 +1019,10 @@ impl HostOrderRefusals {
                         reason: reason.clone(),
                         until: None,
                     });
-                    if record.reason == *reason && !after_a_quiet_spell {
+                    if refusal_cause_key(&record.reason) == refusal_cause_key(reason)
+                        && !after_a_quiet_spell
+                    {
+                        record.reason = reason.clone();
                         if !struck_this_turn {
                             record.strikes += 1;
                         }
@@ -1858,5 +1861,79 @@ mod production_focus_tests {
             0
         );
         assert_eq!(next_turn.len(), 1);
+    }
+
+    #[test]
+    fn dynamic_readback_values_accumulate_refusal_strikes_without_merging_distinct_causes() {
+        let order = Order {
+            kind: "produce",
+            subject: Some(65536),
+            verb: Some("BUILDING_WATER_MILL".to_string()),
+            pos: None,
+        };
+        let issued = IssuedOrder {
+            kind: "produce".to_string(),
+            subject: Some(65536),
+            verb: Some("BUILDING_WATER_MILL".to_string()),
+            pos: None,
+        };
+        let check = |why: &str| OrderCheck {
+            order: issued.clone(),
+            verdict: Verdict::Failed(why.to_string()),
+        };
+
+        let mut refusals = HostOrderRefusals::default();
+        // Background queue shifts across three consecutive turns while the same
+        // Water Mill request keeps failing (`producing=*`).
+        refusals.observe(&[check("producing=BUILDING_GRANARY")], 40);
+        assert!(refusals.withheld(&order, 41).is_none());
+        refusals.observe(&[check("producing=UNIT_BUILDER")], 41);
+        assert!(refusals.withheld(&order, 42).is_none());
+        refusals.observe(&[check("producing=nothing")], 42);
+        assert_eq!(
+            refusals.withheld(&order, 43),
+            Some("producing=nothing"),
+            "third consecutive producing=* failure must trigger cooldown with latest readback"
+        );
+
+        // Distinct structural causes without shared key=value prefix must NOT merge.
+        let war_order = Order {
+            kind: "war",
+            subject: Some(2),
+            verb: Some("DECLARE_FORMAL_WAR".to_string()),
+            pos: None,
+        };
+        let war_issued = IssuedOrder {
+            kind: "war".to_string(),
+            subject: Some(2),
+            verb: Some("DECLARE_FORMAL_WAR".to_string()),
+            pos: None,
+        };
+        let war_check = |why: &str| OrderCheck {
+            order: war_issued.clone(),
+            verdict: Verdict::Failed(why.to_string()),
+        };
+        let mut war_refusals = HostOrderRefusals::default();
+        war_refusals.observe(&[war_check("not_at_war")], 50);
+        war_refusals.observe(&[war_check("not_at_war")], 51);
+        war_refusals.observe(&[war_check("cannot_declare")], 52);
+        assert!(
+            war_refusals.withheld(&war_order, 53).is_none(),
+            "switching to a genuinely different static cause resets the strike counter"
+        );
+    }
+}
+
+/// Strip volatile host-state suffixes (`producing=*`, `research=*`, `civic=*`,
+/// `government=*`, `missing=*`, `palace_rehang_not_moved:left=*,arrived=*`) so
+/// consecutive failures of the same order do not reset their strike counter
+/// when the background queue, research, or deck changes between turns.
+fn refusal_cause_key(reason: &str) -> &str {
+    match reason.split_once(':') {
+        Some((head, tail)) if tail.contains('=') => head,
+        _ => match reason.split_once('=') {
+            Some((key, _)) if !key.is_empty() => key,
+            _ => reason,
+        },
     }
 }

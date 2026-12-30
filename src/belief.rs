@@ -51,6 +51,29 @@ pub struct CitySighting {
     pub strength: f64,
 }
 
+/// Fog-honest empire-level intelligence for a met major rival, reconciling
+/// public World Rankings / ribbon totals against confirmed unit and city
+/// sightings held in [`BeliefState`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct RivalBelief {
+    /// Public army strength (excluding treasury Gold where only the ribbon
+    /// figure is shown).
+    pub public_military_strength: f64,
+    /// Sum of currently visible and staleness-discounted remembered military
+    /// sightings attributed to this rival.
+    pub accounted_military_strength: f64,
+    /// Unseen military strength not explained by live or remembered sightings.
+    pub unaccounted_military_strength: f64,
+    pub public_city_count: usize,
+    pub known_city_count: usize,
+    /// Cities announced in public standings that this seat has not yet located.
+    pub unseen_city_count: usize,
+    pub tech_era: usize,
+    /// Whether public World Rankings show active Science Victory points or
+    /// Exoplanet movement per turn for this rival.
+    pub space_race_active: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct BeliefState {
     /// Last confirmed sighting per enemy unit id.
@@ -61,6 +84,9 @@ pub struct BeliefState {
     /// the kind of mistake a fog-honest agent should be able to make.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub cities: BTreeMap<u32, CitySighting>,
+    /// Public-vs-seen military, city, and space-race belief per met major rival.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rivals: BTreeMap<usize, RivalBelief>,
     #[serde(default)]
     pub updated_turn: u32,
 }
@@ -71,7 +97,10 @@ impl BeliefState {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.units.is_empty() && self.cities.is_empty() && self.updated_turn == 0
+        self.units.is_empty()
+            && self.cities.is_empty()
+            && self.rivals.is_empty()
+            && self.updated_turn == 0
     }
 
     /// Fold this turn's observations into memory. Units seen now are
@@ -166,6 +195,212 @@ impl BeliefState {
                 );
             }
         }
+
+        self.observe_rival_standings(g, pid, &vis);
+    }
+
+    fn observe_rival_standings(&mut self, g: &Game, pid: usize, vis: &TileBits) {
+        if g.observed_military_power.is_empty() && g.observed_public_empire_stats.is_empty() {
+            if !self.rivals.is_empty() {
+                self.rivals.clear();
+            }
+            return;
+        }
+        const MAX_SEATS: usize = 32;
+        let seat_cap = g.players.len().min(MAX_SEATS);
+        let mut accounted = [0.0_f64; MAX_SEATS];
+        for sighting in self.units.values() {
+            if sighting.owner == pid || sighting.owner >= seat_cap {
+                continue;
+            }
+            if !g
+                .rules
+                .units
+                .get(sighting.kind.as_str())
+                .is_some_and(|spec| spec.class == "military")
+            {
+                continue;
+            }
+            let age = self.updated_turn.saturating_sub(sighting.turn) as f64;
+            accounted[sighting.owner] += sighting.strength / (1.0 + 0.05 * age);
+        }
+        let remembered = &g.players[pid].remembered_cities;
+        let explored = &g.players[pid].explored;
+        let mut known_cities = [0usize; MAX_SEATS];
+        for city in g.cities.values() {
+            if city.owner == pid || city.owner >= seat_cap {
+                continue;
+            }
+            if g.sees(vis, city.pos)
+                || remembered.contains_key(&city.id)
+                || explored.contains(&city.pos)
+            {
+                known_cities[city.owner] += 1;
+            }
+        }
+        self.rivals.retain(|&other, _| {
+            other != pid
+                && other < seat_cap
+                && g.players[other].alive
+                && g.players[other].is_major()
+                && g.has_met(pid, other)
+        });
+        for other in 0..seat_cap {
+            if other == pid
+                || !g.players[other].alive
+                || !g.players[other].is_major()
+                || !g.has_met(pid, other)
+            {
+                continue;
+            }
+            let stats = g.observed_public_empire_stats.get(&other);
+            let public_military_strength = stats
+                .and_then(|s| s.military_no_treasury)
+                .or_else(|| {
+                    g.observed_military_power.get(&other).copied().map(|power| {
+                        let gold_share =
+                            g.players[other].gold.max(0.0) * crate::game::MILITARY_TREASURY_SHARE;
+                        (power - gold_share).max(0.0)
+                    })
+                })
+                .unwrap_or(0.0);
+            let accounted_military_strength = accounted[other];
+            let unaccounted_military_strength =
+                (public_military_strength - accounted_military_strength).max(0.0);
+            let known_city_count = known_cities[other];
+            let public_city_count = stats
+                .and_then(|s| s.city_count)
+                .unwrap_or(known_city_count)
+                .max(known_city_count);
+            let unseen_city_count = public_city_count.saturating_sub(known_city_count);
+            let tech_era = stats.and_then(|s| s.tech_era).unwrap_or(0);
+            let space_race_active = stats.is_some_and(|s| {
+                s.science_victory_points.unwrap_or(0.0) > 0.0
+                    || s.science_victory_points_per_turn.unwrap_or(0.0) > 0.0
+            });
+            let belief = RivalBelief {
+                public_military_strength,
+                accounted_military_strength,
+                unaccounted_military_strength,
+                public_city_count,
+                known_city_count,
+                unseen_city_count,
+                tech_era,
+                space_race_active,
+            };
+            self.rivals
+                .entry(other)
+                .and_modify(|slot| *slot = belief)
+                .or_insert(belief);
+        }
+    }
+
+    /// Unseen military strength of `rival` implied by public standings minus
+    /// currently visible and remembered sightings (`0.0` if unmet or fully seen).
+    #[inline]
+    pub fn unaccounted_military_of(&self, rival: usize) -> f64 {
+        self.rivals
+            .get(&rival)
+            .map_or(0.0, |r| r.unaccounted_military_strength)
+    }
+
+    /// Number of public cities owned by `rival` that this seat has not yet located.
+    #[inline]
+    pub fn unseen_cities_of(&self, rival: usize) -> usize {
+        self.rivals.get(&rival).map_or(0, |r| r.unseen_city_count)
+    }
+
+    /// Fog-honest Value-of-Information (VoI) score for scouting `target`.
+    ///
+    /// Combines immediate uncharted / fogged tile coverage at `target` and its
+    /// adjacent hexes with tactical uncertainty reduction: refreshing stale
+    /// hostile unit sightings near `target` and probing frontier approaches
+    /// toward met rivals with large unaccounted military strength, unlocated
+    /// cities, or active space-race projects. Reads zero hidden board state.
+    pub fn scout_information_value(&self, g: &Game, pid: usize, target: Pos) -> f64 {
+        let vis = g.player_visibility_bits(pid);
+        let explored = &g.players[pid].explored;
+        let tile_gain = |pos: Pos| -> f64 {
+            if !g.map.tiles.contains_key(&pos) || g.sees(&vis, pos) {
+                0.0
+            } else if !explored.contains(&pos) {
+                2.0
+            } else {
+                0.75
+            }
+        };
+        let mut base_gain = tile_gain(target);
+        for n in g.nbrs(target) {
+            base_gain += tile_gain(n);
+        }
+        if base_gain <= 0.0 {
+            return 0.0;
+        }
+        let war_mask = g.war_mask_cached(pid);
+        let at_war_with = |other: usize| -> bool {
+            match war_mask {
+                Some(mask) if other < 64 => (mask & (1u64 << other)) != 0,
+                _ => g.is_at_war(pid, other),
+            }
+        };
+        let mut bonus = 0.0;
+        for sighting in self.units.values() {
+            if sighting.owner == pid || g.sees(&vis, sighting.pos) {
+                continue;
+            }
+            if g.wdist(sighting.pos, target) > 3 {
+                continue;
+            }
+            let age = self.staleness(sighting).min(15) as f64;
+            if age <= 0.0 {
+                continue;
+            }
+            let war_mult = if at_war_with(sighting.owner) {
+                2.0
+            } else {
+                1.0
+            };
+            bonus += age * (sighting.strength * 0.05) * war_mult;
+        }
+        let remembered_cities = &g.players[pid].remembered_cities;
+        for (&rival, rb) in &self.rivals {
+            if rb.unaccounted_military_strength <= 0.0
+                && rb.unseen_city_count == 0
+                && !rb.space_race_active
+            {
+                continue;
+            }
+            let mut min_dist: Option<i32> = None;
+            for city in g.cities.values() {
+                if city.owner != rival {
+                    continue;
+                }
+                if !g.sees(&vis, city.pos)
+                    && !remembered_cities.contains_key(&city.id)
+                    && !explored.contains(&city.pos)
+                {
+                    continue;
+                }
+                let d = g.wdist(city.pos, target);
+                min_dist = Some(min_dist.map_or(d, |prev| prev.min(d)));
+            }
+            for city_sighting in self.cities.values() {
+                if city_sighting.owner == rival {
+                    let d = g.wdist(city_sighting.pos, target);
+                    min_dist = Some(min_dist.map_or(d, |prev| prev.min(d)));
+                }
+            }
+            let proximity = match min_dist {
+                Some(d) => 1.0 / (1.0 + 0.15 * d.max(0) as f64),
+                None => 0.35,
+            };
+            let war_mult = if at_war_with(rival) { 1.75 } else { 1.0 };
+            let demand = rb.unaccounted_military_strength * 0.08
+                + rb.unseen_city_count as f64 * 3.0
+                + if rb.space_race_active { 4.0 } else { 0.0 };
+            bonus += demand * war_mult * proximity;
+        }
+        base_gain + bonus
     }
 
     /// How many turns old a sighting is.
@@ -346,5 +581,136 @@ mod tests {
         belief.observe(&g, 0);
         let remembered = belief.units.get(&enemy).expect("still visible nearby");
         assert_eq!(remembered.pos, neighbor, "memory tracks the new tile");
+    }
+
+    #[test]
+    fn rival_belief_and_scout_voi_are_fog_honest_and_prioritize_dark_threats() {
+        let mut g = Game::new_full(3, 36, 22, 4_207, 200, 0, false);
+        for pid in 0..3 {
+            let settler = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|u| g.units[u].kind == "settler")
+                .unwrap();
+            g.current = pid;
+            g.apply(pid, &Action::FoundCity { unit: settler }).unwrap();
+        }
+        g.current = 0;
+        g.set_fog_memory(true);
+        g.record_contact(0, 1);
+        g.record_contact(0, 2);
+        g.at_war.insert((0, 1));
+
+        // Let seat 0 discover seat 1's capital once, while seat 1's second city
+        // and heavy army stay hidden in unexplored fog.
+        let p1_cap = g.player_city_ids(1)[0];
+        let p1_cap_pos = g.cities[&p1_cap].pos;
+        let look_tile = g
+            .nbrs(p1_cap_pos)
+            .into_iter()
+            .find(|&p| {
+                g.map
+                    .get(p)
+                    .is_some_and(|t| g.rules.is_passable(t) && !g.rules.is_water(t))
+                    && g.unit_ids_at(p).is_empty()
+            })
+            .unwrap();
+        let eye = g.spawn_test_unit("scout", 0, look_tile);
+        g.apply(0, &Action::Fortify { unit: eye }).unwrap();
+        g.apply(0, &Action::DisbandUnit { unit: eye }).unwrap();
+
+        let hidden_site = g
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .find(|&p| {
+                g.wdist(p, p1_cap_pos) >= 6
+                    && !g.player_can_see(0, p)
+                    && !g.players[0].explored.contains(&p)
+                    && g.map
+                        .get(p)
+                        .is_some_and(|t| g.rules.is_passable(t) && !g.rules.is_water(t))
+                    && g.city_at(p).is_none()
+            })
+            .expect("hidden land site");
+        let _hidden_city = g.found_city_for(1, hidden_site, None);
+        let h1 = g.spawn_test_unit("knight", 1, hidden_site);
+        let h2 = g.spawn_test_unit("knight", 1, hidden_site);
+
+        let view = g.player_decision_view(0);
+        let mut belief = BeliefState::new();
+        belief.observe(&view, 0);
+
+        let rb1 = belief.rivals.get(&1).expect("met rival 1 tracked");
+        assert_eq!(rb1.public_city_count, 2);
+        assert_eq!(rb1.known_city_count, 1);
+        assert_eq!(rb1.unseen_city_count, 1);
+        assert!(
+            rb1.unaccounted_military_strength > 50.0,
+            "two hidden Knights must register as unaccounted public military strength: {rb1:?}"
+        );
+
+        // Frontier fog near threatening rival 1 scores strictly higher VoI than
+        // an equally unexplored tile far from rival 1.
+        let near_front = view
+            .nbrs(p1_cap_pos)
+            .into_iter()
+            .find(|&p| !view.players[0].explored.contains(&p))
+            .unwrap_or_else(|| {
+                view.map
+                    .tiles
+                    .keys()
+                    .copied()
+                    .filter(|&p| !view.players[0].explored.contains(&p))
+                    .min_by_key(|&p| view.wdist(p, p1_cap_pos))
+                    .unwrap()
+            });
+        let far_quiet = view
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .filter(|&p| {
+                !view.players[0].explored.contains(&p)
+                    && view.wdist(p, p1_cap_pos) > view.wdist(near_front, p1_cap_pos) + 8
+            })
+            .max_by_key(|&p| view.wdist(p, p1_cap_pos))
+            .expect("distant unexplored tile");
+        let voi_front = belief.scout_information_value(&view, 0, near_front);
+        let voi_quiet = belief.scout_information_value(&view, 0, far_quiet);
+        assert!(
+            voi_front > voi_quiet,
+            "frontier toward dark wartime army ({voi_front:.2}) must outrank quiet corner ({voi_quiet:.2})"
+        );
+
+        // Relocating the hidden Knights under unexplored fog must not change
+        // either `RivalBelief` or `scout_information_value` (strict fog honesty).
+        let other_hidden = g
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .find(|&p| {
+                p != hidden_site
+                    && !g.player_can_see(0, p)
+                    && !g.players[0].explored.contains(&p)
+                    && g.map
+                        .get(p)
+                        .is_some_and(|t| g.rules.is_passable(t) && !g.rules.is_water(t))
+            })
+            .unwrap();
+        g.units.get_mut(&h1).unwrap().pos = other_hidden;
+        g.units.get_mut(&h2).unwrap().pos = other_hidden;
+        let view_moved = g.player_decision_view(0);
+        let mut belief_moved = BeliefState::new();
+        belief_moved.observe(&view_moved, 0);
+        assert_eq!(belief.rivals, belief_moved.rivals);
+        assert_eq!(
+            voi_front.to_bits(),
+            belief_moved
+                .scout_information_value(&view_moved, 0, near_front)
+                .to_bits()
+        );
     }
 }

@@ -6,9 +6,9 @@ from collections.abc import Iterable
 import re
 
 # In addition to the page locals, a closure may refer to these many numbers.
-# Ten page bindings and 25 helper aliases leave room for 25 more
+# Ten page bindings and 32 helper aliases leave room for 18 more
 # upvalues under Lua 5.1's limit of 60. Leave one spare.
-CAPTURES = 24
+CAPTURES = 17
 _HEAD = re.compile(r"^(?:F\[\d+\]|L\[\d+\]\[\d+\])=(?=function\(m\b)")
 _NUMBER = re.compile(r"\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b")
 # The emitter never uses K followed by a digit. Skip strings and comments

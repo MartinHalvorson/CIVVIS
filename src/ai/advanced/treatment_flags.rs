@@ -465,6 +465,10 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `friendship-asks-the-embattled`: a cold rival at war
+        /// with another person is asked for a friendship every few turns; see
+        /// `advanced/friendship_asks_the_embattled.rs`.
+        friendship_asks_the_embattled => enable_friendship_asks_the_embattled, disable_friendship_asks_the_embattled;
         /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
         /// is the second Plaza building on every lane while the Diplomatic
         /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -605,6 +609,11 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `magnus-chop-and-cluster-diamonds`: `Public Works` /
+        /// `Serfdom` charge waves, Magnus Spaceport/wonder chop placement,
+        /// uncrewed chop Builder supply, and multi-city district cluster
+        /// diamonds; see `advanced/magnus_chop_clusters.rs`.
+        magnus_chop_and_cluster_diamonds => enable_magnus_chop_and_cluster_diamonds, disable_magnus_chop_and_cluster_diamonds;
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
         /// a legal, resource-ready upgrade within four turns of income; see
@@ -960,6 +969,11 @@ impl AdvancedAi {
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `simultaneous-turn-initiative`: urgent stationary
+        /// defense, civilian retreat, and CPL-FFA frontier assault initiative
+        /// at the start of `TurnStructure::Simultaneous` turns; see
+        /// `advanced/simultaneous_initiative.rs`.
+        simultaneous_turn_initiative => enable_simultaneous_turn_initiative, disable_simultaneous_turn_initiative;
         /// Opt-in gene `siege-assault-turn-solver`: joint same-turn city
         /// capture, river-aware ZoC siege ring sealing, and 2-ply counter-fire
         /// survival inside `plan_battle`; see
@@ -1183,6 +1197,17 @@ impl AdvancedAi {
         /// Opt-in `spies-take-machiavellianism`. See `policies/deck/spy_time.rs`.
         spies_take_machiavellianism => enable_spies_take_machiavellianism, disable_spies_take_machiavellianism;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `victory-clock-critical-path`: coupled Space Race
+        /// critical-path DAG bottleneck scoring, vanilla standing-Theater
+        /// `Amphitheater` / `Broadcast Center` unblock, and conditional
+        /// Culture-clock lane retention; see
+        /// `advanced/victory_clock_critical_path.rs`.
+        victory_clock_critical_path => enable_victory_clock_critical_path, disable_victory_clock_critical_path;
+        /// Opt-in gene `timing-push-upgrade-wave`: pre-tech hull pre-builds,
+        /// Upgrade Gold reserve, `Mercenaries` timing, post-upgrade campaign
+        /// power projection, and wave modernization; see
+        /// `advanced/timing_push_wave.rs`.
+        timing_push_upgrade_wave => enable_timing_push_upgrade_wave, disable_timing_push_upgrade_wave;
         /// Opt-in gene `temple-claim-outranks-builders`: the Mahabodhi Temple's
         /// claim takes a queue held only by a backlog Builder or a bound city's
         /// Granary; see `advanced/temple_claim_outranks_builders.rs`.
@@ -2251,6 +2276,9 @@ impl AdvancedAi {
         /// Opt-in gene `match-point-interception-ignores-power`; see
         /// [`Self::last_holdout_interception`].
         match_point_interception_ignores_power => enable_match_point_interception_ignores_power, disable_match_point_interception_ignores_power;
+        /// Opt-in gene `converter-gets-no-pact`; see
+        /// [`Self::converter_bars_pact`].
+        converter_gets_no_pact => enable_converter_gets_no_pact, disable_converter_gets_no_pact;
         /// Opt-in gene `counterweight-finishes-one-shrine`; see
         /// [`Self::counterweight_shrine_city`] and [`Self::counterweight_bank_held`].
         counterweight_finishes_one_shrine => enable_counterweight_finishes_one_shrine, disable_counterweight_finishes_one_shrine;
@@ -4469,9 +4497,10 @@ impl AdvancedAi {
     /// Opt-in gene `settler-shelters-from-the-war-2`, version two of
     /// `settler-shelters-from-the-war`; see
     /// `advanced/settler_shelters_from_the_war.rs`. A seat plays one version,
-    /// so this turns version one off.
+    /// so this turns version three off as well.
     pub fn enable_settler_shelters_from_the_war_2(&mut self) {
         self.settler_shelters_from_the_war_2 = true;
+        self.settler_shelters_from_the_war_3 = false;
     }
 
     /// The twin of `enable_settler_shelters_from_the_war_2`.
