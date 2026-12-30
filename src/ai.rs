@@ -3321,22 +3321,34 @@ pub(crate) const BUILDER_ROUTE_ATTEMPTS: usize = 2;
 /// factor, level 0 being the rule of the day, so one batch of games prices them
 /// all. A seat's draws follow from the game's seed and the seat alone.
 const X_FACTORS: &[&[&str]] = &[
-    &["liang", "moksha"],
-    &["colosseum", "colosseum_plan"],
-    &["goddess_of_festivals", "fertility_rites"],
-    &["audience_chamber"],
-    &["monfirst"],
-    X_DISTRICTS,
-    X_DISTRICTS,
-    &["own_district"],
+    &["pantheon_ground"],
+    &[
+        "gov_merchant",
+        "gov_monarchy",
+        "gov_communism",
+        "gov_merchant_communism",
+    ],
+    X_WONDERS,
+    X_WONDERS,
+    &["campus", "holy_site"],
+    &["no_heartbeat"],
+    &["no_bodyguard"],
 ];
-const X_DISTRICTS: &[&str] = &[
-    "campus",
-    "commercial_hub",
-    "theater_square",
-    "industrial_zone",
-    "encampment",
-    "holy_site",
+pub(crate) const X_WONDERS: &[&str] = &[
+    "alhambra",
+    "angkor_wat",
+    "chichen_itza",
+    "huey_teocalli",
+    "kilwa_kisiwani",
+    "university_of_sankore",
+    "casa_de_contratacion",
+    "forbidden_city",
+    "great_zimbabwe",
+    "torre_de_belem",
+    "oxford_university",
+    "bolshoi_theatre",
+    "ruhr_valley",
+    "big_ben",
 ];
 
 impl BasicAi {
@@ -3355,7 +3367,21 @@ impl BasicAi {
 
     /// Whether this seat drew that choice.
     pub(crate) fn x_set(&self, name: &str) -> bool {
-        (0..5).any(|factor| self.x_level(factor) == Some(name))
+        (0..X_FACTORS.len()).any(|factor| self.x_level(factor) == Some(name))
+    }
+
+    /// The civics and the governments this seat's drawn path goes through.
+    pub(crate) fn x_government_path(&self) -> &'static [(&'static str, &'static str)] {
+        match self.x_level(1) {
+            Some("gov_merchant") => &[("exploration", "merchant_republic")],
+            Some("gov_monarchy") => &[("divine_right", "monarchy")],
+            Some("gov_communism") => &[("class_struggle", "communism")],
+            Some("gov_merchant_communism") => &[
+                ("exploration", "merchant_republic"),
+                ("class_struggle", "communism"),
+            ],
+            _ => &[],
+        }
     }
 
     /// What a district is worth to this seat, against our own price: three
@@ -3371,11 +3397,8 @@ impl BasicAi {
             .keys()
             .filter(|own| g.rules.districts[*own].specialty)
             .count();
-        let wanted = held < 2
-            && self.x_level(5 + held).is_some_and(|want| {
-                family == want || want == "commercial_hub" && family == "harbor"
-            });
-        let own = family != district && self.x_level(7).is_some();
+        let wanted = held == 0 && self.x_level(4) == Some(family.as_str());
+        let own = false;
         if wanted || own {
             3.0
         } else {

@@ -15713,6 +15713,26 @@ impl AdvancedAi {
         // The league's Autocracy pays every Monument. See
         // `advanced/league_autocracy.rs`.
         let choice = self.league_autocracy_choice(g, pid, objective, choice);
+        // EXPERIMENT: the drawn path's own government, unless ours has more slots.
+        let slots = |name: &str| {
+            g.rules.governments.get(name).map_or(0, |spec| {
+                spec.slots.military
+                    + spec.slots.economic
+                    + spec.slots.diplomatic
+                    + spec.slots.wildcard
+            })
+        };
+        let drawn = self
+            .base
+            .x_government_path()
+            .iter()
+            .rev()
+            .map(|(_, own)| *own)
+            .find(|own| unlocked(own));
+        let choice = match drawn {
+            Some(own) if choice.as_deref().map_or(0, slots) <= slots(own) => Some(own.to_string()),
+            _ => choice,
+        };
         if let Some(government) = choice
             .filter(|government| g.players[pid].government.as_deref() != Some(government.as_str()))
         {
@@ -15786,6 +15806,14 @@ impl AdvancedAi {
                    "{choice_capacity} policy slots against {current_capacity} now; \
                     the {} plan wants it",
                    objective.as_str());
+            if std::env::var_os("X_LOG").is_some() && !self.base.minor {
+                let path = self.base.x_government_path();
+                eprintln!(
+                    "XGOV {pid} {} {government} {}",
+                    path.iter().map(|p| p.1).collect::<Vec<_>>().join("+"),
+                    g.turn
+                );
+            }
             let _ = g.apply(
                 pid,
                 &Action::Government {

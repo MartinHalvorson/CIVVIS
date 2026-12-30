@@ -467,7 +467,29 @@ impl AdvancedAi {
         } else {
             None
         };
-        if let Some(civic) = civic_pick {
+        // EXPERIMENT: once the first governments are known, the drawn path's civics first.
+        let known = &g.players[pid].civics;
+        let path = self
+            .base
+            .x_government_path()
+            .iter()
+            .map(|(civic, _)| *civic)
+            .find(|goal| !known.contains(&Name::new(goal)))
+            .filter(|_| {
+                g.players[pid].civic.is_none()
+                    && known.contains(&crate::name!("political_philosophy"))
+            })
+            .and_then(|goal| {
+                g.available_civics(pid)
+                    .into_iter()
+                    .filter(|civic| self.civic_leads_to(g, civic.as_str(), goal))
+                    .min_by(|a, b| {
+                        g.culture_left(pid, *a)
+                            .total_cmp(&g.culture_left(pid, *b))
+                            .then(a.cmp(b))
+                    })
+            });
+        if let Some(civic) = path.or(civic_pick) {
             let _ = g.apply(pid, &Action::Civic { civic });
         }
     }

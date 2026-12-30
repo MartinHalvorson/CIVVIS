@@ -82,6 +82,11 @@ impl AdvancedAi {
     }
 
     fn planning_golden_dedication_score(&self, g: &Game, pid: usize, dedication: &str) -> f64 {
+        if dedication == "heartbeat_of_steam" && self.base.x_set("no_heartbeat")
+            || dedication == "bodyguard_of_lies" && self.base.x_set("no_bodyguard")
+        {
+            return -10_000.0;
+        }
         let target = self.active_victory_target(g);
         let strategy = self.plan.as_ref().map(|plan| plan.strategy);
         let is_culture =

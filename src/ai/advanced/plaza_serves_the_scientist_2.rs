@@ -181,10 +181,22 @@ impl AdvancedAi {
 
     /// EXPERIMENT: the drawn wonder goes first in the city that finishes it soonest.
     pub(super) fn x_claim_wonder(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.base.x_set("colosseum") {
-            return;
+        for name in crate::ai::X_WONDERS {
+            if self.base.x_set(name) && g.turn <= 135 {
+                self.x_claim_one_wonder(g, pid, plan, name);
+                if std::env::var_os("X_LOG").is_some()
+                    && g.cities.values().any(|city| {
+                        city.owner == pid
+                            && city.wonders.iter().any(|(own, _)| own.as_str() == *name)
+                    })
+                {
+                    eprintln!("XHAS {pid} {name} {}", g.turn);
+                }
+            }
         }
-        let name = "colosseum";
+    }
+
+    fn x_claim_one_wonder(&self, g: &mut Game, pid: usize, plan: &StrategicPlan, name: &str) {
         let cities = g.player_city_ids(pid);
         if cities.len() < 3 && g.turn < 40 || plan.threatened_city.is_some() || self.base.minor {
             return;
@@ -237,6 +249,9 @@ impl AdvancedAi {
             }
         }
         if let Some((_, city, item)) = best {
+            if std::env::var_os("X_LOG").is_some() {
+                eprintln!("XWON {pid} {name} {}", g.turn);
+            }
             let _ = g.apply(pid, &Action::Produce { city, item });
         }
     }

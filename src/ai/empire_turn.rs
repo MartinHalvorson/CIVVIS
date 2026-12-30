@@ -99,6 +99,45 @@ impl BasicAi {
         founders
     }
 
+    /// EXPERIMENT: what a pantheon pays on this ground, in points of Production.
+    fn x_pantheon_worth(&self, g: &Game, pid: usize, belief: &str) -> f64 {
+        let Some(spec) = g.rules.beliefs.pantheon.get(belief) else {
+            return 0.0;
+        };
+        let flat = match belief {
+            "religious_settlements" => 12.0,
+            "divine_spark" if self.pantheon_for_the_prophet_race => 20.0,
+            "city_patron_goddess" => 3.0,
+            "divine_spark" => 2.0,
+            "god_of_the_forge" => 0.5,
+            "dance_of_the_aurora" | "desert_folklore" | "sacred_path" | "initiation_rites" => -2.0,
+            _ => 0.0,
+        };
+        let dry = || {
+            g.player_city_ids(pid)
+                .into_iter()
+                .filter(|cid| !g.city_site_water(pid, g.cities[cid].pos).0)
+                .count() as f64
+        };
+        flat + spec
+            .effects
+            .iter()
+            .map(|(effect, amount)| {
+                let kind = effect.rsplit('_').next().unwrap_or("");
+                let unit = match (effect.as_str(), kind) {
+                    ("dry_city_housing", _) => return amount * dry(),
+                    ("charming_appeal_faith", _) => 0.3,
+                    ("improved_floodplains_production", _) => 1.3,
+                    (_, "culture") => 5.0,
+                    (_, "food" | "production") => 2.0,
+                    (_, "gold" | "faith") => 0.7,
+                    _ => return 0.0,
+                };
+                unit * amount * self.pantheon_effect_reach(g, pid, effect)
+            })
+            .sum::<f64>()
+    }
+
     fn pantheon_board_value(&self, g: &Game, pid: usize, belief: &str) -> f64 {
         let Some(spec) = g.rules.beliefs.pantheon.get(belief) else {
             return 0.0;
@@ -117,14 +156,32 @@ impl BasicAi {
     /// however far the borders reach. A plot in ring four or five counts for
     /// nothing.
     fn pantheon_effect_reach(&self, g: &Game, pid: usize, effect: &str) -> f64 {
+        let wide = self.x_set("pantheon_ground");
         let workable_plots = || {
-            g.player_city_ids(pid).into_iter().flat_map(move |cid| {
-                let city = &g.cities[&cid];
-                city.owned_tiles.iter().copied().filter(move |&position| {
-                    g.wdist_capped(city.pos, position, crate::game::CITY_WORK_RANGE)
-                        <= crate::game::CITY_WORK_RANGE
+            let plots: std::collections::BTreeSet<Pos> = g
+                .player_city_ids(pid)
+                .into_iter()
+                .flat_map(|cid| {
+                    let city = &g.cities[&cid];
+                    let owned = city.owned_tiles.iter().copied().filter(move |&position| {
+                        g.wdist_capped(city.pos, position, crate::game::CITY_WORK_RANGE)
+                            <= crate::game::CITY_WORK_RANGE
+                    });
+                    // EXPERIMENT: and the free plots we have seen that the borders will reach.
+                    let free = if wide {
+                        g.wdisk(city.pos, crate::game::CITY_WORK_RANGE)
+                    } else {
+                        Vec::new()
+                    };
+                    owned.chain(free.into_iter().filter(|pos| {
+                        g.players[pid].explored.contains(pos)
+                            && g.map
+                                .get(*pos)
+                                .is_some_and(|tile| tile.owner_city.is_none())
+                    }))
                 })
-            })
+                .collect();
+            plots.into_iter()
         };
         let worked_by = |improvement: &str, classes: &[&str]| -> f64 {
             workable_plots()
@@ -538,6 +595,12 @@ impl BasicAi {
                     .unwrap_or(std::cmp::Ordering::Equal)
                     .then(left.0.cmp(&right.0))
             });
+            if bbg && self.x_set("pantheon_ground") {
+                for (_, belief, score) in &mut ranked {
+                    *score = self.x_pantheon_worth(g, pid, belief);
+                }
+                ranked.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
+            }
             if let Some(at) = ranked.iter().position(|(_, b, _)| self.x_set(b)) {
                 let first = ranked.remove(at);
                 ranked.insert(0, first);
@@ -551,6 +614,13 @@ impl BasicAi {
                 )
                 .is_ok()
                 {
+                    if std::env::var_os("X_LOG").is_some() && self.x_key.is_some() {
+                        eprintln!(
+                            "XPAN {pid} {} {b} {score:.1} {rank} {}",
+                            self.x_set("pantheon_ground"),
+                            g.turn
+                        );
+                    }
                     think!(self.journal, Faith, Decision, "Founding the pantheon {}", plain(b);
                            "worth {score:.1} on this land, and the {} choice on the standing list",
                            match rank { 0 => "first".to_string(), _ => format!("{}th", rank + 1) });
