@@ -1622,8 +1622,10 @@ local function quietly(open, dt)
 		-- core comes to it, so ask again before giving up on this seat.
 		local busy = UI.IsGameCoreBusy() or UI.IsProcessingMessages();
 		if busy or not trusted(open) then
-			open.rest = (open.rest or 0) + dt;
-			return open.rest < (busy and 0.5 or 0.2);
+			-- Counted apart: a core that was busy first must not use up the Governor's wait.
+			local wait = busy and "rest" or "placing";
+			open[wait] = (open[wait] or 0) + dt;
+			return open[wait] < (busy and 0.5 or 0.2);
 		end
 		open.partner = partner(open);
 		if open.partner == nil then return false; end
