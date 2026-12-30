@@ -615,6 +615,59 @@ fn version_two_spares_the_unit_holding_the_front() {
 }
 
 #[test]
+fn large_nobarb_board_auto_arms_bankruptcy_exits_the_drain_2() {
+    let make_board = |barb: bool| {
+        let mut g = Game::new_full(6, 74, 46, 366_401, 250, 0, barb);
+        for pid in 0..6 {
+            let pos = g.units[&g.player_unit_ids(pid)[0]].pos;
+            g.found_city_for(pid, pos, None);
+        }
+        g.at_war.insert((0, 1));
+        g.players[0].gold = 240.0;
+        g.players[0].gold_per_turn = -76.0;
+        let home = g.cities[&g.player_city_ids(0)[0]].pos;
+        let front = g
+            .nbrs(home)
+            .into_iter()
+            .find(|pos| g.unit_ids_at(*pos).is_empty())
+            .unwrap();
+        let enemy_pos = g
+            .nbrs(front)
+            .into_iter()
+            .find(|pos| *pos != home && g.unit_ids_at(*pos).is_empty())
+            .unwrap();
+        let front_knight = g.spawn_test_unit("knight", 0, front);
+        g.spawn_test_unit("warrior", 1, enemy_pos);
+        (g, front_knight)
+    };
+
+    let ai = AdvancedAi::new();
+    let (g, front_knight) = make_board(false);
+    assert!(
+        ai.drained(&g, 0),
+        "large No-Barbarians planning board auto-arms drain-2 at 3.2-turn runway"
+    );
+    assert!(
+        ai.drain_spares_the_front(&g, 0, front_knight),
+        "large No-Barbarians planning board spares units near a visible enemy soldier"
+    );
+
+    let (barb_g, barb_knight) = make_board(true);
+    assert!(
+        !ai.drained(&barb_g, 0),
+        "Barbarian board keeps bankruptcy-exits-the-drain-2 opt-in"
+    );
+    assert!(!ai.drain_spares_the_front(&barb_g, 0, barb_knight));
+
+    let mut frozen = AdvancedAi::new();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        !frozen.drained(&g, 0),
+        "frozen rival keeps bankruptcy-exits-the-drain-2 opt-in"
+    );
+}
+
+#[test]
 fn military_strategic_deal_blocks_uranium_and_duel_or_target_modern_fuel() {
     use crate::game::{DealItems, QuickDeal};
 

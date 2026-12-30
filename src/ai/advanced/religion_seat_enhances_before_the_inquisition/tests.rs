@@ -136,8 +136,8 @@ fn only_an_unspent_apostle_of_an_unfinished_religion_on_the_religion_lane() {
     );
 }
 
-/// The Apostle's turn on the Holy City, with the Inquisition wanted (a
-/// city of ours on no faith yet): off, it launches the Inquisition and the
+/// The Apostle's turn on the Holy City, with the Inquisition wanted (a rival
+/// faith gains on ours there): off, it launches the Inquisition and the
 /// religion keeps two beliefs; with the gene it adds a belief and no
 /// Inquisition is launched.
 #[test]
@@ -145,7 +145,13 @@ fn the_apostles_turn_adds_a_belief_instead_of_the_inquisition() {
     let (mut game, uid) = board();
     let capital = game.player_city_ids(0)[0];
     game.players[0].holy_city = Some(capital);
-    game.cities.get_mut(&capital).unwrap().pressure.clear();
+    game.players[0].civics.insert(crate::name!("theology"));
+    game.players[1].religion = Some("Their Faith".to_string());
+    crate::game::install_test_district(&mut game, capital, "holy_site");
+    let city = game.cities.get_mut(&capital).unwrap();
+    city.buildings
+        .extend([crate::name!("shrine"), crate::name!("temple")]);
+    city.pressure.insert("Their Faith".into(), 700.0);
     let launched = |game: &Game| {
         game.players[0]
             .counters
@@ -154,7 +160,8 @@ fn the_apostles_turn_adds_a_belief_instead_of_the_inquisition() {
             .unwrap_or(0)
             > 0
     };
-    let ai = religion_seat();
+    let mut ai = religion_seat();
+    ai.enable_religion_seat_defends_its_faith();
     let mut off = ai.clone();
     off.disable_religion_seat_enhances_before_the_inquisition();
 

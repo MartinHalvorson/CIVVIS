@@ -158,13 +158,28 @@ class ScreensTest(unittest.TestCase):
 
     def test_single_player_explains_the_default_override_and_saved_choice(self):
         for phrase in ("Play", "Gathering Storm", "Steam Workshop", "without this app",
-                       "game difficulty", "CIVVIS bonuses"):
+                       "game difficulty", "CIVVIS bonuses", "Lv 4 with no bonuses", "zero AI cheats"):
             self.assertIn(phrase, window.SINGLE_NOTE)
         steps = " ".join(window.SINGLE_STEPS)
         for phrase in ("Choose AI", "Ancient Era", "Advanced Setup", "CIVVIS bonuses",
-                       "Match game difficulty", "Lv 4 with no bonuses", "Lv 10", "Saves keep"):
+                       "Match game difficulty", "Lv 4 with no bonuses", "Lv 10", "Saves keep",
+                       "Reports → Global", "CIVVIS app"):
             self.assertIn(phrase, steps)
         self.assertNotIn("Version 10 adds", steps)
+
+    def test_mine_note_and_opponent_preset_descriptions_are_plain_english(self):
+        for phrase in ("Hot Seat", "Confirm Settings", "Start Game", "no AI cheats"):
+            self.assertIn(phrase, window.MINE_NOTE)
+        self.assertIn("JackOfAllTrades", window.opponents_note("jack"))
+        self.assertIn("zero AI cheats", window.opponents_note("jack"))
+        strongest = window.opponents_note("strongest", {"holy": 1620.4, "jack": 1400.0})
+        self.assertIn("LeapOfFaith", strongest)
+        self.assertIn("Elo 1620", strongest)
+        self.assertIn("zero AI cheats", strongest)
+        mix = window.opponents_note("mix")
+        for handle in ("JackOfAllTrades", "LeapOfFaith", "CultureShock", "MoonshotMaven", "SiegeTheDay"):
+            self.assertIn(handle, mix)
+        self.assertEqual(window.opponents_note(window.EACH), "")
 
     def test_single_player_checks_each_living_rival_against_the_chosen_level(self):
         def show(levels, requested=8, **extra):

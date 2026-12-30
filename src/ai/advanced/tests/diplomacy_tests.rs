@@ -48,6 +48,97 @@ fn a_religion_plan_offers_peace_to_unblock_its_spread_lane() {
 }
 
 #[test]
+fn large_nobarb_founded_religion_seat_sues_peace_during_expansion_and_recovery() {
+    let mut game = Game::new_full(8, 84, 54, 7_201, 250, 0, false);
+    game.barb_pid = None;
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    for pid in 0..8 {
+        for uid in game.player_unit_ids(pid) {
+            game.remove_unit(uid);
+        }
+    }
+    let home = game.found_city_for(0, (12, 22), None);
+    let rival_city = game.found_city_for(1, (20, 22), None);
+    for pid in 2..8 {
+        game.found_city_for(pid, (20 + (pid as i32) * 6, 22), None);
+    }
+    game.current = 0;
+    game.turn = 95;
+    game.record_contact(0, 1);
+    game.at_war.insert((0, 1));
+    game.at_war.insert((1, 0));
+    game.players[0].religion = Some("Our Faith".to_string());
+    game.cities
+        .get_mut(&home)
+        .unwrap()
+        .pressure
+        .insert("Our Faith".to_string(), 1_000.0);
+    game.cities
+        .get_mut(&rival_city)
+        .unwrap()
+        .pressure
+        .insert("Rival Faith".to_string(), 1_000.0);
+    game.spawn_test_unit("knight", 0, game.cities[&home].pos);
+    game.spawn_test_unit("knight", 1, game.cities[&rival_city].pos);
+
+    for strategy in [GrandStrategy::Expansion, GrandStrategy::Recovery] {
+        let plan = StrategicPlan {
+            strategy,
+            target_player: Some(1),
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 12,
+            assessed_turn: game.turn,
+        };
+
+        let mut planning = AdvancedAi::targeting(VictoryTarget::Religion);
+        planning.enable_religion_sues_peace();
+        let mut board = game.clone();
+        planning.advanced_diplomacy(&mut board, 0, &plan);
+        assert!(
+            planning.peace_offers.contains(&1),
+            "large No-Barbarians founded Religion seat must offer peace to unconverted war rival during {strategy:?}"
+        );
+        assert!(
+            planning.peace_routed.contains(&1),
+            "even-power war against an unconverted rival should permit peace concessions during {strategy:?}"
+        );
+
+        let mut barb_board = game.clone();
+        barb_board.barb_pid = Some(8);
+        let mut barb_ai = AdvancedAi::targeting(VictoryTarget::Religion);
+        barb_ai.enable_religion_sues_peace();
+        barb_ai.advanced_diplomacy(&mut barb_board, 0, &plan);
+        assert!(
+            !barb_ai.peace_offers.contains(&1),
+            "Barbarian-active boards preserve existing strategy-gated behavior during {strategy:?}"
+        );
+    }
+
+    // Frozen rivals stay untouched.
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 12,
+        assessed_turn: game.turn,
+    };
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Religion);
+    frozen.set_rival_rules_frozen();
+    let mut frozen_board = game.clone();
+    frozen.advanced_diplomacy(&mut frozen_board, 0, &plan);
+    assert!(
+        !frozen.peace_offers.contains(&1),
+        "frozen controllers stay untouched"
+    );
+}
+
+#[test]
 fn a_siege_arrival_is_not_a_stalled_war_only_with_v2_gene() {
     // A march to a hostile city can outlast the twelve-turn fatigue window.
     // The retained opt-in resets that clock on its first land-unit arrival,

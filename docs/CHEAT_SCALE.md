@@ -37,13 +37,14 @@ the military unit specified by the active ruleset for that era.
 | Level | Name | Science, Culture, Faith | Production, Gold | Unit XP | Combat Strength | Extra Warriors | Builders | Extra Settlers |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | — | Lv 1–3 Settler to Warlord | none | none | none | 0 | 0 | 0 | 0 |
-| 0 | Lv 4 Prince | +8% | +20% | +10% | 0 | 0 | 0 | 0 |
+| — | **Lv 4 (Prince) - No bonuses** (CIVVIS fair play) | none | none | none | 0 | 0 | 0 | 0 |
+| 0 | Lv 4 Prince (stock Firaxis AI) | +8% | +20% | +10% | 0 | 0 | 0 | 0 |
 | 1 | Lv 5 King | +16% | +40% | +20% | +1 | 1 | 1 | 0 |
 | 2 | Lv 6 Emperor | +24% | +60% | +30% | +2 | 2 | 1 | 1 |
 | 3 | Lv 7 Immortal | +32% | +80% | +40% | +3 | 3 | 2 | 1 |
 | 4 | Lv 8 Deity | +40% | +100% | +50% | +4 | 4 | 2 | 2 |
-| 5 | Lv 9 | +48% | +120% | +60% | +5 | 5 | 3 | 2 |
-| 6 | Lv 10 | +56% | +140% | +70% | +6 | 6 | 3 | 3 |
+| 5 | Lv 9 (Deity+1) | +48% | +120% | +60% | +5 | 5 | 3 | 2 |
+| 6 | Lv 10 (Deity+2) | +56% | +140% | +70% | +6 | 6 | 3 | 3 |
 
 **The yields were one step too low until 2026-12-24.** The game's rows read as
 +8% and +20% a step over Prince, and the simulator paid them so. Real games pay

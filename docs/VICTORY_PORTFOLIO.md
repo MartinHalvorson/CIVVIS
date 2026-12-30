@@ -1,5 +1,11 @@
 # Victory clocks and the posture trace
 
+> **Plain-English overview:** CIVVIS estimates how many turns away each victory
+> path is and shifts its turn-by-turn plan ("posture") accordingly — visualized
+> live on [Civ AI Interpretability](https://civvis.ai/charts/civ-ai-interpretability/#int-plans).
+> To play against all 8 CIVVIS strategies inside *Civilization VI*, see
+> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies).
+
 `AdvancedAi::victory_forecasts` estimates when each enabled victory could
 finish from the observed board. Three readers use it:
 

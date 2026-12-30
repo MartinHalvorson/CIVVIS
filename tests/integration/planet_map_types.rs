@@ -334,7 +334,8 @@ fn every_world_type_starts_a_game_on_either_shape() {
                 if spec.script.shape_built(shape) == MapTopology::Portals {
                     Topology::Portals {
                         zones: majors as u16,
-                        radius: ((width * height) as usize / (3 * majors)).isqrt() as u16,
+                        radius: civvis::mapgen::zone_radius(width, height, majors) as u16,
+                        round: true,
                     }
                 } else if spec.script.fixed_topology() == Some(MapTopology::Tetrahedron) {
                     Topology::Solid(

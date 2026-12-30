@@ -127,3 +127,30 @@ fn host_refused_partners_do_not_consume_the_mission_or_retry_clock() {
         assert!(ai.delegations_asked.is_empty());
     }
 }
+
+#[test]
+fn large_no_barbarians_board_arms_delegations_reach_every_rival_with_parity() {
+    let mut g = Game::new_full(6, 74, 46, 731_003, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    g.turn = 11; // Off the 8-turn stock cadence (`11 % 8 != 0`).
+    let ai = AdvancedAi::new();
+    assert!(!ai.delegations_reach_every_rival);
+    assert!(
+        ai.mission_cadence_due(&g, 0),
+        "large No-Barbarians planning seat auto-arms delegations-reach-every-rival"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        !frozen.mission_cadence_due(&g, 0),
+        "frozen rival preserves stock 8-turn cadence"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        !ai.mission_cadence_due(&with_barbs, 0),
+        "Barbarian-active board preserves explicit opt-in gating"
+    );
+}

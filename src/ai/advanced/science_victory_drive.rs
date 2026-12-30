@@ -945,6 +945,16 @@ impl AdvancedAi {
         };
         let player = &g.players[pid];
         let solvent = player.gold_per_turn >= 0.0 || player.gold >= 100.0;
+        let city_count = g.cities.values().filter(|c| c.owner == pid).count();
+        // On large No-Barbarians planning boards, align assigned Science's
+        // 1-4 city opening with adaptive `civvis` so Monument/Library/University
+        // scoring overrides do not outbid Settlers, Builders, and early defense
+        // before five cities stand. Research Labs keep full priority at any count.
+        let early_building_min_cities = if self.large_no_barbarians_planning_game(g) {
+            5
+        } else {
+            0
+        };
         match item {
             Item::District { district, pos } => {
                 let campus_open = player.techs.contains(&crate::name!("education"))
@@ -952,7 +962,7 @@ impl AdvancedAi {
                 if g.district_family(*district) != "campus"
                     || !campus_open
                     || g.city_has_district_family(city, crate::name!("campus"))
-                    || g.cities.values().filter(|c| c.owner == pid).count() < 5
+                    || city_count < 5
                 {
                     return 0.0;
                 }
@@ -974,7 +984,7 @@ impl AdvancedAi {
                 if base == "monument"
                     && self.plays_planning_rules()
                     && g.world_era < SCIENCE_DRIVE_PRODUCTION_ERA
-                    && g.cities.values().filter(|c| c.owner == pid).count() >= 3
+                    && city_count >= 3.max(early_building_min_cities)
                     && !city
                         .buildings
                         .iter()
@@ -997,10 +1007,11 @@ impl AdvancedAi {
                         .iter()
                         .find(|(name, _)| *name == base)
                     {
-                        if !city
-                            .buildings
-                            .iter()
-                            .any(|held| Self::base_building(g, held) == base)
+                        if (base == "research_lab" || city_count >= early_building_min_cities)
+                            && !city
+                                .buildings
+                                .iter()
+                                .any(|held| Self::base_building(g, held) == base)
                         {
                             return *bonus;
                         }

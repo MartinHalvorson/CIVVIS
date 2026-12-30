@@ -6121,7 +6121,9 @@ def worktree_distances(repo: Path, origin_main: str, heads: Iterable[str]) -> Di
         if (len(words) != 1 + len(batch) * 2 or words[0] != origin_main
                 or not all(n.isdigit() for n in words[1:])):
             continue
-        for tip, behind, ahead in zip(batch, words[1::2], words[2::2], strict=True):
+        # The lengths agree, checked above. `zip(strict=True)` is Python 3.10's
+        # and the five-minute job may run on a Mac's own Python, which is 3.9.
+        for tip, behind, ahead in zip(batch, words[1::2], words[2::2]):
             distances[tip] = (int(ahead), int(behind))
     return distances
 

@@ -1,5 +1,13 @@
 # AI status: what works, what fails, and what is still missing
 
+> **Looking for live strength ratings or the Civ VI mod?** Browse the live
+> [ELO Rankings](https://civvis.ai/charts/elo-rankings/) and
+> [Win Analytics](https://civvis.ai/charts/win-analytics/), or play against
+> CIVVIS AI inside *Civilization VI* with the free
+> [CIVVIS AI fix Steam Workshop mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> ([setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)). This page is an
+> internal engineering assessment log.
+
 ⚠ `ai_eval` was removed in #2351 (2026-08-23): the paired evaluator and its arm registry were retired in favour of the gene screen (`docs/GENE_SCREEN.md`). Every `ai_eval` command in this document is kept as the record of how a result was measured — it does not run against this tree.
 
 This is the current assessment of the game-playing AI. `docs/EVAL.md` is the

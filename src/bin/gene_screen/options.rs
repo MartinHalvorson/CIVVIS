@@ -104,6 +104,19 @@ fn defaults_left_out(genes: &[Gene], on: &LiveGenome) -> usize {
         .count()
 }
 
+/// The lanes and tags of a `--lane-genes` file, each one known.
+pub(super) fn read_lane_genes(text: &str) -> Result<BTreeMap<String, Vec<String>>, String> {
+    let lanes: BTreeMap<String, Vec<String>> =
+        serde_json::from_str(text).map_err(|why| why.to_string())?;
+    for (lane, tags) in &lanes {
+        civvis::ai::player::parse_targets(lane)?;
+        if let Some(tag) = tags.iter().find(|tag| civvis::ai::gene(tag).is_none()) {
+            return Err(format!("no gene is called {tag:?}"));
+        }
+    }
+    Ok(lanes)
+}
+
 /// The switches the seats read as they are built, set once for the process.
 pub(super) fn set_process_switches(args: &[String]) {
     // See `HOST_JOIN_OFF`.
@@ -158,6 +171,27 @@ pub(super) fn set_process_switches(args: &[String]) {
             refuse("--seat-genes goes with --deployment-genome: a screen draws its genes");
         }
         let _ = SEAT_GENES.set(tags);
+    }
+    // See `LANE_GENES`.
+    if let Some(file) = text(args, "--lane-genes") {
+        let lanes = std::fs::read_to_string(&file)
+            .map_err(|why| why.to_string())
+            .and_then(|text| read_lane_genes(&text))
+            .unwrap_or_else(|why| refuse(format!("--lane-genes {file}: {why}")));
+        let _ = LANE_GENES.set(lanes);
+    }
+    // See `AUTO_ARMS_OFF`.
+    if let Some(permille) = text(args, "--auto-arms-off") {
+        let permille = permille
+            .parse::<u32>()
+            .ok()
+            .filter(|permille| (1..=1000).contains(permille))
+            .unwrap_or_else(|| refuse("--auto-arms-off is a whole number from 1 to 1000"));
+        let _ = AUTO_ARMS_OFF.set(permille);
+    }
+    // See `ONE_OF_EACH_LANE`.
+    if present(args, "--one-of-each-lane") {
+        let _ = ONE_OF_EACH_LANE.set(());
     }
     // See `HOST_ONLY_KEEP`.
     if let Some(p) = text(args, "--host-only-p") {
@@ -422,7 +456,7 @@ impl Profile {
         if let Some(id) = text(args, "--speed") {
             self.speed = GameSpeed::from_id(&id).unwrap_or_else(|| {
                 refuse(format!(
-                    "unknown --speed {id:?}; use online|quick|standard|epic|marathon"
+                    "unknown --speed {id:?}; use online|quick|standard|epic|marathon|ultramarathon|super_ultramarathon"
                 ))
             });
         }
