@@ -34,7 +34,7 @@ const engine = {turn: 30, seed: 7, over: 60, eras: [[1, 0], [20, 1], [45, 2], [5
 const drawn = [], loops = [], errors = [];
 const performance = {now: () => 100 * engine.played}; // a tenth of a second a turn
 let onSeek = null;
-const stateNow = () => ({seed: engine.seed, turn: engine.turn, finished: engine.turn >= engine.over, map: {},
+const stateNow = () => ({seed: engine.seed, turn: engine.turn, finished: engine.turn >= engine.over, map: {script: engine.script}, tactics: {fog: true},
   trail: {first: 1, eras: engine.eras.filter(([t]) => t <= engine.reached), last_era: engine.turn >= 55}});
 engine.reached = 30;
 const classes = () => { const held = new Set(); return {contains: c => held.has(c), toggle: c => { held.has(c) ? held.delete(c) : held.add(c); }}; };
@@ -44,6 +44,7 @@ const row = {hidden: false, children: buttons};
 const document = {querySelectorAll: () => buttons, getElementById: () => row};
 let SPEC = true, newSimulationBusy = false, specFetchGeneration = 0, specFetchAbort = null, specFetching = true, specPending = {}, tileStore = {};
 let state = stateNow(), labels = 0;
+const isBattlefieldMapScript = id => id === "battlefield";
 const worldTransitionPending = () => false, workerGroundBakeCancelPending = () => {}, paintedQuery = () => tileStore ? "?have=x" : "?painted=";
 const updateSpecPauseButtons = () => { labels++; }, gameFinished = st => st.finished;
 const showNewSimulationError = error => errors.push(String(error.message || error));
@@ -129,6 +130,12 @@ class TheTurnButtonsMoveTheSimulation(unittest.TestCase):
                         "engine.turn = 60; engine.reached = 60; state = stateNow(); syncTurnSeek(state); const last = off();"
                         "syncTurnSeek({...state, trail: undefined}); console.log(JSON.stringify([mid, first, last, row.hidden]));")
         self.assertEqual(out, ["000000", "111000", "000111", True])
+
+    def test_an_arena_has_no_era_to_go_on_to(self):
+        """Every game sends `tactics`, an arena or not, so it is the map that says."""
+        out = self.play("syncTurnSeek(state); const game = off(); engine.script = 'battlefield'; syncTurnSeek(stateNow());"
+                        "console.log(JSON.stringify([game, off()]));")
+        self.assertEqual(out, ["000000", "000001"])
 
     def test_a_refusal_is_said_and_the_loop_goes_on(self):
         out = self.play("onSeek = () => { throw new Error('no'); }; press('+1'); await settled();"

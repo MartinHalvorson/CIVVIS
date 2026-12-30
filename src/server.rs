@@ -3917,6 +3917,7 @@ impl Session {
             }
             self.debugger_turn_opened(false);
         }
+        self.trail_played_on();
         true
     }
 

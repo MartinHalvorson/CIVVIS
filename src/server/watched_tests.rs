@@ -113,12 +113,14 @@ fn the_eras_are_gone_to_by_their_first_turn() {
     assert!(moved);
     assert_eq!((&out["turn"], &out["done"]), (&json!(dawn), &json!(true)));
     assert_eq!(world(&session), opened);
-    // The era after has not been played yet: it comes in pieces.
+    // The era after has not been played yet: it comes in pieces, from the
+    // last turn that is known.
+    let known = session.trail.marks.last().unwrap().turn;
     let (out, _) = session.seek(&json!({"era": 1, "most": 2}));
     assert_eq!(out["to_era"], json!(2));
     assert_eq!(
         (&out["turn"], &out["done"]),
-        (&json!(dawn + 2), &json!(false))
+        (&json!(known + 2), &json!(false))
     );
 }
 
@@ -152,6 +154,27 @@ fn going_on_ends_where_the_game_does_and_going_back_undoes_the_result() {
         !session.seek(&json!({"by": 0})).1,
         "nowhere to go is not a move"
     );
+}
+
+#[test]
+fn before_a_result_played_on_past_the_way_on_ends_at_it_again() {
+    let mut params = table(9).params;
+    params.max_turns = 14;
+    let mut session = Session::new(params);
+    go(&mut session, json!({"by": 100}));
+    let result = session.game.turn;
+    let decided = world(&session);
+    assert!(session.play_on(crate::game::PlayOnMode::LastCivStanding));
+    go(&mut session, json!({"to": result + 12}));
+    assert_eq!(session.game.turn, result + 12);
+    // Back to a turn after the result is still the game played on.
+    go(&mut session, json!({"to": result + 7}));
+    go(&mut session, json!({"to": result + 11}));
+    assert_eq!(session.game.turn, result + 11);
+    go(&mut session, json!({"to": 6}));
+    let out = go(&mut session, json!({"to": result + 11}));
+    assert_eq!(out["finished"], json!(true));
+    assert_eq!(world(&session), decided);
 }
 
 #[test]

@@ -59,6 +59,8 @@ pub(super) struct Trail {
     marks: Vec<Mark>,
     /// The first turn of each world era the game has opened, oldest first.
     eras: Vec<(u32, usize)>,
+    /// The turns whose results the game was played on past, oldest first.
+    results: Vec<u32>,
 }
 
 impl Trail {
@@ -179,6 +181,11 @@ impl Session {
         self.trail.eras.retain(|(first, _)| *first <= turn);
     }
 
+    /// The game goes on past its result, as it would not have by itself.
+    pub(super) fn trail_played_on(&mut self) {
+        self.trail.results.push(self.game.turn);
+    }
+
     /// Put a mark on the table: its world, and its agents in their seats.
     fn trail_take(&mut self, at: usize) {
         let mark = &self.trail.marks[at];
@@ -189,6 +196,14 @@ impl Session {
                 *seat = agent;
                 seat.attach_journal(self.journal.handle());
             }
+        }
+        // From before a result the way on ends at it, until somebody plays on
+        // past it again.
+        let turn = self.game.turn;
+        if let Some(&result) = self.trail.results.iter().find(|result| **result >= turn) {
+            self.trail.marks.retain(|mark| mark.turn <= result);
+            self.trail.eras.retain(|(first, _)| *first <= result);
+            self.trail.results.retain(|result| *result < turn);
         }
         self.chronicle = ChronicleState::from_game(&self.game);
         // What the agents thought from here on has not been thought yet.

@@ -214,10 +214,12 @@ function syncTurnSeek(st) {
   if (row.hidden !== (SPEC && !trail)) row.hidden = SPEC && !trail;
   if (!trail) return;
   const at = step?.to ?? st.turn, over = !step && gameFinished(st);
+  // An arena is fought in one era. Every game sends `tactics`, so that says nothing.
+  const noNextEra = trail.last_era || isBattlefieldMapScript(st.map?.script);
   for (const button of row.children) {
     const era = Number(button.dataset.seekEra) || 0;
     const off = newSimulationBusy || (era || Number(button.dataset.seek) < 0
-      ? (era > 0 ? over || trail.last_era || !!st.tactics : at <= trail.first) : over);
+      ? (era > 0 ? over || noNextEra : at <= trail.first) : over);
     if (button.disabled !== off) button.disabled = off;
     if (button.classList.contains("going") !== (!!step && button === pressed)) button.classList.toggle("going");
   }

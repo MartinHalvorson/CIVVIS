@@ -4092,8 +4092,9 @@ fn browser_renders_each_delivered_state_as_one_complete_frame() {
         .split_once("function specFetch() {")
         .expect("the spectator's fetch")
         .1;
-    assert!(fetching
-        .contains("if (!SPEC || specFetching || specPending || worldTransitionPending()) return;"));
+    assert!(fetching.contains(
+        "if (!SPEC || specFetching || specPending || TURN_SEEK.step || worldTransitionPending()) return;"
+    ));
     assert!(fetching.contains("generation === specFetchGeneration"));
 }
 
@@ -7600,7 +7601,8 @@ fn browser_names_a_live_games_level_on_the_turn_plate() {
         "const liveLevel = livePause.available ? difficultyLevel(state.difficulty) : null;",
         "const setupLine = [mapRowValue, liveLevel && `Lv ${liveLevel.level}`, speedName]\n    .filter(Boolean).join(\" · \");",
         "`<div class=\"turn-setting turn-setup-line\" title=\"${escapeAttr(setupTitle)}\"><b>${escapeAttr(setupLine)}</b></div>` +",
-        "#playerhud.turn-plate-wide .turn-setup-line { grid-column: 1 / -1; grid-row: 2; }",
+        "#playerhud.turn-plate-wide .turn-setup-line { grid-column: 1 / -1; grid-row: 1; }",
+        "#playerhud.turn-plate-wide .has-live-time .turn-setup-line { grid-row: 2; }",
         "if (livePause.available !== wasAvailable && state) drawPlayerHud();",
     ] {
         assert!(
@@ -12634,7 +12636,7 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
     // The button reads Unpause while the hold is on, from the one place
     // every pause control is labelled.
     assert!(EMBEDDED_INDEX
-        .contains("if (held) held.textContent = specPaused ? \"Unpause\" : \"Pause\";"));
+        .contains("if (finale) finale.textContent = specPaused ? \"Unpause\" : \"Pause\";"));
     // The row takes as many answers as are on offer, and wraps.
     assert!(EMBEDDED_INDEX.contains(
         "display: flex; flex-wrap: wrap; align-items: stretch; justify-content: center;"
@@ -15282,8 +15284,9 @@ fn a_watched_landing_settles_where_it_can_be_seen() {
     assert!(settled < seated);
 
     // A flag belongs to its world, not to the motion in the air: a new
-    // world clears the sites, and a change of observed seat does not.
-    assert!(js.contains("if (newWorld) SKY_SETTLED_SITES.clear();"));
+    // world clears the sites, as going back in this one does, and a change of
+    // observed seat does not.
+    assert!(js.contains("if (newWorld || rewound) SKY_SETTLED_SITES.clear();"));
     assert!(!body_of("function resetAnim()").contains("SKY_SETTLED_SITES"));
 }
 

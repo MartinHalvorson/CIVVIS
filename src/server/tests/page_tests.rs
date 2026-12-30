@@ -409,7 +409,8 @@ fn a_new_world_takes_over_behind_a_veil() {
     assert!(EMBEDDED_INDEX.contains("replace_world: {"));
     assert!(EMBEDDED_INDEX.contains("restart_source: restartSource"));
     assert!(EMBEDDED_INDEX.contains("server_instance: finishedInstance, seed: finishedSeed"));
-    assert!(EMBEDDED_INDEX.contains("specFetching || specPending || worldTransitionPending()"));
+    assert!(EMBEDDED_INDEX
+        .contains("specFetching || specPending || TURN_SEEK.step || worldTransitionPending()"));
     assert!(EMBEDDED_INDEX.contains("specFetchAbort?.abort()"));
     assert!(EMBEDDED_INDEX.contains("worldTransitionHandoff.supervised"));
     assert!(
