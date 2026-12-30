@@ -38658,6 +38658,13 @@ CivvisFrames.contactWaits = function(pid)
 	local now = try(function() return CivvisClock.now(); end, nil);
 	contact.since = contact.since or now;
 	contact.polls = contact.polls + 1;
+	-- Between two rivals of Single Player there is no scene and nobody to close one.
+	-- All three such waits in 121 timed rival turns (2026-12-30) ran out their two
+	-- seconds. The mission is over once the core has taken it up.
+	if cfg.SoloSeat == true and not contact.gift and contact.subject ~= try(CivvisSolo.person, contact.subject)
+			and now ~= nil and now - contact.since >= 0.3 and CivvisQueue.ordersDone() then
+		return false;
+	end
 	-- A scene that never closes, or a stalled clock, must not hold the turn.
 	-- Deal sessions are slower than missions: of 3,770 live, 14% were answered
 	-- after two seconds and 1% after 5.5.
