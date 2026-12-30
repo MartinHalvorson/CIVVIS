@@ -26,7 +26,7 @@ In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’
 
 [h2]Advanced Setup[/h2]
 [list]
-[*][b]CIVVIS bonuses[/b] — Defaults to [b]Match game difficulty[/b]. Switch to [b]Lv 4 (Prince) - No bonuses[/b] for a fair, zero-cheat match even on Deity (removes Civ VI’s built-in Prince AI yields too), or raise bonuses up to [b]Lv 10 (Deity+2)[/b] ([url=https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels]compare every bonus tier[/url]).
+[*][b]CIVVIS bonuses[/b] — Defaults to [b]Match game difficulty[/b]. Switch to [b]Lv 4 (Prince) - No bonuses[/b] for a fair, zero-cheat match even on Deity (removes Civ VI’s built-in Prince AI yields too), or raise bonuses up to [b]Lv 10 (Deity+2)[/b] ([url=https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels]compare every bonus tier[/url]). [b]First-game tip:[/b] Because CIVVIS commits to real victory plans instead of relying on handicaps, try [b]Lv 4 (Prince) - No bonuses[/b] first (even if you usually beat Emperor–Deity), then step up toward King–Deity+2.
 [*][b]Faster CIVVIS turns[/b] — Skip extra exploration re-checks to shorten late-game turns on large maps (combat still re-plans).
 [*][b]CIVVIS competition tactics[/b] — On by default. Adds competitive economic and military rules (the AI may attack sooner with a stronger army). Switch off for baseline simulator settings.
 [*][b]CIVVIS open playbooks[/b] — In Reports, see recent decisions by leaders you’ve met.

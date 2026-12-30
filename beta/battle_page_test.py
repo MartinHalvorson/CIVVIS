@@ -239,7 +239,14 @@ class SetupPage(unittest.TestCase):
         self.assertIn("win/loss stakes", visible)
         self.assertIn("Win 1720 / Loss 1390", visible)
         self.assertIn('title="Expand playbooks and counterplay tips for all eight built-in CIVVIS AI strategies"', card)
-        self.assertIn('title="Expand answers on LLM/offline myths, fair play, rulesets, mod compatibility, and Reports statuses"', card)
+        self.assertIn('title="Expand answers on LLM/offline myths, fair play, first-game difficulty, rulesets, mod compatibility, and Reports statuses"', card)
+        self.assertIn("Which difficulty should I pick first?", said(card))
+        self.assertIn("What difficulty should I pick for my first game?", said(card))
+        for col in ("CIVVIS bonuses option", "Sci / Cul / Faith", "Prod / Gold", "Unit XP", "Combat", "Extra starting units &amp; notes"):
+            self.assertRegex(card, rf'<th scope="col"[^>]*title="[^"]+">{re.escape(col)}</th>')
+        compare_html = PAGE.split('id="ai-compare"', 1)[1].split("</section>", 1)[0]
+        for col in ("Feature", "Stock Firaxis AI", "CIVVIS AI fix"):
+            self.assertRegex(compare_html, rf'<th scope="col"[^>]*title="[^"]+">{re.escape(col)}</th>')
         self.assertIn('title="Open CIVVIS AI fix (Steam Workshop ID 3859997201) in a new tab"', card)
         self.assertIn('title="Jump to the optional Windows and macOS desktop app install steps"', PAGE)
         compare = said(PAGE.split('id="ai-compare"', 1)[1].split("</section>", 1)[0])
@@ -270,9 +277,9 @@ class SetupPage(unittest.TestCase):
         self.assertEqual(app["url"], URL)
         self.assertEqual(app["downloadUrl"], "https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201")
         faq = by_type["FAQPage"]["mainEntity"]
-        self.assertGreaterEqual(len(faq), 5)
+        self.assertGreaterEqual(len(faq), 8)
         joined = " ".join(q["name"] + " " + q["acceptedAnswer"]["text"] for q in faq)
-        for fact in ("deterministic", "fog of war", "Standard Rules", "Quick Deals", "RomanHoliday", "optional desktop app"):
+        for fact in ("deterministic", "fog of war", "first game", "Standard Rules", "Quick Deals", "RomanHoliday", "CIVVIS partial", "Faster CIVVIS turns", "optional desktop app"):
             self.assertIn(fact, joined)
 
     def test_windows_and_mac_are_tabs_at_the_top(self):
