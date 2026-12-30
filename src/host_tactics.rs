@@ -133,6 +133,10 @@ pub struct HostRates {
     /// Whether the chair's ships are governed as its land fighters are. See
     /// [`RHAI_RATES`].
     pub ships: bool,
+    /// The factor on a unit's strike in an assault.
+    pub strike_factor: f64,
+    /// The share of siege guns a chair at war keeps among its land fighters.
+    pub siege_share: f64,
 }
 
 /// The Firaxis AI: the rates above, on the units in exact reach.
@@ -144,6 +148,8 @@ pub const FIRAXIS_RATES: HostRates = HostRates {
     assault_factor: 1.0,
     close_factor: 1.0,
     ships: false,
+    strike_factor: 1.0,
+    siege_share: LIVE_SIEGE_SHARE,
 };
 
 /// ⭐ RHAI v5 (2026-12-22): the same rates on the 35 live 6-player Deity games
@@ -186,6 +192,34 @@ pub const RHAI_RATES: HostRates = HostRates {
     assault_factor: 0.2,
     close_factor: 1.6,
     ships: true,
+    strike_factor: 1.0,
+    siege_share: LIVE_SIEGE_SHARE,
+};
+
+/// ⭐ RHAI v5 at the ten-player table (2026-12-29): [`RHAI_RATES`] with four
+/// factors raised until our cities fell as often as they do live. The rates
+/// above were fitted on six-player games. Against 200 seats of ours in the
+/// logged Hot Seat games on a Large Pangaea (Series 4 and 5: five CIVVIS seats,
+/// five RHAI, Online), they took too few of our cities. For each 100 turns one
+/// of our seats was at war, by the turn of the game:
+///
+/// | | cities lost, to T99 | T100-T129 | later | sieges begun, to T99 | T100-T129 | later |
+/// |---|---:|---:|---:|---:|---:|---:|
+/// | logged | 3.4 | 3.3 | 3.9 | 6.4 | 7.2 | 9.2 |
+/// | [`RHAI_RATES`] | 1.2 | 2.1 | 2.4 | 3.8 | 4.5 | 5.0 |
+/// | these | 3.3 | 3.4 | 5.5 | 6.3 | 6.4 | 7.9 |
+///
+/// From turn 130 they take more cities than logged. A logged seat was at war 0.29
+/// of the turns before T100, a simulated one 0.56, so the losses in a whole
+/// game are still not the same. Our seats win about half as many games against
+/// them (5.0% v 9.8%): read an army, a wall or a city rule here, and do not
+/// compare its rate of wins with one measured on [`RHAI_RATES`].
+pub const RHAI_SIEGE_RATES: HostRates = HostRates {
+    assault_factor: 1.0,
+    close_factor: 2.72,
+    strike_factor: 1.6,
+    siege_share: 2.0 * LIVE_SIEGE_SHARE,
+    ..RHAI_RATES
 };
 
 /// ⭐ THE SIEGE TRAIN: of the live host's land fighters at war within reach
@@ -800,7 +834,7 @@ fn train_siege(g: &mut Game, pid: usize, host: &HostTactics, counts: &mut GateCo
         city.owner == pid
             && matches!(city.queue.first(), Some(Item::Unit { unit }) if g.rules.units[unit].siege)
     });
-    if fighters == 0 || queued || siege as f64 >= LIVE_SIEGE_SHARE * fighters as f64 {
+    if fighters == 0 || queued || siege as f64 >= host.rates.siege_share * fighters as f64 {
         return;
     }
     let foe_cities: Vec<Pos> = g
@@ -907,6 +941,7 @@ fn assault(
         if rates.open_reach {
             chance /= STRIKE_SHARE_PRIOR[usize::from(still)];
         }
+        chance *= rates.strike_factor;
         if draw(host.seed, g.turn, uid, 5) < chance {
             strikers.insert(uid);
         }
