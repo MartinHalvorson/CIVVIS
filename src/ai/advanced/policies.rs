@@ -934,6 +934,7 @@ impl AdvancedAi {
                                 ) as i32 as f64
                                     * 180.0
                                 + self.magnus_vertical_integration_bonus(g, pid, city_id, has_vi)
+                                + self.magnus_chop_governor_bonus(g, pid, city_id, governor, plan)
                         }
                         "ibrahim" => yields.production * 10.0 + city.pop as f64 * 8.0,
                         "liang" => yields.production * 10.0 + city.owned_tiles.len() as f64 * 2.0,

@@ -6845,6 +6845,11 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `magnus-chop-and-cluster-diamonds`: `Public Works` / `Serfdom` charge
+    /// waves, Magnus Spaceport/wonder chop placement, uncrewed chop Builder
+    /// supply, and multi-city district cluster diamond adjacency. See
+    /// `advanced/magnus_chop_clusters.rs`. Off by default.
+    magnus_chop_and_cluster_diamonds: bool,
     /// The turn since which no menu of ours lists the Mahabodhi Temple. See
     /// `advanced/diplomat_founds_for_the_mahabodhi.rs`.
     mahabodhi_unlisted_since: Option<u32>,
@@ -11009,6 +11014,8 @@ mod first_ship_closes_the_age;
 mod first_ship_sails_from_open_water_tests;
 /// `fresh-war-holds-the-home`: see `advanced/fresh_war_holds_the_home.rs`.
 mod fresh_war_holds_the_home;
+/// `magnus-chop-and-cluster-diamonds`: see `advanced/magnus_chop_clusters.rs`.
+mod magnus_chop_clusters;
 /// `person-units-threaten-civilians`: see
 /// `advanced/person_units_threaten_civilians.rs`.
 mod person_units_threaten_civilians;

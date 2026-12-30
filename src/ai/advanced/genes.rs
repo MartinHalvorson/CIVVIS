@@ -4510,6 +4510,13 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // `magnus-chop-and-cluster-diamonds`: slot Public Works / Serfdom past
+    // Civil Engineering for due Builders, seat Magnus (+50% chop payout) in
+    // Spaceport and Victory-Wonder chop cities, buy an uncrewed Spaceport or
+    // Diplomatic-Wonder Chop Builder, and score multi-city Government Plaza /
+    // Industrial Zone / Aqueduct / Dam / Campus cluster diamonds. See
+    // `advanced/magnus_chop_clusters.rs`.
+    Gene { tag: "magnus-chop-and-cluster-diamonds", field: "magnus_chop_and_cluster_diamonds", kind: Kind::OptIn, enable: AdvancedAi::enable_magnus_chop_and_cluster_diamonds, disable: AdvancedAi::disable_magnus_chop_and_cluster_diamonds },
     // `obsolete-army-holds-its-upgrade-gold`: hold back discretionary Gold
     // purchases while a standing land combat unit has a legal, resource-ready
     // upgrade within four turns of income, and take city-lifting upgrades

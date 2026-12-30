@@ -605,6 +605,11 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `magnus-chop-and-cluster-diamonds`: `Public Works` /
+        /// `Serfdom` charge waves, Magnus Spaceport/wonder chop placement,
+        /// uncrewed chop Builder supply, and multi-city district cluster
+        /// diamonds; see `advanced/magnus_chop_clusters.rs`.
+        magnus_chop_and_cluster_diamonds => enable_magnus_chop_and_cluster_diamonds, disable_magnus_chop_and_cluster_diamonds;
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
         /// a legal, resource-ready upgrade within four turns of income; see
