@@ -129,11 +129,24 @@ The postgame field records are for analysis only.
   Production and at least three contacts can leave Science before
   tourists or converts accumulate. Look for a rival who is at least
   level on technologies and earns over 15% more Science. Strong Faith
-  needs a credible way to found or spread a religion. From turn 55,
-  a strong Culture economy close to the largest domestic tourist pool
-  can justify Theater Squares. A leader in domestic tourists earning
-  at least 25% more Culture than Science can invest even while
-  competitive in research.
+  needs a credible way to found or spread a religion.
+* **Look for room to win on Culture.** With public yields from at
+  least five opponents, a productive empire can spot an opportunity
+  from turn 50 and commit from turn 55. Allow time for early Campuses
+  to affect the standings. Through turn 65, look for at most one cultural
+  rivals and a faster researcher. Count a cultural rival when its
+  Culture matches or exceeds its Science and is at least half the
+  turn number. At turns 70 to 85, require two faster researchers
+  instead. In both cases our Culture must reach 80% of both our
+  Science and the highest reported Culture, and our domestic
+  tourists must reach 80% of the largest rival domestic pool at
+  both reviews. A jump in the public visitor target can cancel a
+  pending switch even when the strongest rival is still unseen.
+  From turn 55 a strong cultural economy near the domestic lead can
+  also justify Theater Squares with fewer contacts. With three or
+  more cultural rivals, still check the strongest reported rate.
+  A domestic leader earning at least 25% more Culture than Science
+  can invest even while competitive in research.
 * **Keep a productive fallback.** At turn 75 the industrial plan can
   still protect a Science opening with fewer than two Theater Squares
   and Culture below 120% of Science. Later reviews can change course.
