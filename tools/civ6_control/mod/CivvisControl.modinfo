@@ -35,6 +35,9 @@
 		<Mod id="4873eb62-8ccc-4574-b784-dda455e74e68" title="Expansion2"/>
 		<Mod id="9DE86512-DE1A-400D-8C0A-AB46EBBF76B9" title="GranColombia_Maya"/>
 		<Mod id="805cc499-c534-4e0a-bdce-32fb3c53ba38" title="Sukritact's Simple UI Adjustments"/>
+		<Mod id="5aceed03-8639-4a81-8cbf-03f54d543502" title="Quick Deals"/>
+		<Mod id="619ac86e-d99d-4bf3-b8f0-8c5b8c402567" title="Multiplayer Helper"/>
+		<Mod id="cb84075d-5007-4207-b662-c35a5f7be260" title="Better Balanced Game"/>
 	</References>
 	<FrontEndActions>
 		<!-- ⚠ `AddUserInterfaces` with `<Context>FrontEnd</Context>` USED TO BE HERE and
@@ -152,6 +155,7 @@
 		</ReplaceUIScript>
 		<ReplaceUIScript id="CivvisControlAutoCloseTradeOverview">
 			<Properties>
+				<LoadOrder>100000</LoadOrder>
 				<LuaContext>TradeOverview</LuaContext>
 				<LuaReplace>CivvisControlAutoClose.lua</LuaReplace>
 			</Properties>
