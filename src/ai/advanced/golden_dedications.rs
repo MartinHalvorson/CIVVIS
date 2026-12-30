@@ -515,7 +515,7 @@ impl AdvancedAi {
                     let mut has_dq = false;
                     for &cid in &cids {
                         let city = &g.cities[&cid];
-                        let cap = (1 + (city.pop as i32 - 1).max(0) / 3) as usize;
+                        let cap = (1 + (city.pop - 1).max(0) / 3) as usize;
                         let built = city
                             .districts
                             .keys()
@@ -602,7 +602,7 @@ impl AdvancedAi {
                             && writing_open
                             && !g.city_has_district_family(city, campus_fam)
                         {
-                            let cap = (1 + (city.pop as i32 - 1).max(0) / 3) as usize;
+                            let cap = (1 + (city.pop - 1).max(0) / 3) as usize;
                             let built = city
                                 .districts
                                 .keys()
