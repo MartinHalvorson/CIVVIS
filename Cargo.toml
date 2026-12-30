@@ -12,6 +12,7 @@ resolver = "2"
 members = [
     ".",
     "crates/civvis-foundation",
+    "crates/civvis-runtime",
     "crates/civvis-rules",
     "crates/civvis-world",
     "crates/civvis-mapgen",
@@ -139,6 +140,7 @@ miniz_oxide = { version = "0.8", optional = true, default-features = false, feat
 
 [dependencies]
 civvis-foundation = { path = "crates/civvis-foundation" }
+civvis-runtime = { path = "crates/civvis-runtime" }
 civvis-rules = { path = "crates/civvis-rules" }
 civvis-world = { path = "crates/civvis-world" }
 civvis-mapgen = { path = "crates/civvis-mapgen" }

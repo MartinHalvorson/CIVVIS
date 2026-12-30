@@ -4,13 +4,19 @@
 //! Older boards supply a much smaller set of historical observations. Keep
 //! those observations in their original order alongside the other events that
 //! are still read ([`SETTLED`] ones are not).
+//! A turn has several boards, and each is evidence as it was decoded. Its row
+//! is cut down as soon as the board after it has been read.
 //! The tile reader already holds an exact merged prefix, including deltas.
 //!
 //! ⚠ A reader of earlier boards has to live with this: the app keeps its log
 //! whole, and the planner inside the game does not. Read each board once, while
-//! it is new (`climate_history::Kept`), or keep the field in [`Record`].
+//! it is new (`climate_history::Kept`) or with the next one, or keep the field
+//! in [`Record`].
 
-use super::{json_may_have_value, EventsRead, EVENTS_READ, SNAPSHOT_PREFIX};
+use super::{
+    embedded_search::line_ends, json_may_have_value, merge_chunk, tiles_chunk, EventsRead,
+    TilesChunk, EVENTS_READ, SNAPSHOT_PREFIX,
+};
 use crate::shared_sort::SharedSort;
 use serde_json::Value;
 mod record;
@@ -46,6 +52,8 @@ struct Decoded {
     state: Box<super::StateSnapshot>,
     // The current opening is evidence on two consecutive turns.
     receipt: Option<Value>,
+    /// Its row has been cut down, so it cannot be decoded again.
+    cut: bool,
 }
 
 /// Keep the exported frame before seat identity, memory and menu carry-over
@@ -59,13 +67,14 @@ pub(super) fn remember(raw: &str, range: (usize, usize), state: &super::StateSna
         if recent.back().is_some_and(|last| last.range == range) {
             return;
         }
-        if recent.len() == 8 {
+        if recent.len() >= 8 && !recent[0].cut {
             recent.pop_front();
         }
         recent.push_back(Decoded {
             range,
             state: Box::new(state.clone()),
             receipt: None,
+            cut: false,
         });
     });
 }
@@ -107,7 +116,7 @@ pub fn embedded_cached_state(
         } else {
             let record = serde_json::from_str::<Record>(&raw[start..end]).ok()?;
             let receipt = (record.board() == Some(turn)).then(|| record.receipt())?;
-            history.queue(start, end, turn, record);
+            history.queue(start, end, turn, Some(record));
             receipt
         };
         // Older boards leave the cache on their way into the receipt list.
@@ -123,7 +132,7 @@ pub fn embedded_cached_state(
 }
 
 impl History {
-    fn queue(&mut self, start: usize, end: usize, turn: u32, record: Record) {
+    fn queue(&mut self, start: usize, end: usize, turn: u32, record: Option<Record>) {
         if start >= self.through && self.pending.last().is_none_or(|last| last.start < start) {
             self.pending.push(Board {
                 start,
@@ -139,7 +148,8 @@ struct Board {
     start: usize,
     end: usize,
     turn: u32,
-    record: Record,
+    /// None once its row has been cut down.
+    record: Option<Record>,
 }
 
 /// Reuse the value the receipt reader has already parsed. Save a projection
@@ -163,7 +173,7 @@ pub fn embedded_ledger_state(
         let Some(read) = slot.as_mut().filter(|r| r.is_current_text(raw)) else {
             return;
         };
-        read.history.queue(start, end, turn, record);
+        read.history.queue(start, end, turn, Some(record));
     });
     Ok(state)
 }
@@ -181,23 +191,221 @@ struct Edit {
     text: String,
 }
 
-/// All positions are at line boundaries except SnapshotPrefix::covered, one
-/// byte past a tile line's start. If that line vanished it now ends at its start.
-fn shifted(at: usize, edits: &[Edit]) -> usize {
-    let mut removed = 0;
-    for edit in edits {
-        if at <= edit.start {
-            break;
+/// The edits of one retirement or one export, in order. Each is a whole row.
+struct Cut {
+    edits: Vec<Edit>,
+    /// How much shorter the log is before each edit, and after the last.
+    removed: Vec<usize>,
+}
+
+impl Cut {
+    fn new(mut edits: Vec<Edit>) -> Self {
+        edits.sort_by_key_shared(|edit| edit.start);
+        edits.dedup_by_key(|edit| edit.start);
+        let mut total = 0;
+        let mut removed = Vec::with_capacity(edits.len() + 1);
+        for edit in &edits {
+            removed.push(total);
+            total += edit.end - edit.start - edit.text.len();
         }
-        if at < edit.end {
-            return edit.start - removed;
-        }
-        removed += edit.end - edit.start - edit.text.len();
+        removed.push(total);
+        Cut { edits, removed }
     }
-    at - removed
+
+    /// Where the last edit ends. What comes after it only moves.
+    fn end(&self) -> usize {
+        self.edits.last().map_or(0, |edit| edit.end)
+    }
+
+    /// All positions are at line boundaries except SnapshotPrefix::covered, one
+    /// byte past a tile line's start. If that line vanished it now ends at its start.
+    fn moved(&self, at: usize) -> usize {
+        let before = if at >= self.end() {
+            self.edits.len()
+        } else {
+            self.edits.partition_point(|edit| edit.start < at)
+        };
+        match before.checked_sub(1).map(|last| &self.edits[last]) {
+            Some(edit) if at < edit.end => edit.start - self.removed[before - 1],
+            _ => at - self.removed[before],
+        }
+    }
+
+    /// Cut `text` where it stands. A copy would take a second block of its
+    /// size, and the game never gives memory back.
+    fn apply(&self, text: &mut String) {
+        // SAFETY: rows go or are replaced by other text, both as a whole.
+        let bytes = unsafe { text.as_mut_vec() };
+        let Some(mut to) = self.edits.first().map(|edit| edit.start) else {
+            return;
+        };
+        for (i, edit) in self.edits.iter().enumerate() {
+            let next = self.edits.get(i + 1).map_or(bytes.len(), |edit| edit.start);
+            let kept = to + edit.text.len();
+            bytes[to..kept].copy_from_slice(edit.text.as_bytes());
+            bytes.copy_within(edit.end..next, kept);
+            to = kept + next - edit.end;
+        }
+        bytes.truncate(to);
+    }
+
+    /// Where a row that names `needle` is now, if there still is one.
+    fn row(&self, (start, end): (usize, usize), needle: &str) -> Option<(usize, usize)> {
+        let at = self.moved(start);
+        if start < self.end() {
+            if let Ok(i) = self.edits.binary_search_by_key(&start, |edit| edit.start) {
+                let text = &self.edits[i].text;
+                return text.contains(needle).then_some((at, at + text.len()));
+            }
+        }
+        Some((at, at + end - start))
+    }
+}
+
+/// Keep what is known of the rows before `start` and after the last edit.
+fn follow<T>(
+    known: &mut crate::fast_map::FastMap<(usize, usize), T>,
+    start: usize,
+    cut: &Cut,
+    mut shift: impl FnMut(&mut T),
+) {
+    let end = cut.end();
+    let late: Vec<_> = known.keys().filter(|row| row.0 >= end).copied().collect();
+    let late: Vec<_> = late
+        .into_iter()
+        .filter_map(|row| Some((row, known.remove(&row)?)))
+        .collect();
+    known.retain(|row, _| row.0 < start);
+    for (row, mut value) in late {
+        shift(&mut value);
+        known.insert((cut.moved(row.0), cut.moved(row.1)), value);
+    }
+}
+
+/// From this size on, the map rows of an export are merged before the log has
+/// them. The rows of a few plots are no trouble.
+const SWEEP: usize = 16 << 10;
+
+/// What `ArrivalLog` still reads of a map row: which plots lie pillaged. None
+/// if the row is not written as the host writes it.
+fn pillaged_only(line: &str, chunk: &TilesChunk) -> Option<String> {
+    use std::fmt::Write;
+    let first = line.find("\"plots\":[")? + "\"plots\":[".len();
+    let end = line.rfind("}]")? + 1;
+    let mut text = line.get(..first)?.to_string();
+    let pillaged: Vec<_> = chunk.plots.iter().filter(|plot| plot.p).collect();
+    for (i, plot) in pillaged.iter().enumerate() {
+        let comma = if i > 0 { "," } else { "" };
+        let (vis, x, y) = (plot.vis, plot.x, plot.y);
+        write!(text, r#"{comma}{{"p":true,"vis":{vis},"x":{x},"y":{y}}}"#).ok()?;
+    }
+    text.push_str(line.get(end..)?);
+    let kept = serde_json::from_str::<TilesChunk>(&text).ok()?;
+    let head = |chunk: &TilesChunk| (chunk.turn, chunk.width, chunk.height, chunk.chunk);
+    (head(&kept) == head(chunk) && kept.plots.len() == pillaged.len() && text.len() < line.len())
+        .then_some(text)
 }
 
 impl EventsRead {
+    /// Add an export of `turn` to the log.
+    pub(super) fn append(&mut self, lines: &str, turn: u32) {
+        let mut ends = line_ends(lines);
+        if !lines.is_empty() && !lines.ends_with('\n') {
+            ends.push(lines.len());
+        }
+        if ends.is_empty() {
+            return;
+        }
+        let sweep = Cut::new(self.merge_sweep(lines, &ends, turn));
+        let text = std::rc::Rc::make_mut(&mut self.text);
+        let from = text.len();
+        // Settled turns leave the log, so it soon stops growing. Doubling it
+        // would hold twice the room, and the game never gives memory back. A
+        // move leaves a hole behind, so take what a long game needs at once.
+        let more = sweep.moved(lines.len()) + 1;
+        if text.capacity() - from < more {
+            let long_game = (1280usize << 10).saturating_sub(from);
+            text.reserve_exact(long_game.max(more + (512 << 10)));
+        }
+        let mut at = 0;
+        for edit in &sweep.edits {
+            text.push_str(&lines[at..edit.start]);
+            text.push_str(&edit.text);
+            at = edit.end;
+        }
+        text.push_str(&lines[at..]);
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        if let Some(last) = sweep.edits.last() {
+            SNAPSHOT_PREFIX.with_borrow_mut(|slot| {
+                if let Some(prefix) = slot {
+                    prefix.covered = from + sweep.moved(last.start) + 1;
+                }
+            });
+        }
+        for end in &mut ends {
+            *end = sweep.moved(*end);
+        }
+        self.recent.append(text, from, ends);
+    }
+
+    /// Every 25 turns the host tells the whole map again: 0.3 MB on the smallest
+    /// one, five times that on the largest. In the log, and once more in its
+    /// index, that would be the most room the planner ever needs. Merge such
+    /// rows into the kept snapshot as its reader would, and leave the log what
+    /// else is read of them.
+    fn merge_sweep(&self, lines: &str, ends: &[usize], turn: u32) -> Vec<Edit> {
+        let mut edits = Vec::new();
+        let mut start = 0;
+        let mut rows = Vec::new();
+        for &end in ends {
+            // `CivvisTiles.sweep` writes them all, with sorted members.
+            if lines[start..end].starts_with("{\"chunk\":") {
+                rows.push((start, end));
+            }
+            start = end + 1;
+        }
+        let size: usize = rows.iter().map(|row| row.1 - row.0).sum();
+        let Some(&(_, last)) = rows.last().filter(|_| size >= SWEEP) else {
+            return edits;
+        };
+        // A map row after its board counts for that frame only.
+        let after = &lines.as_bytes()[last..];
+        if memchr::memmem::find(after, b"\"kind\":\"state\"").is_none() {
+            return edits;
+        }
+        SNAPSHOT_PREFIX.with_borrow_mut(|slot| {
+            // All rows before these have to be in the snapshot.
+            let merged = |covered: usize| {
+                self.hits.get("\"tiles\"").is_some_and(|known| {
+                    known.scanned == self.text.len()
+                        && known.lines.last().is_none_or(|row| row.0 < covered)
+                })
+            };
+            let Some(prefix) = slot.as_mut().filter(|prefix| {
+                prefix.generation == self.generation
+                    && prefix.path == self.path
+                    && merged(prefix.covered)
+            }) else {
+                return;
+            };
+            for (start, end) in rows {
+                let line = &lines[start..end];
+                let Some(chunk) = tiles_chunk(line).filter(|chunk| chunk.turn <= turn) else {
+                    break;
+                };
+                let Some(text) = pillaged_only(line, &chunk) else {
+                    break;
+                };
+                merge_chunk(&mut prefix.snapshot, &text, &chunk);
+                prefix.max_turn = prefix.max_turn.max(chunk.turn);
+                edits.push(Edit { start, end, text });
+            }
+        });
+        edits
+    }
+
     /// Take a whole line out, with its end.
     fn without(&self, (start, end): (usize, usize)) -> Edit {
         let newline = if self.text[end..].starts_with("\r\n") {
@@ -217,9 +425,14 @@ impl EventsRead {
     /// already. Their cities and boosts are read here for the last time.
     fn cut_boards(&mut self, pending: Vec<Board>, through: usize, oldest: u32) -> Vec<Edit> {
         let boards = self.lines_with("\"state\"");
-        let mut pending = pending.into_iter().peekable();
+        // Those before this were cut down while their turn was still played.
+        let seen = self.dedications.seen;
+        let mut pending = pending
+            .into_iter()
+            .skip_while(|board| board.start < seen)
+            .peekable();
         let mut edits = Vec::new();
-        let first = boards.partition_point(|line| line.0 < self.history.through);
+        let first = boards.partition_point(|line| line.0 < seen);
         for &(start, end) in &boards[first..] {
             if start >= through {
                 break;
@@ -227,7 +440,7 @@ impl EventsRead {
             let line = &self.text[start..end];
             let known = pending.next_if(|board| board.start == start);
             let record = known
-                .map(|board| board.record)
+                .and_then(|board| board.record)
                 .or_else(|| serde_json::from_str::<Record>(line).ok());
             let Some(record) = record else {
                 // An unusual shape. It keeps its bytes, and may still say what
@@ -249,6 +462,59 @@ impl EventsRead {
             }
         }
         edits
+    }
+
+    /// Cut the boards of the turn being played down to the same, all but the
+    /// newest. Their orders are settled from the decoded boards, and what is
+    /// read of a board with the next one has been read (`great_people_used`,
+    /// `previewed_cards`). Returns up to where all boards are cut down.
+    fn cut_answered(&mut self, through: usize, edits: &mut Vec<Edit>) -> usize {
+        let mut seen = through.max(self.dedications.seen);
+        let Some(newest) = self.history.decoded.back().map(|board| board.range.0) else {
+            return seen;
+        };
+        let boards = self.lines_with("\"state\"");
+        let captures = self.lines_with("\"captured_from\"");
+        let first = boards.partition_point(|line| line.0 < seen);
+        for &(start, end) in boards[first..].iter().take_while(|line| line.0 < newest) {
+            // `captured_wonders` reads who took a city off the earlier boards of
+            // the turn.
+            if captures.binary_search(&(start, end)).is_ok() {
+                break;
+            }
+            let history = &mut self.history;
+            let Some(board) = history
+                .decoded
+                .iter_mut()
+                .find(|board| board.range == (start, end))
+            else {
+                break;
+            };
+            let turn = board.state.turn;
+            let line = &self.text[start..end];
+            let record = history
+                .pending
+                .iter_mut()
+                .find(|board| board.start == start)
+                .and_then(|board| board.record.take())
+                .or_else(|| serde_json::from_str::<Record>(line).ok())
+                .filter(|record| record.board() == Some(turn));
+            let Some(record) = record else {
+                break;
+            };
+            let Some(text) = record.text(line).filter(|text| text.len() < line.len()) else {
+                break;
+            };
+            board.receipt.get_or_insert_with(|| record.receipt());
+            board.cut = true;
+            history.queue(start, end, turn, None);
+            if let Some(observation) = record.observation() {
+                self.dedications.history.observe(observation);
+            }
+            edits.push(Edit { start, end, text });
+            seen = end;
+        }
+        seen
     }
 
     /// Take out what no later turn reads, up to byte `through`.
@@ -294,14 +560,19 @@ impl EventsRead {
             .iter()
             .take_while(|b| b.turn < oldest)
             .count();
-        if n == 0 {
+        let boards: Vec<_> = self.history.pending.drain(..n).collect();
+        let through = boards
+            .last()
+            .map_or(self.history.through, |board| board.end);
+        let mut edits = self.cut_boards(boards, through, oldest);
+        let seen = self.cut_answered(through, &mut edits);
+        if n == 0 && edits.is_empty() {
             return;
         }
-        let boards: Vec<_> = self.history.pending.drain(..n).collect();
-        let through = boards.last().unwrap().end;
-        let mut edits = self.cut_boards(boards, through, oldest);
-        self.drop_settled(through, &mut edits);
-        SNAPSHOT_PREFIX.with(|cell| {
+        if n > 0 {
+            self.drop_settled(through, &mut edits);
+        }
+        let cut = SNAPSHOT_PREFIX.with(|cell| {
             let mut slot = cell.borrow_mut();
             let prefix = slot
                 .as_mut()
@@ -309,73 +580,81 @@ impl EventsRead {
             if let Some(prefix) = &prefix {
                 self.drop_merged_tiles(prefix.covered.min(through), oldest, &mut edits);
             }
-            edits.sort_by_key_shared(|edit| edit.start);
-            edits.dedup_by_key(|edit| edit.start);
+            let cut = Cut::new(edits);
             if let Some(prefix) = prefix {
-                prefix.covered = shifted(prefix.covered, &edits);
+                prefix.covered = cut.moved(prefix.covered);
             }
+            cut
         });
-        let Some(start) = edits.first().map(|edit| edit.start) else {
-            self.history.through = through;
-            self.dedications.seen = through;
+        self.history.through = cut.moved(through);
+        self.dedications.seen = cut.moved(seen);
+        let Some(start) = cut.edits.first().map(|edit| edit.start) else {
             return;
         };
-        let mut suffix = String::with_capacity(shifted(self.text.len(), &edits) - start);
-        let mut at = start;
-        for edit in &edits {
-            suffix.push_str(&self.text[at..edit.start]);
-            suffix.push_str(&edit.text);
-            at = edit.end;
-        }
-        suffix.push_str(&self.text[at..]);
         let text = std::rc::Rc::make_mut(&mut self.text);
-        text.truncate(start);
-        text.push_str(&suffix);
+        cut.apply(text);
 
         // Readers can be dormant for several turns. Translate each cursor,
         // including a cursor midway through the retired turn, independently.
         for cursor in ledgers {
-            **cursor = shifted(**cursor as usize, &edits) as u64;
+            **cursor = cut.moved(**cursor as usize) as u64;
         }
         for board in &mut self.history.pending {
-            board.start = shifted(board.start, &edits);
-            board.end = shifted(board.end, &edits);
+            board.start = cut.moved(board.start);
+            board.end = cut.moved(board.end);
         }
         self.history.decoded.retain_mut(|cached| {
             if cached.state.turn < oldest {
                 return false;
             }
-            cached.range.0 = shifted(cached.range.0, &edits);
-            cached.range.1 = shifted(cached.range.1, &edits);
+            cached.range.0 = cut.moved(cached.range.0);
+            cached.range.1 = cut.moved(cached.range.1);
             true
         });
-        self.history.through = shifted(through, &edits);
-        self.dedications.seen = self.history.through;
         // The boards keep their climate, no blow is ever taken out, and the
         // previews that go have been read (`previewed_cards::Kept`).
-        self.deaths.seen = shifted(self.deaths.seen, &edits);
-        self.climate.seen = shifted(self.climate.seen, &edits);
-        self.previews.seen = shifted(self.previews.seen, &edits);
+        self.deaths.seen = cut.moved(self.deaths.seen);
+        self.climate.seen = cut.moved(self.climate.seen);
+        self.previews.seen = cut.moved(self.previews.seen);
         // Who was really used and who won a competition is known by now, and
         // the cut rows no longer say.
         if let Some(prizes) = &mut self.prizes {
-            prizes.seen = shifted(prizes.seen, &edits);
+            prizes.seen = cut.moved(prizes.seen);
         }
         if let Some(people) = &mut self.people {
-            people.read.rows = shifted(people.read.rows, &edits);
-            people.read.states = shifted(people.read.states, &edits);
+            people.read.rows = cut.moved(people.read.rows);
+            people.read.states = cut.moved(people.read.states);
         }
         self.requested_state = None;
-        self.turn_hints.retain(|k, _| k.0 < start);
-        self.combat_hints.retain(|k, _| k.0 < start);
-        for hit in self.hits.values_mut() {
-            if hit.scanned > start {
-                hit.scanned = start;
-                let keep = hit.lines.partition_point(|r| r.0 < start);
-                std::rc::Rc::make_mut(&mut hit.lines).truncate(keep);
+        // A row is the same row in its new place, so nobody searches it again.
+        follow(&mut self.turn_hints, start, &cut, |turns| {
+            for turn in turns {
+                *turn = (cut.moved(turn.0), cut.moved(turn.1));
             }
+        });
+        follow(&mut self.combat_hints, start, &cut, |_| ());
+        for (needle, hit) in &mut self.hits {
+            if hit.scanned <= start {
+                continue;
+            }
+            hit.scanned = cut.moved(hit.scanned);
+            let first = hit.lines.partition_point(|row| row.0 < start);
+            if first == hit.lines.len() {
+                continue;
+            }
+            let lines = std::rc::Rc::make_mut(&mut hit.lines);
+            let mut kept = first;
+            for i in first..lines.len() {
+                if let Some(row) = cut.row(lines[i], needle) {
+                    lines[kept] = row;
+                    kept += 1;
+                }
+            }
+            lines.truncate(kept);
         }
-        self.recent.replace_suffix(text, start);
+        let through = self.history.through;
+        self.recent
+            .follow(text, through, cut.end(), |at| cut.moved(at));
     }
 }
 

@@ -66,7 +66,7 @@ mod tests {
         ("src/evolve.rs", "the search over rule lists, between games"),
         ("src/strategies.rs", "strengths fitted to finished games"),
         (
-            "src/valuenet.rs",
+            "crates/civvis-runtime/src/valuenet.rs",
             "the value network's training and reading, not seated",
         ),
     ];

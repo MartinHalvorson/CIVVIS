@@ -50,10 +50,12 @@ CITY_SITE_SCHEMA_V1 = "civvis-city-site-ranker-v1"
 CITY_SITE_SCHEMA_V2 = "civvis-city-site-ranker-v2"
 WAR_DECISION_SCHEMA_V2 = "civvis-war-decision-ranker-v2"
 EARLY_PROD_SCHEMA_V2 = "civvis-early-prod-ranker-v2"
+MID_LATE_PROD_SCHEMA_V2 = "civvis-mid-late-prod-ranker-v2"
 
 CITY_SITE_CORPUS_SCHEMA = "civvis-city-site-corpus-v1"
 WAR_DECISION_CORPUS_SCHEMA = "civvis-war-decision-corpus-v1"
 EARLY_PROD_CORPUS_SCHEMA = "civvis-early-prod-corpus-v1"
+MID_LATE_PROD_CORPUS_SCHEMA = "civvis-mid-late-prod-corpus-v1"
 
 # Backward-compatible module constants for callers importing v1 defaults.
 SCHEMA = CITY_SITE_SCHEMA_V2
@@ -154,6 +156,38 @@ EARLY_PROD_FEATURE_NAMES: tuple[str, ...] = (
 )
 EARLY_PROD_FEATURE_COUNT = len(EARLY_PROD_FEATURE_NAMES)
 
+MID_LATE_PROD_FEATURE_NAMES: tuple[str, ...] = (
+    "is_scripted_choice",
+    "scripted_rank_inv",
+    "bucket_victory_project",
+    "bucket_district",
+    "bucket_building",
+    "bucket_military",
+    "bucket_civilian",
+    "bucket_wonder_or_defense",
+    "is_space_race_item",
+    "is_spy_or_builder_or_trader",
+    "is_siege_or_air_military",
+    "is_science_or_prod_infra",
+    "is_culture_or_trade_infra",
+    "turns_to_complete",
+    "item_cost_norm",
+    "ix_space_x_late_turn",
+    "ix_space_x_own_space_stage",
+    "ix_space_x_high_prod_city",
+    "ix_spy_x_rival_space_threat",
+    "ix_builder_x_chop_and_tiles",
+    "ix_trader_x_route_slack",
+    "ix_military_x_threat",
+    "ix_military_x_power_gap",
+    "ix_siege_air_x_active_war",
+    "ix_sci_prod_infra_x_runway",
+    "ix_cult_trade_infra_x_peace",
+    "ix_defense_x_local_threat",
+    "ix_turns_x_urgency",
+)
+MID_LATE_PROD_FEATURE_COUNT = len(MID_LATE_PROD_FEATURE_NAMES)
+
 DOMAIN_SPECS: dict[str, dict[str, object]] = {
     "city-site": {
         "corpus_schema": CITY_SITE_CORPUS_SCHEMA,
@@ -167,6 +201,13 @@ DOMAIN_SPECS: dict[str, dict[str, object]] = {
         "schema_v1": None,
         "schema_v2": EARLY_PROD_SCHEMA_V2,
         "feature_names": EARLY_PROD_FEATURE_NAMES,
+        "heuristic_scale": 1.0,
+    },
+    "mid-late-prod-queue": {
+        "corpus_schema": MID_LATE_PROD_CORPUS_SCHEMA,
+        "schema_v1": None,
+        "schema_v2": MID_LATE_PROD_SCHEMA_V2,
+        "feature_names": MID_LATE_PROD_FEATURE_NAMES,
         "heuristic_scale": 1.0,
     },
     "war-go-no-go": {
@@ -431,7 +472,7 @@ def load_corpus(
                     if domain == "city-site":
                         pos_raw = cand["pos"]
                         label = f"{int(pos_raw[0])},{int(pos_raw[1])}"
-                    elif domain == "early-prod-queue":
+                    elif domain in ("early-prod-queue", "mid-late-prod-queue"):
                         label = str(cand.get("item", ""))
                     else:
                         label = str(cand.get("action", ""))
@@ -1393,7 +1434,7 @@ def build_artifact(model: RankerModel, report: dict[str, object]) -> dict[str, o
         payload["min_margin"] = model.min_margin
     else:
         payload["min_probability"] = model.min_probability
-    if model.domain == "early-prod-queue":
+    if model.domain in ("early-prod-queue", "mid-late-prod-queue"):
         # Each payoff is one override and then this much scripted play. The
         # controller makes no second override inside it.
         payload["horizon_turns"] = model.horizon_turns

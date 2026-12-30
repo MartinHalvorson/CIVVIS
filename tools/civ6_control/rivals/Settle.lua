@@ -21,8 +21,9 @@ local function knownCities(player)
 end
 
 local function canSettle(player, plot, cities, taken)
-    if spoiled[plot:GetIndex()] or plot:IsWater() or plot:IsImpassable() then return false end
-    local owner, id = plot:GetOwner(), player:GetID()
+    local id = player:GetID()
+    if ((spoiled[id] and spoiled[id][plot:GetIndex()] or 0) > Game.GetCurrentGameTurn()) or plot:IsWater() or plot:IsImpassable() then return false end
+    local owner = plot:GetOwner()
     if owner ~= -1 and owner ~= id or plot:GetDistrictType() >= 0 then return false end
     local x, y = plot:GetX(), plot:GetY()
     if not PlayersVisibility[id]:IsRevealed(x, y) then return false end
@@ -115,7 +116,7 @@ local function dangerous(player, plot)
             local at = Map.GetPlotXYWithRangeCheck(plot:GetX(), plot:GetY(), dx, dy, 2)
             for _, unit in ipairs(at and sight:IsVisible(at:GetX(), at:GetY()) and Units.GetUnitsInPlotLayerID(at:GetX(), at:GetY(), MapLayers.ANY) or {}) do
                 local owner, kind = unit:GetOwner(), GameInfo.Units[unit:GetType()]
-                if kind and (kind.Combat > 0 or kind.RangedCombat > 0) and kind.Domain == field then
+                if kind and ((kind.Combat or 0) > 0 or (kind.RangedCombat or 0) > 0) and kind.Domain == field then
                     if owner == id then
                         if at:GetIndex() == plot:GetIndex() then return false end
                     elseif sight:IsUnitVisible(unit) and (diplo:IsAtWarWith(owner)
@@ -249,7 +250,7 @@ local function freeSoldiers(player)
     local list = {}
     for _, unit in player:GetUnits():Members() do
         local kind, plot = GameInfo.Units[unit:GetType()], Map.GetPlot(unit:GetX(), unit:GetY())
-        if plot and kind and kind.Combat > 0 and kind.FormationClass == "FORMATION_CLASS_LAND_COMBAT" and kind.PromotionClass ~= "PROMOTION_CLASS_RECON"
+        if plot and kind and (kind.Combat or 0) > 0 and kind.FormationClass == "FORMATION_CLASS_LAND_COMBAT" and kind.PromotionClass ~= "PROMOTION_CLASS_RECON"
             and not (plot:IsCity() and enemyNear(player, plot)) then
             list[#list+1] = {unit = unit, id = unit:GetID(), index = plot:GetIndex(), plot = plot, fit = unit:GetDamage() < 50}
         end
@@ -320,7 +321,8 @@ end
 function settleOrders(id, denied)
     local player, orders, busy, turn = Players[id], {}, {}, Game.GetCurrentGameTurn()
     if not eligible(player) then return orders end
-    for _, index in ipairs(denied or {}) do spoiled[index] = true end
+    spoiled[id] = spoiled[id] or {}
+    for _, index in ipairs(denied or {}) do spoiled[id][index] = turn + 12 end
     -- The first city is Civ VI's own affair, unless it does not come: the Maori start at sea, and on two of twenty maps their
     -- Settler stayed there until the game took them out of it.
     if player:GetCities():GetCount() == 0 and turn - GameConfiguration.GetStartTurn() < 4 then return orders end

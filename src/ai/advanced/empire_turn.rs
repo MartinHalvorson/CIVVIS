@@ -825,7 +825,9 @@ impl AdvancedAi {
         mut war: WarQueues,
         continents_shooter: Option<(u32, Item)>,
     ) -> Openings {
-        let early_prod_hook = self.early_prod_ranker.is_some() || self.forced_early_prod.is_some();
+        let early_prod_hook = self.early_prod_ranker.is_some()
+            || self.mid_late_prod_ranker.is_some()
+            || self.forced_early_prod.is_some();
         let idle_cities_before: Vec<u32> = if early_prod_hook {
             g.player_city_ids(pid)
                 .into_iter()
@@ -1609,7 +1611,10 @@ impl AdvancedAi {
         // the end of the turn's hold on Walls. No-op with the gene off.
         self.claim_the_colosseum(g, pid);
         Self::release_the_early_walls(g, early_walls);
-        if self.early_prod_ranker.is_some() || self.forced_early_prod.is_some() {
+        if self.early_prod_ranker.is_some()
+            || self.mid_late_prod_ranker.is_some()
+            || self.forced_early_prod.is_some()
+        {
             self.reassert_early_prod_override(g, pid);
         }
         self.review_queue_production_cards(g, pid);

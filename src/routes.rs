@@ -638,13 +638,58 @@ pub fn new_game(session: &mut Session, parsed: &Value) -> Result<(), String> {
     session.start_new_game(parsed)
 }
 
+/// Either an owned JSON [`Value`] (moved in-place by `POST /load` in both the
+/// native socket router and the browser Wasm build without cloning multi-MB
+/// save trees) or a borrowed `&Value` (cloned for read-only callers/tests).
+pub trait UploadedPayload {
+    fn into_owned_value(self) -> Value;
+}
+
+impl UploadedPayload for Value {
+    #[inline]
+    fn into_owned_value(self) -> Value {
+        self
+    }
+}
+
+impl UploadedPayload for &Value {
+    #[inline]
+    fn into_owned_value(self) -> Value {
+        self.clone()
+    }
+}
+
 /// Load an uploaded save (as opposed to native's named-on-disk save). Parsing,
 /// mod safety, and replacing the live session are identical in both builds.
-pub fn load_uploaded(session: &mut Session, parsed: &Value) -> Result<(), String> {
+pub fn load_uploaded(session: &mut Session, parsed: impl UploadedPayload) -> Result<(), String> {
+    let mut parsed = parsed.into_owned_value();
+    let mirror_meta = if let Some(player_u64) = parsed.get("mirror_player").map(Value::as_u64) {
+        let seat = player_u64
+            .and_then(|pid| usize::try_from(pid).ok())
+            .ok_or_else(|| "mirror_player must be a non-negative integer".to_string());
+        let lane = parsed["mirror_strategy"]
+            .as_str()
+            .and_then(crate::strategies::LiveLane::from_id);
+        let rivals_mod = parsed["mirror_rivals"]
+            .as_str()
+            .map(str::trim)
+            .filter(|label| (1..=48).contains(&label.chars().count()))
+            .map(str::to_string);
+        let standings_raw = parsed
+            .get_mut("game")
+            .and_then(Value::as_object_mut)
+            .and_then(|g| g.remove("mirror_standings"))
+            .unwrap_or(Value::Null);
+        let standings = serde_json::from_value(standings_raw).unwrap_or_default();
+        Some((seat, lane, rivals_mod, standings))
+    } else {
+        None
+    };
+
     let loaded: Result<crate::protocol::Saved, String> = if !parsed["game"].is_null() {
-        crate::protocol::saved_from(parsed["game"].clone())
+        crate::protocol::saved_from(parsed["game"].take())
     } else if parsed.get("save_format_version").is_some() {
-        crate::protocol::saved_from(parsed.clone())
+        crate::protocol::saved_from(parsed)
     } else {
         Err("load needs a game".to_string())
     };
@@ -664,31 +709,13 @@ pub fn load_uploaded(session: &mut Session, parsed: &Value) -> Result<(), String
     // A mirror publishes a frame, not a playable save. Seat and pause it
     // before replacing the session so concurrent polls cannot see the full
     // world between /load and the follower's later /view request.
-    let next = if let Some(player) = parsed.get("mirror_player") {
-        let seat = player
-            .as_u64()
-            .and_then(|pid| usize::try_from(pid).ok())
-            .ok_or_else(|| "mirror_player must be a non-negative integer".to_string())?;
-        // `mirror_strategy` is the lane the live decider is playing, by the
-        // id it was launched with. A follower that does not know it, or
-        // names one the decider would refuse, leaves the seat named for our
-        // agent without a lane rather than failing the frame.
-        let lane = parsed["mirror_strategy"]
-            .as_str()
-            .and_then(crate::strategies::LiveLane::from_id);
-        // `mirror_rivals` is the AI mod the game reported its computer players
-        // use; absent, they are Civilization VI's own AI.
-        let rivals_mod = parsed["mirror_rivals"]
-            .as_str()
-            .map(str::trim)
-            .filter(|label| (1..=48).contains(&label.chars().count()))
-            .map(str::to_string);
+    let next = if let Some((seat_res, lane, rivals_mod, standings)) = mirror_meta {
+        let seat = seat_res?;
         let table = server::MirrorTable {
             seat,
             lane,
             rivals_mod,
-            standings: serde_json::from_value(parsed["game"]["mirror_standings"].clone())
-                .unwrap_or_default(),
+            standings,
         };
         let mut next = Session::from_mirror(params, game, table);
         next.set_view_player(Some(seat))?;
