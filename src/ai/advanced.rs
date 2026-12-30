@@ -8165,6 +8165,10 @@ pub struct AdvancedAi {
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
+    /// `siege-assault-turn-solver`: joint same-turn city capture, river-aware
+    /// ZoC siege ring seal, and 2-ply counter-fire survival inside
+    /// `plan_battle`. See `advanced/siege_assault_solver.rs`. Off by default.
+    siege_assault_turn_solver: bool,
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
     /// Off by default.
@@ -9023,6 +9027,11 @@ pub struct AdvancedAi {
     /// See `advanced/policies/deck/spy_time.rs`. Off by default.
     spies_take_machiavellianism: bool,
     // ---- append: t-z ------------------------------------------------
+    /// `timing-push-upgrade-wave`: pre-tech prior-tier hull pre-builds,
+    /// Upgrade Gold reserve, `Mercenaries` timing, post-upgrade campaign power
+    /// projection, and immediate wave modernization. See
+    /// `advanced/timing_push_wave.rs`. Off by default.
+    timing_push_upgrade_wave: bool,
     /// `temple-claim-outranks-builders`: the Mahabodhi Temple's claim takes a
     /// queue held only by a backlog Builder or a bound city's Granary. See
     /// `advanced/temple_claim_outranks_builders.rs`. Off by default.
@@ -11059,6 +11068,8 @@ mod settler_walk_deadline;
 /// bar its fast foundings and threat detours are judged by. See
 /// `advanced/settler_walk_standard.rs`.
 mod settler_walk_standard;
+/// `siege-assault-turn-solver`: see `advanced/siege_assault_solver.rs`.
+mod siege_assault_solver;
 /// A barbarian ring on a city's doorstep is answered before anything else
 /// is built, and a Settler's guard cuts down the raider pinning it. Two
 /// genes; see `advanced/siege_response.rs`.
@@ -11090,6 +11101,8 @@ mod threatened_capital_trains_its_shooters;
 /// its land defender while its menu sells one. See
 /// `advanced/threatened_city_purchase.rs`.
 mod threatened_city_purchase;
+/// `timing-push-upgrade-wave`: see `advanced/timing_push_wave.rs`.
+mod timing_push_wave;
 /// `unfriendly-soldiers-make-a-neighbour`: see
 /// `advanced/unfriendly_soldiers_make_a_neighbour.rs`.
 mod unfriendly_soldiers_make_a_neighbour;
@@ -22370,6 +22383,17 @@ impl AdvancedAi {
                     // outside its window, or for anything but a land shooter.
                     let early_archer =
                         self.early_archers_value(g, pid, cid, spec, counts, city_count);
+                    let timing_push_prebuild = self.timing_push_prebuild_value(
+                        g,
+                        pid,
+                        timing_push_wave::PrebuildOffer {
+                            cid,
+                            unit: *unit,
+                            spec,
+                            build_turns: turns,
+                            plan,
+                        },
+                    );
                     let missing_siege =
                         self.missing_domination_siege(g, pid, cid, plan, counts, spec);
                     let under_fire = threatened
@@ -22380,6 +22404,7 @@ impl AdvancedAi {
                         && domain_count >= domain_ceiling
                         && !under_fire
                         && early_archer <= 0.0
+                        && timing_push_prebuild <= 0.0
                         && !missing_siege
                     {
                         return -2_000.0;
@@ -22564,6 +22589,7 @@ impl AdvancedAi {
                         + efficiency
                         + unique_window
                         + early_archer
+                        + timing_push_prebuild
                         // `outmatched-war-prices-the-army`: a missing land
                         // unit outweighs the economy while a much stronger
                         // major threatens a home city. Zero with the gene

@@ -5077,6 +5077,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
     // ---- append: s-s ------------------------------------------------
+    // Joint same-turn city capture, river-aware ZoC siege ring sealing (+20
+    // HP/turn heal denial), and 2-ply counter-fire survival inside
+    // `plan_battle`. Opt-in; see `advanced/siege_assault_solver.rs`.
+    Gene { tag: "siege-assault-turn-solver", field: "siege_assault_turn_solver", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_assault_turn_solver, disable: AdvancedAi::disable_siege_assault_turn_solver },
     // Siege guns fight walls. Exclude them from the basic field defender
     // and emergency purchase menus. The planning seat already separates
     // these roles in production_value.
@@ -5488,6 +5492,12 @@ pub const GENES: &[Gene] = &[
     // against a known racer. See `advanced/policies/deck/spy_time.rs`.
     Gene { tag: "spies-take-machiavellianism", field: "spies_take_machiavellianism", kind: Kind::OptIn, enable: AdvancedAi::enable_spies_take_machiavellianism, disable: AdvancedAi::disable_spies_take_machiavellianism },
     // ---- append: t-z ------------------------------------------------
+    // `timing-push-upgrade-wave`: pre-build cheap prior-tier hulls in the 1-10
+    // turns before a +9 CS spike tech completes, reserve their Upgrade Gold and
+    // steer toward Mercenaries (Professional Army), project ready upgrade power
+    // in campaign appraisal, and modernize the wave ahead of discretionary buys.
+    // See `advanced/timing_push_wave.rs`.
+    Gene { tag: "timing-push-upgrade-wave", field: "timing_push_upgrade_wave", kind: Kind::OptIn, enable: AdvancedAi::enable_timing_push_upgrade_wave, disable: AdvancedAi::disable_timing_push_upgrade_wave },
     // Seven live Deity games of 2026-12-27 that could build the Mahabodhi Temple:
     // four started it 4 to 14 turns late, behind Builders and Granaries, and one of
     // them lost the race for it and then the game, two points short. Opt-in; see

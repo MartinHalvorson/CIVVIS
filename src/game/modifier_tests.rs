@@ -777,6 +777,80 @@ fn portugal_porta_do_cerco_grants_sight_to_every_unit() {
     assert_eq!(game.unit_sight(warrior), rome_warrior + 1);
 }
 
+/// What a seat's bundles add to its units' sight is read from a table by the
+/// kind of unit. It has to be what the bundles' own requirements say of the
+/// unit itself, for every kind, ashore and embarked, whole and wounded.
+#[test]
+fn a_seats_sight_by_kind_is_what_its_bundles_say_of_each_unit() {
+    let mut game = Game::new_full(2, 26, 16, 86_113, 100, 0, false);
+    let files = Rules::shipped_values_with(json!({
+        "lookout_wounded": {
+            "collection": "player_units", "effects": {"sight": 4},
+            "requirements": {"any": [{"unit_wounded": true}, {"unit_tag": "class_recon"}]}
+        },
+        "lookout_not_naval": {
+            "collection": "player_units", "effects": {"sight": 8},
+            "requirements": {"none": [{"unit_domain": "sea"}, {"unit_kind": "settler"}]}
+        },
+        "lookout_of_the_dark": {
+            "collection": "player_units", "effects": {"sight": 16},
+            "requirements": {"all": [{"age": "dark"}, {"unit_embarked": false}]}
+        },
+        "lookout_of_the_seat": {"effects": {"sight": 32}}
+    }));
+    game.edit_rules().modifiers = Rules::from_values(files).unwrap().modifiers.clone();
+    let uid = game.player_unit_ids(0)[0];
+    let mut unit = game.units[&uid].clone();
+    let kinds: Vec<Name> = game.rules.units.keys().copied().collect();
+    let mut seen = BTreeSet::new();
+    let mut check = |game: &Game, told: &str| {
+        let seat = game.seat_sight(0).expect("bundles that speak of sight");
+        for &kind in &kinds {
+            let mut stands = BTreeSet::new();
+            for (embarked, hp) in [(false, 100), (false, 60), (true, 100), (true, 60)] {
+                unit.kind = kind;
+                unit.hp = hp;
+                unit.host_embarked = Some((unit.pos, embarked));
+                let bonus = game.unit_sight_from_seat(&seat, &unit);
+                assert_eq!(
+                    bonus,
+                    game.unit_modifier_effect(&unit, "sight") as i32,
+                    "{told}: {kind} embarked {embarked} hp {hp}"
+                );
+                stands.insert(bonus);
+            }
+            if seat.is_settled_for(kind) {
+                assert_eq!(stands.len(), 1, "{told}: {kind} is not settled");
+            }
+            seen.extend(stands);
+        }
+        kinds
+            .iter()
+            .filter(|&&kind| !seat.is_settled_for(kind))
+            .count()
+    };
+    game.players[0].civ = "Portugal".to_string();
+    assert_eq!(check(&game, "Portugal"), 0, "every unit, whatever it does");
+    game.players[0].civ = "Phoenicia".to_string();
+    assert_eq!(
+        check(&game, "Phoenicia"),
+        1,
+        "the Settler alone is looked at"
+    );
+    for bundle in [
+        "lookout_wounded",
+        "lookout_not_naval",
+        "lookout_of_the_dark",
+        "lookout_of_the_seat",
+    ] {
+        game.attach_modifier_to_player(0, bundle).unwrap();
+        check(&game, bundle);
+    }
+    game.players[0].age = "dark".to_string();
+    assert_eq!(check(&game, "a Dark Age"), kinds.len());
+    assert!(seen.contains(&28) && seen.contains(&0), "{seen:?}");
+}
+
 /// Runtime player_units modifiers evaluate unit_wounded dynamically and clear
 /// vision caches on attach/detach.
 #[test]
