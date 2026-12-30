@@ -362,8 +362,8 @@ impl AdvancedAi {
             target == Some(VictoryTarget::Science) || strategy == Some(GrandStrategy::Science);
         let is_religion =
             target == Some(VictoryTarget::Religion) || strategy == Some(GrandStrategy::Religion);
-        let is_domination = target == Some(VictoryTarget::Domination)
-            || strategy == Some(GrandStrategy::Conquest);
+        let is_domination =
+            target == Some(VictoryTarget::Domination) || strategy == Some(GrandStrategy::Conquest);
 
         let _memo = g.query_memo();
         let cids = g.player_city_ids(pid);
@@ -401,81 +401,83 @@ impl AdvancedAi {
             });
             tech_ok && civic_ok
         };
-        let city_can_host_building =
-            |city: &crate::game::City, bname: Name, bspec: &crate::rules::BuildingSpec| -> bool {
-                if !bspec.buildable || bspec.government_tier > 0 {
-                    return false;
-                }
-                if bspec.is_wall() && g.tree_effect(pid, crate::name!("urban_defenses")) > 0.0 {
-                    return false;
-                }
-                if let Some(belief) = bspec.worship_belief {
-                    let has_worship = city.buildings.iter().any(|&held| {
-                        g.rules
-                            .buildings
-                            .get(held)
-                            .is_some_and(|s| s.worship_belief.is_some())
+        let city_can_host_building = |city: &crate::game::City,
+                                      bname: Name,
+                                      bspec: &crate::rules::BuildingSpec|
+         -> bool {
+            if !bspec.buildable || bspec.government_tier > 0 {
+                return false;
+            }
+            if bspec.is_wall() && g.tree_effect(pid, crate::name!("urban_defenses")) > 0.0 {
+                return false;
+            }
+            if let Some(belief) = bspec.worship_belief {
+                let has_worship = city.buildings.iter().any(|&held| {
+                    g.rules
+                        .buildings
+                        .get(held)
+                        .is_some_and(|s| s.worship_belief.is_some())
+                });
+                let belief_held = !has_worship
+                    && g.city_religion(city).is_some_and(|rel| {
+                        g.players.iter().any(|p| {
+                            p.religion
+                                .as_deref()
+                                .is_some_and(|r| r.eq_ignore_ascii_case(rel))
+                                && p.religion_beliefs.contains(&belief)
+                        })
                     });
-                    let belief_held = !has_worship
-                        && g.city_religion(city).is_some_and(|rel| {
-                            g.players.iter().any(|p| {
-                                p.religion
-                                    .as_deref()
-                                    .is_some_and(|r| r.eq_ignore_ascii_case(rel))
-                                    && p.religion_beliefs.contains(&belief)
-                            })
-                        });
-                    if !belief_held {
-                        return false;
-                    }
-                }
-                if bspec
-                    .unique_to
-                    .as_deref()
-                    .is_some_and(|civ| civ != player.civ.as_str())
-                {
+                if !belief_held {
                     return false;
                 }
-                if bspec.replaces.is_none()
-                    && g.rules.buildings.values().any(|other| {
-                        other.replaces == Some(bname)
-                            && other.unique_to.as_deref() == Some(player.civ.as_str())
-                    })
-                {
-                    return false;
-                }
-                let base_family = bspec.replaces.unwrap_or(bname);
-                if city
-                    .buildings
+            }
+            if bspec
+                .unique_to
+                .as_deref()
+                .is_some_and(|civ| civ != player.civ.as_str())
+            {
+                return false;
+            }
+            if bspec.replaces.is_none()
+                && g.rules.buildings.values().any(|other| {
+                    other.replaces == Some(bname)
+                        && other.unique_to.as_deref() == Some(player.civ.as_str())
+                })
+            {
+                return false;
+            }
+            let base_family = bspec.replaces.unwrap_or(bname);
+            if city
+                .buildings
+                .iter()
+                .any(|&held| g.building_is_family(held, base_family))
+            {
+                return false;
+            }
+            if bspec.excludes.iter().any(|&ex| {
+                city.buildings
                     .iter()
-                    .any(|&held| g.building_is_family(held, base_family))
-                {
-                    return false;
-                }
-                if bspec
-                    .excludes
+                    .any(|&held| g.building_is_family(held, ex))
+            }) {
+                return false;
+            }
+            if !bspec.requires.iter().all(|&req| {
+                city.buildings
                     .iter()
-                    .any(|&ex| city.buildings.iter().any(|&held| g.building_is_family(held, ex)))
-                {
-                    return false;
-                }
-                if !bspec.requires.iter().all(|&req| {
+                    .any(|&held| g.building_is_family(held, req))
+            }) {
+                return false;
+            }
+            if !bspec.requires_any.is_empty()
+                && !bspec.requires_any.iter().any(|&req| {
                     city.buildings
                         .iter()
                         .any(|&held| g.building_is_family(held, req))
-                }) {
-                    return false;
-                }
-                if !bspec.requires_any.is_empty()
-                    && !bspec.requires_any.iter().any(|&req| {
-                        city.buildings
-                            .iter()
-                            .any(|&held| g.building_is_family(held, req))
-                    })
-                {
-                    return false;
-                }
-                match bspec.district {
+                })
+            {
+                return false;
+            }
+            match bspec.district {
                     None => true,
                     Some(dfam) if dfam == "city_center" => true,
                     Some(dfam) => {
@@ -485,7 +487,7 @@ impl AdvancedAi {
                             })
                     }
                 }
-            };
+        };
 
         let city_center = crate::name!("city_center");
         let campus_fam = crate::name!("campus");
@@ -653,11 +655,12 @@ impl AdvancedAi {
                     } else {
                         0.35
                     };
-                    let mut avail_now = new_cities * if is_culture || monument_prod {
-                        0.45
-                    } else {
-                        0.30
-                    };
+                    let mut avail_now = new_cities
+                        * if is_culture || monument_prod {
+                            0.45
+                        } else {
+                            0.30
+                        };
                     for &cid in &cids {
                         let city = &g.cities[&cid];
                         let mut city_blds = 0.0_f64;
@@ -704,8 +707,7 @@ impl AdvancedAi {
                         };
                         let faith_per_conversion =
                             (110.0 * (g.max_turns.max(125) as f64 / 500.0)).max(45.0);
-                        let spread_budget =
-                            (faith_horizon / faith_per_conversion).clamp(0.5, 8.0);
+                        let spread_budget = (faith_horizon / faith_per_conversion).clamp(0.5, 8.0);
                         let board_est = (own_unconverted * 0.70 + spread_budget * 0.75).min(9.0);
                         if last > 0.0 {
                             (0.75 * last + 0.25 * board_est).max(board_est * 0.85)
@@ -819,8 +821,8 @@ impl AdvancedAi {
                             corps_or_armies += 1;
                         }
                     }
-                    let can_form = player.civics.contains(&crate::name!("nationalism"))
-                        || corps_or_armies > 0;
+                    let can_form =
+                        player.civics.contains(&crate::name!("nationalism")) || corps_or_armies > 0;
                     let board_est = if (at_major_war || is_domination) && can_form {
                         (corps_or_armies.max(if at_major_war { 2 } else { 1 }) as f64 * 0.75)
                             .min(6.0)
@@ -902,8 +904,8 @@ impl AdvancedAi {
                             })
                         })
                         .count();
-                    let total_spies = sim_spies.max(unit_spies + travelling) as f64
-                        + queued_spies as f64 * 0.5;
+                    let total_spies =
+                        sim_spies.max(unit_spies + travelling) as f64 + queued_spies as f64 * 0.5;
                     let board_est = total_spies * 1.15;
                     if last > 0.0 && total_spies > 0.0 {
                         0.40 * last + 0.60 * board_est
@@ -1014,8 +1016,7 @@ impl AdvancedAi {
             // break ties), while using full board projection on all native
             // boards, all zero-score ties, Era-1 non-Religion openings, and
             // Georgia's Golden Age.
-            let use_sim_tally =
-                max_sim_projected > 0 && (g.world_era >= 2 || is_religion);
+            let use_sim_tally = max_sim_projected > 0 && (g.world_era >= 2 || is_religion);
             let mut scored: Vec<(f64, Name)> = offered
                 .drain(..)
                 .map(|dedication| {
@@ -1030,7 +1031,10 @@ impl AdvancedAi {
                         }
                     } else if banks_in_golden {
                         self.planning_golden_dedication_score(g, pid, name)
-                            + 18.0 * self.planning_banking_dedication_score(g, pid, name).max(0.0)
+                            + 18.0
+                                * self
+                                    .planning_banking_dedication_score(g, pid, name)
+                                    .max(0.0)
                     } else {
                         self.planning_golden_dedication_score(g, pid, name)
                     };

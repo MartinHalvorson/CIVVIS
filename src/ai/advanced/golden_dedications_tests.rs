@@ -370,7 +370,11 @@ fn bbg_normal_and_dark_ages_project_board_era_score_over_alphabetical_espionage_
         let campus_pos = g.nbrs(g.cities[&cap].pos)[0];
         let campus = crate::name!("campus");
         g.map.tiles.get_mut(&campus_pos).unwrap().district = Some(campus);
-        g.cities.get_mut(&cap).unwrap().districts.insert(campus, campus_pos);
+        g.cities
+            .get_mut(&cap)
+            .unwrap()
+            .districts
+            .insert(campus, campus_pos);
         g.cities
             .get_mut(&cap)
             .unwrap()
