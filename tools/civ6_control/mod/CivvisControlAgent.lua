@@ -33504,10 +33504,12 @@ end;
 -- `move_no_moves_this_turn`, and had to guess from positions which units they
 -- were. `move_no_moves_this_turn` in particular (132 in three games, every
 -- one in a replan frame) could not be told apart from a unit with a movement
--- point left being refused a step it could have taken. One row per refusal,
--- with the unit, the plot, and the movement it had; bounded per turn so a bad
--- turn cannot flood the log. Nothing reads it but the census.
+-- point left being refused a step it could have taken. The verifier also
+-- reads these receipts. Bound the rows so one turn cannot flood the log.
 CivvisQueue.REFUSED_ROWS_PER_TURN = 80;
+CivvisQueue.religiousCharge = function(verb)
+	return verb == "SPREAD_RELIGION" or verb == "REMOVE_HERESY" or verb == "RELIGIOUS_HEAL";
+end;
 CivvisQueue.noteRefused = function(pid, row, turn, why)
 	local q = CivvisQueue;
 	if q.refusedTurn ~= turn then q.refusedTurn, q.refusedRows = turn, 0; end
@@ -33516,11 +33518,12 @@ CivvisQueue.noteRefused = function(pid, row, turn, why)
 	pcall(function()
 		local subject = tonumber(row.subject);
 		local unit = subject ~= nil and liveUnit(pid, subject) or nil;
-		local frame = row.verb == "MOVE_TO" and tonumber(row.frame) or nil;
+		local move = row.verb == "MOVE_TO";
+		local frame = (move or q.religiousCharge(row.verb)) and tonumber(row.frame) or nil;
 		emit("order_refused", {
 			turn = turn, frame = (CivvisFrames ~= nil and CivvisFrames.current) or 0,
 			issued_frame = frame,
-			issued_want = frame ~= nil and
+			issued_want = move and frame ~= nil and
 				(row._civvis_move_want or { tonumber(row.x), tonumber(row.y) }) or nil,
 			unit = subject, unit_kind = unit ~= nil and unitTypeName(unit) or nil,
 			verb = tostring(row.verb or ""), x = tonumber(row.x), y = tonumber(row.y),
@@ -34617,6 +34620,12 @@ CivvisQueue.drain = function(player, pid, turn)
 								q.stats.refused = q.stats.refused + 1;
 								local key = tostring(why);
 								q.stats.refusals[key] = (q.stats.refusals[key] or 0) + 1;
+								-- A charge queued behind a walk may fail after a
+								-- new plan has arrived. Paced first orders already
+								-- report their own refusals below.
+								if entry.paced_first ~= true and q.religiousCharge(verb) then
+									q.noteRefused(pid, row, turn, why);
+								end
 							end
 							entry.next = entry.next + 1;
 							-- ★ A MOVE ISSUED FROM THE QUEUE IS WATCHED UNTIL IT LANDS, like
