@@ -746,7 +746,7 @@ turns, Score alone:
 | LeapOfFaith | 34 (21%) | 1,291 |
 | SiegeTheDay | 20 (12%) | 1,152 |
 | The same seat without the plan (`jack@score`) | 17 (11%) | 1,235 |
-| MoonshotMaven | 16 (10%) | 1,171 |
+| MoonshotFactory | 16 (10%) | 1,171 |
 | HammerTime | 11 (7%) | 1,245 |
 
 An even share is 17%. With Score alone the others play for it too. Against the
