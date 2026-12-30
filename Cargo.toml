@@ -235,3 +235,8 @@ incremental = true
 [profile.games]
 inherits = "ci"
 debug-assertions = false
+
+[[bin]]
+name = "rare_fuzz"
+path = "src/bin/rare_fuzz.rs"
+required-features = ["developer-tools"]
