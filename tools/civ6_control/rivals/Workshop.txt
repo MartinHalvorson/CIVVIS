@@ -1,11 +1,14 @@
-[b]CIVVIS replaces Civ VI’s built-in AI in Single Player with a full custom strategy engine[/b] — not just priority-weight tweaks. Each computer opponent commits to a real victory path (Science, Culture, Religion, Domination, Diplomacy or Industry), plans its own cities, research, fair trades and unit moves under full fog of war, and uses zero hidden cheats.
-
-Built and tested across millions of simulated games and benchmarked live with zero AI bonuses against Firaxis AI (Prince–Deity) and popular AI mods at [url=https://civvis.ai/]civvis.ai[/url], this open-source deterministic game AI runs 100% offline inside Civ VI (not an LLM). [b]No external app, account or API key required.[/b]
+[b]CIVVIS replaces Civ VI’s built-in AI in Single Player with a full custom strategy engine[/b] — not just priority-weight tweaks.
+[list]
+[*][b]Real victory plans, zero hidden cheats[/b] — Every computer opponent commits to a real path (Science, Culture, Religion, Domination, Diplomacy or Industry) and plans its own cities, research, fair trades and unit moves under full fog of war.
+[*][b]100% offline inside Civ VI (not an LLM)[/b] — Fast, deterministic game AI, open-source, built and tested across millions of simulated games and benchmarked live with zero AI bonuses against Firaxis AI (Prince–Deity) and popular AI mods at [url=https://civvis.ai/]civvis.ai[/url]. [b]No external app, account or API key required.[/b]
+[*][b]Choose your exact challenge[/b] — Set opponent bonuses independently from your difficulty, from zero-cheat [b]Lv 4 (Prince) - No bonuses[/b] up to [b]Lv 10 (Deity+2)[/b].
+[/list]
 
 [h2]Start your first game[/h2]
 [olist]
 [*]Close Civ VI, click [b]Subscribe[/b] and wait for the download.
-[*]Open [b]Single Player → Create Game[/b]. Leave [b]Choose AI[/b] on [b]CIVVIS - civvis.ai lineup[/b] and opponents on [b]Computer[/b]. Pick a difficulty and start (or customize opponent bonuses in Advanced Setup).
+[*]Open [b]Single Player → Create Game[/b]. Leave [b]Choose AI[/b] on [b]CIVVIS - civvis.ai lineup[/b] and opponents on [b]Computer[/b]. Pick a difficulty and start — for a fair, zero-cheat first match, open [b]Advanced Setup → CIVVIS bonuses[/b] and select [b]Lv 4 (Prince) - No bonuses[/b].
 [*]After the first computer turn, open [b]Reports → Global[/b]. Click [b]CIVVIS active[/b] (shows [b]CIVVIS ready[/b] on turn 1 before the AI moves) for victory pace, strategy guides and [b]Your Elo[/b] (offline rating with live win/loss stakes, also shown on Escape pause and Victory/Defeat screens).
 [/olist]
 [b]Missing Choose AI?[/b] Enable CIVVIS AI fix under [b]Additional Content → Mods[/b]. In Advanced Setup, look above Game Difficulty.
