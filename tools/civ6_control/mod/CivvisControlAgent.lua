@@ -33682,6 +33682,12 @@ end;
 -- start late (a first step came more than 1.5 s after its order 61 times in
 -- 8,447), and `moveNoop` / `noopStands` own the unit still on its origin.
 CivvisQueue.WALK_STALL_TICKS = 10;
+-- In Single Player a person waits for it: on a Huge map a rival's turn took 5.7 s for
+-- three looks that each ended on a refused follow-up (version 18, turn 224, seat 5). So
+-- a rival's unit that has stood still for `WALK_ASK_TICKS` is asked for its path, as
+-- WorldInput.lua:961 does: `local pathInfo:table = UnitManager.GetMoveToPathEx( kUnit, endPlotId );`.
+-- Only one that can still arrive this turn is worth the other seven ticks.
+CivvisQueue.WALK_ASK_TICKS = 3;
 
 -- ★ A WALK THE HOST HAS ENDED IS GIVEN A MOMENT TO SHOW ON THE BOARD.
 --
@@ -34013,7 +34019,7 @@ CivvisQueue.waitsToLand = function(entry, unit, subject, turn, arrived, spent, u
 	end
 	return waiting;
 end;
-CivvisQueue.walkStalled = function(entry, ux, uy)
+CivvisQueue.walkStalled = function(entry, ux, uy, unit, subject)
 	if entry.seen_x == nil then
 		if entry.origin ~= nil and (ux ~= entry.origin.x or uy ~= entry.origin.y) then
 			entry.step_tick = entry.wait;
@@ -34022,9 +34028,22 @@ CivvisQueue.walkStalled = function(entry, ux, uy)
 		entry.step_tick = entry.wait;
 	end
 	entry.seen_x, entry.seen_y = ux, uy;
-	return #entry.rows > 0 and entry.expect ~= nil and entry.step_tick ~= nil
-		and entry.wait - entry.step_tick >= CivvisQueue.WALK_STALL_TICKS
-		and (ux ~= entry.expect.x or uy ~= entry.expect.y);
+	if #entry.rows == 0 or entry.expect == nil or entry.step_tick == nil
+			or (ux == entry.expect.x and uy == entry.expect.y) then return false; end
+	local still = entry.wait - entry.step_tick;
+	if still >= CivvisQueue.WALK_STALL_TICKS then return true; end
+	if cfg.SoloSeat ~= true or unit == nil or still < CivvisQueue.WALK_ASK_TICKS
+			or try(function() return UI.IsGameCoreBusy(); end, true) == true then return false; end
+	-- One read for each plot it stops on.
+	if entry.asked_step ~= entry.step_tick then
+		entry.asked_step = entry.step_tick;
+		entry.walk_lands = CivvisQueue.pathLandsThisTurn(unit, entry.expect.x, entry.expect.y);
+		if not entry.walk_lands then
+			emit("queue_walk_stopped", { turn = Game.GetCurrentGameTurn(), unit = subject, tick = entry.wait, still = still,
+				at = { ux, uy }, want = { entry.expect.x, entry.expect.y } });
+		end
+	end
+	return entry.walk_lands == false;
 end;
 
 -- ★ A REFUSED UNIT ORDER SAYS WHICH UNIT. The `orders` row counts refusals
@@ -34831,7 +34850,7 @@ CivvisQueue.drain = function(player, pid, turn)
 				end
 				-- See `walkStalled`: a walk that stepped and then stood still.
 				local stalled = not spent and entry.wait < grace
-					and CivvisQueue.walkStalled(entry, ux, uy);
+					and CivvisQueue.walkStalled(entry, ux, uy, unit, subject);
 				local stuck_operation = active_operation and entry.expect ~= nil
 					and not arrived and (entry.wait >= grace or cannot_land or stalled);
 				local ready = (entry.ready or arrived or spent or moved_from_origin
@@ -35200,7 +35219,7 @@ CivvisQueue.drain = function(player, pid, turn)
 								-- about this one, and it starts from where the unit is.
 								entry.land_probed, entry.cannot_land = nil, nil;
 								entry.stall_checked, entry.noop_moves = nil, nil;
-								entry.step_tick, entry.seen_x, entry.seen_y = nil, ux, uy;
+								entry.step_tick, entry.seen_x, entry.seen_y, entry.asked_step = nil, ux, uy, nil;
 								entry.settle_passes = ok
 									and verb == "MOVE_TO"
 									and tostring(entry.rows[entry.next].verb or "") == "FORTIFY"
