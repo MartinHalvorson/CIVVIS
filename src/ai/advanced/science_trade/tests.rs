@@ -829,3 +829,105 @@ fn continuous_space_launch_and_repeatable_laser_avoid_ceil_quantization_while_le
         "marginal Laser premium should decrease monotonically as base Prod grows (30: {laser_30}, 80: {laser_80})"
     );
 }
+
+#[test]
+fn large_nobarb_auto_arms_idle_faith_patronage_and_lower_overflow_thresholds() {
+    let make_board = |barb: bool| {
+        let mut g = Game::new_full(6, 74, 46, 914_410, 250, 0, barb);
+        g.game_speed = GameSpeed::Standard;
+        for pid in 0..6 {
+            let pos = g.units[&g.player_unit_ids(pid)[0]].pos;
+            g.found_city_for(pid, pos, None);
+        }
+        let origin = g.player_city_ids(0)[0];
+        let campus = g.cities[&origin]
+            .owned_tiles
+            .iter()
+            .copied()
+            .find(|pos| *pos != g.cities[&origin].pos && g.map.tiles[pos].district.is_none())
+            .unwrap();
+        g.map.tiles.get_mut(&campus).unwrap().district = Some(crate::name!("campus"));
+        g.cities
+            .get_mut(&origin)
+            .unwrap()
+            .districts
+            .insert(crate::name!("campus"), campus);
+        g.turn = 100;
+        g.world_era = 4;
+        g.players[0].gold = 0.0;
+        g.players[0].gpp.insert("scientist".into(), 0.0);
+        g.players[0].live_great_person_offers =
+            Some(["scientist".to_string()].into_iter().collect());
+        g.board_written();
+        g
+    };
+
+    // Adaptive (non-Science) seat on large No-Barbarians board auto-arms
+    // `idle-faith-patronage` and spends moderate Faith on a Great Scientist.
+    let mut g = make_board(false);
+    let sci_price = g
+        .great_person_patronage_price(0, "scientist", "faith")
+        .unwrap();
+    g.players[0].faith = (sci_price + 200.0).max(700.0);
+    let ai = AdvancedAi::new();
+    assert!(!ai.idle_faith_patronage);
+    ai.advanced_great_people(&mut g, 0, GrandStrategy::Expansion);
+    assert_eq!(
+        g.players[0]
+            .gp_claimed
+            .get("scientist")
+            .copied()
+            .unwrap_or(0),
+        1,
+        "large No-Barbarians adaptive seat auto-arms idle-faith-patronage"
+    );
+
+    // Culture seat with >= 3,000 Faith on large No-Barbarians board converts
+    // overflow into a Scientist while keeping >= 1,500 Faith for bands/parks.
+    let mut g_cul = make_board(false);
+    g_cul.players[0].faith = (sci_price + 1_700.0).max(3_200.0);
+    let cul_ai = AdvancedAi::targeting(crate::ai::VictoryTarget::Culture);
+    cul_ai.advanced_great_people(&mut g_cul, 0, GrandStrategy::Culture);
+    assert_eq!(
+        g_cul.players[0]
+            .gp_claimed
+            .get("scientist")
+            .copied()
+            .unwrap_or(0),
+        1,
+        "large No-Barbarians Culture seat spends >= 3,000 Faith overflow on a Scientist"
+    );
+    assert!(
+        g_cul.players[0].faith >= 1_500.0,
+        "Culture overflow preserves >= 1,500 Faith for Naturalists and Rock Bands"
+    );
+
+    // Barbarian-active boards and frozen rivals keep idle-faith-patronage opt-in.
+    let mut g_barb = make_board(true);
+    g_barb.players[0].faith = (sci_price + 200.0).max(700.0);
+    ai.advanced_great_people(&mut g_barb, 0, GrandStrategy::Expansion);
+    assert_eq!(
+        g_barb.players[0]
+            .gp_claimed
+            .get("scientist")
+            .copied()
+            .unwrap_or(0),
+        0,
+        "Barbarian board keeps idle-faith-patronage opt-in"
+    );
+
+    let mut g_frozen = make_board(false);
+    g_frozen.players[0].faith = (sci_price + 200.0).max(700.0);
+    let mut frozen = AdvancedAi::new();
+    frozen.set_rival_rules_frozen();
+    frozen.advanced_great_people(&mut g_frozen, 0, GrandStrategy::Expansion);
+    assert_eq!(
+        g_frozen.players[0]
+            .gp_claimed
+            .get("scientist")
+            .copied()
+            .unwrap_or(0),
+        0,
+        "frozen rival keeps idle-faith-patronage opt-in"
+    );
+}
