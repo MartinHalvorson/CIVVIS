@@ -264,3 +264,37 @@ fn votes_cost_what_the_real_game_charges_at_each_speed() {
     g.players[0].diplomatic_favor = 89.0;
     assert_eq!(g.congress_affordable_votes(0), 5);
 }
+
+#[test]
+fn live_seat_closes_session_match_point_at_15_dvp_and_self_hedges_pre_finish_coalition() {
+    // 1. Live board (`host_observed` non-empty) at 15 DVP with 1,000 Favor on a
+    // 3-resolution session (15 + 3 + 2 = 20): closes out A:0 while reserving
+    // 120 Favor for 6 votes each on res0 and res1, instead of self-voting B:0.
+    let (mut live, _) = six_player_session(15, [10, 9, 8, 7, 6], 1_000.0);
+    live.host_observed = std::sync::Arc::new(live.map.tiles.keys().copied().collect());
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai.enable_diplomat_budgets_the_congress();
+    ai.vote_in_congress(&mut live, 0, GrandStrategy::Diplomacy);
+    let voted = &live.congress.as_ref().unwrap().resolutions;
+    assert_eq!(voted[2].ballots[&0].0, "A:0");
+    assert!(voted[2].ballots[&0].1 >= 11);
+    assert_eq!(voted[0].ballots[&0].1, 6);
+    assert_eq!(voted[1].ballots[&0].1, 6);
+
+    // 2. Non-finishing session at 15 DVP (only 1 other prediction resolution:
+    // 15 + 3 + 1 = 19 < 20) with 5 unvoted rivals and modest 180 Favor:
+    // coalition veto buffer switches cleanly to 1-vote B:0 self-hedge instead
+    // of burning half our Favor into a doomed 6-vote A:0 bid.
+    let (mut pre, _) = six_player_session(15, [10, 9, 8, 7, 6], 180.0);
+    pre.congress.as_mut().unwrap().resolutions.remove(1);
+    let mut planning = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    planning.enable_diplomat_budgets_the_congress();
+    planning.vote_in_congress(&mut pre, 0, GrandStrategy::Diplomacy);
+    let pre_res = &pre.congress.as_ref().unwrap().resolutions;
+    assert_eq!(
+        pre_res[1].ballots[&0],
+        ("B:0".to_string(), 1),
+        "self-hedges against 5-rival unvoted coalition when session cannot reach 20 DVP"
+    );
+    assert_eq!(pre_res[0].ballots[&0].1, 6, "keeps Favor to win res0");
+}

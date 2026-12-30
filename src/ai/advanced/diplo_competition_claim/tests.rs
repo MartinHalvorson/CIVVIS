@@ -625,3 +625,84 @@ fn competition_claim_stands_down_during_recovery_and_keeps_frozen_parity() {
         "frozen rival retains pre-fix Recovery competition claim parity"
     );
 }
+
+#[test]
+fn adaptive_seat_and_multi_city_diplomat_evaluate_aid_request_expected_value() {
+    // 1. Adaptive seat (victory_target == None) with racer-seat-claims-the-competition
+    // claims a winnable Aid Request (+2 DVP).
+    let mut adaptive = AdvancedAi::new();
+    adaptive.enable_racer_seat_claims_the_competition();
+    let mut aid_board = games_board(1_000);
+    let mut aid = competition(&aid_board, "EMERGENCY_SEND_AID", 1_000);
+    aid.ours = 0.0;
+    aid.leader = 200.0;
+    aid.rival = Some(200.0);
+    aid_board.replace_host_competitions(vec![aid]);
+    let plan = wonder_plan(GrandStrategy::Science, aid_board.turn);
+    adaptive.claim_diplo_competition(&mut aid_board, 0, &plan);
+    assert_eq!(holders(&aid_board).len(), 1);
+    assert_eq!(
+        aid_board.cities[&holders(&aid_board)[0]].queue.first(),
+        Some(&project("send_aid"))
+    );
+
+    // 2. Assigned Diplomacy seat lends a second city when 1 city cannot overtake
+    // the Aid Request leader in time, and skips an impossible observed deficit.
+    let send_aid = project("send_aid");
+    let mut start = games_board(1_000);
+    let init_aid = competition(&start, "EMERGENCY_SEND_AID", 1_000);
+    start.replace_host_competitions(vec![init_aid]);
+    let able: Vec<u32> = start
+        .player_city_ids(0)
+        .into_iter()
+        .filter(|cid| start.can_produce(0, *cid, &send_aid))
+        .collect();
+    assert!(able.len() >= 2);
+    let left = able
+        .iter()
+        .map(|cid| AdvancedAi::project_turns(&start, 0, *cid, &send_aid))
+        .fold(0.0, f64::max) as u32;
+
+    let mut diplomat = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    diplomat.enable_diplo_seat_claims_the_competition();
+    let diplo_plan = wonder_plan(GrandStrategy::Diplomacy, start.turn);
+
+    let mut probe = games_board(left);
+    let mut one_aid = competition(&probe, "EMERGENCY_SEND_AID", left);
+    one_aid.ours = 0.0;
+    one_aid.leader = 0.0;
+    one_aid.rival = Some(0.0);
+    probe.replace_host_competitions(vec![one_aid]);
+    diplomat.claim_diplo_competition(&mut probe, 0, &diplo_plan);
+    let first_finishes = finished_in(
+        left as f64,
+        AdvancedAi::project_turns(&probe, 0, holders(&probe)[0], &send_aid),
+    );
+
+    let mut shared = games_board(left);
+    let mut two_aid = competition(&shared, "EMERGENCY_SEND_AID", left);
+    two_aid.ours = 0.0;
+    two_aid.leader = 200.0 * first_finishes;
+    two_aid.rival = Some(200.0 * first_finishes);
+    shared.replace_host_competitions(vec![two_aid]);
+    diplomat.claim_diplo_competition(&mut shared, 0, &diplo_plan);
+    assert_eq!(holders(&shared).len(), 1);
+    diplomat.claim_diplo_competition(&mut shared, 0, &diplo_plan);
+    assert_eq!(
+        holders(&shared).len(),
+        2,
+        "assigned Diplomacy seat lends a second city when 1 city cannot overtake Aid Request leader"
+    );
+
+    let mut impossible = games_board(left);
+    let mut unwinnable = competition(&impossible, "EMERGENCY_SEND_AID", left);
+    unwinnable.ours = 0.0;
+    unwinnable.leader = 200.0 * 500.0;
+    unwinnable.rival = Some(200.0 * 500.0);
+    impossible.replace_host_competitions(vec![unwinnable]);
+    diplomat.claim_diplo_competition(&mut impossible, 0, &diplo_plan);
+    assert!(
+        holders(&impossible).is_empty(),
+        "assigned Diplomacy seat skips observed mathematically unwinnable competition deficit"
+    );
+}
