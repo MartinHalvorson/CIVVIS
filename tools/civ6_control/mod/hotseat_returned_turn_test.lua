@@ -425,6 +425,64 @@ do
 	local set = agentHost({ Hotseat = true, HotseatOrderSettleSeconds = 0.5 })
 	set.q.unitOrderAt = 100
 	assert(set.q.unitsSettling(3, 100.4) == true, "the config's own window")
+	-- Single Player: a rival's turn ends behind a script the core runs last, so
+	-- an idle core on a later draw is enough, and a busy one still holds.
+	for _, name in ipairs({ "noteOrder", "ordersDone", "carriedOut" }) do
+		assert(agent:match("(CivvisQueue%." .. name .. " = function%(.-\nend;)"), name)
+	end
+	local function solo(config)
+		local s = agentHost(config)
+		s.busy, s.talking, s.queued = false, false, 0
+		local awaiting = { done = true }
+		s.awaiting, s.env.awaiting = awaiting, awaiting
+		s.env.CivvisSolo = { beats = 7 }
+		s.env.ExposedMembers.CivvisSoloOpen = { polling = true }
+		s.env.UI = { IsGameCoreBusy = function() return s.busy end,
+			IsProcessingMessages = function() return s.talking end }
+		s.q.pendingCount = function() return s.queued end
+		for _, name in ipairs({ "noteOrder", "ordersDone", "carriedOut" }) do
+			local chunk = assert(loadstring(agent:match("(CivvisQueue%." .. name .. " = function%(.-\nend;)")))
+			setfenv(chunk, s.env)
+			chunk()
+		end
+		s.q.unitOrderAt = 100
+		s.q.noteOrder()
+		return s
+	end
+	local s = solo({ Hotseat = true, SoloSeat = true })
+	assert(s.q.carriedOut() == false, "the core has not taken the orders up yet")
+	assert(s.q.unitsSettling(6, 100.001) == true, "nor may the turn end in the same breath")
+	s.env.CivvisSolo.beats = 8
+	s.busy = true
+	assert(s.q.carriedOut() == false and s.q.unitsSettling(6, 100.03) == true, "a busy core still holds")
+	s.busy, s.talking = false, true
+	assert(s.q.carriedOut() == false and s.q.unitsSettling(6, 100.03) == true, "so does one with news for us")
+	s.talking, s.queued = false, 1
+	assert(s.q.carriedOut() == false, "an order still queued keeps the usual pace")
+	s.queued = 0
+	assert(s.q.carriedOut() == true, "carried out: look or end at once")
+	assert(s.q.carriedOut() == false, "once an answer")
+	assert(s.q.unitsSettling(6, 100.03) == false, "and the end does not wait out the 0.15 s")
+	s.busy = true
+	assert(s.q.unitsSettling(6, 100.03) == true, "a walk still running holds the end...")
+	s.busy = false
+	assert(s.q.carriedOut() == true, "...and the next idle draw asks again")
+	s.awaiting.done, s.awaiting.carriedOut = false, nil
+	assert(s.q.carriedOut() == false, "no answer yet: nothing to carry out")
+	-- Outside a peek another one can still follow in the same draw.
+	s.env.ExposedMembers.CivvisSoloOpen.polling = nil
+	s.awaiting.done = true
+	s.q.noteOrder()
+	s.env.CivvisSolo.beats = 9
+	assert(s.q.carriedOut() == false, "that peek may be of the same draw")
+	s.env.CivvisSolo.beats = 10
+	assert(s.q.carriedOut() == true, "the one after is not")
+	s.env.UI.IsGameCoreBusy = function() error("no such question") end
+	s.awaiting.carriedOut = nil
+	assert(s.q.carriedOut() == false, "a core that cannot be asked counts as busy")
+	local h = solo({ Hotseat = true })
+	h.env.CivvisSolo.beats = 20
+	assert(h.q.orderBeat == nil and h.q.unitsSettling(6, 100.03) == true, "a Hot Seat turn keeps its 0.15 s")
 	-- Handed back: every unit with movement left is held where it stands,
 	-- its running path or operation cancelled first, once per hand-back.
 	local b = agentHost({ Hotseat = true })
