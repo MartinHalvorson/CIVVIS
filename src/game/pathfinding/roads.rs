@@ -6,6 +6,7 @@
 //! took a Settler 12 to 15% more turns, and a Scout or a Horseman 21 to 25%. The search here
 //! prices a road as the walk will be charged for it, turn by turn.
 use super::*;
+use std::sync::Weak;
 
 /// Movement in quarters: a Railroad's step, the least there is.
 fn quarters(moves: f64) -> u32 {
@@ -47,10 +48,10 @@ const PRICES: u32 = 1 << PRICE_BITS;
 /// Searches go over the same ground again and again: of the prices in recorded games 85% were
 /// known, and 98% where they took longest.
 pub(super) struct StepPrices {
-    /// The tiles, the cities on them and the rules that were read.
+    /// The tiles, the cities on them and the rules that were read. They are not kept alive.
     board: u64,
-    cities: Arc<Vec<u32>>,
-    rules: Arc<Rules>,
+    cities: Weak<Vec<u32>>,
+    rules: Weak<Rules>,
     payer: movement::StepPayer,
     /// By the tile a step leaves: its price to each neighbour, the first in the lowest bits. 0
     /// is a price that is not known, or that is too high to keep, or a step across a shore,
@@ -83,8 +84,8 @@ impl Roads {
             kept.board == board
                 && board != 0
                 && kept.payer == payer
-                && Arc::ptr_eq(&kept.cities, cities)
-                && Arc::ptr_eq(&kept.rules, &g.rules)
+                && std::ptr::eq(kept.cities.as_ptr(), Arc::as_ptr(cities))
+                && std::ptr::eq(kept.rules.as_ptr(), Arc::as_ptr(&g.rules))
         });
         if let Some(known) = known {
             return self.prices.remove(known);
@@ -98,8 +99,8 @@ impl Roads {
         from.resize(g.map.tiles.len(), 0);
         StepPrices {
             board,
-            cities: Arc::clone(cities),
-            rules: Arc::clone(&g.rules),
+            cities: Arc::downgrade(cities),
+            rules: Arc::downgrade(&g.rules),
             payer,
             from,
         }
