@@ -10808,6 +10808,7 @@ end
 -- Real seconds that also pass inside one update. On a Mac the UI clock stands
 -- still until the next draw; SQLite's does not (CivvisSoloEmbedded.lua, `seconds`).
 function CivvisK.wallSeconds()
+	if not DB then return nil; end
 	local ok, rows = pcall(DB.Query, "SELECT (julianday('now') - 2440587.5) * 86400 AS seconds");
 	local row = ok and type(rows) == "table" and rows[1];
 	local t = type(row) == "table" and tonumber(row.seconds);
@@ -10830,21 +10831,20 @@ function CivvisK.readAhead(player)
 		end
 	end);
 	if not listed then return; end
-	local begun = CivvisK.wallSeconds();
-	local since, asked = begun, 0;
+	-- Count the tail of the map scan against this same draw.
+	local asked = 0;
 	-- `weight` is in pairs of cities. The clock is read after every 16.
 	local function pause(weight)
 		asked = asked + (weight or 1);
 		if asked % 16 ~= 0 then return; end
 		local now = CivvisK.wallSeconds();
-		if now and since and now >= since then
-			if now - since < (since - begun < 0.8 and 0.016 or 0.032) then return; end
+		if now and read.slice and now > read.slice then
+			if now - read.slice < read.limit then return; end
 		elseif asked < 96 then
 			return;
 		end
 		coroutine.yield();
-		since, asked = CivvisK.wallSeconds(), 0;
-		begun = begun or since;
+		asked = 0;
 	end
 	if try(function() return player:GetTrade():GetOutgoingRouteCapacity() > active; end, false) then
 		read.routes = CivvisK.routeSurvey(player, read.open.seat, pause);
@@ -15983,6 +15983,7 @@ for i = -16, 128 do CivvisTiles.markFields[i] = ":" .. i; end
 function CivvisTiles.openBoard(start, player, pid, turn)
 	local read = CivvisTiles.reading;
 	if start then
+		if read then read.open.reading = nil; end
 		CivvisTiles.reading = nil;
 		local open = cfg.SoloEmbedded == true and ExposedMembers.CivvisSoloOpen;
 		local co = coroutine;
@@ -15990,19 +15991,31 @@ function CivvisTiles.openBoard(start, player, pid, turn)
 			start(player, pid, turn);
 			return true;
 		end
-		read = { open = open, turn = turn, thread = co.create(start), since = CivvisClock.now() };
+		read = { open = open, turn = turn, thread = co.create(start), since = CivvisClock.now(), polled = open.polling };
 		CivvisTiles.reading = read;
 	else
 		if read.open ~= ExposedMembers.CivvisSoloOpen or read.open.close or read.turn ~= turn or read.open.seat ~= pid then
-			CivvisTiles.reading = nil;
+			read.open.reading, CivvisTiles.reading = nil, nil;
 			return false;
 		end
 		if not read.ready then return false; end
 		read.ready = nil;
 	end
+	-- The UI clock may not advance within a draw. Share one wall
+	-- deadline between terrain, route searches and city menus.
+	-- A post-order scan can start a second board in the same poll.
+	read.slice = read.open.readSlice or (CivvisK and CivvisK.wallSeconds and CivvisK.wallSeconds());
+	if read.open.polling then read.open.readSlice = read.slice; end
+	read.begun = read.begun or read.slice;
+	-- As in the planner, leave more of a moving frame for the map.
+	-- On a slow display the read still catches up after 0.8 seconds.
+	read.limit = read.slice and read.slice - read.begun >= .8 and .032 or (read.open.panning and .008 or .016);
 	local ok, why = coroutine.resume(read.thread, player, pid, turn);
-	if ok and coroutine.status(read.thread) == "suspended" then return false; end
-	CivvisTiles.reading = nil;
+	if ok and coroutine.status(read.thread) == "suspended" then
+		read.open.reading = true;
+		return false;
+	end
+	read.open.reading, CivvisTiles.reading = nil, nil;
 	if not ok then error(why); end
 	return true;
 end
@@ -16143,11 +16156,25 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	-- Nil means the host did not report the flag. Keep a confirmed false.
 	local flag = { [true] = "1", [false] = "0" };
 	local falloutManager = try(function() return Game.GetFalloutManager(); end, nil);
+	-- Most late scans send too few changes to fill even one chunk.
+	-- Check between rows, outside the protected host calls. A frozen
+	-- or absent clock still gives the map back after about 1,500 reads.
+	local board, visited, checked = CivvisTiles.reading, 0, 0;
 	for y = 0, height - 1 do
+		if board and visited - checked >= 96 then
+			local now = board.slice and CivvisK.wallSeconds();
+			checked = visited;
+			if (now and now > board.slice and now - board.slice >= board.limit)
+					or ((not now or now <= board.slice) and visited >= 1500) then
+				coroutine.yield();
+				visited, checked = 0, 0;
+			end
+		end
 		for x = 0, width - 1 do
 			-- Unexplored ground stays a hole in this seat's mirror. Check
 			-- before fetching the plot, especially on early full-map sweeps.
 			if plotRevealed(pid, x, y) then
+				visited = visited + 1;
 				local key = y * width + x;
 				local seatKey = seatStart + key;
 				local read, plot = pcall(getPlot, x, y);
@@ -16427,7 +16454,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					};
 					if index >= (cfg.TileChunk or 250) then
 						flush(); index = 0;
-						-- At most 13 pauses on a Huge map. On slow displays
+						-- Keep the chunk bound as well. On slow displays
 						-- read four chunks at a time after 0.8 s. Taking the
 						-- whole remainder at once cost another 227 ms.
 						local read = CivvisTiles.reading;
@@ -16435,6 +16462,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 							local now = CivvisClock.now();
 							if now and read.since and (now - read.since < .8 or chunks % 4 == 2) then
 								coroutine.yield();
+								visited, checked = 0, 0;
 							end
 						end
 					end
@@ -37711,6 +37739,7 @@ CivvisFrames.reset = function()
 	CivvisFrames.spendPolls = nil;
 	CivvisFrames.spendSince = nil;
 	CivvisFrames.heldFrameReason = nil;
+	CivvisFrames.delta = nil;
 	if CivvisConcert ~= nil then CivvisConcert.pending = {}; end
 end;
 
@@ -37953,8 +37982,18 @@ end;
 -- same breath, so the frame's re-plan has them), and how many units could
 -- still act on them. Pure bookkeeping when frames are off.
 CivvisFrames.observe = function(player, pid, turn)
-	if CivvisFrames.replanMax() <= 0 then return; end
-	CivvisFrames.revealed = CivvisTiles.sweep(player, pid, turn, CivvisFrames.current + 1) or 0;
+	if CivvisFrames.replanMax() <= 0 then return true; end
+	-- Resume a long post-order scan through the same poll as the
+	-- opening board. On re-entry consume its count exactly once,
+	-- including zero, before deciding whether to ask for more orders.
+	if cfg.SoloEmbedded == true then
+		if CivvisFrames.delta == nil and not CivvisTiles.openBoard(function()
+			CivvisFrames.delta = CivvisTiles.sweep(player, pid, turn, CivvisFrames.current + 1) or 0;
+		end, player, pid, turn) then return false; end
+		CivvisFrames.revealed, CivvisFrames.delta = CivvisFrames.delta, nil;
+	else
+		CivvisFrames.revealed = CivvisTiles.sweep(player, pid, turn, CivvisFrames.current + 1) or 0;
+	end
 	local movers = 0;
 	eachUnit(player, function(unit)
 		local moves = try(function() return unit:GetMovesRemaining(); end, 0) or 0;
@@ -37968,6 +38007,7 @@ CivvisFrames.observe = function(player, pid, turn)
 	-- which with five rivals it is for about the first 40 turns.
 	CivvisFrames.costly = cfg.SoloEmbedded == true and CivvisFrames.current > 0
 		and CivvisSolo.channel.costly(turn);
+	return true;
 end;
 
 -- Why another frame should open now, or nil: frames are enabled, the cap is
@@ -38143,10 +38183,10 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 		-- The first sweep already sent its delta for this frame. Retain its
 		-- reveal count but refresh movers and pick up late reveals exactly once.
 		local revealed = CivvisFrames.revealed;
-		CivvisFrames.observe(player, pid, turn);
+		if not CivvisFrames.observe(player, pid, turn) then return false; end
 		CivvisFrames.revealed = CivvisFrames.revealed + revealed;
 	elseif observeAfterSettlement then
-		CivvisFrames.observe(player, pid, turn);
+		if not CivvisFrames.observe(player, pid, turn) then return false; end
 	end
 	CivvisFrames.heldFrameReason = nil;
 	CivvisFrames.current = CivvisFrames.current + 1;
@@ -39929,7 +39969,7 @@ local function settleTurn(player, pid, turn, playFallback)
 				return false;
 			end
 			if CivvisFrames.contactWaits(pid) then return false; end
-			CivvisFrames.observe(player, pid, turn);
+			if not CivvisFrames.observe(player, pid, turn) then return false; end
 			if CivvisFrames.wanted() then
 				CivvisFrames.begin(player, pid, turn);
 				return false;
