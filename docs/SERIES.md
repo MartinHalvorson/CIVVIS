@@ -22,7 +22,8 @@ request.** After each game, add its row.
 
 **Every series game gets a video** (operator, 2026-12-29). A film cannot be made
 afterwards, so start the table through `tools/recording/film_table.py`
-([how](../tools/recording/README.md#a-series-game)).
+([how](../tools/recording/README.md#a-series-game)). `tools/recording/series_video.py`
+turns the film and the run's folder into the finished video on the same computer.
 
 **Each new game plays RHAI's newest release** (operator, 2026-12-29: "we should use
 the latest version always"). Name it in the game's row and in the video's title. A
