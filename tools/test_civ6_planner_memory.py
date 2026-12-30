@@ -122,6 +122,12 @@ class Memory(unittest.TestCase):
         ticks=0
         M.sweep(tick)
         assert(ticks>0 and held[1]==nil and collectgarbage("count")<before-20480)
+        local collect=collectgarbage
+        collectgarbage=nil
+        M.sweep(tick)
+        collectgarbage=function(what) if what=="step" then error("not here") end return 1 end
+        M.sweep(tick)
+        collectgarbage=collect
         -- A new seat starts with what the others came to need.
         assert(M.new().room==112*page)
         """

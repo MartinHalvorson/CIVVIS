@@ -48,13 +48,16 @@ do
     -- Making a table and moving to it leave more behind than the seat takes.
     -- Have that collected at once, in steps as short as the planner's own. A
     -- collection that was under way ends first, and may not have seen it.
+    -- Where the game does not allow this, Lua gets to it in its own time.
     function M.sweep(tick)
         local collect, ends = collectgarbage, 0
-        if not (collect and tick) then return end
-        local before = collect("count")
+        local ok, before = pcall(function() return collect("count") end)
+        if not (ok and before and tick) then return end
         for _=1,20000 do
             tick()
-            if collect("step",1000) then
+            local fine, over = pcall(collect,"step",1000)
+            if not fine then return end
+            if over then
                 ends = ends+1
                 if ends==2 or collect("count")<before-20480 then return end
             end
