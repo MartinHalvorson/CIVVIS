@@ -1,7 +1,7 @@
 from pathlib import Path
 import os,sys,json,subprocess
 home=Path(os.environ['LAB'])
-source=Path('/Users/civvis/civvis-order-luxury-requests-62dd')/'src/bin/civvis_orders/resource_asks.rs'
+source=(home/'tradbase')/'src/bin/civvis_orders/resource_asks.rs'
 s=source.read_text();s=s[s.index('pub(super) fn order_luxury_round'):s.index('/// `luxury-asks-pay-in-strategics`: no spare')].replace('pub(super) fn','fn')
 stub='''use std::io::{self,BufRead};
 struct Order {subject:Option<i64>}
@@ -36,6 +36,6 @@ def run(rows):
  assert len(lines)==len(rows)
  for d,line in zip(rows,lines):
   new=line.split()
-  if 'new' in d:assert d['new']==new
+  if 'new' in d:assert d['new']==new,(new,d)
   d['new']=new
   assert sorted(new)==sorted(d['old'])

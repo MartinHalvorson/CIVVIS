@@ -1,0 +1,1547 @@
+{
+ "counts": {
+  "same choices": 18,
+  "extra": 5,
+  "same ceilings": 18,
+  "extra at same ceiling": 5,
+  "different decisions": 3,
+  "different set or frame": 4
+ },
+ "rows": [
+  {
+   "label": "study",
+   "tag": "civvis-t12-20261229T014207Z",
+   "t": 76,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     2,
+     75,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     2,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     75,
+     0
+    ]
+   ],
+   "menu": {
+    "2": [
+     "RESOURCE_OLIVES"
+    ],
+    "3": [
+     "RESOURCE_AMBER",
+     "RESOURCE_OLIVES",
+     "RESOURCE_PEARLS"
+    ]
+   },
+   "unpriced": [],
+   "old": [
+    "3",
+    "2"
+   ],
+   "new": [
+    "2",
+    "3"
+   ],
+   "bounds": [
+    2,
+    2,
+    2
+   ]
+  },
+  {
+   "label": "study",
+   "tag": "civvis-t12-20261229T014207Z",
+   "t": 94,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY;RESOURCE_OLIVES=1",
+     3,
+     195,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     2,
+     195,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     2,
+     195,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY;RESOURCE_OLIVES=1",
+     3,
+     195,
+     0
+    ]
+   ],
+   "menu": {
+    "2": [
+     "RESOURCE_GYPSUM"
+    ],
+    "3": [
+     "RESOURCE_AMBER",
+     "RESOURCE_GYPSUM"
+    ]
+   },
+   "unpriced": [],
+   "old": [
+    "3",
+    "2"
+   ],
+   "new": [
+    "2",
+    "3"
+   ],
+   "bounds": [
+    1,
+    2,
+    2
+   ]
+  },
+  {
+   "label": "study",
+   "tag": "civvis-t11-20261228T005633Z",
+   "t": 142,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY;RESOURCE_SUGAR=1,RESOURCE_CITRUS=1",
+     4,
+     255,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     2,
+     100,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     100,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     100,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY;RESOURCE_SUGAR=1,RESOURCE_CITRUS=1",
+     4,
+     255,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     100,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     2,
+     100,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     100,
+     0
+    ]
+   ],
+   "menu": {
+    "1": [
+     "RESOURCE_JADE",
+     "RESOURCE_TOYS",
+     "RESOURCE_WINE"
+    ],
+    "2": [
+     "RESOURCE_FURS",
+     "RESOURCE_WINE"
+    ],
+    "3": [
+     "RESOURCE_WINE"
+    ],
+    "4": [
+     "RESOURCE_AMBER",
+     "RESOURCE_JADE"
+    ],
+    "5": []
+   },
+   "unpriced": [],
+   "old": [
+    "4",
+    "2",
+    "1",
+    "3"
+   ],
+   "new": [
+    "4",
+    "3",
+    "2",
+    "1"
+   ],
+   "bounds": [
+    4,
+    4,
+    4
+   ]
+  },
+  {
+   "label": "study",
+   "tag": "civvis-t12-20261228T013647Z",
+   "t": 94,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     5,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     75,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     5,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     75,
+     0
+    ]
+   ],
+   "menu": {
+    "1": [
+     "RESOURCE_AMBER",
+     "RESOURCE_DYES",
+     "RESOURCE_OLIVES",
+     "RESOURCE_TRUFFLES",
+     "RESOURCE_TURTLES",
+     "RESOURCE_WINE"
+    ],
+    "2": [
+     "RESOURCE_AMBER"
+    ],
+    "3": [
+     "RESOURCE_TURTLES"
+    ],
+    "5": [
+     "RESOURCE_SUGAR",
+     "RESOURCE_WINE"
+    ]
+   },
+   "unpriced": [],
+   "old": [
+    "5",
+    "1",
+    "3"
+   ],
+   "new": [
+    "5",
+    "3",
+    "1"
+   ],
+   "bounds": [
+    3,
+    3,
+    3
+   ]
+  },
+  {
+   "label": "study",
+   "tag": "civvis-t12-20261228T013647Z",
+   "t": 106,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     5,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     75,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     5,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     75,
+     0
+    ]
+   ],
+   "menu": {
+    "1": [
+     "RESOURCE_COCOA",
+     "RESOURCE_DYES",
+     "RESOURCE_OLIVES",
+     "RESOURCE_TOYS",
+     "RESOURCE_TURTLES",
+     "RESOURCE_WINE"
+    ],
+    "2": [],
+    "3": [
+     "RESOURCE_TURTLES"
+    ],
+    "4": [
+     "RESOURCE_TURTLES",
+     "RESOURCE_WINE"
+    ],
+    "5": [
+     "RESOURCE_WINE"
+    ]
+   },
+   "unpriced": [],
+   "old": [
+    "5",
+    "4",
+    "3"
+   ],
+   "new": [
+    "5",
+    "3",
+    "4"
+   ],
+   "bounds": [
+    2,
+    2,
+    2
+   ]
+  },
+  {
+   "label": "study",
+   "tag": "civvis-t12-20261228T013647Z",
+   "t": 130,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     75,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     75,
+     0
+    ]
+   ],
+   "menu": {
+    "1": [
+     "RESOURCE_DYES",
+     "RESOURCE_OLIVES",
+     "RESOURCE_TOYS",
+     "RESOURCE_TRUFFLES",
+     "RESOURCE_TURTLES"
+    ],
+    "2": [
+     "RESOURCE_TURTLES"
+    ],
+    "3": [
+     "RESOURCE_TURTLES"
+    ],
+    "4": [
+     "RESOURCE_TURTLES"
+    ],
+    "5": [
+     "RESOURCE_SILVER",
+     "RESOURCE_TURTLES"
+    ]
+   },
+   "unpriced": [],
+   "old": [
+    "1",
+    "4",
+    "3"
+   ],
+   "new": [
+    "4",
+    "1",
+    "3"
+   ],
+   "bounds": [
+    2,
+    2,
+    2
+   ]
+  },
+  {
+   "label": "study",
+   "tag": "civvis-t12-20261228T015046Z",
+   "t": 100,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     5,
+     75,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     5,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     75,
+     0
+    ]
+   ],
+   "menu": {
+    "1": [
+     "RESOURCE_IVORY",
+     "RESOURCE_OLIVES"
+    ],
+    "2": [
+     "RESOURCE_DYES",
+     "RESOURCE_FURS",
+     "RESOURCE_JADE"
+    ],
+    "3": [
+     "RESOURCE_COCOA",
+     "RESOURCE_SPICES",
+     "RESOURCE_TEA"
+    ],
+    "4": [
+     "RESOURCE_DIAMONDS",
+     "RESOURCE_DYES",
+     "RESOURCE_FURS",
+     "RESOURCE_JADE",
+     "RESOURCE_TOYS"
+    ],
+    "5": [
+     "RESOURCE_IVORY"
+    ]
+   },
+   "unpriced": [],
+   "old": [
+    "4",
+    "1",
+    "5"
+   ],
+   "new": [
+    "4",
+    "5",
+    "1"
+   ],
+   "bounds": [
+    2,
+    3,
+    3
+   ]
+  },
+  {
+   "label": "study",
+   "tag": "civvis-t12-20261228T024416Z",
+   "t": 112,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY;RESOURCE_SILK=1",
+     1,
+     235,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     5,
+     150,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     150,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY;RESOURCE_SILK=1",
+     1,
+     235,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     150,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     5,
+     150,
+     0
+    ]
+   ],
+   "menu": {
+    "1": [
+     "RESOURCE_COFFEE",
+     "RESOURCE_MARBLE",
+     "RESOURCE_WHALES"
+    ],
+    "2": [
+     "RESOURCE_COFFEE",
+     "RESOURCE_WHALES"
+    ],
+    "3": [
+     "RESOURCE_COCOA",
+     "RESOURCE_FURS",
+     "RESOURCE_MARBLE",
+     "RESOURCE_PEARLS",
+     "RESOURCE_SILVER",
+     "RESOURCE_SUGAR",
+     "RESOURCE_WHALES"
+    ],
+    "4": [
+     "RESOURCE_SILVER"
+    ],
+    "5": [
+     "RESOURCE_FURS",
+     "RESOURCE_PEARLS",
+     "RESOURCE_SILVER",
+     "RESOURCE_TOYS",
+     "RESOURCE_WHALES"
+    ]
+   },
+   "unpriced": [],
+   "old": [
+    "1",
+    "5",
+    "4"
+   ],
+   "new": [
+    "1",
+    "4",
+    "5"
+   ],
+   "bounds": [
+    3,
+    3,
+    3
+   ]
+  },
+  {
+   "label": "study",
+   "tag": "civvis-t12-20261228T024416Z",
+   "t": 148,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY;RESOURCE_SILK=1",
+     1,
+     225,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     2,
+     100,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     100,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     5,
+     100,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     2,
+     100,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY;RESOURCE_SILK=1",
+     1,
+     225,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     100,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     5,
+     100,
+     0
+    ]
+   ],
+   "menu": {
+    "1": [
+     "RESOURCE_MARBLE",
+     "RESOURCE_TEA",
+     "RESOURCE_WHALES"
+    ],
+    "2": [
+     "RESOURCE_WHALES"
+    ],
+    "3": [
+     "RESOURCE_COCOA",
+     "RESOURCE_INCENSE",
+     "RESOURCE_MARBLE",
+     "RESOURCE_OLIVES",
+     "RESOURCE_PEARLS",
+     "RESOURCE_SILVER",
+     "RESOURCE_SUGAR",
+     "RESOURCE_WHALES"
+    ],
+    "5": [
+     "RESOURCE_INCENSE",
+     "RESOURCE_PEARLS",
+     "RESOURCE_SILVER",
+     "RESOURCE_TOYS",
+     "RESOURCE_WHALES"
+    ]
+   },
+   "unpriced": [],
+   "old": [
+    "1",
+    "2",
+    "3",
+    "5"
+   ],
+   "new": [
+    "2",
+    "1",
+    "3",
+    "5"
+   ],
+   "bounds": [
+    4,
+    4,
+    4
+   ]
+  },
+  {
+   "label": "study",
+   "tag": "civvis-t12-20261228T031417Z",
+   "t": 112,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     2,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     5,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     75,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     5,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     2,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     75,
+     0
+    ]
+   ],
+   "menu": {
+    "1": [
+     "RESOURCE_HONEY",
+     "RESOURCE_PEARLS",
+     "RESOURCE_SILK"
+    ],
+    "2": [
+     "RESOURCE_DYES",
+     "RESOURCE_MERCURY",
+     "RESOURCE_PEARLS"
+    ],
+    "3": [
+     "RESOURCE_PEARLS"
+    ],
+    "4": [
+     "RESOURCE_DYES",
+     "RESOURCE_GYPSUM",
+     "RESOURCE_MERCURY"
+    ],
+    "5": [
+     "RESOURCE_PEARLS"
+    ]
+   },
+   "unpriced": [
+    "3"
+   ],
+   "old": [
+    "2",
+    "5",
+    "1"
+   ],
+   "new": [
+    "5",
+    "2",
+    "1"
+   ],
+   "bounds": [
+    2,
+    3,
+    3
+   ]
+  },
+  {
+   "label": "study",
+   "tag": "civvis-20261224T014001Z",
+   "t": 100,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY;RESOURCE_COTTON=1",
+     2,
+     205,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     100,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     100,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     100,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY;RESOURCE_COTTON=1",
+     2,
+     205,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     100,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     100,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     100,
+     0
+    ]
+   ],
+   "menu": {
+    "1": [
+     "RESOURCE_AMBER",
+     "RESOURCE_SUGAR"
+    ],
+    "2": [
+     "RESOURCE_AMBER",
+     "RESOURCE_PEARLS"
+    ],
+    "3": [
+     "RESOURCE_GYPSUM",
+     "RESOURCE_HONEY",
+     "RESOURCE_MERCURY",
+     "RESOURCE_PEARLS",
+     "RESOURCE_SPICES"
+    ],
+    "4": [
+     "RESOURCE_SUGAR"
+    ]
+   },
+   "unpriced": [],
+   "old": [
+    "2",
+    "3",
+    "1",
+    "4"
+   ],
+   "new": [
+    "2",
+    "3",
+    "4",
+    "1"
+   ],
+   "bounds": [
+    4,
+    4,
+    4
+   ]
+  },
+  {
+   "label": "recent",
+   "tag": "civvis-20261223T042011Z",
+   "t": 160,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY;RESOURCE_INCENSE=1,RESOURCE_DYES=1",
+     5,
+     275,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     150,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     150,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     150,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY;RESOURCE_INCENSE=1,RESOURCE_DYES=1",
+     5,
+     275,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     150,
+     0
+    ]
+   ],
+   "menu": {
+    "1": [
+     "RESOURCE_PEARLS"
+    ],
+    "2": [],
+    "3": [
+     "RESOURCE_COTTON",
+     "RESOURCE_DIAMONDS",
+     "RESOURCE_PEARLS",
+     "RESOURCE_TRUFFLES"
+    ],
+    "4": [
+     "RESOURCE_TRUFFLES"
+    ],
+    "5": [
+     "RESOURCE_COTTON",
+     "RESOURCE_DIAMONDS",
+     "RESOURCE_TRUFFLES"
+    ]
+   },
+   "unpriced": [
+    "1"
+   ],
+   "old": [
+    "5",
+    "4",
+    "1"
+   ],
+   "new": [
+    "4",
+    "5",
+    "1"
+   ],
+   "bounds": [
+    3,
+    3,
+    3
+   ]
+  },
+  {
+   "label": "recent",
+   "tag": "civvis-20261224T002222Z",
+   "t": 118,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY;RESOURCE_AMBER=1,RESOURCE_COTTON=1",
+     2,
+     265,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     150,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     150,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY;RESOURCE_AMBER=1,RESOURCE_COTTON=1",
+     2,
+     265,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     150,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     150,
+     0
+    ]
+   ],
+   "menu": {
+    "1": [
+     "RESOURCE_COCOA"
+    ],
+    "2": [
+     "RESOURCE_SUGAR"
+    ],
+    "3": [],
+    "4": [
+     "RESOURCE_COCOA",
+     "RESOURCE_COFFEE"
+    ],
+    "5": []
+   },
+   "unpriced": [],
+   "old": [
+    "2",
+    "4",
+    "1"
+   ],
+   "new": [
+    "2",
+    "1",
+    "4"
+   ],
+   "bounds": [
+    2,
+    3,
+    3
+   ]
+  },
+  {
+   "label": "recent",
+   "tag": "civvis-t11-20261229T000810Z",
+   "t": 160,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     2,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     75,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     2,
+     75,
+     0
+    ]
+   ],
+   "menu": {
+    "1": [],
+    "2": [
+     "RESOURCE_INCENSE",
+     "RESOURCE_TOBACCO"
+    ],
+    "3": [
+     "RESOURCE_TOBACCO"
+    ],
+    "4": [],
+    "5": []
+   },
+   "unpriced": [],
+   "old": [
+    "2",
+    "3"
+   ],
+   "new": [
+    "3",
+    "2"
+   ],
+   "bounds": [
+    2,
+    2,
+    2
+   ]
+  },
+  {
+   "label": "recent",
+   "tag": "civvis-t12-20261229T035818Z",
+   "t": 82,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY;RESOURCE_SALT=1",
+     3,
+     205,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     205,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     205,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY;RESOURCE_SALT=1",
+     3,
+     205,
+     0
+    ]
+   ],
+   "menu": {
+    "1": [
+     "RESOURCE_WINE"
+    ],
+    "3": [
+     "RESOURCE_OLIVES",
+     "RESOURCE_SILK",
+     "RESOURCE_TURTLES",
+     "RESOURCE_WINE"
+    ],
+    "4": [
+     "RESOURCE_TURTLES"
+    ]
+   },
+   "unpriced": [],
+   "old": [
+    "3",
+    "1"
+   ],
+   "new": [
+    "1",
+    "3"
+   ],
+   "bounds": [
+    1,
+    2,
+    2
+   ]
+  },
+  {
+   "label": "recent",
+   "tag": "civvis-t12-20261229T035818Z",
+   "t": 94,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     75,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     1,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     75,
+     0
+    ]
+   ],
+   "menu": {
+    "1": [
+     "RESOURCE_WINE"
+    ],
+    "3": [
+     "RESOURCE_OLIVES",
+     "RESOURCE_SILK",
+     "RESOURCE_TURTLES",
+     "RESOURCE_WINE"
+    ],
+    "4": [
+     "RESOURCE_TURTLES"
+    ]
+   },
+   "unpriced": [],
+   "old": [
+    "3",
+    "4",
+    "1"
+   ],
+   "new": [
+    "4",
+    "1",
+    "3"
+   ],
+   "bounds": [
+    3,
+    3,
+    3
+   ]
+  },
+  {
+   "label": "recent",
+   "tag": "civvis-t12-20261229T035818Z",
+   "t": 136,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     2,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     75,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     2,
+     75,
+     0
+    ]
+   ],
+   "menu": {
+    "1": [],
+    "2": [
+     "RESOURCE_CITRUS",
+     "RESOURCE_COCOA",
+     "RESOURCE_TEA",
+     "RESOURCE_TURTLES"
+    ],
+    "3": [
+     "RESOURCE_TOYS",
+     "RESOURCE_TURTLES",
+     "RESOURCE_WINE"
+    ],
+    "4": [
+     "RESOURCE_TURTLES"
+    ],
+    "5": []
+   },
+   "unpriced": [],
+   "old": [
+    "2",
+    "4"
+   ],
+   "new": [
+    "4",
+    "2"
+   ],
+   "bounds": [
+    2,
+    2,
+    2
+   ]
+  },
+  {
+   "label": "recent",
+   "tag": "civvis-t12-20261229T035818Z",
+   "t": 142,
+   "frame": 0,
+   "prior": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     2,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     75,
+     0
+    ]
+   ],
+   "after": [
+    [
+     "buy",
+     "LUXURY_ANY",
+     4,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     2,
+     75,
+     0
+    ],
+    [
+     "buy",
+     "LUXURY_ANY",
+     3,
+     75,
+     0
+    ]
+   ],
+   "menu": {
+    "1": [
+     "RESOURCE_GYPSUM"
+    ],
+    "2": [
+     "RESOURCE_CITRUS",
+     "RESOURCE_COCOA",
+     "RESOURCE_TEA",
+     "RESOURCE_TURTLES"
+    ],
+    "3": [
+     "RESOURCE_TOYS",
+     "RESOURCE_TURTLES",
+     "RESOURCE_WINE"
+    ],
+    "4": [
+     "RESOURCE_TURTLES"
+    ],
+    "5": []
+   },
+   "unpriced": [],
+   "old": [
+    "2",
+    "4",
+    "3"
+   ],
+   "new": [
+    "4",
+    "2",
+    "3"
+   ],
+   "bounds": [
+    3,
+    3,
+    3
+   ]
+  }
+ ]
+}

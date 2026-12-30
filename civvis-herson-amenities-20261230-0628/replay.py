@@ -47,7 +47,11 @@ def evaluate(labels):
    tot['frames']+=1;tot['orders']+=len(x);tot['asks']+=sum(map(lux,x));tot['multi']+=int(sum(map(lux,x))>1)
    if x==y:continue
    assert bag(x)==bag(y),(k,t,f,bag(x)-bag(y),bag(y)-bag(x))
-   assert all(lux(z) and lux(w)for z,w in zip(x,y) if z!=w)
+   def receipt(o):return o[0] in ('order_verified','order_failed') and (o[1]or'').startswith('buy:LUXURY_ANY')
+   pairs=[(z,w)for z,w in zip(x,y)if z!=w]
+   assert all((lux(z)and lux(w)) or (receipt(z)and receipt(w)) for z,w in pairs),(k,t,f,pairs[:4])
+   if any(receipt(z)for z,w in pairs):tot['reordered_ack_frames']+=1
+   if not any(lux(z)for z,w in pairs):continue
    changed.append(dict(label=row['label'],tag=k,t=t,frame=f,prior=[o for o in x if lux(o)],after=[o for o in y if lux(o)]))
   if not changed:continue
   tot['changed_games']+=1;tot['changed_frames']+=len(changed)
