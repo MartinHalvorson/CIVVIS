@@ -432,6 +432,12 @@ impl AdvancedAi {
                         self.peace_is_new(g, pid, a.id)
                             .cmp(&self.peace_is_new(g, pid, b.id))
                     })
+                    // and then one at war with another person, who says yes
+                    // far more often. Equal (so unchanged) off.
+                    .then_with(|| {
+                        self.fights_another_person(g, pid, a.id)
+                            .cmp(&self.fights_another_person(g, pid, b.id))
+                    })
                     // `friendship-asks-the-neutral`: then a Neutral rival, who
                     // may be Unfriendly next turn. Equal (so unchanged) off.
                     .then_with(|| {
