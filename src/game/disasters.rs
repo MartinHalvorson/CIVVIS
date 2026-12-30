@@ -2219,7 +2219,11 @@ impl Game {
             let Some(tile) = self.map.tiles.get(&pos) else {
                 continue;
             };
-            if tile.feature == Some(crate::name!("ice")) {
+            if tile.feature == Some(crate::name!("ice"))
+                && self.map.polar_land.binary_search(&pos).is_ok()
+            {
+                self.uncover_polar_land(pos);
+            } else if tile.feature == Some(crate::name!("ice")) {
                 // Keep Coast and Ocean distinct, and apply the same city
                 // housing rules as a shore opened by rising seas.
                 if self.rules.is_water(tile) {
@@ -2228,6 +2232,22 @@ impl Game {
                 self.map.tiles.get_mut(&pos).unwrap().feature = None;
             } else if tile.terrain == "snow" && tile.feature.is_none() {
                 self.map.tiles.get_mut(&pos).unwrap().terrain = crate::name!("tundra");
+            }
+        }
+    }
+
+    /// The ice has melted off land nobody knew of. It is bare tundra, of no
+    /// continent, and the sea round it is a shore's. No other land is beside
+    /// it, so no city's water changes.
+    fn uncover_polar_land(&mut self, pos: Pos) {
+        let tile = self.map.tiles.get_mut(&pos).unwrap();
+        tile.feature = None;
+        tile.terrain = crate::name!("tundra");
+        tile.resource = None;
+        for beside in self.nbrs(pos) {
+            let tile = self.map.tiles.get_mut(&beside).unwrap();
+            if tile.terrain == "ocean" {
+                tile.terrain = crate::name!("coast");
             }
         }
     }
