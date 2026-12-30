@@ -87,6 +87,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             "CIVVIS active",
             "Additional Content → Mods",
             "RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+",
+            "CQUI, BBG &amp; Tech/Civic Shuffle",
             "Victory threat alerts",
             "grid-template-columns: repeat(2, minmax(0, 1fr))",
         ):

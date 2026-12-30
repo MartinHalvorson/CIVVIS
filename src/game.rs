@@ -9496,10 +9496,10 @@ pub struct Player {
     /// vanilla ruleset so the planner does not downgrade into Anarchy.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub host_unmapped_government: bool,
-    /// Policy-slot capacity observed on the host when `host_unmapped_government`
-    /// is active.
+    /// Every policy slot the host shows while `host_unmapped_government` is
+    /// set, those of wonders and leaders included.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub host_policy_slots: Option<i64>,
+    pub host_policy_slots: Option<crate::rules::PolicySlots>,
     /// Every form of government this civilization has already run. Trying one
     /// for the first time is free; the people remember the rest, and going
     /// back to one of them costs Anarchy.
