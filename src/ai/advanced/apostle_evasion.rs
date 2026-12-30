@@ -54,6 +54,7 @@
 //!
 //! Exactly the shipped behaviour with the gene off or no threat in sight.
 
+use super::missionary_field::SafeSteps;
 use super::{AdvancedAi, VictoryTarget};
 use crate::game::{Action, Game};
 use crate::shared_sort::SharedSort;
@@ -460,7 +461,7 @@ impl AdvancedAi {
         if !self.spreader_steps_out_of_the_apostle
             || g.host_observed.is_empty()
             || ctx.field_threats.is_empty()
-            || ctx.field_safe_legal_nbrs.is_empty()
+            || ctx.field_safe_legal_nbrs.tiles.is_empty()
             || !g.is_embarked(&g.units[&uid])
         {
             return None;
@@ -578,13 +579,22 @@ pub(super) struct ApostleMarchContext {
     /// Adjacent tiles `uid` can legally move to that are outside both
     /// `threats` and `soldiers`. Empty when `!active` or when every legal
     /// neighbor is threatened.
-    safe_legal_nbrs: Vec<Pos>,
+    pub(super) safe_legal_nbrs: SafeSteps,
     pub(super) active: bool,
 }
 
 pub(super) enum ApostleMarchDecision {
     Move { next: Pos, detour: bool },
     Hold { target: Pos },
+}
+
+impl ApostleMarchDecision {
+    pub(super) fn step(&self) -> Option<Pos> {
+        match self {
+            Self::Move { next, .. } => Some(*next),
+            Self::Hold { .. } => None,
+        }
+    }
 }
 
 impl AdvancedAi {
@@ -599,7 +609,7 @@ impl AdvancedAi {
             return ApostleMarchContext {
                 threats,
                 soldiers: Vec::new(),
-                safe_legal_nbrs: Vec::new(),
+                safe_legal_nbrs: SafeSteps::default(),
                 active: false,
             };
         }
@@ -611,7 +621,7 @@ impl AdvancedAi {
             return ApostleMarchContext {
                 threats,
                 soldiers: Vec::new(),
-                safe_legal_nbrs: Vec::new(),
+                safe_legal_nbrs: SafeSteps::default(),
                 active: false,
             };
         }
@@ -628,7 +638,7 @@ impl AdvancedAi {
         ApostleMarchContext {
             threats,
             soldiers,
-            safe_legal_nbrs,
+            safe_legal_nbrs: SafeSteps::new(safe_legal_nbrs),
             active: true,
         }
     }
@@ -650,24 +660,8 @@ impl AdvancedAi {
         if here <= stop_range {
             return Some(None);
         }
-        if !ctx.safe_legal_nbrs.is_empty() {
-            if let Some(next) = g
-                .route_step(uid, target, stop_range)
-                .filter(|next| ctx.safe_legal_nbrs.contains(next))
-            {
-                return Some(Some(ApostleMarchDecision::Move {
-                    next,
-                    detour: false,
-                }));
-            }
-            if let Some((_, next)) = ctx
-                .safe_legal_nbrs
-                .iter()
-                .copied()
-                .map(|position| (g.wdist(position, target), position))
-                .filter(|(distance, _)| *distance < here)
-                .min()
-            {
+        if !ctx.safe_legal_nbrs.tiles.is_empty() {
+            if let Some(next) = (ctx.safe_legal_nbrs).toward(g, uid, target, stop_range) {
                 return Some(Some(ApostleMarchDecision::Move {
                     next,
                     detour: false,

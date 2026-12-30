@@ -7332,10 +7332,29 @@ impl BasicAi {
         }
     }
 
+    /// Whether [`Self::step_toward_range`] leaves `uid` where it is, whatever its target, unless it
+    /// walks past somebody: every tile beside it is shut to it, or it has been there this turn, and
+    /// there is none that it would wait for until tomorrow.
+    pub(crate) fn steps_nowhere(&self, g: &Game, uid: u32) -> bool {
+        let unit = &g.units[&uid];
+        if unit.kind == crate::name!("settler") || self.live_livelock_route_escape(uid) {
+            return false;
+        }
+        let last_turn = (g.turn.wrapping_sub(1), unit.pos);
+        let waits = unit.moves_left > 0.0 && self.waited.borrow().get(&uid) != Some(&last_turn);
+        !g.first_steps(uid).into_iter().any(|to| {
+            if g.can_move(uid, to) {
+                self.path_step_allowed(g, uid, unit.pos, to, false)
+            } else {
+                waits && g.step_movement_shortfall(uid, to).is_some()
+            }
+        })
+    }
+
     /// Every refusal a pathed move owes to the controller rather than to the
     /// rules: a minor leaving its defense area, a same-turn reversal, and a
     /// route that keeps re-proposing a tile the unit has been standing on.
-    fn path_step_allowed(
+    pub(crate) fn path_step_allowed(
         &self,
         g: &Game,
         uid: u32,
