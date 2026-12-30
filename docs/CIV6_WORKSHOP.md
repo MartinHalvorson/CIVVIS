@@ -181,7 +181,7 @@ deployment strategies natively. Start a new game to change your lineup.
 | **CIVVIS - Mixed AI Strategies** | Computer opponents start with different specialties, taking the highest-rated eligible openings first at smaller tables. |
 | **Firaxis (original AI)** | All computer opponents keep the original AI. CIVVIS strategies and the report stay off for this game. |
 | **CIVVIS + Firaxis** | Computer opponents alternate in slot order, beginning with CIVVIS. Use at least two to face both. |
-| **Strongest** | Rivals aim for Science and Culture when both are available. In Single Player with three, five or seven computer opponents and all five specialist victories enabled, one eligible rival pursues Religion. |
+| **Strongest** | Rivals aim for Science and Culture when both are available. In Single Player with three, five, seven or nine computer opponents and all five specialist victories enabled, one eligible rival pursues Religion. |
 | **JackOfAllTrades** or **ForwardSettle** | Both names use the same adaptive plan, including expansion when another city can pay for itself. |
 | **HammerTime** | Build industry before choosing a victory. |
 | **A named specialist** | Pursue the selected victory while it remains possible. |
@@ -1719,8 +1719,8 @@ An adaptive opponent gets JackOfAllTrades. This also works with version 9,
 which sends the game seed and lineup but has no saved-goal handoff.
 Firaxis keeps its own seats.
 
-**Strongest in Single Player.** With three, five or seven computer opponents and all
-five specialist victories open, the full planner gives one rival Culture and
+**Strongest in Single Player.** With three, five, seven or nine computer opponents
+and all five specialist victories open, the full planner gives one rival Culture and
 one Religion. The remaining rivals aim for Science. The seed sets
 the Culture seat. The first rival after it in the original computer order who
 can recruit a Great Prophet takes Religion. The search wraps back to the start.
@@ -1766,6 +1766,14 @@ all victories and no bonuses. Each of six guest strategies played 50 pairs
 on Continents and 50 on Pangaea. A separate 600-pair test with Competition
 settings went from 470 to 590 wins. Both tests improved in every block of
 150 pairs on each map type.
+
+With nine rivals on Large maps under the same test conditions, wins rose
+from 479 to 598 in 600 pairs. The lineup gained 119 wins and lost none,
+an increase of 19.8 percentage points (paired bootstrap 95% interval 16.7
+to 23.0). Religion accounted for 503 of the 598 wins. Excluding the
+religious guest, the rivals won 498 of 500, up from 460. The median end
+turn moved from 160 to 141. With Competition settings, wins rose from
+528 to 593 in a separate 600 pairs. These results measure simulated games.
 
 **Mixed AI Strategies** (`share_out` in `tools/civ6_solo.py`). Asked to
 choose, every engine at a Civ VI table took the others for strangers and opened on
