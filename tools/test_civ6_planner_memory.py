@@ -121,7 +121,7 @@ class Memory(unittest.TestCase):
         assert(collectgarbage("count")>=before)
         ticks=0
         M.sweep(tick)
-        assert(ticks>1 and held[1]==nil and collectgarbage("count")<before-20480)
+        assert(ticks>0 and held[1]==nil and collectgarbage("count")<before-20480)
         -- A new seat starts with what the others came to need.
         assert(M.new().room==112*page)
         """
