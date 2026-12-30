@@ -231,6 +231,66 @@ SCREEN_ENV=${CIVVIS_SCREEN_GENE:-}
 SCREEN_GENE=""
 SCREEN_SOURCE="none"
 SCREEN_ARGS=()
+# Opt-in between-game live screen slot auto-replenishment driven by
+# `tools/live_screen.py refill --apply`. OFF by default so this supervisor
+# never mutates `~/.civvis-live-screen-gene` unless explicitly armed via either:
+#   - `CIVVIS_LIVE_SCREEN_REFILL_AUTO=1` (env var; `0`/`off`/`false` forces off), OR
+#   - creating `~/.civvis-live-screen-refill-auto` (overridable via
+#     `CIVVIS_LIVE_SCREEN_REFILL_FILE`; contents `0`/`off`/`false` disable).
+LIVE_SCREEN_REFILL_AUTO_ENV=${CIVVIS_LIVE_SCREEN_REFILL_AUTO:-}
+LIVE_SCREEN_REFILL_FILE=${CIVVIS_LIVE_SCREEN_REFILL_FILE:-$HOME/.civvis-live-screen-refill-auto}
+LIVE_SCREEN_REFILL_PREFER=${CIVVIS_LIVE_SCREEN_REFILL_PREFER:-menu}
+
+live_screen_refill_enabled() {
+  case "${LIVE_SCREEN_REFILL_AUTO_ENV:l}" in
+    1|true|yes|on|auto) return 0 ;;
+    0|false|no|off) return 1 ;;
+  esac
+  [[ -e "$LIVE_SCREEN_REFILL_FILE" && -r "$LIVE_SCREEN_REFILL_FILE" ]] || return 1
+  local val=""
+  val=$(<"$LIVE_SCREEN_REFILL_FILE")
+  val=${val//[[:space:]]/}
+  case "${val:l}" in
+    0|false|no|off) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+apply_live_screen_refill() {
+  live_screen_refill_enabled || return 0
+  if [[ -n "$SCREEN_ENV" ]]; then
+    say "live screen refill: CIVVIS_SCREEN_GENE is set in environment; keeping environment screen"
+    return 0
+  fi
+  if [[ "$LIVE_SCREEN_REFILL_PREFER" != (menu|ranking) ]]; then
+    say "live screen refill: invalid CIVVIS_LIVE_SCREEN_REFILL_PREFER='$LIVE_SCREEN_REFILL_PREFER' (expected menu or ranking); keeping existing slot $SCREEN_FILE"
+    return 0
+  fi
+  local screen_tool="${REPO:-$HEAD_REPO}/tools/live_screen.py"
+  local menu_file="${REPO:-$HEAD_REPO}/deploy/live-screen-rules.txt"
+  if [[ ! -f "$screen_tool" || ! -f "$menu_file" ]]; then
+    say "live screen refill: tool or menu missing at ${REPO:-$HEAD_REPO}; keeping existing slot $SCREEN_FILE"
+    return 0
+  fi
+  local out="" before="" after="" rc=0
+  out=$(CIVVIS_WITH="$FORCED" CIVVIS_WITHOUT="$WITHHELD" CIVVIS_SCREEN_GENE="" \
+      python3 "$screen_tool" refill --apply \
+      --slot "$SCREEN_FILE" \
+      --menu "$menu_file" \
+      --prefer "$LIVE_SCREEN_REFILL_PREFER" \
+      --allow-ranking-fallback 2>>"$SUP")
+  rc=$?
+  if (( rc != 0 )); then
+    say "live screen refill: refill failed or found no eligible rules (exit $rc); keeping existing slot $SCREEN_FILE"
+    return 0
+  fi
+  before=$(print -r -- "$out" | sed -n 's/^  before: //p' | head -n 1)
+  after=$(print -r -- "$out" | sed -n 's/^  after:  //p' | head -n 1)
+  if [[ -n "$after" && "$before" != "$after" ]]; then
+    say "live screen refill: replenished $SCREEN_FILE (${before:-<empty>} -> $after)"
+  fi
+  return 0
+}
 
 resolve_screen_gene() {
   local from_file=""
@@ -1536,6 +1596,7 @@ while true; do
     continue
   fi
   # After the arm: a screen defers to a forced/withheld gene of the same name.
+  apply_live_screen_refill
   resolve_screen_gene
   HEAD_SHA=${HEAD_REVISION:0:7}
   # >>> head build
