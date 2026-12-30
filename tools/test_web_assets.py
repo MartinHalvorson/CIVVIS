@@ -3602,6 +3602,33 @@ class CultureIsLedOnTouristsOverTheTouristsNeeded(unittest.TestCase):
         self.assertIn("culture rank checks passed", done.stdout)
 
 
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class ScienceExpeditionSpeed(unittest.TestCase):
+    def test_each_row_shows_its_rate_from_the_launch_turn(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        figures = source[source.index("function victoryMeter("):
+                         source.index("const DEFAULT_VICTORY_LEADERS = 3;")]
+        compact = source[source.index("function compactStat("):]
+        script = figures + compact[:compact.index("\n}\n") + 3] + r"""
+const assert = require("node:assert/strict");
+const flight = {projects:4, project_target:4, distance:0, distance_target:30, speed:1};
+const row = changes => victoryTrackerStats("science", {...flight, ...changes}).replace(/<[^>]+>/g, "");
+assert.equal(row({projects:3}), "3/4");
+assert.equal(row({}), "0/30ly 1lypt");
+assert.equal(row({distance:18, speed:3.5}), "18/30ly 3.5lypt");
+assert.equal(row({speed:0}), "0/30ly 0lypt");
+assert.match(victoryDescription("science", {...flight, speed:3.5}), /3\.5 light-years per turn/);
+for (const speed of [undefined, null, NaN, Infinity, -1])
+  assert.equal(row({speed}), "0/30ly");
+const mars = {...flight, projects:5, project_target:5, speed:0};
+assert.equal(row(mars), "5/5");
+assert.match(victoryMeter("science", mars), /victory-dots/);
+assert.doesNotMatch(victoryDescription("science", mars), /light-years/);
+"""
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+
+
 DOMINATION_ROW_SCENARIOS = r"""
 __FIGURES__
 __COMPACT__
