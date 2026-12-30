@@ -8,8 +8,8 @@
 > or [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md)). This page documents an internal
 > verification mode where CIVVIS auto-plays the human seat in Civ VI.
 
-The lobby's Game mode select offers two public worlds, and both of them are
-ours: an AI-only simulation and a single-player game, played in the engine in
+The lobby's Game mode select offers two public worlds, and both are CIVVIS's
+own: an AI-only simulation and a single-player game, played in the engine in
 `src/game.rs`. For browser verification it retains a hidden third `civ6`
 option. The world that option starts is not CIVVIS's at all — it is a real game of
 Sid Meier's Civilization VI, running on this computer, with CIVVIS occupying a
