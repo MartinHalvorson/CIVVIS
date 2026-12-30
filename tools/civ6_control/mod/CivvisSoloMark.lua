@@ -818,6 +818,9 @@ end
 -- On Clans t17 the person's sent flag survived the change to the first
 -- rival. It cleared on the return, half a second before the next switch.
 -- Never override a flag first seen on the rival, auto-end or a deal.
+-- The first rival to switch need not be the first to play: those before it can end
+-- without a switch (`quietly`) and leave the flag. Missed there, rival 6 of a Huge
+-- game switched twice in each of two rounds, 1.1 s a time with 60% of the map known.
 local function readyToEnd(open)
 	return Game.GetLocalObserver() == open.seat and not UI.IsProcessingMessages() and not UI.IsGameCoreBusy()
 		and UserConfiguration.IsAutoEndTurn() == false and UI.CanEndTurn() == true
@@ -922,6 +925,7 @@ if canPair then
 		end
 	end);
 end
+local switched = nil; -- the turn of the last switch
 local function press(open, waking)
 	if open.asked ~= nil or open.prepared ~= nil or leaving(open) then return; end
 	if not waking then
@@ -938,7 +942,7 @@ local function press(open, waking)
 			if view then endView(); end
 			open.personSent = not open.presses and open.markConfirmed and open.close == "agent" and not open.words and not open.missions
 				and UI.HasSentTurnComplete() == true and Game.GetLocalObserver and Game.GetLocalObserver() == open.person
-				and X.CivvisSoloAfter(open.person) == open.seat;
+				and switched ~= open.turn;
 			open.pairPress = (open.presses or 0) + 1;
 			open.submitted, open.returned, open.waits = nil, nil, nil;
 			pcall(inspect, open);
@@ -948,6 +952,7 @@ local function press(open, waking)
 			X.CivvisSoloHandoff, open.paired = nil, nil;
 			beginView(open);
 		end
+		switched = open.turn;
 	end
 	open.asked, open.waking = 0, waking;
 	UI.RequestPlayerOperation(open.seat, PlayerOperations.EXECUTE_SCRIPT, { OnStart = "CivvisSoloPressed" });
@@ -1412,7 +1417,8 @@ end
 -- the game both times it was tried (single-20261224T112551Z t15, single-20261224T112914Z t15).
 local told = nil;
 local function warn(open)
-	local who = Locale.Lookup(PlayerConfigurations[open.seat]:GetCivilizationShortDescription());
+	local ok, met = pcall(function() return Players[open.person]:GetDiplomacy():HasMet(open.seat); end);
+	local who = ok and met and Locale.Lookup(PlayerConfigurations[open.seat]:GetCivilizationShortDescription()) or "a rival";
 	Controls.NoticeText:SetText("CIVVIS: the turn of " .. who .. " does not end. Load the last autosave to go on.");
 	Controls.Notice:SetHide(false);
 	told = open;
@@ -1453,7 +1459,7 @@ end
 -- For that moment Civ VI's own AI has the seat. It has no plans (CivvisSolo.sql) and no
 -- moves, and left cities, cards and 5,000 gold alone, but it spends a Governor title that
 -- is left, places an idle Governor and moves the others round to suit: 14 of the 17 turns
--- that had one. So a seat with either ends its turn the old way. A title cannot be set
+-- that had one. Keep the switch whenever either action is possible. A title cannot be set
 -- aside: `ChangeGovernorPoints` ignores a negative number.
 --
 -- Now and then it also moves a Governor who is well placed (13 of 279 turns of a Standard
@@ -1469,12 +1475,28 @@ if GameInfo and GameInfo.GovernorsCannotAssign then
 	end
 end
 local function governed(seat)
-	local governors = Players[seat]:GetGovernors();
+	local player = Players[seat];
+	-- Standard Rules has neither the expansion table nor its player API.
+	-- In an expansion a failed read still needs the protected switch.
+	if not player.GetGovernors then
+		return GameConfiguration.GetValue("RULESET") == "RULESET_STANDARD" and not GameInfo.Governors;
+	end
+	local governors = player:GetGovernors();
 	if governors == nil then return true; end
-	if governors:GetGovernorPoints() > governors:GetGovernorPointsSpent() then return false; end
+	local title = governors:GetGovernorPoints() > governors:GetGovernorPointsSpent();
+	-- GovernorPanel.lua:57,67,88. A surplus title with no appointment
+	-- and no promotion left cannot be spent. Require explicit refusals.
+	if title and governors:CanAppoint() ~= false then return false; end
 	local _, list = governors:GetGovernorList();
+	if title and type(list) ~= "table" then return false; end
 	for _, governor in ipairs(list or {}) do
-		if governor:GetAssignedCity() == nil and not homeless[governor:GetType()] then return false; end
+		local kind = governor:GetType();
+		if title and governors:CanPromoteGovernor(GameInfo.Governors[kind].Hash) ~= false then return false; end
+		if governor:GetAssignedCity() == nil and not homeless[kind] then
+			-- GovernorDetailsPanel.lua:89 disables assignment while a
+			-- spy has neutralized this Governor. Check again next turn.
+			if not (governor:GetNeutralizedTurns() > 0) then return false; end
+		end
 	end
 	return true;
 end
@@ -1630,14 +1652,6 @@ local function finish(open, dt)
 		open.drain = (open.drain or 0) + dt;
 		return;
 	end
-	-- The return must restore the exact target immediately, even in
-	-- the middle of a glide. Let the camera arrive first if it can.
-	-- A person can pan continuously, so bound this wait too.
-	if canPair and not open.presses and open.close == "agent" and gaze.sliding == open
-			and (open.glide or 0) < 0.7 then
-		open.glide = (open.glide or 0) + math.max(dt, 1/120);
-		return;
-	end
 	-- A pending offer may have cleared during the handoff delay. Check
 	-- once more before the first End Turn, without answering the offer
 	-- or marking anyone after their turn could already have started.
@@ -1669,6 +1683,15 @@ local function finish(open, dt)
 	if back and open.ending < LATE and (not Players[open.seat]:IsTurnActiveComplete()
 			or UI.IsGameCoreBusy() or UI.IsProcessingMessages()) then return; end
 	if quietly(open, dt) then return; end
+	-- Only the switch below can interrupt a pan or zoom.
+	-- The return must restore the exact target immediately, even in
+	-- the middle of a glide. Let the camera arrive first if it can.
+	-- A person can pan continuously, so bound this wait too.
+	if canPair and not open.presses and open.close == "agent" and gaze.sliding == open
+			and (open.glide or 0) < 0.7 then
+		open.glide = (open.glide or 0) + math.max(dt, 1/120);
+		return;
+	end
 	-- The next seat stays marked however often End Turn is refused: the turn can still
 	-- pass a moment after (solo-20261224T081825Z t15 took its mark off just then).
 	press(open);
@@ -1714,12 +1737,20 @@ local function quietButton(open)
 	if p == nil or not p:IsAlive() or p:IsTurnActive() then return; end
 	local text = ContextPtr:LookUpControl("/InGame/ActionPanel/EndTurnText");
 	local wait = Locale.Lookup("LOC_ACTION_PANEL_PLEASE_WAIT");
-	if text == nil or text:GetText() == wait then return; end
-	text:SetText(wait);
-	-- A name too long for the button is in full in the label's own tooltip.
-	text:SetToolTipString(nil);
+	if text == nil then return; end
+	local changed = text:GetText() ~= wait;
+	if changed then text:SetText(wait); end
+	-- SetEndTurnWaiting can put PLEASE WAIT back without clearing
+	-- TruncateStringWithTooltip's previous name on the label.
+	local tip = text.GetToolTipString and text:GetToolTipString();
+	if changed or (tip and tip ~= "") then text:SetToolTipString(nil); end
 	local button = ContextPtr:LookUpControl("/InGame/ActionPanel/EndTurnButton");
-	if button ~= nil then button:SetToolTipString(Locale.Lookup("LOC_ACTION_PANEL_PLEASE_WAIT_TOOLTIP")); end
+	if button then
+		local message = Locale.Lookup("LOC_ACTION_PANEL_PLEASE_WAIT_TOOLTIP");
+		if changed or (button.GetToolTipString and button:GetToolTipString() ~= message) then
+			button:SetToolTipString(message);
+		end
+	end
 end
 ContextPtr:SetUpdate(function(dt)
 	-- Load Game can replace the shared turn before this context shuts down.
@@ -1768,7 +1799,10 @@ ContextPtr:SetUpdate(function(dt)
 	if open.sweep and not open.close and not UI.IsGameCoreBusy() and not UI.IsProcessingMessages() then
 		if not pcall(open.sweep) then open.sweep = nil; end
 	end
-	if cfg.SoloEmbedded == true and CivvisEmbedded.advance(open, dt, panning) then since = clock(); end
+	if cfg.SoloEmbedded == true then
+		open.panning = panning and dt < 1 / 30;
+		if CivvisEmbedded.advance(open, dt, panning) then since = clock(); end
+	end
 	-- Whatever goes wrong in a talk, the turn is still ended.
 	busy = hold(open, dt) or busy;
 	if not busy then
@@ -1784,9 +1818,15 @@ ContextPtr:SetUpdate(function(dt)
 		if not asked and not busy and not pcall(finish, open, dt) then press(open); end
 	end
 	peeked, pulsed = peeked + dt, pulsed + dt;
-	if peeked >= 0.02 then
+	-- A suspended board can use the next draw, even on a fast
+	-- display. Leave ordinary order and combat polling at 20 ms.
+	if open.reading or peeked >= 0.02 then
 		peeked = 0;
+		-- A read started inside this poll can resume on the very next
+		-- poll. A publication before the poll still skips this draw.
+		open.polling = true;
 		pcall(function() LuaEvents.CivvisControlPeek(); end);
+		open.polling, open.readSlice = nil, nil;
 	end
 	if pulsed >= 0.5 then
 		pulsed = 0;

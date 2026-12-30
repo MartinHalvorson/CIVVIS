@@ -16,7 +16,8 @@ local function world(change)
 		local c = { text = text, tip = tip };
 		function c:GetText() return self.text; end
 		function c:SetText(t) self.text = t; w.writes = w.writes + 1; end
-		function c:SetToolTipString(t) self.tip = t; end
+		function c:GetToolTipString() return self.tip; end
+		function c:SetToolTipString(t) self.tip = t; w.tips = (w.tips or 0) + 1; end
 		return c;
 	end
 	w.label = control(w.says or NAMED, "WAITING FOR JOHN CURTIN");
@@ -51,6 +52,20 @@ assert(w.writes == 1, "it is written once, not every frame");
 w.label.text = NAMED;
 w.quiet(open);
 assert(w.label.text == WAIT, "and again when the panel is drawn again");
+
+-- The stock panel can put PLEASE WAIT back after truncating a name
+-- without clearing the label tooltip. A mod may redraw just the button.
+w = world({ says = WAIT });
+w.quiet(open);
+assert(w.label.tip == nil and w.button.tip == WAIT_TIP and w.writes == 0, "stale tooltips on PLEASE WAIT");
+w.quiet(open);
+assert(w.tips == 2, "no writes on a clean frame");
+w.button.tip = "Waiting (John Curtin)";
+w.quiet(open);
+assert(w.button.tip == WAIT_TIP and w.tips == 3, "button tooltip alone");
+w.label.tip = NAMED;
+w.quiet(open);
+assert(w.label.tip == nil and w.tips == 4, "label tooltip alone");
 
 w = world({ home = 0 });
 w.quiet(nil);
