@@ -103,9 +103,6 @@ use super::*;
 
 /// The order of Prince, the difficulty that gives no major a bonus.
 const LEVEL_TERMS_ORDER: usize = 3;
-/// Deity, where a live seat without a bonus wins more by Science than by
-/// Culture when neither Religion nor Diplomacy is open.
-const SPACE_RACE_ORDER: usize = 7;
 /// Emperor's place on the scale of cheating (`Game::seat_cheat_level`).
 const LAUNCH_BONUS_LEVEL: usize = 2;
 /// The most civilizations a crusade is the better opening among on level terms.
@@ -382,8 +379,8 @@ impl AdvancedAi {
     /// often for one seat: Religion with up to four civilizations on level
     /// terms and Culture with more; against a difficulty bonus Religion
     /// ([`Self::strangers_at_a_bonus`]) or, on a bonus of its own, Science
-    /// ([`Self::launches_on_its_own_bonus`]); Culture with both Religion and
-    /// Diplomacy closed, then Diplomacy, then Science.
+    /// ([`Self::launches_on_its_own_bonus`]); Science with both Religion and
+    /// Diplomacy closed, and Culture without it.
     fn opening_among_strangers(
         &self,
         g: &Game,
@@ -410,9 +407,8 @@ impl AdvancedAi {
             if Self::may_found(g, pid, majors) {
                 return Some(Religion);
             }
-            if rules.culture && !rules.religious && !rules.diplomatic {
-                let to_space = rules.science && g.difficulty_spec().order >= SPACE_RACE_ORDER;
-                return Some(if to_space { Science } else { Culture });
+            if rules.science && !rules.religious && !rules.diplomatic {
+                return Some(Science);
             }
         }
         let builder = Self::opening_beside_religion(g, majors);
