@@ -239,7 +239,7 @@ fn a_mirrored_table_names_civilization_vis_ai_and_the_lane_we_play() {
     // seat that is no number leave the rival's name standing.
     load_uploaded(
         &mut session,
-        &json!({"game": game, "mirror_player": 0, "mirror_rivals": "RHAI v5.227 Beta",
+        json!({"game": game, "mirror_player": 0, "mirror_rivals": "RHAI v5.227 Beta",
             "mirror_seats": {"1": "religious", "2": "nonsense", "x": "science"}}),
     )
     .unwrap();
