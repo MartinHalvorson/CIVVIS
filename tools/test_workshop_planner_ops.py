@@ -100,17 +100,21 @@ class WordOperations(unittest.TestCase):
                 self.assertIn(planner._CALLS["N.shr_u64("], "".join(pages.values()))
 
     @TOOLS
-    def test_both_halves_are_read_even_when_only_the_low_bit_matters(self):
+    def test_both_words_of_the_value_and_count_must_be_in_bounds(self):
         module = Builder()
-        shift = get(0) + access(0x29, 2) + get(1) + b"\x88"
-        bit = shift + b"\xa7" + i32(1) + b"\x71"
-        roots = [module.add(ROOT, I64, [], code) for code in
-                 (bit + b"\xad", bit + b"\x1a" + const(I64, 0))]
+        load = get(0) + access(0x29, 2)
+        bit = load + get(1) + b"\x88\xa7" + i32(1) + b"\x71"
+        clear = get(1) + load + b"\x88" + const(I64, 1) + b"\x83\x50"
+        mask = const(I64, 1) + load + b"\x86"
+        cases = [bit + b"\xad", bit + b"\x1a" + const(I64, 0), clear + b"\xad", mask]
+        roots = [module.add(ROOT, I64, [], code) for code in cases]
         end = PAGES[0] * 65536
-        requests = [(0, struct.pack("<IIQ", root + 1, end - 4, count) + bytes(16))
-                    for root in roots for count in (0, 31, 32, 2**64 - 1)]
+        requests = [(0, struct.pack("<IIQ", root + 1, address, x) + bytes(16))
+                    for address in (end - 8, end - 4) for root in roots for x in (0, 31, 32, 2**64 - 1)]
         answers, _ = compare_pages(finish(module), requests)
-        self.assertEqual(answers, ["trap"] * len(requests))
+        half = len(requests) // 2
+        self.assertNotIn("trap", answers[:half])
+        self.assertEqual(answers[half:], ["trap"] * half)
 
 
 if __name__ == "__main__":
