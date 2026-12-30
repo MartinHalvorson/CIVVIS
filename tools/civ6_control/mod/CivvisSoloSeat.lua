@@ -93,7 +93,12 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	UI = CivvisSolo.over(UI, {
 		RequestAction = function(action, parameters)
 			if action == ActionTypes.ACTION_ENDTURN then
-				if CivvisSolo.open() then ExposedMembers.CivvisSoloClose(CivvisSolo.seat, "agent"); end
+				-- Units parked now only keep the game core busy, so they still look ready and
+				-- are parked again at the next look: 756 requests and 12 s for one turn of a
+				-- religious rival (Windows, 2026-12-30, t115). So park no more from here on.
+				if CivvisSolo.open() and ExposedMembers.CivvisSoloClose(CivvisSolo.seat, "agent") and CivvisQueue then
+					CivvisQueue.handedOverTurn = Game.GetCurrentGameTurn();
+				end
 				return;
 			end
 			return CivvisSolo.shipped.UI.RequestAction(action, parameters);
@@ -633,7 +638,10 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		-- `stamp` is the round a plot was last read in, `ver` goes up when what was
 		-- read differs from `sig`. Single Player only: a round there is one game turn.
 		-- Every agent copy starts it afresh as it loads, before anybody's first turn.
-		function CivvisSolo.sharedGround(width, height)
+		-- `settled` is what each seat holds: the version of every foggy plot it has sent. A
+		-- new ground counts its versions from the start again.
+		local settled = {};
+		function CivvisSolo.sharedGround(width, height, pid)
 			if CivvisControlConfig.SharedGround == false or type(ExposedMembers) ~= "table" then return nil; end
 			local ok, round = pcall(function() return CivvisSolo.shipped.Game.GetCurrentGameTurn(); end);
 			if not ok or type(round) ~= "number" then return nil; end
@@ -644,7 +652,27 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				ExposedMembers.CivvisSoloGround = ground;
 			end
 			ground.round = round;
-			return ground;
+			local own = settled[pid];
+			if own == nil or own.ground ~= ground then own = { ground = ground }; settled[pid] = own; end
+			local seen, sight = pcall(function() return PlayersVisibility[pid]; end);
+			-- Whether a row's foggy plots are still in the fog. A failed read says no.
+			return ground, own, function(x, y) return seen and sight:IsVisible(x, y) == false; end;
+		end
+		-- What everybody reads alike on a plot, in sight or not, added to `lay`. A
+		-- district's damage and its parent are each seat's own last sighting. Returns the
+		-- version this seat holds if it will not have to read the plot again.
+		function CivvisSolo.noteGround(ground, key, lay, plot, pid, field, flag)
+			if plot.improvement ~= -1 or plot.district ~= -1 or plot.wonder ~= -1
+				or plot.route ~= -1 or plot.routePillaged or plot.park then
+				lay = lay .. field[plot.improvement] .. field[plot.route] .. field[plot.district] .. field[plot.wonder]
+					.. ":" .. (flag[plot.complete] or "?") .. (plot.routePillaged and "1" or "0")
+					.. (plot.park and "1" or "0") .. (plot.improvement ~= -1 and plot.pillaged and "1" or "0");
+			end
+			if ground.sig[key] ~= lay then
+				ground.sig[key], ground.ver[key] = lay, (ground.ver[key] or 0) + 1;
+			end
+			ground.stamp[key] = ground.round;
+			return not plot.visible and plot.owner ~= pid and not plot.fallout and ground.ver[key] or nil;
 		end
 		if type(ExposedMembers) == "table" then ExposedMembers.CivvisSoloGround = nil; end
 	end
@@ -825,6 +853,13 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end);
 			return not idle;
 		end
+		-- An order planned before the turn for a city, or for a next technology, on the
+		-- word that what is under way there would be done by now. It is not.
+		function CivvisSolo.premature(row)
+			local waiting = CivvisSolo.unfinished;
+			return waiting ~= nil and (row.kind == "produce" and waiting[tonumber(row.subject)]
+				or row.kind == "research" and waiting.research) or false;
+		end
 		-- What a plan made ahead leaves without a subject: `research` or `civic` where none
 		-- is under way and none of its orders begins one. (A city without a build has a look
 		-- of its own, `CivvisFrames.repairProduction`.)
@@ -878,6 +913,16 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end);
 			-- What cannot be read here is no reason to do less.
 			return not ok or hope;
+		end
+		-- After an attack in a late turn: nil asks for the look that every attack has had,
+		-- "wait" is for one that has not landed yet, "over" needs none. In 1,200 simulated
+		-- tables of six, seats that looked again only while a soldier could still reach an
+		-- enemy scored 0.6 +/- 0.6% more, and a quarter of these looks fell away.
+		function CivvisSolo.afterStrike(player, pid, turn)
+			if not patient(turn) then return nil; end
+			if not CivvisFrames.strikesSettled(turn)
+					or (CivvisFrames.pendingSpend and not CivvisFrames.spendingSettled(pid)) then return "wait"; end
+			return not CivvisSolo.hopeful(player, pid, turn) and "over" or nil;
 		end
 		-- A rival's first turns are short, and a plan made half a round early cost rivals half
 		-- a turn on the way to their second city, which they did not make up.
@@ -1057,14 +1102,21 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 		end
 		if struck ~= nil then CivvisFrames.finishStrike(first); end
-		if fight.target == nil or (struck ~= nil and struck.city_blow_at ~= nil) then return; end
+		-- District / city-center bombardments pass target = -1 (NO_UNIT) and defenderDistrict >= 0;
+		-- settle only the firing ticket and never release other pending shots on that plot.
+		if type(fight.target) ~= "number" or fight.target < 0
+				or (type(fight.district) == "number" and fight.district >= 0)
+				or (struck ~= nil and struck.city_blow_at ~= nil) then return; end
 		-- Nobody else's shot at the plot of a killed unit is fired any more. Two Archers at
 		-- one barbarian held their rival for 4 s (Windows, 2026-12-30, turn 109): the core
 		-- knew it was dead, but here it still stood with 21 health. A melee unit has no
-		-- shot of its own, so for its kill the plot is the one where the body still stands.
+		-- shot of its own, so for its kill the plot is the one where the body still stands
+		-- (or the coordinates captured in gameplay if UI already purged it).
 		local body = UnitManager.GetUnit(fight.victim, fight.target);
 		if body == nil or fight.killed == true then
-			local at = struck or (body ~= nil and { x = body:GetX(), y = body:GetY() });
+			local at = struck
+				or (fight.x ~= nil and fight.y ~= nil and { x = fight.x, y = fight.y })
+				or (body ~= nil and { x = body:GetX(), y = body:GetY() });
 			if at then CivvisFrames.releaseKilledTarget(turn, at.x, at.y); end
 		end
 	end

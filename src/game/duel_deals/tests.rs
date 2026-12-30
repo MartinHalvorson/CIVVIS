@@ -164,6 +164,9 @@ fn duel_trades_reject_paid_peace_in_either_direction() {
 fn duel_trades_hide_cash_quotes_and_demands_for_both_seats() {
     let mut game = trade_game();
     for seat in 0..2 {
+        // Its own market turn, on which its view has the board's quotes.
+        game.turn = 12 + seat as u32;
+        game.board_written();
         game.duel_trades = Some(DuelTrades::Ppl);
         let quotes = game.quick_deals(seat);
         assert!(!quotes.is_empty());

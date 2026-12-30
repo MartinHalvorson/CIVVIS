@@ -230,7 +230,7 @@ do
     cfg.SoloEmbedded = true
     env.liveUnit = function() return unit end
     env.ExposedMembers = {CivvisSoloOpen={seat=0, turn=turn}}
-    env.CivvisSolo = {newcomers=function() return 0 end, channel={costly=function() return false end}}
+    env.CivvisSolo = {newcomers=function() return 0 end, afterStrike=function() end, channel={costly=function() return false end}}
     env.CivvisK.readAhead = function() end
     local tiles = env.CivvisTiles
     local sweep = tiles.sweep

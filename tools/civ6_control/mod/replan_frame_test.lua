@@ -1152,7 +1152,7 @@ do
 	assert(loadstring(assert(part:read("*a"):match("%-%- BEGIN only for the built%-in engine[^\n]*\n(.-)\n\t%-%- ★ THE FIRST LOOK"))))()
 	part:close()
 	for k in pairs(revealed) do revealed[k] = nil end
-	tiles.known[PID], tiles.settled[PID] = nil, nil
+	tiles.known[PID] = nil
 	revealed[key(0, 0)], revealed[key(1, 0)] = true, true
 	visible[key(1, 0)] = false
 	CivvisSolo.newcomers(player, true)

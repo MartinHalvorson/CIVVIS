@@ -94,34 +94,36 @@ CivvisTiles.publish = publish
 
 -- An order planned ahead that the game refuses. The part of `applyOrders` is run as it is.
 local piece = assert(source:match("\n(\t%-%- An order planned ahead that no longer fits asks for another look%.\n.-\n\tend\n)"))
-local function refused(count, foreseen, frame, news)
-	local env = { refused = count, CivvisFrames = { foreseen = foreseen, news = news }, awaiting = { frame = frame } }
+local function asks(count, foreseen, frame, news, found)
+	local env = { refused = count, rows = { "rows" }, player = "player", awaiting = { frame = frame },
+		CivvisFrames = { foreseen = foreseen, news = news },
+		CivvisSolo = { unstudied = function(player, rows) return found and player .. " " .. rows[1] or nil end } }
 	setfenv(assert(loadstring(piece)), env)()
 	return env.CivvisFrames.news
 end
+local function refused(count, foreseen, frame, news) return asks(count, foreseen, frame, news, false) end
 check("a refused order asks for a look", refused(1, true, 0), "refused")
 check("none refused, none asked", refused(0, true, 0), nil)
 check("an ordinary turn has its own rules", refused(1, nil, 0), nil)
 check("so has a later look", refused(1, true, 1), nil)
 check("what was new stays", refused(1, true, 0, "units"), "units")
--- The lines after it.
-local bare = assert(source:match("\n(\tif CivvisFrames%.foreseen and CivvisFrames%.news == nil.-\n\tend\n)", (source:find(piece, 1, true))))
-local function unstudied(frame, foreseen, news)
-	local env = { refused = 0, rows = { "rows" }, player = "player", awaiting = { frame = frame },
-		CivvisFrames = { foreseen = foreseen, news = news },
-		CivvisSolo = { unstudied = function(player, rows) return player .. " " .. rows[1] end } }
-	setfenv(assert(loadstring(bare)), env)()
-	return env.CivvisFrames.news
-end
+local function unstudied(frame, foreseen, news) return asks(0, foreseen, frame, news, true) end
 check("so does a plan without a technology", unstudied(0, true), "player rows")
 check("but not a later look", unstudied(1, true), nil)
 check("nor an ordinary turn", unstudied(0, nil), nil)
 check("and what was new stays", unstudied(0, true, "met"), "met")
 
+-- The parts of CivvisSoloSeat.lua that these rules ask, as they stand there.
+local seat = assert(io.open(here .. "/CivvisSoloSeat.lua", "r"))
+local seatSource = seat:read("*a"); seat:close()
+local function part(name)
+	return assert(seatSource:match("\n(\t\tfunction CivvisSolo%." .. name .. "%(.-\n\t\tend\n)"), name)
+end
 -- A city that is still at the build which should have been done keeps on: the filter at
--- the top of `applyOrders`, as it stands there.
+-- the top of `applyOrders`. The same for a technology that is still under study.
 do
-	local rule = assert(source:match('\n\t\telseif (row%.kind == "produce" and .-) then\n'))
+	assert(loadstring(part("premature")))()
+	local rule = assert(source:match('\n\t\telseif (CivvisFrames ~= nil and CivvisFrames%.foreseen and .-) then\n'))
 	local held = assert(loadstring("local row = ...; return " .. rule))
 	local row = { kind = "produce", subject = "21", verb = "UNIT_BUILDER" }
 	CivvisSolo.unfinished = { [21] = true }
@@ -129,18 +131,13 @@ do
 	check("its order is dropped", held(row) == true, true)
 	check("another city's is not", held({ kind = "produce", subject = "22" }) == true, false)
 	check("nor another order", held({ kind = "unit", subject = "21" }) == true, false)
+	check("nor the next technology", held({ kind = "research" }) == true, false)
 	F.current = 1
 	check("nor one of a later look", held(row) == true, false)
 	F.foreseen, F.current = nil, 0
 	check("nor one of an ordinary turn", held(row) == true, false)
-	CivvisSolo.unfinished = nil
-end
--- The same for a technology that is still under study.
-do
-	local rule = assert(source:match('\n\t\telseif (row%.kind == "research" and .-) then\n'))
-	local held = assert(loadstring("local row = ...; return " .. rule))
 	CivvisSolo.unfinished = { research = true }
-	F.foreseen, F.current = true, 0
+	F.foreseen = true
 	check("the next technology is not asked for", held({ kind = "research", verb = "TECH_WRITING" }) == true, true)
 	check("the next civic is", held({ kind = "civic", verb = "CIVIC_CRAFTSMANSHIP" }) == true, false)
 	CivvisSolo.unfinished = {}
@@ -148,6 +145,7 @@ do
 	CivvisSolo.unfinished, F.current = { research = true }, 1
 	check("nor is one of a later look dropped", held({ kind = "research" }) == true, false)
 	F.foreseen, F.current, CivvisSolo.unfinished = nil, 0, nil
+	check("nothing was foreseen", CivvisSolo.premature(row), false)
 end
 
 -- After an attack in a late turn: the branch of `settleTurn`, as it stands there.
@@ -160,6 +158,7 @@ do
 			CivvisFrames = { strikes = 1, GROUND_LOOKS_TO = 75, pendingSpend = set.spend and {} or nil,
 				why = function() return "strike" end, strikesSettled = function() return not set.flying end,
 				spendingSettled = function() return false end, begin = function(_, _, _, reason) began[#began + 1] = reason end } }
+		setfenv(assert(loadstring(assert(seatSource:match("\n(\t\tlocal function patient%b().-\n)")) .. part("afterStrike"))), env)()
 		local result = setfenv(assert(loadstring(branch .. "\nreturn 'on'")), env)()
 		return tostring(result) .. " " .. table.concat(began, ",") .. " " .. env.CivvisFrames.strikes
 	end

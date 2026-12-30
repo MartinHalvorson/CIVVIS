@@ -7754,7 +7754,9 @@ fn a_planned_luxury_bid_keeps_the_resource_the_seller_and_the_payment() {
         }],
         ..Default::default()
     };
-    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    // The seat sees some of the map, as in every live game.
+    std::sync::Arc::make_mut(&mut mirror.game.host_observed).insert((4, 4));
     let purchase = |s: &StateSnapshot, name: &str, amount: i32, price: f64| {
         translate(
             &Action::Trade {
@@ -7808,7 +7810,8 @@ fn a_planned_luxury_bid_keeps_the_resource_the_seller_and_the_payment() {
             "get":[{"type":"GOLD","amount":26,"duration":0}]}]
     }));
     let reply = |s: &StateSnapshot| {
-        let mirror = civvis::mirror::LiveMirror::new(&snapshot, s, 4, 1, 250, 0);
+        let mut mirror = civvis::mirror::LiveMirror::new(&snapshot, s, 4, 1, 250, 0);
+        std::sync::Arc::make_mut(&mut mirror.game.host_observed).insert((4, 4));
         let mut orders = Vec::new();
         solo_passage::replies(&mirror, s, &mut orders);
         orders

@@ -313,10 +313,15 @@ GameEvents.OnCombatOccurred.Add(function(attacker, unit, defender, target, _, de
 		turn = Game.GetCurrentGameTurn(), district = defenderDistrict };
 	fights[#fights + 1] = fight;
 	-- The interface learns of a death later. PiratesScenario_StartScript.lua:1260 knows it
-	-- here: `(pDefendingUnit:IsDead() or pDefendingUnit:IsDelayedDeath())`.
+	-- here: `(pDefendingUnit:IsDead() or pDefendingUnit:IsDelayedDeath())`. Capture victim
+	-- coordinates too so a melee kill still releases queued ranged shots if UI purges the body.
 	pcall(function()
+		if type(target) ~= "number" or target < 0 then return; end
 		local victim = UnitManager.GetUnit(defender, target);
-		fight.killed = victim:IsDead() or victim:IsDelayedDeath();
+		if victim ~= nil then
+			fight.killed = victim:IsDead() or victim:IsDelayedDeath();
+			fight.x, fight.y = victim:GetX(), victim:GetY();
+		end
 	end);
 end);
 

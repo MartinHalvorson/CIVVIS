@@ -171,6 +171,30 @@ impl Game {
             .sum()
     }
 
+    /// Units of `resource` a turn that `pid`'s plants would burn to light every
+    /// city they reach.
+    pub(super) fn plant_fuel_wanted(&self, pid: usize, resource: Name) -> f64 {
+        let fuels = self.fuel_specs();
+        let Some(fuel) = fuels.iter().position(|spec| spec.0 == resource.as_str()) else {
+            return 0.0;
+        };
+        let plants = self.fuel_plants(pid, &fuels);
+        let burns = |city: &City| {
+            plants
+                .iter()
+                .any(|plant| plant.fuel == fuel && self.wdist(plant.at, city.pos) <= plant.reach)
+        };
+        if plants.iter().all(|plant| plant.fuel != fuel) {
+            return 0.0;
+        }
+        self.player_city_ids(pid)
+            .into_iter()
+            .map(|city| &self.cities[&city])
+            .filter(|city| burns(city))
+            .map(|city| (self.city_plant_power_need(city) / fuels[fuel].2).ceil())
+            .sum()
+    }
+
     /// Terrestrial Laser Stations this city has completed for its owner.
     /// Zero without a map lookup for an empire that has built none.
     pub fn terrestrial_laser_stations_in(&self, city: &City) -> i64 {

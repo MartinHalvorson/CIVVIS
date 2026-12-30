@@ -197,10 +197,10 @@ end
 -- 1. Each context tries companion UI mods first when applicable, then loads the
 -- shipped script by its own name and says it is armed.
 local expectedFallbacks = {
-	UnitFlagManager = "UnitFlagManager_BuilderCharges UnitFlagManager",
+	UnitFlagManager = "UnitFlagManager_BuilderCharges unitflagmanager_CQUI UnitFlagManager",
 	CityBannerManager = "CivvisSuk_CityBannerManager CityBannerManager",
-	WorldViewIconsManager = "WorldViewIconsManager",
-	MapPinManager = "mappinmanager_dmt MapPinManager",
+	WorldViewIconsManager = "DL_WorldViewIconsManager WorldViewIconsManager_CQUI WorldViewIconsManager",
+	MapPinManager = "mappinmanager_dmt MapPinManager_CQUI MapPinManager",
 }
 for _, name in ipairs({ "UnitFlagManager", "CityBannerManager", "WorldViewIconsManager", "MapPinManager" }) do
 	local env, world, did = game(name)
@@ -237,7 +237,7 @@ end
 -- loads the shipped one: when BBCT is absent, Clans loads instead of stock.
 do
 	local env, world, did = game("UnitFlagManager", { modes = { GAMEMODE_BARBARIAN_CLANS = true } })
-	assert(table.concat(did.includes, " ") == "UnitFlagManager_BuilderCharges UnitFlagManager_BarbarianClansMode",
+	assert(table.concat(did.includes, " ") == "UnitFlagManager_BuilderCharges unitflagmanager_CQUI UnitFlagManager_BarbarianClansMode",
 		table.concat(did.includes, " "))
 	assert(env.ExposedMembers.CivvisView.armed.UnitFlagManager == true)
 end

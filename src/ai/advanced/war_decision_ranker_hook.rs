@@ -10,8 +10,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::ai::decision_ranker::{
-    extract_war_peace_features, extract_war_target_features_with_visibility, WarDecisionFeatures,
-    WarDecisionOverride,
+    extract_continue_war_features, extract_make_peace_features_with_visibility,
+    extract_war_peace_features, extract_war_target_features_with_visibility, PeaceTimingFeatures,
+    WarDecisionFeatures, WarDecisionOverride,
 };
 use crate::ai::VictoryTarget;
 use crate::game::{Action, ActionFamilies, Game};
@@ -103,11 +104,93 @@ fn active_major_wars(g: &Game, pid: usize) -> BTreeSet<usize> {
         .collect()
 }
 
+/// Return sorted `(rival_pid, incoming_deal_id, incoming_net_gold)` for every
+/// active major war of `pid` that can legally be settled on this turn.
+pub(crate) fn legal_major_peace_partners(g: &Game, pid: usize) -> Vec<(usize, Option<u32>, f64)> {
+    let legal = g.legal_actions_within(pid, ActionFamilies::DIPLOMACY);
+    let mut proposable: BTreeSet<usize> = BTreeSet::new();
+    for action in &legal {
+        if let Action::ProposeDeal {
+            player,
+            peace: true,
+            ..
+        } = action
+        {
+            if g.players
+                .get(*player)
+                .is_some_and(|p| p.id != pid && p.alive && p.is_major())
+                && g.has_met(pid, *player)
+                && g.is_at_war(pid, *player)
+            {
+                proposable.insert(*player);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for p in &g.players {
+        if p.id == pid
+            || !p.alive
+            || !p.is_major()
+            || !g.has_met(pid, p.id)
+            || !g.is_at_war(pid, p.id)
+        {
+            continue;
+        }
+        if g.fight_to_the_last(pid, p.id) {
+            continue;
+        }
+        let incoming = g
+            .pending_deals
+            .iter()
+            .find(|d| d.from == p.id && d.to == pid && d.peace);
+        if let Some(deal) = incoming {
+            let net_gold =
+                (deal.give_gold - deal.request_gold) + 30.0 * (deal.give_gpt - deal.request_gpt);
+            out.push((p.id, Some(deal.id), net_gold));
+        } else if proposable.contains(&p.id) {
+            out.push((p.id, None, 0.0));
+        }
+    }
+    out
+}
+
 impl AdvancedAi {
     /// Legal met major rivals that `pid` can declare war on right now, as
     /// `(target_pid, has_casus_belli)`.
     pub fn legal_major_war_targets(g: &Game, pid: usize) -> Vec<(usize, bool)> {
         legal_major_war_targets(g, pid)
+    }
+
+    /// Legal active-war major rivals whose war with `pid` can be settled this
+    /// turn, as `(rival_pid, incoming_deal_id, incoming_net_gold)`.
+    pub fn legal_major_peace_partners(g: &Game, pid: usize) -> Vec<(usize, Option<u32>, f64)> {
+        legal_major_peace_partners(g, pid)
+    }
+
+    /// Probe which active-war major rivals the scripted `advanced_diplomacy`
+    /// settles or sends a peace offer to on this turn without mutating `self` or `g`.
+    pub fn probe_scripted_peace_partners(&self, g: &Game, pid: usize) -> BTreeSet<usize> {
+        let before = active_major_wars(g, pid);
+        if before.is_empty() {
+            return BTreeSet::new();
+        }
+        let mut probe_ai = self.clone();
+        probe_ai.war_decision_ranker = None;
+        probe_ai.forced_war_decision = None;
+        let mut probe_g = g.clone();
+        let plan = probe_ai.assess(&probe_g, pid);
+        probe_ai.advanced_diplomacy(&mut probe_g, pid, &plan);
+        before
+            .into_iter()
+            .filter(|&rival| {
+                !probe_g.is_at_war(pid, rival)
+                    || probe_ai.peace_offers.contains(&rival)
+                    || probe_g
+                        .pending_deals
+                        .iter()
+                        .any(|d| d.from == pid && d.to == rival && d.peace)
+            })
+            .collect()
     }
 
     /// Probe which major rival (if any) the shipped scripted `advanced_diplomacy`
@@ -180,6 +263,69 @@ impl AdvancedAi {
                     }
                 }
             }
+            WarDecisionOverride::ContinueWar(rival) => {
+                let incoming_ids: Vec<u32> = g
+                    .pending_deals
+                    .iter()
+                    .filter(|d| d.from == rival && d.to == pid && d.peace)
+                    .map(|d| d.id)
+                    .collect();
+                for deal_id in incoming_ids {
+                    let _ = g.apply(pid, &Action::RejectDeal { deal: deal_id });
+                }
+                self.advanced_diplomacy(g, pid, plan);
+                self.peace_offers.remove(&rival);
+                self.peace_asks_city.remove(&rival);
+                g.pending_deals
+                    .retain(|d| !(d.from == pid && d.to == rival && d.peace));
+            }
+            WarDecisionOverride::MakePeace(rival) => {
+                let incoming_id = g
+                    .pending_deals
+                    .iter()
+                    .find(|d| d.from == rival && d.to == pid && d.peace)
+                    .map(|d| d.id);
+                if let Some(deal_id) = incoming_id {
+                    let _ = g.apply(pid, &Action::AcceptDeal { deal: deal_id });
+                }
+                self.advanced_diplomacy(g, pid, plan);
+                if g.is_at_war(pid, rival)
+                    && !g
+                        .pending_deals
+                        .iter()
+                        .any(|d| d.from == pid && d.to == rival && d.peace)
+                {
+                    self.peace_offers.insert(rival);
+                    let (request_gold, request_gpt) =
+                        self.peace_reparations_ask(g, pid, rival, false, false);
+                    let (give_gold, give_gpt) = self.peace_tribute_offer(g, pid, rival);
+                    let offer = Action::ProposeDeal {
+                        player: rival,
+                        give_gold,
+                        give_gpt,
+                        request_gold,
+                        request_gpt,
+                        open_borders: false,
+                        friendship: false,
+                        peace: true,
+                        alliance: None,
+                    };
+                    if g.apply(pid, &offer).is_err() {
+                        let white = Action::ProposeDeal {
+                            player: rival,
+                            give_gold: 0.0,
+                            give_gpt: 0.0,
+                            request_gold: 0.0,
+                            request_gpt: 0.0,
+                            open_borders: false,
+                            friendship: false,
+                            peace: true,
+                            alliance: None,
+                        };
+                        let _ = g.apply(pid, &white);
+                    }
+                }
+            }
         }
     }
 
@@ -203,13 +349,22 @@ impl AdvancedAi {
             }
         }
 
-        // 2. Runtime listwise WarDecisionRanker evaluation.
+        // 2. Runtime listwise WarDecisionRanker / PeaceTimingRanker evaluation.
         let Some(ranker) = self.war_decision_ranker.clone() else {
             self.advanced_diplomacy(g, pid, plan);
             return;
         };
-        let legal_targets = legal_major_war_targets(g, pid);
-        if legal_targets.is_empty() {
+        let legal_targets = if ranker.peace_only {
+            Vec::new()
+        } else {
+            legal_major_war_targets(g, pid)
+        };
+        let peace_partners = if ranker.peace_timing.is_some() {
+            legal_major_peace_partners(g, pid)
+        } else {
+            Vec::new()
+        };
+        if legal_targets.is_empty() && peace_partners.is_empty() {
             self.advanced_diplomacy(g, pid, plan);
             return;
         }
@@ -227,82 +382,153 @@ impl AdvancedAi {
             }
         }
 
-        // Probe the scripted expert action on a clean clone of this decision view.
-        let scripted_target = {
-            let mut probe_ai = self.clone();
-            probe_ai.war_decision_ranker = None;
-            probe_ai.forced_war_decision = None;
-            let mut probe_g = g.clone();
-            let before = active_major_wars(&probe_g, pid);
-            probe_ai.advanced_diplomacy(&mut probe_g, pid, plan);
-            let after = active_major_wars(&probe_g, pid);
-            after.difference(&before).copied().next()
-        };
-
         let vis = g.player_visibility(pid);
         let is_dom = self.victory_target == Some(VictoryTarget::Domination);
+        let is_peaceful = matches!(
+            self.victory_target,
+            Some(
+                VictoryTarget::Science
+                    | VictoryTarget::Culture
+                    | VictoryTarget::Religion
+                    | VictoryTarget::Diplomacy
+            )
+        );
 
-        // Build candidate list with candidate 0 = scripted expert choice.
-        let mut actions: Vec<WarDecisionOverride> = Vec::with_capacity(legal_targets.len() + 1);
-        let mut feats: Vec<WarDecisionFeatures> = Vec::with_capacity(legal_targets.len() + 1);
+        let mut chosen_override: Option<WarDecisionOverride> = None;
 
-        if let Some(scripted_tid) = scripted_target {
-            if let Some(&(_, has_cb)) = legal_targets.iter().find(|&&(t, _)| t == scripted_tid) {
-                actions.push(WarDecisionOverride::Declare(scripted_tid));
-                feats.push(extract_war_target_features_with_visibility(
-                    g,
-                    pid,
-                    scripted_tid,
-                    true,
-                    is_dom,
-                    has_cb,
-                    |p| vis.contains(&p),
-                ));
-                actions.push(WarDecisionOverride::StayAtPeace);
-                feats.push(extract_war_peace_features(false));
+        // 2a. Active-war peace-timing check runs first when an active war is settleable.
+        if let (Some(ref peace_ranker), Some(&(rival, incoming_id, incoming_net_gold))) =
+            (&ranker.peace_timing, peace_partners.first())
+        {
+            let scripted_peaces = self.probe_scripted_peace_partners(g, pid);
+            let scripted_makes_peace = scripted_peaces.contains(&rival);
+            let (actions, feats): ([WarDecisionOverride; 2], [PeaceTimingFeatures; 2]) =
+                if scripted_makes_peace {
+                    (
+                        [
+                            WarDecisionOverride::MakePeace(rival),
+                            WarDecisionOverride::ContinueWar(rival),
+                        ],
+                        [
+                            extract_make_peace_features_with_visibility(
+                                g,
+                                pid,
+                                rival,
+                                true,
+                                is_peaceful,
+                                is_dom,
+                                incoming_id.is_some(),
+                                incoming_net_gold,
+                                |p| vis.contains(&p),
+                            ),
+                            extract_continue_war_features(false),
+                        ],
+                    )
+                } else {
+                    (
+                        [
+                            WarDecisionOverride::ContinueWar(rival),
+                            WarDecisionOverride::MakePeace(rival),
+                        ],
+                        [
+                            extract_continue_war_features(true),
+                            extract_make_peace_features_with_visibility(
+                                g,
+                                pid,
+                                rival,
+                                false,
+                                is_peaceful,
+                                is_dom,
+                                incoming_id.is_some(),
+                                incoming_net_gold,
+                                |p| vis.contains(&p),
+                            ),
+                        ],
+                    )
+                };
+            let (decisions, overrides) = self.war_decision_ranker_stats.get();
+            if let Some(decision) = peace_ranker.rank_candidates(&feats, 0) {
+                if let Some(override_idx) = decision.override_index {
+                    self.war_decision_ranker_stats
+                        .set((decisions + 1, overrides + 1));
+                    chosen_override = Some(actions[override_idx]);
+                } else {
+                    self.war_decision_ranker_stats
+                        .set((decisions + 1, overrides));
+                }
+            }
+        }
+
+        // 2b. War go/no-go & target choice when not peace_only and no peace-timing override fired.
+        if chosen_override.is_none() && !ranker.peace_only && !legal_targets.is_empty() {
+            let scripted_target = {
+                let mut probe_ai = self.clone();
+                probe_ai.war_decision_ranker = None;
+                probe_ai.forced_war_decision = None;
+                let mut probe_g = g.clone();
+                let before = active_major_wars(&probe_g, pid);
+                probe_ai.advanced_diplomacy(&mut probe_g, pid, plan);
+                let after = active_major_wars(&probe_g, pid);
+                after.difference(&before).copied().next()
+            };
+
+            let mut actions: Vec<WarDecisionOverride> = Vec::with_capacity(legal_targets.len() + 1);
+            let mut feats: Vec<WarDecisionFeatures> = Vec::with_capacity(legal_targets.len() + 1);
+
+            if let Some(scripted_tid) = scripted_target {
+                if let Some(&(_, has_cb)) = legal_targets.iter().find(|&&(t, _)| t == scripted_tid)
+                {
+                    actions.push(WarDecisionOverride::Declare(scripted_tid));
+                    feats.push(extract_war_target_features_with_visibility(
+                        g,
+                        pid,
+                        scripted_tid,
+                        true,
+                        is_dom,
+                        has_cb,
+                        |p| vis.contains(&p),
+                    ));
+                    actions.push(WarDecisionOverride::StayAtPeace);
+                    feats.push(extract_war_peace_features(false));
+                } else {
+                    actions.push(WarDecisionOverride::StayAtPeace);
+                    feats.push(extract_war_peace_features(true));
+                }
             } else {
                 actions.push(WarDecisionOverride::StayAtPeace);
                 feats.push(extract_war_peace_features(true));
             }
-        } else {
-            actions.push(WarDecisionOverride::StayAtPeace);
-            feats.push(extract_war_peace_features(true));
-        }
 
-        for &(tid, has_cb) in &legal_targets {
-            if Some(tid) == scripted_target {
-                continue;
-            }
-            actions.push(WarDecisionOverride::Declare(tid));
-            feats.push(extract_war_target_features_with_visibility(
-                g,
-                pid,
-                tid,
-                false,
-                is_dom,
-                has_cb,
-                |p| vis.contains(&p),
-            ));
-        }
-
-        let chosen_override = if feats.len() >= 2 {
-            let (decisions, overrides) = self.war_decision_ranker_stats.get();
-            if let Some(decision) = ranker.rank_candidates(&feats, 0) {
-                if let Some(override_idx) = decision.override_index {
-                    self.war_decision_ranker_stats
-                        .set((decisions + 1, overrides + 1));
-                    Some(actions[override_idx])
-                } else {
-                    self.war_decision_ranker_stats
-                        .set((decisions + 1, overrides));
-                    None
+            for &(tid, has_cb) in &legal_targets {
+                if Some(tid) == scripted_target {
+                    continue;
                 }
-            } else {
-                None
+                actions.push(WarDecisionOverride::Declare(tid));
+                feats.push(extract_war_target_features_with_visibility(
+                    g,
+                    pid,
+                    tid,
+                    false,
+                    is_dom,
+                    has_cb,
+                    |p| vis.contains(&p),
+                ));
             }
-        } else {
-            None
-        };
+
+            if feats.len() >= 2 {
+                let (decisions, overrides) = self.war_decision_ranker_stats.get();
+                if let Some(decision) = ranker.rank_candidates(&feats, 0) {
+                    if let Some(override_idx) = decision.override_index {
+                        self.war_decision_ranker_stats
+                            .set((decisions + 1, overrides + 1));
+                        chosen_override = Some(actions[override_idx]);
+                    } else {
+                        self.war_decision_ranker_stats
+                            .set((decisions + 1, overrides));
+                    }
+                }
+            }
+        }
 
         self.war_ranker_turn_decision
             .set(Some((g.turn, chosen_override)));
@@ -333,6 +559,8 @@ mod tests {
             bias: 0.0,
             temperature: 1.0,
             min_margin,
+            peace_timing: None,
+            peace_only: false,
         }
     }
 
@@ -383,5 +611,95 @@ mod tests {
         );
         let (g_dec, g_ovr) = aggressive_ai.war_decision_ranker_stats();
         assert_eq!((g_dec, g_ovr), (1, 1));
+    }
+
+    #[test]
+    fn peace_timing_ranker_hook_abstains_or_overrides_active_war_peace() {
+        use crate::ai::decision_ranker::{
+            PeaceTimingRanker, PEACE_TIMING_FEATURE_COUNT, PEACE_TIMING_FEATURE_NAMES,
+            PEACE_TIMING_RANKER_SCHEMA,
+        };
+
+        let mut base_game = Game::new(2, 32, 20, 202, 120, 2);
+        for pid in [0usize, 1] {
+            base_game.current = pid;
+            let settler = base_game
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|uid| base_game.units[uid].kind.as_str() == "settler")
+                .unwrap();
+            base_game
+                .apply(pid, &Action::FoundCity { unit: settler })
+                .unwrap();
+        }
+        base_game.turn = 20;
+        base_game.current = 0;
+        base_game.players[0].met.insert(1);
+        base_game.players[1].met.insert(0);
+        base_game
+            .apply(0, &Action::DeclareWar { player: 1 })
+            .unwrap();
+        base_game.turn = 45;
+        assert!(base_game.peace_available_at(0, 1).is_none());
+
+        let mk_peace_carrier = |w0: f64, min_margin: f64| {
+            let mut weights = vec![0.0; PEACE_TIMING_FEATURE_COUNT];
+            weights[0] = w0;
+            let pr = PeaceTimingRanker {
+                schema: PEACE_TIMING_RANKER_SCHEMA.to_string(),
+                feature_names: PEACE_TIMING_FEATURE_NAMES
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect(),
+                feature_means: vec![0.0; PEACE_TIMING_FEATURE_COUNT],
+                feature_stds: vec![1.0; PEACE_TIMING_FEATURE_COUNT],
+                weights,
+                bias: 0.0,
+                temperature: 1.0,
+                min_margin,
+            };
+            Arc::new(WarDecisionRanker::from_peace_timing(pr).unwrap())
+        };
+
+        let mut abstain_game = base_game.clone();
+        let mut hawk_game = base_game.clone();
+
+        let mut base_ai = AdvancedAi::targeting(VictoryTarget::Science);
+        base_ai.enable_live_bridge();
+        let mut abstain_ai = base_ai.clone();
+        abstain_ai.set_war_decision_ranker(Some(mk_peace_carrier(0.0, 0.90)));
+        // Strong negative weight on `is_peace_action` forces `ContinueWar(1)` when
+        // scripted Science AI would otherwise offer peace, or strong positive forces `MakePeace(1)`.
+        let scripted_offers = base_ai
+            .probe_scripted_peace_partners(&base_game, 0)
+            .contains(&1);
+        let override_w0 = if scripted_offers { -4.0 } else { 4.0 };
+        let mut override_ai = base_ai.clone();
+        override_ai.set_war_decision_ranker(Some(mk_peace_carrier(override_w0, 0.15)));
+
+        base_ai.take_turn(&mut base_game, 0);
+        abstain_ai.take_turn(&mut abstain_game, 0);
+        override_ai.take_turn(&mut hawk_game, 0);
+
+        let base_offered = !base_game.is_at_war(0, 1)
+            || base_game
+                .pending_deals
+                .iter()
+                .any(|d| d.from == 0 && d.to == 1 && d.peace);
+        let abstain_offered = !abstain_game.is_at_war(0, 1)
+            || abstain_game
+                .pending_deals
+                .iter()
+                .any(|d| d.from == 0 && d.to == 1 && d.peace);
+        let override_offered = !hawk_game.is_at_war(0, 1)
+            || hawk_game
+                .pending_deals
+                .iter()
+                .any(|d| d.from == 0 && d.to == 1 && d.peace);
+
+        assert_eq!(base_offered, abstain_offered);
+        assert_eq!(abstain_ai.war_decision_ranker_stats(), (1, 0));
+        assert_ne!(base_offered, override_offered);
+        assert_eq!(override_ai.war_decision_ranker_stats(), (1, 1));
     }
 }
