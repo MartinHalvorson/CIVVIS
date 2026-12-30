@@ -3,10 +3,11 @@
 > **Want to play against CIVVIS AI in Civilization VI?** You do **not** need
 > this benchmark lab. Subscribe to the free
 > [CIVVIS AI fix Steam Workshop mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-> (no external app needed for Single Player) or follow
-> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/).
-> This page documents the internal parallel testing harness used to compare
-> CIVVIS AI fix builds.
+> ([setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)) — normal Civ VI
+> rules (no modded units or balance changes), fast deterministic AI (not an LLM)
+> running 100% offline inside Single Player with no external app, proven beating
+> Lv 8 Deity with zero AI bonuses. This page documents the internal parallel
+> testing harness used to compare CIVVIS AI fix builds.
 
 `tools/civ6_lab.py` plays computer-only games of the real Civilization VI side by
 side on one Mac, to test changes to CIVVIS AI fix ([CIV6_WORKSHOP.md](CIV6_WORKSHOP.md)).
