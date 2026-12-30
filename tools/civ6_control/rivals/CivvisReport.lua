@@ -188,7 +188,7 @@ local books = {
         tip="JackOfAllTrades - Balanced adaptive playbook that pivots to the most open victory.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
     {"ForwardSettle", "Expansion", "Same adaptive planner as JackOfAllTrades; founds new cities wherever another city pays back its cost.",
         "Match its city count early, watch which districts it stacks to spot its pivot, and keep pace in Science.",
-        tip="ForwardSettle - Aggressive expansion playbook that settles early before pivoting.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
+        tip="ForwardSettle - Adaptive expansion playbook that founds new cities wherever they pay back their cost.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
     {"HammerTime", "Industry", "Build an Industrial Zone core first, then use high Production to rush an open victory.",
         "Contest Great Engineers and keep your Production up. Pillage Industrial Zones if war breaks out.",
         tip="HammerTime (formerly ProdMaxxer) - Industry-first playbook that builds Production early to rush an open victory.[NEWLINE]Pick this strategy in Create Game under Choose AI."},
@@ -341,7 +341,7 @@ local function engineStatus()
         if state == "ready" then
             return "CIVVIS ready", "The built-in CIVVIS engine is loaded and ready for the first CIVVIS opponent turn. Reopen after turn 1 to confirm CIVVIS active." .. tacticsTip()
         end
-        return "CIVVIS active", "The built-in CIVVIS engine is actively playing CIVVIS opponents (cities, units, research, and fair deals) under full fog of war." .. tacticsTip()
+        return "CIVVIS active", "The built-in CIVVIS engine is actively playing CIVVIS opponents (cities, units, research, and fair deals) under full fog of war. Normal Civ VI rules; zero hidden cheats." .. tacticsTip()
     end
     local reasons = {
         unavailable = "The built-in engine could not load.",
