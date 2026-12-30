@@ -145,7 +145,8 @@ local function table_(late)
     env.Events.DiplomacyIncomingDeal.Add(env.OnDiplomacyIncomingDeal)
     -- The screen's own last line takes ours in. Better Deal Window has that line switched off, and then only the loader does.
     local loaded = {}
-    env.Events.LoadGameViewStateDone = {Add = function(fn) loaded[#loaded+1] = fn end}
+    env.Events.LoadGameViewStateDone = {Add = function() error("this event never reaches a mod's screen (GROUNDING.md)") end}
+    env.Events.LoadScreenClose = {Add = function(fn) loaded[#loaded+1] = fn end}
     env.ContextPtr = {GetID = constant("DiplomacyDealView"), IsHidden = constant(false)}
     function env.include(file)
         assert(file == "DiplomacyDealView_CivvisRivals")
