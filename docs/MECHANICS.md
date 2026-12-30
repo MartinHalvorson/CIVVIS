@@ -145,7 +145,8 @@ declaration is applied — and never before a mere denouncement — the attacker
 offers its victim only the terms the declaration is about to cancel: spare
 Luxury copies, directional Open Borders, and Gold per turn. It asks lump Gold
 in return, priced just under what the rival's own valuation says the package
-is worth, up to the rival's spendable treasury; a Gold-per-turn rider reaches
+is worth (a computer rival keeps a quarter of what the trade gains), up to the
+rival's spendable treasury; a Gold-per-turn rider reaches
 a treasury larger than the goods alone can. Each contract is then re-quoted,
 because every sale moves the rival's treasury and the attacker's uncommitted
 income, and the attacker never promises income it has already sold. Nothing
@@ -157,6 +158,40 @@ Strategic stockpiles, Great Works, captured Spies, cities, and Favor are never
 offered into a war eve, because a war does not bring them back. A peace treaty
 is a hard block on declaring, so while one holds a campaign target trades on
 ordinary terms again rather than being frozen out.
+
+### The price two computer players settle on
+
+`game/fair_trade.rs`, since 2026-12-30. Each side plays for itself, and the
+price is one both can live with:
+
+- **What a good is worth goes by need.** A Luxury is worth what its Amenity
+  brings the cities with the fewest: much where they are short of Amenities or
+  one step from a better mood, next to nothing where all are Ecstatic. The
+  owner's last copy costs what its own cities would lose, and a spare one next
+  to nothing. A strategic resource is worth 20 Gold a unit up to what the next
+  units, their upkeep, the army's and the power plants take, and 2 a unit
+  beyond. The first points of Favor are worth more than the hundredth.
+- **The price starts halfway** between the least the seller would take and the
+  most the buyer would pay.
+- **It leans toward whoever can do without the trade.** Every other seller
+  lowers it and every other buyer raises it by a twentieth of the gain, up to
+  three of each. It rises by a tenth when the buyer has a city short of
+  Amenities or lacks the resource in a war, and falls by a tenth when the
+  seller is about to run out of Gold. The seller's part of the gain stays
+  between 35% and 65%.
+- **Nobody is fobbed off.** A computer player refuses a trade for Gold with
+  another that leaves either side less than a quarter of the gain.
+- **Nobody sells the game.** Favor costs a rival more with every Diplomatic
+  Victory point past half of what wins.
+
+A computer player plans with the rivals' real quotes on every turn it may
+trade: its turn in six for the whole market, every second turn for what it has
+spare, and at once when its Gold runs out or a city lacks Amenities.
+
+A person's trades are not held to the quarter: a person decides what a trade is
+worth to them, and may buy at a rival's least price. A board that mirrors a
+game of Civilization VI keeps the older prices, because the live seat's limits
+toward the game's own leaders were measured on them.
 
 Borders remain open to everyone until their owner completes Early Empire.
 After enforcement begins, every ordinary unit step and every future segment of

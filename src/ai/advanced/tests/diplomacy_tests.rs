@@ -3120,10 +3120,10 @@ fn surplus_market_clears_multiple_deals_every_two_turns_and_preserves_legacy() {
 fn diplomacy_seat_protects_favor_from_bilateral_sales() {
     for turn in [2, 6] {
         let mut base = surplus_market_board(turn);
-        // Seat 1 values Diplomatic Favor higher (higher DVP), creating a genuine
+        // Seat 1 has no Favor and values the first points most, creating a genuine
         // mutually profitable Favor quote (`>= 2.0` utility each) while duplicate
         // luxuries are absent.
-        base.players[1].dvp = 14;
+        base.players[1].diplomatic_favor = 0.0;
         for pid in 0..2 {
             for cid in base.player_city_ids(pid) {
                 for pos in base.cities[&cid].owned_tiles.clone() {

@@ -147,6 +147,11 @@ fn the_ffa_limits_cover_demands_gifts_paid_peace_and_preexisting_offers() {
 #[test]
 fn neither_side_can_add_payment_to_a_posted_swap() {
     let mut game = market();
+    // Citizens enough that a luxury outweighs any of the payments.
+    for city in game.cities.values_mut() {
+        city.pop = 12;
+    }
+    game.board_written();
     let mut view = game.player_decision_view(0);
     let swap = view.quick_deals(0).remove(0);
     for pay in [true, false] {
