@@ -692,17 +692,108 @@ impl AdvancedAi {
         .then_some((campus, turns))
     }
 
+    /// EXPERIMENT, local only: say which guard refuses each city's hub.
+    fn exp_hub_census(&self, g: &Game, pid: usize, plan: &StrategicPlan) {
+        let settlers = self.counts(g, pid).settlers;
+        let ids = g.player_city_ids(pid);
+        let n = ids.len();
+        let war = g.at_war_with_a_major(pid);
+        let rear = war.then(|| self.cities_away_from_the_front(g, pid, plan));
+        for cid in ids {
+            let city = &g.cities[&cid];
+            let done = city.buildings.iter().any(|built| {
+                g.rules
+                    .buildings
+                    .get(built)
+                    .is_some_and(|spec| spec.trade_route_capacity > 0)
+            });
+            let held = Self::holds_trade_district(g, city);
+            let hub = crate::name!("commercial_hub");
+            let why = if done {
+                "slot open".to_string()
+            } else if !g.players[pid].techs.contains(&crate::name!("currency")) {
+                "no Currency".to_string()
+            } else if city.queue.first().is_some_and(|head| Self::is_trade_district(g, head)) {
+                "building the hub".to_string()
+            } else if city.queue.first() == Self::trade_claim_building(g, pid, cid).as_ref()
+                && !city.queue.is_empty()
+            {
+                "building the market".to_string()
+            } else if plan.threatened_city == Some(cid) {
+                "threatened".to_string()
+            } else if city.last_attacked > 0
+                && g.turn.saturating_sub(city.last_attacked) <= TRADE_CLAIM_ATTACK_MEMORY
+            {
+                "attacked lately".to_string()
+            } else if rear.as_ref().is_some_and(|set| !set.contains(&cid)) {
+                "war, at the front".to_string()
+            } else if war && !held && plan.threatened_city.is_some() {
+                "war, another city threatened".to_string()
+            } else if let Some((item, kind, _)) = self.trade_claim_item_with_rear(
+                g,
+                pid,
+                cid,
+                plan,
+                rear.as_ref(),
+                self.trade_floor_open(g, pid),
+            ) {
+                if self.early_settler_floor_holds(g, pid, cid, plan) {
+                    "settler floor".to_string()
+                } else if self.pillaged_repair_item(g, pid, cid).is_some()
+                    || self.paused_district_finish_item(g, pid, cid).is_some()
+                {
+                    "repair or paused district".to_string()
+                } else if (city.pop as f64) + 1.0 >= g.city_housing(city)
+                    && BasicAi::civ_building(g, pid, cid, "granary").is_some()
+                {
+                    "granary first".to_string()
+                } else if let Some(head) = city.queue.first() {
+                    if self.trade_claim_may_pass(g, pid, cid, plan, head, kind) {
+                        "claims now".to_string()
+                    } else {
+                        format!("behind {}", Self::plain_item(head))
+                    }
+                } else if self.base.settler_due(g, pid, cid, n, settlers) {
+                    "idle, settler due".to_string()
+                } else {
+                    let _ = item;
+                    "claims now".to_string()
+                }
+            } else if !held
+                && Self::occupied_specialty_slots(g, city)
+                    >= g.city_specialty_district_capacity(city)
+            {
+                "no district slot".to_string()
+            } else if held {
+                "market not buildable or over 20 turns".to_string()
+            } else {
+                let _ = hub;
+                "no site or over 20 turns".to_string()
+            };
+            eprintln!("HUB|{}|{}|{}|{}|{why}", g.turn, cid, city.pop, n);
+        }
+    }
+
     /// See the module: every calm city's Market or Lighthouse, and one
     /// Commercial Hub or Harbor a turn, go to the head of a queue that may
     /// wait. Exact no-op with the gene off.
     pub(super) fn claim_trade_district(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        let currency = crate::name!("currency");
-        if self.currency_follows_writing
-            && g.players[pid].techs.contains(&crate::name!("writing"))
-            && !g.players[pid].techs.contains(&currency)
-            && g.players[pid].research.as_deref() != Some("currency")
-        {
-            let _ = g.apply(pid, &Action::Research { tech: currency });
+        if self.currency_follows_writing {
+            let goal = [
+                crate::name!("pottery"),
+                crate::name!("writing"),
+                crate::name!("currency"),
+            ]
+            .into_iter()
+            .find(|tech| !g.players[pid].techs.contains(tech));
+            if let Some(tech) = goal {
+                if g.players[pid].research.as_deref() != Some(tech.as_str()) {
+                    let _ = g.apply(pid, &Action::Research { tech });
+                }
+            }
+        }
+        if self.hub_for_every_city && (30..=80).contains(&g.turn) {
+            self.exp_hub_census(g, pid, plan);
         }
         if !self.trade_district_claims_open(g, pid) {
             return;
