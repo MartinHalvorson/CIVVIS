@@ -1982,6 +1982,21 @@ impl Game {
         }
     }
 
+    /// Apply the route search's range-zero connectivity check to a batch
+    /// of destination indices on this board. A match still needs a route.
+    /// As in `zone_connected_in`, return no filter for a unit standing on
+    /// ground its class cannot traverse. Positive labels already require
+    /// class traversal and include traversable water and tunnels.
+    pub(crate) fn route_zone_filter(
+        &self,
+        start: Pos,
+        class: TraversalClass,
+    ) -> Option<impl Fn(usize) -> bool> {
+        let zones = self.routing_zones(class);
+        let here = self.map.tiles.index_of(start).map_or(0, |i| zones[i]);
+        (here != 0).then_some(move |i: usize| zones[i] == here)
+    }
+
     /// Whether `from` and `to` lie on the same dry landmass (connected by
     /// passable land tiles without embarking onto water). Uses the cached
     /// dry-land [`Self::routing_zones`] table in O(1) after the first lookup.

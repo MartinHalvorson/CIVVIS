@@ -405,38 +405,23 @@ impl AdvancedAi {
     ) -> Option<Pos> {
         let origin = g.units[&uid].pos;
         let explored = &g.players[pid].explored;
-        let mut explored_bits = crate::world::TileBits::with_capacity(g.map.tiles.len());
-        let mut explored_on_map = 0usize;
-        for &pos in explored {
-            if let Some(idx) = g.map.tiles.index_of(pos) {
-                if !explored_bits.contains(idx) {
-                    explored_bits.insert(idx);
-                    explored_on_map += 1;
-                }
-            }
-        }
-        if explored_on_map >= g.map.tiles.len() {
-            return None;
-        }
+        // ExploredSet already indexes these coordinates. Probe the local
+        // disk directly instead of indexing the empire's entire map again.
         let sight = g.unit_sight(uid);
         g.wdisk(origin, MISSIONARY_EXPLORE_RADIUS)
             .into_iter()
             .filter(|position| {
                 *position != origin
-                    && g.map.tiles.index_of(*position).is_some_and(|idx| {
-                        !explored_bits.contains(idx) && {
-                            let tile = &g.map.tiles.values().as_slice()[idx];
-                            g.rules.is_passable(tile) && !g.rules.is_water(tile)
-                        }
-                    })
+                    && !explored.contains(position)
+                    && g.map
+                        .tiles
+                        .get(position)
+                        .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
             })
             .filter(|position| !Self::religious_tile_in_reach(g, pid, *position, threats))
             .max_by_key(|position| {
                 let reveal = g.map.disk_count(*position, sight, |pos| {
-                    !g.map
-                        .tiles
-                        .index_of(pos)
-                        .is_some_and(|idx| explored_bits.contains(idx))
+                    !explored.contains(&pos) || g.map.tiles.index_of(pos).is_none()
                 });
                 (
                     reveal,
@@ -475,8 +460,13 @@ impl AdvancedAi {
         let mut max_dist_seen = 0usize;
         let mut any_candidate = false;
         let has_threats = !threats.is_empty();
+        // An entire island can tie for best sight. Eliminate disconnected
+        // destinations before ranking them. Keep every tile in a sight disk,
+        // including fog across a strait, and still check the actual route.
+        let connected = g.route_zone_filter(origin, class);
         for (idx, tile) in tiles_slice.iter().enumerate() {
-            if tile.pos == origin
+            if connected.as_ref().is_some_and(|accepts| !accepts(idx))
+                || tile.pos == origin
                 || tables.is_water(tile)
                 || explored.contains(&tile.pos)
                 || !g.rules.is_passable(tile)
@@ -486,7 +476,7 @@ impl AdvancedAi {
             let Some(dist) = ruler.within(tile.pos, MISSIONARY_EXPEDITION_RADIUS) else {
                 continue;
             };
-            if !g.class_can_enter_index(tables, class, idx, tile)
+            if (connected.is_none() && !g.class_can_enter_index(tables, class, idx, tile))
                 || (has_threats && Self::religious_tile_in_reach(g, pid, tile.pos, threats))
             {
                 continue;
@@ -514,12 +504,24 @@ impl AdvancedAi {
             && slots.len() == (width * height) as usize;
         if dense_cylinder_disk {
             let max_reveal = (1 + 3 * sight * (sight + 1)) as usize;
-            let mut unreachable: Option<crate::world::TileBits> = None;
+            let mut reachable: Option<crate::world::TileBits> = None;
             let mut by_reveal: Vec<Vec<Pos>> = vec![Vec::new(); max_reveal];
             let mut explored_bits: Option<crate::world::TileBits> = None;
             let mut evaluated = 0usize;
             for d in (0..=max_dist_seen).rev() {
                 for &position in &by_dist[d] {
+                    // A failed route can produce the entire reachable
+                    // component. Apply the next route's test before scoring.
+                    if let Some(component) = &reachable {
+                        if !g
+                            .map
+                            .tiles
+                            .index_of(position)
+                            .is_some_and(|idx| component.contains(idx))
+                        {
+                            continue;
+                        }
+                    }
                     evaluated += 1;
                     if evaluated == 33 && explored_bits.is_none() {
                         let mut bits = crate::world::TileBits::with_capacity(tile_count);
@@ -578,7 +580,7 @@ impl AdvancedAi {
                     // `(dist desc, pos asc)`, so the first reachable tile at
                     // `max_reveal` is strictly identical to sorting all candidates.
                     if count == max_reveal {
-                        if g.route_step_with_unreachable(uid, position, 0, &mut unreachable)
+                        if g.route_step_with_unreachable(uid, position, 0, &mut reachable)
                             .is_some()
                         {
                             return Some(position);
@@ -590,7 +592,7 @@ impl AdvancedAi {
             }
             for bucket in by_reveal.iter().rev() {
                 for &position in bucket {
-                    if g.route_step_with_unreachable(uid, position, 0, &mut unreachable)
+                    if g.route_step_with_unreachable(uid, position, 0, &mut reachable)
                         .is_some()
                     {
                         return Some(position);
@@ -765,6 +767,9 @@ impl AdvancedAi {
             .collect();
     }
 }
+
+#[cfg(test)]
+mod expedition_tests;
 
 #[cfg(test)]
 mod large_map_tests {
