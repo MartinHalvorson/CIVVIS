@@ -818,6 +818,9 @@ end
 -- On Clans t17 the person's sent flag survived the change to the first
 -- rival. It cleared on the return, half a second before the next switch.
 -- Never override a flag first seen on the rival, auto-end or a deal.
+-- The first rival to switch need not be the first to play: those before it can end
+-- without a switch (`quietly`) and leave the flag. Missed there, rival 6 of a Huge
+-- game switched twice in each of two rounds, 1.1 s a time with 60% of the map known.
 local function readyToEnd(open)
 	return Game.GetLocalObserver() == open.seat and not UI.IsProcessingMessages() and not UI.IsGameCoreBusy()
 		and UserConfiguration.IsAutoEndTurn() == false and UI.CanEndTurn() == true
@@ -922,6 +925,7 @@ if canPair then
 		end
 	end);
 end
+local switched = nil; -- the turn of the last switch
 local function press(open, waking)
 	if open.asked ~= nil or open.prepared ~= nil or leaving(open) then return; end
 	if not waking then
@@ -938,7 +942,7 @@ local function press(open, waking)
 			if view then endView(); end
 			open.personSent = not open.presses and open.markConfirmed and open.close == "agent" and not open.words and not open.missions
 				and UI.HasSentTurnComplete() == true and Game.GetLocalObserver and Game.GetLocalObserver() == open.person
-				and X.CivvisSoloAfter(open.person) == open.seat;
+				and switched ~= open.turn;
 			open.pairPress = (open.presses or 0) + 1;
 			open.submitted, open.returned, open.waits = nil, nil, nil;
 			pcall(inspect, open);
@@ -948,6 +952,7 @@ local function press(open, waking)
 			X.CivvisSoloHandoff, open.paired = nil, nil;
 			beginView(open);
 		end
+		switched = open.turn;
 	end
 	open.asked, open.waking = 0, waking;
 	UI.RequestPlayerOperation(open.seat, PlayerOperations.EXECUTE_SCRIPT, { OnStart = "CivvisSoloPressed" });

@@ -1275,7 +1275,7 @@ end
 -- the first local change. Only a flag we saw before the switch can
 -- belong to the person. The rival must also be ready to end normally.
 for _, mode in ipairs({"carried", "new", "auto", "busy", "processing", "blocked", "disabled",
-		"unconfirmed", "deal", "observer", "missing", "error", "other", "clear"}) do
+		"unconfirmed", "deal", "observer", "missing", "error", "later", "second", "clear"}) do
 	local h = game(0, {embedded=true, lineup="site", changes=true})
 	local ui = h.shared.UI
 	local request, forced = ui.RequestAction
@@ -1290,7 +1290,7 @@ for _, mode in ipairs({"carried", "new", "auto", "busy", "processing", "blocked"
 	ui.CanEndTurn = function() return mode ~= "disabled" end
 	h.shared.EndTurnBlockingTypes = {NO_ENDTURN_BLOCKING = 0}
 	h.shared.NotificationManager = {GetFirstEndTurnBlocking = function(id)
-		assert(id == 1 and h.localPlayer == 1)
+		assert(id == h.localPlayer and (id == 1 or mode == "second"))
 		if mode == "error" then error("no notification system") end
 		return mode == "blocked" and 5 or 0
 	end}
@@ -1298,9 +1298,10 @@ for _, mode in ipairs({"carried", "new", "auto", "busy", "processing", "blocked"
 	if mode == "missing" then ui.CanEndTurn = nil end
 	fire(h.hooks.loaded); h.toFirst()
 	local open = h.X.CivvisSoloOpen
-	if mode == "other" then
+	-- Rivals before this one ended without a switch, so the flag is still the person's.
+	if mode == "later" then
 		local after = h.X.CivvisSoloAfter
-		h.X.CivvisSoloAfter = function(id) if id ~= 0 then return after(id) end end
+		h.X.CivvisSoloAfter = function(id) return after(id) ~= open.seat and after(id) or nil end
 	end
 	if mode == "deal" then open.words = {function() h.spoken = true end} end
 	h.agent.UI.RequestAction("end")
@@ -1316,13 +1317,28 @@ for _, mode in ipairs({"carried", "new", "auto", "busy", "processing", "blocked"
 	fire(h.hooks.changed, 1); fire(h.hooks.changed, 1)
 	h.localPlayer, h.observer = 0, 0
 	fire(h.hooks.changed, 0)
-	if mode == "carried" or mode == "clear" then
+	if mode == "carried" or mode == "later" or mode == "second" or mode == "clear" then
 		assert(#h.sent == 1 and h.sent[1].as == 1 and h.over, mode)
 		assert((forced == "UserForced") == (mode == "clear"), mode)
 	else
 		assert(#h.sent == 0, mode)
 	end
 	assert(h.alpha == .7 and not h.cover and h.X.CivvisSoloHandoff == nil, mode)
+	-- That switch cleared the person's flag. One seen later in the round is not theirs.
+	if mode == "second" then
+		h.close(1); h.open(2)
+		local now = h.X.CivvisSoloOpen
+		assert(now ~= open and now.seat == 2 and now.turn == open.turn)
+		h.X.CivvisSoloClose(2, "agent")
+		h.frame(.01); h.human[3] = true
+		for _ = 1, 22 do h.frame(.01); if now.prepared then break end end
+		assert(now.prepared and now.paired and now.presses == 1 and now.markConfirmed)
+		h.localPlayer, h.observer = 2, 2
+		fire(h.hooks.changed, 2)
+		h.localPlayer, h.observer = 0, 0
+		fire(h.hooks.changed, 0)
+		assert(#h.sent == 1 and not now.personSent, "a rival's own flag was overridden")
+	end
 end
 
 -- A rejected request can still have a complete, protected round trip.
