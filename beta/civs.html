@@ -9,6 +9,29 @@
 <title>Civ Analytics · CIVVIS.ai</title>
 <meta name="description" content="How often CIVVIS wins as each civilization of Civilization VI, and by each decision of a game in order, from the first builds to the victory it races for.">
 <link rel="canonical" href="https://civvis.ai/charts/civ-analytics/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Dataset",
+  "name": "CIVVIS Civilization VI Civ & Decision Analytics",
+  "url": "https://civvis.ai/charts/civ-analytics/",
+  "description": "Civilization VI AI win rates by civilization and turn-by-turn strategic decision — from capital founding and opening build orders to tech order, policy cards, pantheons, and victory paths.",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "creator": {
+    "@type": "Organization",
+    "name": "CIVVIS.ai",
+    "url": "https://civvis.ai/home/"
+  },
+  "keywords": [
+    "Civilization VI AI",
+    "Civ 6 civ win rates",
+    "Deity build order",
+    "CIVVIS AI fix",
+    "Civ 6 analytics"
+  ]
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
   .reading .intro:not(.read) ~ *, .reading main:not(.read) ~ * { opacity: 0; }
@@ -2121,7 +2144,19 @@
         const axis = el("div", "civ-axis");
         const table = el("table");
         const head = el("tr");
-        head.append(el("th", "", words.column || "Turn"), el("th", "", "Games"), el("th", "", "Wins"), el("th", "", "Win rate"), el("th", "", "Par"), el("th", "", "95% CI"));
+        for (const [label, title] of [
+          [words.column || "Turn", "Decision bucket or turn range shown in this row"],
+          ["Games", "Finished Civ VI games falling into this bucket"],
+          ["Wins", "Games won by zero-bonus CIVVIS in this bucket"],
+          ["Win rate", "Observed CIVVIS win percentage in this bucket"],
+          ["Par", "Expected baseline win rate given the mix of games in this bucket"],
+          ["95% CI", "95% statistical confidence interval (Wilson score) around the win rate"],
+        ]) {
+          const th = el("th", "", label);
+          th.scope = "col";
+          th.title = title;
+          head.append(th);
+        }
         table.append(head);
         spans.forEach((b, i) => {
           const clipped = b.games > 0 && rates[i] > top;
@@ -2515,6 +2550,7 @@
         const head = el("tr");
         const corner = el("th", "civ-heat-name", "Card");
         corner.scope = "col";
+        corner.title = "Policy card slotted by CIVVIS during the game";
         head.append(corner);
         const sorter = (id, label, title, cls) => {
           const th = el("th", cls + (key === id ? " is-sorted" : ""));
@@ -2723,9 +2759,9 @@
         const head = el("tr");
         // The column the list is sorted by, the one a phone keeps.
         const by = (column) => (column === key ? "is-by" : "");
-        for (const [cls, label, title] of [["civ-tech-n", ""], ["civ-tech-name", "Tech"], ["civ-tech-band", "Place in the order researched"], [by("order"), "Turn"],
-          [by("before"), "Before the others"], [by("ahead"), "Ahead of the tree"], ["", "Win rate early · later", "Of the games that took the tech at its median place in the order or sooner, and of the games that took it later"],
-          [by("early"), "Edge when early", "How much further above par the early games won than the later ones, in points, with its 95% margin: gray could be luck"], ["", "Games"]]) {
+        for (const [cls, label, title] of [["civ-tech-n", ""], ["civ-tech-name", "Tech", "Civilization VI technology researched by CIVVIS"], ["civ-tech-band", "Place in the order researched", "Typical position in CIVVIS’s research order (bar = middle half of games, line = median)"], [by("order"), "Turn", "Median game turn when CIVVIS completed this technology"],
+          [by("before"), "Before the others", "How often CIVVIS researched this tech earlier than other civs in the same game"], [by("ahead"), "Ahead of the tree", "How many tech-tree slots earlier (+) or later (−) CIVVIS took this tech than its era order"], ["", "Win rate early · later", "Of the games that took the tech at its median place in the order or sooner, and of the games that took it later"],
+          [by("early"), "Edge when early", "How much further above par the early games won than the later ones, in points, with its 95% margin: gray could be luck"], ["", "Games", "Number of recorded Civ VI games where CIVVIS researched this tech"]]) {
           const th = el("th", cls, label);
           th.scope = "col";
           if (title) th.title = title;
