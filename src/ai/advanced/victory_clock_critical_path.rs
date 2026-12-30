@@ -226,11 +226,6 @@ impl AdvancedAi {
                     }
                     _ => 0.0,
                 },
-                Item::Wonder { wonder, .. }
-                    if is_launch_city && wonder.as_str() == "ruhr_valley" =>
-                {
-                    280.0 * scale
-                }
                 _ => 0.0,
             };
         }
@@ -245,14 +240,6 @@ impl AdvancedAi {
                     if matches!(building.as_str(), "library" | "university" | "research_lab") =>
                 {
                     240.0 * scale
-                }
-                Item::Wonder { wonder, .. }
-                    if matches!(
-                        wonder.as_str(),
-                        "oxford_university" | "amundsen_scott_research_station"
-                    ) =>
-                {
-                    220.0 * scale
                 }
                 _ => 0.0,
             };
