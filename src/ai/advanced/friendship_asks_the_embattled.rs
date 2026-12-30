@@ -37,9 +37,9 @@
 //! without the host's reading (`Player::observed_diplomatic_state`).
 //! - A Neutral rival at war with another person is asked every
 //!   [`EMBATTLED_RETRY`] turns, and `refused-friendship-waits` does not hold it.
-//! - An Unfriendly rival at war with another person is asked too, every
-//!   [`COLD_RETRY`] turns. No such ask was ever sent, so the answer is unknown.
-//!   The mod half is `FriendshipAsksEmbattled` (`civ6_play.build_config`).
+//! - An Unfriendly rival at war with another person is asked too, as often. No
+//!   such ask was sent before Series 5 Game 9, so the answer is unknown. The mod
+//!   half is `FriendshipAsksEmbattled` (`civ6_play.build_config`).
 //! - Any other Neutral rival is asked every [`COLD_RETRY`] turns from
 //!   [`NEUTRAL_ANSWERS_FROM`] on. Single-seat games against older RHAI v5
 //!   builds took 184 of 271 asks from then on and 3 of 50 before.
@@ -47,7 +47,33 @@
 //! - A rival whose war with us ended this turn or the turn before is asked at
 //!   once, before anybody else.
 //!
+//! - A rival at war with another person is asked before one that is not.
+//!
 //! Every other gate of `friendship_block` stands.
+//!
+//! ## How long the war has run
+//!
+//! Every ask of a rival that read Neutral in Series 5 Games 7 to 9 (Game 9 to turn
+//! 70), by the turns that rival had been at war with another of our seats:
+//!
+//! | Turns at war | Accepted |
+//! | --- | ---: |
+//! | no such war | 3 of 57 |
+//! | 1 | 0 of 3 |
+//! | 2 to 5 | 1 of 2 |
+//! | 6 or more | 10 of 14 |
+//!
+//! Counted by spells instead (five turns or more into such a war, the rival still
+//! Neutral or Unfriendly): of 15 Neutral spells with an ask 10 ended in a declared
+//! friendship or an alliance, of 17 without one none did. 51 of 52 Unfriendly
+//! spells went without an ask; 16 of those ended with the rival denouncing us and
+//! 6 with its war on us. These wars often end within ten turns, so the ten turns an
+//! Unfriendly rival used to wait after an ask on the war's first turn let most of
+//! the spell pass. It now waits [`EMBATTLED_RETRY`] turns like a Neutral one.
+//!
+//! Replayed frame by frame on Games 7 and 8 and Game 9 to turn 76, with the rule
+//! `friendship-spares-the-converter` off as it is at this table, 27 of 54
+//! Unfriendly spells get an ask, from 17.
 //!
 //! ## At the peace
 //!
@@ -74,12 +100,11 @@
 
 use super::*;
 
-/// Turns between two asks of a Neutral rival at war with another person: the
-/// mod's own clock on friendship asks (`PeaceRetryTurns`).
+/// Turns between two asks of a rival at war with another person: the mod's own
+/// clock on friendship asks (`PeaceRetryTurns`).
 const EMBATTLED_RETRY: u32 = 5;
 
-/// Turns between two asks of an Unfriendly rival at war with another person, or
-/// of a Neutral one at peace with every other person.
+/// Turns between two asks of a Neutral rival at peace with every other person.
 const COLD_RETRY: u32 = 10;
 
 /// The first turn a Neutral rival at peace with the others is asked that often.
@@ -162,7 +187,7 @@ impl AdvancedAi {
             // Once for this peace, whatever was asked before the war.
             Some(NEW_PEACE + 1)
         } else if self.fights_another_person(g, pid, other) {
-            Some(if neutral { EMBATTLED_RETRY } else { COLD_RETRY })
+            Some(EMBATTLED_RETRY)
         } else {
             (neutral && g.turn >= NEUTRAL_ANSWERS_FROM).then_some(COLD_RETRY)
         }

@@ -1,3 +1,4 @@
+use super::quests::CityStateQuest;
 use super::*;
 
 fn transfer_city_with_carried_aircraft(carrier_first: bool, conquest: bool) {
@@ -242,4 +243,58 @@ fn a_razed_city_is_named_by_no_tile_however_short_its_own_list() {
 
     assert!(!game.cities.contains_key(&city));
     assert_eq!(named(&game), 0);
+}
+
+/// A city with a Campus finishes a quest for one, and the Envoy that pays counts all
+/// levies again. A soldier whose levy no longer stands leaves in the middle of its own
+/// attack, which used to end the game with a panic if its city-state was gone.
+#[test]
+fn a_soldier_whose_levy_ends_as_it_takes_a_city_does_not_go_in() {
+    for lender_lives in [false, true] {
+        let (mut game, city, _) = port();
+        let center = game.cities[&city].pos;
+        let campus = Item::District {
+            district: crate::name!("campus"),
+            pos: (11, 8),
+        };
+        assert!(game.complete_item(0, city, &campus));
+
+        let lender = game.players.len();
+        game.players.push(Player::new(lender, "Geneva", true));
+        let asker = lender + 1;
+        game.players.push(Player::new(asker, "Kabul", true));
+        game.place_city(lender, (17, 13), None);
+        game.place_city(asker, (4, 13), None);
+        game.record_contact(1, asker);
+        let quest = CityStateQuest {
+            kind: "zone_district_type".into(),
+            target: "campus".into(),
+            ..CityStateQuest::default()
+        };
+        game.players[1].quests.insert(asker, quest);
+
+        // The levy was made, and nobody is Suzerain of the lender any more.
+        let soldier = game.spawn_unit("warrior", 1, (12, 9));
+        let until = game.turn + 30;
+        let unit = game.units.get_mut(&soldier).unwrap();
+        (unit.levied_from, unit.levied_until) = (Some(lender), until);
+        unit.moves_left = 2.0;
+        unit.attacks_left = 1;
+        game.players[lender].levy_contract = Some((1, until));
+        game.players[lender].alive = lender_lives;
+
+        game.cities.get_mut(&city).unwrap().hp = 0;
+        game.current = 1;
+        let attack = Action::Attack {
+            unit: soldier,
+            target: center,
+        };
+        game.apply(1, &attack).unwrap();
+
+        assert_eq!(game.cities[&city].owner, 1);
+        assert!(game.raw_envoys_at(1, asker) > 0, "the quest is paid");
+        assert!(game.units_at(center).is_empty());
+        let serves = game.units.get(&soldier).map(|unit| unit.owner);
+        assert_eq!(serves, lender_lives.then_some(lender));
+    }
 }

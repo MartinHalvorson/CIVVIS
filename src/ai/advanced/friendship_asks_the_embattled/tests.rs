@@ -107,7 +107,7 @@ fn an_unfriendly_rival_is_asked_only_while_it_fights_another_person() {
     fights_the_other_person(&mut game, 3);
     assert_eq!(
         refused_asks(&mut seat(true), &mut game, 31, 55),
-        [31, 41, 51]
+        [31, 36, 41, 46, 51]
     );
     assert!(refused_asks(&mut seat(false), &mut game, 31, 55).is_empty());
     game.turn = 31;
@@ -122,6 +122,20 @@ fn a_neutral_rival_at_peace_is_asked_more_often_once_it_may_say_yes() {
     assert_eq!(asks, [45, 55, 65]);
     let before = refused_asks(&mut seat(true), &mut game, 31, NEUTRAL_ANSWERS_FROM);
     assert_eq!(before, [31], "before that the old wait stands");
+}
+
+/// The rival at war with another person is the likelier friend, so it is asked
+/// before a Neutral one at peace, however near or strong that one is.
+#[test]
+fn the_embattled_rival_is_asked_first() {
+    for embattled in [2, 3] {
+        let mut game = table();
+        game.turn = 50;
+        reads(&mut game, 2, "NEUTRAL");
+        reads(&mut game, 3, "NEUTRAL");
+        fights_the_other_person(&mut game, embattled);
+        assert_eq!(asked(&seat(true), &mut game), [embattled]);
+    }
 }
 
 /// The turn a war with us ends is the one before the rival denounces us or

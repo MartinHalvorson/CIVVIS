@@ -24,9 +24,68 @@ do
         start[#start+1] = a
         start[#start+1] = s
     end
+    -- Lua doubles a full table: at 16 bytes a word a seat takes 64 MB up to
+    -- 256 pages and 128 MB from there on. But one that is made with all its
+    -- values at once is only as large as they are, and zeros are what it
+    -- starts with. The game's Lua takes them all from one call. Standard Lua
+    -- stops at 8,000, then the seat has an ordinary table. The stack that held
+    -- them goes with the coroutine.
+    local page, first, refused, told = 16384, 0, false, false
+    function M.exact(words)
+        local co = coroutine
+        if refused or not co then return end
+        local ok, m = co.resume(co.create(function()
+            return {[0]=0, size=0, limit=0, fuel=0, yield=false, g0=0, room=words,
+                byte(string.rep("\0",words-1),1,words-1)}
+        end))
+        if ok and type(m)=="table" then
+            -- Once a game, so that Lua.log shows it worked there.
+            if print and not told then print("CIVVIS planner: a table of "..words.." words, made to measure") end
+            told = true
+            return m
+        end
+        refused = true
+    end
+    -- Making a table and moving to it leave more behind than the seat takes.
+    -- Have that collected at once, in steps as short as the planner's own. A
+    -- collection that was under way ends first, and may not have seen it.
+    -- Where the game does not allow this, Lua gets to it in its own time.
+    function M.sweep(tick)
+        local collect, ends = collectgarbage, 0
+        if not (collect and pcall and tick) then return end
+        local ok, before = pcall(collect,"count")
+        if not (ok and before) then return end
+        for _=1,20000 do
+            tick()
+            local fine, over = pcall(collect,"step",1000)
+            if not fine then return end
+            if over then
+                ends = ends+1
+                if ends==2 or collect("count")<before-20480 then return end
+            end
+        end
+    end
+    -- Before a decision: a seat about to fill its table, or whose table Lua
+    -- has doubled since, moves to one with room for the next turns.
+    function M.fit(m,tick)
+        local size = m.size
+        if size+12>first then first = size+12 end      -- for the seats to come
+        if not m.room or m.room>=(size+8)*page then return m end
+        local t = M.exact((size+24)*page)
+        if not t then return m end
+        t.size, t.limit, t.fuel, t.yield = size, m.limit, 1024, tick
+        local g = 0
+        while m["g"..g] do t["g"..g], g = m["g"..g], g+1 end
+        for i=0,size*page-1,1024 do
+            for j=i,i+1023 do t[j] = m[j] end
+            if tick then M.step(t,1024) end
+        end
+        t.yield, t.fuel = nil, 1024
+        return setmetatable(t,absent)
+    end
     -- Yield while filling startup gaps if a scheduler is present.
     local function zero(m,first,stop)
-        if stop<=first then return end
+        if stop<=first or m.room then return end
         if m.yield then
             M.fill(m,4*first,0,4*(stop-first))
         else
@@ -34,7 +93,10 @@ do
         end
     end
     function M.new(tick)
-        local m = { size=initial, limit=initial*65536, fuel=1024, yield=tick }
+        first = math.max(first,initial+72)
+        local m = M.exact(first*page)
+        if m then M.sweep(tick) else m = {} end
+        m.size, m.limit, m.fuel, m.yield = initial, initial*65536, 1024, tick
         -- Zero gaps and any neighbors a partial write reads. Segments
         -- can overlap or go backwards.
         local filled = 0
@@ -68,8 +130,8 @@ do
         -- writes: 5 to 45 ms in one go. A scheduler can choose its moment.
         if m.yield and old+n>256 then m.yield(true) end
         -- Later pages stay absent, so writes have room before Lua doubles
-        -- the array at 256 pages.
-        if old+n<=192 then
+        -- the array at 256 pages. A table made to measure has its zeros.
+        if not m.room and old+n<=192 then
             for i=old*16384,(old+n)*16384-1 do m[i]=0 end
         end
         m.size, m.limit = old+n, (old+n)*65536
