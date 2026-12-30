@@ -3151,12 +3151,17 @@
   #winner .viewing-map > :not(#finale-back) { display: none; }
   #winner .viewing-map > #finale-back { display: block; box-shadow: 0 7px 22px #000a; }
   #winner:has(> .viewing-map > #finale-back) {
+    /* The card of charts is a container for its own width, and one of those
+       has no width of its content's to take: the button came out squeezed to
+       nothing. Its grid goes too, so the button is a button again. */
+    container: none;
     top: 0; right: auto; left: 0; width: max-content; height: auto; padding: 0; overflow: visible;
     background: none; border: 0; border-radius: 10px; box-shadow: none;
     transform: translate(
       var(--result-across),
       calc(var(--result-top) + var(--panel-edge)));
   }
+  #winner:has(> .viewing-map > #finale-back) > .viewing-map { display: block; height: auto; }
   /* A phone has its strip at the top, so there the button is over the bar. */
   html.phone-stage #winner:has(> .viewing-map > #finale-back) {
     top: auto; bottom: calc(var(--phone-bottom) + var(--phone-dock) + 8px); left: 50%; padding: 0; transform: translateX(-50%);
@@ -3571,9 +3576,6 @@
     height: min(1180px, calc(var(--result-height) - 2 * var(--panel-edge))); padding: 14px 18px 16px; overflow: hidden;
     container: winner-stats / inline-size;
   }
-  /* Up to three civilizations sit in one row, which needs no more height
-     than this to read. */
-  #winner:has(.game-stats-one-row) { height: min(600px, calc(var(--result-height) - 2 * var(--panel-edge))); }
   /* The band. Each part of the verdict is a child of the card's content and
      gets a named place: what happened and when on the left, the answers on
      the right. A watched game has the count there and its menu on a line of
@@ -3711,6 +3713,7 @@
     #winner .game-stats-plot { flex: none; height: 130px; margin-top: auto; }
   }
   @media (max-width: 640px) {
+    .gs-key .gs-by { display: none; }
     #winner .game-stats-grid { grid-template-columns: repeat(min(var(--gs-cols, 2), 2), minmax(0, 1fr)); }
   }
   @media (max-width: 359px) {
@@ -3722,11 +3725,19 @@
     text-align: left; font: 600 12px/1.35 var(--font-ui);
   }
   .game-stats-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-bottom: 8px; color: #cbd3ce; }
-  .game-stats-title { margin-right: auto; color: var(--gold-bright); font: 600 18px/1.2 Georgia, serif; }
-  .game-stats-title small { color: var(--muted); font: 700 10px/1 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; }
-  .game-stats-key { display: flex; flex-wrap: wrap; gap: 4px 12px; font-weight: 700; }
+  .game-stats-key { flex: 1; display: flex; flex-wrap: wrap; gap: 3px 16px; min-width: 0; font-weight: 700; }
   .game-stats i { display: inline-block; width: 14px; height: 3px; margin-right: 5px; vertical-align: middle; border-radius: 2px; background: var(--c); }
-  .game-stats i.gs-strip { height: 9px; background: color-mix(in srgb, var(--c) 35%, transparent); border-top: 2px solid var(--c); border-radius: 0; }
+  .game-stats i.gs-dashed { border-radius: 0; background: repeating-linear-gradient(90deg, var(--c) 0 4px, transparent 4px 7px); }
+  .gs-key { max-width: 100%; cursor: default; overflow-wrap: anywhere; }
+  .gs-key small { margin-left: 5px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .gs-key .gs-by { color: #9aa49f; }
+  .gs-key .gs-won { color: var(--gold-bright); }
+  .gs-key .gs-out { color: var(--muted); }
+  .gs-faded { opacity: .16; }
+  .gs-key.gs-faded { opacity: .45; }
+  /* A long table's key, like a phone's, has room for its civilizations; who
+     played each is in the hover. */
+  .game-stats-many .gs-key .gs-by { display: none; }
   .game-stats-log { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
   .game-stats-log input { width: auto; margin: 0; }
   /* The arrangement is settled in gameStatsLayout: every cell the same size,
@@ -3736,56 +3747,36 @@
     grid-template-columns: repeat(var(--gs-cols, 3), minmax(0, 1fr));
     grid-template-rows: repeat(var(--gs-rows, 2), minmax(0, 1fr));
   }
-  .game-stats-civ {
+  .game-stats-measure {
     display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 0; padding: 6px 8px 4px;
-    background: #050a08a8; border: 1px solid #ffffff14; border-top: 3px solid var(--civ); border-radius: 10px;
+    background: #050a08a8; border: 1px solid #ffffff14; border-radius: 10px;
   }
-  .game-stats-civ figcaption {
-    flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px;
+  .game-stats-measure figcaption {
+    flex: none; display: flex; align-items: baseline; gap: 0 9px; overflow: hidden; white-space: nowrap;
     color: #f3e5bd; font-size: 13px; font-weight: 800;
   }
-  /* One line of figures. One that does not fit wraps under it, out of sight,
-     and takes its dot along, so a narrow chart loses whole figures from the
-     end and never half a word. */
-  .game-stats-civ figcaption small {
-    display: flex; flex-wrap: wrap; column-gap: 5px; width: 100%; height: 1.35em; overflow: hidden;
-    color: var(--muted); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
-  }
-  .game-stats-civ figcaption small span + span::before { content: "\00b7"; margin-right: 5px; }
-  .gs-by { color: #cbd3ce; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-  .gs-won, .gs-out { margin-left: auto; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; }
-  .gs-won { color: var(--gold-bright); }
-  .gs-out { color: var(--muted); }
-  /* On fixed-height desktop grids (e.g. 10-16 players in 3-4 rows), keep the
-     agent/version line compact and single-line with ellipsis so each plot
-     keeps >= 60px of drawing height instead of staying blank. */
-  @media (min-width: 641px) and (min-height: 481px) {
-    .gs-civ { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .gs-by {
-      flex: 1 1 0; min-width: 0;
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-    .gs-won, .gs-out { flex: none; white-space: nowrap; }
-  }
+  .game-stats-measure figcaption small { color: var(--muted); font-size: 11px; font-weight: 600; }
   /* The chart is drawn for the pixels of this box and laid over it, so the
      drawing never sets the size it was measured from. */
   .game-stats-plot { flex: 1; position: relative; min-height: 0; overflow: hidden; }
   .game-stats-chart { position: absolute; inset: 0; display: block; }
   .game-stats-chart text { fill: #9aa49f; font-family: var(--font-ui); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .game-stats-chart .gs-last { font-weight: 800; }
+  .game-stats-chart .gs-last { fill: #d5dcd7; font-weight: 700; }
   .game-stats-chart .gs-grid { stroke: #ffffff17; stroke-width: 1; }
   .game-stats-chart .gs-turn { stroke: #ffffff0d; }
   .game-stats-chart .gs-zero { stroke: #ffffff4d; }
   .game-stats-chart .gs-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-  .game-stats-chart .gs-cities { fill: #cbd3ce30; stroke: #cbd3ce; stroke-width: 1.5; }
+  .game-stats-chart .gs-line.gs-dashed { stroke-dasharray: 5 4; stroke-linecap: butt; }
+  .game-stats-chart .gs-lead { fill: none; stroke-width: 1; opacity: .75; }
   .game-stats-chart .gs-cursor { stroke: #f3e5bdaa; stroke-width: 1; }
   .game-stats-tip {
-    position: absolute; z-index: 2; min-width: 150px; padding: 7px 9px; pointer-events: none;
+    position: absolute; z-index: 2; display: grid; grid-template-columns: auto repeat(var(--gs-figures, 1), auto); gap: 1px 14px;
+    min-width: 150px; padding: 7px 9px; pointer-events: none;
     color: #e6ebe8; background: #050807f2; border: 1px solid #d7b66a55; border-radius: 8px; box-shadow: 0 6px 20px #000a;
   }
   .game-stats-tip[hidden] { display: none; }
-  .game-stats-tip b { display: block; margin-bottom: 2px; color: var(--gold-bright); }
-  .game-stats-tip span { display: flex; justify-content: space-between; gap: 14px; font-variant-numeric: tabular-nums; }
+  .game-stats-tip b { margin-bottom: 2px; color: var(--gold-bright); }
+  .game-stats-tip .gs-figure { text-align: right; font-variant-numeric: tabular-nums; }
   .game-stats-tip em { font-style: normal; color: #cbd3ce; }
   .winner-countdown {
     display: flex; align-items: center; justify-content: center; gap: 10px;

@@ -6781,11 +6781,12 @@ const STRANGE_PANE_STYLE = `
   #strange-result-chip { position: fixed; left: 10px; top: 10px; z-index: 40; color: var(--sr-ink); background: #08100ee6; border-color: var(--sr-ink); }
 `;
 
-// Whether the climb was left on a log scale the last time: the page
-// remembers which scale it was flipped to (`strangeScaleFlip`).
+// Whether the climb is on a log scale: it opens on one, as every chart does
+// (operator, 2026-12-30), and the page remembers which scale it was flipped
+// to (`strangeScaleFlip`).
 const STRANGE_LOG_KEY = "civvis-strange-climb-log";
 function strangeLogKept() {
-  try { return localStorage.getItem(STRANGE_LOG_KEY) === "1"; } catch (_) { return false; }
+  try { return localStorage.getItem(STRANGE_LOG_KEY) !== "0"; } catch (_) { return true; }
 }
 // Browser-local play counts for the Thought exercises / Minigames shown on
 // Home (`beta/landing.html`, `#games-thought-exercises`): Edge of Tomorrow
@@ -7216,8 +7217,8 @@ function strangeClimbKey() {
   return STRANGE_VERSUS_ROWS.some(([held]) => held === key) ? key : "score";
 }
 // A branch's name: the player strategies that played it, in order, with the
-// turn each took the seat on between them. MoonshotMaven-150-JackOfAllTrades
-// is MoonshotMaven up to turn 149 and JackOfAllTrades from turn 150.
+// turn each took the seat on between them. MoonshotFactory-150-JackOfAllTrades
+// is MoonshotFactory up to turn 149 and JackOfAllTrades from turn 150.
 //
 // Who played which turns is the engine's record (`played_by`, a half's
 // `marks.by`), read as far as the last turn of the world's own line. The
@@ -9106,8 +9107,8 @@ function strangeSearchPlace(panel, bar) {
   panel.style.left = `${Math.round(left - frame.left)}px`;
   panel.style.top = `${Math.round(card.top - frame.top)}px`;
 }
-// A path as a branch's name says it (`strangeSeries`): MoonshotMaven-150-
-// JackOfAllTrades is MoonshotMaven up to turn 149 and JackOfAllTrades from 150.
+// A path as a branch's name says it (`strangeSeries`): MoonshotFactory-150-
+// JackOfAllTrades is MoonshotFactory up to turn 149 and JackOfAllTrades from 150.
 function strangeSearchPath(plan, last) {
   const stretches = debugPlanStretches(plan, last);
   return stretches.map((stretch, at) => at === 0 ? strangeHandle(stretch.name) : `${stretch.from}-${strangeHandle(stretch.name)}`).join("-");

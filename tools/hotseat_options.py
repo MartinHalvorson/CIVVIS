@@ -39,7 +39,7 @@ TOP_CHEAT_LEVEL = len(CHEAT_PRESETS) - 1
 AGENT_LANES = {"jack": "civvis", "holy": "religious", "tourist": "culture",
                "moonshot": "science", "siege": "domination", "swing": "diplomatic"}
 AGENT_HANDLES = {"jack": "JackOfAllTrades", "holy": "LeapOfFaith", "tourist": "CultureShock",
-                 "moonshot": "MoonshotMaven", "siege": "SiegeTheDay", "swing": "SwingVote"}
+                 "moonshot": "MoonshotFactory", "siege": "SiegeTheDay", "swing": "SwingVote"}
 
 #: `--cover-sound`: what is heard while the cover is up (CivvisHotseatCover.lua,
 #: `BUSES`); the first is the default.

@@ -1461,13 +1461,13 @@ impl Game {
             let slot_slice = self.map.tiles.slot_slice();
             let mut tiles_already_sorted = true;
             let mut prev_tile_pos: Option<Pos> = None;
+            let work_range = self.city_work_range(cid);
             for &pos in &city.owned_tiles {
-                // ★ Borders reach ring 5, citizens only ring 3. A city's
-                // fourth and fifth rings are its territory: their resources
+                // ★ Borders reach ring 5, citizens only ring 3 in stock rules
+                // (or wider under Workable 4th Ring mods when observed). A city's
+                // unworkable outer rings are its territory: their resources
                 // and improvements count, nobody works them.
-                if pos == city.pos
-                    || self.wdist_capped(city.pos, pos, CITY_WORK_RANGE) > CITY_WORK_RANGE
-                {
+                if pos == city.pos || self.wdist_capped(city.pos, pos, work_range) > work_range {
                     continue;
                 }
                 let (tile_idx, tile) = if dense_flat && (pos.1 as u32) < (height as u32) {

@@ -103,8 +103,8 @@ use civvis::ai::{AdvancedAi, VictoryTarget};
 use civvis::game::{Game, GameOptions, DIPLOMATIC_VICTORY_POINTS};
 use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapScript};
+use civvis::sha256::sha256_hex;
 use serde::{Deserialize, Serialize};
-use sha256::sha256_hex;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
 use std::time::Instant;
@@ -162,8 +162,6 @@ mod room;
 mod seat_fit;
 #[path = "gene_screen/settler_fates.rs"]
 mod settler_fates;
-#[path = "../sha256.rs"]
-mod sha256;
 #[path = "gene_screen/starting_land.rs"]
 mod starting_land;
 #[path = "gene_screen/tables.rs"]

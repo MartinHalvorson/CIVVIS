@@ -53,7 +53,7 @@ def cut(page: str, start: str, end: str) -> str:
 
 #: The roster's strategies, as `home_rankings.roster` names them: a row each on Home's scoreboard.
 ROSTER = {"jack": {"name": "JackOfAllTrades", "tilt": "Balanced"}, "siege": {"name": "SiegeTheDay", "tilt": "Domination"},
-          "moonshot": {"name": "MoonshotMaven", "tilt": "Science"}, "holy": {"name": "LeapOfFaith", "tilt": "Religion"}}
+          "moonshot": {"name": "MoonshotFactory", "tilt": "Science"}, "holy": {"name": "LeapOfFaith", "tilt": "Religion"}}
 
 
 def rated(elo: float, margin: float, games: int, wins: int, **more) -> dict:
@@ -92,7 +92,7 @@ def elo_record(ledger: bool = True, no_diplo: bool = True, dev_first: bool = Fal
     more setups, the agents alone. With the run ledger, each six-player fit
     has the Firaxis levels from the benchmark (Prince with no figure), the
     strategies whose lanes played those games (LeapOfFaith both ways, and with
-    the Diplomatic victory on MoonshotMaven, which no fit here rates) and a
+    the Diplomatic victory on MoonshotFactory, which no fit here rates) and a
     person from their hot seat games; without it, none of them. Without
     `no_diplo`, Home's scoreboard has no figure yet in 6P Continents with the
     Diplomatic victory off, in either play."""
@@ -126,7 +126,7 @@ def elo_record(ledger: bool = True, no_diplo: bool = True, dev_first: bool = Fal
             {"id": "holy", "name": "LeapOfFaith", "tilt": "Religion", "now": rated(1700, 110, 25, 6), "levels": [[8, 20, 3], [5, 5, 3]]}]),
         "continents6": six(holy=1920, jack=1412, deity=1402, king=978, dev=1210, seats=[
             {"id": "holy", "name": "LeapOfFaith", "tilt": "Religion", "now": rated(1500, 120, 15, 5), "levels": [[8, 15, 5]]},
-            {"id": "moonshot", "name": "MoonshotMaven", "tilt": "Science", "now": rated(1250, 140, 12, 2), "levels": [[8, 12, 2]]}]),
+            {"id": "moonshot", "name": "MoonshotFactory", "tilt": "Science", "now": rated(1250, 140, 12, 2), "levels": [[8, 12, 2]]}]),
         "continents6_science": fit(agents(1300, 1400), 120, 6, []),
         "pangaea2": fit(agents(1200, None), 120, 2, []),
     }
@@ -152,11 +152,11 @@ def elo_record(ledger: bool = True, no_diplo: bool = True, dev_first: bool = Fal
     record["verified"] = {
         "continents6_no_diplo": {"days": 30, "games": 120, "rated": 120, "rivals": 5, "to": "2026-11-27T10:00:00Z", "baseline": 4,
             # LeapOfFaith leads by 170, and 150 would do; with the Diplomatic
-            # victory on MoonshotMaven leads by 20, of the 180 it takes.
+            # victory on MoonshotFactory leads by 20, of the 180 it takes.
             "lead": {"id": "holy", "gaps": {"moonshot": 150}},
             "levels": [{"level": 8, "name": "Deity", **rated(1720, 170, 90, 12)}, {"level": 5, "name": "King", **rated(1150, 190, 20, 14)}, prince],
             "agents": [{"id": "holy", "name": "LeapOfFaith", "tilt": "Religion", "last": "2026-12-08", **rated(1710, 175, 70, 20), "levels": [[8, 50, 8], [5, 10, 7], [4, 10, 10]]},
-                       {"id": "moonshot", "name": "MoonshotMaven", "tilt": "Science", "last": "2026-12-06", **rated(1540, 150, 50, 11), "levels": [[8, 40, 4], [5, 10, 7]]}],
+                       {"id": "moonshot", "name": "MoonshotFactory", "tilt": "Science", "last": "2026-12-06", **rated(1540, 150, 50, 11), "levels": [[8, 40, 4], [5, 10, 7]]}],
             # The players beyond the benchmark's own, on Home's scoreboard
             # alone: a strategy given two steps of the AI bonuses, the AI on
             # a mod at Prince and at Deity, Dev, and a centaur: Dev to turn
@@ -171,7 +171,7 @@ def elo_record(ledger: bool = True, no_diplo: bool = True, dev_first: bool = Fal
         "continents6": {"days": 30, "games": 100, "rated": 100, "rivals": 5, "to": "2026-11-27T10:00:00Z", "baseline": 4,
             "lead": {"id": "moonshot", "gaps": {"holy": 180}},
             "levels": [{"level": 8, "name": "Deity", **rated(1470, 165, 90, 25)}, prince],
-            "agents": [{"id": "moonshot", "name": "MoonshotMaven", "tilt": "Science", **rated(1590, 160, 260, 20), "levels": [[8, 250, 15], [4, 10, 5]]},
+            "agents": [{"id": "moonshot", "name": "MoonshotFactory", "tilt": "Science", **rated(1590, 160, 260, 20), "levels": [[8, 250, 15], [4, 10, 5]]},
                        {"id": "holy", "name": "LeapOfFaith", "tilt": "Religion", "last": "2026-12-05", **rated(1570, 170, 40, 15), "levels": [[8, 40, 10]]}],
             **({"people": [{"name": "dev", **rated(1400, 280, 4, 2), "levels": [[8, 4, 2]]}]} if dev_first else {})},
         "continents6_no_diplo_religion": {"days": 30, "games": 22, "rated": 0, "rivals": 5, "to": "2026-11-27T09:00:00Z", "baseline": 4,
@@ -225,6 +225,19 @@ def hotseat_games() -> dict:
     return record
 
 
+def bonus_games() -> dict:
+    """The strategy with Emperor's bonuses rated in self-play too, from 600 tables a setup."""
+    record = elo_record()
+    board = record["scoreboard"]
+    for column in board["columns"]:
+        if (column.get("self") or {}).get("fit"):
+            column["self"]["boosted"] = 600
+    for row in board["rows"]:
+        if row["kind"] == "agent" and row["cheat"]:
+            row["self"] = {"continents6_no_diplo": rated(2400, 180, 120, 40)}
+    return record
+
+
 def first_games() -> dict:
     record = elo_record()
     for row in record["scoreboard"]["rows"]:
@@ -232,7 +245,7 @@ def first_games() -> dict:
             row["elo"]["continents6"] = rated(1590, 510, 1, 1, bound="lower")
         if row.get("id") in ("rhai-fair", "rhai-5-fair"):
             row["elo"]["continents6_no_diplo"] = rated(947.8, 881, 1, 1, bound="upper",
-                                                       matchup="5 seats against CIVVIS MoonshotMaven")
+                                                       matchup="5 seats against CIVVIS MoonshotFactory")
             # A different result in another column must not decide a tie here.
             if row["id"] == "rhai-5-fair":
                 row["elo"]["continents6"] = rated(1750, 610, 1, 0, bound="lower")
@@ -420,7 +433,8 @@ class Drawn(unittest.TestCase):
                 page = tournaments_page.fill(page, {"finished": []})
             for kind, record in (("full", elo_record()), ("bare", elo_record(ledger=False)),
                                  ("early", elo_record(no_diplo=False)), ("dev_first", elo_record(dev_first=True)),
-                                 ("floors", floors()), ("first", first_games()), ("hotseat", hotseat_games())):
+                                 ("floors", floors()), ("first", first_games()), ("hotseat", hotseat_games()),
+                                 ("bonuses", bonus_games())):
                 path = cls.stage / f"{name}-{kind}.html"
                 path.write_text(elo_page.fill(page, record), encoding="utf-8")
                 cls.pages[name, kind] = path.as_uri()
@@ -597,7 +611,7 @@ class Drawn(unittest.TestCase):
             self.assertEqual(len(fair), 2)
             for row, title in fair:
                 self.assertEqual((row[1], row[5]), ("6", "≈948 ±881 1 loss"))
-                self.assertIn("5 seats against CIVVIS MoonshotMaven", title[4])
+                self.assertIn("5 seats against CIVVIS MoonshotFactory", title[4])
                 self.assertIn("provisional", title[4])
             self.assertIn("≈ provisional Elo from one game", read["key"])
             self.assertFalse(any(mark.startswith(("≤", "≥")) for mark in read["key"]))
@@ -617,7 +631,7 @@ class Drawn(unittest.TestCase):
             self.pages[page, "four"] = path.as_uri()
             self.scored("four", 1280, page)
             for column, says in (
-                    ("continents6_no_diplo", "With the Diplomatic victory off, JackOfAllTrades is clearly ahead of MoonshotMaven; SiegeTheDay and LeapOfFaith could be as strong."),
+                    ("continents6_no_diplo", "With the Diplomatic victory off, JackOfAllTrades is clearly ahead of MoonshotFactory; SiegeTheDay and LeapOfFaith could be as strong."),
                     ("continents6", "With every victory on, JackOfAllTrades is rated highest of the CIVVIS strategies, but the other three could each be as strong."),
                     ("pangaea2_domination", "In the two-player duel, JackOfAllTrades is clearly ahead of every other CIVVIS strategy.")):
                 self.dev.evaluate("document.querySelector('[data-fair-col=%s] button').click()" % column)
@@ -672,7 +686,7 @@ class Drawn(unittest.TestCase):
                                          "6P Continents · No Diplo or Religion", "2P Pangaea Duel"])
         self.assertEqual(read["rows"], [
             ["is-agent", "1", "Lv 4 (Prince) CIVVIS LeapOfFaith 20261208 Religion", none, "1570 ±170", "1710 ±175", dash, dash],
-            ["is-agent", "2", "Lv 4 (Prince) CIVVIS MoonshotMaven 20261206 Science", none, "1590 ±160", "1540 ±150", dash, dash],
+            ["is-agent", "2", "Lv 4 (Prince) CIVVIS MoonshotFactory 20261206 Science", none, "1590 ±160", "1540 ±150", dash, dash],
             ["is-person", "3", "Lv 4 (Prince) Human Dev", none, dash, "1330 ±280", dash, dash],
             ["is-mod", "4", "Lv 4 (Prince) Real Strategy v2.3.1", none, dash, "1080 ±240", dash, dash],
             ["is-level", "5", "Lv 4 (Prince) Firaxis", none, "1000 base", "1000 base", dash, "1000 base"],
@@ -687,7 +701,7 @@ class Drawn(unittest.TestCase):
         # error over 200 games in white too"; 2026-12-13: "right now we
         # highlight the +- score uncertainty when under the limit, we should
         # highlight the over"). Dev's ±280 and the mod's ±240 are;
-        # MoonshotMaven's ±160 on 260 games, white until then, and the rest
+        # MoonshotFactory's ±160 on 260 games, white until then, and the rest
         # at 200 or under stay grey.
         self.assertEqual([[at for at, wide in enumerate(row) if wide] for row in read["wide"]], [[], [], [4], [4], [], [], [], [], []])
         self.assertEqual([ink.split(" ")[0] for ink in read["inks"]], ["grey", "unsure"])
@@ -698,7 +712,7 @@ class Drawn(unittest.TestCase):
         self.assertIn("Playbook: Prioritizes Campuses, industry, and Spaceports", read["titles"][1][1])
         self.assertNotIn("Playbook:", read["titles"][4][1])
         guide_text = self.dev.evaluate("document.querySelector('.fair-elo-guide').textContent")
-        for former in ("HolyRoller", "TouristTrap", "ProdMaxxer"):
+        for former in ("HolyRoller", "TouristTrap", "ProdMaxxer", "MoonshotMaven"):
             self.assertIn(former, guide_text)
         table_js = (BETA / "scoreboard" / "table.js").read_text(encoding="utf-8")
         self.assertIn("tally: ", table_js)
@@ -733,7 +747,7 @@ class Drawn(unittest.TestCase):
         self.assertEqual(said, none)
         alpha = [float(part) for part in re.findall(r"[\d.]+", ink)]
         self.assertTrue(len(alpha) == 4 and 0.4 < alpha[3] < 1, ink)
-        self.assertEqual(read["titles"][1][3], "Lv 4 (Prince) CIVVIS MoonshotMaven 20261206 · 6P Continents, every victory on: 1590 ±160 (95% interval 1430–1750); "
+        self.assertEqual(read["titles"][1][3], "Lv 4 (Prince) CIVVIS MoonshotFactory 20261206 · 6P Continents, every victory on: 1590 ±160 (95% interval 1430–1750); "
                                                "won 20 of 260 official games in the last 30 days")
         self.assertEqual(read["titles"][4][4], "Lv 4 (Prince) Firaxis · 6P Continents, Diplomatic victory off: the baseline, held at 1000. "
                                                "CIVVIS won 10 of 10 official games against it in the last 30 days")
@@ -741,18 +755,18 @@ class Drawn(unittest.TestCase):
         self.assertIn("no official game leads to Lv 4 (Prince) yet", read["titles"][0][5])
         self.assertEqual(read["headTitles"][0], "6P Continents, every victory on: 100 official games in the last 30 days. Rank by this column")
         # The mods' games are among them, and it says so.
-        self.assertEqual(read["sub"], "With the Diplomatic victory off, LeapOfFaith is clearly ahead of MoonshotMaven. "
+        self.assertEqual(read["sub"], "With the Diplomatic victory off, LeapOfFaith is clearly ahead of MoonshotFactory. "
                                       "The Firaxis AI at Lv 4 (Prince) is set at 1000. Ratings use 270 games in Civilization VI "
                                       "against the built-in AI and AI mods across difficulty levels in the last 30 days.")
         # Before it, which strategy leads the column it is ranked by, and
         # whether the games can tell: the medals cannot say, nor can the ±,
         # which is measured from Prince.
         lead = "(() => { const b = document.querySelector('[data-fair-sub] b'); return b && b.textContent; })()"
-        self.assertEqual(self.dev.evaluate(lead), "With the Diplomatic victory off, LeapOfFaith is clearly ahead of MoonshotMaven.")
+        self.assertEqual(self.dev.evaluate(lead), "With the Diplomatic victory off, LeapOfFaith is clearly ahead of MoonshotFactory.")
         self.assertTrue(read["titles"][1][4].endswith("\n170 behind LeapOfFaith: more than the 150 luck alone can make"), read["titles"][1][4])
         self.assertNotIn("behind", read["titles"][0][4])
-        for column, says in (("continents6", "With every victory on, MoonshotMaven is rated highest of the CIVVIS strategies, but LeapOfFaith could be as strong."),
-                             ("pangaea2_domination", None), ("continents6_no_diplo", "With the Diplomatic victory off, LeapOfFaith is clearly ahead of MoonshotMaven.")):
+        for column, says in (("continents6", "With every victory on, MoonshotFactory is rated highest of the CIVVIS strategies, but LeapOfFaith could be as strong."),
+                             ("pangaea2_domination", None), ("continents6_no_diplo", "With the Diplomatic victory off, LeapOfFaith is clearly ahead of MoonshotFactory.")):
             self.dev.evaluate("document.querySelector('[data-fair-col=%s] button').click()" % column)
             self.assertEqual(self.dev.evaluate(lead), says, column)
         # Not of self-play, whose error is its own, nor with no strategy listed.
@@ -800,7 +814,7 @@ class Drawn(unittest.TestCase):
                          ("ELO Leaderboard: Civ 6 AI", "Firaxis play · non-cheating and cheating", True))
         self.assertEqual([row[:5] for row in both["rows"]][:5], [
             ["is-agent", "1", "Lv 6 (Emperor) CIVVIS LeapOfFaith Religion", "★★", dash], ["is-level", "2", "Lv 8 (Deity) Firaxis", "★★★★", "1470 ±165"],
-            ["is-agent", "3", "Lv 4 (Prince) CIVVIS LeapOfFaith 20261208 Religion", none, "1570 ±170"], ["is-agent", "4", "Lv 4 (Prince) CIVVIS MoonshotMaven 20261206 Science", none, "1590 ±160"],
+            ["is-agent", "3", "Lv 4 (Prince) CIVVIS LeapOfFaith 20261208 Religion", none, "1570 ±170"], ["is-agent", "4", "Lv 4 (Prince) CIVVIS MoonshotFactory 20261206 Science", none, "1590 ±160"],
             ["is-mod", "5", "Lv 8 (Deity) Real Strategy v2.3.1", "★★★★", dash]])
         # A star a step (operator 2026-12-10: "lets use stars to denote
         # cheat level"), the cell saying its number as well; no step is
@@ -906,7 +920,7 @@ class Drawn(unittest.TestCase):
             ["is-agent", "1", "Lv 4 (Prince) CIVVIS LeapOfFaith 20261127 Religion", none, "1920 ±30", "1837 ±30", "1837 ±30", dash],
             ["is-agent", "2", "Lv 4 (Prince) CIVVIS JackOfAllTrades 20261127 Balanced", none, "1412 ±29", "1351 ±29", "1351 ±29", dash],
             ["is-level", "3", "Lv 4 (Prince) Firaxis", none, "1000 base", "1000 base", "1000 base", dash],
-            ["is-agent", "", "Lv 4 (Prince) CIVVIS MoonshotMaven Science", none, dash, dash, dash, dash],
+            ["is-agent", "", "Lv 4 (Prince) CIVVIS MoonshotFactory Science", none, dash, dash, dash, dash],
             ["is-agent", "", "Lv 4 (Prince) CIVVIS SiegeTheDay Domination", none, dash, dash, dash, dash],
             ["is-person", "", "Lv 4 (Prince) Human Dev", none, dash, dash, dash, dash],
             ["is-mod", "", "Lv 4 (Prince) Real Strategy v2.3.1", none, dash, dash, dash, dash],
@@ -928,7 +942,7 @@ class Drawn(unittest.TestCase):
                                                "stand-in for it, a CIVVIS agent with Prince’s handicap, held at 1000: the baseline every other "
                                                "figure is measured from")
         self.assertEqual(read["titles"][5][4], "Lv 4 (Prince) Human Dev · 6P Continents, Diplomatic victory off, CIVVIS self-play: plays no CIVVIS self-play")
-        self.assertEqual(read["titles"][3][3], "Lv 4 (Prince) CIVVIS MoonshotMaven · 6P Continents, every victory on, CIVVIS self-play: not rated there yet")
+        self.assertEqual(read["titles"][3][3], "Lv 4 (Prince) CIVVIS MoonshotFactory · 6P Continents, every victory on, CIVVIS self-play: not rated there yet")
         self.assertEqual(read["headTitles"], [
             "6P Continents, every victory on: CIVVIS self-play, 480 simulator tables of 6 players. Rank by this column",
             "6P Continents, Diplomatic victory off: CIVVIS self-play, 480 simulator tables of 6 players. Rank by this column",
@@ -971,7 +985,7 @@ class Drawn(unittest.TestCase):
         # the first column that has one, and so does the switch.
         read = self.scored("early")
         self.assertEqual((read["play"], read["sorted"], read["rows"][0][:5]),
-                         (["firaxis"], ["continents6"], ["is-agent", "1", "Lv 4 (Prince) CIVVIS MoonshotMaven 20261206 Science", self.NONE, "1590 ±160"]))
+                         (["firaxis"], ["continents6"], ["is-agent", "1", "Lv 4 (Prince) CIVVIS MoonshotFactory 20261206 Science", self.NONE, "1590 ±160"]))
         self.assertTrue(all(row[5] == self.DASH for row in read["rows"]))
         self.dev.evaluate("""document.querySelector('[data-fair-col=pangaea2_domination] button').click();
           document.querySelector('[data-fair-play=self]').click()""")
@@ -1145,7 +1159,7 @@ class Drawn(unittest.TestCase):
             self.assertEqual(self.dev.evaluate(read_fair_medals)[:5], [
                 ["is-person", "Lv 4 (Prince) Human Dev", self.DASH, None, "No medal while first; gold goes to the first AI model"],
                 ["is-agent", "Lv 4 (Prince) CIVVIS LeapOfFaith 20261208 Religion", "1", "fair-elo-medal is-gold", "Gold medal"],
-                ["is-agent", "Lv 4 (Prince) CIVVIS MoonshotMaven 20261206 Science", "2", "fair-elo-medal is-silver", "Silver medal"],
+                ["is-agent", "Lv 4 (Prince) CIVVIS MoonshotFactory 20261206 Science", "2", "fair-elo-medal is-silver", "Silver medal"],
                 ["is-mod", "Lv 4 (Prince) Real Strategy v2.3.1", "3", "fair-elo-medal is-bronze", "Bronze medal"],
                 ["is-level", "Lv 4 (Prince) Firaxis", "4", None, ""],
             ], page)
@@ -1158,7 +1172,7 @@ class Drawn(unittest.TestCase):
             ["is-agent", "Lv 6 (Emperor) CIVVIS LeapOfFaith Religion", "1", "fair-elo-medal is-gold", "Gold medal"],
             ["is-level", "Lv 8 (Deity) Firaxis", "2", "fair-elo-medal is-silver", "Silver medal"],
             ["is-agent", "Lv 4 (Prince) CIVVIS LeapOfFaith 20261208 Religion", "3", "fair-elo-medal is-bronze", "Bronze medal"],
-            ["is-agent", "Lv 4 (Prince) CIVVIS MoonshotMaven 20261206 Science", "4", None, ""],
+            ["is-agent", "Lv 4 (Prince) CIVVIS MoonshotFactory 20261206 Science", "4", None, ""],
         ])
         self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
         # With Include centaur games checked and a centaur sitting between Dev
@@ -1168,7 +1182,7 @@ class Drawn(unittest.TestCase):
             ["is-person", "Lv 4 (Prince) Human Dev", self.DASH, None, "No medal while first; gold goes to the first AI model"],
             ["is-centaur", "Lv 4 (Prince) Centaur dev-54-leapoffaith Religion", self.DASH, None, "No medal before the first AI model"],
             ["is-agent", "Lv 4 (Prince) CIVVIS LeapOfFaith 20261208 Religion", "1", "fair-elo-medal is-gold", "Gold medal"],
-            ["is-agent", "Lv 4 (Prince) CIVVIS MoonshotMaven 20261206 Science", "2", "fair-elo-medal is-silver", "Silver medal"],
+            ["is-agent", "Lv 4 (Prince) CIVVIS MoonshotFactory 20261206 Science", "2", "fair-elo-medal is-silver", "Silver medal"],
             ["is-mod", "Lv 4 (Prince) Real Strategy v2.3.1", "3", "fair-elo-medal is-bronze", "Bronze medal"],
             ["is-level", "Lv 4 (Prince) Firaxis", "4", None, ""],
         ])
@@ -1176,7 +1190,7 @@ class Drawn(unittest.TestCase):
         # Sorting by a column where Dev is not first keeps normal 1, 2, 3 medals.
         self.dev.evaluate("document.querySelector('[data-fair-col=continents6] button').click()")
         self.assertEqual(self.dev.evaluate(read_fair_medals)[:4], [
-            ["is-agent", "Lv 4 (Prince) CIVVIS MoonshotMaven 20261206 Science", "1", "fair-elo-medal is-gold", "Gold medal"],
+            ["is-agent", "Lv 4 (Prince) CIVVIS MoonshotFactory 20261206 Science", "1", "fair-elo-medal is-gold", "Gold medal"],
             ["is-agent", "Lv 4 (Prince) CIVVIS LeapOfFaith 20261208 Religion", "2", "fair-elo-medal is-silver", "Silver medal"],
             ["is-person", "Lv 4 (Prince) Human Dev", "3", "fair-elo-medal is-bronze", "Bronze medal"],
             ["is-level", "Lv 4 (Prince) Firaxis", "4", None, ""],
@@ -1291,6 +1305,19 @@ class Drawn(unittest.TestCase):
         narrow = self.dev.evaluate(self.LEVELS)
         self.assertEqual((narrow["hidden"], narrow["fits"]), (False, True))
         self.assertFalse(self.dev.evaluate(self.FAIR_READ)["page_wide"])
+
+    def test_self_play_ranks_a_strategy_with_bonuses_and_counts_the_games_behind_it(self):
+        # Operator 2026-12-30: "we should test and rank our top CIVVIS
+        # strategies at higher cheat levels too".
+        self.scored("bonuses")
+        self.dev.evaluate("document.querySelector('[data-fair-play=self]').click()")
+        games = lambda read: re.search(r"Across ([\d,]+) simulated", read["sub"])[1]  # noqa: E731
+        self.assertEqual(games(self.dev.evaluate(self.FAIR_READ)), "960")
+        listed = self.toggle("cheat")
+        self.assertEqual((listed["rows"][0][1:3], games(listed)), (["1", "Lv 6 (Emperor) CIVVIS LeapOfFaith Religion"], "2,160"))
+        # With Prince's level alone nothing on the table comes from them.
+        self.assertEqual(games(self.toggle("5", "6", "7", "8")), "960")
+        self.assertEqual(self.dev.console, [])
 
     def test_a_level_past_deity_gets_a_check_once_a_player_there_is_rated(self):
         record = elo_record()

@@ -1186,7 +1186,7 @@ class Drawn(unittest.TestCase):
             self.read(f"""document.querySelector('#int-target button[data-target="{target}"]').click()""")
             self.assertEqual(self.read(said).split("|"), [f"Most of these players are on {told}" for told in (by_turn, through)], target)
         tips = json.loads(self.read("JSON.stringify(Object.fromEntries([...document.querySelectorAll('#int-target button')].map(b => [b.dataset.target, b.title])))"))
-        for key, name in (("civvis", "JackOfAllTrades"), ("science", "MoonshotMaven"), ("culture", "CultureShock"),
+        for key, name in (("civvis", "JackOfAllTrades"), ("science", "MoonshotFactory"), ("culture", "CultureShock"),
                           ("diplomatic", "SwingVote"), ("religious", "LeapOfFaith"), ("domination", "SiegeTheDay")):
             if key in tips:
                 self.assertIn(name, tips[key])

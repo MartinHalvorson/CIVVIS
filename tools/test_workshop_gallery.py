@@ -115,7 +115,7 @@ class WorkshopGalleryTest(unittest.TestCase):
         self.assertIn("Zero-cheat victory strategies", roster)
         self.assertIn("proven beating Lv 8 Deity with zero AI bonuses", roster)
         self.assertIn("Science, Culture, Religion, Diplomacy, and Domination", roster)
-        for former in ("(was ProdMaxxer)", "(was TouristTrap)", "(was HolyRoller)"):
+        for former in ("(was ProdMaxxer)", "(was TouristTrap)", "(was HolyRoller)", "(was MoonshotMaven)"):
             self.assertIn(former, roster)
 
         # Card 4: connects real Civ VI verification with live browser simulator.
@@ -138,7 +138,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             "normal Civ VI rules",
             "Leader Portrait Hover",
             "Show CIVVIS strategies",
-            "Lv 4 (Prince, no bonuses) CIVVIS MoonshotMaven",
+            "Lv 4 (Prince, no bonuses) CIVVIS MoonshotFactory",
             "Built-In Victory Threat Alerts",
             "Culture Victory",
             "Top-right · Reports",

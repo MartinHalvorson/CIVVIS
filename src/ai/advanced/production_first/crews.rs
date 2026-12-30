@@ -76,11 +76,16 @@ fn jobs_with_synergy(g: &Game, pid: usize, synergize: bool) -> Vec<Job> {
                 .map(|pos| price(g.workable_tile_yields(*pos)))
                 .fold(f64::INFINITY, f64::min)
         };
+        let work_range = g.city_work_range(*cid).max(WORK_RADIUS);
         for pos in &city.owned_tiles {
             let tile = &g.map.tiles[pos];
-            if g.wdist(city.pos, *pos) > WORK_RADIUS
+            if g.wdist(city.pos, *pos) > work_range
                 || tile.district.is_some()
                 || (tile.improvement.is_some() && !tile.pillaged)
+                || (!g.host_unmapped_improvements.is_empty()
+                    && g.host_unmapped_improvements.contains(pos))
+                || (!g.host_unmapped_districts.is_empty()
+                    && g.host_unmapped_districts.contains(pos))
             {
                 continue;
             }

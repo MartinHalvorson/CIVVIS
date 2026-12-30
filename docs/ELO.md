@@ -12,7 +12,7 @@
 ---
 
 A **Civ AI Agent** is one of our controllers frozen at a named genome and given
-a gamer handle: `SiegeTheDay` comes for your capital, `MoonshotMaven` races to
+a gamer handle: `SiegeTheDay` comes for your capital, `MoonshotFactory` races to
 the launch pad. Each one carries a measured Elo, and the scale is pinned to
 Civilization VI's own difficulty levels, so somebody who beats that game at
 Prince can pick a rival that plays at about Prince.
@@ -57,7 +57,8 @@ Every page uses the same **Level-Player-Version** format. The name shows
 which bonuses a player gets, who made the AI and which version played.
 Renamed strategies keep their full rating records (`LeapOfFaith` was formerly
 `HolyRoller`, `CultureShock` was `TouristTrap`, `HammerTime` was
-`ProdMaxxer`, and `RunUpTheScore` was `ScoreToSettle`).
+`ProdMaxxer`, `RunUpTheScore` was `ScoreToSettle`, and `MoonshotFactory` was
+`MoonshotMaven`, the name dated readings below may still use).
 
 - **Level**: the one whose AI bonuses the player gets, `Lv 4 (Prince)` for
   none, so for every person and every CIVVIS agent given none. The two steps
@@ -555,7 +556,7 @@ rated `r` is our seat's with probability `s / (s + 5 * 10^(r / 400))`.
 
 Our seat is the live decider playing one victory lane, and it is rated as
 its twin, the roster agent that plays that lane in the simulator
-(`elo_page.TWINS`: a Science game is MoonshotMaven's, a Religious one
+(`elo_page.TWINS`: a Science game is MoonshotFactory's, a Religious one
 LeapOfFaith's, a game with no lane JackOfAllTrades'), at the rating published
 when the game began (`data/strategy_elo_history.json`). That is the one
 assumption joining the two scales: the twin plays inside Civilization VI as
@@ -716,7 +717,7 @@ lists the same CIVVIS AI strategies: the ones an official game can rate
 for. we should only have testable strategies in the elo rankings"). An
 official game seats the live decider on a victory lane or on none, and that
 seat is rated as the roster agent that plays it (`elo_page.TWINS`,
-`ADAPTIVE`): Science is MoonshotMaven, Culture CultureShock, Religion
+`ADAPTIVE`): Science is MoonshotFactory, Culture CultureShock, Religion
 LeapOfFaith, Diplomacy SwingVote, Domination SiegeTheDay, and no lane
 JackOfAllTrades. Those six are `elo_page.TESTABLE`. The roster's other six,
 RunUpTheScore, ForwardSettle, HammerTime, ByTheBook, OldGuard and TrainingWheels, are genomes
@@ -829,6 +830,68 @@ Continents game the tournaments play (T11's "no diplo or religion"), and the
 third column of Home's scoreboard (operator 2026-12-06: "a third
 noncheating new table with 6P continents no diplo no religion"); once its fit
 is published, the benchmark's games of that kind are read against it.
+
+### The strategies with an AI's bonuses
+
+Operator 2026-12-30: "we should test and rank our top CIVVIS strategies at
+higher cheat levels too". The six strategies the site's Elo table lists
+(`strategies::RATED_WITH_BONUSES`) are rated with the bonuses Civilization VI
+hands its own AI at Lv 5 (King) to Lv 8 (Deity), one to four steps on the
+Scale of Cheating, in the four setups the table has a column for.
+
+- **The tables.** `strategy_elo --add-bonus-games N` adds N tables for each
+  step. Every seat is one of the six. Half of them play with that step's
+  bonuses and half with one step fewer, and the next table seats the same hand
+  the other way round (`strategies::dealt_with_bonuses`). So each level is
+  measured against the one below. Deity against nothing would be won nearly
+  every time and say little about how far apart the two are.
+- **Five steps for four levels.** Lv 5 (King) is one step over Lv 4 on the
+  Scale of Cheating and two over a CIVVIS strategy at Lv 4: it pays 40%
+  Production, Prince pays its own AI 20%, and a CIVVIS strategy without
+  bonuses gets none. The first run played Lv 5 straight against no bonuses.
+  Lv 5 won 180 duels of 180 and 175 six-player tables of 180, which says far
+  ahead and not how far. So the first step is what Prince pays its own AI
+  against nothing, and the second is Lv 5 against that
+  (`strategies::BONUS_STEPS`). The step between is fitted and not listed. The
+  360 tables of the first run stay in the fit.
+- **The fit.** The ratings without bonuses are held where their own tables put
+  them, and the strategies with bonuses are placed beside them
+  (`strategies::fit_beside`): no other rating moves. They are the `boosted` part
+  of the published file, by strategy and step, and the page reads them there
+  (`elo_page.with_bonuses`).
+- **The imaginary games.** Every fit here gives each entrant one win and one
+  loss that nobody played, so that no rating is infinite. For these they are
+  against the average strategy with the same bonuses, not the average of all.
+  Against the average of all, the imaginary games of all 24 entrants pulled on
+  the few tables that say how far Lv 5 is from no bonuses: on simulated tables
+  at 191 Elo a step, Lv 8 came out 590 above no bonuses instead of 764 from a
+  full run, and 334 from a quarter of one. The other way it is 768 and 779.
+  Each step as a whole also has one win and one loss against the step below.
+  A step that has not lost a real table to the one below is listed as "at
+  least" (`≥`), and so is every step above it.
+- **A window of their own.** `--keep-runs K` counts the newest K runs with
+  bonus tables apart from the newest K without, so a run of either kind drops
+  nothing of the other. `tools/elo_run.py play` plays both kinds, and with
+  `--bonuses` only this one: in a full run 240 tables a step in each six-player
+  setup and 720 in the duel, which seat each strategy 120 times at a step's
+  own tables.
+- **What the first two runs say** (2026-12-30, 3,600 tables). Each step's
+  bonuses won 67% to 90% of the tables against one step fewer, and on average
+  a level is worth 140 to 450 Elo over the one below. MoonshotMaven leads at
+  every level in the three six-player setups; in the duel LeapOfFaith leads at
+  Lv 5 to Lv 7 and CultureShock at Lv 8. LeapOfFaith won none of its 60 tables
+  at Lv 8 with the Diplomatic victory off, so it is listed there as "at most"
+  (`≤`). Margins are ±150 to ±280, so neighbours on the table are often not
+  told apart.
+- **The count on the page.** The line over the table counts these tables among
+  the simulated games while Cheating lists a level over Lv 4.
+- **What differs from a table without bonuses.** A seat with none is handed
+  what any seat at a Prince table is, nothing. The agents' forecast of who will
+  win has no fit for tables where seats have different bonuses
+  (`learned_clock`), so there every agent goes by its general one.
+
+These are ratings of self-play. How much a step is worth to a CIVVIS strategy
+in Civilization VI itself needs real games with `--agent-cheat-level`.
 
 ## Home: from the verification games alone
 
@@ -1038,7 +1101,7 @@ Prince's, and a dash until then:
 | Player | Cheat Lv | From |
 | --- | --- | --- |
 | Every CIVVIS AI strategy Civilization VI can test (`elo_page.TESTABLE`, above), played there yet or not | 0 | the benchmark's games (a lane's are its twin's) and T13's tables |
-| A strategy given AI bonuses | 1-4 | a hot seat table played with `--agent-cheat-level` (`docs/CIV6_HOTSEAT_HANDICAP.md`) |
+| A strategy given AI bonuses | 1-4 | under CIVVIS self-play, the bonus tables ([below](#the-strategies-with-an-ais-bonuses)); under Firaxis play, a hot seat table played with `--agent-cheat-level` (`docs/CIV6_HOTSEAT_HANDICAP.md`) |
 | Firaxis AI, Lv 4 Prince to Lv 8 Deity | 0-4 | every game against it |
 | An AI mod at each level (`elo_page.MODS`, named with the version played: Real Strategy v2.3.1, RHAI v3.2.8, RHAI v5.222 Beta, AI+ of 2019-03-15) | 0-6 | T12's games, T13's tables |
 | Either RHAI version with its AI-only bonuses taken out (`elo_page.MODS_AT_PRINCE`: RHAI v3.2.8 Fair, RHAI v5.222 Fair), at Prince, and at any other level it is rated at | 0-4 | the same |
@@ -1392,7 +1455,7 @@ appears under the civilization when LEVEL-PLAYER-VERSION runs out of room.
 
 Our own seat reads **Lv 4 (Prince) CIVVIS SwingVote** for
 `--victory diplomatic` (`strategies::live_seat_json`). The names go with the
-victory as they do in Hot Seat and on the ELO tables: MoonshotMaven for
+victory as they do in Hot Seat and on the ELO tables: MoonshotFactory for
 Science, CultureShock for Culture, LeapOfFaith for Religion, SwingVote for
 Diplomacy, SiegeTheDay for Domination, JackOfAllTrades for whichever is open.
 `tools/follow.py` reads

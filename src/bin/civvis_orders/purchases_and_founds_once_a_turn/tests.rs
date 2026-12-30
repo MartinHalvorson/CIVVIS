@@ -145,6 +145,7 @@ fn a_gold_purchase_of_an_item_counts_like_a_plot() {
                 t: "UNIT_TRADER".to_string(),
                 g: Some(130.0),
                 f: None,
+                ..StatePurchaseItem::default()
             }]),
             ..Default::default()
         }];

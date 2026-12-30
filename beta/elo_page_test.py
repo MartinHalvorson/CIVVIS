@@ -281,7 +281,7 @@ class Benchmark(unittest.TestCase):
         self.assertEqual((prince["now"]["games"], prince["now"]["bound"]), (2, "upper"))
         # And our agents, each from its own lane's games of that window
         # against the levels as just rated: the Science lane's one win in six
-        # at Deity puts MoonshotMaven level with it, and JackOfAllTrades,
+        # at Deity puts MoonshotFactory level with it, and JackOfAllTrades,
         # never beaten at Prince, is rated at least a little over it. With a
         # roster each has its handle; without one, its id.
         jack, moonshot = sorted(record["agents"], key=lambda agent: agent["id"])
@@ -290,8 +290,8 @@ class Benchmark(unittest.TestCase):
         self.assertEqual((moonshot["now"]["games"], moonshot["now"]["wins"], moonshot["now"]["bound"]), (window * 6, window, ""))
         self.assertEqual((jack["levels"], jack["now"]["bound"]), ([[4, 2, 2]], "lower"))
         self.assertGreater(jack["now"]["elo"], prince["now"]["elo"])
-        named = elo_page.firaxis(games, points, {"moonshot": {"name": "MoonshotMaven", "tilt": "Science"}})["agents"]
-        self.assertEqual({(a["id"], a["name"], a["tilt"]) for a in named}, {("moonshot", "MoonshotMaven", "Science"), ("jack", "jack", "")})
+        named = elo_page.firaxis(games, points, {"moonshot": {"name": "MoonshotFactory", "tilt": "Science"}})["agents"]
+        self.assertEqual({(a["id"], a["name"], a["tilt"]) for a in named}, {("moonshot", "MoonshotFactory", "Science"), ("jack", "jack", "")})
         self.assertIsNone(elo_page.firaxis([], points))
 
 
@@ -302,7 +302,7 @@ class Seats(unittest.TestCase):
 
     LEVELS = [{"level": 8, "now": {"elo": 1500.0, "margin": 60}}, {"level": 5, "now": {"elo": 900.0, "margin": 80}},
               {"level": 4, "now": None}]
-    NAMES = {"holy": {"name": "LeapOfFaith", "tilt": "Religion"}, "moonshot": {"name": "MoonshotMaven", "tilt": "Science"}}
+    NAMES = {"holy": {"name": "LeapOfFaith", "tilt": "Religion"}, "moonshot": {"name": "MoonshotFactory", "tilt": "Science"}}
 
     @staticmethod
     def games(twin: str, level: int, wins: int, played: int) -> list[dict]:
@@ -1041,7 +1041,8 @@ class Scoreboard(unittest.TestCase):
 
     def test_older_tournament_handles_match_the_current_roster(self):
         roster = elo_page.ranks.roster(ROOT)
-        for old, key in (("ProdMaxxer", "foundry"), ("TouristTrap", "tourist"), ("HolyRoller", "holy")):
+        for old, key in (("ProdMaxxer", "foundry"), ("TouristTrap", "tourist"), ("HolyRoller", "holy"),
+                         ("MoonshotMaven", "moonshot")):
             current = roster[key]["name"]
             self.assertEqual(elo_page.tournament_handle(old), current)
             self.assertEqual(elo_page.tournament_handle(current), current)
@@ -1718,6 +1719,35 @@ class Readings(unittest.TestCase):
         # The Diplomatic-off reading still holds only its own.
         self.assertEqual(record["setups"]["continents6_no_diplo"]["firaxis"]["games"], 18)
 
+    def test_a_strategy_with_bonuses_is_a_row_at_each_level_self_play_rated_it(self):
+        # Operator 2026-12-30: "we should test and rank our top CIVVIS
+        # strategies at higher cheat levels too".
+        root = self.tree(1000.0, 1300.0)
+        rating = lambda elo, wins: {"elo": elo, "sd": 20.0, "margin95": 39.0, "games": 120, "wins": wins, "bound": ""}  # noqa: E731
+        boosted = {"tables": 480, "runs": [{"run": "2026-12-28-aaaaaaa", "tables": 240}, {"run": "2026-12-30-bbbbbbb", "tables": 240}],
+                   "ratings": {"jack": {"1": rating(1500.0, 20), "4": rating(2100.0, 60)},
+                               # No row of the table, with bonuses or without.
+                               "forward": {"4": rating(2200.0, 70)}}}
+        (root / "data/strategy_elo_continents6.json").write_text(json.dumps({
+            "tables": 60, "players": 6, "setup": "continents6", "runs": [{"run": "2026-12-29-ccccccc", "tables": 60}], "boosted": boosted,
+            "ratings": {"jack": {"elo": 1400.0, "sd": 10.0, "margin95": 20.0, "games": 60, "wins": 10}}}), encoding="utf-8")
+        (root / "data/strategy_elo_continents6_history.json").write_text(
+            json.dumps({"points": [point("2026-12-29T00:00:00Z", jack=(1400.0, 20, ""))]}), encoding="utf-8")
+        board = self.record(root, self.games(True))["scoreboard"]
+        rows = {row["player"]: row for row in board["rows"] if row["kind"] == "agent" and row["id"] == "jack"}
+        self.assertEqual(set(rows), {f"{level} CIVVIS jack" for level in ("Lv 4 (Prince)", "Lv 5 (King)", "Lv 8 (Deity)")})
+        deity = rows["Lv 8 (Deity) CIVVIS jack"]
+        self.assertEqual((deity["cheat"], deity["version"]), (4, {"self": "20261230"}))
+        self.assertEqual(deity["self"]["continents6"], {"elo": 2100.0, "margin": 39.0, "bound": "", "games": 120, "wins": 60})
+        # The other play and the other columns have none, and the strategy
+        # without bonuses keeps its own figure and its own day.
+        self.assertEqual([deity["elo"][key] for key in elo_page.SCOREBOARD], [None] * 4)
+        self.assertEqual([key for key, figure in deity["self"].items() if figure], ["continents6"])
+        self.assertEqual((rows["Lv 4 (Prince) CIVVIS jack"]["self"]["continents6"]["elo"],
+                          rows["Lv 4 (Prince) CIVVIS jack"]["version"]["self"]), (1400.0, "20261229"))
+        self.assertFalse([row for row in board["rows"] if row.get("id") == "forward"])
+        self.assertEqual([(column["self"] or {}).get("boosted") for column in board["columns"]], [480, None, None, None])
+
     def test_each_published_setup_is_a_reading_of_its_own(self):
         # Operator 2026-11-27: "6p Continents Online (Diplo off, Diplo on,
         # science, culture, religion, diplomacy, domination, score) , 2P
@@ -2052,7 +2082,8 @@ class TheLevelsAreToldApart(unittest.TestCase):
     def test_elo_history_legend_and_table_include_playbooks_and_level_bonuses(self):
         for key in ("holy", "tourist", "moonshot", "swing", "siege", "jack", "forward", "foundry", "tally", "stock", "oldguard", "wheels"):
             self.assertIn(f"{key}: ", PAGE)
-        for former in ("formerly HolyRoller", "formerly TouristTrap", "formerly ProdMaxxer"):
+        for former in ("formerly HolyRoller", "formerly TouristTrap", "formerly ProdMaxxer",
+                       "formerly MoonshotMaven"):
             self.assertIn(former, PAGE)
         self.assertIn("const lineNote = (line) =>", PAGE)
         self.assertIn('li.title = line.name + (note ? " \\u2014 " + note : "") + " Hover to preview, click to pin.";', PAGE)

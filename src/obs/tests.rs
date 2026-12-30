@@ -3246,6 +3246,7 @@ fn a_finished_game_sends_every_civilization_s_history_on_one_turn_axis() {
             "faith",
             "gold",
             "cities",
+            "score",
         ] {
             assert_eq!(
                 player[key].as_array().map(Vec::len),
@@ -3253,6 +3254,11 @@ fn a_finished_game_sends_every_civilization_s_history_on_one_turn_axis() {
                 "{key}: {player}"
             );
         }
+        let scores = player["score"].as_array().unwrap();
+        assert!(
+            scores.iter().any(Value::is_i64),
+            "a score by turn: {player}"
+        );
     }
 }
 

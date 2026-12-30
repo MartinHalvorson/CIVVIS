@@ -36,13 +36,13 @@ class RatingRun(unittest.TestCase):
 
     def test_every_table_is_played_under_the_label_and_a_quarter_is_a_quarter(self):
         full, quarter = elo_run.plays("x", 1, 1), elo_run.plays("x", 4, 1)
-        for flag in ("--add-games", "--add-rung-games"):
+        for flag in ("--add-games", "--add-rung-games", "--add-bonus-games"):
             self.assertEqual(sum(count(s, flag) for s in full), 4 * sum(count(s, flag) for s in quarter))
         for step in full:
             self.assertEqual(step[step.index("--run") + 1], "x")
 
     def test_every_setup_seats_as_many_players(self):
-        steps = [step for step in elo_run.plays("x", 1, 1) if "--setup" in step]
+        steps = [step for step in elo_run.plays("x", 1, 1) if "--setup" in step and "--add-games" in step]
         self.assertEqual({(step[1][:-len(step[1].lstrip("abcdefghijklmnopqrstuvwxyz"))], count(step, "--add-games"))
                           for step in steps}, {("continents", 720), ("pangaea", 2160)})
 
@@ -51,12 +51,26 @@ class RatingRun(unittest.TestCase):
         # them says only that our agents stand above it.
         source = (elo_run.ROOT / "src/strategies.rs").read_text(encoding="utf-8")
         for step in elo_run.plays("x", 1, 1):
-            if "--setup" in step:
+            if "--setup" in step and "--add-games" in step:
                 rungs = step[step.index("--rungs") + 1].split(",")
                 self.assertEqual(rungs, ["emperor", "immortal", "deity"])
                 self.assertEqual(count(step, "--add-rung-games"), 240)
                 for rung in rungs:
                     self.assertIn(f'("{rung}"', source)
+
+    def test_the_site_s_columns_rate_the_strategies_with_bonuses(self):
+        steps = elo_run.bonus_plays("x", 1, 1)
+        self.assertEqual([step for step in elo_run.plays("x", 1, 1) if "--add-bonus-games" in step], steps)
+        self.assertEqual([scope(step) for step in steps], [f"strategy_elo_{name}" for name in elo_run.WITH_BONUSES])
+        # Those the page reads its four columns at, its nearest fit for the duel.
+        page = (elo_run.ROOT / "beta/elo_page.py").read_text(encoding="utf-8")
+        columns = re.findall(r'"(\w+)"', re.search(r"^SCOREBOARD = \((.*)\)", page, re.M)[1])
+        self.assertEqual(columns[:3], elo_run.WITH_BONUSES[:3])
+        self.assertIn(f'"{columns[3]}": ("duel", "{elo_run.WITH_BONUSES[3]}")', page)
+        # A step seats every strategy 120 times with it, whoever many sit down.
+        self.assertEqual({(step[1], count(step, "--add-bonus-games")) for step in steps},
+                         {("continents6", 240), ("continents6-no-diplo", 240), ("continents6-no-diplo-religion", 240),
+                          ("pangaea2-no-religion", 720)})
 
     def test_the_rater_knows_every_setup_and_flag(self):
         source = (elo_run.ROOT / "src/bin/strategy_elo.rs").read_text(encoding="utf-8")

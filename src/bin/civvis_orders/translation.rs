@@ -742,6 +742,9 @@ impl Bridge<'_> {
     fn trade(&self, player: usize, offer: &DealItems, request: &DealItems) -> Option<Order> {
         let game = &self.mirror.game;
         let seat = &self.state.seat;
+        if seat.no_trading_all == Some(true) {
+            return None;
+        }
         let touches_gold = offer.gold > 0.0
             || offer.gold_per_turn > 0.0
             || request.gold > 0.0
@@ -765,6 +768,34 @@ impl Bridge<'_> {
                         .get(res.as_str())
                         .is_some_and(|spec| spec.class == "strategic")
                 })
+        {
+            return None;
+        }
+        if seat.no_trading_luxuries == Some(true)
+            && offer
+                .resources
+                .keys()
+                .chain(request.resources.keys())
+                .any(|res| {
+                    game.rules
+                        .resources
+                        .get(res.as_str())
+                        .is_some_and(|spec| spec.class == "luxury")
+                })
+        {
+            return None;
+        }
+        if seat.no_trading_greatworks == Some(true)
+            && (!offer.great_works.is_empty() || !request.great_works.is_empty())
+        {
+            return None;
+        }
+        if seat.no_trading_agreements == Some(true) && (offer.open_borders || request.open_borders)
+        {
+            return None;
+        }
+        if seat.no_trading_cities == Some(true)
+            && (!offer.cities.is_empty() || !request.cities.is_empty())
         {
             return None;
         }
