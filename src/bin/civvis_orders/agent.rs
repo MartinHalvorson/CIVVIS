@@ -1,6 +1,7 @@
 //! Which agent plays the seat: the victory it aims at and the genes it plays with.
 
 use civvis::ai::AdvancedAi;
+use civvis_foundation::fast_map::FastSet;
 
 use super::*;
 
@@ -226,6 +227,7 @@ pub(super) fn forced_live_treatments(forced: &[String]) -> Result<Vec<&'static s
     // duplicate handling still follow the explicit caller order.
     let mut deployment = None;
     let mut selected = Vec::new();
+    let mut named = FastSet::default();
     let mut already_deployed = Vec::new();
     for treatment in forced {
         let tag = match civvis::ai::gene(treatment).map(|gene| gene.tag) {
@@ -246,7 +248,7 @@ pub(super) fn forced_live_treatments(forced: &[String]) -> Result<Vec<&'static s
                         .get_or_insert_with(civvis::ai::gene_ledger::deployment_treatments)
                         .contains(&tag)
                 {
-                    if !already_deployed.contains(&tag) {
+                    if named.insert(tag) {
                         already_deployed.push(tag);
                     }
                     continue;
@@ -264,7 +266,7 @@ pub(super) fn forced_live_treatments(forced: &[String]) -> Result<Vec<&'static s
                 ));
             }
         };
-        if !selected.contains(&tag) {
+        if named.insert(tag) {
             selected.push(tag);
         }
     }
