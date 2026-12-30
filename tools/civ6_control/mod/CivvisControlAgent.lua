@@ -40695,7 +40695,7 @@ local function settleTurn(player, pid, turn, playFallback)
 				local late = cfg.SoloEmbedded == true and turn >= CivvisFrames.GROUND_LOOKS_TO;
 				if late and (not CivvisFrames.strikesSettled(turn)
 						or (CivvisFrames.pendingSpend and not CivvisFrames.spendingSettled(pid))) then return false; end
-				if not late or CivvisSolo.hopeful(player, pid, turn) then
+				if not late or CivvisSolo.hopeful == nil or CivvisSolo.hopeful(player, pid, turn) then
 					CivvisFrames.begin(player, pid, turn, "strike", true);
 					return false;
 				end
