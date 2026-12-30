@@ -75,7 +75,10 @@ fn prepare(
     mut orders: Vec<Order>,
 ) -> (Option<&'static str>, Vec<Order>) {
     let note = continuation.prepare(state, &mut orders);
-    (note, super::super::defer_governor_followups(orders).0)
+    (
+        note,
+        super::super::defer_governor_followups(orders, false).0,
+    )
 }
 
 #[test]

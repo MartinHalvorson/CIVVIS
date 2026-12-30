@@ -203,3 +203,58 @@ fn ready_upgrade_projection_unlocks_campaign_appraisal_and_funds_wave() {
         "wave modernization upgrades standing Archers to Crossbowmen before discretionary buys"
     );
 }
+
+#[test]
+fn peaceful_committed_science_seat_stays_on_lane_until_war_or_campaign() {
+    let (mut g, cid, home_pos, _rival_pos) = neighbour_board();
+    g.players[0].techs.insert(name!("archery"));
+    g.players[0].civics.insert(name!("political_philosophy"));
+    g.players[0].research = Some("machinery".to_string());
+    let mach_cost = g.tech_cost("machinery");
+    g.players[0].research_progress = (mach_cost - 9.0).max(0.0);
+    g.players[0].gold = 760.0;
+    g.players[0].gold_per_turn = 22.0;
+
+    let ring: Vec<Pos> = g
+        .wdisk(home_pos, 1)
+        .into_iter()
+        .filter(|p| *p != home_pos)
+        .collect();
+    g.spawn_test_unit("archer", 0, home_pos);
+    g.spawn_test_unit("archer", 0, ring[0]);
+
+    let sci_plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    };
+    let archer_name = name!("archer");
+    let archer_spec = g.rules.units[archer_name].clone();
+
+    let mut sci_ai = AdvancedAi::targeting(VictoryTarget::Science);
+    sci_ai.enable_timing_push_upgrade_wave();
+    assert_eq!(
+        sci_ai.timing_push_prebuild_value(
+            &g,
+            0,
+            PrebuildOffer {
+                cid,
+                unit: archer_name,
+                spec: &archer_spec,
+                build_turns: 2.0,
+                plan: &sci_plan,
+            },
+        ),
+        0.0,
+        "peaceful Science seat does not divert queues into peacetime invasion pre-builds"
+    );
+    assert_eq!(sci_ai.timing_push_upgrade_gold_held(&g, 0), 0.0);
+    assert_eq!(sci_ai.timing_push_civic_goal(&g, 0), None);
+
+    // Once war breaks out against the major rival, the Science seat holds upgrade Gold for defense.
+    g.at_war.insert((0, 1));
+    assert!(sci_ai.timing_push_upgrade_gold_held(&g, 0) > 100.0);
+}

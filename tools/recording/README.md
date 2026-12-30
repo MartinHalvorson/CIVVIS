@@ -55,6 +55,14 @@ python3 tools/recording/series_video.py TAG --series 5 --game 7 --score 3-3
 python3 tools/recording/series_video.py TAG --series 5 --game 7 --score 3-3 --minutes 5
 ```
 
+The turn box shows **Series 5 Game 7** in this example. Keep both numbers
+when a game resumes from a save. The score beside them changes at the result.
+
+For a live Global View, write `{"label":"Series 5 Game 7"}` to a file in the
+mirror's folder using the same two numbers. Set `CIVVIS_TOURNAMENT_FILE`
+to its path for the follower process. The turn box shows that label on
+the Mode row. Use a separate file per match so other tables keep their own names.
+
 `--score` is the series before the game, CIVVIS first. The second line makes only the
 first minutes, to look at. The video goes to `Desktop/Series 5` under the series' title,
 with a description and chapters beside it. It is 4K without sound, about 3.5 GB an hour.

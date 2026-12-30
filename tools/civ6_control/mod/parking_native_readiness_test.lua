@@ -133,6 +133,14 @@ park, calls, events, reads, env = fixture({off, hot}, {hot});
 env.CivvisQueue.parkingClosedTurn = 153;
 assert(park(true) == 0 and next(calls) == nil and #events == 0);
 
+-- A rival's turn is handed over: the game core ends the moves that are left. The
+-- turn before it does not count.
+park, calls, events, reads, env = fixture({off, hot}, {hot});
+env.CivvisQueue.handedOverTurn = 153;
+assert(park(true) == 0 and next(calls) == nil and #events == 0, "parked after the handover");
+env.CivvisQueue.handedOverTurn = 152;
+assert(park(true) > 0 and calls[90] > 0, "last turn's handover stopped this turn's parking");
+
 -- Exercise the actual begin/end event methods. End must close parking
 -- even with no request-timing record. Begin can release the same turn.
 local endFirst = assert(source:find("CivvisQueue.onLocalTurnEnd = function()", 1, true));

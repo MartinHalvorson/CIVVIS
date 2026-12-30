@@ -12,7 +12,13 @@
 //! the free seats leave that place to it and share out the others, from the last
 //! seat on. Among five players or more a second seat on Diplomacy comes third: in
 //! 30,000 tournament games one won 18% beside a first and one on Religion, a free
-//! seat 12%. Without such a player nothing changes.
+//! seat 12%.
+//!
+//! **Beside any named player nobody free plays for Culture** (2026-12-30). The named
+//! ones go to war with whoever leads that race (`culture_leader_war.rs`), and a free
+//! seat on it lost what they saved. It plays for Diplomacy instead, whoever else
+//! does, and for Science where Diplomacy is closed. A table of free seats splits the
+//! races as before.
 //!
 //! **In a person's chair** a free seat plays for Diplomacy. The others there are
 //! computers with the level's bonuses, and the split dealt it a race by the number
@@ -50,10 +56,14 @@ impl AdvancedAi {
         pid: usize,
         majors: usize,
     ) -> Option<VictoryTarget> {
-        use VictoryTarget::{Culture, Diplomacy, Religion};
+        use VictoryTarget::{Culture, Diplomacy, Religion, Science};
         let rules = &g.victory_conditions;
         if !rules.diplomatic {
-            return None;
+            return (rules.science
+                && !g.is_human_seat(pid)
+                && self.leaves_the_culture_race(pid)
+                && Self::split_opening(g, pid, majors) == Some(Culture))
+            .then_some(Science);
         }
         if g.is_human_seat(pid) {
             return (!self.is_played_for(pid, Diplomacy)).then_some(Diplomacy);
@@ -71,7 +81,9 @@ impl AdvancedAi {
             }
         }
         if races.len() == open {
-            return None;
+            return (Self::split_opening(g, pid, majors) == Some(Culture)
+                && self.leaves_the_culture_race(pid))
+            .then_some(Diplomacy);
         }
         races.retain(|race| rules.is_enabled(race.as_str()));
         let free_after = self
@@ -84,7 +96,19 @@ impl AdvancedAi {
             .get(free_after)
             .copied()
             .filter(|race| *race != Religion || Self::may_found(g, pid, majors))
-            .or(rules.culture.then_some(Culture))
+            .or(if self.leaves_the_culture_race(pid) {
+                Some(Diplomacy)
+            } else {
+                rules.culture.then_some(Culture)
+            })
+    }
+
+    /// Whether a named player is at the table. It fights whoever leads the Culture
+    /// race ([`AdvancedAi::answers_an_ordinary_leader`]), a free seat too.
+    fn leaves_the_culture_race(&self, pid: usize) -> bool {
+        let mut seats = self.line_up.iter().enumerate();
+        self.plays_planning_rules()
+            && seats.any(|(seat, plan)| seat != pid && matches!(plan, SeatPlan::PlaysFor(_)))
     }
 }
 

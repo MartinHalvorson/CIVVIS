@@ -1455,12 +1455,12 @@ class Testable(unittest.TestCase):
     in the simulator alone, and no Elo table lists one."""
 
     #: The roster on 2026-12-23: the six a Civilization VI seat is rated as,
-    #: and the five of the simulator alone. HammerTime joined after the last
+    #: and the six of the simulator alone. RunUpTheScore joined after the last
     #: rating run, so the published fits do not have to know it yet.
     SEATED = {"moonshot", "tourist", "holy", "swing", "siege", "jack"}
     SIMULATOR = {"forward": "ForwardSettle", "stock": "ByTheBook", "oldguard": "OldGuard", "wheels": "TrainingWheels",
-                 "foundry": "HammerTime"}
-    UNRATED = set()
+                 "foundry": "HammerTime", "tally": "RunUpTheScore"}
+    UNRATED = {"tally"}
 
     def test_the_testable_strategies_are_the_ones_a_civilization_vi_seat_is_rated_as(self):
         self.assertEqual(elo_page.TESTABLE, {*elo_page.TWINS.values(), elo_page.ADAPTIVE})
@@ -2079,7 +2079,7 @@ class TheLevelsAreToldApart(unittest.TestCase):
         self.assertEqual(PAGE.count("Two scales, not to be compared: "), 2)
 
     def test_elo_history_legend_and_table_include_playbooks_and_level_bonuses(self):
-        for key in ("holy", "tourist", "moonshot", "swing", "siege", "jack", "forward", "foundry", "stock", "oldguard", "wheels"):
+        for key in ("holy", "tourist", "moonshot", "swing", "siege", "jack", "forward", "foundry", "tally", "stock", "oldguard", "wheels"):
             self.assertIn(f"{key}: ", PAGE)
         for former in ("formerly HolyRoller", "formerly TouristTrap", "formerly ProdMaxxer"):
             self.assertIn(former, PAGE)

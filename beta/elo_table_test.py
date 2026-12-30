@@ -700,6 +700,9 @@ class Drawn(unittest.TestCase):
         guide_text = self.dev.evaluate("document.querySelector('.fair-elo-guide').textContent")
         for former in ("HolyRoller", "TouristTrap", "ProdMaxxer"):
             self.assertIn(former, guide_text)
+        table_js = (BETA / "scoreboard" / "table.js").read_text(encoding="utf-8")
+        self.assertIn("tally: ", table_js)
+        self.assertIn("RunUpTheScore", table_js)
         self.assertIn("Scale of Cheating 0 (none)", read["titles"][3][2])
         self.assertIn("Real Strategy v2.3.1 makes no AI-only rules changes", read["titles"][3][2])
         # No star is no bonus: the cell says "(none)", a little faint
@@ -881,7 +884,7 @@ class Drawn(unittest.TestCase):
             [deity_i] = [i for i, row in enumerate(cheating["rows"]) if row[2] == "Lv 8 (Deity) Firaxis"]
             self.assertEqual(cheating["titles"][deity_i][4],
                              "Lv 8 (Deity) Firaxis · 6P Continents, Diplomatic victory off, CIVVIS self-play: ≥2150; "
-                             "the simulator’s stand-in for it, our agent with Deity’s handicap; Lv 4 (Prince) won none there, so it could be far higher")
+                             "the simulator’s stand-in for it, a CIVVIS agent with Deity’s handicap; Lv 4 (Prince) won none there, so it could be far higher")
 
     def test_home_s_switch_swaps_the_same_table_to_civvis_self_play(self):
         # Operator 2026-12-10: "we should expand the first table with an
@@ -922,7 +925,7 @@ class Drawn(unittest.TestCase):
                                                "±30 (95% interval 1807–1867); won 250 of 400 self-play tables (read at the 6P Continents, "
                                                "Diplomatic victory off self-play fit, the nearest one played)")
         self.assertEqual(read["titles"][2][3], "Lv 4 (Prince) Firaxis · 6P Continents, every victory on, CIVVIS self-play: the simulator’s "
-                                               "stand-in for it, our agent with Prince’s handicap, held at 1000: the baseline every other "
+                                               "stand-in for it, a CIVVIS agent with Prince’s handicap, held at 1000: the baseline every other "
                                                "figure is measured from")
         self.assertEqual(read["titles"][5][4], "Lv 4 (Prince) Human Dev · 6P Continents, Diplomatic victory off, CIVVIS self-play: plays no CIVVIS self-play")
         self.assertEqual(read["titles"][3][3], "Lv 4 (Prince) CIVVIS MoonshotMaven · 6P Continents, every victory on, CIVVIS self-play: not rated there yet")
@@ -943,7 +946,9 @@ class Drawn(unittest.TestCase):
         self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
         cheating = self.dev.evaluate(self.FAIR_READ)
         self.assertEqual((cheating["title"], cheating["scale"]), ("ELO Leaderboard: Civ 6 AI", "CIVVIS self-play · non-cheating and cheating"))
-        self.assertEqual(len(cheating["rows"]), 9 + 4 + 1 + 5 + 5 + 4)
+        # Not the strategy with bonuses, which only Firaxis play has rated.
+        self.assertEqual(len(cheating["rows"]), 9 + 4 + 5 + 5 + 4)
+        self.assertNotIn("Lv 6 (Emperor) CIVVIS LeapOfFaith Religion", [row[2] for row in cheating["rows"]])
         self.dev.evaluate("document.querySelector('[data-fair-check=cheat]').click()")
         # A column with nothing rated in the play switched to gives the
         # ranking to the one the page opens on: the duel is Firaxis play's alone.
@@ -1051,7 +1056,7 @@ class Drawn(unittest.TestCase):
                 self.assertFalse(drawn[at]["hidden"], (page, when))
         self.assertEqual((home[0]["sorted"], home[0]["title"], len(home[0]["rows"])), (["continents6_no_diplo"], "ELO Leaderboard: Civ 6 no-cheat AI", 9))
         self.assertEqual((home[1]["sorted"], home[1]["title"], home[1]["play"], len(home[1]["rows"])),
-                         (["continents6"], "ELO Leaderboard: Civ 6 AI", ["self"], 9 + 4 + 1 + 5 + 5 + 4 + 1))
+                         (["continents6"], "ELO Leaderboard: Civ 6 AI", ["self"], 9 + 4 + 5 + 5 + 4 + 1))
         self.assertEqual({page: drawn[0]["named"] for page, drawn in read.items()},
                          {"home": "home-elo-title", "tournaments": "tour-elo-title", "elo": "elo-leaderboard-title"})
         self.assertEqual(self.dev.console, [])
@@ -1210,6 +1215,96 @@ class Drawn(unittest.TestCase):
         for bg in bgs:
             self.assertNotIn(bg, ("rgba(0, 0, 0, 0)", "transparent"))
         self.assertEqual(self.dev.console, [])
+
+    LEVELS = """(() => {
+      const box = document.querySelector('[data-fair-levels]');
+      return {hidden: box.hidden || !box.offsetHeight, names: [...box.querySelectorAll('label')].map(l => l.textContent.trim()),
+              on: [...box.querySelectorAll('input')].filter(i => i.checked).map(i => i.dataset.fairLevel),
+              titles: [...box.querySelectorAll('label')].map(l => l.title),
+              fits: box.scrollWidth <= box.clientWidth && [...box.children].every(l => l.getBoundingClientRect().right <= innerWidth)};
+    })()"""
+
+    def toggle(self, *checks: str) -> dict:
+        """Click each check, a kind of player's or a level's, and read the table."""
+        for check in checks:
+            kind = "level" if check.isdigit() else "check"
+            self.dev.evaluate("document.querySelector('[data-fair-%s=\"%s\"]').click()" % (kind, check))
+        return self.dev.evaluate(self.FAIR_READ)
+
+    def test_cheating_opens_a_check_for_each_level(self):
+        # Operator 2026-12-30: "we should also allow users to select the cheat
+        # levels they want to include, when cheating filter is selected. they
+        # can include Lv4 (prince) through lv 8 (deity). and check or uncheck
+        # any of them. these checking options can just pop up if cheating is
+        # selected on civvis.ai".
+        every = ["Lv 4 (Prince)", "Lv 5 (King)", "Lv 6 (Emperor)", "Lv 7 (Immortal)", "Lv 8 (Deity)"]
+        level = lambda row: re.match(r"Lv (\d+)", row[2])[1]  # noqa: E731
+        for page in PAGES:
+            opened = self.scored(page=page)
+            self.assertTrue(self.dev.evaluate(self.LEVELS)["hidden"], page)
+            both = self.toggle("cheat")
+            shown = self.dev.evaluate(self.LEVELS)
+            self.assertEqual((shown["hidden"], shown["names"], shown["on"], shown["fits"]), (False, every, list("45678"), True), page)
+            self.assertIn("Players at Prince that still have AI bonuses of their own, such as RomanHoliday\u2019s AI Rework (RHAI)", shown["titles"][0])
+            self.assertTrue(shown["titles"][4].startswith("Deity (4 steps): +40% Science/Culture/Faith"), shown["titles"][4])
+            fair_rhai_tips = self.dev.evaluate(
+                "[...document.querySelectorAll('.fair-elo-table tbody tr[data-mod] td.is-ident')]"
+                ".filter((td) => td.textContent.includes('RHAI') && td.textContent.includes('Fair'))"
+                ".map((td) => td.title)"
+            )
+            self.assertTrue(fair_rhai_tips, page)
+            for tip in fair_rhai_tips:
+                self.assertIn("Fair variant: AI-only bonuses removed", tip)
+            # Unchecked, a level takes its players with bonuses off the table
+            # and nobody else: Prince's keep the ones who have none.
+            without = self.toggle("4", "7")
+            self.assertEqual([row[2] for row in without["rows"]],
+                             [row[2] for row in both["rows"] if row[3] == self.NONE or level(row) in "568"], page)
+            self.assertEqual((without["title"], without["scale"]),
+                             ("ELO Leaderboard: Civ 6 AI", "Firaxis play · non-cheating and cheating at Lv 5, Lv 6 and Lv 8"))
+            # One level by itself, the strategies with bonuses among it.
+            alone = self.toggle("fair", "5", "8")
+            self.assertEqual({level(row) for row in alone["rows"]}, {"6"})
+            self.assertEqual(alone["rows"][0][:4], ["is-agent", "1", "Lv 6 (Emperor) CIVVIS LeapOfFaith Religion", "★★"])
+            self.assertEqual(alone["scale"], "Firaxis play · cheating at Lv 6")
+            # No level: the page says what to check, and names no cheating table.
+            none = self.toggle("6")
+            says = "document.querySelector('[data-fair-empty-says]').textContent"
+            self.assertEqual((none["rows"], none["empty"], none["title"]), ([], True, "ELO Leaderboard: Civ 6 no-cheat AI"))
+            self.assertEqual(self.dev.evaluate(says), "Check a cheating level to list players.")
+            self.assertEqual(self.toggle("fair")["rows"], opened["rows"])
+            # The levels picked are kept while Cheating is off, and hidden.
+            self.toggle("8", "cheat")
+            self.assertTrue(self.dev.evaluate(self.LEVELS)["hidden"])
+            again = self.toggle("cheat")
+            self.assertEqual(self.dev.evaluate(self.LEVELS)["on"], ["8"])
+            self.assertEqual({level(row) for row in again["rows"] if row[3] != self.NONE}, {"8"})
+            # The offer to compare with King to Deity lists all of them again.
+            self.toggle("cheat")
+            self.dev.evaluate("document.querySelector('[data-fair-show-cheat]').click()")
+            self.assertEqual(self.dev.evaluate(self.FAIR_READ)["rows"], both["rows"])
+            self.assertEqual(self.dev.evaluate(self.LEVELS)["on"], list("45678"))
+            self.assertEqual(self.dev.console, [])
+        # On a phone the checks take the lines they need and widen nothing.
+        self.scored(width=360)
+        self.toggle("cheat")
+        narrow = self.dev.evaluate(self.LEVELS)
+        self.assertEqual((narrow["hidden"], narrow["fits"]), (False, True))
+        self.assertFalse(self.dev.evaluate(self.FAIR_READ)["page_wide"])
+
+    def test_a_level_past_deity_gets_a_check_once_a_player_there_is_rated(self):
+        record = elo_record()
+        board = record["scoreboard"]
+        holy = next(r for r in board["rows"] if r["kind"] == "agent" and r["cheat"] == 2)
+        board["rows"].append({**holy, "cheat": 6, "player": "Lv 10 (Deity+2) CIVVIS LeapOfFaith"})
+        path = self.stage / "home-past.html"
+        path.write_text(elo_page.fill(PAGES["home"], record), encoding="utf-8")
+        self.pages["home", "past"] = path.as_uri()
+        self.scored("past")
+        self.toggle("cheat")
+        self.assertEqual(self.dev.evaluate(self.LEVELS)["names"][5:], ["Lv 10 (Deity+2)"])
+        self.assertIn("Lv 10 (Deity+2) CIVVIS LeapOfFaith Religion", [row[2] for row in self.dev.evaluate(self.FAIR_READ)["rows"]])
+        self.assertNotIn("Lv 10 (Deity+2) CIVVIS LeapOfFaith Religion", [row[2] for row in self.toggle("10")["rows"]])
 
     def test_bonus_comparison_hint_shows_until_cheating_is_checked(self):
         for page in PAGES:

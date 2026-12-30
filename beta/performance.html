@@ -1334,7 +1334,7 @@
          is says itself when a pointer is held over it, and what the figures
          count is under "How it is counted", closed until it is pressed. -->
     <p class="intro">
-      Faster simulation lets CIVVIS build and test smarter <cite>Civilization VI</cite> AI across millions of games. Compare human play, Civ VI automation, and our simulator.
+      Faster simulation lets CIVVIS build and test smarter <cite>Civilization VI</cite> AI across millions of games. Compare human play, Civ VI automation, and CIVVIS&#8217;s simulator.
     </p>
     <span id="intro-read" hidden></span>
 
@@ -1551,7 +1551,7 @@
                 <span class="speed-dot" aria-hidden="true"></span>
                 <span class="speed-label">
                   <b class="speed-name">Reasonable Local <span>Hardware Scale-up</span> <span>Theoretical</span></b>
-                  <small class="speed-what">Hardware of our own, scaled up within reason past the one M5 Max. Theoretical: a calculation, nothing has run on it.</small>
+                  <small class="speed-what">CIVVIS&#8217;s own hardware, scaled up within reason past the one M5 Max. Theoretical: a calculation, nothing has run on it.</small>
                   <span class="speed-read"><b data-speed="time"></b> <i data-speed="times"></i></span>
                   <small class="speed-second" data-speed="second" hidden></small>
                   <small class="speed-goal"><span data-speed="by"></span> M5 Max theoretical</small>
@@ -1571,7 +1571,7 @@
                 <span class="speed-dot" aria-hidden="true"></span>
                 <span class="speed-label">
                   <b class="speed-name">Hyperscale</b>
-                  <small class="speed-what">Many machines past our own, playing at once, from where the hardware scale-up ends.</small>
+                  <small class="speed-what">Many machines past CIVVIS&#8217;s own, playing at once, from where the hardware scale-up ends.</small>
                   <span class="speed-read"><b title="Many orders of magnitude">Many OOMs</b></span>
                 </span>
               </li>
@@ -1756,7 +1756,7 @@
         <p class="perf-speed-lede" id="perf-speed-lede"></p>
         <div class="perf-tiles perf-speed-tiles" id="perf-speed-tiles"></div>
         <details class="res-kind res-fold" id="perf-games">
-          <summary><h3 class="res-kind-title">One game at a time</h3> <span class="res-fold-say" id="perf-games-say"></span></summary>
+          <summary title="Expand single-game latency comparison across human play, automated Civ VI, and the CIVVIS simulator"><h3 class="res-kind-title">One game at a time</h3> <span class="res-fold-say" id="perf-games-say"></span></summary>
           <div class="res-scroll perf-sum-scroll">
             <table class="rank-table perf-sum-table" id="perf-games-table">
               <thead>
@@ -1771,7 +1771,7 @@
           </div>
         </details>
         <details class="res-kind res-fold" id="perf-throughput" hidden>
-          <summary><h3 class="res-kind-title">One machine, every core: experimental and theoretical throughput</h3> <span class="res-fold-say" id="perf-throughput-say"></span></summary>
+          <summary title="Expand single-machine all-core throughput benchmarks (measured runs vs. theoretical scaling)"><h3 class="res-kind-title">One machine, every core: experimental and theoretical throughput</h3> <span class="res-fold-say" id="perf-throughput-say"></span></summary>
           <p class="rank-sub">Experimental is a run. Theoretical is a calculation, not a run.</p>
           <div class="res-scroll perf-sum-scroll">
             <table class="rank-table perf-sum-table" id="perf-throughput-table">
@@ -1798,7 +1798,7 @@
              of playing, and the age is counted on the day the page is
              read. -->
         <details class="res-kind res-fold" id="perf-processors" hidden>
-          <summary><h3 class="res-kind-title">Processor by processor: the benchmarks, measured and worked out</h3> <span class="res-fold-say" id="perf-processors-say"></span></summary>
+          <summary title="Expand per-CPU single-core and all-core simulator throughput benchmarks and estimates"><h3 class="res-kind-title">Processor by processor: the benchmarks, measured and worked out</h3> <span class="res-fold-say" id="perf-processors-say"></span></summary>
           <p class="rank-sub" id="perf-processors-sub">
             Experimental is the processor the benchmarks were run on.
             Theoretical is a calculation from two scores, not a run.
@@ -1829,7 +1829,7 @@
              The words over the table are written with them, so that they
              name whose estimate it is. -->
         <details class="res-kind res-fold" id="perf-cloud" hidden>
-          <summary><h3 class="res-kind-title">The rest of the way, rented: an estimate of the cloud cost</h3> <span class="res-fold-say" id="perf-cloud-say"></span></summary>
+          <summary title="Expand estimated cloud server counts and hourly/annual costs to scale simulator throughput"><h3 class="res-kind-title">The rest of the way, rented: an estimate of the cloud cost</h3> <span class="res-fold-say" id="perf-cloud-say"></span></summary>
           <p class="rank-sub perf-cloud-sub" id="perf-cloud-sub"></p>
           <div class="res-scroll perf-sum-scroll">
             <table class="rank-table perf-sum-table" id="perf-cloud-table">
@@ -2259,7 +2259,23 @@
         // one-core way of playing, the two scores, and the age.
         const played = (Array.isArray(chips[0].games) ? chips[0].games : []).filter((game) => game && game.key).map((game) => game.key);
         const head = el("tr");
-        const column = (words) => { const th = el("th", "", words); th.scope = "col"; head.append(th); };
+        const PROC_TIPS = {
+          "Processor": "CPU model, core/thread count, and whether its speed was measured directly or projected from benchmarks",
+          "Faster than by hand": "Combined all-core simulator speedup relative to one human playing a 5-hour Civilization VI game",
+          "Games a minute, every core": "Full self-play games finished per minute running across every CPU core",
+          "Single thread score": "Published single-thread CPU benchmark score (linked to source) used to project single-core game time",
+          "Multithread score": "Published all-core CPU benchmark score (linked to source) used to project multi-core throughput",
+          "Benchmark age": "How long ago the linked external CPU benchmark score was recorded",
+        };
+        const column = (words) => {
+          const th = el("th", "", words);
+          th.scope = "col";
+          const tip = PROC_TIPS[words] || (words.endsWith(", one core")
+            ? "Measured or projected wall-clock time for one " + words.slice(0, -", one core".length) + " game on a single CPU core"
+            : "");
+          if (tip) th.title = tip;
+          head.append(th);
+        };
         ["Processor", "Faster than by hand", "Games a minute, every core"].forEach(column);
         for (const key of played) column(way(key) + ", one core");
         ["Single thread score", "Multithread score", "Benchmark age"].forEach(column);
@@ -2376,7 +2392,7 @@
           host.charAt(0).toUpperCase() + host.slice(1) + " reaches " + text(cloud.have) + ", and the rest of the way to each goal is taken as machines rented beside it: "
           + text(cloud.machine) + ", at its list price and at its spot price. One game on one of its cores is the one-core " + way(cloud.of)
           + " reading, longer by the two processors’ single thread scores"
-          + (cloud.scaling ? ". A machine is taken to reach " + text(cloud.scaling) + " of its cores times that, the share our own every-core run reached: " + text(cloud.scaling_sum) + "."
+          + (cloud.scaling ? ". A machine is taken to reach " + text(cloud.scaling) + " of its cores times that, the share CIVVIS’s own every-core run reached: " + text(cloud.scaling_sum) + "."
             : ", and every core is taken to play as fast as one.")
           + (cloud.a_million ? " At that rate a million games cost about " + text(cloud.a_million) + " at the list price"
             + (cloud.spot_a_million ? " and " + text(cloud.spot_a_million) + " at the spot price" : "") + "." : "")
@@ -3731,13 +3747,13 @@
         + (counted ? "The green line is the median of the " + fmt(counted) + " days to each day" + (least ? ", or of the days it takes to hold " + fmt(least) + " games, four weeks at most" : "") + ": the first tile’s figure as it stood then. Neither is drawn over a stretch with no games. " : "")
         + (CMODS.length ? "The orange line is the same median for the games against an AI mod ELO Rankings rates, " + days(CMODS[0].day, CMODS[CMODS.length - 1].day) + "; no other figure counts them. " : "")
         + "The scale goes by multiples, so the same drop anywhere on it is the same share of the time saved. "
-        + "A game counts when it was played to a victory, ours or a rival’s"
+        + "A game counts when it was played to a victory, CIVVIS’s or a rival’s"
         + (all.games ? ": " + count(all.games) + (all.from && all.to ? ", " + days(all.from, all.to) : "") : "") + ". "
         + (control.min_games ? "A day is drawn from " + fmt(control.min_games) + " games. " : "")
         + (CBUSY.length ? "The rings are the median of " + count(CBUSY.reduce((sum, d) => sum + Number(d.games), 0)) + " played while the computer had at least 2.5 times the work it could do. Those times say more about the computer than the game, so no figure counts them. " : "")
-        + "A game is timed by our own clock where it has one" + (all.clocked ? " (" + count(all.clocked) + " so far)" : "")
+        + "A game is timed by CIVVIS’s own clock where it has one" + (all.clocked ? " (" + count(all.clocked) + " so far)" : "")
         + ", and otherwise from its launch to the moment its result was saved."
-        + (all.untimed ? " " + count(all.untimed) + " that were reloaded from an autosave, before we had the clock, have no time and are left out." : "");
+        + (all.untimed ? " " + count(all.untimed) + " that were reloaded from an autosave, before CIVVIS had the clock, have no time and are left out." : "");
 
       // Every day as a table, the newest first (including busy-only days marked as uncounted).
       const body = document.querySelector("#perf-control-table tbody");

@@ -18,7 +18,7 @@ local X = ExposedMembers;
 -- `ExposedMembers` outlives a game. What the rivals of the last one still had to say, and
 -- a turn left open there, are cleared here too and not only once the interface has loaded
 -- (CivvisSoloMark.lua, `start`): this script hears the first turn whenever that begins.
-X.CivvisSoloAsks, X.CivvisSoloOpen = nil, nil;
+X.CivvisSoloAsks, X.CivvisSoloOpen, X.CivvisSoloPerson = nil, nil, nil;
 X.CivvisSoloSeats, X.CivvisAiFixRest = nil, nil;
 X.CivvisSoloLoading = {};
 X.CivvisSoloPlans, X.CivvisSoloApp = nil, nil;
@@ -41,7 +41,8 @@ end
 local active = nil;
 local function following(pid, ending)
 	if ending and active ~= nil and active ~= pid then return nil; end
-	for id = pid + 1, 62 do
+	for step = 1, 62 do
+		local id = (pid + step) % 63;
 		local player = Players[id];
 		if player ~= nil and player:IsMajor() and player:IsAlive() then
 			return ours(id) and id or nil;
@@ -67,6 +68,23 @@ GameEvents.CivvisSoloPlays.Add(function(pid)
 	return type(rest) == "string" and string.find(rest, "," .. pid .. ",", 1, true) == nil;
 end);
 local person = nil;
+local function humanSeat()
+	if person ~= nil then return person; end
+	if type(X.CivvisSoloPerson) == "number" then return X.CivvisSoloPerson; end
+	if PlayerManager and PlayerManager.GetWasEverAliveMajors then
+		local ok, majors = pcall(PlayerManager.GetWasEverAliveMajors);
+		if ok and type(majors) == "table" then
+			for _, player in ipairs(majors) do
+				local id = player and player:GetID();
+				if type(id) == "number" and not ours(id) then
+					local okH, isH = pcall(function() return player:IsHuman(); end);
+					if okH and isH then return id; end
+				end
+			end
+		end
+	end
+	return 0;
+end
 X.CivvisSoloAfter = following;
 -- A war between engines has no leader screen. Keep each confirmed surprise
 -- inside this game until the defender's first turn, even across the round.
@@ -189,7 +207,7 @@ GameEvents.PlayerTurnStarted.Add(function(pid)
 				end
 			end);
 		end
-		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn(), person = person or 0,
+		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn(), person = humanSeat(),
 			surprises = surprises[pid], sweep = planner and (started[pid] and sweep or loadingSweep) };
 	end
 	surprises[pid] = nil;
@@ -260,7 +278,8 @@ end);
 -- then PlayerTurnDeactivated with the player's id before the rival started.
 -- A rival can be local while ending its borrowed turn. Ignore that end.
 local function personEnded(pid)
-	if pid ~= nil and pid == active and pid == person and X.CivvisSoloAfter == following and X.CivvisSoloEndPerson then
+	local who = person or X.CivvisSoloPerson;
+	if pid ~= nil and pid == active and pid == who and X.CivvisSoloAfter == following and X.CivvisSoloEndPerson then
 		pcall(X.CivvisSoloEndPerson, pid);
 	end
 end
@@ -276,8 +295,20 @@ GameEvents.OnCombatOccurred.Add(function(attacker, unit, defender, target, _, de
 	if not ours(attacker) then return; end
 	local fights = X.CivvisSoloFights;
 	if type(fights) ~= "table" then fights = {}; X.CivvisSoloFights = fights; end
-	fights[#fights + 1] = { player = attacker, unit = unit, victim = defender, target = target,
+	local fight = { player = attacker, unit = unit, victim = defender, target = target,
 		turn = Game.GetCurrentGameTurn(), district = defenderDistrict };
+	fights[#fights + 1] = fight;
+	-- The interface learns of a death later. PiratesScenario_StartScript.lua:1260 knows it
+	-- here: `(pDefendingUnit:IsDead() or pDefendingUnit:IsDelayedDeath())`. Capture victim
+	-- coordinates too so a melee kill still releases queued ranged shots if UI purges the body.
+	pcall(function()
+		if type(target) ~= "number" or target < 0 then return; end
+		local victim = UnitManager.GetUnit(defender, target);
+		if victim ~= nil then
+			fight.killed = victim:IsDead() or victim:IsDelayedDeath();
+			fight.x, fight.y = victim:GetX(), victim:GetY();
+		end
+	end);
 end);
 
 -- What changes the game itself is done on the game core's own thread. This script is the
@@ -292,7 +323,8 @@ end);
 -- DiplomacyStatement is heard by the interface. Remember the request on
 -- the person's own save, once the game core can write player properties.
 GameEvents.CivvisSoloHeard.Add(function(pid, order)
-	if not order or pid ~= person or pid ~= active or GameConfiguration.IsAnyMultiplayer()
+	local who = person or X.CivvisSoloPerson;
+	if not order or pid ~= who or pid ~= active or GameConfiguration.IsAnyMultiplayer()
 			or not ours(order.Target) or order.Turn ~= Game.GetCurrentGameTurn() then return; end
 	if not Players[pid].SetProperty then return; end
 	if order.Kind == "ALLIANCE" then

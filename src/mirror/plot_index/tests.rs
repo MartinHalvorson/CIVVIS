@@ -90,6 +90,37 @@ fn changes_to_a_snapshot_never_change_a_saved_prefix_or_another_board() {
 }
 
 #[test]
+fn changing_one_place_shares_the_other_records_and_keeps_the_old_stamp() {
+    let mut current = PlotIndex::default();
+    for x in 0..5 {
+        current.insert((x, 1), plot((x, 1), 0), (7, 1));
+    }
+    let prefix = current.clone();
+    let old = prefix.known(&(1, 1)).unwrap();
+    let ground = old.ground();
+    current.get_mut(&(1, 1)).unwrap().t = Some("TERRAIN_PLAINS".into());
+    *current.written_mut(&(1, 1)).unwrap() = (8, 2);
+    current.insert((4, 1), plot((4, 1), 1), (8, 2));
+    let changed = current.known(&(1, 1)).unwrap();
+    assert_ne!(changed.ground(), ground);
+    assert_eq!(old.ground(), ground);
+    assert_eq!(old.written(), (7, 1));
+    assert_eq!(changed.written(), (8, 2));
+    let untouched = (2, 1);
+    assert!(std::ptr::eq(
+        current.known(&untouched).unwrap(),
+        prefix.known(&untouched).unwrap()
+    ));
+    let edits = current.rewritten_since(&prefix).unwrap();
+    assert_eq!(
+        edits.iter().map(|e| e.place).collect::<Vec<_>>(),
+        [(1, 1), (4, 1)]
+    );
+    assert!(std::ptr::eq(edits[0].before.unwrap(), old));
+    assert!(std::ptr::eq(edits[0].now, changed));
+}
+
+#[test]
 fn the_ground_of_a_plot_is_named_anew_when_the_plot_changes() {
     let ground = |index: &PlotIndex| index.known(&(3, 4)).unwrap().ground();
     let mut index = PlotIndex::default();

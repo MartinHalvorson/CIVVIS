@@ -1066,16 +1066,16 @@
          says so. -->
     <section class="civ-steps civ-levers" id="civ-levers" aria-labelledby="civ-levers-title" hidden>
       <h2 class="civ-steps-title" id="civ-levers-title">Biggest levers</h2>
-      <p class="rank-sub"><b class="civ-says" id="civ-levers-say"></b> <span><span id="civ-levers-level"></span> games. Bars show the 95% range for the difference in win rate between similar games. Other factors may explain the gap. <a href="../unreviewed-gen-ai-charts/#civ-adding">See how we test this in self-play.</a></span></p>
+      <p class="rank-sub"><b class="civ-says" id="civ-levers-say"></b> <span><span id="civ-levers-level"></span> games. Bars show the 95% range for the difference in win rate between similar games. Other factors may explain the gap. <a href="../unreviewed-gen-ai-charts/#civ-adding">See how CIVVIS tests this in self-play.</a></span></p>
       <div class="civ-lever is-head" aria-hidden="true"><span></span><span class="civ-lever-axis" id="civ-levers-axis"></span><span title="Percentage-point win rate lead for games reaching this milestone over similar games that did not">Points</span><span title="Weekly trend sparkline and share of games reaching this milestone in the last 14 days">Last 2 weeks</span></div>
       <ol class="civ-steps-list" id="civ-levers-list"></ol>
       <details class="fine">
         <summary>How it is counted</summary>
-        <p class="rank-note"><b>Win rate gap.</b> We compare games where zero-bonus CIVVIS (playing under base Prince rules) reached each milestone with games where it didn’t, against <span id="civ-levers-games"></span> (see <a href="../../battle-civvis-ai-in-civ-6/#bonus-levels">bonus tiers</a> and <a href="../elo-rankings/">ELO Rankings</a>). We match the week, opposing AI, allowed victories and CIVVIS’s target victory.</p>
-        <p class="rank-note">Of <span id="civ-levers-of"></span> milestones tested, we show up to four with a clear positive gap, ranked by the lower end of the 95% range. Technologies, policy cards, beliefs and openings have separate charts below.</p>
-        <p class="rank-note">We count completed districts, excluding City Centers and wonders. For some milestones we also compare games with the same number of cities at turn 100.</p>
+        <p class="rank-note"><b>Win rate gap.</b> This compares games where zero-bonus CIVVIS (playing under base Prince rules) reached each milestone with games where it didn’t, against <span id="civ-levers-games"></span> (see <a href="../../battle-civvis-ai-in-civ-6/#bonus-levels">bonus tiers</a> and <a href="../elo-rankings/">ELO Rankings</a>). Games are matched on the week, opposing AI, allowed victories and CIVVIS’s target victory.</p>
+        <p class="rank-note">Of <span id="civ-levers-of"></span> milestones tested, the chart shows up to four with a clear positive gap, ranked by the lower end of the 95% range. Technologies, policy cards, beliefs and openings have separate charts below.</p>
+        <p class="rank-note">Districts count once completed, City Centers and wonders excluded. Some milestones also compare games with the same number of cities at turn 100.</p>
         <p class="rank-note"><b>Last 2 weeks</b> shows how often CIVVIS reached the milestone in the 14 days ending with the latest game. The line shows the weekly trend.</p>
-        <p class="rank-note">In <b>self-play</b>, we randomly switch AI rules on and off. For example, do rules that lead to more districts also help CIVVIS win? Here we count a rule as helpful if its 95% range stays above zero with Diplomatic victory disabled.</p>
+        <p class="rank-note">In <b>self-play</b>, CIVVIS switches AI rules on and off at random. For example, do rules that lead to more districts also help CIVVIS win? Here a rule counts as helpful if its 95% range stays above zero with Diplomatic victory disabled.</p>
       </details>
     </section>
 
@@ -1170,7 +1170,7 @@
           CIVVIS&#8217;s capital&#8217;s build order: what it finished, in order. A step is a unit, building, district, wonder or project the capital&#8217;s production finished; one it put production into and dropped unfinished is not listed. The first steps are listed best win rate first; press one to list the steps after it, then the third, <span id="res-builds-depth">eight</span> steps deep.
           A row is CIVVIS&#8217;s win rate over the games whose build order opened with exactly the steps down to it and, in brackets, those games.
           An item bought with Gold or Faith, or handed over (a pantheon&#8217;s free Settler or Builder), is not a step.
-          Every finished game on record against the Deity AI counts, in a tournament or not: a win is a CIVVIS victory; a loss is a rival&#8217;s victory, our elimination, or a game conceded early.
+          Every finished game on record against the Deity AI counts, in a tournament or not: a win is a CIVVIS victory; a loss is a rival&#8217;s victory, CIVVIS&#8217;s elimination, or a game conceded early.
           <span id="res-builds-left"></span>
           A build order only one game played is not opened further.
           <span id="res-builds-luck"></span>
@@ -1372,13 +1372,13 @@
         <p class="rank-sub"><a href="../unreviewed-gen-ai-charts/#civ-victories">Its chart is on Unreviewed Gen AI Charts.</a></p>
         <details class="fine">
           <summary>How it is counted</summary>
-          <p class="rank-note"><b>A win.</b> Against the AI, a game counts once, even if it was stopped and resumed. A loss is a rival&#8217;s victory, our elimination, or a game conceded early.</p>
+          <p class="rank-note"><b>A win.</b> Against the AI, a game counts once, even if it was stopped and resumed. A loss is a rival&#8217;s victory, CIVVIS&#8217;s elimination, or a game conceded early.</p>
           <p class="rank-note" id="civ-modded" hidden><b>AI mods</b> are those <a href="../elo-rankings/">ELO Rankings</a> rates: <span id="civ-modded-names"></span>. They are not equally strong (standard RomanHoliday&#8217;s AI Rework / RHAI builds add +1&#9733; extra AI-only bonuses; see <a href="../tournaments/#bench-mods">Tournaments</a> for each mod separately), and par does not tell them apart.</p>
           <p class="rank-note"><b>Par.</b> A game&#8217;s par is the win rate of the games begun the same week with the same victories on and the same one aimed for; a column&#8217;s is the mean of its games&#8217;. Weeks differ: CIVVIS won 1 of the 322 Deity games it began in the week of November 9, 2026 and 60 of 422 two weeks later. In self-play one player in six wins, so par is 16.7%.</p>
           <p class="rank-note"><b>A column.</b> Its line is the 95% interval; one that fades out runs past the top of the chart. A figure over fewer than ten games is faint. A column says what went with winning, not what made the win: a game going well also founds more cities and keeps up in science.</p>
           <p class="rank-note"><b>Cities and science.</b> A 2nd or 3rd city is one CIVVIS founded, not captured. Cities at turns 50 and 100 and science at turn 100 are read at the start of that turn, beside the most held by any rival it had met; a game with no record of that turn is left out.</p>
           <p class="rank-note"><b>Religion.</b> The two beliefs chosen when it was founded, not those added later.</p>
-          <p class="rank-note"><b>First invaded.</b> The first turn another civilization&#8217;s unit attacks a city or district of ours, or a unit of ours with either of them on our land. Barbarians and city-states do not count. Never means not before the game ended.</p>
+          <p class="rank-note"><b>First invaded.</b> The first turn another civilization&#8217;s unit attacks a CIVVIS city or district, or a CIVVIS unit with either of them on CIVVIS land. Barbarians and city-states do not count. Never means not before the game ended.</p>
           <p class="rank-note"><b>Self-play.</b> Each player&#8217;s record has only its cities, from November 20, 2026 on, and whether it founded a religion.</p>
           <p class="rank-note"><span id="civ-left"></span></p>
         </details>
@@ -1399,7 +1399,7 @@
         <p class="civ-why">
           A civ&#8217;s record is the bonuses Civilization VI gives it, and how well the AI&#8217;s strategy makes use of them.
           <a href="../unreviewed-gen-ai-charts/#civ-carried">Does self-play predict Civilization VI?</a>
-          <a href="../unreviewed-gen-ai-charts/#civ-beat">Which civs beat us?</a>
+          <a href="../unreviewed-gen-ai-charts/#civ-beat">Which civs beat CIVVIS?</a>
         </p>
         <div class="civ-pair">
           <section class="res-section rank-card" id="rank-civs" hidden aria-labelledby="rank-civs-title">
@@ -1418,8 +1418,8 @@
             <h3 class="rank-title" id="rank-civs-self-title">CIVVIS self-play</h3>
             <p class="rank-sub">Win rate as each civ<span data-rank-days></span>, every player a CIVVIS AI agent. Par: 16.7%, one player in six.</p>
             <ol class="rank-list"></ol>
-            <button type="button" class="rank-more" hidden></button>
-            <details class="fine">
+            <button type="button" class="rank-more" title="Show or hide the remaining civilizations in this ranking" hidden></button>
+            <details class="fine" title="Read how CIVVIS self-play win rates by civilization are counted">
               <summary>How it is counted</summary>
               <p class="rank-note" data-rank-note></p>
             </details>
@@ -3037,7 +3037,7 @@
         + civs.winners + " of " + plural(civs.played, "civ", "civs") + " played have won."
         + (spread ? " Par is the win rate of the games begun the same week with the same victories on and the same one aimed for; luck is judged over the "
           + plural(spread.tested, "civ", "civs") + " with " + fmt(spread.least) + " games or more. A civ with under ten stands last." : "")
-        + " A loss is a rival\u2019s victory, our elimination, or a game conceded early;"
+        + " A loss is a rival\u2019s victory, CIVVIS&#8217;s elimination, or a game conceded early;"
         + " a game stopped any other way is not counted."
         + (civs.unattributed_wins ? " " + plural(civs.unattributed_wins, "win is", "wins are")
           + " not listed: the game did not record its civ." : "");

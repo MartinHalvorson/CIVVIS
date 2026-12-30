@@ -2044,13 +2044,38 @@ pub fn refresh_city_memory(game: &mut crate::game::Game) {
 /// Whether a `hostiles[]` entry is a Free Cities unit: flagged `free` by a current
 /// mod, or carrying the `player` of the exported Free Cities minor on an older one.
 /// Everything else on that list is a barbarian.
-fn hostile_is_free_cities(state: &StateSnapshot, unit: &StateUnit) -> bool {
+pub fn hostile_is_free_cities(state: &StateSnapshot, unit: &StateUnit) -> bool {
     unit.free
         || (unit.player >= 0
             && state
                 .minors
                 .iter()
                 .any(|minor| minor.is_free_cities() && minor.player as i64 == unit.player))
+}
+
+/// No Barbarians disables camps, but a host can still report visible raiders.
+/// Keep their real seat separate from the Free Cities player on both paths.
+fn barbarian_unit_seat(game: &crate::game::Game) -> Option<usize> {
+    game.barb_pid.or_else(|| {
+        game.players
+            .iter()
+            .position(|player| player.is_barbarian && !player.is_free_city)
+    })
+}
+
+/// Give the local player a hostile target only while an observed unit is on
+/// the board. Leave `barb_pid` disabled so the simulation cannot spawn camps.
+fn sync_visible_raiders(game: &mut crate::game::Game, seat: Option<usize>) {
+    let (None, Some(owner)) = (game.barb_pid, seat) else {
+        return;
+    };
+    let present = !game.player_unit_ids(owner).is_empty();
+    game.players[owner].alive = present;
+    if present {
+        game.at_war.insert((0, owner));
+    } else {
+        game.at_war.remove(&(0, owner));
+    }
 }
 
 /// Whether the Free Cities actor's own `units[]` already carries this hostile: the
@@ -2910,6 +2935,10 @@ pub struct Seat {
     /// it the difficulty's bonuses. Every other seat we play is a person's.
     #[serde(default)]
     pub computer: bool,
+    /// The mod sends this seat's Governor Titles one behind the other (`CivvisTitles`,
+    /// CivvisControlAgent.lua), so a batch may hold several. An older mod does not say so.
+    #[serde(default)]
+    pub lines_up_titles: bool,
     #[serde(default)]
     pub speed: String,
     /// The era the game opened in, `ERA_INFORMATION`: what it gives lasts all game long
@@ -8307,6 +8336,40 @@ fn wonder_sites(snapshot: &Snapshot) -> impl Iterator<Item = crate::Pos> + '_ {
         .map(|plot| crate::hex::offset_to_axial(plot.x, plot.y))
 }
 
+/// Plots occupied by modded districts (e.g. City Lights boroughs, JNR custom
+/// districts) or modded/mode improvements (e.g. Industries, Corporations,
+/// Vampire Castles, custom improvements) outside the vanilla rules tables.
+/// Blocking Builder improvements there prevents repeated refused orders while
+/// leaving tribal villages, barbarian camps, and ruins clearable.
+fn foreign_structure_sites<'a>(
+    snapshot: &'a Snapshot,
+    rules: &'a crate::rules::Rules,
+) -> impl Iterator<Item = crate::Pos> + 'a {
+    snapshot
+        .revealed
+        .values()
+        .filter(|plot| {
+            let unmapped_district = plot.d.as_deref().is_some_and(|d| {
+                !matches!(d, "DISTRICT_CITY_CENTER" | "DISTRICT_WONDER")
+                    && civvis_node(&rules.districts, d, "DISTRICT_").is_none()
+            });
+            let unmapped_improvement = plot.im.as_deref().is_some_and(|im| {
+                !matches!(
+                    im,
+                    "IMPROVEMENT_GOODY_HUT"
+                        | "IMPROVEMENT_BARBARIAN_CAMP"
+                        | "IMPROVEMENT_METEOR_GOODY"
+                        | "IMPROVEMENT_CITY_RUINS"
+                ) && {
+                    let short = civvis_improvement_name(im);
+                    !rules.improvements.contains_key(short.as_str())
+                }
+            });
+            unmapped_district || unmapped_improvement
+        })
+        .map(|plot| crate::hex::offset_to_axial(plot.x, plot.y))
+}
+
 fn step_refused_site_blocks(ctx: &mut HostStepCtx<'_>) {
     // Sites the host engine has already rejected, so the planner stops re-deriving
     // them. See `refused_sites_of_kind_through`.
@@ -8317,6 +8380,7 @@ fn step_refused_site_blocks(ctx: &mut HostStepCtx<'_>) {
             .iter()
             .copied()
             .chain(wonder_sites(ctx.snapshot))
+            .chain(foreign_structure_sites(ctx.snapshot, &ctx.game.rules))
             .collect(),
     );
     ctx.game.blocked_improvements = Arc::new(ctx.state.refused_improvement_names.clone());
@@ -9585,11 +9649,7 @@ pub fn rebuild_from_state(
     // off, and a barbarian settler — were owned by a dead player. Every count read
     // green: they are placed, so they never reach `dropped_units`, and the seat they
     // land on is barbarian by flag, so a spot check of the flag agrees too.
-    let barbarian_seat = game.barb_pid.or_else(|| {
-        game.players
-            .iter()
-            .position(|player| player.is_barbarian && !player.is_free_city)
-    });
+    let barbarian_seat = barbarian_unit_seat(&game);
     // ★★★★ A FREE CITIES UNIT GOES ON THE FREE CITIES SEAT. `hostiles[]` carries
     // two players' units — `GetAliveBarbarianIDs()` and every `IsFreeCities()`
     // player — and every entry used to be handed to `barb` whatever its `player`
@@ -9633,6 +9693,7 @@ pub fn rebuild_from_state(
             }
         }
     }
+    sync_visible_raiders(&mut game, barbarian_seat);
 
     game.hold_the_memory(false);
 
@@ -11034,6 +11095,7 @@ impl LiveMirror {
         }
         // See `rebuild_from_state`: a Free Cities unit goes on the Free Cities seat,
         // and one the actor's own `units[]` carries is planted from there instead.
+        let barbarian_seat = barbarian_unit_seat(&self.game);
         let free_cities_seat = self
             .game
             .players
@@ -11046,9 +11108,9 @@ impl LiveMirror {
                 continue;
             }
             let seat = if free {
-                free_cities_seat.or(self.game.barb_pid)
+                free_cities_seat.or(barbarian_seat)
             } else {
-                self.game.barb_pid
+                barbarian_seat
             };
             let Some(owner) = seat else {
                 self.dropped_units.push(format!(
@@ -11086,6 +11148,7 @@ impl LiveMirror {
             record_host_unit_facts(&mut self.game, uid, unit);
             apply_foreign_unit_strikes(&mut self.game, uid, unit);
         }
+        sync_visible_raiders(&mut self.game, barbarian_seat);
 
         // `state.rivals` is met-gated, so use each rival's original Firaxis id
         // to reach its stable model seat. A missing player must not shift all

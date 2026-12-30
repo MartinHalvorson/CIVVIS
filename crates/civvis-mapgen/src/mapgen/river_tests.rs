@@ -269,7 +269,7 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
     assert!(thaw.iter().flatten().flatten().count() > 100);
     assert_eq!(
         format!("{:016x}", digest_of(&thaw)),
-        "486e50377eba7451",
+        "a276afacd1d91067",
         "the polar thaw differs across platforms"
     );
 }
@@ -1731,7 +1731,7 @@ fn polar_ice_opens_from_the_rim_on_both_shapes() {
                 );
             }
         }
-        assert!(!ice.is_empty() && ice.len() < initial);
+        assert!(initial > 0 && ice.is_empty(), "{shape:?}: {ice:?} stays");
     }
 }
 

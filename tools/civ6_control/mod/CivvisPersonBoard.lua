@@ -95,11 +95,11 @@ function CivvisPersonBoard.encode(value)
 	if kind == "number" then
 		if value ~= value or value == math.huge or value == -math.huge then return "null"; end
 		if value == math.floor(value) then return string.format("%d", value); end
-		return (string.format("%.3f", value):gsub("0+$", ""));
+		return ((string.format("%.3f", value):gsub("%.?0+$", "")):gsub("^%-0$", "0"));
 	end
 	if kind == "boolean" then return tostring(value); end
 	if kind == "string" then
-		return '"' .. value:gsub('\\', '\\\\'):gsub('"', '\\"'):gsub("%c", " ") .. '"';
+		return '"' .. value:gsub('\\', '\\\\'):gsub('"', '\\"'):gsub("[%z\1-\31]", " ") .. '"';
 	end
 	if kind ~= "table" then return "null"; end
 	local parts = {};
@@ -111,7 +111,7 @@ function CivvisPersonBoard.encode(value)
 	for key in pairs(value) do keys[#keys + 1] = tostring(key); end
 	table.sort(keys);
 	for _, key in ipairs(keys) do
-		parts[#parts + 1] = '"' .. key .. '":' .. P.encode(value[key]);
+		parts[#parts + 1] = P.encode(key) .. ':' .. P.encode(value[key]);
 	end
 	return "{" .. table.concat(parts, ",") .. "}";
 end
@@ -121,6 +121,7 @@ function CivvisPersonBoard.emit(run, kind, fields)
 	fields.kind, fields.ctx, fields.run = kind, "person", run;
 	local ok, line = pcall(P.encode, fields);
 	if not ok then return false; end
+	if line:find("%", 1, true) then line = line:gsub("%%", "\\u0025"); end
 	return (pcall(function() Automation.Log(PREFIX .. line); end));
 end
 

@@ -101,7 +101,9 @@ fn culture_opens_beside_science_at_any_size_and_level() {
     for players in [2, 3, 4, 6, 8] {
         let mut g = opening(players);
         lobby(&mut g, "science,culture,domination,score");
-        assert_eq!(choice(&g), Some(VictoryTarget::Culture));
+        // Eight on level terms build first (`big_table_opening.rs`).
+        let culture = (players < 8).then_some(VictoryTarget::Culture);
+        assert_eq!(choice(&g), culture);
         for rung in ["king", "emperor", "immortal", "deity"] {
             g.difficulty = rung.to_string();
             assert_eq!(
@@ -880,9 +882,10 @@ fn a_live_seat_opens_on_the_race_for_one_seat_and_splits_nothing() {
         (6, "deity", no_diplomacy, Religion),
         (6, "king", no_diplomacy, Religion),
         (4, "emperor", no_diplomacy, Religion),
-        (6, "deity", neither, Culture),
-        (6, "emperor", neither, Culture),
-        (4, "king", neither, Culture),
+        (6, "deity", neither, Science),
+        (6, "emperor", neither, Science),
+        (6, "deity", "culture,domination,score", Culture),
+        (4, "king", neither, Science),
         (6, "deity", "science,domination,score", Science),
         (4, "deity", all, Religion),
         (3, "deity", all, Religion),
@@ -935,10 +938,10 @@ fn a_live_seat_above_prince_keeps_a_contested_religion() {
     assert_eq!(choice(&g), Some(VictoryTarget::Science));
 
     // With Religion and Diplomacy both closed on a 6P live board above Prince,
-    // open on Culture regardless of rival AI mod.
+    // open on Science regardless of rival AI mod.
     let mut g = table(true);
     lobby(&mut g, "science,culture,domination,score");
-    assert_eq!(choice(&g), Some(VictoryTarget::Culture));
+    assert_eq!(choice(&g), Some(VictoryTarget::Science));
 
     // A table of three with both closed opens on nothing, as before.
     let mut g = opening(3);

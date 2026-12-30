@@ -142,7 +142,7 @@ fn a_full_table_of_names_is_begun_anew() {
         let entries = (from..to).map(|n| format!("\"name {n}\":{n}"));
         format!("{{{}}}", entries.collect::<Vec<_>>().join(","))
     };
-    let (mut names, mut tape) = (Names::default(), vec![0; 1 << 13]);
+    let (mut names, mut tape) = (Names::default(), vec![0; NAMES * 6]);
     let mut read = |text: &str| {
         let read = read_with::<BTreeMap<String, usize>>(text, &mut tape, &mut names);
         read.inspect(|read| assert!(read.iter().all(|(name, n)| *name == format!("name {n}"))))
@@ -163,7 +163,7 @@ fn a_full_table_of_names_is_begun_anew() {
 /// The places of a struct's fields go with the names they were found by.
 #[test]
 fn a_new_table_finds_the_fields_again() {
-    let (mut names, mut tape) = (Names::default(), vec![0; 1 << 13]);
+    let (mut names, mut tape) = (Names::default(), vec![0; NAMES * 6]);
     let mut read = |text: &str| read_with::<Point>(text, &mut tape, &mut names);
     let found = Some((Some(2), 1));
     let both = |read: Option<Point>| read.map(|point| (point.y, point.x));

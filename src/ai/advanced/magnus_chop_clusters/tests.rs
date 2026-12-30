@@ -142,6 +142,14 @@ fn public_works_builder_card_and_magnus_spaceport_chop_bonus_activate() {
         Some("public_works"),
         "with the gene, Public Works slots for the completing Builder"
     );
+    assert!(
+        !on.builder_window_can_replace(&g, 0, &name!("rationalism")),
+        "6-player builder charge window must never evict Rationalism"
+    );
+    assert!(
+        on.builder_window_can_replace(&g, 0, &name!("urban_planning")),
+        "6-player builder charge window still borrows Urban Planning"
+    );
 }
 
 #[test]

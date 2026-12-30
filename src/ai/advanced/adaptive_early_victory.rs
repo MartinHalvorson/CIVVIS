@@ -18,6 +18,9 @@
 //! random won 41 of 137 six-player games against the old table and 9 of 131
 //! against this one; `docs/VICTORY_GENES.md`, section 12, has every lobby.
 //!
+//! **Among ten or more** the rest play for Science, not Culture, and among eight or
+//! nine without Religion and Diplomacy they build first (`big_table_opening.rs`).
+//!
 //! With **three civilizations from Emperor up, or four from Immortal up**, nobody
 //! plays for Diplomacy: Culture ends the game before the World Congress can. One
 //! more seat on Culture leaves an opponent on it less.
@@ -46,9 +49,9 @@
 //! Diplomacy open and rivals that vote against it, 48 and 82 of 99, and one
 //! assigned Diplomacy 13 and 60. The same opponent-general rule applies
 //! regardless of which rival AI mod is installed. With Religion and Diplomacy
-//! both closed it opens on Culture, not Science: on the
-//! same maps a seat assigned Culture won 66 of 117 games at Emperor, 70 of 231
-//! at Immortal and 25 of 128 at Deity, and one assigned Science 39, 27 and 6.
+//! both closed it opens on Science. From 2026-12-24 to 12-30 it was Culture; on
+//! 300 fresh maps a level against the Firaxis AI that won 162 games at King, 93
+//! at Emperor, 32 at Immortal and 12 at Deity, and Science 254, 121, 56 and 23.
 //!
 //! That is a seat without a bonus. One that was given Emperor's or more itself
 //! opens on Science with Diplomacy closed. Of 96 Deity games each, a seat
@@ -108,7 +111,7 @@ const LAUNCH_BONUS_LEVEL: usize = 2;
 /// The most civilizations a crusade is the better opening among on level terms.
 pub(super) const CRUSADE_MAJORS: usize = 4;
 /// Start eras, counted from the Ancient era at 0.
-const MEDIEVAL: usize = 2;
+pub(super) const MEDIEVAL: usize = 2;
 const INDUSTRIAL: usize = 4;
 
 impl AdvancedAi {
@@ -198,13 +201,21 @@ impl AdvancedAi {
         let Some(target) = target else {
             return;
         };
+        self.table_has_one_faith |= Self::a_computer_plays_for_religion(g, pid);
+        let target = if Self::races_for_space_at_a_big_table(g, pid, target) {
+            VictoryTarget::Science
+        } else {
+            target
+        };
+        if self.builds_first_at_a_big_table(g, pid, target) {
+            return;
+        }
         think!(self.journal(), Strategy, Strategy,
             "Opening on {}", target.as_str();
             "adaptive-early-victory: no assigned race, {} turns available for the opening plan", g.max_turns.saturating_sub(g.turn));
         self.retarget(target);
         // It plays the race a named player would have, and stays in it as one does.
         self.chose_its_lane = !from_the_line_up;
-        self.table_has_one_faith |= Self::a_computer_plays_for_religion(g, pid);
     }
 
     /// Whether the space race is the one race this lobby leaves open. Every
@@ -299,7 +310,7 @@ impl AdvancedAi {
         members.iter().copied().find(holds).or_else(|| {
             members
                 .into_iter()
-                .find(|&id| g.players[id].civ != "Kongo" && !Self::religion_race_lost(g, id))
+                .find(|&id| !g.seats_mvemba(id) && !Self::religion_race_lost(g, id))
         })
     }
 
@@ -379,8 +390,8 @@ impl AdvancedAi {
     /// often for one seat: Religion with up to four civilizations on level
     /// terms and Culture with more; against a difficulty bonus Religion
     /// ([`Self::strangers_at_a_bonus`]) or, on a bonus of its own, Science
-    /// ([`Self::launches_on_its_own_bonus`]); Culture with both Religion and
-    /// Diplomacy closed, then Diplomacy, then Science.
+    /// ([`Self::launches_on_its_own_bonus`]); Science with both Religion and
+    /// Diplomacy closed, and Culture without it.
     fn opening_among_strangers(
         &self,
         g: &Game,
@@ -407,8 +418,8 @@ impl AdvancedAi {
             if Self::may_found(g, pid, majors) {
                 return Some(Religion);
             }
-            if rules.culture && !rules.religious && !rules.diplomatic {
-                return Some(Culture);
+            if rules.science && !rules.religious && !rules.diplomatic {
+                return Some(Science);
             }
         }
         let builder = Self::opening_beside_religion(g, majors);
@@ -470,7 +481,7 @@ impl AdvancedAi {
         // leader identity for Kongo, so do not presume its leader can found
         // without evidence of our own Prophet.
         (Self::race_after_religion(g, majors).is_some() || Self::only_religion_wins(g, pid))
-            && us.civ != "Kongo"
+            && !g.seats_mvemba(pid)
             && !Self::religion_race_lost(g, pid)
     }
 

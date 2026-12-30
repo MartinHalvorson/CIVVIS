@@ -116,16 +116,17 @@ impl AdvancedAi {
 
     /// `magnus-chop-and-cluster-diamonds`: upgrades `builder_charge_window_card`
     /// to prefer `"public_works"` (post-`Civil Engineering`) before
-    /// `"serfdom"`, and keeps the charge window active through the mid/late
-    /// game whenever a queued Builder finishes within 3 speed-scaled turns.
+    /// `"serfdom"` during legal policy-change windows without evicting
+    /// non-production economic cards on 6-player ladders.
     pub(super) fn magnus_builder_charge_card(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        if !self.magnus_chop_and_cluster_diamonds {
+        if !self.magnus_chop_and_cluster_diamonds || g.host_policy_change_blocked(pid) {
             return None;
         }
         let available = g.available_policies(pid);
         let card = ["public_works", "serfdom"]
             .into_iter()
             .find(|&c| g.has_policy(pid, c) || available.contains(&Name::new(c)))?;
+        let full_window = self.builder_charge_window || self.large_no_barbarians_planning_game(g);
         let window_turns = g.game_speed.scale(3.0).max(1.5);
         let due_builder = g.player_city_ids(pid).into_iter().any(|cid| {
             let Some(item @ Item::Unit { unit }) = g.cities[&cid].queue.first() else {
@@ -133,6 +134,19 @@ impl AdvancedAi {
             };
             if unit != "builder" {
                 return false;
+            }
+            if !full_window {
+                let horizon = g.game_speed.scale(4.0).max(1.0);
+                if g.host_buildable.contains_key(&cid) || g.host_policy_change_window(pid).is_some()
+                {
+                    return g.host_policy_change_window(pid) == Some(true)
+                        && g.host_production_turns(cid, item)
+                            .is_some_and(|turns| turns >= 1.0 && turns <= horizon);
+                }
+                let rate =
+                    g.city_production_for_item(cid, item) * g.item_prod_mult(pid, cid, Some(item));
+                return rate > 0.0
+                    && g.item_remaining_cost_for_city(pid, cid, item) <= horizon * rate;
             }
             let rate =
                 g.city_production_for_item(cid, item) * g.item_prod_mult(pid, cid, Some(item));

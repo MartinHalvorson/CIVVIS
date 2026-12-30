@@ -383,7 +383,7 @@ class Simulator(unittest.TestCase):
             "  .head-links > #civ6betalink {\n"
             "    display: block; align-content: center;\n"
             "    grid-column: 1 / -1; white-space: pre; text-transform: none; text-align: center;\n"
-            "    font-size: 13px; font-weight: 750; line-height: 1.3;\n"
+            "    padding-block: 1px; font-size: 13px; font-weight: 750; line-height: 1.3;\n"
             "  }\n"
             "  #civ6betalink .sword { display: inline-block; width: 1em; }\n",
             VIEWER,
@@ -397,12 +397,43 @@ class Simulator(unittest.TestCase):
         # Operator, 2026-12-04: "this text size can be slightly larger
         # than the other buttons. and the other buttons can be slightly
         # larger than they are now". The names were 9.5px (8.5px in the
-        # column) and Battle CIVVIS AI 12px (11px).
+        # column) and Battle CIVVIS AI 12px (11px). The four names are 10px
+        # since 2026-12-30, 10.5px where the column has room for it, and the
+        # list Other drops down keeps its 10.5px.
         self.assertIn("color: var(--muted); font-size: calc(var(--type-caption) + 1px); font-weight: 650;", VIEWER)
         self.assertIn("  --type-caption: 9.5px;\n", VIEWER)
-        self.assertIn("#side .brand:has(> .head-links:not([hidden])) #civ6betalink {\n"
-                      "      font-family: Arial, sans-serif; font-size: 12px; letter-spacing: -.015em;\n", VIEWER)
-        self.assertIn("grid-column: auto; padding: 1.5px 2px 2.5px; font-size: 9.5px; letter-spacing: .02em;\n", VIEWER)
+        self.assertIn("  --type-label: 10px;\n", VIEWER)
+        self.assertIn("    #side .brand:has(> .head-links:not([hidden])) #civ6betalink { font-size: 12px; letter-spacing: 0; }\n", VIEWER)
+        self.assertIn(":is(.head-links > .home-link:not(#civ6betalink), #otherlink) { font-size: 10.5px; }\n", VIEWER)
+
+    def test_the_one_line_links_are_one_size(self):
+        # Operator, 2026-12-30: "clean up the look of the upper left corner
+        # of civvis. the sizing onthe buttons looks off". Battle CIVVIS AI,
+        # CIVVIS, AI Debugger, Home and Other were 37, 21, 27, 21 and 21px
+        # tall, and in the two-by-two layout CIVVIS and AI Debugger split
+        # their row 76px to 116 over Home and Other's 96 and 96. One rule
+        # sizes the four now and the grid gives their rows one height.
+        self.assertIn(
+            "    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));\n"
+            "    grid-template-rows: 1.5fr; grid-auto-rows: 1fr; flex: 0 0 100%; gap: 4px; margin-top: 8px;\n",
+            VIEWER,
+        )
+        self.assertIn(
+            "  .head-links > .home-link, #otherlink {\n"
+            "    min-height: 26px; padding: 2px 3px; justify-content: center; text-align: center;\n"
+            "    font-size: var(--type-label); line-height: 1.2; letter-spacing: 0; box-shadow: inset 0 1px #ffffff1a;\n"
+            "  }\n",
+            VIEWER,
+        )
+        # Nothing gives one of the four a height, a padding or a share of its
+        # row of its own.
+        rules = [chunk.rpartition("{") for chunk in VIEWER.split("}")]
+        for mark in ("#watchlink", "#playlink", "#homelink"):
+            own = [body for selector, _, body in rules
+                   if re.search(rf"{mark}(?![\w:])", re.sub(r"/\*.*?\*/", "", selector, flags=re.S))]
+            self.assertTrue(own, mark)
+            for body in own:
+                self.assertNotRegex(body, r"(?:height|padding|grid-column|grid-row|margin)[\w-]*\s*:", mark)
 
     def test_wizard_chess_is_set_aside(self):
         # The list is the names above, in the order of 2026-12-25, and ends at
@@ -469,14 +500,14 @@ class Simulator(unittest.TestCase):
         self.assertIn("  .side-head:has(.home-folder:hover, .home-folder:focus-within, .home-folder.is-open) { z-index: 6; }\n", VIEWER)
         # It drops under the whole of the links, whose last row the folder
         # is in, so half a row does not push it past the panel's edge.
-        self.assertIn("gap: 3px; margin-top: 8px;\n    position: relative;\n  }\n  .head-links[hidden]", VIEWER)
+        self.assertIn("gap: 4px; margin-top: 8px;\n    position: relative;\n  }\n  .head-links[hidden]", VIEWER)
         self.assertIn("  .home-folder { display: grid; min-width: 0; }\n", VIEWER)
-        # Two by two: CIVVIS beside AI Debugger, Home beside Other. In the
-        # column every one of them is one track.
-        self.assertIn("  .head-links > .home-link, .head-links > .home-folder { grid-column: span 5; }\n"
-                      "  .head-links > #watchlink { grid-column: span 4; }\n"
-                      "  .head-links > #playlink { grid-column: span 6; }\n", VIEWER)
-        self.assertIn("    #side .brand:has(> .head-links:not([hidden])) .home-folder { grid-column: auto; }\n", VIEWER)
+        # Two by two, half a row each: CIVVIS beside AI Debugger, Home beside
+        # Other. In the column every one of them is one track, Battle CIVVIS
+        # AI too, which has a whole row otherwise.
+        self.assertNotIn("grid-column: span", VIEWER[VIEWER.index("  .head-links {\n"):VIEWER.index("  .home-menu {\n")])
+        self.assertIn("    #side .brand:has(> .head-links:not([hidden])) :is(.head-links > .home-link, #otherlink) "
+                      "{ grid-column: auto; letter-spacing: .03em; }\n", VIEWER)
         self.assertIn('  #otherlink::after { content: "\\25BE"; }\n', VIEWER)
         # Touch: the first tap opens, a tap elsewhere closes; a pointer that
         # can hover is left to follow the link.
@@ -570,15 +601,14 @@ class Simulator(unittest.TestCase):
         # Operator 2026-11-26: "maybe add a green little bug to the end of ai
         # debugger if theres space". The link is a grid, so the bug is a
         # second column after the name, and the name is still its words.
-        self.assertIn("  #playlink {\n"
-                      "    grid-auto-flow: column; justify-content: start; align-items: center; column-gap: .3em;\n", VIEWER)
+        self.assertIn("  #playlink { grid-auto-flow: column; align-items: center; column-gap: .3em; }\n", VIEWER)
         # Operator 2026-11-26: "make the debugger button 30% taller. make the
-        # bug bigger too": 1.3 times a one-line link's border box, and the
-        # bug grown from 1.15em to fill it.
-        self.assertIn("    min-height: calc((1.56em + 8.4px) * 1.3);\n", VIEWER)
+        # bug bigger too", from 1.15em. The button is the others' size since
+        # 2026-12-30 ("the sizing onthe buttons looks off"); the bug is still
+        # the bigger one, cut from 1.6em so the name fits half a row.
         bug = VIEWER[VIEWER.index("  #playlink::after {\n"):]
         bug = bug[:bug.index("  }\n")]
-        self.assertIn('content: ""; width: 1.6em; height: 1.6em;', bug)
+        self.assertIn('content: ""; width: 1.4em; height: 1.4em;', bug)
         self.assertIn(BUG_GREEN, bug)
         # "AI Debugger" again since 2026-11-28 (operator: "change civvis ai
         # debugger to AI Debugger"); CIVVIS AI Debugger from 2026-11-26.

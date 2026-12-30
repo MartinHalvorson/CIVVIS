@@ -6033,9 +6033,38 @@ impl Game {
         }
     }
 
+    /// Whether `resource` is a luxury or strategic one whose worth goes by how much
+    /// a player needs it (`game/fair_trade.rs`). Where a strategic resource is its
+    /// sources there is no stock to be short of.
+    fn goods_go_by_need(&self, resource: &str) -> bool {
+        self.settles_fair_prices()
+            && self
+                .rules
+                .resources
+                .get(resource)
+                .is_some_and(|spec| match spec.class.as_str() {
+                    "luxury" => true,
+                    "strategic" => !self.rules.parameters.strategic_resources_are_sources,
+                    _ => false,
+                })
+    }
+
     pub(super) fn resource_receive_value(&self, pid: usize, resource: &str, amount: i32) -> f64 {
         if amount <= 0 {
             return 0.0;
+        }
+        if self.goods_go_by_need(resource) {
+            let kind = Name::new(resource);
+            if !self.is_luxury(kind) {
+                return self.strategic_gain(pid, kind, f64::from(amount));
+            }
+            let first = self.resource_access_count(pid, resource) == 0;
+            let effect = if first {
+                self.luxury_effect(pid, kind, true)
+            } else {
+                0.0
+            };
+            return effect + SPARE_LUXURY * f64::from(amount);
         }
         let first = self.resource_access_count(pid, resource) == 0;
         let primary = self.primary_resource_value(pid, resource);
@@ -6056,6 +6085,19 @@ impl Game {
         if amount <= 0 || available < amount {
             return f64::INFINITY;
         }
+        if self.goods_go_by_need(resource) {
+            let kind = Name::new(resource);
+            if !self.is_luxury(kind) {
+                return self.strategic_loss(pid, kind, f64::from(amount));
+            }
+            let last = available == amount;
+            let effect = if last {
+                self.luxury_effect(pid, kind, false)
+            } else {
+                0.0
+            };
+            return effect + SPARE_LUXURY * f64::from(amount);
+        }
         let surplus_cost = match self.rules.resources[resource].class.as_str() {
             "luxury" => 24.0,
             "strategic" => 20.0,
@@ -6069,6 +6111,9 @@ impl Game {
     }
 
     pub(super) fn favor_unit_value(&self, pid: usize) -> f64 {
+        if self.settles_fair_prices() {
+            return self.favor_by_need(pid);
+        }
         1.1 + 0.14 * self.world_era as f64 + 0.07 * self.players[pid].dvp.max(0) as f64
     }
 
@@ -6361,9 +6406,14 @@ impl Game {
             .iter()
             .map(|city| self.city_trade_give_cost(*city))
             .sum::<f64>();
+        let wariness = if self.settles_fair_prices() {
+            self.favor_wariness(other)
+        } else {
+            1.0
+        };
         items.gold
             + 25.0 * items.gold_per_turn
-            + self.favor_unit_value(pid) * items.diplomatic_favor
+            + self.favor_unit_value(pid) * wariness * items.diplomatic_favor
             + resources
             + great_works
             + captured_spies
@@ -6471,12 +6521,12 @@ impl Game {
 
     /// Whether `city` is a seat no deal moves: a civilization's first Capital (`41ecd8`), or
     /// the city with the Palace (`41f05c`). One held by occupation may go back.
-    fn city_is_kept_out_of_deals(&self, city: &City) -> bool {
+    pub(super) fn city_is_kept_out_of_deals(&self, city: &City) -> bool {
         let first_capital = city.is_capital && self.players[city.original_owner].is_major();
         city.occupied_from.is_none() && (first_capital || self.city_has_palace(city))
     }
 
-    fn city_bears_damage(&self, city: &City) -> bool {
+    pub(super) fn city_bears_damage(&self, city: &City) -> bool {
         let walls = self.city_max_wall_hp(city);
         city.hp < 200
             || city.wall_hp < walls
@@ -6498,7 +6548,10 @@ impl Game {
         if let Some(quoted) = self.quoted_trade_utilities(from, to, offer, request) {
             // The view cannot check the rival's side of the exchange; the
             // board that quoted it has.
-            return if quoted.0 > 0.25 && quoted.1 > 0.25 {
+            return if quoted.0 > 0.25
+                && quoted.1 > 0.25
+                && self.shares_the_gain(from, to, offer, request, quoted)
+            {
                 Ok(quoted)
             } else {
                 Err("both civilizations must benefit from the trade".into())
@@ -6519,8 +6572,14 @@ impl Game {
         // exchange must still pay both sides; the AI never gives without
         // receiving (`gifts_given` is the counter that says so).
         let gift = request.is_empty();
-        if utilities.1 <= 0.25 || (!gift && utilities.0 <= 0.25) {
+        // What the goods are worth to a person is for them to say, as it is
+        // when a rival asks them (`trade_still_stands`).
+        let content = gift || utilities.0 > 0.25 || self.is_human_seat(from);
+        if utilities.1 <= 0.25 || !content {
             return Err("both civilizations must benefit from the trade".into());
+        }
+        if !self.shares_the_gain(from, to, offer, request, utilities) {
+            return Err("one side would get next to nothing out of the trade".into());
         }
         Ok(utilities)
     }
@@ -6986,7 +7045,13 @@ impl Game {
         let rider = ((reach.min(rider_cap) * 10.0).floor() / 10.0).max(0.0);
         let mut offer = asset;
         offer.gold_per_turn = rider;
-        let price = spendable.min(value + 25.0 * rider - 1.0).floor();
+        // A computer player pays no more than leaves it a fair part of the gain.
+        let most = if self.settles_fair_prices() && !self.is_human_seat(target) {
+            value - LEAST_SHARE * (value - cost)
+        } else {
+            value - 1.0
+        };
+        let price = spendable.min(most + 25.0 * rider).floor();
         if price <= cost + 25.0 * rider {
             return None;
         }

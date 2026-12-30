@@ -90,7 +90,12 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	UI = CivvisSolo.over(UI, {
 		RequestAction = function(action, parameters)
 			if action == ActionTypes.ACTION_ENDTURN then
-				if CivvisSolo.open() then ExposedMembers.CivvisSoloClose(CivvisSolo.seat, "agent"); end
+				-- Units parked now only keep the game core busy, so they still look ready and
+				-- are parked again at the next look: 756 requests and 12 s for one turn of a
+				-- religious rival (Windows, 2026-12-30, t115). So park no more from here on.
+				if CivvisSolo.open() and ExposedMembers.CivvisSoloClose(CivvisSolo.seat, "agent") and CivvisQueue then
+					CivvisQueue.handedOverTurn = Game.GetCurrentGameTurn();
+				end
 				return;
 			end
 			return CivvisSolo.shipped.UI.RequestAction(action, parameters);
@@ -634,10 +639,23 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				first, struck = ticket, shot;
 			end
 		end
-		if struck == nil then return; end
-		CivvisFrames.finishStrike(first);
-		if struck.city_blow_at == nil and fight.target ~= nil and UnitManager.GetUnit(fight.victim, fight.target) == nil then
-			CivvisFrames.releaseKilledTarget(struck.turn, struck.x, struck.y);
+		if struck ~= nil then CivvisFrames.finishStrike(first); end
+		-- District / city-center bombardments pass target = -1 (NO_UNIT) and defenderDistrict >= 0;
+		-- settle only the firing ticket and never release other pending shots on that plot.
+		if type(fight.target) ~= "number" or fight.target < 0
+				or (type(fight.district) == "number" and fight.district >= 0)
+				or (struck ~= nil and struck.city_blow_at ~= nil) then return; end
+		-- Nobody else's shot at the plot of a killed unit is fired any more. Two Archers at
+		-- one barbarian held their rival for 4 s (Windows, 2026-12-30, turn 109): the core
+		-- knew it was dead, but here it still stood with 21 health. A melee unit has no
+		-- shot of its own, so for its kill the plot is the one where the body still stands
+		-- (or the coordinates captured in gameplay if UI already purged it).
+		local body = UnitManager.GetUnit(fight.victim, fight.target);
+		if body == nil or fight.killed == true then
+			local at = struck
+				or (fight.x ~= nil and fight.y ~= nil and { x = fight.x, y = fight.y })
+				or (body ~= nil and { x = body:GetX(), y = body:GetY() });
+			if at then CivvisFrames.releaseKilledTarget(turn, at.x, at.y); end
 		end
 	end
 end

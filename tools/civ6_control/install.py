@@ -113,6 +113,7 @@ def lua_value(value) -> str:
 # agent also loses trailing comments, the spaces around operators and most
 # of its line ends (`agent_body`): 42 KB. Heroes and later start eras took
 # 16 KB of that the same day, so its local variables have short names too: 35 KB.
+# On 2026-12-30 about 1 KB was left, and semicolons went that Lua does not need: 8 KB.
 LUA_SIZE_KNOWN_GOOD = 1_046_538
 _LONG_BRACKET = re.compile(r"\[=*\[")
 # Consume complete short strings, then trailing comments, before considering
@@ -121,6 +122,13 @@ _LONG_BRACKET = re.compile(r"\[=*\[")
 _LUA_SPACING = re.compile(r'''("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')|[ \t]*--[^\r\n]*'''
                           r'''|[ \t]*([=~<>]=|[=,;<>{}()+*/])[ \t]*''')
 _LUA_TIGHT = frozenset("=,;<>{}()+*/")
+# Words that only a statement can begin with, or that close a block. Before one
+# of them a ';' ends a statement, never an item of a table, and Lua needs none.
+_LUA_STATEMENT = r"(?:end|local|if|for|while|return|else|elseif|until|break|repeat|do)\b"
+# It saves a byte where no space has to take its place: after ')' or ']', and at
+# the end of a line. The planner's scripts, which Civ VI runs, hold both forms.
+_LUA_SEMICOLON = re.compile(r'''("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')|(?<=[)\]]);(?=\n?''' + _LUA_STATEMENT + ")")
+_LUA_LAST_SEMICOLON = re.compile(r";(?=\n" + _LUA_STATEMENT + ")")
 # A line end costs two bytes on Windows. Short lines share one up to this
 # length, so a line in an error message still names a place.
 _LUA_LINE = 120
@@ -151,8 +159,8 @@ def installed_lua(source: str, *, compact: bool = False) -> str:
     start of a line inside a string. Leave such files whole. Read CR and LF
     as written, since splitlines() also splits at characters that can be
     ordinary text inside Lua strings. Only the shared agent body asks for
-    `compact`: no trailing comments, no spaces around operators, short lines
-    joined. Lua compiles the same instructions from it.
+    `compact`: no trailing comments, no spaces around operators, no needless
+    semicolons, short lines joined. Lua compiles the same instructions from it.
     """
     if _LONG_BRACKET.search(source) or "\\z" in source or "\\\n" in source or "\\\r" in source:
         return source
@@ -161,7 +169,10 @@ def installed_lua(source: str, *, compact: bool = False) -> str:
     if not compact:
         return code
     code = _LUA_SPACING.sub(lambda m: m[1] or m[2] or "", code)
-    return code if "\r" in code else _join_lua_lines(code)
+    if "\r" in code:
+        return code
+    code = _LUA_SEMICOLON.sub(lambda m: m[1] or "", code)
+    return _LUA_LAST_SEMICOLON.sub("", _join_lua_lines(code))
 
 
 # Three letters instead of six saved 71,545 bytes on the agent at b99dd89655.
@@ -714,7 +725,7 @@ def hotseat_seat_config(config: dict, seat: int) -> dict:
 #: at `<LoadOrder>99999</LoadOrder>` (QuickDeals.modinfo `qd_diplomacyactionview`).
 #: Load the closer after it. CivvisControlAutoClose.lua includes Quick Deals'
 #: file when installed, so its own trade screen still works.
-HOTSEAT_LOAD_ORDER = 100000
+HOTSEAT_LOAD_ORDER = 200000
 HOTSEAT_VIEW_ACTIONS = hotseat_view_actions()
 _LEADER_SCREEN = re.compile(r'(<ReplaceUIScript id="CivvisControlAutoCloseDiplomacyActionView">\s*'
                             r'<Properties>\n)(\t*)')
@@ -867,7 +878,7 @@ def front_lobby_actions(files: tuple[str, ...] = (FRONT_MENU,)) -> str:
 \t\t     here touches the Create Game defaults. -->
 \t\t<ImportFiles id="CivvisControlFrontLobby">
 \t\t\t<Properties>
-\t\t\t\t<LoadOrder>9999</LoadOrder>
+\t\t\t\t<LoadOrder>10000</LoadOrder>
 \t\t\t</Properties>
 {listed}\t\t</ImportFiles>
 \t</FrontEndActions>
@@ -921,6 +932,7 @@ def front_scripts(config: dict, stock: dict[str, bytes] | None = None) -> dict[s
     the script the lines were written against, the menu is the plain front
     lobby's and the player confirms and starts by hand. `stock`: the shipped
     scripts, for tests (a name left out is read from the install)."""
+    from_disk = stock is None
     stock = dict(stock or {})
     extra: dict[str, bytes] = {}
     if config.get("FrontLobbyQuick"):
@@ -943,6 +955,22 @@ def front_scripts(config: dict, stock: dict[str, bytes] | None = None) -> dict[s
         for name, shipped in extra.items():
             role = _FRONT_QUICK_NEEDS[name][0]
             scripts[name] = front_menu(config, shipped, quick=True, role=role)
+    # Pair each imported front-end Lua script with its matching shipped XML
+    # when present on disk so mods that replace MainMenu.xml / HostGame.xml /
+    # StagingRoom.xml at LoadOrder 9999 (e.g. Multiplayer Helper) cannot leave
+    # stock MainMenu.lua running against an older XML lacking Challenge* controls.
+    # Only read from disk when callers did not supply an explicit `stock` dict.
+    for name in tuple(scripts):
+        xml_name = Path(name).with_suffix(".xml").name
+        if xml_name in stock:
+            scripts[xml_name] = stock[xml_name]
+        elif from_disk:
+            try:
+                xml_path = stock_front_script(name).with_suffix(".xml")
+                if xml_path.is_file():
+                    scripts[xml_name] = xml_path.read_bytes()
+            except (OSError, SystemExit):
+                pass
     return scripts
 
 
@@ -1083,7 +1111,7 @@ def _bench_database(target: Path, section: str, action_id: str, order: int, sql:
     """Register one generated SQL file in the matching configuration or gameplay database."""
     name = action_id + ".sql"
     manifest = target / "CivvisControl.modinfo"
-    text = manifest.read_text()
+    text = manifest.read_text(encoding="utf-8")
     end = f"</{section}>"
     if text.count(end) != 1 or text.count("</Files>") != 1:
         raise ValueError(f"missing CivvisControl {section} or files")
@@ -1091,8 +1119,8 @@ def _bench_database(target: Path, section: str, action_id: str, order: int, sql:
               f'\t\t\t<Properties><LoadOrder>{order}</LoadOrder></Properties>\n'
               f'\t\t\t<File>{name}</File>\n\t\t</UpdateDatabase>\n\t')
     text = text.replace(end, action + end)
-    manifest.write_text(text.replace("</Files>", f"<File>{name}</File>\n\t</Files>"))
-    (target / name).write_text(sql)
+    manifest.write_text(text.replace("</Files>", f"<File>{name}</File>\n\t</Files>"), encoding="utf-8")
+    (target / name).write_text(sql, encoding="utf-8")
 
 
 def _bench_votes(target: Path, config: dict) -> None:
@@ -1239,9 +1267,9 @@ def _supply_bonus_files(target: Path, key: str) -> str:
     manifest = target / "CivvisControl.modinfo"
     criteria = "<ActionCriteria>\n" + rivals.bonus_criteria() + "</ActionCriteria>\n"
     listed = "".join(f"<File>{name}</File>\n" for name in files)
-    manifest.write_text(manifest.read_text().replace("<FrontEndActions>", criteria + "<FrontEndActions>", 1)
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace("<FrontEndActions>", criteria + "<FrontEndActions>", 1)
                         .replace("</InGameActions>", rivals.BONUS_ACTIONS + "</InGameActions>", 1)
-                        .replace("</Files>", listed + "</Files>", 1))
+                        .replace("</Files>", listed + "</Files>", 1), encoding="utf-8")
     # Like _bench_lineup, a private one-value picker. No effect on a later
     # game and no edits to Steam's setup file or the player's preferences.
     return f"""
@@ -1325,6 +1353,23 @@ def _solo_private(text: str) -> str:
             .replace("CIVVIS_ENGINE_SEAT", "CIVVIS_CONTROL_ENGINE_SEAT"))
 
 
+_SOLO_BACKFILL = """INSERT OR IGNORE INTO AiFavoredItems (ListType, Item, Favored, Value)
+SELECT DISTINCT 'CIVVIS_ENGINE_SEAT_PLANS', OperationType, 1, -100 FROM AiOperationTypes
+WHERE EXISTS (SELECT 1 FROM AiLists WHERE ListType = 'CIVVIS_ENGINE_SEAT_PLANS')
+  AND NOT EXISTS (SELECT 1 FROM AiFavoredItems existing
+                  WHERE existing.ListType = 'CIVVIS_ENGINE_SEAT_PLANS'
+                    AND existing.Item = AiOperationTypes.OperationType);
+INSERT OR IGNORE INTO AiFavoredItems (ListType, Item, Favored, Value)
+SELECT DISTINCT 'CIVVIS_ENGINE_SEAT_WARS', Item, 1, -100 FROM AiFavoredItems
+WHERE ListType IN (SELECT ListType FROM AiLists WHERE System = 'PerWarOperationTypes')
+  AND Item IN (SELECT OperationType FROM AiOperationTypes)
+  AND EXISTS (SELECT 1 FROM AiLists WHERE ListType = 'CIVVIS_ENGINE_SEAT_WARS')
+  AND NOT EXISTS (SELECT 1 FROM AiFavoredItems existing
+                  WHERE existing.ListType = 'CIVVIS_ENGINE_SEAT_WARS'
+                    AND existing.Item = AiFavoredItems.Item);
+"""
+
+
 def solo_modinfo(text: str, seats: list[int]) -> str:
     """The modinfo with one agent context per rival seat and the turn scripts."""
     # Seat 0 is unattended too. With Quick Deals loaded last, a Firaxis
@@ -1332,12 +1377,14 @@ def solo_modinfo(text: str, seats: list[int]) -> str:
     text = leader_screen_load_order(text)
     names = [SOLO_MARK] + [SOLO_AGENT.format(seat=seat) for seat in seats]
     listed = "".join(f"\t\t<File>{name}.lua</File>\n" for name in (SOLO_NOTIFICATIONS, SOLO_TURNS)) + (
-        f"\t\t<File>{SOLO_TURNS}.sql</File>\n") + "".join(
+        f"\t\t<File>{SOLO_TURNS}.sql</File>\n\t\t<File>{SOLO_TURNS}Backfill.sql</File>\n") + "".join(
         f"\t\t<File>{name}.xml</File>\n\t\t<File>{name}.lua</File>\n" for name in names)
     contexts = "".join(f"\t\t\t<File>{name}.xml</File>\n" for name in names)
     actions = (f'\t\t<ImportFiles id="CivvisSoloNotifications">\n\t\t\t<File>{SOLO_NOTIFICATIONS}.lua</File>\n'
                f'\t\t</ImportFiles>\n\t\t<UpdateDatabase id="CivvisSoloRest">\n\t\t\t<Properties>\n'
                f'\t\t\t\t<LoadOrder>950</LoadOrder>\n\t\t\t</Properties>\n\t\t\t<File>{SOLO_TURNS}.sql</File>\n'
+               f'\t\t</UpdateDatabase>\n\t\t<UpdateDatabase id="CivvisSoloBackfill">\n\t\t\t<Properties>\n'
+               f'\t\t\t\t<LoadOrder>300000050</LoadOrder>\n\t\t\t</Properties>\n\t\t\t<File>{SOLO_TURNS}Backfill.sql</File>\n'
                f'\t\t</UpdateDatabase>\n\t\t<AddGameplayScripts id="CivvisSoloTurns">\n\t\t\t<File>{SOLO_TURNS}.lua</File>\n'
                f'\t\t</AddGameplayScripts>\n\t\t<AddUserInterfaces id="CivvisSoloSeats">\n'
                f'\t\t\t<Properties>\n\t\t\t\t<Context>InGame</Context>\n\t\t\t</Properties>\n'
@@ -1353,28 +1400,29 @@ def _write_solo(target: Path, config: dict, agent_config: dict, agent: str, sett
         return
     if config.get("Hotseat"):
         raise SystemExit("SoloSeats is a Single Player game's; a Hot Seat game has HotseatSeats")
-    context = (MOD_SOURCE / f"{SOLO_MARK}.xml").read_text()
-    adapter = _solo_private(installed_lua((MOD_SOURCE / f"{SOLO_SEAT}.lua").read_text()))
+    context = (MOD_SOURCE / f"{SOLO_MARK}.xml").read_text(encoding="utf-8")
+    adapter = _solo_private(installed_lua((MOD_SOURCE / f"{SOLO_SEAT}.lua").read_text(encoding="utf-8")))
     for seat in seats:
         name = _solo_private(SOLO_AGENT.format(seat=seat))
         _write_script(target / f"{name}.lua",
                       prelude(solo_seat_config(agent_config, seat, settings)) + adapter + agent)
-        (target / f"{name}.xml").write_text(context)
+        (target / f"{name}.xml").write_text(context, encoding="utf-8")
     own = prelude({"SoloSeats": seats, "SoloTurnSeconds": config.get("SoloTurnSeconds") or 45,
                    "SoloDiag": bool(settings.get("SoloDiag"))})
     # `civ6_solo.py --extra-lua`: a developer's own lines after both scripts.
-    extra = Path(settings["SoloExtraLua"]).read_text() if settings.get("SoloExtraLua") else ""
-    live = installed_lua((MOD_SOURCE / f"{SOLO_LIVE}.lua").read_text())
+    extra = Path(settings["SoloExtraLua"]).read_text(encoding="utf-8") if settings.get("SoloExtraLua") else ""
+    live = installed_lua((MOD_SOURCE / f"{SOLO_LIVE}.lua").read_text(encoding="utf-8"))
     for name in (SOLO_TURNS, SOLO_MARK):
-        script = (live if name == SOLO_MARK else "") + installed_lua((MOD_SOURCE / f"{name}.lua").read_text())
+        script = (live if name == SOLO_MARK else "") + installed_lua((MOD_SOURCE / f"{name}.lua").read_text(encoding="utf-8"))
         _write_script(target / _solo_private(f"{name}.lua"), own + _solo_private(script + extra))
-    (target / _solo_private(f"{SOLO_MARK}.xml")).write_text(context)
+    (target / _solo_private(f"{SOLO_MARK}.xml")).write_text(context, encoding="utf-8")
     _write_script(target / f"{SOLO_NOTIFICATIONS}.lua",
-                  installed_lua((MOD_SOURCE / f"{SOLO_NOTIFICATIONS}.lua").read_text()))
-    sql = (MOD_SOURCE / f"{SOLO_TURNS}.sql").read_text()
-    (target / _solo_private(f"{SOLO_TURNS}.sql")).write_text(_solo_private(sql))
+                  installed_lua((MOD_SOURCE / f"{SOLO_NOTIFICATIONS}.lua").read_text(encoding="utf-8")))
+    sql = (MOD_SOURCE / f"{SOLO_TURNS}.sql").read_text(encoding="utf-8")
+    (target / _solo_private(f"{SOLO_TURNS}.sql")).write_text(_solo_private(sql), encoding="utf-8")
+    (target / _solo_private(f"{SOLO_TURNS}Backfill.sql")).write_text(_solo_private(_SOLO_BACKFILL), encoding="utf-8")
     modinfo = target / "CivvisControl.modinfo"
-    modinfo.write_text(solo_modinfo(modinfo.read_text(), seats))
+    modinfo.write_text(solo_modinfo(modinfo.read_text(encoding="utf-8"), seats), encoding="utf-8")
 
 
 def _person_board_lua(source: str, config: dict) -> str:
@@ -1444,21 +1492,21 @@ def _write_mod(target: Path, config: dict) -> None:
                         "HotseatAgentCheatNewGame": config.get("HotseatAgentCheatNewGame", False),
                         **({"HandicapSinglePlayer": True} if single_bonuses else {}),
                         **raised,
-                    }) + installed_lua(src.read_text()))
+                    }) + installed_lua(src.read_text(encoding="utf-8")))
                 elif single_bonuses and "0" in (config.get("HotseatAgentCheatLevels") or {}):
                     # The original controller occupies the one human row. Its AI
                     # package replaces the help (or loyalty penalty) for people.
                     # Never part of a Workshop or Hot Seat install.
-                    (target / src.name).write_text(src.read_text() + """
+                    (target / src.name).write_text(src.read_text(encoding="utf-8") + """
 DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND ModifierId IN (
     'LOW_DIFFICULTY_COMBAT_SCALING', 'LOW_DIFFICULTY_UNIT_XP_SCALING', 'BARBARIAN_CAMP_GOLD_SCALING',
     'LOW_DIFFICULTY_HUMAN_MARTIAL_LAW', 'HIGH_DIFFICULTY_HUMAN_MARTIAL_LAW');
-""")
+""", encoding="utf-8")
                 else:
                     shutil.copy2(src, target / src.name)
         elif src.stem in (QUICK_DEALS_COMPAT, QUICK_DEALS_TERMS):
             if quick_deals:
-                source = installed_lua(src.read_text())
+                source = installed_lua(src.read_text(encoding="utf-8"))
                 _write_script(target / src.name, (text if src.stem == QUICK_DEALS_COMPAT else "") + source)
         elif src.stem == FRONT_LOBBY:
             # Never a file of its own: `front_menu` appends it to the menu script.
@@ -1475,7 +1523,7 @@ DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND Modifi
             if not hotseat_watch_wanted(config):
                 continue
             if src.suffix == ".lua":
-                _write_script(target / src.name, text + installed_lua(src.read_text()))
+                _write_script(target / src.name, text + installed_lua(src.read_text(encoding="utf-8")))
             else:
                 shutil.copy2(src, target / src.name)
         elif src.stem == HOTSEAT_PERSON_BOARD:
@@ -1483,7 +1531,7 @@ DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND Modifi
             if not hotseat_person_board_wanted(config):
                 continue
             if src.suffix == ".lua":
-                _write_script(target / src.name, text + _person_board_lua(src.read_text(), config))
+                _write_script(target / src.name, text + _person_board_lua(src.read_text(encoding="utf-8"), config))
             else:
                 shutil.copy2(src, target / src.name)
         elif src.stem == HOTSEAT_COVER:
@@ -1492,20 +1540,20 @@ DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND Modifi
             if not cover:
                 continue
             if src.suffix == ".lua":
-                _write_script(target / src.name, text + installed_lua(src.read_text()))
+                _write_script(target / src.name, text + installed_lua(src.read_text(encoding="utf-8")))
             else:
                 shutil.copy2(src, target / src.name)
         elif src == agent_path:
             _write_script(target / src.name, prelude(agent_config) + agent)
         elif src.name in SCRIPTS:
-            _write_script(target / src.name, text + installed_lua(src.read_text()))
+            _write_script(target / src.name, text + installed_lua(src.read_text(encoding="utf-8")))
         elif src.name == "CivvisControlConfig.xml":
             # The setup defaults are applied through the one FrontEnd hook shipped
             # content actually uses (`UpdateDatabase`). This seed branch is only
             # for an explicit diagnostic probe: a literal 0 reads as unset, so
             # omit both rows unless the probe supplied a positive request.
             seed = int(config.get("MapSeed") or 0)
-            text_xml = _frontend_defaults_xml(src.read_text(), config)
+            text_xml = _frontend_defaults_xml(src.read_text(encoding="utf-8"), config)
             if seed > 0:
                 text_xml = text_xml.replace("CIVVIS_SEED", str(seed))
             else:
@@ -1514,13 +1562,13 @@ DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND Modifi
                 text_xml = re.sub(
                     r"\t\t<Update>\s*<Where ParameterId=\"(?:Map|Game)RandomSeed\"/>.*?</Update>\n",
                     "", text_xml, flags=re.S)
-            (target / src.name).write_text(text_xml)
+            (target / src.name).write_text(text_xml, encoding="utf-8")
         else:
             shutil.copy2(src, target / src.name)
     _write_solo(target, config, agent_config, agent, solo_settings)
     if single_bonuses and handicap:
         modinfo = target / "CivvisControl.modinfo"
-        modinfo.write_text(handicap_modinfo(modinfo.read_text()))
+        modinfo.write_text(handicap_modinfo(modinfo.read_text(encoding="utf-8")), encoding="utf-8")
         if config.get("HandicapExact"):
             # Same order as the item. Clone the active modifiers before
             # removing the shared opening from the major leader trait.
@@ -1531,26 +1579,36 @@ DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND Modifi
         # Its gate (`CivvisHarness`) is a hotseat seat's, keyed on the run.
         raise SystemExit("RequireHarness is a hotseat install: it needs HotseatSeats and HarnessRun")
     if seats:
-        context = (MOD_SOURCE / "CivvisControlAgent.xml").read_text()
+        context = (MOD_SOURCE / "CivvisControlAgent.xml").read_text(encoding="utf-8")
         for seat in seats:
             name = HOTSEAT_AGENT.format(seat=seat)
             _write_script(target / f"{name}.lua",
                           prelude(hotseat_seat_config(agent_config, seat)) + agent)
-            (target / f"{name}.xml").write_text(context)
+            (target / f"{name}.xml").write_text(context, encoding="utf-8")
         modinfo = target / "CivvisControl.modinfo"
-        city_banner_high_order = True
-        if see_through and person_facing(config):
-            # If the player already has Sukritact subscribed directly via Steam
-            # Workshop, its CityBannerManager_Suk_UI.lua is not in VFS
-            # <ImportFiles>. Keep CityBannerManager at default LoadOrder in that
-            # case so we never drop Sukritact's banners for stock ones.
-            if SUKRITACT_MOD_ID.upper() in player_mods.subscribed_workshop_mod_ids():
-                city_banner_high_order = False
-        text = hotseat_modinfo((MOD_SOURCE / "CivvisControl.modinfo").read_text(), seats,
+        sukritact_external = False
+        if person_facing(config):
+            try:
+                manual_mods = player_mods.manual_installed_mod_ids(target.parent)
+            except OSError:
+                manual_mods = set()
+            external_mods = player_mods.subscribed_workshop_mod_ids() | manual_mods
+            sukritact_external = SUKRITACT_MOD_ID.upper() in external_mods
+        city_banner_high_order = not (see_through and sukritact_external)
+        text = hotseat_modinfo((MOD_SOURCE / "CivvisControl.modinfo").read_text(encoding="utf-8"), seats,
                                cover=cover, see_through=see_through,
                                watch=hotseat_watch_wanted(config), handicap=handicap,
                                person_board=hotseat_person_board_wanted(config),
                                city_banner_high_order=city_banner_high_order)
+        if sukritact_external:
+            # Hotseat never opens WonderBuiltPopup (WonderBuiltPopup.lua:206),
+            # while Sukritact's Workshop/manual install leaves Suk_WonderBuiltPopup.lua
+            # out of VFS ImportFiles. Dropping LoadOrder 100000 here lets Sukritact's
+            # Wonder audio fix stay active in the player's non-Hotseat SP games.
+            text = re.sub(
+                r'(<ReplaceUIScript id="CivvisControlAutoCloseWonderBuilt">.*?)'
+                r'\n\t\t\t\t<LoadOrder>100000</LoadOrder>',
+                r'\1', text, count=1, flags=re.S)
         if quick_deals:
             text = hotseat_quick_deals_modinfo(text)
         if config.get("RequireHarness"):
@@ -1559,7 +1617,7 @@ DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND Modifi
                                          files=tuple(scripts) or (FRONT_MENU,))
             for name, script in scripts.items():
                 (target / name).write_bytes(script)
-        modinfo.write_text(text)
+        modinfo.write_text(text, encoding="utf-8")
         if config.get("League") and config.get("VictoriesOff"):
             _bench_database(target, "FrontEndActions", "CivvisLeagueVictories", 100000,
                             cpl.victories_off_sql(config["VictoriesOff"]))
@@ -1571,7 +1629,7 @@ DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND Modifi
         if (config.get("Play") and config.get("CivvisDecides")
                 and not config.get("Hotseat") and not solo_seats(config)):
             modinfo = target / "CivvisControl.modinfo"
-            modinfo.write_text(leader_screen_load_order(modinfo.read_text()))
+            modinfo.write_text(leader_screen_load_order(modinfo.read_text(encoding="utf-8")), encoding="utf-8")
         _bench_lineup(target, config)
         _bench_votes(target, config)
         _item_bonuses(target, config)
@@ -1586,7 +1644,7 @@ DELETE FROM TraitModifiers WHERE TraitType = 'TRAIT_LEADER_MAJOR_CIV' AND Modifi
     # foreign", so an install with no real run behind it must not invent one.
     if not config.get("RunTag"):
         config = dict(config, RunTag=None)
-    (target / "config.json").write_text(json.dumps(config, indent=2, sort_keys=True))
+    (target / "config.json").write_text(json.dumps(config, indent=2, sort_keys=True), encoding="utf-8")
 
 
 #: What a Finder that never answers almost always is. Said in the error because
@@ -1684,20 +1742,20 @@ def clear_run_tag() -> bool:
     config = install_dir() / "config.json"
     if not config.is_file():
         return False
-    data = json.loads(config.read_text())
+    data = json.loads(config.read_text(encoding="utf-8"))
     if data.get("RunTag") is None:
         return False
     data["RunTag"] = None
     text = json.dumps(data, indent=2, sort_keys=True)
     try:
-        config.write_text(text)
+        config.write_text(text, encoding="utf-8")
     except PermissionError:
         if not _use_finder():
             raise
         staging = Path(tempfile.mkdtemp(prefix="civvis-tagclear-"))
         try:
             staged = staging / config.name
-            staged.write_text(text)
+            staged.write_text(text, encoding="utf-8")
             _finder_put_file(staged, config)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
@@ -1972,7 +2030,7 @@ def installed_config() -> dict | None:
     path = install_dir() / "config.json"
     if not path.is_file():
         return None
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 # ------------------------------------------------------- the seal we break
@@ -2141,7 +2199,7 @@ if __name__ == "__main__":
         print("removed" if uninstall() else "not installed")
         print_signature()
     elif args.config:
-        target = install(json.loads(Path(args.config).read_text()))
+        target = install(json.loads(Path(args.config).read_text(encoding="utf-8")))
         print(f"installed -> {target}")
         print_signature()
     if args.status:

@@ -357,7 +357,7 @@ class TheSpeedup(unittest.TestCase):
         self.assertEqual([goal["words"] for goal in shown["goals"]], ["1 million x"])
         # A rented machine is taken to reach the share of its cores our own
         # every-core run reached, and the words over the table say so.
-        self.assertIn('(cloud.scaling ? ". A machine is taken to reach " + text(cloud.scaling) + " of its cores times that, the share our own every-core run reached: "', PAGE)
+        self.assertIn('(cloud.scaling ? ". A machine is taken to reach " + text(cloud.scaling) + " of its cores times that, the share CIVVIS’s own every-core run reached: "', PAGE)
         script = PAGE[PAGE.index("// ---- How many times faster than a game played by hand"):PAGE.index("// ---- The same figures as a line")]
         # A tile for every goal, with what renting the rest of the way costs.
         self.assertIn("for (const goal of goals) {", script)
@@ -1362,6 +1362,16 @@ class TheSiteList(unittest.TestCase):
             "A year, list price",
         ):
             self.assertRegex(PAGE, rf'<th scope="col" title="[^"]+">{re.escape(col)}</th>')
+        for label in (
+            "Processor",
+            "Faster than by hand",
+            "Games a minute, every core",
+            "Single thread score",
+            "Multithread score",
+            "Benchmark age",
+        ):
+            self.assertIn(f'"{label}": "', PAGE)
+        self.assertIn('Measured or projected wall-clock time for one ', PAGE)
 
 
 if __name__ == "__main__":

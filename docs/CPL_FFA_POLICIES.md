@@ -29,7 +29,7 @@ Storm government screen includes these callbacks.
   A rejected request leaves its edits in the submitted counts and out of
   the game log. Ordinary orders still face their own legality checks.
 
-The one-confirmation limit is conservative. The screen cannot tell us
+The one-confirmation limit is conservative. The screen cannot say
 whether an exceptional event can reset the native flag in the middle of
 a turn. This simulation does not change the native controller. For the
 separate host checks see the [native policy window](eval/2026-11-04-policy-change-lock.md).

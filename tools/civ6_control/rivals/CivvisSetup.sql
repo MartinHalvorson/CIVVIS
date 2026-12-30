@@ -6,7 +6,7 @@ INSERT INTO Parameters
    ConfigurationId, GroupId, SortIndex, SupportsLANMultiplayer, SupportsInternetMultiplayer,
    SupportsPlayByCloud)
 VALUES
-  ('CivvisLineup', 'Choose AI', 'Choose CIVVIS AI fix (full offline Single Player AI engine, no external app), original Firaxis AI, or both. Set independent AI bonuses under Advanced Setup -> CIVVIS bonuses.',
+  ('CivvisLineup', 'Choose AI', 'CIVVIS AI fix keeps normal Civ VI rules (no modded units or balance changes) with an offline Single Player AI engine, no external app (not an LLM), or pick Firaxis AI / both. Set AI bonuses under Advanced Setup -> CIVVIS bonuses.',
    'CivvisLineups', 'site', 'Game', 'CIVVIS_LINEUP', 'BasicGameOptions', 45, 0, 0, 0),
   ('CivvisShowStrategies', 'Show CIVVIS strategies', 'Hover over a leader portrait in the top right to see the strategy and bonus level of a CIVVIS opponent you have met.',
    'bool', 1, 'Game', 'CIVVIS_SHOW_STRATEGIES', 'BasicGameOptions', 46, 0, 0, 0),
@@ -71,7 +71,7 @@ INSERT INTO DomainValues (Domain, Value, Name, Description, SortIndex) VALUES
   ('CivvisLineups', 'firaxis',  'Firaxis (original AI)', 'All computer opponents use the original Civilization VI AI. Turns off CIVVIS strategies and the CIVVIS report for this game.', 11),
   ('CivvisLineups', 'split',    'CIVVIS + Firaxis', 'Alternate CIVVIS and original Firaxis opponents in computer slot order, starting with CIVVIS. Use at least two opponents to face both.', 12),
   ('CivvisLineups', 'strong',   'Strongest', 'Opponents race for Science and Culture. In Single Player with three, five, seven or nine opponents and all victories enabled, one can also pursue Religion.', 15),
-  ('CivvisLineups', 'site',     'CIVVIS - civvis.ai lineup', 'Recommended default. Mixes top-rated CIVVIS strategies (ranked at civvis.ai) so each opponent follows a real plan and keeps it when you reload.', 9),
+  ('CivvisLineups', 'site',     'CIVVIS - civvis.ai lineup', 'Recommended default. Mixes top-rated CIVVIS strategies (ranked at civvis.ai, proven beating Lv 8 Deity with zero AI bonuses) so each opponent follows a real plan and keeps it when you reload.', 9),
   ('CivvisLineups', 'jack',     'JackOfAllTrades', 'Balanced / Adaptive: weighs its position and pivots toward whichever victory path is most open.', 20),
   ('CivvisLineups', 'forward',  'ForwardSettle', 'Expansion: adaptive planner that founds new cities wherever another city pays back its cost.', 21),
   ('CivvisLineups', 'foundry',  'HammerTime', 'Industry (formerly ProdMaxxer): builds Mines, Workshops and Factories first, then channels high Production into an open victory.', 22),

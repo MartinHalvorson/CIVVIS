@@ -1,10 +1,13 @@
 # Fidelity: making CIVVIS an exact match for Civilization VI
 
 > **Plain-English overview:** Because CIVVIS builds and tests strategies in
-> its fast open-source simulator before running them in real Civilization VI
-> matches, the simulator's rules must closely match Civ VI's real game database
-> (unit costs, district rules, combat math, and victory conditions). Want to see
-> the AI in action? [Watch the simulator live](https://civvis.ai/) or
+> its fast open-source simulator before compiling them offline into the free
+> [CIVVIS AI fix](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> Steam Workshop mod (which keeps normal Civ VI rules with no modded units or
+> balance changes and is proven beating Lv 8 Deity with zero AI bonuses), the
+> simulator's rules must closely match Civ VI's real game database (unit costs,
+> district rules, combat math, and victory conditions). Want to see the AI in
+> action? [Watch the simulator live](https://civvis.ai/) or
 > [battle CIVVIS AI in Civ VI](https://civvis.ai/battle-civvis-ai-in-civ-6/).
 
 CIVVIS started as a Civ-6-*like* engine: rules transcribed by hand from the
@@ -4081,6 +4084,11 @@ count finds none. And in the seven layers of ice that would melt it never sets
 which plot to freeze. What the engine does with the empty number cannot be read;
 if it takes it for zero, the south-west corner plot freezes, and CIVVIS leaves
 that out.
+
+One difference is deliberate, on every script (2026-12-30): the seventh rise of
+the sea melts all the ice that is left. The game stops at `IceLoss` 85, so a
+seventh of its ice outlasts the climate, and so does all of a Tilted Axis
+world's.
 
 Over 20 Small worlds at Standard World Age, as the script hands them over: land
 46% of the map (Continents 35%), Hills 27% of the land (24%), Mountains 6% (7%),
@@ -11185,6 +11193,10 @@ player must still gain by it. What it is worth to the person is for them to say.
 
 A computer player that sits in for the person, as in Auto-play, answers by the engine's
 price as before.
+
+The same holds for a trade the person proposes (2026-12-30): it was refused unless the
+engine found that they gain by it, so a rival's only Iron could be had for no sum. Now the
+rival alone has to gain. Quick Deals lists every good of every rival at the least it takes.
 
 🟡 A person cannot change the terms of an offer and send it back.
 

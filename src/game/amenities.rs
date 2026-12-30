@@ -493,16 +493,35 @@ impl Game {
     }
 
     pub(super) fn regional_building_effects_uncached(&self, city: &City) -> (Yields, f64) {
+        let mut yields = Yields::default();
+        let mut amenities = 0.0;
+        for &(_, _, group_yields, group_amenities) in self.regional_groups(city).iter() {
+            yields.add(group_yields);
+            amenities += group_amenities;
+        }
+        (yields, amenities)
+    }
+
+    /// The same yields by the building that pays them, one row for each kind.
+    pub(super) fn regional_building_sources(&self, city: &City) -> Vec<(Name, Yields)> {
+        let groups = self.regional_groups(city);
+        groups.iter().map(|group| (group.1, group.2)).collect()
+    }
+
+    /// What reaches `city` of each kind of regional building: the best of
+    /// each kind, for they do not stack.
+    fn regional_groups(&self, city: &City) -> SmallList<(usize, Name, Yields, f64), 8> {
+        let none = (0, crate::name!("factory"), Yields::default(), 0.0);
+        let mut groups = SmallList::<(usize, Name, Yields, f64), 8>::new(none);
         let slots = self.regional_slots(city.owner);
         if slots.is_empty() {
-            return (Yields::default(), 0.0);
+            return groups;
         }
         let names = AmenityNames::get();
         let tables = amenity_rule_tables(&self.rules);
         let flat_cylinder_width = (self.map.sphere().is_none()
             && self.map.topology == crate::world::Topology::Cylinder)
             .then_some(self.map.width);
-        let mut groups = SmallList::<(usize, Yields, f64), 8>::new((0, Yields::default(), 0.0));
         let mut integrate_industry: Option<bool> = None;
         let mut own_plant: Option<f64> = None;
         for slot in slots.iter() {
@@ -541,32 +560,26 @@ impl Game {
                 &mut own_plant,
             );
             let at = (groups.iter())
-                .position(|&(group, _, _)| group == reg.group)
+                .position(|&(group, ..)| group == reg.group)
                 .unwrap_or_else(|| {
-                    groups.push((reg.group, Yields::default(), 0.0));
+                    groups.push((reg.group, slot.building, Yields::default(), 0.0));
                     groups.len() - 1
                 });
-            let entry = &mut groups[at];
-            entry.1.food = entry.1.food.max(source_yields.food);
+            let (_, _, paid, amenity) = &mut groups[at];
+            paid.food = paid.food.max(source_yields.food);
             if integrate_this_group {
-                entry.1.production += source_yields.production;
+                paid.production += source_yields.production;
             } else {
-                entry.1.production = entry.1.production.max(source_yields.production);
+                paid.production = paid.production.max(source_yields.production);
             }
-            entry.1.gold = entry.1.gold.max(source_yields.gold);
-            entry.1.science = entry.1.science.max(source_yields.science);
-            entry.1.culture = entry.1.culture.max(source_yields.culture);
-            entry.1.faith = entry.1.faith.max(source_yields.faith);
-            entry.2 = entry.2.max(source_amenity);
+            paid.gold = paid.gold.max(source_yields.gold);
+            paid.science = paid.science.max(source_yields.science);
+            paid.culture = paid.culture.max(source_yields.culture);
+            paid.faith = paid.faith.max(source_yields.faith);
+            *amenity = amenity.max(source_amenity);
         }
-        groups.sort_by_key_shared(|&(group, _, _)| group);
-        let mut yields = Yields::default();
-        let mut amenities = 0.0;
-        for &(_, group_yields, group_amenities) in groups.iter() {
-            yields.add(group_yields);
-            amenities += group_amenities;
-        }
-        (yields, amenities)
+        groups.sort_by_key_shared(|&(group, ..)| group);
+        groups
     }
 
     /// Workshop of the World (`TRAIT_POWERED_BUILDINGS_MORE_*`): England's
@@ -698,6 +711,11 @@ impl Game {
         } else {
             4
         }
+    }
+
+    /// How many cities one more kind of luxury gives an Amenity to.
+    pub(super) fn cities_a_luxury_serves(&self, luxury: Name) -> usize {
+        self.cities_served(AmenityNames::get(), luxury)
     }
 
     /// What `kind` brings to the queue. Every copy counts while the World

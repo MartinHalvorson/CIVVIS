@@ -269,7 +269,7 @@ local function game(refuse, set, X0)
 			end
 			assert(what == "collect"); g.cleared, g.memory = (g.cleared or 0) + 1, g.stays or 130
 		end,
-		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function() return nil end },
+		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function(owner, id) return g.found and g.found(owner, id) end },
 		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end,
 			IsVictoryEnabled = function(name) assert(not g.odd); return name ~= "VICTORY_CULTURE" end, GetLocalPlayer = function() return g.localPlayer end,
 			GetLocalObserver = function() return g.observer or g.localPlayer end,
@@ -937,7 +937,7 @@ end
 -- and its talk closed in one update, and End Turn stays the way out of all the rest.
 for _, embedded in ipairs({true, false}) do
 	for _, mode in ipairs({"quiet", "two", "alone", "met", "society", "societyString", "mission", "deaf", "refused", "words", "talking", "early", "title", "idle",
-		"standard", "unknown", "neutralized", "spentOut", "promotable", "appointable", "missingRow", "drag"}) do
+		"standard", "unknown", "neutralized", "spentOut", "promotable", "appointable", "missingRow", "drag", "placing", "placingLate", "hiccup"}) do
 		local settings = embedded and {embedded=true, lineup="site"} or {app=true, age=1, lineup="mixed"}
 		if mode == "standard" then settings.rules = "RULESET_STANDARD" end
 		settings.changes, settings.quiet, settings.society = true, true, (mode == "society" or mode == "societyString")
@@ -993,6 +993,19 @@ for _, embedded in ipairs({true, false}) do
 		if mode == "title" then h.titles = 3 end
 		if mode == "idle" or mode == "society" or mode == "societyString" then h.idle = true end
 		local seat = shared.Players[1]
+		-- The core puts an appointed Governor into its city a few frames after the turn's last look.
+		local looks = 0
+		if mode == "placing" or mode == "placingLate" then
+			local governors = seat:GetGovernors()
+			seat.GetGovernors = function() return governors end
+			local _, list = governors:GetGovernorList()
+			governors.GetGovernorList = function() return true, list end
+			local placed = list[1].GetAssignedCity
+			list[1].GetAssignedCity = function()
+				if open.close == "agent" then looks = looks + 1 end
+				return looks > 3 and placed() or nil
+			end
+		end
 		if mode == "standard" or mode == "unknown" then
 			seat.GetGovernors = nil
 			if mode == "standard" then shared.GameInfo.Governors = nil end
@@ -1031,8 +1044,15 @@ for _, embedded in ipairs({true, false}) do
 		if mode == "met" then h.strangers = { [3] = true, [4] = true } end
 		h.agent.UI.RequestAction("end")
 		local spent = 0
+		-- A PC short of memory: the core is busy when the turn may end, the next frame takes over a second, and the one after it is still busy.
+		local slow, idle = mode == "hiccup" and 0, shared.UI.IsGameCoreBusy
+		-- The core is busy for a quarter of a second first, and the Governor comes only after that.
+		if mode == "placingLate" then shared.UI.IsGameCoreBusy = function() return open.close == "agent" and (open.rest or 0) < .25 or idle() end end
+		if slow then shared.UI.IsGameCoreBusy = function() return open.close == "agent" and slow < 2 or idle() end end
 		for _ = 1, 300 do
-			h.frame(.01); spent = spent + .01
+			local dt = .01
+			if slow and open.rest and slow < 2 then slow = slow + 1; dt = slow == 1 and 1.2 or .01 end
+			h.frame(dt); spent = spent + dt
 			if mode == "quiet" and h.slot[2] == 3 then h.human[2] = true end
 			if h.over or open.prepared then break end
 		end
@@ -1056,8 +1076,10 @@ for _, embedded in ipairs({true, false}) do
 			return now.presses == nil
 		end
 		if mode == "quiet" or mode == "two" or mode == "alone" or mode == "met" or mode == "society" or mode == "societyString" or mode == "mission"
-				or mode == "standard" or mode == "neutralized" or mode == "spentOut" or mode == "drag" then
+				or mode == "standard" or mode == "neutralized" or mode == "spentOut" or mode == "drag" or mode == "placing" or mode == "placingLate" or mode == "hiccup" then
 			assert(h.over and switches == 0 and #h.sent == 0 and not open.presses, "no switch: " .. mode)
+			if mode == "placing" or mode == "placingLate" then assert(looks > 3, "asked again after the Governor arrived") end
+			if mode == "hiccup" then assert(spent > 1.2, "the long frame came before the end") end
 			assert(repaints == 0 and mixer == 0 and not h.cover and not h.X.CivvisSoloViewer,
 				"quiet handoff disturbed the HUD, resources, yields or mixer: " .. mode)
 			assert(settled == 1 and #h.closed == 1 and h.talks[1] == (mode == "two" and "1>2" or mode == "alone" and "1>1" or mode == "met" and "1>5" or "1>3") .. " MAKE_DEAL" and #h.talks == 1)
@@ -3431,7 +3453,7 @@ do
 	for id = 1, 5 do if id > 1 then h.open(id) end; h.close(id) end
 	h.turn = 8
 	h.open(0); h.frame(0.1)
-	assert(h.localPlayer == 0 and h.notice:find("CIVVIS stopped", 1, true) and h.notice:find("Load your save", 1, true))
+	assert(h.localPlayer == 0 and h.notice:find("CIVVIS stopped", 1, true) and h.notice:find("plays your opponents", 1, true) and h.notice:find("Load your save", 1, true) and not h.notice:lower():find("rival", 1, true))
 	frames(h, 140); assert(h.notice)
 	frames(h, 20); assert(h.notice == nil)
 	h.close(0); h.open(0); frames(h, 20)
@@ -3528,6 +3550,7 @@ for _, met in ipairs({true, false}) do
 	assert(g.notice == nil); while #g.sent < 200 do g.frame(0.1) end
 	assert(g.notice:find("Load the last autosave", 1, true))
 	assert((g.notice:find("Civ 1", 1, true) ~= nil) == met, "warn only names a known rival")
+	if not met then assert(g.notice:find("an opponent", 1, true) and not g.notice:lower():find("rival", 1, true)) end
 	g.refuse = 0; frames(g, 6); assert(g.over == true); g.close(1); g.open(2); g.frame(0.1)
 	assert(g.notice == nil, "and no longer than it is so")
 end
@@ -4170,6 +4193,13 @@ end
 g.now = 46; g.frame(0.01)
 assert(g.X.CivvisSoloOpen.close == "timeout")
 
+-- The agent that ends its turn hears that no unit is to be parked any more this turn.
+g = game(); g.toFirst(); g.agent.CivvisQueue = {}
+g.agent.UI.RequestAction("other")
+assert(g.agent.CivvisQueue.handedOverTurn == nil)
+g.agent.UI.RequestAction("end")
+assert(g.X.CivvisSoloOpen.close == "agent" and g.agent.CivvisQueue.handedOverTurn == g.agent.Game.GetCurrentGameTurn())
+
 -- A fight nobody watches releases its strike.
 g = game(); g.toFirst()
 local done, killed = nil, nil
@@ -4179,6 +4209,27 @@ g.agent.CivvisFrames = { pendingStrikes = { [9] = { player = 1, unit = 70, turn 
 fire(g.hooks.fought, 2, 70, 4, 5); fire(g.hooks.fought, 1, 70, 4, 5)
 for _ = 1, 5 do g.frame(0.02) end
 assert(done == 9 and killed == "7:3,4" and g.agent.CivvisFrames.wakeHeld == true)
+-- The interface can still find a unit that was just killed. The core says that it is dead,
+-- so a second shot at its plot is not waited for, whoever struck the blow.
+for _, case in ipairs({
+	{ name = "a late death", unit = 70, death = "IsDelayedDeath", done = 9, killed = "7:3,4" },
+	{ name = "a melee unit's kill", unit = 71, death = "IsDead", killed = "7:5,6" },
+	{ name = "a wounded unit", unit = 70, done = 9 },
+}) do
+	g = game(); g.toFirst(); done, killed = nil, nil
+	local victim = { IsDead = function() return case.death == "IsDead" end, IsDelayedDeath = function() return case.death == "IsDelayedDeath" end,
+		GetX = function() return 5 end, GetY = function() return 6 end }
+	g.found = function(owner, id) assert(owner == 4 and id == 5); return victim end
+	g.agent.CivvisFrames = { pendingStrikes = { [9] = { player = 1, unit = 70, turn = 7, x = 3, y = 4 } },
+		finishStrike = function(ticket) done = ticket end,
+		releaseKilledTarget = function(t, x, y) killed = t .. ":" .. x .. "," .. y end }
+	fire(g.hooks.fought, 1, case.unit, 4, 5)
+	for _ = 1, 5 do g.frame(0.02) end
+	assert(done == case.done and killed == case.killed, case.name)
+end
+g = game(); g.toFirst()
+g.agent.CivvisFrames = { pendingStrikes = {}, finishStrike = function(ticket) done = ticket end,
+	releaseKilledTarget = function(t, x, y) killed = t .. ":" .. x .. "," .. y end }
 -- A final adjacent city blow has one district as its target. A delayed
 -- shot from the same attacker, even on that plot, is not that receipt.
 done, killed = nil, nil

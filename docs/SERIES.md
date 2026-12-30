@@ -104,30 +104,30 @@ The game's own defaults, apart from what the first table says.
 
 ## The lobby of Series 4 and 5
 
-The free-for-all preset of Multiplayer Helper, plus the values marked *ours*. The
+The free-for-all preset of Multiplayer Helper, plus the values marked *CIVVIS*. The
 mod only offers its presets in network games, so in Hot Seat each value has to be
 set.
 
 | Setting | Value | Configuration key |
 |---|---|---|
 | Ruleset, start era | Gathering Storm, Ancient | `GAME_START_ERA` |
-| City-states | 15 (ours) | `CITY_STATE_COUNT` |
-| Disaster intensity | 1 (ours, the game's default is 2) | `GAME_REALISM` |
+| City-states | 15 (CIVVIS) | `CITY_STATE_COUNT` |
+| Disaster intensity | 1 (CIVVIS, the game's default is 2) | `GAME_REALISM` |
 | Resources | Abundant | `resources` = 3 |
 | Strategic resources | Abundant | `BBSStratRes` = 1 |
 | World age | New | `world_age` = 1 |
 | Ridges | Classic | `BBSRidge` = 1 |
-| Start position | Balanced (ours) | `start` = 1 |
+| Start position | Balanced (CIVVIS) | `start` = 1 |
 | Temperature, rainfall, sea level, natural wonders | Standard | |
 | Break Mountain Clumps | on | `BBMBreakClumps` |
 | Maximum floodplains, minimum BBM attempts | 8, 5 | |
 | City Center yields (BCY) | Capitals Only, Maximum | `BBCC_SETTING` = 1, `BBCC_SETTING_YIELD` = 2 |
 | Barbarians | none | `GAME_NO_BARBARIANS` = 1, `BARBS_SETTING` = -1 |
 | Game modes | all off | |
-| Victory requirements | Custom (ours) | `BBGVictorySpeedSlider` = 3 |
+| Victory requirements | Custom (CIVVIS) | `BBGVictorySpeedSlider` = 3 |
 | Culture | Earliest: a quarter less Tourism needed, Great Works give more | `VictoryCulturalSetting` = 2 |
 | Science, Religious, Conquest, Score | Standard | 0 each |
-| Diplomatic | Off (ours) | `VictoryDiploSetting` = 3, `VICTORY_DIPLOMATIC` = 0 |
+| Diplomatic | Off (CIVVIS) | `VictoryDiploSetting` = 3, `VICTORY_DIPLOMATIC` = 0 |
 | Territorial | Off | `VictoryDominationSetting` = 3 |
 | Settler capture | Capture | |
 | Not to be traded | Gold, Diplomatic Favor, strategic resources, cities, spies | `NO_TRADING_…` = 1 |
@@ -150,10 +150,11 @@ sits in which are drawn too. Each of the five strategies plays once: JackOfAllTr
 HolyRoller (now LeapOfFaith), TouristTrap (now CultureShock), MoonshotMaven and SiegeTheDay. SwingVote sits out, because
 the Diplomatic Victory is off.
 
-**From Series 5 Game 7 on** another computer plays, with
-[`tools/ops/series5.sh`](../tools/ops/series5.sh). `tools/civ6_hotseat.py --league ffa`
-installs the three league mods and sets the lobby above by itself, with these
-differences:
+**From Series 5 Game 7 on**, `tools/civ6_hotseat.py --league ffa` installs
+the three league mods and sets up the lobby. Games 7 and 8 ran on a second
+computer with [`tools/ops/series5.sh`](../tools/ops/series5.sh). Game 9 returned
+to the first computer with the same settings. The lobby has changed in
+these ways since Game 6.
 
 - RHAI is v5.227, because the Workshop no longer serves v5.224.
 - The game draws the leaders, with *No Duplicate Civilizations* on. There is no draft.
@@ -251,8 +252,14 @@ Three games.
 
 ### Series 5
 
-It has no last game. Each game plays the newest `main`. Games 7 and later are
-played on another computer.
+It has no last game. Each game plays the newest `main` available at the start.
+
+Game 9 kept its drawn seats and strategies through two setup failures. The
+first attempt ended before play. A save check during the second attempt
+found six extra Workshop mods. That game was excluded on turn 6. The clean
+restart drew a new map and leaders. The camera was intermittent on turns
+109–111 of the completed game. The video shows issued orders during the gaps,
+including any the game declined.
 
 | Game | Build | Map seed | Seats (0 first) | Winner |
 |---:|---|---:|---|---|
@@ -264,3 +271,4 @@ played on another computer.
 | 6 | `3aa85ed114` | 1975973761 | 0 CATHERINE_DE_MEDICI_ALT · 1 SHAKA **Holy** · 2 AMANITORE **Tourist** · 3 GITARJA **Jack** · 4 TAMAR **Moonshot** · 5 ELIZABETH · 6 KUBLAI_KHAN_CHINA · 7 LUDWIG · 8 MENELIK **Siege** · 9 BASIL | CIVVIS MoonshotMaven, Science, turn 149 |
 | 7 | `11ccfb71e` | -1967619967 | 0 KUBLAI_KHAN_CHINA **Holy** · 1 LADY_TRIEU **Tourist** · 2 BARBAROSSA · 3 ROBERT_THE_BRUCE · 4 SEONDEOK · 5 AMANITORE **Jack** · 6 POUNDMAKER · 7 MANSA_MUSA **Siege** · 8 JOAO_III · 9 GILGAMESH **Moonshot** | RHAI v5.227, Korea, Science, turn 165 (no film) |
 | 8 | `d91735927` | 1303034113 | 0 QIN_ALT **Moonshot** · 1 AMBIORIX · 2 GILGAMESH **Holy** · 3 CHANDRAGUPTA · 4 TAMAR · 5 ELEANOR_ENGLAND · 6 SALADIN **Jack** · 7 HARALD_ALT **Tourist** · 8 JAYAVARMAN **Siege** · 9 HOJO | RHAI v5.227, Georgia, Culture, turn 157 |
+| 9 | `867af36cc2` | -1809643903 | 0 ELEANOR_FRANCE **Moonshot** · 1 AMBIORIX **Tourist** · 2 JADWIGA · 3 SIMON_BOLIVAR **Holy** · 4 HAMMURABI · 5 MONTEZUMA · 6 T_ROOSEVELT · 7 MANSA_MUSA **Jack** · 8 KRISTINA · 9 PACHACUTI **Siege** | CIVVIS JackOfAllTrades, Science, turn 141 (vs RHAI v5.227) |

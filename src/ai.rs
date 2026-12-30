@@ -3235,6 +3235,10 @@ pub struct BasicAi {
     /// `AdvancedAi::take_turn_inner`; see
     /// `advanced/astrology_before_the_second_city.rs`.
     pub(crate) pantheon_for_the_prophet_race: bool,
+    /// The pantheon is the one the ground pays most, not the standing order's
+    /// first free name. Set every turn by `AdvancedAi` at the large table
+    /// without Barbarians; see `advanced/pantheon_by_the_land.rs`.
+    pub(crate) pantheon_by_the_land: bool,
     /// A simulated rival's chair asks for Fertility Rites last, as RHAI does.
     /// See `AdvancedAi::set_rival_leaves_fertility_rites`.
     pub(crate) fertility_rites_last: bool,
@@ -4397,6 +4401,7 @@ impl BasicAi {
             opening_ranged_support: false,
             expansion_pantheon: false,
             pantheon_for_the_prophet_race: false,
+            pantheon_by_the_land: false,
             fertility_rites_last: false,
             opening_settler_waits: false,
             siege_never_displaces_field_defenders: false,

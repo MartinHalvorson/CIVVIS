@@ -509,6 +509,9 @@ pub(super) const RING1_DIRS: [Pos; 6] = [(1, 0), (1, -1), (0, -1), (-1, 0), (-1,
 
 struct CachedHeightField {
     heights: HeightField,
+    /// `Game::map_vision_geometry_stamp` of the tiles the heights were read from. They read
+    /// nothing else, so they stay when only a city moves the whole stamp.
+    ground: u64,
     rules: std::sync::Weak<Rules>,
 }
 
@@ -886,11 +889,17 @@ impl Game {
                 let valid =
                     entry.heights.stamp == stamp && entry.heights.tiles == tiles && rules_same;
                 if !valid {
+                    let ground = self.map_vision_geometry_stamp();
+                    let same_ground =
+                        entry.ground == ground && entry.heights.tiles == tiles && rules_same;
                     entry.heights.stamp = stamp;
-                    entry.heights.tiles = tiles;
-                    entry.heights.sight.clear();
-                    entry.heights.open.clear();
-                    entry.heights.wooded.clear();
+                    if !same_ground {
+                        entry.ground = ground;
+                        entry.heights.tiles = tiles;
+                        entry.heights.sight.clear();
+                        entry.heights.open.clear();
+                        entry.heights.wooded.clear();
+                    }
                     if !rules_same {
                         entry.rules = Arc::downgrade(&self.rules);
                     }
@@ -899,6 +908,7 @@ impl Game {
             None => {
                 cached = Some(CachedHeightField {
                     heights: HeightField::for_map(stamp, tiles),
+                    ground: self.map_vision_geometry_stamp(),
                     rules: Arc::downgrade(&self.rules),
                 });
             }

@@ -55,11 +55,16 @@ class WorkshopGalleryTest(unittest.TestCase):
         # Card 1: core differentiation & myth-busters.
         how = cards["01-how-civvis-works.jpg"]
         for phrase in (
+            "no modded units or balance changes",
+            "replaces the AI brain itself",
+            "beating Lv 8 Deity with zero AI bonuses",
             "not an LLM",
             "offline",
             "No external app or API key",
             "Fog of war",
             "Zero hidden cheats",
+            "open-source simulator (civvis.ai)",
+            "Nudges Civ VI’s built-in AI weights",
             "RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+",
             "8 distinct victory strategies",
             "millions of simulator games",
@@ -73,6 +78,7 @@ class WorkshopGalleryTest(unittest.TestCase):
         setup = cards["02-three-step-setup.jpg"]
         for phrase in (
             "let Steam finish downloading",
+            "normal Civ VI rules, 100% offline",
             "Single Player → Create Game",
             "Choose AI",
             "CIVVIS - civvis.ai lineup",
@@ -83,6 +89,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             "CIVVIS open playbooks",
             "Hide HUD between turns",
             "Reports → Global",
+            "Top-right · Turn 2+",
             "CIVVIS ready",
             "CIVVIS active",
             "Additional Content → Mods",
@@ -105,6 +112,8 @@ class WorkshopGalleryTest(unittest.TestCase):
             self.assertIn(name, roster)
         self.assertIn("founding new cities wherever another city pays back its cost", roster)
         self.assertNotIn("aggressive Settlers", roster)
+        self.assertIn("Zero-cheat victory strategies", roster)
+        self.assertIn("proven beating Lv 8 Deity with zero AI bonuses", roster)
         self.assertIn("Science, Culture, Religion, Diplomacy, and Domination", roster)
         for former in ("(was ProdMaxxer)", "(was TouristTrap)", "(was HolyRoller)"):
             self.assertIn(former, roster)
@@ -112,8 +121,10 @@ class WorkshopGalleryTest(unittest.TestCase):
         # Card 4: connects real Civ VI verification with live browser simulator.
         proof = cards["04-real-civ6-and-simulator.jpg"]
         for phrase in (
-            "Tested in Our Simulator",
+            "Tested in the CIVVIS Simulator",
             "Verified in Real Civ VI",
+            "Beats Lv 8 Deity (0% Bonuses)",
+            "Zero-bonus CIVVIS beats Lv 8 Deity Firaxis AI",
             "RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+",
             "Try Live in Browser",
             "AI Debugger",
@@ -124,25 +135,30 @@ class WorkshopGalleryTest(unittest.TestCase):
         # Card 5: in-game tools, victory threat alerts, offline Your Elo, and between-turns QoL.
         tools = cards["05-in-game-tools-and-alerts.jpg"]
         for phrase in (
+            "normal Civ VI rules",
             "Leader Portrait Hover",
             "Show CIVVIS strategies",
             "Lv 4 (Prince, no bonuses) CIVVIS MoonshotMaven",
             "Built-In Victory Threat Alerts",
             "Culture Victory",
+            "Top-right · Reports",
             "Your Elo",
             "Win 1720 / Loss 1390",
             "Victory/Defeat screens",
             "win/loss stakes",
             "Reports → Global",
+            "top-right toolbar",
             "Quick Deals",
             "pushes back on runaway leaders",
-            "Flicker-free, silent between-turns",
-            "no map flashes or unit sounds",
+            "Smooth, quiet between-turns",
+            "almost always without map flashes or unit sounds",
+            "Normal Civ VI rules, full fog of war, zero hidden cheats",
             "Faster CIVVIS turns",
             "Hide HUD between turns",
             "CIVVIS last sightings",
         ):
             self.assertIn(phrase, tools)
+        self.assertNotIn("Flicker-free, silent between-turns", tools)
 
         # Card 6: independent AI bonuses ladder matches CivvisBonusOptions.sql verbatim.
         bonus_sql = (ROOT / "tools" / "civ6_control" / "rivals" / "CivvisBonusOptions.sql").read_text(encoding="utf-8")
@@ -157,9 +173,12 @@ class WorkshopGalleryTest(unittest.TestCase):
         for phrase in (
             "Advanced Setup → CIVVIS bonuses",
             "separately from your game difficulty",
+            "Normal Civ VI rules · Human, city-states &amp; stock AI untouched",
             "removes built-in Prince AI yields",
             "Match game difficulty",
             "Best first-game pick",
+            "Why start at 0% bonuses?",
+            "proven beating Lv 8 Deity with 0% bonuses",
             "First time?",
             "+8%",
             "+40%",

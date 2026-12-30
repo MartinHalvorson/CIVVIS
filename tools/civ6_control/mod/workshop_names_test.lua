@@ -22,14 +22,15 @@ local lua = set([[assert error getmetatable ipairs loadstring math next pairs pc
 local game = set([[Automation CityManager CityCommandResults CityOperationResults CityOperationTypes CityProductionDirectives
     ContextPtr Controls DB DealAgreementTypes DealDirection DealItemTypes DealManager DealProposalAction DealValidationResult
     DefenseTypes DiplomacyManager DirectionTypes Events ExposedMembers Game GameCapabilities GameConfiguration GameEvents GameInfo GlobalParameters
-    ImprovementBuilder InstanceManager KeyEvents Keys Locale LuaEvents Map MapLayers MilitaryFormationTypes Mouse
+    ImprovementBuilder Input InstanceManager KeyEvents Keys Locale LuaEvents Map MapLayers MilitaryFormationTypes Mouse
     NotificationManager PlayerConfigurations PlayerManager PlayerOperations Players PlayersVisibility TerrainManager UI UnitManager UnitOperationResults
     UnitOperationTypes Units WarTypes YieldTypes]])
 -- The game's trade screen takes one of our files in, so that file knows the names of the screen (DiplomacyDealView.lua).
 local tradeScreen = set("OnDiplomacyIncomingDeal ProposeWorkingDeal RequestEqualizeWorkingDeal SetLeaderDialog ms_bIsDemand")
 -- Quick Deals' automator is wrapped via ReplaceUIScript only when Quick Deals is enabled, so our wrapper reads its helpers.
 local quickDealsScreen = set([[AddAIOfferedItemsToDeal AddHumanOfferedItemsToDeal GetPlayerGoldInDeal GetPlayerOfferInDeal
-    HasJobRunning UpdatePlayerGoldInDeal]])
+    GetPlayerOfferedItemsInDeal HasJobRunning UpdatePlayerGoldInDeal
+    DIPLOMATIC_FAVOR_INDEX DIPLOMATIC_FAVOR_THRESHOLD ITEM_TYPE ITEM_TYPE_OPTIONS LeaderIcon ResourceAmountNeeded g_IsXP2Active]])
 -- TechFilterFunctions.lua:21 loads this extension in TechTree.lua (1971,2081).
 local techTree = set("BuildTree HasCapability")
 -- ToolTipHelper.lua includes this extension in ProductionPanel.lua (1568,2976).

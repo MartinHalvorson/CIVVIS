@@ -157,7 +157,7 @@ reading when evaluating a campaign. An unfinished war stays open.
 
 With `--measure-time`, check `planning[].peace` at the start of each
 decision. For a known opponent at war, it distinguishes a new peace
-offer on the menu, an outstanding offer of our own, and a legal reply
+offer on the menu, an outstanding offer of its own, and a legal reply
 to an incoming offer. The offer can close before resolution. Compare
 committed actions and the next standings before crediting an exit.
 Reading this menu is outside the timed call. No observer record goes
@@ -168,7 +168,7 @@ back to the controller.
 The reference is Multiplayer Helper 1.8.0's
 [FFA preset](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/configuration/Config.xml#L270-L289)
 and its [BBG overrides](https://github.com/CivilizationVIBetterBalancedGame/MultiplayerHelper/blob/60fd715d8d2f15284720bb7594507ff19cc9eb7f/configuration/Config_BBG.xml#L8-L11).
-We use a Large map, New world age, an Ancient start, no barbarians and the
+CIVVIS uses a Large map, New world age, an Ancient start, no barbarians and the
 FFA trade restrictions. No player can trade Gold, Gold per turn, strategic
 resources, Diplomatic Favor, captured spies or cities, or sign a military
 alliance. Spare luxuries can change hands.
@@ -179,7 +179,7 @@ Abundant rates before it chooses sites. The host checks that every
 major and city-state begins with a Settler and no cities. The city-states
 claim their land only on their first turn.
 
-For this benchmark we chose ten independent majors, fifteen city-states,
+This benchmark has ten independent majors, fifteen city-states,
 the simulator's CPL practice rules, Balanced starts, a flat map, zero
 disasters, Online speed, 250 turns and all six victories. Every major
 plays at Prince with zero bonus levels and plans from its own player

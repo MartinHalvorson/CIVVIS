@@ -43,7 +43,11 @@ WINS = {"VICTORY_TECHNOLOGY": "Science", "VICTORY_CONQUEST": "Domination", "VICT
 PLANS = {"holy": "religion", "tourist": "culture", "moonshot": "science", "siege": "domination", "jack": "flexible", "swing": "diplomacy"}
 ERAS = ["Ancient", "Classical", "Medieval", "Renaissance", "Industrial", "Modern", "Atomic", "Information", "Future"]
 LAUNCHES = {"PROJECT_LAUNCH_EARTH_SATELLITE", "PROJECT_LAUNCH_MOON_LANDING", "PROJECT_LAUNCH_MARS_BASE", "PROJECT_LAUNCH_EXOPLANET_EXPEDITION"}
-WORKING = {"watch_seat_begin", "watch_action", "watch_beat", "watch_camera", "watch_seat_turn"}
+WORKING = {"watch_seat_begin", "watch_action", "watch_beat", "watch_camera", "watch_seat_turn", "defeat"}
+# The camera announces an order before Civ VI finishes it. In Series 5 Game 9
+# some battles resolved over twelve seconds inside what looked like a wait.
+ON_MAP = {"host_move", "combat", "unit_lost", "strike", "gp", "found", "improved",
+          "city_occupation", "city_lost", "defeat", "order_refused", "move_refused"}
 
 
 def say(*words) -> None:
@@ -99,7 +103,46 @@ def ending(log: Path, won: float) -> float:
     return after if 2 <= after <= OPENING else ENDING
 
 
-def pieces(spans, films, panels):
+def camera_changes(gaps, actions):
+    """A rolling list of the orders issued while the camera was intermittent, on their own clock."""
+    actions = sorted(actions, key=lambda row: row[0])
+    intervals = []
+    for a, b in sorted(gaps):
+        if intervals and a - intervals[-1][1] < 2:  # a burst of frames in a longer interruption
+            intervals[-1][1] = max(b, intervals[-1][1])
+        else:
+            intervals.append([a, b])
+    changes = {}
+    for start, end in intervals:
+        recent = []
+        for at, e in actions:
+            if start <= at < end:
+                recent.append({k: e.get(k) for k in ("pid", "turn", "text", "from", "to")})
+                changes[at] = recent[-6:]
+        if recent:
+            changes.setdefault(start, [])
+            changes[end] = None
+    return changes
+
+
+def camera(runs, films, spans):
+    """Check actual picture times. A static menu or quiet pause needs no commentary."""
+    gaps, changes = [], {}
+    for run in runs:
+        missing = []
+        for start, end, path in films[run.name]:
+            until = min(end, spans[-1][1]) - start
+            if until > 5:
+                times = json.loads(subprocess.check_output([mixer(), "--gaps", path, str(until)]))
+                missing.extend((start + a, start + b) for a, b in times)
+        if missing:
+            gaps.extend(missing)
+            actions = [(wall(e), e) for e in rows(run / "events.jsonl", "watch_action") if e.get("text") and isinstance(e.get("turn"), int)]
+            changes.update(camera_changes(missing, [(t, e) for t, e in actions if any(a <= t < b for a, b in spans)]))
+    return gaps, changes
+
+
+def pieces(spans, films, panels, gaps=()):
     """Spans of wall time as pieces of the films, each with the panels that show in it."""
     out = []
     for a, b in spans:
@@ -109,8 +152,14 @@ def pieces(spans, films, panels):
                 continue
             before = [p for p in panels if p["wall"] <= lo][-1:] or panels[:1]
             shown = before + [p for p in panels if lo < p["wall"] < hi and p not in before]
-            out.append({"film": str(path), "from": lo - start, "to": hi - start, "wall": lo,
-                        "panels": [[p["wall"] - start, p["picture"]] for p in shown]})
+            piece = {"film": str(path), "from": lo - start, "to": hi - start, "wall": lo,
+                     "panels": [[p["wall"] - start, p["picture"]] + ([True] if p.get("orders") else []) for p in shown]}
+            # A cut can land in a gap. The last real picture may be minutes behind it.
+            for left, right in gaps:
+                if start <= left < lo < right <= end + 0.01:
+                    piece["seek"] = max(0, left - start - 1 / FPS)
+                    break
+            out.append(piece)
     return out
 
 
@@ -397,11 +446,27 @@ def read(table: Table, tags: list[str], runs: list[Path]):
         busy = [at for at in (wall(e) for e in rows(run / "events.jsonl", *WORKING)) if at < until]
         if ends_here:                                                # the victory's movie is no wait: all of it is shown
             busy += [table.won["at"] + second for second in range(int(until - table.won["at"]) + 1)] + [until]
-        spans += lively(busy)
+        effects = []
         for seat in table.seats:
             path = run / f"{tag}-p{seat}" / "events.jsonl"
-            if path.exists():
-                events += [(wall(e), seat, e) for e in rows(path, "seat", "tiles", "state") if wall(e) < until]
+            if not path.exists():
+                continue
+            for e in rows(path, "seat", "tiles", "state", *ON_MAP):
+                at = wall(e)
+                if at >= until:
+                    continue
+                if e["kind"] in ON_MAP:
+                    effects.append(at)                              # edit timing only, never part of a board
+                else:
+                    events.append((at, seat, e))
+        if effects:
+            # If the recording ends mid-turn, keep the last move through
+            # its aftermath, stopping where a continuation takes over.
+            last = min(until, max(effects) + KEEP / 2)
+            if last > max(busy, default=0):
+                busy.append(last)
+            busy.extend(effects)
+        spans += lively(busy)
         events += [(wall(e), -1, e) for e in rows(run / "events.jsonl", "defeat") if wall(e) < until]
     return sorted(events, key=lambda row: row[0]), spans
 
@@ -470,7 +535,7 @@ def clock(seconds: float) -> str:
     return f"{hours}:{rest // 60:02d}:{rest % 60:02d}" if hours else f"{rest // 60}:{rest % 60:02d}"
 
 
-def describe(title: str, args, table: Table, board: Board, chapters: list[tuple[float, str]], after: tuple[int, int]) -> str:
+def describe(title: str, args, table: Table, board: Board, chapters: list[tuple[float, str]], after: tuple[int, int], interruptions=()) -> str:
     before = args.score
     ours = [f"- {table.players[p]}, {PLANS.get(table.agents[p], table.agents[p])} plan  ·  {board.civ(p)}, {board.leader(p)}" for p in table.seats]
     theirs = [f"- {table.players[p]}  ·  {board.civ(p)}, {board.leader(p)}" for p in range(table.count) if p not in table.seats]
@@ -483,6 +548,9 @@ def describe(title: str, args, table: Table, board: Board, chapters: list[tuple[
              "CIVVIS plays without bonuses. RHAI plays with the game's bonuses for its level and the mod's own.",
              "The panels show what the CIVVIS players know between them. No player sees them.", "", "Chapters",
              *(f"{clock(at)} {name}" for at, name in chapters), "", "CIVVIS  ·  https://civvis.ai", ""]
+    if interruptions:
+        lines += ["The camera missed some moves on turns " + ", ".join(map(str, interruptions)) + ". "
+                  "The recorded orders appear beside the last available image during those stretches.", ""]
     if table.won:
         w = table.won
         lines += ["Game result (spoiler)", f"{table.players[w['who']]}, playing {board.civ(w['who'])}, won a {w['how']} victory on turn {w['turn']}.",
@@ -523,6 +591,10 @@ def main() -> int:
         stop = spans[0][0] + args.minutes * 60
         spans = [(a, min(b, stop)) for a, b in spans if a < stop]
 
+    gaps, changes = camera(runs, films, spans)
+    interruptions = sorted({order["turn"] for at, log in changes.items() if log and at <= spans[-1][1] for order in log})
+    if interruptions:
+        say("Showing orders during intermittent filming on turns", *interruptions)
     work = args.films / tags[0] / "video"
     out = work if args.minutes else args.out or Path.home() / "Desktop" / f"Series {args.series}"
     video = out / f"{title}{' (first minutes)' if args.minutes else ''}.mp4"
@@ -544,16 +616,20 @@ def main() -> int:
     common = {"title": f"Game {args.game}", "series": args.series}
 
     opening = work / "opening.jpg"
-    steps, panels, first_at, began = list(boards(events)), [], {}, time.time()
+    steps, panels, first_at, began = dict(boards(events)), [], {}, time.time()
+    moments = sorted(steps.keys() | changes.keys())
     page = Page()
     try:
         def put(at: float, shot: dict) -> None:
             path = work / f"{len(panels):05d}.jpg"
             page.draw({**common, "score": args.score, **shot}, path)
-            panels.append({"wall": at, "picture": str(path)})
+            panels.append({"wall": at, "picture": str(path), "orders": shot.get("orders") is not None})
         waiting = set(table.seats)                                   # the first picture has every CIVVIS seat's board
-        for at, batch in steps:
-            for seat, event in batch:
+        orders = None
+        for at in moments:
+            if at in changes:
+                orders = changes[at]
+            for seat, event in steps.get(at, []):
                 board.take(seat, event)
                 if event["kind"] == "state":
                     waiting.discard(seat)
@@ -565,9 +641,9 @@ def main() -> int:
             shot = board.shot()
             if not panels:                                           # beside the setup screens: the first board, with the rules
                 page.draw({**common, "score": args.score, **shot, "rules": rules}, opening)
-            put(at, shot)
+            put(at, {**shot, "orders": orders})
             if len(panels) % 100 == 0:
-                say(f"{len(panels)} of about {len(steps)} panels, turn {board.turn}, {(time.time() - began) / len(panels):.2f} s each")
+                say(f"{len(panels)} of about {len(moments)} panels, turn {board.turn}, {(time.time() - began) / len(panels):.2f} s each")
         if table.won and table.won["at"] < spans[-1][1]:
             w, last = table.won, board.shot()
             for row in last["rows"]:
@@ -578,8 +654,8 @@ def main() -> int:
     say(f"{len(panels)} panels in {time.time() - began:.0f} s")
 
     reels = sorted(film for found in films.values() for film in found)
-    setup = pieces(setup_screen(runs[0]), reels, [{"wall": 0.0, "picture": str(opening)}])
-    made = setup + pieces(spans, reels, panels)
+    setup = pieces(setup_screen(runs[0]), reels, [{"wall": 0.0, "picture": str(opening)}], gaps)
+    made = setup + pieces(spans, reels, panels, gaps)
     length = sum(piece["to"] - piece["from"] for piece in made)
     first_at[min(first_at)] = spans[0][0]
     marks = [(video_time(made, at), f"Turn {turn}") for turn, at in sorted(first_at.items()) if turn == 1 or turn % 25 == 0]
@@ -606,7 +682,7 @@ def main() -> int:
     shutil.move(str(partial), str(video))
     for left in work.glob("video.mp4.*"):                            # the writer's own copy, as large as the video
         left.unlink()
-    video.with_suffix(".txt").write_text(describe(title, args, table, board, chapters, after), encoding="utf-8")
+    video.with_suffix(".txt").write_text(describe(title, args, table, board, chapters, after, interruptions), encoding="utf-8")
     if not args.keep and not args.minutes:
         shutil.rmtree(work)
     say(f"{video}  ({clock(length)}, {video.stat().st_size / 1e9:.1f} GB, mixed in {done['took'] / 60:.0f} min)")

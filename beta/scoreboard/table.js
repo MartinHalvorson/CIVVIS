@@ -14,8 +14,9 @@
   // 4 Prince held at 1000 in each ("lv 4 prince is 1000 for all elo
   // scales"). The two checks say which rows are listed: the players given
   // no AI bonus (Non-cheating, the one checked when the page opens) and the
-  // players given some (Cheating), so with both checked every player is
-  // ranked together, and with neither none is. The third check lists the
+  // players given some (Cheating, which opens a check for each of their
+  // levels), so with both checked every player is ranked together, and with
+  // neither none is. The third check lists the
   // centaurs (operator 2026-12-09: "on our home/ elo chart, we should have
   // an option to check "include centaur games" and add the centaur games
   // into the elo table"), off when the page opens: a game a person began
@@ -94,9 +95,19 @@
     };
     // The scale counts steps over Prince, whose own AI is not paid nothing.
     const PRINCE_AI = "Civilization VI’s own AI at Prince, where the scale starts, gains +8% Science/Culture/Faith, +20% Production/Gold and +10% unit XP.";
-    const modNote = (r) => r.kind === "mod" && /\bRHAI\b/.test(r.player || r.name || "") ? "\nRHAI = RomanHoliday\u2019s AI Rework." : "";
+    const modNote = (r) => r.kind === "mod" && /\bRHAI\b/.test(r.player || r.name || "")
+      ? "\nRHAI = RomanHoliday\u2019s AI Rework" + (/\bFair\b/.test(r.player || r.name || "") ? " (Fair variant: AI-only bonuses removed)." : ".")
+      : "";
     const cheatSaid = (r) => "Scale of Cheating " + r.cheat + (r.cheat > 0 ? " (" + stars(r.cheat) + ")" : " (none)")
       + "\n" + (r.cheat_note || (r.kind === "level" && !r.cheat && PRINCE_AI) || CHEAT_STEPS[r.cheat] || (r.cheat + " steps of Civilization VI AI bonuses over Prince.")) + modNote(r);
+    // The levels a player can have the AI bonuses of. Cheating opens a check
+    // for each (operator 2026-12-30: "we should also allow users to select the
+    // cheat levels they want to include, when cheating filter is selected.
+    // they can include Lv4 (prince) through lv 8 (deity). and check or uncheck
+    // any of them"), and one for a level past Deity once a player there is rated.
+    const LEVELS = { 4: "Prince", 5: "King", 6: "Emperor", 7: "Immortal", 8: "Deity", 9: "Deity+1", 10: "Deity+2" };
+    const levelOf = (r) => r.level || (board.baseline || 4) + r.cheat;
+    const pickable = Object.keys(LEVELS).map(Number).filter((level) => level <= 8 || board.rows.some((r) => r.cheat > 0 && levelOf(r) === level));
     // The column the page opens ranked by: 6P Continents, Diplomatic victory off.
     const OPEN = "continents6_no_diplo";
     const KINDS = { agent: "CIVVIS AI strategy", level: "Civilization VI’s own AI", mod: "AI mod", person: "Person",
@@ -110,6 +121,7 @@
       jack: "Reads the map and pivots toward whichever victory path is most open.",
       forward: "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost.",
       foundry: "Builds an Industrial Zone core first, then channels high Production into an open victory (formerly ProdMaxxer).",
+      tally: "Settles wide and adds districts, wonders and people for the highest score at the turn limit (RunUpTheScore).",
     };
     const playbookOf = (r) => r.kind === "agent" && PLAYBOOKS[r.id] ? "\nPlaybook: " + PLAYBOOKS[r.id] : "";
     const ORDER = ["agent", "centaur", "person", "mod", "level"];
@@ -121,7 +133,7 @@
     const ratedIn = (play, r, key) => ((play === "self" ? r.self : r.elo) || {})[key] || null;
     const opening = (play) => [OPEN, ...columns].find((key) => columns.includes(key) && board.rows.some((r) => ratedIn(play, r, key))) || null;
     const play = opening("firaxis") || !opening("self") ? "firaxis" : "self";
-    const state = { play, fair: true, cheat: false, centaur: false, sort: opening(play) || columns[0] };
+    const state = { play, fair: true, cheat: false, levels: new Set(pickable), centaur: false, sort: opening(play) || columns[0] };
     // A link to a comparison opens with the bonus rows alongside the fair
     // ones. Keep the normal defaults for unknown and unrated setups.
     const comparison = new URLSearchParams(location.search).get("compare");
@@ -143,8 +155,15 @@
     const fullName = (r) => [r.player || r.name, versionOf(r)].filter(Boolean).join(" ");
     const best = (r) => Math.max(-Infinity, ...columns.map((key) => (rated(r, key) ? rated(r, key).elo : -Infinity)));
     // Whether a row is listed: a centaur by its own check, every other
-    // player by its place on the Scale of Cheating.
-    const listing = (r) => (r.kind === "centaur" ? state.centaur : r.cheat > 0 ? state.cheat : state.fair);
+    // player by its place on the Scale of Cheating, and one with bonuses by
+    // its level's check too. A strategy with bonuses is listed in the play
+    // that rated it: the other would add four rows of dashes for each.
+    const listing = (r) => r.kind === "centaur" ? state.centaur
+      : !(r.cheat > 0) ? state.fair
+      : state.cheat && state.levels.has(levelOf(r)) && (r.kind !== "agent" || columns.some((key) => rated(r, key)));
+    // The levels checked, in words, while some are not: "Lv 5 and Lv 8".
+    const picked = () => state.levels.size === pickable.length ? ""
+      : listOf(pickable.filter((level) => state.levels.has(level)).map((level) => "Lv " + level));
     // A centaur's handover, in words: "Dev to turn 54 (counted at Online speed), then LeapOfFaith".
     const handed = (r) => r.kind === "centaur"
       ? "\n" + (r.person || "") + " to turn " + (r.turn == null ? "?" : r.turn) + " (counted at Online speed), then " + (r.closer || "") : "";
@@ -174,9 +193,9 @@
       const at = fit && fit !== key ? " (read at the " + (FITS[fit] || fit) + " self-play fit, the nearest one played)" : "";
       const who = fullName(r) + " · " + (SAYS[key] || key) + ", CIVVIS self-play";
       if (!x) return who + ": " + (r.kind === "agent" || r.kind === "level" ? "not rated there yet" : "plays no CIVVIS self-play");
-      if (x.baseline) return who + ": the simulator’s stand-in for it, our agent with Prince’s handicap, held at 1000: the baseline every other figure is measured from" + at;
+      if (x.baseline) return who + ": the simulator’s stand-in for it, a CIVVIS agent with Prince’s handicap, held at 1000: the baseline every other figure is measured from" + at;
       if (x.stand) return who + ": " + figure(x) + (floored(x, key) ? "" : interval(x))
-        + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at
+        + "; the simulator’s stand-in for it, a CIVVIS agent with " + x.stand + "’s handicap" + at
         + bounded(x, floored(x, key) ? "Lv 4 (Prince) won none there" : "never beaten there", "it has not won there yet");
       return who + ": " + figure(x) + (floored(x, key) ? "" : interval(x)) + "; won " + count(x.wins) + " of " + count(x.games) + (x.games === 1 ? " self-play table" : " self-play tables") + at
         + bounded(x, floored(x, key) ? "Lv 4 (Prince) won none there" : "never beaten there", "it has not won there yet");
@@ -297,8 +316,8 @@
       compare.setAttribute("aria-label", "Compare ratings for " + SAYS[column.key]);
       compare.addEventListener("click", () => {
         state.sort = column.key;
-        state.cheat = state.fair = true;
-        for (const check of block.querySelectorAll("[data-fair-check]")) check.checked = state[check.dataset.fairCheck];
+        state.fair = true;
+        listCheating();
         draw();
         block.querySelector('[data-fair-col="' + state.sort + '"] button').focus();
       });
@@ -321,7 +340,25 @@
     }
     hotseat.querySelector("summary").textContent = "Hot Seat results · " + count(hotseatGames)
       + (hotseatGames === 1 ? " game" : " games") + " in the last " + days + (days === 1 ? " day" : " days");
+    const levelChecks = block.querySelector("[data-fair-levels]");
+    for (const level of pickable) {
+      const label = make("label"), check = make("input");
+      check.type = "checkbox";
+      check.dataset.fairLevel = String(level);
+      check.addEventListener("change", () => { state.levels[check.checked ? "add" : "delete"](level); draw(); });
+      label.title = level === 4 ? "Players at Prince that still have AI bonuses of their own, such as RomanHoliday\u2019s AI Rework (RHAI). A player with none is under Non-cheating."
+        : CHEAT_STEPS[level - 4];
+      label.append(check, " Lv " + level + " (" + LEVELS[level] + ")");
+      levelChecks.append(label);
+    }
+    // Every player with bonuses, at every level.
+    const listCheating = () => { state.cheat = true; state.levels = new Set(pickable); };
     const draw = () => {
+      for (const check of block.querySelectorAll("[data-fair-check]")) check.checked = state[check.dataset.fairCheck];
+      for (const check of levelChecks.querySelectorAll("input")) check.checked = state.levels.has(Number(check.dataset.fairLevel));
+      levelChecks.hidden = !state.cheat;
+      // With every level unchecked nobody with bonuses is listed.
+      const cheating = state.cheat && state.levels.size > 0, levels = picked();
       hotseat.hidden = state.play !== "firaxis" || !hotseatGames;
       const listed = board.rows.filter(listing);
       listed.sort((a, b) => {
@@ -426,10 +463,15 @@
       }
       for (const button of block.querySelectorAll("[data-fair-play]")) button.setAttribute("aria-pressed", String(button.dataset.fairPlay === state.play));
       block.querySelector("[data-fair-empty]").hidden = listed.length > 0;
+      block.querySelector("[data-fair-empty-says]").textContent = !state.cheat ? "Check Non-cheating, Cheating or Include centaur games to list players."
+        : cheating ? "No player with bonuses is rated at " + (levels || "these levels") + (state.play === "self" ? " in CIVVIS self-play." : " in Firaxis play.")
+        : "Check a cheating level to list players.";
       block.querySelector(".fair-elo-scroll").hidden = listed.length === 0;
-      title.textContent = "ELO Leaderboard: " + (state.cheat ? "Civ 6 AI" : "Civ 6 no-cheat AI");
+      title.textContent = "ELO Leaderboard: " + (cheating ? "Civ 6 AI" : "Civ 6 no-cheat AI");
       section.querySelector("[data-fair-scale]").textContent = [state.play === "self" ? "CIVVIS self-play" : "Firaxis play",
-        state.fair && !state.cheat ? "Scale of Cheating: no stars" : state.cheat && !state.fair ? "Scale of Cheating: " + stars(1) + " and up" : state.cheat ? "non-cheating and cheating" : "",
+        state.fair && !cheating ? "Scale of Cheating: no stars" : !cheating ? ""
+          : state.fair ? "non-cheating and cheating" + (levels ? " at " + levels : "")
+          : levels ? "cheating at " + levels : "Scale of Cheating: " + stars(1) + " and up",
         state.centaur ? "centaur games included" : ""].filter(Boolean).join(" · ");
       const answer = leads();
       block.querySelector("[data-fair-sub]").replaceChildren(...(answer ? [make("b", "", answer), " "] : []), sub());
@@ -466,9 +508,8 @@
     const showCheatBtn = block.querySelector("[data-fair-show-cheat]");
     if (showCheatBtn) {
       showCheatBtn.addEventListener("click", () => {
-        state.cheat = true;
         const cheatBox = block.querySelector('[data-fair-check="cheat"]');
-        if (cheatBox) cheatBox.checked = true;
+        listCheating();
         draw();
         if (cheatBox) cheatBox.focus();
       });
@@ -478,7 +519,6 @@
       showFairBtn.addEventListener("click", () => {
         state.fair = true;
         const fairBox = block.querySelector('[data-fair-check="fair"]');
-        if (fairBox) fairBox.checked = true;
         draw();
         if (fairBox) fairBox.focus();
       });
@@ -497,7 +537,6 @@
       });
     }
     for (const check of block.querySelectorAll("[data-fair-check]")) {
-      check.checked = !!state[check.dataset.fairCheck];
       check.addEventListener("change", () => { state[check.dataset.fairCheck] = check.checked; draw(); });
     }
     draw();
