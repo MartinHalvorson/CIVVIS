@@ -544,7 +544,9 @@ def live_profiles(native: Path, run: Path, plans: list[str]) -> dict[str, list[s
     lanes = sorted({p for p in plans if not p.startswith("workshop:")})
     if not lanes:
         return {}
-    table = argparse.Namespace(genome="live")
+    # A Mac that plays with a list of its own could not build the item: its native
+    # decider differed from the module in `ledger_withheld` before the first turn.
+    table = argparse.Namespace(genome="live", environ=civ6_hotseat.PACKAGED_LISTS)
     civ6_hotseat.live_genome(table, native, run, lambda _: None)
     return {p: civ6_hotseat.seat_treatments(table.treatments, table.lane_treatments, p) for p in lanes}
 

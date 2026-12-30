@@ -203,6 +203,7 @@ impl Session {
             self.options.arm(),
             &mut self.memory,
         );
+        board.game.keep_only_who_was_there();
         self.board = Some(board);
         let issued = rows
             .iter()

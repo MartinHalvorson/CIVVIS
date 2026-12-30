@@ -4853,6 +4853,10 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// `claimed-holy-site-keeps-its-queue`: the production governor leaves a
+    /// Religion seat's newly claimed Holy Site in the queue. See
+    /// `advanced/claimed_holy_site_keeps_its_queue.rs`. Off by default.
+    claimed_holy_site_keeps_its_queue: bool,
     /// The option and target that won each kind of World Congress resolution
     /// last (`racer-spends-its-idle-favor`).
     congress_results: BTreeMap<String, String>,
@@ -8157,6 +8161,10 @@ pub struct AdvancedAi {
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
+    /// `siege-assault-turn-solver`: joint same-turn city capture, river-aware
+    /// ZoC siege ring seal, and 2-ply counter-fire survival inside
+    /// `plan_battle`. See `advanced/siege_assault_solver.rs`. Off by default.
+    siege_assault_turn_solver: bool,
     /// `science-seat-appoints-pingala-first`: a Science target gives its first
     /// Governor titles to Pingala. See `advanced/culture_pingala_first.rs`.
     /// Off by default.
@@ -10739,6 +10747,9 @@ mod outgunned_seat_opens_armed;
 mod passed_person_needs_a_taker;
 mod queue_production_cards;
 pub use passed_person_needs_a_taker::UnwantedPerson;
+/// `claimed-holy-site-keeps-its-queue`: see
+/// `advanced/claimed_holy_site_keeps_its_queue.rs`.
+mod claimed_holy_site_keeps_its_queue;
 mod peacetime_republic;
 /// `research-parks-at-boost-line`: see
 /// `advanced/research_parks_at_boost_line.rs`.
@@ -11045,6 +11056,8 @@ mod settler_walk_deadline;
 /// bar its fast foundings and threat detours are judged by. See
 /// `advanced/settler_walk_standard.rs`.
 mod settler_walk_standard;
+/// `siege-assault-turn-solver`: see `advanced/siege_assault_solver.rs`.
+mod siege_assault_solver;
 /// A barbarian ring on a city's doorstep is answered before anything else
 /// is built, and a Settler's guard cuts down the raider pinning it. Two
 /// genes; see `advanced/siege_response.rs`.
@@ -15638,19 +15651,39 @@ impl AdvancedAi {
                 })
             };
             let returning = g.players[pid].past_governments.contains(&government);
-            let current_capacity = g.players[pid]
-                .government
-                .as_deref()
-                .map_or(0, policy_capacity);
-            let choice_capacity = policy_capacity(&government);
+            // A government another mod added has no row to read, only the
+            // slots the host shows, wonders and leaders included. The choice
+            // is counted the same way. A host that shows none leaves nothing
+            // to stay for.
+            let unmapped_gov =
+                g.players[pid].host_unmapped_government && g.players[pid].government.is_none();
+            let host_slots = g.players[pid].host_policy_slots.filter(|_| unmapped_gov);
+            let total = |slots: crate::rules::PolicySlots| {
+                slots.military + slots.economic + slots.diplomatic + slots.wildcard
+            };
+            let (current_capacity, choice_capacity) = match host_slots {
+                Some(slots) => (
+                    total(slots),
+                    total(g.gov_slots_under(pid, Some(&government))),
+                ),
+                None => (
+                    g.players[pid]
+                        .government
+                        .as_deref()
+                        .map_or(0, policy_capacity),
+                    policy_capacity(&government),
+                ),
+            };
             // A newly tried government is free, but dropping from a mature
             // eight-slot government to a six-slot faith or military stopgap
             // invites an expensive return as soon as the adaptive plan moves
             // again. Never give up policy capacity; among equal-capacity
             // governments a first adoption remains free, while a repeat is
-            // still blocked by the Anarchy guard below.
+            // still blocked by the Anarchy guard below. Another mod's
+            // government is not left for an equal one, nor for a return.
             if choice_capacity < current_capacity
-                || (returning && choice_capacity == current_capacity)
+                || ((returning || unmapped_gov) && choice_capacity == current_capacity)
+                || (returning && unmapped_gov)
             {
                 think!(self.journal(), Government, Detail,
                        "Staying under {}",
@@ -19212,6 +19245,7 @@ impl AdvancedAi {
             let faith_building_commitment = committed.as_ref().is_some_and(|(_, item)| {
                 self.religion_seat_faith_building_reserved(g, pid, cid, plan, item)
                     || self.religion_seat_recovery_site_reserved(g, pid, cid, plan, item)
+                    || self.claimed_holy_site_holds(g, pid, cid, plan, item)
             });
             // `prophet-race-earns-its-points`: the race's Shrine finishes
             // before routine rescoring can claim its Holy Site city.
@@ -20472,10 +20506,7 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|player| {
-                player.id != pid
-                    && player.alive
-                    && player.is_major()
-                    && g.is_at_war(pid, player.id)
+                player.id != pid && player.alive && player.is_major() && g.is_at_war(pid, player.id)
             })
             .peekable();
         if foes.peek().is_none() {
@@ -25469,6 +25500,59 @@ impl Ai for AdvancedAi {
 
     fn attach_journal(&mut self, journal: Journal) {
         self.base.attach_journal(journal);
+    }
+
+    fn save_memory(&self) -> Option<crate::ai::SavedAiMemory> {
+        let mut saved = self.base.save_basic_memory();
+        saved.advanced_state = true;
+        saved.victory_target = self.victory_target;
+        saved.forced_target_player = self.forced_target_player;
+        saved.refused_city_sites = self.refused_city_sites.clone();
+        saved.settler_targets = self.settler_targets.clone();
+        saved.settler_last_seen = self.settler_last_seen.clone();
+        saved.settler_vanished = self.settler_vanished.clone();
+        saved.early_settler_homes = self.early_settler_homes.clone();
+        saved.early_settler_released = self.early_settler_released.clone();
+        saved.builder_targets = self.builder_targets.clone();
+        saved.battle_planner_recovering = self.battle_planner_recovering.clone();
+        saved.major_war_since = self.major_war_since;
+        saved.last_campaign_progress = self.last_campaign_progress;
+        saved.last_city_count = self.last_city_count;
+        saved.peace_until = self.peace_until;
+        saved.post_peace_stronger_wars = self.post_peace_stronger_wars.clone();
+        saved.post_peace_hold_until = self.post_peace_hold_until;
+        saved.capture_stood_down = self.capture_stood_down.clone();
+        saved.racer_spy_found_pads = self.racer_spy_found_pads.clone();
+        saved.racer_spy_searched = self.racer_spy_searched.clone();
+        saved.belief = (*self.belief).clone();
+        (!saved.is_empty()).then_some(saved)
+    }
+
+    fn restore_memory(&mut self, memory: crate::ai::SavedAiMemory) {
+        self.base.restore_basic_memory(&memory);
+        self.refused_city_sites = memory.refused_city_sites;
+        if memory.advanced_state {
+            self.victory_target = memory.victory_target;
+            self.forced_target_player = memory.forced_target_player;
+            self.settler_targets = memory.settler_targets;
+            self.settler_last_seen = memory.settler_last_seen;
+            self.settler_vanished = memory.settler_vanished;
+            self.early_settler_homes = memory.early_settler_homes;
+            self.early_settler_released = memory.early_settler_released;
+            self.builder_targets = memory.builder_targets;
+            self.battle_planner_recovering = memory.battle_planner_recovering;
+            self.major_war_since = memory.major_war_since;
+            self.last_campaign_progress = memory.last_campaign_progress;
+            self.last_city_count = memory.last_city_count;
+            self.peace_until = memory.peace_until;
+            self.post_peace_stronger_wars = memory.post_peace_stronger_wars;
+            self.post_peace_hold_until = memory.post_peace_hold_until;
+            self.capture_stood_down = memory.capture_stood_down;
+            self.racer_spy_found_pads = memory.racer_spy_found_pads;
+            self.racer_spy_searched = memory.racer_spy_searched;
+            *self.belief = memory.belief;
+            self.force_groups_dirty = true;
+        }
     }
 }
 

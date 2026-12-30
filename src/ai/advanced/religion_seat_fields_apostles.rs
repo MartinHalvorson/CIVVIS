@@ -642,15 +642,20 @@ impl AdvancedAi {
         true
     }
 
+    /// Whether this seat claims Holy Sites for its cities: a living founder on
+    /// the Religion lane with `religion-seat-builds-holy-sites`.
+    pub(super) fn religion_seat_claims_holy_sites(&self, g: &Game, pid: usize) -> bool {
+        self.religion_seat_builds_holy_sites_on(g)
+            && self.active_victory_target(g) == Some(VictoryTarget::Religion)
+            && g.players[pid].religion.is_some()
+            && !(self.plays_planning_rules() && self.founder_religion_extinct(g, pid))
+            && g.player_city_ids(pid).len() >= HOLY_SITE_EMPIRE_FLOOR
+    }
+
     /// `religion-seat-builds-holy-sites`: the idle city of ours with the best
     /// Holy Site placement that has none, once founded. One claim a turn.
     pub(super) fn religion_seat_claims_a_holy_site(&self, g: &mut Game, pid: usize) {
-        if !self.religion_seat_builds_holy_sites_on(g)
-            || self.active_victory_target(g) != Some(VictoryTarget::Religion)
-            || g.players[pid].religion.is_none()
-            || (self.plays_planning_rules() && self.founder_religion_extinct(g, pid))
-            || g.player_city_ids(pid).len() < HOLY_SITE_EMPIRE_FLOOR
-        {
+        if !self.religion_seat_claims_holy_sites(g, pid) {
             return;
         }
         let family = crate::name!("holy_site");

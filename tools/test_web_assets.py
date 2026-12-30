@@ -6756,3 +6756,40 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
             block = page.split(f'<details class="sim-guide {guide_cls}">', 1)[1].split("</details>", 1)[0]
             for link in re.findall(r"<a\b[^>]*>", block):
                 self.assertIn('title="', link)
+
+    def test_lens_picker_forwards_titles_and_play_mode_actions_have_tooltips(self):
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        setup = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+        for expected in (
+            'title="${escapeAttr(`Choose ${titleCase(a.dedication)} for this ${titleCase(me.age)} Age: ${dedicationWords(a.dedication)}`)}"',
+            'title="${escapeAttr(`Join ${titleCase(a.society)} as your Secret Society for the rest of the game`)}"',
+            'title="${escapeAttr(`Spend 30 Diplomatic Favor to call a Special World Congress session: ${sessionWords(request)}`)}"',
+            'title="${escapeAttr(`Send ${a.gold} Gold toward ${civilization}’s active Aid Request for competition score`)}"',
+            'title="${a.type === "accept_deal" ? "Accept this diplomatic deal proposal" : "Decline this diplomatic deal proposal"}"',
+            'title="Clear the queued research path"',
+            'title="Order the selected unit to attack this target"',
+        ):
+            self.assertIn(expected, app)
+        self.assertIn('title="${escapeAttr(`Load saved game ${save.name} (Turn ${save.turn})`)}"', setup)
+        block = app[app.index("function drawLensPicker()"):]
+        block = block[:block.index("\n}\n") + 3]
+        script = (
+            'const assert = require("node:assert/strict");\n'
+            'const escapeAttr = s => String(s).replace(/"/g, "&quot;");\n'
+            'let mapLens = "settler", SHOW_YIELDS = true;\n'
+            'const picker = { hidden: false, innerHTML: "" };\n'
+            'const stripButtons = [\n'
+            '  { hidden: false, dataset: { mapLens: "settler" }, title: "Settler lens: show fresh water and loyalty",\n'
+            '    querySelector: sel => sel === ".map-lens-icon" ? { textContent: "⛺" } : { textContent: "Settler" } },\n'
+            '];\n'
+            'const document = {\n'
+            '  getElementById: id => id === "lens-picker" ? picker : null,\n'
+            '  querySelectorAll: () => stripButtons,\n'
+            '};\n'
+            + block
+            + '\ndrawLensPicker();\n'
+            'assert.ok(picker.innerHTML.includes(\'title="Settler lens: show fresh water and loyalty"\'), picker.innerHTML);\n'
+            'assert.ok(picker.innerHTML.includes(\'title="Toggle Food, Production, Gold, Science, Culture, and Faith yield icons on every map tile"\'), picker.innerHTML);\n'
+        )
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())

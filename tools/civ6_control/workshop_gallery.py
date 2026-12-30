@@ -388,7 +388,7 @@ def card_three_step_setup() -> str:
       </div>
     </div>
     <div class="help-bar">
-      <b>Can’t find Choose AI?</b> Enable <b>CIVVIS AI fix</b> in <b>Additional Content → Mods</b> and disable other AI overhauls (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+). Compatible with Quick Deals &amp; Detailed Map Tacks; unsubscribing never alters base files.
+      <b>Can’t find Choose AI?</b> Enable <b>CIVVIS AI fix</b> in <b>Additional Content → Mods</b> and disable other AI overhauls (RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+). Compatible with Quick Deals, Detailed Map Tacks, CQUI, BBG &amp; Tech/Civic Shuffle; unsubscribing never alters base files.
     </div>
   </div>
   <div class="footer">

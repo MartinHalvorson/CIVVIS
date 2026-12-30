@@ -1,0 +1,99 @@
+"""Check the generated Single Player planner's word operations against WebAssembly."""
+from pathlib import Path
+import struct
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from civ6_control import planner  # noqa: E402
+from test_workshop_planner import (  # noqa: E402
+    Builder, I32, I64, PAGES, ROOT, SPECIAL, TOOLS, access, compare_pages, const, finish, get, i32,
+    questions,
+)
+
+
+class WordOperations(unittest.TestCase):
+    @TOOLS
+    def test_single_bit_masks_wrap_at_64_and_preserve_both_words(self):
+        module = Builder()
+        mask = const(I64, 1) + get(0) + b"\xad\x86"
+        cases = [mask, mask + get(1) + b"\x84", get(1) + mask + b"\x83\x50\xad",
+                 mask + mask + b"\x7c", const(I64, 1) + get(1) + b"\x86"]
+        roots = [module.add(ROOT, I64, [], code) for code in cases]
+        requests = questions(roots, 708, 64)
+        for root in roots:
+            for bit in range(64):
+                for count in (bit, 64 + bit, 0xffffffc0 + bit):
+                    requests.append((0, struct.pack("<IIQ", root + 1, count, (1 << bit) | count) + bytes(16)))
+        _, pages = compare_pages(finish(module), requests)
+        self.assertNotIn(planner._CALLS["N.shl64("], "".join(pages.values()))
+
+    @TOOLS
+    def test_sign_of_a_signed_word_and_a_different_second_operand(self):
+        module = Builder()
+        positive = get(0) + i32(0) + b"\x4a"
+        negative = get(0) + i32(0) + b"\x48"
+        other = get(1) + b"\xa7" + i32(0) + b"\x48"
+        sign = positive + negative + b"\x6b"
+        cases = [sign, sign + i32(255) + b"\x71", positive + other + b"\x6b"]
+        roots = [module.add(ROOT, I64, [], code + b"\xad") for code in cases]
+        requests = [(0, struct.pack("<IIQ", root + 1, x, y) + bytes(16))
+                    for root in roots for x in SPECIAL for y in SPECIAL]
+        _, pages = compare_pages(finish(module), requests)
+        self.assertEqual(pages["CivvisPlanner0000.lua"].count("and 1 or 0)-("), 1)
+
+    @TOOLS
+    def test_every_position_and_both_forms_of_the_test(self):
+        module = Builder()
+        # Shift by a variable count, then either keep the low bit of the
+        # wrapped word or test that bit for zero on the whole i64.
+        shift = get(1) + get(0) + b"\xad\x88"
+        bit = shift + b"\xa7" + i32(1) + b"\x71"
+        clear = shift + const(I64, 1) + b"\x83\x50"
+        cases = [bit + b"\xad", clear + b"\xad",
+                 bit + b"\x04\x7e" + get(1) + b"\x05" + const(I64, -1) + b"\x0b",
+                 clear + get(0) + b"\x6a\xad"]
+        roots = [module.add(ROOT, I64, [], code) for code in cases]
+        requests = questions(roots, 709, 64)
+        for root in roots:
+            for n in range(64):
+                for x in (1 << n, (1 << n) - 1, (2**64 - 1) ^ (1 << n)):
+                    for count in (n, 0xffffffc0 + n):
+                        requests.append((0, struct.pack("<IIQ", root + 1, count, x) + bytes(16)))
+        _, pages = compare_pages(finish(module), requests)
+        self.assertNotIn(planner._CALLS["N.shr_u64("], "".join(pages.values()))
+
+    @TOOLS
+    def test_other_masks_and_a_block_boundary_still_shift(self):
+        shift = get(1) + get(0) + b"\xad\x88"
+        cases = [shift + b"\xa7" + i32(3) + b"\x71\xad",
+                 shift + const(I64, 2) + b"\x83\x50\xad",
+                 shift + const(I64, 1) + b"\x83",
+                 b"\x01" * 507 + shift + const(I64, 1) + b"\x83\x50\xac"]
+        for i, code in enumerate(cases):
+            with self.subTest(case=i):
+                module = Builder()
+                root = module.add(ROOT, I64, [], code)
+                _, pages = compare_pages(finish(module), questions([root], 710, 96))
+                self.assertIn(planner._CALLS["N.shr_u64("], "".join(pages.values()))
+
+    @TOOLS
+    def test_both_words_of_the_value_and_count_must_be_in_bounds(self):
+        module = Builder()
+        load = get(0) + access(0x29, 2)
+        bit = load + get(1) + b"\x88\xa7" + i32(1) + b"\x71"
+        clear = get(1) + load + b"\x88" + const(I64, 1) + b"\x83\x50"
+        mask = const(I64, 1) + load + b"\x86"
+        cases = [bit + b"\xad", bit + b"\x1a" + const(I64, 0), clear + b"\xad", mask]
+        roots = [module.add(ROOT, I64, [], code) for code in cases]
+        end = PAGES[0] * 65536
+        requests = [(0, struct.pack("<IIQ", root + 1, address, x) + bytes(16))
+                    for address in (end - 8, end - 4) for root in roots for x in (0, 31, 32, 2**64 - 1)]
+        answers, _ = compare_pages(finish(module), requests)
+        half = len(requests) // 2
+        self.assertNotIn("trap", answers[:half])
+        self.assertEqual(answers[half:], ["trap"] * half)
+
+
+if __name__ == "__main__":
+    unittest.main()

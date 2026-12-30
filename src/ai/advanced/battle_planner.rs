@@ -2859,6 +2859,13 @@ impl AdvancedAi {
                 .is_some_and(|unit| unit.owner == pid && unit.hp < RETURN_HP)
         });
         self.prune_stale_siege_reservations(g, pid);
+        let mut captured_city = false;
+        if self.siege_assault_turn_solver {
+            captured_city = self.solve_immediate_city_capture(g, pid, plan);
+            if captured_city {
+                self.credit_orders(g, OrderStep::BattlePlanner);
+            }
+        }
         let mut field = self.danger_field(g, pid, self.strike_reach);
         if self.shared_danger {
             field.share(g);
@@ -2911,9 +2918,15 @@ impl AdvancedAi {
         }
         let (rotations, covering_fire) =
             self.rotate_wounded(g, pid, &mut field, &strikers, &doomed);
-        struck |= covering_fire;
+        struck |= covering_fire | captured_city;
         self.credit_orders(g, OrderStep::Rotation);
         self.census.battle_plan_rotations += rotations;
+        if self.siege_assault_turn_solver
+            && self.solve_siege_ring_and_bombardment(g, pid, plan, &mut field)
+        {
+            struck = true;
+            self.credit_orders(g, OrderStep::BattlePlanner);
+        }
         // `battle-planner-2` (and three): the positions plan, on a force
         // picture that no longer holds the defenders the kill plan removed.
         // The caller's own rebuild after a strike is the version-one

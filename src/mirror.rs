@@ -3669,7 +3669,7 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "founded_religion", "founded_religions", "religion_beliefs",
         "holy_city", "inquisition_launched",
         "taken_religion_beliefs", "religions", "prophet_pending",
-        "policies", "available_policies", "policy_slots", "policy_change", "gold", "gold_per_turn",
+        "policies", "available_policies", "policy_slots", "policy_slot_types", "policy_change", "gold", "gold_per_turn",
         "unit_maintenance_total", "building_maintenance_total", "district_maintenance_total",
         "faith", "faith_per_turn",
         "faith_sources", "science",
@@ -4237,6 +4237,20 @@ fn apply_host_research(
     apply_research_quotes(game, state, unmapped);
     research_tree::apply(game, state, unmapped);
     civic_tree::apply(game, state, unmapped);
+}
+
+/// The policy slots the host shows, by kind. A kind another mod added holds no
+/// card the planner knows, so it is not counted. None when no kind came across.
+fn host_policy_slots(state: &StateSnapshot) -> Option<crate::rules::PolicySlots> {
+    let kinds = state.policy_slot_types.as_ref()?;
+    let count = |kind: &str| kinds.get(kind).copied().unwrap_or(0).max(0);
+    let slots = crate::rules::PolicySlots {
+        military: count("SLOT_MILITARY"),
+        economic: count("SLOT_ECONOMIC"),
+        diplomatic: count("SLOT_DIPLOMATIC"),
+        wildcard: count("SLOT_WILDCARD"),
+    };
+    (slots.military + slots.economic + slots.diplomatic + slots.wildcard > 0).then_some(slots)
 }
 
 /// Civilization VI's node name as CIVVIS spells it, or None if CIVVIS has no such node.
@@ -8978,13 +8992,21 @@ pub fn rebuild_from_state(
                 // Potala Palace or its like: civvis-20261223T054123Z lost
                 // Scripture, Wars of Religion and Raj from turn 138 on.
                 game.players[0].government = Some(name);
+                game.players[0].host_unmapped_government = false;
+                game.players[0].host_policy_slots = None;
             }
             None => {
+                game.players[0].government = None;
+                game.players[0].host_unmapped_government = true;
+                game.players[0].host_policy_slots = host_policy_slots(state);
                 if !unmapped.contains(civ6) {
                     unmapped.push(civ6.clone());
                 }
             }
         }
+    } else {
+        game.players[0].host_unmapped_government = false;
+        game.players[0].host_policy_slots = None;
     }
     // The seat's government HISTORY, not just its present. Returning to a
     // used government costs Anarchy and `do_government` charges it — but only
@@ -10483,9 +10505,19 @@ impl LiveMirror {
             if let Some(name) = civvis_node_name(&self.game.rules.governments, civ6, "GOVERNMENT_")
             {
                 self.game.players[0].government = Some(name);
-            } else if !self.unmapped.contains(civ6) {
-                self.unmapped.push(civ6.clone());
+                self.game.players[0].host_unmapped_government = false;
+                self.game.players[0].host_policy_slots = None;
+            } else {
+                self.game.players[0].government = None;
+                self.game.players[0].host_unmapped_government = true;
+                self.game.players[0].host_policy_slots = host_policy_slots(state);
+                if !self.unmapped.contains(civ6) {
+                    self.unmapped.push(civ6.clone());
+                }
             }
+        } else {
+            self.game.players[0].host_unmapped_government = false;
+            self.game.players[0].host_policy_slots = None;
         }
         // History too, same as the rebuild path: without it the planner prices
         // a return switch as Anarchy-free and re-proposes it forever.

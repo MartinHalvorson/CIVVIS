@@ -208,6 +208,10 @@ impl AdvancedAi {
         /// `ai/pressed_site_sends_the_governor.rs`.
         base.pressed_site_sends_the_governor => enable_pressed_site_sends_the_governor, disable_pressed_site_sends_the_governor;
         // ---- append: c-d --------------------------------------------
+        /// Opt-in gene `claimed-holy-site-keeps-its-queue`: a Religion seat's
+        /// claimed Holy Site outlasts the governor's rescoring; see
+        /// `advanced/claimed_holy_site_keeps_its_queue.rs`.
+        claimed_holy_site_keeps_its_queue => enable_claimed_holy_site_keeps_its_queue, disable_claimed_holy_site_keeps_its_queue;
         /// At Deity, where Diplomacy settles the lobby, a seat plays the
         /// Religion opening until the Mahabodhi Temple is settled, then
         /// Diplomacy. See
@@ -956,6 +960,11 @@ impl AdvancedAi {
         /// imminent; see `advanced/research_parks_at_boost_line.rs`.
         research_parks_at_boost_line => enable_research_parks_at_boost_line, disable_research_parks_at_boost_line;
         // ---- append: s-s --------------------------------------------
+        /// Opt-in gene `siege-assault-turn-solver`: joint same-turn city
+        /// capture, river-aware ZoC siege ring sealing, and 2-ply counter-fire
+        /// survival inside `plan_battle`; see
+        /// `advanced/siege_assault_solver.rs`.
+        siege_assault_turn_solver => enable_siege_assault_turn_solver, disable_siege_assault_turn_solver;
         /// `science-seat-appoints-pingala-first`: see
         /// `advanced/culture_pingala_first.rs`.
         science_seat_appoints_pingala_first => enable_science_seat_appoints_pingala_first, disable_science_seat_appoints_pingala_first;

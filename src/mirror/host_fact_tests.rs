@@ -3380,3 +3380,178 @@ fn sanguine_pact_and_partial_specialists_work_cleanly() {
         .iter()
         .any(|u| u == "DISTRICT_MOD_ACADEMY:specialist"));
 }
+
+#[test]
+fn modded_government_clears_stale_government_and_blocks_downgrade() {
+    use crate::ai::Ai;
+
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 100,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3)],
+    }]);
+    let mut state = StateSnapshot {
+        turn: 100,
+        government: Some("GOVERNMENT_CLASSICAL_REPUBLIC".into()),
+        policy_slots: 4,
+        civics: vec![
+            "CIVIC_CODE_OF_LAWS".into(),
+            "CIVIC_CRAFTSMANSHIP".into(),
+            "CIVIC_FOREIGN_TRADE".into(),
+            "CIVIC_POLITICAL_PHILOSOPHY".into(),
+        ],
+        cities: vec![StateCity {
+            id: 1,
+            name: "Capital".into(),
+            x: 3,
+            y: 3,
+            pop: 6,
+            capital: true,
+            ..StateCity::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let mut mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    assert_eq!(
+        mirror.game.players[0].government.as_deref(),
+        Some("classical_republic")
+    );
+    // Switch to a modded 8-slot government via live sync.
+    state.turn = 101;
+    state.government = Some("GOVERNMENT_MOD_TECHNO_SENATE".into());
+    state.policy_slots = 8;
+    state.policy_slot_types = Some(std::collections::BTreeMap::from([
+        ("SLOT_MILITARY".into(), 3),
+        ("SLOT_ECONOMIC".into(), 3),
+        ("SLOT_WILDCARD".into(), 1),
+        ("SLOT_MOD_SENATE".into(), 1),
+    ]));
+    mirror.sync(&snapshot, &state, 0);
+    assert_eq!(mirror.game.players[0].government, None);
+    assert!(mirror.game.players[0].host_unmapped_government);
+    let shown = |game: &crate::game::Game| {
+        let slots = game.gov_slots(0);
+        (
+            slots.military,
+            slots.economic,
+            slots.diplomatic,
+            slots.wildcard,
+        )
+    };
+    assert_eq!(shown(&mirror.game), (3, 3, 0, 1));
+    // A fresh board says the same as one carried forward.
+    let fresh = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    assert_eq!(shown(&fresh.game), (3, 3, 0, 1));
+    let before = mirror.game.clone();
+    // Planner must not downgrade from an 8-slot modded government to a 4-slot vanilla one.
+    let mut ai = crate::ai::AdvancedAi::targeting(crate::ai::VictoryTarget::Science);
+    ai.take_turn(&mut mirror.game, 0);
+    assert_eq!(
+        mirror.game.players[0].government, None,
+        "planner must not downgrade out of a higher-slot modded government"
+    );
+    assert!(
+        !mirror.game.players[0].policies.is_empty(),
+        "its slots are there to be used"
+    );
+    let mut game = before.clone();
+    game.players[0].host_policy_slots = None;
+    game.players[0].host_unmapped_government = false;
+    assert_eq!(shown(&game), (0, 0, 0, 0), "no government, no slot");
+
+    // A first known government with more slots is free, and then only its
+    // own slots count.
+    let mut game = before.clone();
+    game.players[0].host_policy_slots = Some(crate::rules::PolicySlots {
+        economic: 1,
+        ..Default::default()
+    });
+    game.players[0].past_governments.clear();
+    let mut ai = crate::ai::AdvancedAi::targeting(crate::ai::VictoryTarget::Science);
+    ai.take_turn(&mut game, 0);
+    let adopted = game.players[0].government.clone();
+    assert!(
+        adopted.is_some(),
+        "three slots more are worth a free change"
+    );
+    let (military, economic, diplomatic, wildcard) = shown(&game);
+    assert!(military + economic + diplomatic + wildcard >= 4);
+    // Going back to one it has run would cost Anarchy.
+    let mut game = before.clone();
+    game.players[0].host_policy_slots = None;
+    for name in ["autocracy", "oligarchy", "classical_republic", "chiefdom"] {
+        game.players[0].past_governments.insert(name.into());
+    }
+    let mut ai = crate::ai::AdvancedAi::targeting(crate::ai::VictoryTarget::Science);
+    ai.take_turn(&mut game, 0);
+    assert_eq!(game.players[0].government, None);
+    assert_eq!(game.players[0].pending_government, None);
+
+    // An empty Lua table arrives as a list, which must not cost the board.
+    let empty: StateSnapshot =
+        serde_json::from_str(r#"{"turn":1,"policy_slot_types":[]}"#).unwrap();
+    assert!(empty.policy_slot_types.is_none_or(|kinds| kinds.is_empty()));
+}
+
+#[test]
+fn lay_rivers_wraps_across_east_west_cylindrical_seam() {
+    // Row 0: col 11's East neighbour (direction 0) wraps cylindrically to col 0.
+    let mut east = host_grass(11, 0);
+    east.ri = true;
+    east.rv = 1; // bit 1 = direction 0 (East -> col 0)
+    let mut west = host_grass(0, 0);
+    west.ri = true;
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 1,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots: vec![east, west],
+    }]);
+    let state = StateSnapshot {
+        turn: 1,
+        ..StateSnapshot::default()
+    };
+    let built = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
+    let west_seam = crate::hex::offset_to_axial(0, 0);
+    let east_seam = crate::hex::offset_to_axial(11, 0);
+    assert!(
+        built.game.map.tiles[&east_seam].river_edges[0],
+        "east seam tile should keep its river edge"
+    );
+    assert!(
+        built.game.map.tiles[&west_seam].river_edges[3],
+        "west seam tile should receive reciprocal river edge across wrap"
+    );
+}
+
+#[test]
+fn kept_ground_reapplies_impassable_change() {
+    let mut snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 1,
+        width: 12,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(3, 3)],
+    }]);
+    let state = StateSnapshot {
+        turn: 1,
+        ..StateSnapshot::default()
+    };
+    let mut mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let pos = crate::hex::offset_to_axial(3, 3);
+    assert_eq!(mirror.game.map.tiles[&pos].feature, None);
+    let mut blocked = host_grass(3, 3);
+    blocked.i = true;
+    snapshot.revealed.insert((3, 3), blocked, (2, 0));
+    let mut state2 = state;
+    state2.turn = 2;
+    mirror.sync(&snapshot, &state2, 0);
+    assert_eq!(
+        mirror.game.map.tiles[&pos].feature,
+        Some(crate::name!("ice")),
+        "KeptGround must re-apply terrain when plot.i changes with plot.f unchanged"
+    );
+}

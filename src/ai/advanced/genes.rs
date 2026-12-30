@@ -3684,6 +3684,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/besieged_capital_holds_the_chest.rs`.
     Gene { tag: "besieged-capital-holds-the-chest", field: "besieged_capital_holds_the_chest", kind: Kind::OptIn, enable: AdvancedAi::enable_besieged_capital_holds_the_chest, disable: AdvancedAi::disable_besieged_capital_holds_the_chest },
     // ---- append: c-d ------------------------------------------------
+    // Series 5 Game 7 (2026-12-29): the Religion seat claimed seven Holy Sites
+    // after t47 and the production governor replaced each in the same turn.
+    // Opt-in; see `advanced/claimed_holy_site_keeps_its_queue.rs`.
+    Gene { tag: "claimed-holy-site-keeps-its-queue", field: "claimed_holy_site_keeps_its_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_claimed_holy_site_keeps_its_queue, disable: AdvancedAi::disable_claimed_holy_site_keeps_its_queue },
     // Live Deity games of 2026-12-08..26 with the Diplomatic victory on: a
     // Diplomatic-point wonder built, 17 of 18 won; none, 17 of 68. The
     // Diplomatic lane founded no religion in 16. 192 paired simulated games:
@@ -5068,6 +5072,10 @@ pub const GENES: &[Gene] = &[
     // `advanced/research_parks_at_boost_line.rs`.
     Gene { tag: "research-parks-at-boost-line", field: "research_parks_at_boost_line", kind: Kind::OptIn, enable: AdvancedAi::enable_research_parks_at_boost_line, disable: AdvancedAi::disable_research_parks_at_boost_line },
     // ---- append: s-s ------------------------------------------------
+    // Joint same-turn city capture, river-aware ZoC siege ring sealing (+20
+    // HP/turn heal denial), and 2-ply counter-fire survival inside
+    // `plan_battle`. Opt-in; see `advanced/siege_assault_solver.rs`.
+    Gene { tag: "siege-assault-turn-solver", field: "siege_assault_turn_solver", kind: Kind::OptIn, enable: AdvancedAi::enable_siege_assault_turn_solver, disable: AdvancedAi::disable_siege_assault_turn_solver },
     // Siege guns fight walls. Exclude them from the basic field defender
     // and emergency purchase menus. The planning seat already separates
     // these roles in production_value.

@@ -1447,6 +1447,33 @@ class NativeLists(unittest.TestCase):
             self.assertNotEqual(sort_idx["CivvisBonuses"], 55)
             self.assertGreater(sort_idx["CivvisBonuses"], sort_idx["CivvisNetworkLineup"])
 
+    def test_setup_tooltips_clarify_offline_engine_and_all_eight_strategies(self):
+        sql = (rivals.SOURCE / "CivvisSetup.sql").read_text(encoding="utf-8")
+        self.assertTrue(sql.isascii(), "CivvisSetup.sql must remain strictly ASCII for Civ VI")
+        self.assertNotRegex(sql, r"(?i)\brivals?\b")
+        payload = rivals.files()
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(RivalsBuild.SETUP_TABLES + payload["CivvisSetup.sql"])
+            lineup_desc = db.execute(
+                "SELECT Description FROM Parameters WHERE ParameterId = 'CivvisLineup'"
+            ).fetchone()[0]
+            self.assertIn("offline Single Player AI engine, no external app", lineup_desc)
+            descs = dict(db.execute(
+                "SELECT Value, Description FROM DomainValues WHERE Domain = 'CivvisLineups'"
+            ))
+            for key, expected in (
+                ("jack", "Balanced / Adaptive:"),
+                ("forward", "Expansion:"),
+                ("foundry", "Industry (formerly ProdMaxxer):"),
+                ("holy", "Religion (formerly HolyRoller):"),
+                ("tourist", "Culture (formerly TouristTrap):"),
+                ("moonshot", "Science:"),
+                ("swing", "Diplomacy:"),
+                ("siege", "Domination:"),
+            ):
+                with self.subTest(strategy=key):
+                    self.assertIn(expected, descs[key])
+
 
 if __name__ == "__main__":
     unittest.main()

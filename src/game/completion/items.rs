@@ -132,6 +132,29 @@ impl Game {
 
     // ---- buildings
 
+    /// `building` of `city` pays, or pays no more. A Stadium pays the Ice Hockey Rinks beside
+    /// it, whoever holds them, and what is kept of a city's yields goes when a plot near it is
+    /// written: so the Stadium's plot is.
+    pub(in crate::game) fn tell_the_rinks_beside(&mut self, city: u32, building: Name) {
+        if !self.building_is_family(building, crate::name!("stadium")) {
+            return;
+        }
+        let complex = crate::name!("entertainment_complex");
+        let sites: Vec<Pos> = (self.cities[&city].districts.0.iter())
+            .filter(|(district, _)| self.district_is_family(*district, complex))
+            .flat_map(|(_, sites)| sites.iter().copied())
+            .filter(|&site| self.is_beside_a_rink(site))
+            .collect();
+        for site in sites {
+            self.map.tiles.get_mut(&site);
+        }
+    }
+
+    pub(in crate::game) fn is_beside_a_rink(&self, pos: Pos) -> bool {
+        let rink = Some(crate::name!("ice_hockey_rink"));
+        (self.nbrs(pos).iter()).any(|beside| self.map.tiles[beside].improvement == rink)
+    }
+
     fn complete_building(&mut self, pid: usize, cid: u32, building: Name) {
         // An old save can hold a bought building in the queue as well. That entry is
         // finished, and its one-time effects have been paid.
@@ -153,6 +176,7 @@ impl Game {
         if effect("coastal_city_housing") > 0.0 {
             city.keepsakes.lighthouse_came_first = 0;
         }
+        self.tell_the_rinks_beside(cid, building);
         self.drop_work_excluded_by(cid, building);
         self.note_dedicated_building(pid, &building, &spec);
         self.note_building_completed_moments(pid, &building);
@@ -390,6 +414,7 @@ impl Game {
                 city.repaid_buildings.remove(&repair);
                 city.building_eras.insert(repair, self.world_era);
             }
+            self.tell_the_rinks_beside(cid, repair);
             return true;
         }
         if pos == city.pos {

@@ -1447,7 +1447,7 @@ class SessionTest(unittest.TestCase):
         self.session.take(playing)
         said = self.session.view()
         self.assertEqual(said.phase, "single_playing")
-        self.assertIn("Turn 7. CIVVIS plays your 3 computer rivals", said.body)
+        self.assertIn("Turn 7. CIVVIS plays your 3 computer opponents", said.body)
         for levels, shown in (({"1": 8}, False), ({"1": 8, "2": 8, "3": 8}, True)):
             current = dict(phase="playing", seats=[1, 2, 3], turn=7, levels=levels, requested=8)
             self.session.take(self.reading(**up, single=current))
@@ -1480,7 +1480,8 @@ class SessionTest(unittest.TestCase):
         self.session.take(self.reading(**up, ended_reason=why, log_tail=[why, "stopped: Civ VI plays"]))
         said = self.session.view()
         self.assertEqual((said.phase, said.title, said.tone), ("gave_up", "CIVVIS stopped playing", "warn"))
-        self.assertIn(why + ". Civilization VI's own AI plays your rivals from here", said.body)
+        self.assertIn(why + ". Civilization VI's own AI plays your opponents from here", said.body)
+        self.assertIn("built-in mod engine", said.body)
         self.assertIn("load your game again", said.body)
         self.assertEqual(said.primary, ("Play again", "play"))
         self.session.play()
@@ -1566,12 +1567,15 @@ class SessionTest(unittest.TestCase):
         self.child.exit = 0
         self.session.take(self.reading(harness_installed=True, civ_running=True, mod_installed=True))
         said = self.session.view()
-        self.assertIn("own AI plays your rivals", said.body)
+        self.assertIn("own AI plays your opponents", said.body)
+        self.assertIn("built-in mod engine", said.body)
         self.assertNotIn("person's again", said.body)
 
     def test_closing_the_window_asks_first_where_it_ends_something(self):
         playing = {"phase": "playing", "seats": [1, 2], "turn": 40}
-        self.assertIn("its own AI plays your rivals", window.closing_loss(
+        self.assertIn("its own AI plays your opponents", window.closing_loss(
+            self.reading(civ_running=True, single=playing)))
+        self.assertIn("built-in mod engine", window.closing_loss(
             self.reading(civ_running=True, single=playing)))
         self.assertIn("every seat becomes a person's", window.closing_loss(
             self.reading(civ_running=True, lobby={"kind": "hotseat_lobby"})))
@@ -1646,7 +1650,7 @@ class SessionTest(unittest.TestCase):
             return app, box, tidied
 
         app, box, tidied = close(running=True, answer=False)
-        self.assertIn("own AI plays your rivals", box.askokcancel.call_args.args[1])
+        self.assertIn("own AI plays your opponents", box.askokcancel.call_args.args[1])
         self.assertFalse(app.closing, "they would rather play on")
         app, box, tidied = close(running=True, answer=True)
         self.assertTrue(app.closing)
