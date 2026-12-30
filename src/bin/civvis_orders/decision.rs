@@ -1300,7 +1300,8 @@ impl Turn<'_> {
     /// peace waits out its cooldown.
     fn limit_the_batch(&mut self) -> Vec<i64> {
         let (state, game) = (self.state, &self.mirror.game);
-        let (orders, waiting) = defer_governor_followups(std::mem::take(&mut self.orders));
+        let (orders, waiting) =
+            defer_governor_followups(std::mem::take(&mut self.orders), state.seat.lines_up_titles);
         self.note("deferred_governor_followups", waiting);
         let (orders, waiting) = bound_envoy_orders(orders);
         let sent = orders.iter().filter(|order| order.kind == "envoy").count();
