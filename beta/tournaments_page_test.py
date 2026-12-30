@@ -2028,13 +2028,28 @@ class Drawn(unittest.TestCase):
 
     def test_player_standings_and_self_play_lanes_have_playbook_and_bonus_tooltips(self):
         page = (ROOT / "beta" / "tournaments.html").read_text(encoding="utf-8")
-        for key in ("LeapOfFaith", "CultureShock", "MoonshotMaven", "SwingVote", "SiegeTheDay", "JackOfAllTrades", "ForwardSettle", "HammerTime"):
+        for key in ("LeapOfFaith", "CultureShock", "MoonshotMaven", "SwingVote", "SiegeTheDay", "JackOfAllTrades", "ForwardSettle", "HammerTime", "ScoreToSettle"):
             self.assertIn(f"{key}: ", page)
         self.assertIn("const playerTip = (p) =>", page)
         self.assertIn("if (tip) playerCell.title = tip;", page)
         self.assertIn("if (LANE_TIPS[lane]) th.title = LANE_TIPS[lane];", page)
+        self.assertIn("STANDINGS_HEADS", page)
+        self.assertIn("Civilization VI AI difficulty level tested against zero-bonus CIVVIS", page)
+        self.assertIn("Victory path or strategy goal assigned to each CIVVIS seat at the start of the game", page)
         self.assertIn("RomanHoliday\\u2019s AI Rework (RHAI) v3.2.8 gives its AI extra Amenities", page)
         self.assertIn("standard RomanHoliday\\u2019s AI Rework (RHAI) builds also add +1\\u2605 extra AI-only bonuses", page)
+        self.rows(1280)
+        standings_heads = self.dev.evaluate(
+            "[...document.querySelectorAll('.tour-bench thead th')].map((th) => [th.textContent, th.title])"
+        )
+        self.assertTrue(standings_heads)
+        for label, tip in standings_heads:
+            self.assertTrue(tip, f"missing tooltip on tournament table header {label!r}")
+        lane_heads = self.dev.evaluate(
+            "[...document.querySelectorAll('[data-lanes] thead th')].map((th) => [th.textContent, th.title])"
+        )
+        for label, tip in lane_heads:
+            self.assertTrue(tip, f"missing tooltip on lane header {label!r}")
         lane_tips = self.dev.evaluate(
             "[...document.querySelectorAll('[data-lanes] tbody th')].map((th) => [th.textContent, th.title])"
         )
