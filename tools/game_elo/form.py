@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
+import statistics
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,8 +36,12 @@ DRIFT, AT_FIRST = 0.45, 2.0
 #: strength shows in it. Coming second is not quite the skill of winning: counted whole,
 #: the placings foretold winners worse than the wins alone (docs/ELO.md).
 PLACING, SHOWS = 0.25, 0.4
-#: What each agent's strength is told against.
-REFERENCE, REFERENCE_ELO = "stock", 1000.0
+#: The strengths are told from the middle agent, which is given this number. The site's own
+#: rival is no agent of these logs, and `data/game_elo.json` has a number for it on this
+#: scale. Told from `stock`, which wins next to nothing and so is poorly known, all the
+#: others rose by 100 to 165 at one refresh, and that rival, whose number stood still, was
+#: said to win 21% of the four-player tables where it had won 36% (docs/ELO.md).
+MIDDLE_ELO = 1500.0
 CONTINENTS = "continents6"
 VICTORIES = ("science", "culture", "religious", "diplomatic", "domination")
 #: Each setup's log, by the name the page's forecast knows it by: its players, and the
@@ -124,7 +129,7 @@ def read_run(tables: list[tuple[list[int], int, float, float]], before: list[flo
 def form(log: list[dict]) -> dict[str, float]:
     """Each agent's strength after the newest run of `log`, in Elo points."""
     log = [game for game in log if game["kind"] == "pool" and game["rung"] == "prince" and game.get("winner") is not None]
-    names = sorted({seat for game in log for seat in game["seats"]} | {REFERENCE})
+    names = sorted({seat for game in log for seat in game["seats"]})
     place = {name: at for at, name in enumerate(names)}
     now = [0.0] * len(names)
     doubt = [[AT_FIRST**2 * (one == other) for other in range(len(names))] for one in range(len(names))]
@@ -134,7 +139,8 @@ def form(log: list[dict]) -> dict[str, float]:
                 doubt[at][at] += DRIFT**2
         tables = [choice for game in log if game["run"] == run for choice in placings(game, place)]
         now, doubt = read_run(tables, now, doubt)
-    return {name: round(REFERENCE_ELO + PER_LOGIT * (now[place[name]] - now[place[REFERENCE]]), 0) for name in names}
+    middle = statistics.median(now)
+    return {name: round(MIDDLE_ELO + PER_LOGIT * (now[place[name]] - middle), 0) for name in names}
 
 
 def text() -> str:
