@@ -6605,7 +6605,6 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
         for control_id in (
             "fd-play",
             "fd-watch",
-            "fd-rivals",
             "fd-map",
             "fd-size",
             "fd-speed",
@@ -6620,6 +6619,7 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
         ):
             with self.subTest(control=control_id):
                 self.assertRegex(page, rf'id="{re.escape(control_id)}"[^>]+title="[^"]+"')
+        self.assertIn('<div class="fd-field" title="Choose which CIVVIS AI strategy plays your computer opponents"><label for="fd-rivals">', page)
         for details_id in (
             "map-overlays-settings",
             "map-options-settings",
