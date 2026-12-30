@@ -6432,7 +6432,9 @@ class ScriptedTable(HotseatRun):
         # The verification seat's half-screen window leaves room for its
         # viewer; a person playing wants the whole screen. The stub test
         # keeps the seat's layout.
-        if self.nobody_there:
+        # The league mods put forty more options on the setup page: at half a
+        # laptop's screen its text is too small to read (live 2026-12-29).
+        if self.nobody_there and not self.args.league:
             play.place_game(play.GAME_SIDE, play.GAME_FRACTION, play.GAME_VFRACTION)
         else:
             play.place_game("left", 1.0, 1.0)
