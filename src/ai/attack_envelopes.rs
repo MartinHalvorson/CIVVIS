@@ -1235,15 +1235,12 @@ impl BasicAi {
 
     /// ⚠ DIAGNOSTIC ONLY. Under the audit, flood `uid` again and report `kept` if it
     /// reads otherwise. A number above 1 in the switch checks one read in that many:
-    /// ten seats at war read three million envelopes by turn 100.
+    /// ten seats at war read three million envelopes by turn 103.
     fn audit_envelope(g: &Game, uid: u32, kept: &EnvelopeReach) {
         use std::sync::atomic::{AtomicU64, Ordering};
         static EVERY: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
         static READS: AtomicU64 = AtomicU64::new(0);
-        let every = *EVERY.get_or_init(|| {
-            let asked = std::env::var("CIVVIS_ENVELOPE_AUDIT").ok();
-            asked.and_then(|n| n.parse().ok()).unwrap_or(1).max(1)
-        });
+        let every = *EVERY.get_or_init(|| Game::self_check_one_in("CIVVIS_ENVELOPE_AUDIT").max(1));
         if !READS.fetch_add(1, Ordering::Relaxed).is_multiple_of(every) {
             return;
         }

@@ -2259,10 +2259,6 @@ impl Game {
         );
     }
 
-    /// ⚠ DIAGNOSTIC ONLY. With `CIVVIS_RAY_CACHE_AUDIT` set, every unit ray
-    /// the cache answers is cast again and compared, and a difference panics
-    /// naming the unit: the way to find a sight input the ray cache's stamp
-    /// (`Game::height_field`) does not fold.
     /// ⚠ DIAGNOSTIC ONLY. With `CIVVIS_MEMORY_AUDIT` set, every tile in
     /// sight that the memory pass keeps as already reconciled is compared
     /// with its memory, and a difference panics.
@@ -2285,22 +2281,43 @@ impl Game {
         }
     }
 
+    /// How many reads of a kept answer the self-check `switch` lets by for each one
+    /// it works out again, that one included: 0 while it is off, the number it is set
+    /// to, or 1. Large tables read so many that all of them would cost hours.
+    pub(crate) fn self_check_one_in(switch: &str) -> u64 {
+        std::env::var_os(switch).map_or(0, |asked| {
+            let number = asked.to_str().and_then(|number| number.parse().ok());
+            number.unwrap_or(1).max(1)
+        })
+    }
+
+    /// ⚠ DIAGNOSTIC ONLY. With `CIVVIS_RAY_CACHE_AUDIT` set, every unit ray
+    /// the cache answers is cast again and compared, and a difference panics
+    /// naming the unit: the way to find a sight input the ray cache's stamp
+    /// (`Game::height_field`) does not fold. A number above 1 in the switch
+    /// checks one read in that many, and this says whether it is this one.
     #[inline]
     fn ray_cache_audit_enabled() -> bool {
         use std::sync::atomic::{AtomicU8, Ordering};
+        /// 0 before the switch is read, then one more than what it says.
         static STATE: AtomicU8 = AtomicU8::new(0);
+        #[cold]
+        fn asked(state: u8) -> bool {
+            use std::sync::atomic::AtomicU64;
+            static READS: AtomicU64 = AtomicU64::new(0);
+            let every = if state == 0 {
+                let every = Game::self_check_one_in("CIVVIS_RAY_CACHE_AUDIT").min(254);
+                STATE.store(every as u8 + 1, Ordering::Relaxed);
+                every
+            } else {
+                u64::from(state) - 1
+            };
+            every > 0 && READS.fetch_add(1, Ordering::Relaxed).is_multiple_of(every)
+        }
         match STATE.load(Ordering::Relaxed) {
             1 => false,
             2 => true,
-            _ => {
-                #[cold]
-                fn init() -> bool {
-                    let on = std::env::var_os("CIVVIS_RAY_CACHE_AUDIT").is_some();
-                    STATE.store(if on { 2 } else { 1 }, Ordering::Relaxed);
-                    on
-                }
-                init()
-            }
+            state => asked(state),
         }
     }
 

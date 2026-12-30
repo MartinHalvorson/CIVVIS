@@ -68,10 +68,11 @@ NO_RESULT = re.compile(r"^(?:No winner: .*|simultaneous: .*, ABORTED)$", re.MULT
 #: like any other. Until 2026-12-30 nothing here read it, and the nights of `ENVELOPE`,
 #: `DANGER_FIELD` and `PURCHASE` could not go red.
 A_REPORT = re.compile(r"^(?:STALE turn=|danger-field: STALE |PURCHASE AUDIT: ).*$", re.MULTILINE)
-#: Checks that read one kept answer in this many where more than `MOST_SEATS` play: at ten seats
-#: 20261230093 took 6 minutes alone and over 27 with every envelope flooded again at every
-#: read. A stale envelope is read over and over until something near it changes.
-SPARSE = {"ENVELOPE": 16}
+#: Checks that read one kept answer in this many where more than `MOST_SEATS` play. At ten seats
+#: 20261230093 took 6 minutes with none of the checks, 29 with every envelope flooded again
+#: at every read, and 13 with every ray cast again. The other 18 added two minutes or less each.
+#: A stale answer is read over and over until something near it changes.
+SPARSE = {"ENVELOPE": 16, "RAY_CACHE": 16}
 MOST_SEATS = 6
 A_STOP = re.compile(r"panicked at ([^\n]*?):?\n(.*?)(?:\nnote: |\Z)", re.DOTALL)
 #: Seconds per game for the six-seat field, also the minimum for smaller games. It was 1200

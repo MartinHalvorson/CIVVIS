@@ -93,11 +93,12 @@ class SelfChecks(unittest.TestCase):
         self.assertEqual({report.split(maxsplit=1)[0] for report in self_checks.A_REPORT.findall(told)},
                          {"STALE", "danger-field:", "PURCHASE"})
 
-    def test_a_large_table_reads_fewer_envelopes_and_every_other_answer(self) -> None:
-        names = ["ENVELOPE", "RAY_CACHE"]
+    def test_a_large_table_checks_fewer_envelopes_and_rays_and_every_other_answer(self) -> None:
+        names = ["ENVELOPE", "RAY_CACHE", "LENS"]
         for players, every in [("6", "1"), ("8", "16"), ("12", "16")]:
             on = self_checks.with_checks({}, names, self_checks.seats(["simulate", "--players", players]))
-            self.assertEqual(on, {"CIVVIS_ENVELOPE_AUDIT": every, "CIVVIS_RAY_CACHE_AUDIT": "1"})
+            self.assertEqual(on, {"CIVVIS_ENVELOPE_AUDIT": every, "CIVVIS_RAY_CACHE_AUDIT": every,
+                                  "CIVVIS_LENS_AUDIT": "1"})
         self.assertEqual(self_checks.seats(["--games", "3"]), 6)
 
     def test_a_check_left_out_does_not_stop_a_game(self) -> None:
