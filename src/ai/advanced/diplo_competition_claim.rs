@@ -300,14 +300,16 @@ impl AdvancedAi {
         }
         let production = g.city_yields(cid).production.max(0.5);
         let racer = self.competition_claim_races(g) == Some(true);
-        g.producible_items(pid, cid)
+        // Only these three projects can score. Ask the same production
+        // rules for each one without pricing sites for unrelated builds.
+        DIPLO_COMPETITION_PROJECTS
             .into_iter()
-            .filter(competition_project)
-            .filter_map(|item| {
-                let Item::Project { project } = &item else {
+            .filter_map(|name| {
+                let (&project, spec) = g.rules.projects.get_key_value(name)?;
+                let item = Item::Project { project };
+                if !g.can_produce(pid, cid, &item) {
                     return None;
-                };
-                let spec = g.rules.projects.get(project)?;
+                }
                 let turns = g.host_production_turns(cid, &item).unwrap_or_else(|| {
                     let remaining = g.item_cost_for_city(pid, cid, &item)
                         - g.item_invested_production(cid, &item);
