@@ -180,6 +180,21 @@ class Numbers(unittest.TestCase):
         bench.compare(bench.finish(module), asked)
 
     @bench.TOOLS
+    def test_a_negative_zero_is_an_ordinary_zero_once_it_is_an_integer(self):
+        # Lua keeps the sign, and only a number made from the integer shows it.
+        module = bench.Builder()
+        asked = []
+        for code, name, source, result, _ in instructions():
+            if "_trunc_" in name:
+                back = (b"\xb7" if result == I32 else b"\xb9") + b"\xbd"     # to f64, then its bits
+                root = module.add(ROOT, I64, [], operand(source, 1) + code + back)
+                for x in (0.0, -0.0, 0.75, -0.75, 1.0, 255.5):
+                    asked.append((0, struct.pack("<IIQ", root + 1, 0, float_bits(x, 32 if source == F32 else 64))
+                                  + bytes(16)))
+        self.assertEqual(len(asked), 16 * 6)
+        self.assertNotIn("trap", bench.compare(bench.finish(module), asked))
+
+    @bench.TOOLS
     def test_products_with_a_small_sum_of_words(self):
         # Two registers keep the compiler from folding the product. Force
         # a carry into a nearly full high sum, just inside and outside the
