@@ -31,7 +31,8 @@ local function world(set)
 	local g = { turn = 10, active = 0, now = 0, busy = false, asked = {}, log = {}, starts = {}, work = 0, wars = { ["1>3"] = true },
 		units = { [0] = {}, {}, {}, {} }, cities = { [0] = {}, {}, {}, {} }, research = { 5, 5, 5 }, tidied = 0, draws = 0 }
 	local function unit(owner, id, kind, x, y)
-		local u = { id = id, kind = kind, x = x, y = y, hurt = 0 }
+		local u = { id = id, kind = kind, x = x, y = y, hurt = 0, moves = 2 }
+		function u.GetMovesRemaining() return u.moves end
 		function u.GetID() return u.id end
 		function u.GetUnitType() return u.kind end
 		function u.GetX() return u.x end
@@ -62,7 +63,10 @@ local function world(set)
 			GetID = function() return id end, IsAlive = function() return g.dead ~= id end, IsBarbarian = function() return false end,
 			IsTurnActive = function() return g.active == id end,
 			GetUnits = function() return members(g.units[id]) end, GetCities = function() return members(g.cities[id]) end,
-			GetTechs = function() return { GetResearchingTech = function() return g.research[id] end } end,
+			GetTechs = function() return { GetResearchingTech = function() return g.research[id] end, GetResearchCost = function() return 100 end,
+				GetResearchProgress = function() return g.studied or 0 end, GetScienceYield = function() return 10 end } end,
+			GetCulture = function() return { GetProgressingCivic = function() return g.civic or 4 end } end,
+			GetInfluence = function() return { GetTokensToGive = function() return g.envoys or 0 end } end,
 			GetDiplomacy = function() return {
 				IsAtWarWith = function(_, to) return g.wars[id .. ">" .. to] == true end,
 				HasMet = function(_, to) return true end } end,
@@ -73,7 +77,8 @@ local function world(set)
 		Game = { GetLocalPlayer = function() return 0 end, GetCurrentGameTurn = function() return g.turn end },
 		GameConfiguration = { IsAnyMultiplayer = function() return false end, GetStartTurn = function() return (set.start or 0) + 1 end,
 			GetValue = function() end },
-		GameInfo = { Units = { [1] = { UnitType = "UNIT_WARRIOR" }, [2] = { UnitType = "UNIT_TRADER", MakeTradeRoute = true },
+		PlayersVisibility = setmetatable({}, { __index = function() return { IsRevealed = function(_, x) return x < 60 end } end }),
+		GameInfo = { Units = { [1] = { UnitType = "UNIT_WARRIOR", Combat = 20 }, [2] = { UnitType = "UNIT_TRADER", MakeTradeRoute = true },
 			[3] = { UnitType = "UNIT_SPY" } } },
 		Automation = { Log = function(s) g.log[#g.log + 1] = s end },
 		UI = { GetElapsedTime = function() return 0 end, IsGameCoreBusy = function() return g.busy end, IsProcessingMessages = function() return false end },
@@ -309,6 +314,76 @@ stands("a new unit", function() g.unit(1, 14, 1, 5, 5) end, "units")
 stands("an offer from the person", function() g.offer = 1 end, "offers")
 stands("an offer from a rival", function() g.X.CivvisSoloMail = { ["2:1"] = { turn = g.turn } } end, "offers")
 stands("nothing", function() end)
+
+-- In a late turn only what cannot wait asks for another look. A new unit is then no
+-- newcomer to the look after the orders either.
+do
+	local seat = g.seats[1].env
+	local noted
+	seat.CivvisFrames.GROUND_LOOKS_TO = g.turn - 20
+	seat.CivvisFrames.newcomers = function(player, note) noted = player:GetID() .. tostring(note) end
+	stands("late, a new unit", function() noted = nil; g.unit(1, 15, 1, 5, 5) end)
+	check("is written down", noted, "1true")
+	stands("late, an Envoy", function() g.envoys = 1 end)
+	stands("late, a civic", function() noted, g.civic = nil, -1 end, "civic")
+	check("nothing is written down for a look that comes", noted, nil)
+	stands("late, the civic after it", function() g.civic = 4 end, "civic")
+	stands("late, a build begun", function() city.builds, city.left = 7, 1 end)
+	stands("late, a build that ended in time", function() city.builds = 0 end)
+	stands("late, the next build", function() city.builds, city.left = 7, 5 end)
+	stands("late, a build that ended too soon", function() city.builds = 0 end, "production")
+	stands("late, that city's next build", function() city.builds = 7 end)
+	stands("late, a tech begun", function() g.research[1] = 5 end, "research")
+	stands("late, a tech too soon", function() g.research[1] = -1 end, "research")
+	stands("late, the tech after it", function() g.research[1], g.studied = 6, 90 end, "research")
+	stands("late, a tech in time", function() g.research[1] = -1 end)
+	check("the order for the next one goes out", seat.CivvisSolo.unfinished.research, nil)
+	stands("late, one more tech", function() g.research[1], g.studied = 7, 90 end, "research")
+	stands("late, a tech that is not done after all", function() g.studied = 80 end, "unfinished")
+	check("no order for the next one", seat.CivvisSolo.unfinished.research, true)
+	stands("late, an offer", function() g.offer = 2 end, "offers")
+	g.offer = 1
+	stands("late, nothing", function() end, "offers")
+
+	-- After an attack: whether another look can still make something of it.
+	local late, me = g.turn + 100, seat.Players[1]
+	local function hope(name, want) check(name, seat.CivvisSolo.hopeful(me, 1, late), want) end
+	local kept = g.units[1]
+	g.units[1] = { own }
+	local x, y, fx, fy, hidden = own.x, own.y, foe.x, foe.y, foe.hidden
+	own.x, own.y, own.moves, foe.x, foe.y, foe.hidden = 10, 10, 1, 15, 10, nil
+	hope("a soldier five tiles from an enemy", true)
+	foe.x = 16
+	hope("six tiles are too far", false)
+	check("but not in an early turn", seat.CivvisSolo.hopeful(me, 1, seat.CivvisFrames.GROUND_LOOKS_TO - 1), true)
+	foe.x, own.moves = 11, 0
+	hope("a soldier that cannot move", false)
+	own.moves, own.kind = 1, 2
+	hope("a Trader", false)
+	own.kind, foe.hidden = 1, true
+	hope("an enemy out of sight", false)
+	local there = g.city(3, 99, 12, 10)
+	hope("a city of the enemy", true)
+	there.x, own.x = 61, 60
+	hope("one it never saw", false)
+	own.x = 10
+	city.builds = 0
+	hope("a city without a build", true)
+	city.builds, g.civic = 7, -1
+	hope("no civic", true)
+	g.civic, g.research[1] = 4, -1
+	hope("no research", true)
+	g.research[1] = 5
+	hope("none of it", false)
+	own.GetMovesRemaining = nil
+	hope("a unit that cannot be read", true)
+	own.GetMovesRemaining = function() return own.moves end
+	table.remove(g.cities[3])
+	own.x, own.y, foe.x, foe.y, foe.hidden, g.units[1], g.offer, g.studied = x, y, fx, fy, hidden, kept, nil, nil
+	seat.CivvisFrames.GROUND_LOOKS_TO = nil
+end
+stands("early again", function() end, "offers")
+stands("early turns look again as ever", function() g.unit(1, 16, 1, 5, 5) end, "units")
 
 -- The turn opens while the plan is being made. If it stands, the engine goes on.
 g.play(1); g.close(1); g.play(2); g.close(2); g.turn, g.active = g.turn + 1, 0

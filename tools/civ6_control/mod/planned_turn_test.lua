@@ -117,6 +117,41 @@ do
 	check("nor one of an ordinary turn", held(row) == true, false)
 	CivvisSolo.unfinished = nil
 end
+-- The same for a technology that is still under study.
+do
+	local rule = assert(source:match('\n\t\telseif (row%.kind == "research" and .-) then\n'))
+	local held = assert(loadstring("local row = ...; return " .. rule))
+	CivvisSolo.unfinished = { research = true }
+	F.foreseen, F.current = true, 0
+	check("the next technology is not asked for", held({ kind = "research", verb = "TECH_WRITING" }) == true, true)
+	check("the next civic is", held({ kind = "civic", verb = "CIVIC_CRAFTSMANSHIP" }) == true, false)
+	CivvisSolo.unfinished = {}
+	check("one that is learned", held({ kind = "research" }) == true, false)
+	CivvisSolo.unfinished, F.current = { research = true }, 1
+	check("nor is one of a later look dropped", held({ kind = "research" }) == true, false)
+	F.foreseen, F.current, CivvisSolo.unfinished = nil, 0, nil
+end
+
+-- After an attack in a late turn: the branch of `settleTurn`, as it stands there.
+do
+	local branch = assert(source:match("\n(\t\t\tif CivvisFrames%.strikes > 0 and CivvisFrames%.why%(%) == \"strike\" then\n.-\n\t\t\tend\n)"))
+	local function after(turn, set)
+		local began = {}
+		local env = { cfg = { SoloEmbedded = set.other == nil }, turn = turn, player = {}, pid = 3,
+			CivvisSolo = { hopeful = function(_, pid, at) began[#began + 1] = "asked " .. pid .. "@" .. at; return set.hope end },
+			CivvisFrames = { strikes = 1, GROUND_LOOKS_TO = 75, pendingSpend = set.spend and {} or nil,
+				why = function() return "strike" end, strikesSettled = function() return not set.flying end,
+				spendingSettled = function() return false end, begin = function(_, _, _, reason) began[#began + 1] = reason end } }
+		local result = setfenv(assert(loadstring(branch .. "\nreturn 'on'")), env)()
+		return tostring(result) .. " " .. table.concat(began, ",") .. " " .. env.CivvisFrames.strikes
+	end
+	check("early, an attack opens a look", after(74, {}), "false strike 1")
+	check("late, with a soldier near", after(75, { hope = true }), "false asked 3@75,strike 1")
+	check("late, with none", after(75, { hope = false }), "on asked 3@75 0")
+	check("not before it has landed", after(75, { flying = true }), "false  1")
+	check("nor before the attacker has paid for it", after(75, { spend = true }), "false  1")
+	check("another engine's turns are as they were", after(200, { other = true }), "false strike 1")
+end
 
 -- An early read gives the draw back between the sections of the board.
 local paused = 0

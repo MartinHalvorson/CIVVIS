@@ -100,3 +100,41 @@ fn nothing_under_way_is_nothing_to_foresee() {
     assert!(!game.foresee_finished_build(1, id), "not its city");
     assert_eq!(game.cities[&id].queue, [building("library")]);
 }
+
+#[test]
+fn what_the_learned_technology_kept_closed_is_open() {
+    let mut game = Game::new_full(2, 24, 16, 95_019, 250, 0, false);
+    let [currency, mathematics] = ["currency", "mathematics"].map(Name::new);
+    let [apprenticeship, wheel] = ["apprenticeship", "wheel"].map(Name::new);
+    assert_eq!(game.rules.techs[&mathematics].requires, vec![currency]);
+    let both = &game.rules.techs[&apprenticeship].requires;
+    assert!(both.contains(&currency) && both.len() == 2);
+    game.players[0].techs.clear();
+    game.players[0].research = Some("currency".to_owned());
+    game.players[0].research_progress = 20.0;
+    let shown = [
+        (currency, true),
+        (mathematics, false),
+        (apprenticeship, false),
+    ];
+    game.host_research_eligibility = Arc::new(BTreeMap::from([(0, shown.into())]));
+
+    assert!(!game.foresee_finished_research(0, wheel), "not under study");
+    assert!(game.foresee_finished_research(0, currency));
+    let seat = &game.players[0];
+    assert!(seat.techs.contains(&currency));
+    assert_eq!(seat.research, None, "the seat chooses again");
+    assert_eq!(seat.research_progress, 0.0);
+    assert_eq!(game.host_can_research(0, currency), Some(false));
+    assert_eq!(game.host_can_research(0, mathematics), Some(true));
+    assert_eq!(
+        game.host_can_research(0, apprenticeship),
+        Some(false),
+        "still waits"
+    );
+    assert_eq!(
+        game.host_can_research(0, wheel),
+        None,
+        "what the host did not list stays unknown"
+    );
+}

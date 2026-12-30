@@ -44,9 +44,9 @@ pub(super) struct Session {
     /// The turn whose first orders were planned ahead, until a board shows it.
     #[cfg(target_arch = "wasm32")]
     planned: Option<u32>,
-    /// The builds which that plan took for finished.
+    /// What that plan took for done.
     #[cfg(target_arch = "wasm32")]
-    foreseen: Vec<ahead::Foreseen>,
+    foreseen: Option<ahead::Foreseen>,
 }
 
 /// What the host did or showed on an earlier frame that this frame's export leaves out.
@@ -134,7 +134,7 @@ impl Session {
             #[cfg(target_arch = "wasm32")]
             planned: None,
             #[cfg(target_arch = "wasm32")]
-            foreseen: Vec::new(),
+            foreseen: None,
         }
     }
 
@@ -213,15 +213,14 @@ impl Session {
             ahead::open_the_turn(&mut state);
         } else {
             state.planned_ahead = self.planned.take() == Some(state.turn);
-            self.forget_unsent_builds(&state);
         }
+        self.forget_unsent_orders(&state);
         if !compact {
             return Ok(self.answer_frame(snapshot, state));
         }
         let (mut board, verdicts) = self.prepare_frame(&snapshot, &mut state);
         if self.before.is_some() {
-            let done = ahead::foresee(&mut board, &mut state);
-            self.note_foreseen(done);
+            self.foresee(&mut board, &mut state);
         }
         let mut rows = decision::order_rows(
             &mut board,

@@ -574,7 +574,8 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- its own gone, moved or badly hurt, an enemy near them that came, left, moved or was
 	-- hurt. What was finished, learned, met or offered in between breaks nothing. The
 	-- early board still shows it under way, so the plan leaves it alone, and `news` has
-	-- the seat look again once the orders are out.
+	-- the seat look again once the orders are out. In a late turn not all of it is worth
+	-- another look (`patient`).
 	do
 		local NEAR, HURT = 4, 10;
 		local reading, plan = nil, nil;
@@ -702,8 +703,9 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 			return at;
 		end
-		-- What each city is building with a turn or less to go. The planner takes all of it
-		-- for finished and chooses what comes next (`foresee` in session/ahead.rs).
+		-- What each city is building with a turn or less to go, and as `research` the
+		-- technology that a turn's science completes. The planner takes all of it for
+		-- finished and chooses what comes next (`foresee` in session/ahead.rs).
 		local function finishing(player)
 			local at = {};
 			each(player, "GetCities", function(city)
@@ -711,7 +713,74 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				local builds, left = queue:GetCurrentProductionTypeHash(), queue:GetTurnsLeft();
 				if builds ~= 0 and type(left) == "number" and left <= 1 then at[city:GetID()] = builds; end
 			end);
+			pcall(function()
+				local techs = player:GetTechs();
+				local studied = techs:GetResearchingTech();
+				if studied >= 0 and techs:GetResearchCost(studied) - techs:GetResearchProgress(studied) <= techs:GetScienceYield() then
+					at.research = studied;
+				end
+			end);
 			return at;
+		end
+		-- From this turn on a later look has to be worth its time: a board to read and a plan
+		-- to wait for, in nine turns of ten that were planned ahead.
+		local function patient(turn) return turn >= (CivvisFrames.GROUND_LOOKS_TO or math.huge); end
+		-- What was new when the turn opened and can do without another look then: a build or
+		-- a technology that the plan had taken for finished, and a new unit, an Envoy or a
+		-- Governor title, which has its orders a turn later. A city without a build that
+		-- nobody foresaw cannot wait.
+		local function waits(player, early, key)
+			if key == "units" or key == "envoys" or key == "titles" then return true; end
+			if key == "research" then return early.finishing.research ~= nil; end
+			if key ~= "production" then return false; end
+			local idle = false;
+			each(player, "GetCities", function(city)
+				if city:GetBuildQueue():GetCurrentProductionTypeHash() == 0 and not early.finishing[city:GetID()] then idle = true; end
+			end);
+			return not idle;
+		end
+		-- Whether another look can still make something of an attack, in a late turn: a
+		-- soldier that can move has an enemy within REACH tiles, or a choice is open.
+		local REACH = 5;
+		function CivvisSolo.hopeful(player, pid, turn)
+			if not patient(turn) then return true; end
+			local ok, hope = pcall(function()
+				if player:GetTechs():GetResearchingTech() < 0 or player:GetCulture():GetProgressingCivic() < 0 then return true; end
+				local soldiers, hope = {}, false;
+				each(player, "GetCities", function(city)
+					if city:GetBuildQueue():GetCurrentProductionTypeHash() == 0 then hope = true; end
+				end);
+				if hope then return true; end
+				each(player, "GetUnits", function(unit)
+					local row = GameInfo.Units[unit:GetUnitType()];
+					local arms = row and math.max(row.Combat or 0, row.RangedCombat or 0, row.Bombard or 0) or 0;
+					if arms > 0 and unit:GetMovesRemaining() > 0 then soldiers[#soldiers + 1] = { unit:GetX(), unit:GetY() }; end
+				end);
+				if soldiers[1] == nil then return false; end
+				local function near(x, y)
+					for _, at in ipairs(soldiers) do
+						if Map.GetPlotDistance(at[1], at[2], x, y) <= REACH then hope = true; return; end
+					end
+				end
+				local diplomacy, sight = player:GetDiplomacy(), PlayersVisibility[pid];
+				for id = 0, 63 do
+					local other = id ~= pid and Players[id];
+					if not hope and other and other:IsAlive() and (other:IsBarbarian() or diplomacy:IsAtWarWith(id)) then
+						each(other, "GetUnits", function(unit)
+							if hope then return; end
+							local seen, x, y = CivvisUnitVisible(pid, unit);
+							if seen then near(x, y); end
+						end);
+						each(other, "GetCities", function(city)
+							local x, y = city:GetX(), city:GetY();
+							if not hope and sight:IsRevealed(x, y) then near(x, y); end
+						end);
+					end
+				end
+				return hope;
+			end);
+			-- What cannot be read here is no reason to do less.
+			return not ok or hope;
 		end
 		-- A rival's first turns are short, and a plan made half a round early cost rivals half
 		-- a turn on the way to their second city, which they did not make up.
@@ -784,8 +853,17 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			channel.settle(turn, why == nil, why);
 			if why == nil then
 				local now = asked(player, pid);
+				local calm = patient(turn);
 				for key, value in pairs(now) do
-					if early.asked[key] ~= value then CivvisSolo.news = key; end
+					if early.asked[key] ~= value then
+						local ok, later = pcall(waits, player, early, key);
+						if not (calm and ok and later) then CivvisSolo.news = key; end
+					end
+				end
+				-- What waits is no newcomer to the look that follows the orders either.
+				if calm and CivvisSolo.news == nil then pcall(CivvisFrames.newcomers, player, true); end
+				if early.finishing.research ~= nil and now.research == tostring(early.finishing.research) then
+					CivvisSolo.unfinished.research, CivvisSolo.news = true, "unfinished";
 				end
 				-- A city still at it after all keeps on: no order from this plan (`applyOrders`).
 				pcall(each, player, "GetCities", function(city)

@@ -11,10 +11,11 @@
 //! that the early look has touched: the answer is the one a rival gives that
 //! never planned ahead, to the byte.
 //!
-//! A build with one turn to go is taken for finished ([`foresee`]). What was
-//! learned, offered or refused in between needs no prediction: the early board
-//! still shows it under way, the plan leaves it alone, and the control mod asks
-//! for a later look at the true board.
+//! A build with one turn to go is taken for finished ([`foresee`]), and so is a
+//! technology that the turn's science completes ([`foresee_research`]). What else
+//! was finished, offered or refused in between needs no prediction: the early
+//! board still shows it under way, the plan leaves it alone, and the control mod
+//! asks for a later look at the true board.
 
 use super::*;
 
@@ -26,6 +27,8 @@ pub(super) struct Before {
     pending: Vec<PendingOrders>,
     /// Only read by the look that follows, so the early one hands it over.
     pub(super) board: Option<LiveMirror>,
+    /// What the look before took for done, where no board has shown it yet.
+    foreseen: Option<Foreseen>,
     log: mirror::EmbeddedMark,
 }
 
@@ -55,7 +58,7 @@ pub(super) fn open_the_turn(state: &mut StateSnapshot) {
 /// drops the order for a city that is still at work (`CivvisSolo.foresaw`).
 ///
 /// Returns those cities.
-pub(super) fn foresee(board: &mut LiveMirror, state: &mut StateSnapshot) -> Vec<(i64, String)> {
+fn foresee(board: &mut LiveMirror, state: &mut StateSnapshot) -> Vec<(i64, String)> {
     let mut foreseen = Vec::new();
     for city in &mut state.cities {
         if !(0.0..=1.0).contains(&city.production_turns) {
@@ -85,8 +88,42 @@ pub(super) fn foresee(board: &mut LiveMirror, state: &mut StateSnapshot) -> Vec<
     foreseen
 }
 
-/// A city whose `build` was taken for finished, and what its queue was last `asked` for.
+/// The technology that this turn's science completes is known when the turn opens, and
+/// the seat chooses the next one now. Over 14 recorded games that was right for 455 of
+/// 466 technologies; 78 more came early, by a Eureka, and ask for a later look.
+///
+/// The control mod reckons the same way and drops the order where the technology is
+/// still under study after all (`finishing` in `CivvisSoloSeat.lua`).
+fn foresee_research(board: &mut LiveMirror, state: &mut StateSnapshot) -> Option<String> {
+    let studied = state.research.clone()?;
+    let quote = state.research_quotes.iter().find(|row| row.t == studied)?;
+    let left = quote.c? - quote.p?;
+    if !state.science.is_some_and(|science| left <= science) {
+        return None;
+    }
+    let tech = civvis::name::Name::new(board.game.players[0].research.as_deref()?);
+    if !board.game.foresee_finished_research(0, tech) {
+        return None;
+    }
+    state.research = None;
+    state.research_progress = 0.0;
+    state.research_quotes.retain(|row| row.t != studied);
+    state.boosted_techs.retain(|boosted| *boosted != studied);
+    state.techs.push(studied.clone());
+    Some(studied)
+}
+
+/// What the early look of `turn` took for done.
+#[derive(Clone)]
 pub(super) struct Foreseen {
+    turn: u32,
+    builds: Vec<Build>,
+    learned: Option<String>,
+}
+
+/// A city whose `build` was taken for finished, and what its queue was last `asked` for.
+#[derive(Clone)]
+struct Build {
     city: i64,
     build: String,
     asked: Option<String>,
@@ -102,6 +139,7 @@ impl Session {
             host: self.host.clone(),
             pending: self.pending.clone(),
             board: None,
+            foreseen: self.foreseen.take(),
             log,
         }));
         Ok(())
@@ -118,7 +156,7 @@ impl Session {
         self.host = before.host;
         self.pending = before.pending;
         self.board = before.board;
-        self.foreseen.clear();
+        self.foreseen = before.foreseen;
         mirror::rewind_embedded_events(before.log);
     }
 
@@ -132,22 +170,48 @@ impl Session {
         went
     }
 
-    /// Keep what the queues of the cities in `done` were asked for before the early look
-    /// chooses anew.
-    pub(super) fn note_foreseen(&mut self, done: Vec<(i64, String)>) {
-        let asked = |(city, build)| Foreseen {
+    /// Take what the turn finishes for done ([`foresee`], [`foresee_research`]), and keep
+    /// what those queues were asked for before the early look chooses anew.
+    pub(super) fn foresee(&mut self, board: &mut LiveMirror, state: &mut StateSnapshot) {
+        let done = foresee(board, state);
+        let asked = |(city, build)| Build {
             asked: self.memory.ours.get(&city).cloned(),
             city,
             build,
         };
-        self.foreseen = done.into_iter().map(asked).collect();
+        self.foreseen = Some(Foreseen {
+            turn: state.turn,
+            builds: done.into_iter().map(asked).collect(),
+            learned: foresee_research(board, state),
+        });
     }
 
     /// The first board after the early look: where a build taken for finished is still
     /// under way, the control mod sent no order. Forget that one was given, or the city
     /// would be taken off a build with a turn to go and the host blamed for a refusal.
-    pub(super) fn forget_unsent_builds(&mut self, state: &StateSnapshot) {
-        for Foreseen { city, build, asked } in std::mem::take(&mut self.foreseen) {
+    /// The same goes for a technology that is still under study.
+    ///
+    /// That board can be the early one of the next turn, so an early look that is taken
+    /// back leaves this to the one that follows it.
+    pub(super) fn forget_unsent_orders(&mut self, state: &StateSnapshot) {
+        let foreseen = match &self.before {
+            Some(before) => before.foreseen.clone(),
+            None => self.foreseen.take(),
+        };
+        let Some(foreseen) = foreseen else {
+            return;
+        };
+        let mut unsent = |kind: &str, subject: Option<i64>| {
+            for frame in &mut self.pending {
+                if frame.turn == foreseen.turn {
+                    (frame.orders).retain(|order| order.kind != kind || order.subject != subject);
+                }
+            }
+        };
+        if foreseen.learned.is_some() && foreseen.learned == state.research {
+            unsent("research", None);
+        }
+        for Build { city, build, asked } in foreseen.builds {
             let goes_on = (state.cities.iter())
                 .any(|now| now.id == city && now.producing.as_ref() == Some(&build));
             if !goes_on {
@@ -157,12 +221,7 @@ impl Session {
                 Some(asked) => self.memory.ours.insert(city, asked),
                 None => self.memory.ours.remove(&city),
             };
-            for frame in &mut self.pending {
-                if frame.turn == state.turn {
-                    (frame.orders)
-                        .retain(|order| order.kind != "produce" || order.subject != Some(city));
-                }
-            }
+            unsent("produce", Some(city));
         }
     }
 

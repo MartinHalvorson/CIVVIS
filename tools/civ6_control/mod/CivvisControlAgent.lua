@@ -39230,6 +39230,10 @@ local function applyOrders(player, pid, turn, rows)
 				and CivvisSolo.unfinished and CivvisSolo.unfinished[tonumber(row.subject)] then
 			-- Planned before the turn for a city that would have been done by now.
 			table.remove(rows, i);
+		elseif row.kind == "research" and CivvisFrames ~= nil and CivvisFrames.foreseen and CivvisFrames.current == 0
+				and CivvisSolo.unfinished and CivvisSolo.unfinished.research then
+			-- The same for a technology.
+			table.remove(rows, i);
 		elseif row.kind == "observe" and row.verb == "AIR_ASSAULT" then
 			-- A failed spotting move or refused sortie changes no sight/damage,
 			-- but its cavalry still needs a decision from the settled board.
@@ -40684,8 +40688,18 @@ local function settleTurn(player, pid, turn, playFallback)
 			-- blocked tick. The single final sweep sends the delta before the
 			-- state and keeps the marker's revealed count for the same board.
 			if CivvisFrames.strikes > 0 and CivvisFrames.why() == "strike" then
-				CivvisFrames.begin(player, pid, turn, "strike", true);
-				return false;
+				-- In a late turn of the built-in engine not for its own sake: in 1,200
+				-- simulated tables of six, seats that looked again only while a soldier
+				-- could still reach an enemy scored 0.6 +/- 0.6% more, and a quarter of
+				-- these looks fell away. The attack must have landed to tell.
+				local late = cfg.SoloEmbedded == true and turn >= CivvisFrames.GROUND_LOOKS_TO;
+				if late and (not CivvisFrames.strikesSettled(turn)
+						or (CivvisFrames.pendingSpend and not CivvisFrames.spendingSettled(pid))) then return false; end
+				if not late or CivvisSolo.hopeful(player, pid, turn) then
+					CivvisFrames.begin(player, pid, turn, "strike", true);
+					return false;
+				end
+				CivvisFrames.strikes = 0;
 			end
 			if CivvisFrames.contactWaits(pid) then return false; end
 			if not CivvisFrames.observe(player, pid, turn, true) then return false; end

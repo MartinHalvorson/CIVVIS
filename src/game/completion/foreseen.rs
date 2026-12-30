@@ -62,6 +62,39 @@ impl Game {
         true
     }
 
+    /// The science of the turn that opens completes what `pid` is studying: put it on the
+    /// board as known, so that the seat chooses the next technology with its other orders.
+    /// `false` where `tech` is not under study.
+    ///
+    /// The host answered for its tree with `tech` still under study. What only that one
+    /// kept closed is open now.
+    pub fn foresee_finished_research(&mut self, pid: usize, tech: Name) -> bool {
+        if self.players[pid].research.as_deref() != Some(tech.as_str()) {
+            return false;
+        }
+        self.grant_free_technology(pid, tech);
+        let known = &self.players[pid].techs;
+        let opened: Vec<Name> = (self.rules.techs.iter())
+            .filter(|(name, spec)| {
+                !known.contains(*name)
+                    && spec.requires.contains(&tech)
+                    && spec.requires.iter().all(|parent| known.contains(parent))
+            })
+            .map(|(name, _)| *name)
+            .collect();
+        if let Some(rows) = Arc::make_mut(&mut self.host_research_eligibility).get_mut(&pid) {
+            for name in opened {
+                if let Some(can) = rows.get_mut(&name) {
+                    *can = true;
+                }
+            }
+            rows.insert(tech, false);
+        }
+        self.query_memo.producible.borrow_mut().clear();
+        self.board_written();
+        true
+    }
+
     /// The buildings that `cid` could begin if its host had said nothing about them.
     fn buildings_the_rules_allow(&mut self, pid: usize, cid: u32) -> Vec<Item> {
         let menus = self.host_buildable.clone();
