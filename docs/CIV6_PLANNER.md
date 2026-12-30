@@ -350,6 +350,13 @@ integers, no bit operators and no `goto`. These rules keep the result fast:
   the time. A wrong guess gives an index with a fraction, which the table never
   holds, and its `__index` in `Memory.lua` puts the word together from its two
   neighbors. Only reads may guess: a write at such an index would add an entry.
+* Civ VI does not run standard Lua but Havok Script, and that one gets a NaN
+  wrong: it is less than, equal to and greater than every number, itself
+  included, and `~=` never holds. The planner marks what it has not worked
+  out yet with a NaN. So a comparison of floats is written with its opposite
+  beside it, `(a<b and not(a>=b))`, which is right in both, and a check for a
+  NaN is `x ~= x or x < x`. Its `math.ceil(-0.5)` is `0`, not `-0`. Every
+  other number instruction gives the same result in both.
 * `reuse.py` keeps `a/4` in a local of its own while the pointer `a` does not
   change, and computes it in front of a loop that never changes it.
 * `emit.py` writes nested `if` and `while` blocks, with a small number that

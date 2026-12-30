@@ -509,16 +509,17 @@ do
             return l, (a - l) / 4294967296
         end
         -- Nearly all are small and above zero. A negative zero is not: as an
-        -- integer it has to lose its sign.
+        -- integer it has to lose its sign. In the game's Lua a NaN is above
+        -- zero and below the limit too, but it is not `not` at the limit.
         if wide then
             return function(x)
-                if x > 0 and x < 4294967296 then return floor(x), 0 end
+                if x > 0 and not (x >= 4294967296) then return floor(x), 0 end
                 return any(x)
             end
         end
         return function(x)
-            if x > 0 and x < limit then return floor(x) end
-            if x == 0 then return 0 end
+            if x > 0 and not (x >= limit) then return floor(x) end
+            if x == 0 and not (x < 0) then return 0 end
             return any(x)
         end
     end
