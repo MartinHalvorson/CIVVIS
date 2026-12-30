@@ -216,6 +216,8 @@ class SetupPage(unittest.TestCase):
             self.assertIn(label, bonus_table)
         self.assertIn("Compare independent CIVVIS bonus levels", said(card))
         self.assertIn("Strongest", said(card))
+        self.assertIn("three, five, seven, or nine opponents", said(card))
+        self.assertIn("if (hash) openTarget(hash);", PAGE)
         self.assertIn("CIVVIS last sightings", said(card))
         self.assertIn("Quick troubleshooting & FAQ", said(card))
         self.assertIn("Do CIVVIS AI opponents cheat or get extra bonuses?", said(card))

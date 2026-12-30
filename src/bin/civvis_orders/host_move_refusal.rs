@@ -80,9 +80,9 @@ fn xy(v: &Value, x: &str, y: &str) -> Option<Pos> {
     Some((i32_value(&v[x])?, i32_value(&v[y])?))
 }
 
-/// A move refused to prevent war never went to the game. Only a stamped
-/// refusal identifies the original leg after reach caps and queue delays.
-pub(super) fn would_declare_war(refusal: &Value, frame: u32, to: Pos) -> bool {
+/// Only a stamped refusal identifies the original leg after reach caps
+/// and queue delays. The caller has already matched the unit and turn.
+fn issued_leg(refusal: &Value, frame: u32, to: Pos) -> bool {
     refusal["verb"] == "MOVE_TO"
         && refusal["after_fallback"].as_bool() != Some(true)
         && refusal["issued_frame"].as_u64() == Some(u64::from(frame))
@@ -90,6 +90,16 @@ pub(super) fn would_declare_war(refusal: &Value, frame: u32, to: Pos) -> bool {
         && refusal["frame"]
             .as_u64()
             .is_some_and(|f| f >= u64::from(frame))
+}
+
+pub(super) fn no_path_from(refusal: &Value, frame: u32, from: Pos, to: Pos) -> bool {
+    refusal["why"] == "move_no_path"
+        && point(&refusal["at"]) == Some(from)
+        && issued_leg(refusal, frame, to)
+}
+
+pub(super) fn would_declare_war(refusal: &Value, frame: u32, to: Pos) -> bool {
+    issued_leg(refusal, frame, to)
         && refusal["why"]
             .as_str()
             .and_then(|why| why.strip_prefix("would_declare_war:"))

@@ -176,7 +176,8 @@ class FairTest(unittest.TestCase):
 
     def test_each_build_is_named_and_reported_as_its_own_mod(self) -> None:
         ids = [mod.mod_id.lower() for mod in rival_mods.REGISTRY.values()]
-        self.assertEqual(len(set(ids)), len(ids))
+        for mod in rival_mods.FAIR_MODS:
+            self.assertEqual(ids.count(mod.mod_id.lower()), 1, mod.name)
         for mod in rival_mods.FAIR_MODS:
             self.assertEqual(rival_mods.names_for_ids([mod.mod_id.upper()]), [mod.name])
             self.assertRegex(rival_mods.label_for_ids([mod.mod_id]), " Fair$")

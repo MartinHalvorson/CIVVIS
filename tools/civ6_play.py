@@ -6834,7 +6834,7 @@ def rival_mods_drift(event: dict, args: argparse.Namespace) -> list[str]:
     reported = event.get("rival_mods")
     if not isinstance(reported, list):
         return []
-    have = rival_mods.names_for_ids(reported)
+    have = rival_mods.names_for_ids(reported, getattr(args, "rival_mods", None))
     want = sorted([*(getattr(args, "rival_mods", None) or []),
                    *ai_fix_builds(args)])
     if rival_mods.OWN_NAME not in want:
@@ -7882,7 +7882,7 @@ def _play(args: argparse.Namespace,
                       f"{event.get('size')} -- refusing to play a different game",
                       file=sys.stderr)
             reported_rivals = event.get("rival_mods")
-            state["rival_mods"] = (rival_mods.names_for_ids(reported_rivals)
+            state["rival_mods"] = (rival_mods.names_for_ids(reported_rivals, args.rival_mods)
                                    if isinstance(reported_rivals, list) else None)
             rival_drift = rival_mods_drift(event, args)
             if (rival_mods.OWN_NAME in (state["rival_mods"] or [])

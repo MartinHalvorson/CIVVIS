@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import sqlite3
 import sys
 import tarfile
 import tempfile
@@ -114,6 +115,86 @@ class Releases(unittest.TestCase):
         for r in cpl.RELEASES:
             self.assertRegex(r.digest, r"^[0-9a-f]{64}$")
             self.assertRegex(r.commit, r"^[0-9a-f]{40}$")
+
+
+
+class HotSeatTable(unittest.TestCase):
+    """The league's mods beside CIVVIS Control, for `civ6_hotseat.py --league`."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        source = self.root / "cache" / "BetterBalancedGame"
+        source.mkdir(parents=True)
+        self.mod = source / "sample.modinfo"
+        self.mod.write_text('<Mod id="id"><Properties><Name>x</Name></Properties></Mod>')
+        release = cpl.Release("BetterBalancedGame", "1.0", 2, "abc", "id", cpl.content_digest(source))
+        for name, value in (("RELEASES", (release,)), ("cache", lambda: self.root / "cache")):
+            patcher = patch.object(cpl, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.dlc = self.root / "DLC"
+        (self.dlc / "Expansion2").mkdir(parents=True)
+
+    def test_a_table_puts_the_mods_in_switched_on_and_takes_only_them_out(self):
+        self.assertTrue(cpl.sync(self.dlc, True))
+        copy = self.dlc / (cpl.INSTALLED_PREFIX + "BetterBalancedGame") / self.mod.name
+        self.assertIn("<EnabledByDefault>1<", copy.read_text())
+        self.assertNotIn("EnabledByDefault", self.mod.read_text())
+        self.assertFalse(cpl.sync(self.dlc, True), "a right copy is left alone")
+        copy.write_text("changed")
+        self.assertTrue(cpl.sync(self.dlc, True), "a changed copy is written again")
+        self.assertTrue(cpl.sync(self.dlc, False))
+        self.assertFalse(cpl.sync(self.dlc, False))
+        self.assertEqual([p.name for p in self.dlc.iterdir()], ["Expansion2"])
+
+    def test_the_installers_own_writer_puts_the_mods_in_and_takes_them_out(self):
+        put, gone = [], []
+        cpl.sync(self.dlc, True, replace_dir=lambda source, target: put.append(target.name))
+        self.assertEqual(put, [cpl.INSTALLED_PREFIX + "BetterBalancedGame"])
+        cpl.sync(self.dlc, True)
+        cpl.sync(self.dlc, False, remove_dir=lambda folder: gone.append(folder.name))
+        self.assertEqual(gone, put)
+
+    def test_a_host_without_the_mods_is_told_how_to_get_them(self):
+        self.assertIsNone(cpl.problem())
+        self.mod.unlink()
+        self.assertIn("tools.civ6_control.cpl fetch", cpl.problem())
+
+    def test_a_victory_switched_off_stays_off_after_bbgs_own_rows(self):
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+            CREATE TABLE Victories (VictoryType, EnabledByDefault);
+            CREATE TABLE Parameters (ParameterId, DefaultValue);
+            CREATE TABLE ConfigurationUpdates (SourceId, SourceValue, TargetId, TargetValue);
+            INSERT INTO Victories VALUES ('VICTORY_DIPLOMATIC', 1), ('VICTORY_CULTURE', 1);
+            INSERT INTO Parameters VALUES ('VICTORY_DIPLOMATIC', 1), ('VICTORY_CULTURE', 1);
+            INSERT INTO ConfigurationUpdates VALUES
+                ('VictoryDiploSetting', 2, 'VICTORY_DIPLOMATIC', 1),
+                ('VictoryCulturalSetting', 2, 'VICTORY_CULTURE', 1);""")
+        db.executescript(cpl.victories_off_sql(["VICTORY_DIPLOMATIC"]))
+        for table, name, value in (("Victories", "VictoryType", "EnabledByDefault"),
+                                   ("Parameters", "ParameterId", "DefaultValue"),
+                                   ("ConfigurationUpdates", "TargetId", "TargetValue")):
+            self.assertEqual(dict(db.execute(f"SELECT {name}, {value} FROM {table}")),
+                             {"VICTORY_DIPLOMATIC": 0, "VICTORY_CULTURE": 1})
+
+    def test_the_lobby_is_the_presets_but_the_table_keeps_its_own_size(self):
+        values = {"Game": {"GAME_NO_BARBARIANS": "1", "NO_DUPLICATE_CIVILIZATIONS": "0", "GAME_START_ERA": "ERA_ANCIENT", "BAN": ["a"]},
+                  "Map": {"MAP_SIZE": "MAPSIZE_LARGE", "resources": "3"}}
+        with patch.object(cpl, "preset", return_value=values):
+            rows = cpl.lobby_rows("ffa", "RULESET_X")
+        self.assertIn('TargetId="GAME_NO_BARBARIANS" TargetValue="1" Static="1"', rows)
+        self.assertIn('TargetId="GAME_START_ERA" TargetValue="ERA_ANCIENT" Hash="1"', rows)
+        self.assertIn('TargetGroup="Map" TargetId="resources" TargetValue="3"', rows)
+        # The series' own values stand over the preset's.
+        self.assertIn('TargetId="NO_DUPLICATE_CIVILIZATIONS" TargetValue="1"', rows)
+        self.assertIn('TargetId="GAME_REALISM" TargetValue="1"', rows)
+        self.assertIn('TargetGroup="Map" TargetId="start" TargetValue="1"', rows)
+        self.assertEqual(rows.count('SourceValue="RULESET_X"'), 6)
+        self.assertNotIn("MAP_SIZE", rows)
+        self.assertNotIn("BAN", rows)
 
 
 if __name__ == "__main__":
