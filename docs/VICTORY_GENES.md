@@ -2404,6 +2404,22 @@ On maps used before, waiting with the war until half of the race, or refusing pa
 held the Culture seat to 109 of 400 games; both together held it to 29, and neither to 165.
 Live seats, the Workshop's rivals, teams and duels play as before.
 
+**With Diplomacy closed that free seat plays for Science** (2026-12-30). The games above had
+every victory open. Without a World Congress the free seat stayed on Culture and was fought
+for it. Games it won in mixed tables at Prince, on the same maps, not used before:
+
+| Closed | Players | Maps | Before the war rule | On Culture with it | On Science with it |
+|---|---:|---:|---:|---:|---:|
+| Diplomacy | 4 | 300 | 60 | 46 | 88 |
+| Diplomacy | 6 | 150 | 22 | 16 | 48 |
+| Diplomacy and Religion | 4 | 300 | 66 | 55 | 89 |
+| Diplomacy and Religion | 6 | 150 | 27 | 18 | 46 |
+
+Culture seats won 184 of those 900 games before and 84 now, and games end 7 turns later than
+before the war rule. Tables of three and eight were only probed, with a trial build on 120
+and 60 maps for each lobby: with the war rule the free seat won 39 of 240 and 20 of 120 games
+on Culture, 58 and 45 on Science.
+
 ### The leader of the World Congress outbids, and a table stops only a runaway one (2026-12-26)
 
 The seat that plays for Diplomacy is what most often beats a strong player to the
