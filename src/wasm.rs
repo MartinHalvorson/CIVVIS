@@ -363,6 +363,8 @@ fn deliver_browser_tiles(
 fn route(method: &str, target: &str, body: &str) -> Value {
     let parsed: Value = if body.is_empty() {
         Value::Null
+    } else if body == "{}" {
+        Value::Object(serde_json::Map::new())
     } else {
         serde_json::from_str(body).unwrap_or(Value::Null)
     };
@@ -776,7 +778,7 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
         // Only the uploaded-game half of the native route: the shim resolves a
         // named save out of `localStorage` and posts the game itself.
         ("POST", "/load") => with_session(|session| {
-            let result = crate::routes::load_uploaded(session, &parsed);
+            let result = crate::routes::load_uploaded(session, parsed);
             let mut out = session.state();
             out["error"] = match result {
                 Ok(()) => Value::Null,
@@ -922,6 +924,18 @@ pub unsafe extern "C" fn civvis_free(ptr: *mut u8, len: usize) {
     }
 }
 
+#[derive(Default, serde::Deserialize)]
+struct WasmRequestEnvelope<'a> {
+    #[serde(borrow, default)]
+    method: Option<std::borrow::Cow<'a, str>>,
+    #[serde(borrow, default)]
+    path: Option<std::borrow::Cow<'a, str>>,
+    #[serde(borrow, default)]
+    body: Option<std::borrow::Cow<'a, str>>,
+    #[serde(default)]
+    seed: Option<u64>,
+}
+
 /// Answer one request.
 ///
 /// The request is UTF-8 JSON — `{"method": "...", "path": "...", "body": "..."}`
@@ -934,26 +948,45 @@ pub unsafe extern "C" fn civvis_free(ptr: *mut u8, len: usize) {
 pub unsafe extern "C" fn civvis_request(ptr: *mut u8, len: usize) -> *mut u8 {
     install_panic_hook();
     let held = Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len));
-    let parsed: Value = serde_json::from_slice(&held).unwrap_or(Value::Null);
-    drop(held);
-    let method = parsed["method"].as_str().unwrap_or("GET");
-    let target = parsed["path"].as_str().unwrap_or("/");
-    let body = parsed["body"].as_str().unwrap_or("");
-    // Only the first request to need a world reads this; every later one is
-    // answered by the session that request created.
-    if let Some(seed) = parsed["seed"].as_u64().filter(|seed| *seed != 0) {
-        OPENING_SEED.with(|held| held.set(seed));
-    }
-
-    let path = request_path(target);
-    let is_state = path == "/state";
-    let hint = match path {
-        "/state" => LAST_STATE_JSON_LEN.with(Cell::get),
-        "/rules" | "/pedia" | "/gene-program" => 65_536,
-        _ => 4_096,
+    let answer = {
+        let mut env: WasmRequestEnvelope<'_> = serde_json::from_slice(&held).unwrap_or_default();
+        // Only the first request to need a world reads this; every later one is
+        // answered by the session that request created.
+        if let Some(seed) = env.seed.filter(|seed| *seed != 0) {
+            OPENING_SEED.with(|held| held.set(seed));
+        }
+        let method = env.method.as_deref().unwrap_or("GET");
+        let target = env.path.as_deref().unwrap_or("/");
+        let path = request_path(target);
+        let is_state = path == "/state";
+        let hint = match path {
+            "/state" => LAST_STATE_JSON_LEN.with(Cell::get),
+            "/rules" | "/pedia" | "/gene-program" => 65_536,
+            _ => 4_096,
+        };
+        // For large uploaded payloads (e.g. `POST /load`), release `held`
+        // before parsing `body` into `Value` so both copies do not sit in Wasm
+        // linear memory simultaneously. For normal `/state` and `/step` frames,
+        // `env` borrows zero-copy `&str` slices straight out of `held`.
+        if env.body.as_ref().is_some_and(|b| b.len() > 65_536) {
+            let method_owned = method.to_string();
+            let target_owned = target.to_string();
+            let body_owned = env.body.take().map(|b| b.into_owned()).unwrap_or_default();
+            drop(env);
+            drop(held);
+            let out = route(&method_owned, &target_owned, &body_owned);
+            drop(body_owned);
+            return finish_wasm_response(out, hint, is_state);
+        }
+        let body = env.body.as_deref().unwrap_or("");
+        let out = route(method, target, body);
+        (out, hint, is_state)
     };
-    let answer = route(method, target, body);
-    drop(parsed);
+    drop(held);
+    finish_wasm_response(answer.0, answer.1, answer.2)
+}
+
+fn finish_wasm_response(answer: Value, hint: usize, is_state: bool) -> *mut u8 {
     if let Some(mut text) = SAVED_GAME.with(Cell::take) {
         let len = (text.len() - 4) as u32;
         text[..4].copy_from_slice(&len.to_le_bytes());
