@@ -1792,6 +1792,7 @@
     const device = `${navigator.platform || ""} ${navigator.userAgent || ""}`;
     if (/iphone|ipad|ipod|android/i.test(device) || (/mac/i.test(device) && navigator.maxTouchPoints > 1)) {
       const send = note.querySelector("button"), words = send.textContent;
+      send.setAttribute("aria-live", "polite");
       note.hidden = false;
       send.addEventListener("click", async () => {
         const url = location.origin + location.pathname;
@@ -1811,6 +1812,7 @@
     openTarget();
     // Copy the Terminal line.
     for (const button of document.querySelectorAll(".bt-copy")) {
+      button.setAttribute("aria-live", "polite");
       button.addEventListener("click", async () => {
         const text = document.getElementById(button.dataset.copy).textContent;
         try {

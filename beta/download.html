@@ -340,7 +340,7 @@
   <div class="code-box">
     <div class="code-head">
       <span>Terminal</span>
-      <button type="button" class="code-copy" id="build-copy" title="Copy the build commands to your clipboard">Copy</button>
+      <button type="button" class="code-copy" id="build-copy" aria-live="polite" title="Copy the build commands to your clipboard">Copy</button>
     </div>
 <pre>git clone --depth 1 --filter=blob:none --no-checkout https://civvis.ai/github CIVVIS
 cd CIVVIS
@@ -355,6 +355,7 @@ cargo build --release
     history, which are many gigabytes.
   </p>
 
+  <footer>
   <!-- Lane-relative, like every link between the site's pages: the test
        lane's download page sends you to the test home and test viewer. -->
   <nav class="back" aria-label="Back to CIVVIS">
@@ -366,6 +367,7 @@ cargo build --release
     <a href="https://civvis.ai/github">GitHub</a>
   </nav>
   <p class="fine">CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks.</p>
+  </footer>
 
 </main>
 <script>
