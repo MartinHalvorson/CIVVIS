@@ -1727,6 +1727,10 @@ struct SettlementGround {
     civ: String,
     rules: Arc<crate::rules::Rules>,
     tiles: crate::world::TileGrid,
+    /// Every city as `(id, position, owner)`, in id order. The live bridge
+    /// numbers a rival's cities afresh each time it rebuilds the board, so
+    /// the number a tile holds says nothing without them.
+    cities: Vec<(u32, Pos, usize)>,
     observed_water: Arc<BTreeMap<Pos, bool>>,
     explored: Option<crate::explored_set::ExploredSnapshot>,
 }
@@ -1751,7 +1755,6 @@ impl TileScoreMap {
         self.len == 0
     }
 
-    #[cfg(test)]
     #[inline]
     pub(super) fn len(&self) -> usize {
         self.len
@@ -5896,6 +5899,10 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+    /// `friendship-asks-the-embattled`: a cold rival at war with another
+    /// person is asked for a friendship every few turns. See
+    /// `advanced/friendship_asks_the_embattled.rs`. Off by default.
+    friendship_asks_the_embattled: bool,
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
     /// See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -6845,6 +6852,11 @@ pub struct AdvancedAi {
     /// [`AdvancedAi::set_keeps_its_assignment`].
     keeps_its_assignment: bool,
     // ---- append: l-o ------------------------------------------------
+    /// `magnus-chop-and-cluster-diamonds`: `Public Works` / `Serfdom` charge
+    /// waves, Magnus Spaceport/wonder chop placement, uncrewed chop Builder
+    /// supply, and multi-city district cluster diamond adjacency. See
+    /// `advanced/magnus_chop_clusters.rs`. Off by default.
+    magnus_chop_and_cluster_diamonds: bool,
     /// The turn since which no menu of ours lists the Mahabodhi Temple. See
     /// `advanced/diplomat_founds_for_the_mahabodhi.rs`.
     mahabodhi_unlisted_since: Option<u32>,
@@ -6864,6 +6876,9 @@ pub struct AdvancedAi {
     /// `friendship-asks-the-neutral`: the turn each Neutral rival was last
     /// asked, by seat. Empty with the gene off.
     neutral_friendships_asked: std::cell::RefCell<BTreeMap<usize, u32>>,
+    /// `friendship-asks-the-embattled`: the last turn each rival was at war
+    /// with us. Empty with the gene off.
+    last_seen_at_war: std::cell::RefCell<BTreeMap<usize, u32>>,
     /// A stronger visible column near the main native duel science city.
     /// Tile, rival and last sighting; a mirror re-plan may reassign city IDs.
     native_frontier_wall_warning: Option<(Pos, usize, u32)>,
@@ -9023,6 +9038,13 @@ pub struct AdvancedAi {
     /// See `advanced/policies/deck/spy_time.rs`. Off by default.
     spies_take_machiavellianism: bool,
     // ---- append: t-z ------------------------------------------------
+    /// `victory-clock-critical-path`: coupled Space Race critical-path DAG
+    /// bottleneck scoring, scoped vanilla standing-Theater `Amphitheater` /
+    /// `Broadcast Center` unblock, and conditional Culture-clock lane
+    /// retention. See `advanced/victory_clock_critical_path.rs`. Off by default.
+    victory_clock_critical_path: bool,
+    /// O(1) per-seat-turn cache of the `victory_portfolio` critical-path read.
+    victory_clock_path_cache: Cell<Option<victory_clock_critical_path::VictoryClockCache>>,
     /// `timing-push-upgrade-wave`: pre-tech prior-tier hull pre-builds,
     /// Upgrade Gold reserve, `Mercenaries` timing, post-upgrade campaign power
     /// projection, and immediate wave modernization. See
@@ -10253,6 +10275,9 @@ mod apostle_evangelizes_unspent;
 /// and a religious unit steps out of a raider's reach. Two opt-in genes; see
 /// `advanced/missionary_field.rs`.
 mod apostle_evasion;
+/// `friendship-asks-the-embattled`: see
+/// `advanced/friendship_asks_the_embattled.rs`.
+mod friendship_asks_the_embattled;
 /// `friendship-asks-the-neutral`: see
 /// `advanced/friendship_asks_the_neutral.rs`.
 mod friendship_asks_the_neutral;
@@ -11014,6 +11039,8 @@ mod first_ship_closes_the_age;
 mod first_ship_sails_from_open_water_tests;
 /// `fresh-war-holds-the-home`: see `advanced/fresh_war_holds_the_home.rs`.
 mod fresh_war_holds_the_home;
+/// `magnus-chop-and-cluster-diamonds`: see `advanced/magnus_chop_clusters.rs`.
+mod magnus_chop_clusters;
 /// `person-units-threaten-civilians`: see
 /// `advanced/person_units_threaten_civilians.rs`.
 mod person_units_threaten_civilians;
@@ -11101,6 +11128,9 @@ mod timing_push_wave;
 mod unfriendly_soldiers_make_a_neighbour;
 #[cfg(test)]
 mod unfriendly_soldiers_make_a_neighbour_tests;
+/// `victory-clock-critical-path`: see
+/// `advanced/victory_clock_critical_path.rs`.
+mod victory_clock_critical_path;
 /// Optional runtime and counterfactual hook for `WarDecisionRanker`.
 mod war_decision_ranker_hook;
 
@@ -11937,6 +11967,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            friendship_asks_the_embattled: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,
@@ -22661,12 +22692,21 @@ impl AdvancedAi {
                     || !g.players[pid]
                         .civics
                         .contains(&crate::name!("synthetic_technocracy"));
-                let bbg_non_museum_theater_culture = g.base_ruleset.uses_bbg()
+                let bbg_non_museum_theater_culture = (g.base_ruleset.uses_bbg()
                     && theater_square_building
                     && spec.yields.culture > 0.0
                     && civic_tree_open
                     && ((spec.requires.is_empty() && spec.requires_any.is_empty())
-                        || g.building_is_family(*building, crate::name!("broadcast_center")));
+                        || g.building_is_family(*building, crate::name!("broadcast_center"))))
+                    || (theater_square_building
+                        && self.vanilla_standing_theater_culture_allowed(
+                            g,
+                            pid,
+                            cid,
+                            *building,
+                            spec,
+                            civic_tree_open,
+                        ));
                 let great_work_vetoed = !spec.great_work_slots.is_empty()
                     && !(self.plays_planning_rules()
                         && (city_center_building
@@ -23065,15 +23105,19 @@ impl AdvancedAi {
         // the city wants and never argue with what it may not build; and only
         // on a positive score, so scaling can never turn a penalty into an
         // attraction by shrinking it.
-        let raw = raw
-            + self.conversion_production_adjustment(
+        let raw =
+            raw + self.conversion_production_adjustment(
                 g,
                 pid,
                 cid,
                 item,
                 plan,
                 victory_conversion::ProductionQuote { turns, raw },
-            );
+            ) + if raw > 0.0 {
+                self.critical_path_production_adjustment(g, pid, cid, item, plan, threatened)
+            } else {
+                0.0
+            };
         let raw = if raw > 0.0 {
             raw * self.production_category_gene(item)
         } else {

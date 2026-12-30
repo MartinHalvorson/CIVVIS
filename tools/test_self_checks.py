@@ -77,6 +77,30 @@ class SelfChecks(unittest.TestCase):
         self.assertNotIn("RUST_BACKTRACE", said)
         self.assertIn("2 of 3 games ended", said)
 
+    def test_a_game_that_ends_after_a_check_reported_a_difference_is_no_clean_game(self) -> None:
+        for said in ["STALE turn=54 enemy=scout#7", "danger-field: STALE field, seat 0 turn 135: kept 6",
+                     "PURCHASE AUDIT: the price refused a unit the score took"]:
+            done = subprocess.CompletedProcess([], 0, "Winner: Rome\n", f"[1.2s]\n{said}\n  gained=[]\n")
+            with self.subTest(said=said), mock.patch.object(subprocess, "run", return_value=done):
+                ended = self_checks.play(self.binary, 70, 1, 0, [], "shapes")
+            self.assertEqual(ended.stopped, f"a kept answer that was no longer right\n{said}")
+
+    def test_what_the_engine_prints_at_a_difference_is_what_is_looked_for(self) -> None:
+        sources = [self_checks.ROOT / "src/ai" / name for name in
+                   ("attack_envelopes.rs", "advanced/battle_planner.rs", "advanced.rs")]
+        told = "\n".join(line.strip().lstrip('"') for path in sources
+                         for line in path.read_text(encoding="utf-8").replace('eprintln!("', "\n").splitlines())
+        self.assertEqual({report.split(maxsplit=1)[0] for report in self_checks.A_REPORT.findall(told)},
+                         {"STALE", "danger-field:", "PURCHASE"})
+
+    def test_a_large_table_checks_fewer_envelopes_and_rays_and_every_other_answer(self) -> None:
+        names = ["ENVELOPE", "RAY_CACHE", "LENS"]
+        for players, envelopes, rays in [("6", "1", "3"), ("8", "16", "16"), ("12", "16", "16")]:
+            on = self_checks.with_checks({}, names, self_checks.seats(["simulate", "--players", players]))
+            self.assertEqual(on, {"CIVVIS_ENVELOPE_AUDIT": envelopes, "CIVVIS_RAY_CACHE_AUDIT": rays,
+                                  "CIVVIS_LENS_AUDIT": "1"})
+        self.assertEqual(self_checks.seats(["--games", "3"]), 6)
+
     def test_a_check_left_out_does_not_stop_a_game(self) -> None:
         with mock.patch.dict(os.environ, {"CIVVIS_LENS_AUDIT": "1"}):
             self.assertEqual(self.run_it("--games", "3", "--only", "MEMORY")[0], 0)
@@ -103,13 +127,14 @@ class SelfChecks(unittest.TestCase):
     def test_simulations_with_more_seats_or_turns_get_more_time_and_still_stop(self) -> None:
         for kind, seats, speed, limit in [
             ("shapes", 12, "standard", 3600),
-            ("shapes", 6, "standard", 2400),
-            ("shapes", 2, "standard", 1200),
-            ("shapes", 12, "quick", 3168),
-            ("shapes", 12, "online", 2400),
-            ("shapes", 6, "online", 1200),
-            ("rules", 12, "standard", 1200),
-            ("games", 12, "standard", 1200),
+            ("shapes", 6, "standard", 3600),
+            ("shapes", 2, "standard", 1800),
+            ("shapes", 12, "quick", 3600),
+            ("shapes", 12, "online", 3600),
+            ("shapes", 10, "online", 3000),
+            ("shapes", 6, "online", 1800),
+            ("rules", 12, "standard", 1800),
+            ("games", 12, "standard", 1800),
         ]:
             options = ["--players", str(seats), "--speed", speed]
             expired = subprocess.TimeoutExpired("game", limit)

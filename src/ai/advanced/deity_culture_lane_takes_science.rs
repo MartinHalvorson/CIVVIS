@@ -53,6 +53,8 @@ impl AdvancedAi {
             || !g
                 .victory_conditions
                 .is_enabled(VictoryTarget::Science.as_str())
+            || (!self.culture_is_hopeless_at_a_large_table(g, pid)
+                && self.culture_clock_holds_deity_lane(g, pid))
         {
             return;
         }

@@ -465,6 +465,10 @@ impl AdvancedAi {
         /// `advanced/charge_spent_at_the_gate.rs`.
         charge_spent_at_the_gate => enable_charge_spent_at_the_gate, disable_charge_spent_at_the_gate;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `friendship-asks-the-embattled`: a cold rival at war
+        /// with another person is asked for a friendship every few turns; see
+        /// `advanced/friendship_asks_the_embattled.rs`.
+        friendship_asks_the_embattled => enable_friendship_asks_the_embattled, disable_friendship_asks_the_embattled;
         /// Opt-in gene `every-plaza-seats-the-ministry`: the Foreign Ministry
         /// is the second Plaza building on every lane while the Diplomatic
         /// victory is open. See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -605,6 +609,11 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `magnus-chop-and-cluster-diamonds`: `Public Works` /
+        /// `Serfdom` charge waves, Magnus Spaceport/wonder chop placement,
+        /// uncrewed chop Builder supply, and multi-city district cluster
+        /// diamonds; see `advanced/magnus_chop_clusters.rs`.
+        magnus_chop_and_cluster_diamonds => enable_magnus_chop_and_cluster_diamonds, disable_magnus_chop_and_cluster_diamonds;
         /// Opt-in gene `obsolete-army-holds-its-upgrade-gold`: hold back
         /// discretionary Gold purchases while a standing land combat unit has
         /// a legal, resource-ready upgrade within four turns of income; see
@@ -1183,6 +1192,12 @@ impl AdvancedAi {
         /// Opt-in `spies-take-machiavellianism`. See `policies/deck/spy_time.rs`.
         spies_take_machiavellianism => enable_spies_take_machiavellianism, disable_spies_take_machiavellianism;
         // ---- append: t-z --------------------------------------------
+        /// Opt-in gene `victory-clock-critical-path`: coupled Space Race
+        /// critical-path DAG bottleneck scoring, vanilla standing-Theater
+        /// `Amphitheater` / `Broadcast Center` unblock, and conditional
+        /// Culture-clock lane retention; see
+        /// `advanced/victory_clock_critical_path.rs`.
+        victory_clock_critical_path => enable_victory_clock_critical_path, disable_victory_clock_critical_path;
         /// Opt-in gene `timing-push-upgrade-wave`: pre-tech hull pre-builds,
         /// Upgrade Gold reserve, `Mercenaries` timing, post-upgrade campaign
         /// power projection, and wave modernization; see
