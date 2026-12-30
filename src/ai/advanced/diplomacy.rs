@@ -240,8 +240,11 @@ impl AdvancedAi {
                 || self.active_victory_target(g) == Some(VictoryTarget::Culture);
             let rival_leads_culture =
                 g.base_ruleset.uses_bbg() && g.foreign_tourists(partner) > g.foreign_tourists(pid);
+            let bbg_early_pact_bar = g.base_ruleset.uses_bbg()
+                && self.large_no_barbarians_planning_game(g)
+                && self.culture_leader_bars_pact(g, pid, partner);
             if (!seeking_culture || rival_leads_culture)
-                && self.is_culture_open_borders_threat(g, pid, partner)
+                && (self.is_culture_open_borders_threat(g, pid, partner) || bbg_early_pact_bar)
             {
                 return -1_000.0;
             }
@@ -465,7 +468,27 @@ impl AdvancedAi {
             return;
         }
         let culture_threats = self.culture_trade_threats(g, pid);
-        let culture_ob_threats = self.culture_open_borders_threats(g, pid);
+        let mut culture_ob_threats = self.culture_open_borders_threats(g, pid);
+        if g.base_ruleset.uses_bbg() && self.large_no_barbarians_planning_game(g) {
+            let seeking_culture = objective == GrandStrategy::Culture
+                || self.active_victory_target(g) == Some(VictoryTarget::Culture);
+            for rival in 0..g.players.len() {
+                if rival == pid
+                    || !g.players[rival].alive
+                    || !g.players[rival].is_major()
+                    || g.same_team(pid, rival)
+                    || !g.has_met(pid, rival)
+                {
+                    continue;
+                }
+                let rival_leads_culture = g.foreign_tourists(rival) > g.foreign_tourists(pid);
+                if (!seeking_culture || rival_leads_culture)
+                    && self.culture_leader_bars_pact(g, pid, rival)
+                {
+                    culture_ob_threats.insert(rival);
+                }
+            }
+        }
         // `science-threat-denial`: passage and Great Works are the two
         // sales that pay a rival's space race. Empty when the gene is off.
         // See `advanced/science_threat_denial.rs`.
@@ -841,6 +864,8 @@ impl AdvancedAi {
         // Empty when `science-threat-denial` is off, so the partner filter
         // below is unchanged.
         let science_threats = self.science_threat_seats(g, pid);
+        let seeking_culture = plan.strategy == GrandStrategy::Culture
+            || self.active_victory_target(g) == Some(VictoryTarget::Culture);
         let pending_with = |g: &Game, partner: usize| {
             g.pending_deals.iter().any(|deal| {
                 deal.expires >= g.turn
@@ -915,6 +940,17 @@ impl AdvancedAi {
                         // Nor a stronger rival tourists have begun to visit. See
                         // `advanced/culture_leader_war.rs`.
                         && !self.culture_leader_bars_pact(g, pid, other.id)
+                        // On large No-Barbarians BBG boards from Renaissance+,
+                        // non-Culture seats avoid locking secondary alliances
+                        // (which automatically grant +25% Open Borders Tourism)
+                        // with an emerging Tourism rival.
+                        && !(large_nobarb
+                            && g.base_ruleset.uses_bbg()
+                            && !seeking_culture
+                            && require_friend
+                            && g.world_era >= 3
+                            && g.foreign_tourists(other.id) >= 6
+                            && g.tourism_per_turn(other.id) >= 45.0)
                 })
                 .max_by(|left, right| {
                     let score = |other: usize| {
@@ -950,7 +986,17 @@ impl AdvancedAi {
                                     .count() as f64
                                     * 4.0
                             }
-                            "cultural" => g.tourism_per_turn(other).min(300.0) * 0.15,
+                            "cultural" => {
+                                if large_nobarb && !seeking_culture {
+                                    // Non-Culture seats taking a secondary Cultural
+                                    // Alliance prefer low-Tourism friends so they do
+                                    // not grant automatic +25% Open Borders Tourism
+                                    // to a Culture contender.
+                                    -g.tourism_per_turn(other).min(300.0) * 0.35
+                                } else {
+                                    g.tourism_per_turn(other).min(300.0) * 0.15
+                                }
+                            }
                             "economic" => {
                                 g.players
                                     .iter()
@@ -2421,7 +2467,7 @@ impl AdvancedAi {
         // The host's report outranks the blind mirror's window: a Spy idle
         // on a later turn than its order has finished or lost that order.
         // See `advanced/spy_patience_reads_the_host.rs`.
-        self.release_spent_spy_patience(g);
+        self.release_spent_spy_patience(g, pid);
         let patience_before = self.spy_orders_until.clone();
         // `science-threat-denial`: the threat model walks every rival's
         // cities, so it is read once for the whole pass rather than per

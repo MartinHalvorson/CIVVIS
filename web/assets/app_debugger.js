@@ -82,8 +82,10 @@ const DEBUG_BAR_STYLE = `
      a page that does not scroll until 2026-12-25: the bar under the map, and
      the button that opens the deck. */
   @media (max-width: 720px) {
+    html.dbg-docked { overflow: hidden; }
     html.dbg-docked #maparea { height: calc(100% - var(--dbg-top, 0px)); }
-    html.dbg-docked #side { margin-top: var(--dbg-top, 0px); }
+    html.dbg-docked #side { margin-top: 0; top: calc(var(--dbg-top, 0px) + 8px); max-height: calc(100dvh - var(--dbg-top, 0px) - 16px); }
+    html.dbg-docked.phone-stage #side { margin-top: var(--dbg-top, 0px); top: 0; max-height: calc(100dvh - var(--dbg-top, 0px)); }
   }
   /* Auto-play is in the header, so the left panel's own copy is put away. */
   html.dbg-docked #humanfooter { display: none !important; }
@@ -2558,8 +2560,9 @@ let debugFitted = "";
 function debugFit(bar) {
   const width = bar.clientWidth;
   if (width <= 0) return;
-  // A phone held sideways, and not one held upright whose keyboard is out.
-  const low = DEBUG_PANE === null && window.CIVVIS_PHONE_BOX === true && innerHeight <= 500 && innerWidth > innerHeight;
+  // A phone held sideways (and not one held upright whose keyboard is out),
+  // or a short landscape desktop/200%-zoomed window wide enough for the 3-row bar.
+  const low = DEBUG_PANE === null && innerHeight <= 500 && innerWidth > innerHeight && (window.CIVVIS_PHONE_BOX === true || width >= 640);
   bar.classList.toggle("dbg-low", low);
   const stacked = low || width <= (DEBUG_PANE !== null ? DEBUG_PANE_STACKED_UNDER : DEBUG_STACKED_UNDER);
   const fitKey = `${width}:${low ? 1 : 0}`;
@@ -6633,7 +6636,7 @@ const STRANGE_STYLE = `
     #strange-hud .strange-steps [data-strange="on1"],
     #strange-hud .strange-steps [data-strange="on10"] { grid-row: 2; grid-column: span 3; }
   }
-  #strange-hud .strange-title .strange-say { margin-top: 7px; color: #9fb3ab; font-size: 11px; min-height: 2.5em; }
+  #strange-hud .strange-title .strange-say { margin-top: 7px; color: #9fb3ab; font-size: 11px; min-height: 2.5em; max-height: 3.9em; overflow-y: auto; overscroll-behavior: contain; }
   /* Operator 2026-11-26: "move "to the fork" up to be below the title on the
      left. move futures up to be right of this. then the -10, -1, 1, 10 line.
      then play time.then "B stopped on turn 185..." drop locked. should always
@@ -10412,13 +10415,20 @@ function strangePaint(time) {
     strangeScalePlace(plot.left + 6 + pen.measureText(named).width + 10, plot.top + 8, plot.left + 6, plot.right);
     // The eras the followed world has been through, each named where it began.
     pen.font = "600 10px system-ui, sans-serif";
+    let eraRight = -Infinity;
     for (const era of (split.panes[follow].marks || {}).eras || []) {
       if (!Number.isFinite(era.turn) || era.turn <= low || era.turn > high) continue;
       const x = px(era.turn);
       pen.globalAlpha = .45; pen.strokeStyle = STRANGE_GOLD; pen.lineWidth = 1; pen.setLineDash([2, 4]);
       pen.beginPath(); pen.moveTo(x, plot.top); pen.lineTo(x, plot.bottom); pen.stroke(); pen.setLineDash([]);
-      pen.globalAlpha = .8; pen.fillStyle = STRANGE_GOLD; pen.textAlign = "left";
-      pen.fillText(debugEraName(era).toUpperCase(), x + 4, plot.top + 22);
+      const eraText = debugEraName(era).toUpperCase();
+      const eraW = pen.measureText(eraText).width;
+      if (x + 4 >= eraRight + 6 && x + 4 + eraW <= plot.right - 2) {
+        pen.globalAlpha = .8; pen.fillStyle = STRANGE_GOLD; pen.textAlign = "left";
+        pen.fillText(eraText, x + 4, plot.top + 22);
+        written.push([x + 4, x + 4 + eraW, plot.top + 22]);
+        eraRight = x + 4 + eraW;
+      }
     }
     // The game's last turn, under its flag.
     if (limit !== null && limit <= high + .5) {
@@ -11190,7 +11200,8 @@ const TOMORROW_STYLE = `
   @media (max-width: 380px) {
     #tmr-jump span { font-size: 10.5px; white-space: nowrap; }
   }
-  /* A phone held sideways has the width and not the height: the loop, the
+  /* A phone held sideways — or a short landscape desktop / 200%-zoomed window
+     with full-bar room — has the width and not the height: the loop, the
      pickers and the buttons are one row, over a lower line. The bar took 161
      of 390 pixels until 2026-12-25. */
   @media (max-height: 500px) and (orientation: landscape) {
@@ -11205,6 +11216,23 @@ const TOMORROW_STYLE = `
     html.phone #tomorrowbar .tmr-track { grid-column: 1 / -1; grid-row: 2; gap: 2px; }
     html.phone #tomorrowbar .tmr-rail { height: 28px; }
     html.phone #tomorrowbar .tmr-said { display: block; min-height: 14px; white-space: nowrap; text-overflow: ellipsis; }
+  }
+  @media (max-height: 500px) and (max-width: 720px) and (min-width: 640px) and (orientation: landscape),
+         (max-height: 500px) and (min-width: 900px) and (orientation: landscape) {
+    html.tomorrow #tomorrowbar { grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; padding: 5px 10px; }
+    html.tomorrow #tomorrowbar .tmr-name, html.tomorrow #tomorrowbar .tmr-acts { grid-column: auto; }
+    html.tomorrow #tomorrowbar .tmr-name b, html.tomorrow #tomorrowbar .autoplay-field > span { display: none; }
+    html.tomorrow #tomorrowbar .tmr-acts {
+      grid-template-columns: 64px minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 1.5fr) minmax(0, 1.1fr);
+      grid-template-areas: "turns ai jump auto wake"; gap: 0 7px;
+    }
+    html.tomorrow #tomorrowbar .autoplay-field select { padding: 0 4px; }
+    html.tomorrow #tomorrowbar .tmr-acts #tmr-jump, html.tomorrow #tomorrowbar .tmr-acts #tmr-wake, html.tomorrow #tomorrowbar .tmr-acts #autoplaybtn {
+      height: 36px; margin: 0; padding: 0 6px; white-space: nowrap; line-height: 1.15;
+    }
+    html.tomorrow #tomorrowbar .tmr-track { grid-column: 1 / -1; grid-row: 2; gap: 2px; }
+    html.tomorrow #tomorrowbar .tmr-rail { height: 28px; }
+    html.tomorrow #tomorrowbar .tmr-said { display: block; min-height: 14px; white-space: nowrap; text-overflow: ellipsis; }
   }
   /* The card of a lost loop: the result card's own shape, with the jump
      where a new game was offered. */
@@ -12482,12 +12510,14 @@ const FRONTS_LAPSE_TURNS = 3;
 const FRONTS_MOODS = {F: "Friendly", N: "Neutral", U: "Unfriendly", D: "Denounced"};
 const FRONTS_STYLE = `
   html.fronts #victoryhud { display: none !important; }
+  html.fronts.fronts-open #livetracker { visibility: hidden; }
+  html.fronts.fronts-open.fronts-covers-mini .minimap-frame { visibility: hidden; }
   #fronts {
     position: fixed; z-index: 30; top: var(--fr-top, 240px); right: var(--fr-right, 16px);
     bottom: var(--fr-bottom, 16px); width: min(350px, calc(100vw - 32px));
     display: flex; flex-direction: column; overflow: hidden;
     color: var(--text, #edf2e9); font: 12px/1.4 var(--font-ui, system-ui, sans-serif);
-    background: rgba(9, 18, 17, .94); border: 1px solid var(--line, #29413b); border-radius: 10px;
+    background: #091211; border: 1px solid var(--line, #29413b); border-radius: 10px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
   }
   #fronts[hidden] { display: none; }
@@ -12500,7 +12530,7 @@ const FRONTS_STYLE = `
   #fronts button { font: inherit; color: inherit; cursor: pointer; }
   #fronts button:focus-visible { outline: 2px solid var(--gold-bright, #f0d28c); outline-offset: 2px; }
   #fronts .fr-fold { background: none; border: 1px solid var(--line, #29413b); border-radius: 6px; padding: 1px 7px; color: var(--muted, #a9bbb4); }
-  #fronts .fr-body { overflow-y: auto; overscroll-behavior: contain; padding: 8px 10px 10px; display: grid; gap: 8px; align-content: start; }
+  #fronts .fr-body { overflow-y: auto; overscroll-behavior: contain; padding: 8px 10px 10px; display: grid; grid-auto-rows: max-content; gap: 8px; align-content: start; }
   #fronts .fr-civs { display: flex; flex-wrap: wrap; gap: 4px; }
   #fronts .fr-civs-label { color: var(--faint, #82958e); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; align-self: center; margin-right: 2px; }
   #fronts .fr-civ { border: 1px solid rgba(255, 255, 255, .22); border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; }
@@ -12534,6 +12564,7 @@ const FRONTS_STYLE = `
   #fronts .fr-pair span:last-child { margin-left: auto; color: var(--muted, #a9bbb4); white-space: nowrap; }
   #fronts .fr-pair.is-war span:last-child { color: #ff8f84; font-weight: 700; }
   @media (max-width: 900px) {
+    html.fronts #livetracker { visibility: hidden; }
     #fronts {
       top: auto; left: var(--fr-left, 8px); right: 8px; bottom: var(--fr-sheet-bottom, 8px);
       width: auto; max-height: min(46vh, var(--fr-sheet-max, 46vh));
@@ -12548,6 +12579,7 @@ const FRONTS_STYLE = `
       top: var(--fr-top, 168px); left: auto; right: 8px; bottom: 8px;
       width: min(350px, 46vw); max-height: none;
     }
+    #fronts.is-folded { top: auto; bottom: 8px; width: auto; }
   }
   @media (pointer: coarse) {
     #fronts .fr-fold, #fronts .fr-civ { min-height: 36px; padding: 4px 11px; box-sizing: border-box; }
@@ -12971,7 +13003,20 @@ function frontsPositionPanel(panel) {
   const dock = document.getElementById("map-controls-dock")?.getBoundingClientRect();
   const frame = document.querySelector("#maparea .minimap-frame")?.getBoundingClientRect();
   const mini = frame && frame.width > 0 && frame.height > 0 ? frame : document.getElementById("mini")?.getBoundingClientRect();
-  const top = hud && hud.height ? Math.round(hud.bottom + 10) : 64;
+  const areaTop = area && area.height ? Math.round(area.top + 8) : 64;
+  const belowHud = hud && hud.height ? Math.round(hud.bottom + 10) : areaTop;
+  // Only align to the minimap when it sits on the right side; in compact or
+  // Single Player layouts the minimap sits bottom-left and would push #fronts
+  // across the viewport onto #side.
+  const onRight = mini && mini.width > 0 && mini.left > innerWidth / 2;
+  const rightPx = `${onRight ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`;
+  const aboveMini = Boolean(onRight && mini.top > belowHud + 240);
+  const bottomVal = aboveMini ? Math.round(innerHeight - mini.top + 10) : 12;
+  const bottomPx = `${bottomVal}px`;
+  // When #playerhud leaves too little room below it on short or 200%-zoomed
+  // windows, anchor #fronts at the top of #maparea instead of crushing it into
+  // an unusable sliver; Hide folds it cleanly out of the way.
+  const top = innerHeight - belowHud - bottomVal >= 200 ? belowHud : areaTop;
   const topPx = `${top}px`;
   // Keep the narrow bottom-sheet clear of #side on tablets/landscape phones
   // and above the bottom map controls dock on phones.
@@ -12980,12 +13025,6 @@ function frontsPositionPanel(panel) {
     ? Math.max(8, Math.round(innerHeight - dock.top + 8)) : 8;
   const sheetBottomPx = `${sheetBottom}px`;
   const sheetMaxPx = `${Math.max(96, Math.round(innerHeight - top - sheetBottom))}px`;
-  // Only align to the minimap when it sits on the right side; in compact or
-  // Single Player layouts the minimap sits bottom-left and would push #fronts
-  // across the viewport onto #side.
-  const onRight = mini && mini.width > 0 && mini.left > innerWidth / 2;
-  const rightPx = `${onRight ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`;
-  const bottomPx = `${onRight && mini.top > top + 240 ? Math.round(innerHeight - mini.top + 10) : 12}px`;
   const setVar = (name, val) => { if (panel.style.getPropertyValue(name) !== val) panel.style.setProperty(name, val); };
   setVar("--fr-top", topPx);
   setVar("--fr-right", rightPx);
@@ -12993,6 +13032,8 @@ function frontsPositionPanel(panel) {
   setVar("--fr-left", leftPx);
   setVar("--fr-sheet-bottom", sheetBottomPx);
   setVar("--fr-sheet-max", sheetMaxPx);
+  document.documentElement.classList.toggle("fronts-open", !fronts.folded);
+  document.documentElement.classList.toggle("fronts-covers-mini", !fronts.folded && Boolean(onRight) && !aboveMini);
 }
 
 // The cards, the shape and the wire, as they stand.
@@ -13000,7 +13041,10 @@ function frontsDraw() {
   const panel = frontsPanel;
   if (!panel) return;
   panel.hidden = !state;
-  if (!state) return;
+  if (!state) {
+    document.documentElement.classList.remove("fronts-open", "fronts-covers-mini");
+    return;
+  }
   frontsPositionPanel(panel);
   panel.classList.toggle("is-folded", fronts.folded);
   const foldBtn = panel.querySelector(".fr-fold");
@@ -13174,15 +13218,17 @@ const worldsend = {
 };
 let worldsendPanel = null;
 const WORLDSEND_STYLE = `
+  html.worldsend.worldsend-covers-mini .minimap-frame { visibility: hidden; }
   #worldsend {
     position: fixed; z-index: 30; left: var(--we-left, 16px); top: var(--we-top, 64px);
-    width: min(310px, calc(100vw - 32px)); max-height: min(300px, var(--we-room, 300px), calc(100vh - var(--we-top, 64px) - 70px));
+    width: min(310px, calc(100vw - 32px)); max-height: min(300px, var(--we-room, 300px), calc(100vh - var(--we-top, 64px) - 62px));
     display: flex; flex-direction: column; overflow: hidden;
     color: var(--text, #edf2e9); font: 12px/1.4 var(--font-ui, system-ui, sans-serif);
-    background: rgba(7, 19, 28, .94); border: 1px solid #2a5560; border-radius: 10px;
+    background: #07131c; border: 1px solid #2a5560; border-radius: 10px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
   }
   #worldsend[hidden] { display: none; }
+  #worldsend.is-folded { max-height: none; }
   #worldsend.is-folded > :not(.we-head) { display: none; }
   #worldsend .we-head { display: flex; align-items: center; gap: 6px; padding: 7px 9px 6px; border-bottom: 1px solid #1b3a44; }
   #worldsend.is-folded .we-head { border-bottom: 0; }
@@ -13191,7 +13237,7 @@ const WORLDSEND_STYLE = `
   #worldsend button { font: inherit; color: var(--muted, #a9bbb4); cursor: pointer; background: none; border: 1px solid #2a5560; border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
   #worldsend button:hover, #worldsend button:focus-visible { color: #fff; border-color: #d8c27a; }
   #worldsend button:focus-visible { outline: 2px solid #d8c27a; outline-offset: 2px; }
-  #worldsend .we-body { overflow-y: auto; overscroll-behavior: contain; padding: 7px 9px 9px; display: grid; gap: 7px; align-content: start; }
+  #worldsend .we-body { overflow-y: auto; overscroll-behavior: contain; padding: 7px 9px 9px; display: grid; grid-auto-rows: max-content; gap: 7px; align-content: start; }
   #worldsend .we-how { margin: 0; color: var(--muted, #a9bbb4); font-size: 11px; }
   #worldsend .we-tally { display: flex; flex-wrap: wrap; gap: 4px; }
   #worldsend .we-civ { border: 1px solid rgba(255, 255, 255, .18); border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
@@ -13202,6 +13248,10 @@ const WORLDSEND_STYLE = `
   #worldsend .we-t { color: var(--faint, #82958e); font-size: 10.5px; font-variant-numeric: tabular-nums; }
   #worldsend .we-at { padding: 0 5px; line-height: 1.2; }
   #worldsend .we-none { color: var(--faint, #82958e); }
+  @media (max-height: 500px) {
+    #worldsend.is-folded { top: auto; bottom: 66px; max-height: none; }
+    #worldsend:not(.is-folded) { top: calc(var(--dbg-top, 0px) + 8px); max-height: calc(100vh - var(--dbg-top, 0px) - 74px); }
+  }
   @media (max-height: 480px) {
     html.worldsend:has(#worldsend:not(.is-folded)) #modeline { visibility: hidden; }
   }
@@ -13291,13 +13341,21 @@ function worldsendPlace() {
   if (panel.style.getPropertyValue("--we-left") !== nextLeft) panel.style.setProperty("--we-left", nextLeft);
   if (panel.style.getPropertyValue("--we-top") !== nextTop) panel.style.setProperty("--we-top", nextTop);
   if (panel.style.getPropertyValue("--we-room") !== nextRoom) panel.style.setProperty("--we-room", nextRoom);
+  const shortWin = innerHeight <= 500;
+  const effTop = shortWin ? (worldsend.folded ? innerHeight - 122 : (area ? area.top : 0) + 8) : top + 10;
+  const effBot = shortWin ? innerHeight - 66 : (worldsend.folded ? effTop + 56 : Math.min(innerHeight - 62, effTop + 260));
+  const coversMini = Boolean(chart && chart.height && chart.left < right && chart.right > left && chart.top < effBot && chart.bottom > effTop);
+  document.documentElement.classList.toggle("worldsend-covers-mini", coversMini);
 }
 
 function worldsendDraw() {
   const panel = worldsendPanel;
   if (!panel) return;
   panel.hidden = !state || !MOBIUS_H;
-  if (panel.hidden) return;
+  if (panel.hidden) {
+    document.documentElement.classList.remove("worldsend-covers-mini");
+    return;
+  }
   worldsendPlace();
   const majors = frontsMajors();
   const lines = worldsend.lines.slice(-WORLDSEND_LINES).reverse();

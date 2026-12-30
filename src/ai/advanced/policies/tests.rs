@@ -748,7 +748,7 @@ fn large_no_barbarians_culture_defense_slots_spare_culture_cards_behind_science_
 }
 
 #[test]
-fn large_nobarb_bbg_science_appoints_moksha_connoisseur_second_and_magnus_third() {
+fn large_nobarb_bbg_science_keeps_magnus_second_and_finishes_moksha_connoisseur_at_one_promo() {
     let make_board = |barb: bool| {
         let mut options = crate::game::GameOptions::new(6, 74, 46, 51_991, 250, 0);
         options.base_ruleset = crate::setup::BaseRuleset::Bbg;
@@ -758,7 +758,8 @@ fn large_nobarb_bbg_science_appoints_moksha_connoisseur_second_and_magnus_third(
             let cid = g.found_city_for(0, pos, None);
             g.cities.get_mut(&cid).unwrap().pop = 10 - i as i32;
         }
-        // Grant 6 Governor Titles via civics (no direct counters writes).
+        // Grant 9 Governor Titles via civics (no direct counters writes):
+        // Pingala (3), Magnus (3), Moksha + Connoisseur (2), plus 1 extra title.
         g.players[0].civics.extend(
             [
                 "state_workforce",
@@ -767,6 +768,9 @@ fn large_nobarb_bbg_science_appoints_moksha_connoisseur_second_and_magnus_third(
                 "recorded_history",
                 "guilds",
                 "medieval_faires",
+                "civil_engineering",
+                "nationalism",
+                "mass_media",
             ]
             .into_iter()
             .map(Name::new),
@@ -785,32 +789,62 @@ fn large_nobarb_bbg_science_appoints_moksha_connoisseur_second_and_magnus_third(
     };
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
 
-    // On large No-Barbarians BBG boards, 6 titles produce:
-    // Pingala (researcher, grants) + Moksha (connoisseur) + Magnus.
+    // On large No-Barbarians BBG boards, Magnus stays 2nd (appointed before
+    // Moksha), Moksha enters 3rd, and Connoisseur alone completes Moksha's
+    // foundation so title 9 returns to Pingala instead of taking a second
+    // Moksha promotion.
     let mut g = make_board(false);
-    assert_eq!(g.governor_titles_available(0), 6);
+    assert_eq!(g.governor_titles_available(0), 9);
     ai.strategic_governors(&mut g, 0, &plan);
+    assert!(
+        g.players[0].governor_roster.contains_key("magnus"),
+        "Magnus remains appointed ahead of Moksha"
+    );
+    assert_eq!(
+        g.players[0]
+            .governor_roster
+            .get("moksha")
+            .map(|state| state.promotions.len()),
+        Some(1),
+        "Moksha stops at 1 promotion (connoisseur) on large No-Barbarians BBG Science: {:?}",
+        g.players[0]
+            .governor_roster
+            .get("moksha")
+            .map(|state| &state.promotions)
+    );
     assert!(
         g.players[0]
             .governor_roster
             .get("moksha")
             .is_some_and(|state| state.promotions.contains("connoisseur")),
-        "BBG Science seat should unlock Moksha Connoisseur by title 5: {:?}",
-        g.players[0].governor_roster.keys().collect::<Vec<_>>()
+        "Moksha takes connoisseur as its single foundation promotion"
     );
     assert!(
-        g.players[0].governor_roster.contains_key("magnus"),
-        "Magnus should still be appointed as the 3rd anchor by title 6: {:?}",
-        g.players[0].governor_roster.keys().collect::<Vec<_>>()
+        g.players[0]
+            .governor_roster
+            .get("pingala")
+            .is_some_and(|state| state.promotions.len() >= 3),
+        "Title 9 returns to Pingala once Moksha has connoisseur: {:?}",
+        g.players[0]
+            .governor_roster
+            .get("pingala")
+            .map(|state| &state.promotions)
     );
 
-    // Barbarian boards and frozen rivals keep Magnus second before Moksha.
+    // Barbarian boards and frozen rivals still invest a 2nd foundation promo in Moksha.
     let mut barb_g = make_board(true);
     ai.strategic_governors(&mut barb_g, 0, &plan);
-    assert!(
-        !barb_g.players[0].governor_roster.contains_key("moksha"),
-        "Barbarian BBG board keeps Magnus ahead of Moksha at 6 titles: {:?}",
-        barb_g.players[0].governor_roster.keys().collect::<Vec<_>>()
+    assert_eq!(
+        barb_g.players[0]
+            .governor_roster
+            .get("moksha")
+            .map(|state| state.promotions.len()),
+        Some(2),
+        "Barbarian BBG board completes Moksha's full 2-promo foundation: {:?}",
+        barb_g.players[0]
+            .governor_roster
+            .get("moksha")
+            .map(|state| &state.promotions)
     );
 
     let mut frozen_g = make_board(false);
@@ -819,10 +853,6 @@ fn large_nobarb_bbg_science_appoints_moksha_connoisseur_second_and_magnus_third(
     frozen.strategic_governors(&mut frozen_g, 0, &plan);
     assert!(
         !frozen_g.players[0].governor_roster.contains_key("moksha"),
-        "frozen rival keeps Magnus ahead of Moksha at 6 titles: {:?}",
-        frozen_g.players[0]
-            .governor_roster
-            .keys()
-            .collect::<Vec<_>>()
+        "frozen rival keeps pre-planning Pingala tree completion before appointing Moksha"
     );
 }

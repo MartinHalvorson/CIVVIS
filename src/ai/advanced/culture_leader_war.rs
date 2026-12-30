@@ -60,9 +60,10 @@ const RUNAWAY_KNOWS_PERCENT: usize = 104;
 const PERSON_RUNS_FROM: usize = 40;
 
 /// On large No-Barbarians planning boards under BBG, bar new Friendships and
-/// Alliances once a rival enters Renaissance+ with meaningful early tourism
-/// so seats do not lock into 30-turn Open Borders pacts right before a fast
-/// Online-speed Culture finish (Series 5 Game 1 Greece t95, Game 4 Mapuche t88).
+/// Alliances once a rival enters Renaissance+ with meaningful early tourism so
+/// seats do not lock into 15-30 turn Open Borders pacts right before a fast
+/// Online-speed Culture finish (Series 5 Game 1 Greece t95, Game 4 Mapuche t88)
+/// without breaking Medieval Research/Cultural Alliances with peaceful neighbors.
 const LARGE_NOBARB_BBG_PACT_BAR_ERA: usize = 3;
 const LARGE_NOBARB_BBG_PACT_BAR_TOURISTS: i64 = 6;
 const LARGE_NOBARB_BBG_PACT_BAR_PRESSURE: i32 = 12;

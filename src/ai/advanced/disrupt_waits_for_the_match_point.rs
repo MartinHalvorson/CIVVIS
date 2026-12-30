@@ -72,9 +72,9 @@ impl AdvancedAi {
                 .and_then(|agent| agent.city)
                 .and_then(|city| g.cities.get(&city))
                 // `disrupt-from-the-first-landing` moves the match point to the
-                // first landed project; see `match_point_stages`.
+                // first landed project; see `match_point_stages_on`.
                 .is_some_and(|city| {
-                    Self::science_denial_stages(g, city.owner) < self.match_point_stages()
+                    Self::science_denial_stages(g, city.owner) < self.match_point_stages_on(g)
                 })
     }
 
@@ -95,9 +95,20 @@ impl AdvancedAi {
 
     /// The racer stages `disrupt-before-the-sources` reads before a recruit
     /// disrupts: its own floor, or the match point under this gene.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn disrupt_from_stages(&self) -> usize {
         if self.disrupt_waits_for_the_match_point {
             self.match_point_stages()
+        } else {
+            super::disrupt_before_the_sources::DISRUPT_FROM_STAGES
+        }
+    }
+
+    /// Board-aware counterpart of [`Self::disrupt_from_stages`] honoring large
+    /// No-Barbarians auto-armed `disrupt-from-the-first-landing`.
+    pub(super) fn disrupt_from_stages_on(&self, g: &Game) -> usize {
+        if self.disrupt_waits_for_the_match_point {
+            self.match_point_stages_on(g)
         } else {
             super::disrupt_before_the_sources::DISRUPT_FROM_STAGES
         }

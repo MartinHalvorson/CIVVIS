@@ -809,12 +809,12 @@ def card_independent_bonuses() -> str:
       <div>
         <div class="eyebrow">CIVVIS AI fix · Independent AI Handicaps</div>
         <h1>Control AI Bonuses Separately — Zero Cheats to Deity+2</h1>
-        <p class="sub"><b>Advanced Setup → CIVVIS bonuses</b> lets you pick CIVVIS opponent bonuses separately from your game difficulty.</p>
+        <p class="sub"><b>Advanced Setup → CIVVIS bonuses</b> (default: <b>Match game difficulty</b>) picks AI bonuses separately from your game difficulty.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
     <div class="badges">
-      <div class="badge is-green">✓ True 0% fair play (even in a Deity game)</div>
+      <div class="badge is-green">✓ Best first-game pick · 0% fair play even on Deity</div>
       <div class="badge">✓ Human, city-states &amp; stock Firaxis keep normal rules</div>
       <div class="badge is-gold">✓ Two extra tiers past Deity (Lv 9 &amp; Lv 10)</div>
     </div>
@@ -898,7 +898,7 @@ def card_independent_bonuses() -> str:
     </table>
   </div>
   <div class="footer">
-    <span><b>Default:</b> Match game difficulty · Lv 1–3 also 0% AI bonus (Standard Rules adds tech/civic boosts)</span>
+    <span><b>First time?</b> Try <b>Lv 4 (Prince) - No bonuses</b> first (even if you beat Deity), then step up · Lv 1–3 also 0%</span>
     <span class="url">Compare Elo → civvis.ai/charts/elo-rankings</span>
   </div>
 """

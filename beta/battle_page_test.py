@@ -230,6 +230,7 @@ class SetupPage(unittest.TestCase):
         self.assertIn("not an LLM", said(card))
         self.assertIn("no API keys", said(card))
         self.assertEqual(len(re.findall(r'<li class="bt-ws-step">', card)), 3)
+        self.assertIn(".bt-statuses li { display: grid; grid-template-columns: 98px minmax(0, 1fr);", PAGE)
         self.assertEqual(len(re.findall(r'<div class="bt-screen">', card)), 3)
         self.assertIn('class="bt-mock-box" aria-hidden="true">✓</span> <span>Show CIVVIS strategies</span>', card)
         self.assertIn("What you'll see inside Civilization VI", visible)
