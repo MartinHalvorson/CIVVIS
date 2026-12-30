@@ -587,7 +587,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		CivvisSolo.answer();
 		if CivvisFrames == nil then return; end
 		CivvisSolo.beats = CivvisSolo.beats + 1;
-		if CivvisSolo.beats % 5 ~= 0 then return; end
+		if CivvisSolo.beats % 5 ~= 0 and not CivvisQueue.carriedOut() then return; end
 		local fights = ExposedMembers.CivvisSoloFights;
 		if type(fights) == "table" then
 			ExposedMembers.CivvisSoloFights = nil;
