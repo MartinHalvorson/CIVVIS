@@ -8187,6 +8187,11 @@ pub struct AdvancedAi {
     /// See `advanced/research_parks_at_boost_line.rs`. Off by default.
     research_parks_at_boost_line: bool,
     // ---- append: s-s ------------------------------------------------
+    /// `simultaneous-turn-initiative`: urgent stationary defensive shots,
+    /// one-step threatened civilian retreats, and CPL-FFA local frontier
+    /// assault volleys at the start of a simultaneous turn before slow empire
+    /// economy orders. See `advanced/simultaneous_initiative.rs`. Off by default.
+    simultaneous_turn_initiative: bool,
     /// `siege-assault-turn-solver`: joint same-turn city capture, river-aware
     /// ZoC siege ring seal, and 2-ply counter-fire survival inside
     /// `plan_battle`. See `advanced/siege_assault_solver.rs`. Off by default.
@@ -11105,6 +11110,8 @@ mod siege_assault_solver;
 /// is built, and a Settler's guard cuts down the raider pinning it. Two
 /// genes; see `advanced/siege_response.rs`.
 mod siege_response;
+/// `simultaneous-turn-initiative`: see `advanced/simultaneous_initiative.rs`.
+mod simultaneous_initiative;
 /// `staged-siege-keeps-its-breakers`: see
 /// `advanced/staged_siege_keeps_its_breakers.rs`.
 mod staged_siege_keeps_its_breakers;
