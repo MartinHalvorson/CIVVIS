@@ -80,10 +80,10 @@ RELEASES = (
 )
 PRESETS = {"ffa": 2, "premier": 4}
 #: The league table of the Hot Seat series (`civ6_hotseat.py --league ffa`): the
-#: lobby is MPH's own free-for-all preset, the rules are BBG's and the maps BBM's.
-#: BBG Expanded stays out: its art crashed repeated Mac games (`docs/CIV6_LAB.md`),
-#: and it adds leaders that neither our deciders nor RHAI know.
-HOTSEAT_MODS = ("BetterBalancedGame", "BetterBalancedStarts", "MultiplayerHelper")
+#: lobby is MPH's own free-for-all preset and the rules are BBG's, on Civ VI's own
+#: maps. BBG Expanded stays out: its art crashed repeated Mac games
+#: (`docs/CIV6_LAB.md`), and its leaders are new to our deciders and to RHAI.
+HOTSEAT_MODS = ("BetterBalancedGame", "MultiplayerHelper")
 #: The folder name prefix of an installed copy, beside CIVVIS Control. Only
 #: folders with this prefix are ever written or removed.
 INSTALLED_PREFIX = "CivvisLeague_"
@@ -175,6 +175,12 @@ def stage(root: Path, mods: Path) -> dict:
     return receipt
 
 
+def _replace(source: Path, target: Path) -> None:
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(source, target)
+
+
 def problem() -> str | None:
     """Why this host cannot install the league table's mods, or None when it can."""
     for release in RELEASES:
@@ -204,17 +210,19 @@ def lobby_rows(name: str, ruleset: str) -> str:
     return "".join(rows)
 
 
-def sync(parent: Path, wanted: bool) -> bool:
+def sync(parent: Path, wanted: bool, *, remove_dir=shutil.rmtree, replace_dir=None) -> bool:
     """The league mods beside CIVVIS Control in `parent`, or none of them.
 
     True when a folder changed. A copy holds the pinned files with the mod
-    switched on; one already right is left alone (BBM is 420 MB)."""
+    switched on; one already right is left alone. `remove_dir` and `replace_dir`
+    are the installer's, which can write where macOS refuses a Terminal."""
+    replace_dir = replace_dir or _replace
     folders = {INSTALLED_PREFIX + name: name for name in HOTSEAT_MODS} if wanted else {}
     changed = False
     if parent.is_dir():
         for folder in sorted(parent.iterdir()):
             if folder.name.startswith(INSTALLED_PREFIX) and folder.name not in folders:
-                shutil.rmtree(folder)
+                remove_dir(folder)
                 changed = True
     for release in RELEASES:
         target = parent / (INSTALLED_PREFIX + release.repository)
@@ -228,9 +236,7 @@ def sync(parent: Path, wanted: bool) -> bool:
             info.write_text(enabled_by_default(info.read_text(encoding="utf-8-sig")), encoding="utf-8")
             if target.is_dir() and content_digest(target) == content_digest(copy):
                 continue
-            if target.exists():
-                shutil.rmtree(target)
-            shutil.copytree(copy, target)
+            replace_dir(copy, target)
             changed = True
     return changed
 

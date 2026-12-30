@@ -148,6 +148,14 @@ class HotSeatTable(unittest.TestCase):
         self.assertFalse(cpl.sync(self.dlc, False))
         self.assertEqual([p.name for p in self.dlc.iterdir()], ["Expansion2"])
 
+    def test_the_installers_own_writer_puts_the_mods_in_and_takes_them_out(self):
+        put, gone = [], []
+        cpl.sync(self.dlc, True, replace_dir=lambda source, target: put.append(target.name))
+        self.assertEqual(put, [cpl.INSTALLED_PREFIX + "BetterBalancedGame"])
+        cpl.sync(self.dlc, True)
+        cpl.sync(self.dlc, False, remove_dir=lambda folder: gone.append(folder.name))
+        self.assertEqual(gone, put)
+
     def test_a_host_without_the_mods_is_told_how_to_get_them(self):
         self.assertIsNone(cpl.problem())
         self.mod.unlink()

@@ -346,7 +346,7 @@ def _seat_options(ap: argparse.ArgumentParser) -> None:
                          "Default: Firaxis' own AI")
     ap.add_argument("--league", choices=["ffa"], default=None,
                     help="unattended tables only: play by the CPL free-for-all's rules. Better "
-                         "Balanced Game, Better Balanced Maps and Multiplayer Helper are on "
+                         "Balanced Game and Multiplayer Helper are on "
                          "(`python3 -m tools.civ6_control.cpl fetch`), and the lobby is Multiplayer "
                          "Helper's own preset: no Barbarians, abundant resources, no trade in Gold, "
                          "strategics, Favor or cities, no Military Alliance")

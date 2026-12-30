@@ -1913,7 +1913,8 @@ def sync_rival_mods(target: Path, names: list[str], own: bool = False,
     reindex = False
     for place in _copies(target):
         changed = rival_mods.sync(place.parent, names if place == target else [],
-                                  own and place == target, trial if place == target else False)
+                                  own and place == target, trial if place == target else False,
+                                  remove_dir=_remove, replace_dir=_replace_dir)
         reindex = reindex or (changed and _indexed_by_mtime(place))
     return reindex
 
@@ -1923,7 +1924,8 @@ def sync_league_mods(target: Path, wanted: bool) -> bool:
     is a league one, and beside no copy otherwise: they change the rules."""
     reindex = False
     for place in _copies(target):
-        changed = cpl.sync(place.parent, wanted and place == target)
+        changed = cpl.sync(place.parent, wanted and place == target,
+                           remove_dir=_remove, replace_dir=_replace_dir)
         reindex = reindex or (changed and _indexed_by_mtime(place))
     return reindex
 
@@ -1936,9 +1938,10 @@ def uninstall() -> bool:
     """
     removed = False
     for target in _copies(install_dir()):
-        if rival_mods.sync(target.parent, []) and _indexed_by_mtime(target):
+        if (rival_mods.sync(target.parent, [], remove_dir=_remove, replace_dir=_replace_dir)
+                and _indexed_by_mtime(target)):
             _drop_mod_index()
-        if cpl.sync(target.parent, False) and _indexed_by_mtime(target):
+        if cpl.sync(target.parent, False, remove_dir=_remove) and _indexed_by_mtime(target):
             _drop_mod_index()
         if player_mods.uninstall(target.parent, remove_dir=_remove):
             if _indexed_by_mtime(target):

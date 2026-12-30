@@ -476,8 +476,14 @@ def own_subscribed(workshop_dirs: "list[Path] | None" = None) -> Path | None:
     return None
 
 
+def _replace(source: Path, target: Path) -> None:
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(source, target)
+
+
 def sync(parent: Path, names: list[str], own: bool = False,
-         trial: "bool | str" = False) -> bool:
+         trial: "bool | str" = False, *, remove_dir=shutil.rmtree, replace_dir=_replace) -> bool:
     """Make `parent` hold exactly the named rival mods; True when anything changed.
 
     Each named mod is copied from its fetched source into
@@ -491,6 +497,9 @@ def sync(parent: Path, names: list[str], own: bool = False,
     played (`ai_fix_build`), which says whose files those were. `trial` adds
     this checkout's build under its own ID, whatever Steam keeps; `"levers"`
     puts the lever screen (`rivals/levers.py`) there instead.
+
+    `remove_dir` and `replace_dir` are the installer's (`install.py`), which
+    can write where macOS refuses a Terminal.
     """
     names = parse_names(names)
     for name in names:
@@ -506,7 +515,7 @@ def sync(parent: Path, names: list[str], own: bool = False,
     if parent.is_dir():
         for folder in sorted(parent.iterdir()):
             if folder.name.startswith(INSTALLED_PREFIX) and folder.name not in wanted:
-                shutil.rmtree(folder)
+                remove_dir(folder)
                 changed = True
     for folder, name in wanted.items():
         if name in (OWN_NAME, TRIAL_NAME):
@@ -521,11 +530,12 @@ def sync(parent: Path, names: list[str], own: bool = False,
             if target.is_dir() and {path.name: path.read_bytes()
                                     for path in target.iterdir() if path.is_file()} == built:
                 continue
-            if target.exists():
-                shutil.rmtree(target)
-            target.mkdir(parents=True)
-            for rel, data in built.items():
-                (target / rel).write_bytes(data)
+            with tempfile.TemporaryDirectory(prefix="civvis-rival-built-") as staging_dir:
+                copy = Path(staging_dir) / folder
+                copy.mkdir()
+                for rel, data in built.items():
+                    (copy / rel).write_bytes(data)
+                replace_dir(copy, target)
             changed = True
             continue
         mod = REGISTRY[name]
@@ -539,9 +549,7 @@ def sync(parent: Path, names: list[str], own: bool = False,
                                encoding="utf-8")
             if target.is_dir() and content_digest(target) == content_digest(copy):
                 continue
-            if target.exists():
-                shutil.rmtree(target)
-            shutil.copytree(copy, target)
+            replace_dir(copy, target)
             changed = True
         finally:
             shutil.rmtree(staging, ignore_errors=True)
