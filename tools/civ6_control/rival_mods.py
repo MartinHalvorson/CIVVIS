@@ -179,6 +179,14 @@ WORKSHOP_MODS: tuple[RivalMod, ...] = (
              digest="de3ec512ecd24e5b33ca1ff770a0c09178dfc43f5d8db7ebb86e6a56812a2e3e",
              release="v5.222 Beta (Workshop 2026-11-29)", workshop_id=3840533557, workshop_updated=1795991417,
              label="RHAI v5.222 Beta"),
+    # The Workshop serves one version of an item. By 2026-12-29 it held this one, so
+    # a host without a copy of v5.222 can only play this. It has the same mod ID:
+    # `names_for_ids` needs to be told which of the two a game asked for.
+    RivalMod(name="rhai-5-227", title="RomanHoliday's AI Rework v5.227 (RHAI)", kind="ai",
+             mod_id="7c2356d0-dec0-476d-9e7b-02d697dde6b2", modinfo="RHAI_V5_Beta.modinfo",
+             digest="2ba2c011271a677b7fa69ce0c7cb6f967b2b6171b066caa762a5f1b5da93cebc",
+             release="v5.227 Beta (Workshop 2026-12-30)", workshop_id=3840533557, workshop_updated=1798591712,
+             label="RHAI v5.227 Beta"),
     RivalMod(name="dootoon-ai-2024", title="Dootoon's AI 2024", kind="ai",
              mod_id="5d668ab2-38fd-400a-8784-7f1e3072c06f", modinfo="dootoon_AI_2024.modinfo",
              digest="7d48539c3fcabf393e935db382a804a3237dba762364a392beb7c04d47ae65ca",
@@ -557,9 +565,17 @@ def label_for_ids(ids) -> str | None:
     return " + ".join(sorted({labels[name] for name in names_for_ids(ids)})) or None
 
 
-def names_for_ids(ids) -> list[str]:
-    """Registry names for the mod ids a game reported active (case-insensitive)."""
-    by_id = {mod.mod_id.upper(): mod.name for mod in REGISTRY.values()}
+def names_for_ids(ids, asked=()) -> list[str]:
+    """Registry names for the mod ids a game reported active (case-insensitive).
+
+    Two releases of one mod share its id. The one in `asked` (what the game was
+    started with) is the answer; without it, the release pinned first."""
+    by_id: dict[str, str] = {}
+    for mod in REGISTRY.values():
+        by_id.setdefault(mod.mod_id.upper(), mod.name)
+    for name in asked or ():
+        if name in REGISTRY:
+            by_id[REGISTRY[name].mod_id.upper()] = name
     by_id[OWN_MOD_ID.upper()] = OWN_NAME
     by_id[TRIAL_MOD_ID.upper()] = TRIAL_NAME
     return sorted({by_id[str(mod_id).upper()] for mod_id in ids or []
@@ -567,7 +583,7 @@ def names_for_ids(ids) -> list[str]:
 
 
 def known_ids() -> list[str]:
-    return sorted([OWN_MOD_ID, TRIAL_MOD_ID, *(mod.mod_id for mod in REGISTRY.values())])
+    return sorted({OWN_MOD_ID, TRIAL_MOD_ID, *(mod.mod_id for mod in REGISTRY.values())})
 
 
 def main(argv: list[str] | None = None) -> int:

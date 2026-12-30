@@ -161,7 +161,7 @@ from hotseat_rating_profiles import ratings_for_setup  # noqa: E402
 import lane_force  # noqa: E402
 from civ6_control import gamelock, launcher, operator_presence, popup_clear, watch  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
-from civ6_control import player_mods, rival_mods  # noqa: E402
+from civ6_control import cpl, player_mods, rival_mods  # noqa: E402
 from civ6_control import screen_free  # noqa: E402
 from civ6_control import workshop  # noqa: E402
 from civ6_control.orders import mod_path, reset_orders_db  # noqa: E402
@@ -783,6 +783,8 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
     # their own deciders whatever the database says.
     settings.rival_mods = list(getattr(args, "rival_mods", None) or [])
     config = play.build_config(settings)
+    if getattr(args, "league", None):
+        config["League"] = args.league
     civvis_seats = getattr(args, "civvis_seats", None)
     slots = civvis_slots_of(args) if civvis_seats else None
     seats = jack_seats(args.players, civvis_seats, firaxis_of(args), slots)
@@ -2565,7 +2567,7 @@ TABLE = "table.json"
 #: command, `--resume` too, so a flag here is not always a person's choice.
 SAVE_OWN = ("players", "map", "map_size", "speed", "difficulty", "rival_difficulty", "leader",
             "victories_off", "agent_cheat_level", "firaxis_cheat_level", "rival_mods",
-            "free_for_all", "civvis_slots")
+            "free_for_all", "civvis_slots", "league")
 #: What the first run chose for the game: brought back unless asked again.
 CHOICES = ("name", "agents", "civvis_seats", "firaxis_seats", "auto_human", "victory", "max_turns",
            "save_every", "no_cover", "keep_handover", "cover_sound", "no_cover_timer",
@@ -2632,6 +2634,7 @@ def settings_from_config(config: dict) -> dict:
         "victories_off": list(config.get("VictoriesOff") or []),
         "rival_mods": list(config.get("RivalMods") or []),
         "free_for_all": bool(config.get("HotseatFreeForAll")),
+        "league": config.get("League"),
         "name": config.get("HotseatPersonName") or None,
         "agents": [agents[seat] for seat in ordered_agent_seats] or None,
         "victory": config.get("VictoryLane"),
@@ -4124,7 +4127,7 @@ class Monitor:
         reported = event.get("rival_mods")
         if not isinstance(reported, list):
             return
-        self.rival_mods_active = rival_mods.names_for_ids(reported)
+        self.rival_mods_active = rival_mods.names_for_ids(reported, self.args.rival_mods)
         drift = play.rival_mods_drift(event, self.args)
         if drift:
             if self.setup_fault is None:
@@ -4254,6 +4257,7 @@ def table_record(monitor: Monitor, args: argparse.Namespace, seats: list[int],
         "rival_mods": sorted(getattr(args, "rival_mods", None) or []),
         "rival_mods_active": monitor.rival_mods_active,
         "free_for_all": bool(getattr(args, "free_for_all", False)),
+        **({"league": args.league} if getattr(args, "league", None) else {}),
         "setup_fault": monitor.setup_fault,
         "seat_stalls": monitor.seat_stalls,
         # What the CIVVIS seats played: the live ladder's genes or the stock
@@ -6098,6 +6102,7 @@ def ready_scripted_table(args: argparse.Namespace, parser: argparse.ArgumentPars
     refuse_if(read_people_flags(args))
     seat_the_table(args)
     refuse_if(read_rival_mods(args))
+    refuse_if(league_problem(args))
     check_cheat_levels(args)
     refuse_a_second_harness()
 
@@ -6253,6 +6258,15 @@ def read_rival_mods(args: argparse.Namespace) -> str | None:
         if why:
             return why
     return None
+
+
+def league_problem(args: argparse.Namespace) -> str | None:
+    """Why `--league` cannot be played here, or None."""
+    if not getattr(args, "league", None):
+        return None
+    if not getattr(args, "civvis_seats", None):
+        return "--league is for an unattended table (--civvis-seats or --self-play)"
+    return cpl.problem()
 
 
 def attached_table(config: dict) -> tuple[int, int | None]:
@@ -6555,6 +6569,7 @@ def follow_installed_game(args: argparse.Namespace, config: dict) -> None:
     args.victories_off = list(config.get("VictoriesOff") or [])
     args.rival_mods = list(config.get("RivalMods") or [])
     args.free_for_all = bool(config.get("HotseatFreeForAll"))
+    args.league = config.get("League")
     args.agent_cheat_level = settings["agent_cheat_level"]
     args.firaxis_cheat_level = settings.get("firaxis_cheat_level")
     args.rival_difficulty = settings.get("rival_difficulty")

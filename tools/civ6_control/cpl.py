@@ -79,6 +79,18 @@ RELEASES = (
             "ee75271edb8739015616cce2996e391bbeb5f1d9be1eae1743837eb693b02a6f"),
 )
 PRESETS = {"ffa": 2, "premier": 4}
+#: The league table of the Hot Seat series (`civ6_hotseat.py --league ffa`): the
+#: lobby is MPH's own free-for-all preset, the rules are BBG's and the maps BBM's.
+#: BBG Expanded stays out: its art crashed repeated Mac games (`docs/CIV6_LAB.md`),
+#: and it adds leaders that neither our deciders nor RHAI know.
+HOTSEAT_MODS = ("BetterBalancedGame", "BetterBalancedStarts", "MultiplayerHelper")
+#: The folder name prefix of an installed copy, beside CIVVIS Control. Only
+#: folders with this prefix are ever written or removed.
+INSTALLED_PREFIX = "CivvisLeague_"
+#: What a table sets for itself, so the preset does not (`_frontend_defaults_xml`).
+TABLE_OWN = {"MAP_SIZE", "GAME_TURN_LIMIT"}
+#: Preset values that name a type: the game stores their hash.
+_TYPE_NAME = re.compile(r"(?:ERA|MAPSIZE|TURNLIMIT)_[A-Z_]+")
 
 
 def cache() -> Path:
@@ -158,6 +170,66 @@ def stage(root: Path, mods: Path) -> dict:
         info = release.verify(dest)
         info.write_text(enabled_by_default(info.read_text(encoding="utf-8-sig")), encoding="utf-8")
     return receipt
+
+
+def problem() -> str | None:
+    """Why this host cannot install the league table's mods, or None when it can."""
+    for release in RELEASES:
+        if release.repository in HOTSEAT_MODS:
+            try:
+                release.verify(cache() / release.repository)
+            except (OSError, ValueError, ET.ParseError) as why:
+                return f"{why} Run `python3 -m tools.civ6_control.cpl fetch`."
+    return None
+
+
+def lobby_rows(name: str, ruleset: str) -> str:
+    """MPH's preset as configuration rows that apply when the ruleset is chosen.
+
+    MPH offers its preset list in network lobbies only (`SupportsHotSeat="0"` on
+    `MPH_PRESET`, configuration/Config.xml), so a Hot Seat table cannot pick it.
+    These rows write the same values the preset would.
+    """
+    rows = []
+    for group, values in preset(cache() / "MultiplayerHelper", name).items():
+        for key, value in sorted(values.items()):
+            if key in TABLE_OWN or isinstance(value, list):
+                continue
+            hashed = ' Hash="1"' if _TYPE_NAME.fullmatch(value) else ""
+            rows.append(f'\t\t<Row SourceGroup="Game" SourceId="RULESET" SourceValue="{ruleset}" '
+                        f'TargetGroup="{group}" TargetId="{key}" TargetValue="{value}"{hashed} Static="1"/>\n')
+    return "".join(rows)
+
+
+def sync(parent: Path, wanted: bool) -> bool:
+    """The league mods beside CIVVIS Control in `parent`, or none of them.
+
+    True when a folder changed. A copy holds the pinned files with the mod
+    switched on; one already right is left alone (BBM is 420 MB)."""
+    folders = {INSTALLED_PREFIX + name: name for name in HOTSEAT_MODS} if wanted else {}
+    changed = False
+    if parent.is_dir():
+        for folder in sorted(parent.iterdir()):
+            if folder.name.startswith(INSTALLED_PREFIX) and folder.name not in folders:
+                shutil.rmtree(folder)
+                changed = True
+    for release in RELEASES:
+        target = parent / (INSTALLED_PREFIX + release.repository)
+        if target.name not in folders:
+            continue
+        source = release.verify(cache() / release.repository)
+        with tempfile.TemporaryDirectory(prefix="civvis-league-") as stage_dir:
+            copy = Path(stage_dir) / target.name
+            shutil.copytree(source.parent, copy)
+            info = copy / source.name
+            info.write_text(enabled_by_default(info.read_text(encoding="utf-8-sig")), encoding="utf-8")
+            if target.is_dir() and content_digest(target) == content_digest(copy):
+                continue
+            if target.exists():
+                shutil.rmtree(target)
+            shutil.copytree(copy, target)
+            changed = True
+    return changed
 
 
 def main(argv=None) -> None:

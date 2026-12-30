@@ -48,7 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import civ6_env as env  # noqa: E402
-from civ6_control import lua_names, player_mods, rival_mods  # noqa: E402
+from civ6_control import cpl, lua_names, player_mods, rival_mods  # noqa: E402
 
 MOD_SOURCE = Path(__file__).resolve().parent / "mod"
 MOD_NAME = "CivvisControl"
@@ -295,6 +295,12 @@ def _frontend_defaults_xml(source: str, config: dict) -> str:
             "</GameInfo>",
             f"\t<MapSizes>\n\t\t<Update>\n\t\t\t<Where MapSizeType=\"{xml_escape(size)}\"/>\n"
             f"\t\t\t<Set DefaultPlayers=\"{majors}\"/>\n\t\t</Update>\n\t</MapSizes>\n</GameInfo>", 1)
+
+    # `--league`: the lobby switches of a CPL table (no Barbarians, what may be
+    # traded, which alliances exist, resources and starts), from MPH's preset.
+    if config.get("League"):
+        rendered = rendered.replace("\t</ConfigurationUpdates>",
+                                    cpl.lobby_rows(config["League"], ruleset) + "\t</ConfigurationUpdates>", 1)
 
     unresolved = re.findall(r"CIVVIS_DEFAULT_[A-Z_]+", rendered)
     if unresolved:
@@ -1784,6 +1790,8 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
     """
     target = install_dir(config)
     rivals = rival_mods.parse_opponents(config.get("RivalMods"))
+    if config.get("League") and person_facing(config):
+        raise SystemExit("League is for an unattended table's install, not a game a person plays")
     if rivals and person_facing(config):
         raise SystemExit("RivalMods is for an unattended run's install, not a game a person plays")
     # Our own mod is built or subscribed, not fetched: `own` below installs it.
@@ -1860,7 +1868,8 @@ def install(config: dict, *, drop_index: bool = True) -> Path:
             raise
     rivals_reindex = sync_rival_mods(target, rivals, own, trial)
     companion_reindex = sync_player_mods(target, companion)
-    if drop_index and (_indexed_by_mtime(target) or rivals_reindex or companion_reindex):
+    league_reindex = sync_league_mods(target, bool(config.get("League")))
+    if drop_index and (_indexed_by_mtime(target) or rivals_reindex or companion_reindex or league_reindex):
         _drop_mod_index()
     return target
 
@@ -1909,6 +1918,16 @@ def sync_rival_mods(target: Path, names: list[str], own: bool = False,
     return reindex
 
 
+def sync_league_mods(target: Path, wanted: bool) -> bool:
+    """The CPL league's mods (`cpl.HOTSEAT_MODS`) beside `target` when the table
+    is a league one, and beside no copy otherwise: they change the rules."""
+    reindex = False
+    for place in _copies(target):
+        changed = cpl.sync(place.parent, wanted and place == target)
+        reindex = reindex or (changed and _indexed_by_mtime(place))
+    return reindex
+
+
 def uninstall() -> bool:
     """Remove the mod wherever it is; False when it was nowhere.
 
@@ -1918,6 +1937,8 @@ def uninstall() -> bool:
     removed = False
     for target in _copies(install_dir()):
         if rival_mods.sync(target.parent, []) and _indexed_by_mtime(target):
+            _drop_mod_index()
+        if cpl.sync(target.parent, False) and _indexed_by_mtime(target):
             _drop_mod_index()
         if player_mods.uninstall(target.parent, remove_dir=_remove):
             if _indexed_by_mtime(target):
