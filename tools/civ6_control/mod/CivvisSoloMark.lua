@@ -1445,8 +1445,10 @@ end
 --
 -- The turn of a computer's seat ends by itself when a session it is in closes, so this one
 -- opens a talk with another rival, met or not, lets go of the seat and closes the talk,
--- both in the same update. City-states do not talk. Whatever stands in the way leaves the turn to End Turn (`press`),
--- and so does `CivvisSoloSwitch`, which only a test sets, to compare the two on one build.
+-- both in the same update. City-states do not talk. The only rival in a duel opens the talk
+-- with itself, which works as well. Whatever stands in the way leaves the turn to End Turn
+-- (`press`), and so does `CivvisSoloSwitch`, which only a test sets, to compare the two on
+-- one build.
 --
 -- For that moment Civ VI's own AI has the seat. It has no plans (CivvisSolo.sql) and no
 -- moves, and left cities, cards and 5,000 gold alone, but it spends a Governor title that
@@ -1489,17 +1491,20 @@ local function trusted(open)
 	return ok and fine and open.turn >= (wary[open.seat] or 0);
 end
 local function partner(open)
-	local best, rank = nil, 0;
+	local best, rank, alone = nil, 0, true;
 	local met = Players[open.seat]:GetDiplomacy();
 	for _, id in ipairs(PlayerManager.GetAliveMajorIDs()) do
-		if id ~= open.seat and id ~= open.person and DiplomacyManager.FindOpenSessionID(open.seat, id) == nil then
-			-- With two rivals the only other one can be marked for the next turn.
-			local free = not Players[id]:IsHuman() and PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_COMPUTER;
-			local worth = (free or id == open.marked) and (met:HasMet(id) and 2 or 0) + (free and 2 or 1) or 0;
-			if worth > rank then best, rank = id, worth; end
+		if id ~= open.seat and id ~= open.person then
+			alone = false;
+			if DiplomacyManager.FindOpenSessionID(open.seat, id) == nil then
+				-- With two rivals the only other one can be marked for the next turn.
+				local free = not Players[id]:IsHuman() and PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_COMPUTER;
+				local worth = (free or id == open.marked) and (met:HasMet(id) and 2 or 0) + (free and 2 or 1) or 0;
+				if worth > rank then best, rank = id, worth; end
+			end
 		end
 	end
-	return best;
+	return alone and open.seat or best;
 end
 --
 -- Civ VI has crashed in `FindOpenSessionID` and `GetSessionInfo` just after a session

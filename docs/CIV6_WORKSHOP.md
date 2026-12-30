@@ -1603,13 +1603,14 @@ Saves are ordinary Single Player saves.
    moves. The turn of a computer's seat ends by itself when a diplomacy
    session it is in closes, so the mod opens one between this rival and
    another, removes the rival's mark and closes the session in the same
-   update. The local player never changes, so nothing is redrawn or hidden.
+   update. The only rival in a duel opens the session with itself. The local
+   player never changes, so nothing is redrawn or hidden.
    While the mark is off, Civ VI's own AI has the seat. It spends a spare
    Governor title and places an idle Governor. A rival with either ends its
    turn with the switch described next. So does one with a denouncement for
-   another rival (only the local player can send it), and the only rival in
-   a duel. Civ VI also moves a Governor who was already placed now and
-   then. The Governor stays in the new city.
+   another rival (only the local player can send it). Civ VI also moves a
+   Governor who was already placed now and then. The Governor stays in the
+   new city.
    If the turn is still open after a second, the mod marks the seat again
    and uses the switch, and does so for that rival's next 2 turns, then 4,
    8 and up to 32 if it happens again.
