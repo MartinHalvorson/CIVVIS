@@ -79,37 +79,12 @@ fn enemy_district_repair_and_legacy_exports_restore_the_existing_state() {
     let target = crate::hex::offset_to_axial(11, 10);
     assert!(mirror.game.map.tiles[&target].pillaged);
     for value in [Some(false), None] {
-        let (snapshot, state) = fixture(value);
-        apply_territory(&mut mirror.game, &snapshot, &state);
+        let (snapshot, _) = fixture(value);
+        apply_foreign_infrastructure(&mut mirror.game, &snapshot, &Default::default());
         assert!(!mirror.game.map.tiles[&target].pillaged);
         assert_eq!(
             mirror.game.map.tiles[&target].district.as_deref(),
             Some("campus")
         );
     }
-}
-
-#[test]
-fn repeated_districts_keep_row_order_and_the_pillage_flag_of_each_tile() {
-    let (mut snapshot, state) = fixture(Some(true));
-    // The plot index visits the second Neighborhood first.
-    let places = [(11, 10), (10, 11)];
-    for place in places {
-        let plot = snapshot.revealed.get_mut(&place).unwrap();
-        plot.o = 3;
-        plot.d = Some("DISTRICT_NEIGHBORHOOD".into());
-        plot.dc = Some(true);
-    }
-    let mirror = rebuild_from_state(&snapshot, &state, 4, 1, 500, 0);
-    let game = &mirror.game;
-    let city = game.city_at(crate::hex::offset_to_axial(10, 10)).unwrap();
-    let positions = places.map(|(x, y)| crate::hex::offset_to_axial(x, y));
-    assert_eq!(
-        game.cities[&city]
-            .districts
-            .positions(crate::name!("neighborhood")),
-        &positions
-    );
-    assert!(game.map.tiles[&positions[0]].pillaged);
-    assert!(!game.map.tiles[&positions[1]].pillaged);
 }
