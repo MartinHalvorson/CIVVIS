@@ -14962,6 +14962,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 	if governors ~= nil then
 		governor_points = try(function() return governors:GetGovernorPoints(); end);
 		governor_points_spent = try(function() return governors:GetGovernorPointsSpent(); end);
+		CivvisFrames.titles = governor_points;
 		-- `GetGovernorList` returns two values. The generic `try` helper deliberately
 		-- retains only one, so preserve the shipped API's full return tuple here.
 		local okList, hasGovernors, appointed = pcall(function()
@@ -38309,6 +38310,7 @@ CivvisFrames.reset = function()
 	CivvisFrames.reason = nil;
 	CivvisFrames.requested = false;
 	CivvisFrames.contact = nil;
+	CivvisFrames.titled = nil;
 	-- True once the turn declined its next frame: `settleTurn` is called
 	-- again on every later tick of the turn (blockers, end-turn retries),
 	-- and the sweep must not run on each of them.
@@ -38593,6 +38595,12 @@ CivvisFrames.observe = function(player, pid, turn)
 	-- which with five rivals it is for about the first 40 turns.
 	CivvisFrames.costly = cfg.SoloEmbedded == true and CivvisFrames.current > 0
 		and CivvisSolo.channel.costly(turn);
+	-- A tribal village can hand a rival a Governor Title after its last look. Unspent, it
+	-- ends the turn by the switch (CivvisSoloMark.lua, `governed`): Norway, turn 51 of a
+	-- Windows game of 2026-12-30, 3.5 s and once 16 s. So a title the last board did not
+	-- have earns one more look. One the planner has seen and kept does not.
+	CivvisFrames.titled = cfg.SoloSeat == true and type(CivvisFrames.titles) == "number"
+		and (tonumber(try(function() return player:GetGovernors():GetGovernorPoints(); end)) or 0) > CivvisFrames.titles;
 	return true;
 end;
 
@@ -38611,6 +38619,9 @@ CivvisFrames.why = function()
 	end
 	if current < CivvisFrames.replanMax() and CivvisFrames.requested then
 		return "air_assault";
+	end
+	if current <= CivvisFrames.replanMax() and CivvisFrames.titled then
+		return "title";
 	end
 	-- One frame past the cap: a rival is often met by the cap's last move. A
 	-- gift goes out on the mission's frame, so its ask may need one more.
@@ -38760,7 +38771,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 			or (CivvisFrames.pendingSpend and not CivvisFrames.spendingSettled(pid))
 			or (CivvisFrames.pendingCities and not CivvisFrames.citiesSettled(player, pid, turn))
 			or (CivvisFrames.departures and not CivvisFrames.departuresSettled(player, turn)) then
-		if reason == "revealed" or reason == "air_assault" or reason == "contact" then
+		if reason == "revealed" or reason == "air_assault" or reason == "contact" or reason == "title" then
 			CivvisFrames.heldFrameReason = reason;
 		end
 		return false;
@@ -38784,6 +38795,7 @@ CivvisFrames.begin = function(player, pid, turn, requestedReason, observeAfterSe
 	awaiting.frame = CivvisFrames.current;
 	CivvisFrames.requested = false;
 	CivvisFrames.contact = nil;
+	CivvisFrames.titled = nil;
 	awaiting.done, awaiting.carriedOut = false, nil;
 	awaiting.polls = 0;
 	awaiting.peekWake = false;

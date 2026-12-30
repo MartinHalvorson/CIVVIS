@@ -381,6 +381,48 @@ CivvisControlConfig.ReplanFrames = nil
 check("without replan frames a contact opens nothing", frames.wanted(), false)
 frames.reset()
 
+-- 8. A tribal village hands a rival a Governor Title after its last look. Unspent it
+-- ends the turn by the switch, so it opens one more frame, past the cap too.
+do
+	local cfg, points = CivvisControlConfig, 1
+	local rival = setmetatable({ GetGovernors = function()
+		return { GetGovernorPoints = function() return points end, GetGovernorPointsSpent = function() return 1 end,
+			GetGovernorList = function() return false, {} end }
+	end }, { __index = player })
+	-- The whole board needs a whole host, so take the lines of `exportState` that read titles.
+	local file = assert(io.open(here .. "/CivvisControlAgent.lua"))
+	local source = file:read("*a"):gsub("\r", ""); file:close()
+	local piece = assert(source:match("(local governor_points, .-CivvisFrames%.titles = governor_points;)"))
+	local export = assert(loadstring("local player, try = ...; " .. piece .. " end"))
+	local function board() export(rival, function(read) return read() end) end
+	local function look(current)
+		frames.reset()
+		frames.current = current
+		frames.observe(rival, PID, 12)
+		return frames.why()
+	end
+	cfg.ReplanFrames, cfg.SoloSeat = 2, true
+	frames.titles = nil
+	board()
+	check("the board keeps its count of titles", frames.titles, 1)
+	look(0) -- the plots the earlier cases revealed are news once
+	check("no new title: no frame", look(0), nil)
+	points = 2
+	check("a title after the board opens a frame", look(0), "title")
+	check("...one past the cap", look(2), "title")
+	check("...and not two", look(3), nil)
+	look(2)
+	beginFrame(12)
+	check("the title frame opened", has(lastEvent("replan_frame"), '"reason":"title"'), true)
+	check("...and is spent", frames.titled, nil)
+	board()
+	check("a title the planner has seen opens nothing", look(1), nil)
+	points, cfg.SoloSeat = 3, nil
+	check("other modes keep their frames", look(0), nil)
+	cfg.ReplanFrames, frames.titles = nil, nil
+	frames.reset()
+end
+
 -- Production repair uses the same stamped handshake even after combat frames
 -- have reached their cap, and never spends unbounded time on an empty queue.
 local function upvalue(fn, wanted)
