@@ -5896,6 +5896,10 @@ pub struct AdvancedAi {
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
     // ---- append: e-f ------------------------------------------------
+    /// `friendship-asks-the-embattled`: a cold rival at war with another
+    /// person is asked for a friendship every few turns. See
+    /// `advanced/friendship_asks_the_embattled.rs`. Off by default.
+    friendship_asks_the_embattled: bool,
     /// Opt-in gene `every-plaza-seats-the-ministry`: every lane's Plaza takes
     /// the Foreign Ministry (3 Diplomatic Favor a turn) as its second tier.
     /// See `advanced/plaza_serves_the_scientist_2.rs`.
@@ -10253,6 +10257,9 @@ mod apostle_evangelizes_unspent;
 /// and a religious unit steps out of a raider's reach. Two opt-in genes; see
 /// `advanced/missionary_field.rs`.
 mod apostle_evasion;
+/// `friendship-asks-the-embattled`: see
+/// `advanced/friendship_asks_the_embattled.rs`.
+mod friendship_asks_the_embattled;
 /// `friendship-asks-the-neutral`: see
 /// `advanced/friendship_asks_the_neutral.rs`.
 mod friendship_asks_the_neutral;
@@ -11937,6 +11944,7 @@ impl AdvancedAi {
             disrupt_from_the_first_landing: false,
             defender_gold_outlasts_the_full_garrison: false,
             // ---- append: e-f ----------------------------------------
+            friendship_asks_the_embattled: false,
             exalted_goddess_buys_the_coastal_guard: false,
             exalted_goddess_guard_bought: BTreeMap::new(),
             faith_bank_raises_the_chapel: false,
