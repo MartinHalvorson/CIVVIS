@@ -2081,6 +2081,22 @@ With every victory open the mod sends LeapOfFaith to a duel instead, which won 3
 Playing for Culture it won 47, within chance, and for Science 11, so it stays a crusader. All of this is
 simulated.
 
+**At Standard speed only the duel rule is shown to help.** The rules above that send a rival of the mod
+to another victory were all chosen and confirmed at Online speed. On 2026-12-29, 340 new maps were played
+at Standard speed with and without all of them, Religious Victory off, half on Deity and half on Prince,
+against the same stand-in for the person:
+
+| Players | Maps | The person's stand-in wins |
+|---|---:|---:|
+| 2 | 60 | 59 -> **48** |
+| 3 and 4 | 120 | 80 -> **82** |
+| 6 | 60 | 24 -> **25** |
+| 8 and 10 | 100 | 39 -> **37** |
+
+Nowhere did the stand-in win more than chance allows, so the rules stay on at every speed. But the large
+gain with three and four players at Online speed did not show here, and SwingVote itself won 15 games
+without the rules and 13 with them. These are few games and simulated.
+
 **A city left open is taken, by you or by anyone else.** A rival on Science, Culture or
 Diplomacy builds no army for a war, but it has soldiers, and it uses them on a neighbour's
 city of three or more citizens that they can take as they stand
