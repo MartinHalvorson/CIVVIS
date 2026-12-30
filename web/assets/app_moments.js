@@ -822,11 +822,10 @@ function gameStatsMarkup(st) {
       points: Number(player.score) || 0, wonders: player.wonder_count ?? 0,
       population: player.population ?? 0, held: player.cities ?? 0,
       // A watched table is a contest between Civ AI Agents, so the key names
-      // the strategy that played each civilization and its rating. Its whole
-      // name and its playbook are in the hover.
-      by: SPEC && player.ai_username ? [player.ai_username.replace(/^(CIVVIS|Firaxis) (?=.)/, ""),
-        playerHudEloValue(player) === null ? "" : playerEloLabel(player)].filter(Boolean).join(" ") : "",
-      whole: SPEC && player.ai_username ? seatPlayerName(player) : "",
+      // the one that played each civilization, in full as everywhere. Its
+      // rating and its playbook are in the hover.
+      by: SPEC && player.ai_username ? seatPlayerName(player) : "",
+      rated: SPEC && player.ai_username && playerHudEloValue(player) !== null ? `, Elo ${playerEloLabel(player)}` : "",
       blurb: SPEC && player.ai_username && typeof seatStrategyBlurb === "function" ? seatStrategyBlurb(player) : "",
       out: player.alive === false && played >= 0 && played < last ? stats.turns[played] : null};
   }).sort((a, b) => b.won - a.won || b.points - a.points || a.id - b.id);
@@ -842,7 +841,7 @@ function gameStatsMarkup(st) {
   const fmtInt = n => GAME_STATS_WHOLE ? GAME_STATS_WHOLE.format(n) : String(n);
   const count = (n, one, many) => `${fmtInt(n)} ${n === 1 ? one : many}`;
   const key = rows.map(row => {
-    const about = [`${row.civ}${row.whole ? `, played by ${row.whole}` : ""}`, row.blurb,
+    const about = [`${row.civ}${row.by ? `, played by ${row.by}${row.rated}` : ""}`, row.blurb,
       `Score ${fmtInt(Math.round(row.points))}, ${count(row.held, "city", "cities")}, ${fmtInt(row.population)} Population, ${
         count(row.wonders, "wonder", "wonders")}`].filter(Boolean).join("\n");
     return `<span class="gs-key" data-player="${row.id}" title="${escapeAttr(about)}"><i style="--c:${row.color}"></i>${escapeAttr(row.civ)}${

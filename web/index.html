@@ -3728,6 +3728,7 @@
     #winner .game-stats-plot { flex: none; height: 130px; margin-top: auto; }
   }
   @media (max-width: 640px) {
+    .gs-key .gs-by { display: none; }
     #winner .game-stats-grid { grid-template-columns: repeat(min(var(--gs-cols, 2), 2), minmax(0, 1fr)); }
   }
   @media (max-width: 359px) {
@@ -3739,18 +3740,18 @@
     text-align: left; font: 600 12px/1.35 var(--font-ui);
   }
   .game-stats-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-bottom: 8px; color: #cbd3ce; }
-  .game-stats-key { flex: 1; display: flex; flex-wrap: wrap; gap: 4px 16px; min-width: 0; font-weight: 700; }
+  .game-stats-key { flex: 1; display: flex; flex-wrap: wrap; gap: 3px 16px; min-width: 0; font-weight: 700; }
   .game-stats i { display: inline-block; width: 14px; height: 3px; margin-right: 5px; vertical-align: middle; border-radius: 2px; background: var(--c); }
   .game-stats i.gs-dashed { border-radius: 0; background: repeating-linear-gradient(90deg, var(--c) 0 4px, transparent 4px 7px); }
-  .gs-key { white-space: nowrap; cursor: default; }
+  .gs-key { max-width: 100%; cursor: default; overflow-wrap: anywhere; }
   .gs-key small { margin-left: 5px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .gs-key .gs-by { color: #9aa49f; }
   .gs-key .gs-won { color: var(--gold-bright); }
   .gs-key .gs-out { color: var(--muted); }
   .gs-faded { opacity: .16; }
   .gs-key.gs-faded { opacity: .45; }
-  /* A long table's key has room for its civilizations; who played each is in
-     the hover. */
+  /* A long table's key, like a phone's, has room for its civilizations; who
+     played each is in the hover. */
   .game-stats-many .gs-key .gs-by { display: none; }
   .game-stats-log { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
   .game-stats-log input { width: auto; margin: 0; }

@@ -6453,7 +6453,7 @@ for (const count of [2, 4, 6, 12]) {
   eq(gameStatsView.rows.map(row => row.id), [1, ...Array.from({length: count}, (_, i) => count - 1 - i).filter(id => id !== 1)],
     "the winner first, then by score");
   eq(markup.split('<span class="gs-key"').length - 1, count, "the key names each civilization once");
-  expect(markup.includes('<small class="gs-by">Agent1 1101</small>'), "the agent and its rating are not named");
+  expect(markup.includes('<small class="gs-by">Agent1</small>') && markup.includes("Civ 1, played by Agent1, Elo 1101"), "the agent and its rating are not named");
   eq(markup.split('<small class="gs-won">Winner</small>').length - 1, 1, "the winner is marked once");
 }
 expect(gameStatsMarkup(world(6, 120, true)).includes('<small class="gs-out">Out on turn 61</small>'), "a fallen civilization's last turn");
