@@ -817,3 +817,35 @@ rule in the group for the paired test. No single rule reached the separate
 test threshold of z ≥ 4. The strongest signal, `tower-assault`, had z = 3.08.
 The paired result measures all nine together. It cannot tell us what any
 one of them would do on its own.
+
+## Do any of the unused rules help Science at Deity? (2026-12-29)
+
+**Keep the current list.** Forty unused rules that touch Science, growth or
+Production were drawn at random over the live Science seat's list, on 1,200
+`deity-no-diplo` games (`f76ab7795f`, seeds from 994000000, `--p-on 0.5`). The
+seat won 94. The four best were then played on fresh maps, two blocks of 150 a
+table, each against the current list:
+
+| Added | Table | Wins before and after, of 300 | Status |
+|---|---|---:|---|
+| all four | `deity-no-diplo` | 22 to 29 | `confirmed-helps` |
+| all four | `rhai-5-live-science` | 145 to 139 | sign-flip |
+| `science-seat-appoints-pingala-first` | `rhai-5-live-science` | 139 to 152 | `confirmed-helps` |
+| `science-seat-appoints-pingala-first` | `deity-no-diplo` | 25 to 19 | sign-flip |
+
+The four are `science-seat-appoints-pingala-first`, `builder-supply-floor`,
+`science-feudalism-for-builders` and `campus-adjacency-threshold`. Both
+additions help on one table and not on the other, so neither goes on. The best of
+forty rules that do nothing reads about z = 2.2; the best here read 2.4.
+
+**One rule should stay off whatever else changes:**
+`science-campus-and-library-pass-the-claims` cost 4.9 points of wins (z -3.2)
+and 30 Production at turn 100 (z -7.9).
+
+Giving a Science city's district slot to its Campus before the Diplomatic
+Quarter was tried as well. It gained 13 of 150 `rhai-5-live-science` maps and
+lost 13, and was not merged.
+
+**Which victory the seat plays for matters far more than any of these.** On
+`deity-no-diplo` the seat without a bonus won 40 of 96 games on Religion and 2 on
+Science. With Emperor's bonuses it is the other way round, 26 and 90 (#12811).
