@@ -196,6 +196,73 @@ for seed = 1, 60 do
 end
 assert(compared == 60 and closedMenus > 5, 'the comparison met empty menus: ' .. closedMenus)
 
+-- Without a Trader that could leave, a survey serves this turn's later looks and
+-- the next two turns. With one, or with another city of ours, it is asked anew.
+do
+    wall, broken = 1000, nil
+    local player = world(4, 6, 6)
+    local traders, routes = 0, 0
+    GameInfo = { Units = { [7] = { MakeTradeRoute = true }, [8] = {} } }
+    local plain = player.GetCities
+    player.GetUnits = function()
+        local units = { { GetType = function() return 8 end } }
+        for n = 1, traders do units[n + 1] = { GetType = function() return 7 end } end
+        return { Members = function() return ipairs(units) end }
+    end
+    player.GetTrade = function() return { GetOutgoingRouteCapacity = function() return 3 end,
+        GetInternationalYieldModifier = function() return 1 end } end
+    local running = {}
+    for _, city in player:GetCities():Members() do
+        city.GetTrade = function() return { GetOutgoingRoutes = function() return running end } end
+        break
+    end
+    local turn = 88
+    -- What one look asks and learns.
+    local function look()
+        local open = { seat = 0, turn = turn, panning = false }
+        ExposedMembers = { CivvisSoloOpen = open }
+        local cities, answer = rows(player), nil
+        asked = 0
+        local done = CivvisTiles.openBoard(function()
+            CivvisK.readAhead(player)
+            answer = CivvisK.routeOptions(player, 0, cities, running)
+        end, player, 0, turn)
+        while not done do
+            open.readSlice = nil
+            CivvisTiles.pollBoard()
+            done = CivvisTiles.openBoard(nil, player, 0, turn)
+        end
+        return asked, text(answer, cities)
+    end
+    CivvisK.keptSurvey = {}
+    local first, told = look()
+    assert(first > 0, 'the first look asks')
+    for later = 0, 2 do
+        turn = 88 + later
+        local again, same = look()
+        assert(again == 0 and same == told, 'turn ' .. turn .. ' asked ' .. again)
+    end
+    turn = 91
+    assert(look() == first and look() == 0, 'the third turn asks again, once')
+    traders = 1
+    assert(look() == first and look() == first, 'a Trader that can leave gets the offers of the moment')
+    running[1] = {}
+    assert(look() == 0, 'one on its route does not')
+    turn = 90
+    assert(look() == first, 'an earlier save asks again')
+    local count = 0
+    player.GetCities = function(self)
+        local all, fewer = plain(self), {}
+        for _, city in all:Members() do fewer[#fewer + 1] = city end
+        fewer[#fewer] = nil
+        return { Members = function() return ipairs(fewer) end, FindID = function(_, id) return all:FindID(id) end }
+    end
+    count = look()
+    assert(count > 0 and count < first, 'a lost city asks again')
+    player.GetUnits = function() error('no units') end
+    assert(look() == count and look() == count, 'unknown Traders ask every time')
+end
+
 -- A large world takes several draws, and its board comes in a draw of its own.
 wall, broken = 1000, nil
 local big = world(7, 12, 12)

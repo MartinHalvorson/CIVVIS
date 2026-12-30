@@ -10918,15 +10918,25 @@ end
 -- build and buy (about 2 ms a city at turn 88). Orders wait for the board, so
 -- nothing of ours changes in between. Runs inside `CivvisTiles.openBoard`; where
 -- that could not make a thread, the board reads everything itself as before.
+CivvisK.keptSurvey = {};
 function CivvisK.readAhead(player)
 	local read = CivvisTiles.reading;
 	if read == nil then return; end
-	local cities, active = {}, 0;
+	local cities, active, idle = {}, 0, true;
 	local listed = pcall(function()
 		for _, city in player:GetCities():Members() do
 			cities[#cities + 1] = city:GetID();
 			active = active + #(city:GetTrade():GetOutgoingRoutes() or {});
 		end
+	end);
+	-- Every running route has its Trader on the map: one more stands idle.
+	pcall(function()
+		local traders = 0;
+		for _, unit in player:GetUnits():Members() do
+			local row = GameInfo.Units[unit:GetType()];
+			if row.MakeTradeRoute == true or row.MakeTradeRoute == 1 then traders = traders + 1; end
+		end
+		idle = traders > active;
 	end);
 	if not listed then return; end
 	-- Count the tail of the map scan against this same draw.
@@ -10945,7 +10955,20 @@ function CivvisK.readAhead(player)
 		asked = 0;
 	end
 	if try(function() return player:GetTrade():GetOutgoingRouteCapacity() > active; end, false) then
-		read.routes = CivvisK.routeSurvey(player, read.open.seat, pause);
+		-- Only a Trader that can leave needs the offers of this very moment.
+		-- Without one they only help to decide what to build, and those of a
+		-- look up to two turns old serve as well: in 14 recorded games not one
+		-- of 5,337 answers changed. A city of ours more or less asks again.
+		local seat, turn = read.open.seat, read.open.turn;
+		local own = table.concat(cities, ",");
+		local kept = CivvisK.keptSurvey[seat];
+		local age = kept and turn and turn - kept.turn;
+		if idle or not age or age < 0 or age > 2 or kept.cities ~= own then
+			local survey = CivvisK.routeSurvey(player, seat, pause);
+			kept = { turn = turn, cities = own, survey = survey };
+			CivvisK.keptSurvey[seat] = kept;
+		end
+		read.routes = kept.survey;
 		asked = 0;
 	end
 	read.menus = {};
@@ -11982,6 +12005,9 @@ end
 -- END CivvisGoneCityStates
 
 local function exportState(player, pid, turn, frame, eventKind)
+	if eventKind == nil and cfg.SoloEmbedded == true and CivvisFrames ~= nil then
+		pcall(CivvisFrames.newcomers, player, true);
+	end
 	-- Victory uses a marked state export rather than a separate event type.
 	local terminalSnapshot = eventKind == "terminal_snapshot";
 	if terminalSnapshot then eventKind = nil; end
@@ -15695,6 +15721,7 @@ end
 -- One bare global table (200-local ceiling).
 CivvisTiles = { known = {}, districtPillage = {}, districtHealth = {}, districtParent = {} };
 CivvisTiles.improvementOwners = {};
+CivvisTiles.settled = {};
 CivvisTiles.archaeologicalSites = {};
 
 -- Research can change the map without changing a single plot scalar.
@@ -16135,6 +16162,35 @@ function CivvisTiles.pollBoard()
 	return true;
 end
 
+-- ★★ NINE RIVALS READ THE SAME GROUND. Each of them asked Civ VI some fifteen
+-- things about every plot it has explored, on every board: about 7,000 plots at
+-- turn 88 of a Large game. All but its own sight is the same for everybody. So
+-- the first rival to come by a plot in a round reads it for all of them. A rival
+-- with that plot in the fog, then as now, asks for its sight alone, and goes on
+-- when nobody has seen a change since its own last board.
+--
+-- What a rival sees, what it owns and what counts down in the fog is read in
+-- full as before. What changes in the fog later in the round reaches it in the
+-- next one: a person would not know of it at all.
+--
+-- `stamp` is the round a plot was last read in, `ver` goes up when what was
+-- read differs from `sig`. Single Player only: a round there is one game turn.
+-- Every agent copy starts it afresh as it loads, before anybody's first turn.
+function CivvisTiles.sharedGround(width, height)
+	if cfg.SoloEmbedded ~= true or cfg.SharedGround == false or type(ExposedMembers) ~= "table" then return nil; end
+	local round = try(function() return CivvisSolo.shipped.Game.GetCurrentGameTurn(); end, nil);
+	if type(round) ~= "number" then return nil; end
+	local ground = ExposedMembers.CivvisSoloGround;
+	-- An earlier turn is an earlier save.
+	if type(ground) ~= "table" or ground.width ~= width or ground.height ~= height or round < ground.round then
+		ground = { width = width, height = height, round = round, stamp = {}, ver = {}, sig = {} };
+		ExposedMembers.CivvisSoloGround = ground;
+	end
+	ground.round = round;
+	return ground;
+end
+if type(ExposedMembers) == "table" then ExposedMembers.CivvisSoloGround = nil; end
+
 local function exportTiles(player, pid, turn, frame, deltaOnly)
 	if cfg.ExportState ~= true then return; end
 	local every = cfg.TileExportEvery or 25;
@@ -16158,7 +16214,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	pcall(function() width, height = Map.GetGridSize(); end);
 	if width <= 0 or height <= 0 then return; end
 
-	local chunk, chunks, index, fresh = {}, 0, 0, 0;
+	local chunk, chunks, index, fresh, uncovered = {}, 0, 0, 0, 0;
 	local function flush()
 		if #chunk == 0 then return; end
 		chunks = chunks + 1;
@@ -16245,6 +16301,15 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	-- so Lua can keep those keys in the array part of the table.
 	if not known[pid] then known[pid] = {}; end
 	known = known[pid];
+	-- The version of each foggy plot this seat has sent (`sharedGround`).
+	-- A new ground counts its versions from the start again.
+	local ground = CivvisTiles.sharedGround(width, height);
+	local settled = CivvisTiles.settled[pid];
+	if not settled or settled.ground ~= ground then settled = { ground = ground }; end
+	CivvisTiles.settled[pid] = settled;
+	local sight = ground and try(function() return PlayersVisibility[pid]; end, nil);
+	-- Whether a row's foggy plots are still in the fog. A failed read says no.
+	local function foggy(x, y) return sight:IsVisible(x, y) == false; end
 	-- Share one key across the sparse fallout and district tables. Use
 	-- the actual row width and reserve a full map for each observer.
 	local seatStart = pid * width * height;
@@ -16279,10 +16344,19 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 		for x = 0, width - 1 do
 			-- Unexplored ground stays a hole in this seat's mirror. Check
 			-- before fetching the plot, especially on early full-map sweeps.
-			if plotRevealed(pid, x, y) then
+			local key = y * width + x;
+			local same = false;
+			if ground and not full and settled[key] and settled[key] == ground.ver[key]
+					and ground.stamp[key] == ground.round then
+				local asked, hidden = pcall(foggy, x, y);
+				same = asked and hidden;
+			end
+			if same then
+				visited = visited + .125;
+			elseif plotRevealed(pid, x, y) then
 				visited = visited + 1;
-				local key = y * width + x;
 				local seatKey = seatStart + key;
+				settled[key] = nil;
 				local read, plot = pcall(getPlot, x, y);
 				if not read then
 					if CivvisK then CivvisK.noteError(plot, "try"); end
@@ -16357,9 +16431,29 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					-- weather event, or sight change may require a new payload.
 					-- A modded feature index can exceed 1022. Give it its own
 					-- field so a border change cannot cancel a feature change.
-					mark = field[shared.owner] .. field[shared.feature] .. field[shared.appeal] .. ":"
+					local lay = field[shared.owner] .. field[shared.feature] .. field[shared.appeal] .. ":"
 						.. (flag[shared.lake] or "?") .. (flag[shared.flooded] or "?")
-						.. (flag[shared.submerged] or "?") .. (shared.visible and "1" or "0");
+						.. (flag[shared.submerged] or "?");
+					mark = lay .. (shared.visible and "1" or "0");
+					if ground and observed and batchSurface then
+						-- What everybody reads alike, in sight or not. A district's
+						-- damage and its parent are each seat's own last sighting.
+						if shared.improvement ~= -1 or shared.district ~= -1 or shared.wonder ~= -1
+							or shared.route ~= -1 or shared.routePillaged or shared.park then
+							lay = lay .. field[shared.improvement] .. field[shared.route]
+								.. field[shared.district] .. field[shared.wonder]
+								.. ":" .. (flag[shared.complete] or "?") .. (shared.routePillaged and "1" or "0")
+								.. (shared.park and "1" or "0")
+								.. (shared.improvement ~= -1 and shared.pillaged and "1" or "0");
+						end
+						if ground.sig[key] ~= lay then
+							ground.sig[key], ground.ver[key] = lay, (ground.ver[key] or 0) + 1;
+						end
+						ground.stamp[key] = ground.round;
+						if not shared.visible and shared.owner ~= pid and not shared.fallout then
+							settled[key] = ground.ver[key];
+						end
+					end
 					-- Most plots carry none of the following. Leave the entire
 					-- suffix off only when all of its fields have their defaults.
 					if shared.improvement ~= -1 or shared.district ~= -1 or shared.city ~= nil
@@ -16402,6 +16496,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					and shared.owner == pid and shared.visible and shortfalls[shared.city]
 					and try(function() return plot:IsWater() == false; end, false);
 				if changed or refreshLand then
+					if known[key] == nil then uncovered = uncovered + 1; end
 					known[key] = mark;
 					if not spentSite then resource = resource or knownSite or visibleResourceName(player, plot); end
 					if resource == "RESOURCE_ANTIQUITY_SITE" or resource == "RESOURCE_SHIPWRECK" then
@@ -16584,11 +16679,12 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	if fresh > 0 then
 		emit("tiles_delta", { turn = turn, frame = frame or 0, plots = fresh, chunks = chunks });
 	end
-	return fresh;
+	return fresh, uncovered;
 end
 
 -- The delta alone, whatever the cadence: what this seat revealed or saw
--- change since the last board went out. Returns the plot count.
+-- change since the last board went out. Returns the plot count, and how many
+-- of them this seat had never seen before.
 CivvisTiles.sweep = function(player, pid, turn, frame)
 	return exportTiles(player, pid, turn, frame, true);
 end;
@@ -38141,14 +38237,52 @@ end;
 -- seat revealed since the last board went out (sent as a `tiles` delta in the
 -- same breath, so the frame's re-plan has them), and how many units could
 -- still act on them. Pure bookkeeping when frames are off.
-CivvisFrames.observe = function(player, pid, turn)
+-- Our units and cities on the last board. `note` writes them down as it goes out.
+CivvisFrames.roster = {};
+CivvisFrames.newcomers = function(player, note)
+	local now, more = {}, 0;
+	local function count(kind)
+		return function(thing)
+			local id = try(function() return kind .. thing:GetID(); end, nil);
+			if id == nil then return; end
+			now[id] = true;
+			if not CivvisFrames.roster[id] then more = more + 1; end
+		end;
+	end
+	eachUnit(player, count("u"));
+	eachCity(player, count("c"));
+	if note then CivvisFrames.roster = now; end
+	return more;
+end;
+-- From this turn on new ground alone opens no look in the built-in engine. In
+-- 800 simulated tables of six where every other seat played so, those seats
+-- scored 1.6 +/- 1.0% more and won 0.8 +/- 1.2 points more often. In recorded
+-- games such looks were two of three later ones by then, each with a board to
+-- read and a plan to wait for. Turns and not eras: a unit walks as far in one
+-- at every speed.
+CivvisFrames.GROUND_LOOKS_TO = 75;
+-- `asking`: no frame is due yet. Without one, a late turn needs no sweep: the
+-- next turn's opening board reports the same plots.
+CivvisFrames.observe = function(player, pid, turn, asking)
 	if CivvisFrames.replanMax() <= 0 then return true; end
 	-- Resume a long post-order scan through the same poll as the
 	-- opening board. On re-entry consume its count exactly once,
 	-- including zero, before deciding whether to ask for more orders.
 	if cfg.SoloEmbedded == true then
+		-- Most plots of a delta were known: they came into sight or left it as
+		-- a unit went by. Those alone opened over a third of the later looks
+		-- from turn 40 on, and in the simulator, where this AI is tuned, they
+		-- open none (`execute_past_refusals`). New ground does, and so does
+		-- something of our own that this turn's last board did not have.
+		local late = turn >= CivvisFrames.GROUND_LOOKS_TO;
+		if late and asking and CivvisFrames.delta == nil and CivvisFrames.why() == nil
+				and CivvisTiles.reading == nil and CivvisFrames.newcomers(player) == 0 then
+			CivvisFrames.revealed, CivvisFrames.movers = 0, 0;
+			return true;
+		end
 		if CivvisFrames.delta == nil and not CivvisTiles.openBoard(function()
-			CivvisFrames.delta = CivvisTiles.sweep(player, pid, turn, CivvisFrames.current + 1) or 0;
+			local changed, uncovered = CivvisTiles.sweep(player, pid, turn, CivvisFrames.current + 1);
+			CivvisFrames.delta = (late and 0 or uncovered or changed or 0) + CivvisFrames.newcomers(player);
 		end, player, pid, turn) then return false; end
 		CivvisFrames.revealed, CivvisFrames.delta = CivvisFrames.delta, nil;
 	else
@@ -40161,7 +40295,7 @@ local function settleTurn(player, pid, turn, playFallback)
 				return false;
 			end
 			if CivvisFrames.contactWaits(pid) then return false; end
-			if not CivvisFrames.observe(player, pid, turn) then return false; end
+			if not CivvisFrames.observe(player, pid, turn, true) then return false; end
 			if CivvisFrames.wanted() then
 				CivvisFrames.begin(player, pid, turn);
 				return false;
