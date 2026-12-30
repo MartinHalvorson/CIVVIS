@@ -95,9 +95,9 @@ class SelfChecks(unittest.TestCase):
 
     def test_a_large_table_checks_fewer_envelopes_and_rays_and_every_other_answer(self) -> None:
         names = ["ENVELOPE", "RAY_CACHE", "LENS"]
-        for players, every in [("6", "1"), ("8", "16"), ("12", "16")]:
+        for players, envelopes, rays in [("6", "1", "3"), ("8", "16", "16"), ("12", "16", "16")]:
             on = self_checks.with_checks({}, names, self_checks.seats(["simulate", "--players", players]))
-            self.assertEqual(on, {"CIVVIS_ENVELOPE_AUDIT": every, "CIVVIS_RAY_CACHE_AUDIT": every,
+            self.assertEqual(on, {"CIVVIS_ENVELOPE_AUDIT": envelopes, "CIVVIS_RAY_CACHE_AUDIT": rays,
                                   "CIVVIS_LENS_AUDIT": "1"})
         self.assertEqual(self_checks.seats(["--games", "3"]), 6)
 
