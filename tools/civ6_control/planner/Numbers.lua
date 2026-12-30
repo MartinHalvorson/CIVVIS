@@ -81,6 +81,7 @@ do
     -- Compare whole bytes in place, removing that bit only when needed.
     function N.match_word(a, b, lower)
         if not (a and b) then error("planner memory out of bounds") end
+        if a == b then return 2155905152 end
         local x, y = a % 256, b % 256
         local mask = 0
         if x == y or lower >= 2147483648 and x - x % 2 == y - y % 2 then mask = 128 end
@@ -211,9 +212,12 @@ do
         return a == 0 and 32 or n + 1
     end
     local function ctz(a)
-        if a % 256 ~= 0 then return zeros[a % 256] end
-        if a % 65536 ~= 0 then return 8 + zeros[a % 65536 / 256] end
-        if a % 16777216 ~= 0 then return 16 + zeros[a % 16777216 / 65536] end
+        local b0 = a % 256
+        if b0 ~= 0 then return zeros[b0] end
+        local b1 = a % 65536
+        if b1 ~= 0 then return 8 + zeros[b1 / 256] end
+        local b2 = a % 16777216
+        if b2 ~= 0 then return 16 + zeros[b2 / 65536] end
         return 24 + zeros[a / 16777216]
     end
     local function popcnt(a)
@@ -255,6 +259,7 @@ do
         -- exact even at full width. For each cross product we only need
         -- the low word, so reuse the same split and reduce h once.
         local h = (u * v + (p - l)) / 4294967296
+        if ah == 0 and bh == 0 then return l, h end
         return l, (h + ah * y + (ah % 65536) * v + bh * x + (bh % 65536) * u) % 4294967296
     end
     N.mul64 = mul64
@@ -489,9 +494,17 @@ do
         local l = x % 4294967296
         return l, sign + (x - l) / 4294967296
     end
+    -- Keep by_high (hL, read on every f64.load) at 257/512 slots (50.2% load
+    -- factor, 16 KB L1D); extend high_of's contiguous array part to 1..1024
+    -- (keeping its hash part empty / dummynode) so f64.store skips frexp on
+    -- 1..1024 without adding hash probes on non-integer doubles.
     for x = 1, 256 do
         local _, high = N.bits64(x)
         high_of[x], by_high[high] = high, x
+    end
+    for x = 257, 1024 do
+        local _, high = N.bits64(x)
+        high_of[x] = high
     end
 
     -- Between integers and floats
