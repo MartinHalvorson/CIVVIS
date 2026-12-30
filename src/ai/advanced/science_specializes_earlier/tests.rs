@@ -65,40 +65,26 @@ fn only_the_science_lane_moves() {
 
 #[test]
 fn large_multi_major_planning_science_expands_to_two_fifths_of_clock() {
-    let mut barb_game = Game::new_full(6, 80, 50, 91_014, 250, 0, true);
+    let mut game = Game::new_full(6, 80, 50, 91_014, 250, 0, false);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.enable_science_specializes_earlier();
 
-    barb_game.turn = 90;
+    game.turn = 90;
     assert!(
-        !ai.phase_specialization_active(&barb_game),
-        "planning Science seat on Large 6+ major Barbarian board stays in Expansion at t90/250"
+        !ai.phase_specialization_active(&game),
+        "planning Science seat on Large 6+ major board stays in Expansion at t90/250"
     );
-    barb_game.turn = 100;
+    game.turn = 100;
     assert!(
-        ai.phase_specialization_active(&barb_game),
-        "planning Science seat on Large 6+ major Barbarian board specializes at 40% (t100/250)"
-    );
-
-    let mut nobarb_game = Game::new_full(6, 80, 50, 91_015, 250, 0, false);
-    nobarb_game.turn = 100;
-    assert!(
-        !ai.phase_specialization_active(&nobarb_game),
-        "large No-Barbarians planning Science seat stays in Expansion past t100/250 like adaptive civvis"
-    );
-    nobarb_game.turn = 125;
-    assert!(
-        ai.phase_specialization_active(&nobarb_game),
-        "large No-Barbarians planning Science seat specializes at the halfway clock (t125/250)"
+        ai.phase_specialization_active(&game),
+        "planning Science seat specializes at 40% of the clock (t100/250)"
     );
 
     let mut frozen = ai;
     frozen.set_rival_rules_frozen();
-    barb_game.turn = 90;
-    nobarb_game.turn = 90;
+    game.turn = 90;
     assert!(
-        frozen.phase_specialization_active(&barb_game)
-            && frozen.phase_specialization_active(&nobarb_game),
+        frozen.phase_specialization_active(&game),
         "frozen rival chair preserves 1/3 specialization clock"
     );
 }

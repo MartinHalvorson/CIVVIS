@@ -123,10 +123,16 @@ end
 
 -- One board of the embedded seat: what it reads, and the pairs of each draw.
 local function board(player, clock)
-    local open = { seat = 0, turn = 88 }
+    local open = { seat = 0, turn = 88, panning = clock == 'pan' }
+    if clock == 'tail' then
+        -- A post-order terrain scan has already used 14 ms of this draw.
+        open.polling, open.readSlice = true, wall - .014
+    end
     ExposedMembers = { CivvisSoloOpen = open }
     CivvisControlConfig.SoloEmbedded = true
-    DB = { Query = function() if clock == false then error('no such table') end return { { seconds = wall } } end }
+    DB = { Query = function() if clock == false then error('no such table') end
+        if clock == 'frozen' then return { { seconds = 1000 } } end
+        return { { seconds = wall } } end }
     CivvisClock.now = function() return 5 end
     local cities, answer, inBoard, draws = rows(player), nil, nil, {}
     asked, menus = 0, 0
@@ -147,8 +153,12 @@ local function board(player, clock)
         lastMenus = menus
         if done then break end
         assert(answer == nil and #draws < 500)
-        CivvisTiles.pollBoard()
-        if CivvisTiles.pollBoard() then done = CivvisTiles.openBoard(nil, player, 0, 88) end
+        open.readSlice = nil
+        if #draws == 1 and not open.polling then
+            assert(not CivvisTiles.pollBoard(), 'published before the first poll')
+        end
+        assert(CivvisTiles.pollBoard(), 'skipped a later draw')
+        done = CivvisTiles.openBoard(nil, player, 0, 88)
     end
     assert(CivvisTiles.reading == nil, 'the answers do not outlive their board')
     return text(answer, cities), draws, inBoard
@@ -170,10 +180,18 @@ for seed = 1, 60 do
     assert(inBoard == 0, 'the board does not ask a second time')
     for _, pairs in ipairs(draws) do assert(pairs <= 176, 'a draw asked ' .. pairs .. ' pairs') end
     if expected:find(' true', 1, true) then closedMenus = closedMenus + 1 end
+    got, draws = board(player, 'pan')
+    assert(got == expected)
+    for _, pairs in ipairs(draws) do assert(pairs <= 96, 'panning: ' .. pairs) end
+    got, draws = board(player, 'tail')
+    assert(got == expected and draws[1] <= 32, 'terrain and routes share the draw')
     -- Without a clock that moves inside an update, count.
     got, draws = board(player, false)
     assert(got == expected)
     for _, pairs in ipairs(draws) do assert(pairs <= 96) end
+    got, draws = board(player, 'frozen')
+    assert(got == expected)
+    for _, pairs in ipairs(draws) do assert(pairs <= 96, 'frozen clock: ' .. pairs) end
     compared = compared + 1
 end
 assert(compared == 60 and closedMenus > 5, 'the comparison met empty menus: ' .. closedMenus)
