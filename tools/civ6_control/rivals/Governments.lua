@@ -137,6 +137,6 @@ local function chooseGovernment(id, lane)
     return culture:GetCurrentGovernment() ~= best.Index, best.GovernmentType
 end
 
-if ExposedMembers then
+if localGame and ExposedMembers then
     ExposedMembers.CivvisRivalsGovernments = civvisGame and chooseGovernment or nil
 end

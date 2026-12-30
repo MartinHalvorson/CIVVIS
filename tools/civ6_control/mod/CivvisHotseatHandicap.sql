@@ -48,9 +48,15 @@ WITH Defaults(Suffix, DefOffset, DefStep) AS (VALUES
 Scales AS (
     SELECT tm.ModifierId AS StockId,
         CASE WHEN ma.Type = 'LinearScaleFromDefaultHandicap'
-             THEN CAST(ma.Value AS INTEGER) ELSE d.DefOffset END AS BaseOffset,
+             THEN CAST(ma.Value AS INTEGER)
+             WHEN ma.Type = 'ARGTYPE_IDENTITY'
+             THEN CAST(ma.Value AS INTEGER)
+             ELSE d.DefOffset END AS BaseOffset,
         CASE WHEN ma.Type = 'LinearScaleFromDefaultHandicap'
-             THEN CAST(ma.Extra AS INTEGER) ELSE d.DefStep END AS PerStep
+             THEN CAST(ma.Extra AS INTEGER)
+             WHEN ma.Type = 'ARGTYPE_IDENTITY'
+             THEN 0
+             ELSE d.DefStep END AS PerStep
     FROM Defaults AS d
     JOIN TraitModifiers AS tm ON tm.TraitType = 'TRAIT_LEADER_MAJOR_CIV'
         AND tm.ModifierId = 'HIGH_DIFFICULTY_' || d.Suffix

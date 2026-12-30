@@ -82,8 +82,10 @@ local function getSettings()
     local hash = GameConfiguration.GetValue("GAME_HANDICAP")
     local row = hash and GameInfo.Difficulties and GameInfo.Difficulties[hash]
     local high = {DIFFICULTY_EMPEROR=5, DIFFICULTY_IMMORTAL=6, DIFFICULTY_DEITY=7}
+    local idx = row and tonumber(row.Index)
     local config = {
-        originalMajors = #originalMajors(), difficulty = row and high[row.DifficultyType] or 0,
+        originalMajors = #originalMajors(),
+        difficulty = row and (high[row.DifficultyType] or (idx and idx >= 5 and math.min(7, math.floor(idx)) or 0)) or 0,
         scoreEnabled = GameInfo.Victories.VICTORY_SCORE ~= nil and Game.IsVictoryEnabled("VICTORY_SCORE"),
         enabled = enabled, mode = mode, limit = limit, seat = seat, seats = math.max(1, seats),
         duel = duel, seed = tonumber((GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED"))) or 0,
@@ -374,9 +376,12 @@ if civvisGame then
     local function warn(player)
         local ask, told = ExposedMembers and ExposedMembers.CivvisRivalsWarnings, player:GetProperty(warnedKey) or ","
         for _, notice in ipairs(ask and ask(player:GetID(), told) or {}) do
-            told = told .. notice.key .. ","
-            player:SetProperty(warnedKey, told)
-            NotificationManager.SendNotification(player:GetID(), GameInfo.Notifications[notice.kind].Hash, notice.title, notice.text, notice.x, notice.y)
+            local info = GameInfo.Notifications and GameInfo.Notifications[notice.kind]
+            if info and info.Hash then
+                NotificationManager.SendNotification(player:GetID(), info.Hash, notice.title, notice.text, notice.x, notice.y)
+                told = told .. notice.key .. ","
+                player:SetProperty(warnedKey, told)
+            end
         end
     end
     GameEvents.PlayerTurnStartComplete.Add(function(id)
