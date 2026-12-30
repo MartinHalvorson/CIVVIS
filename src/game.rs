@@ -787,6 +787,10 @@ mod pillaged_buildings;
 /// What a saved game holds, and loading one. See `game/save.rs`.
 mod save;
 use save::GameSer;
+/// What each rival would sell a person, and for how much at least. See
+/// `game/asking_prices.rs`.
+mod asking_prices;
+pub use asking_prices::{Asking, AskingPrice};
 /// How long a rival waits between its offers to a person. See
 /// `game/gaps_between_offers.rs`.
 mod gaps_between_offers;
