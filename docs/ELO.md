@@ -814,6 +814,47 @@ third column of Home's scoreboard (operator 2026-12-06: "a third
 noncheating new table with 6P continents no diplo no religion"); once its fit
 is published, the benchmark's games of that kind are read against it.
 
+### The strategies with an AI's bonuses
+
+Operator 2026-12-30: "we should test and rank our top CIVVIS strategies at
+higher cheat levels too". The six strategies the site's Elo table lists
+(`strategies::RATED_WITH_BONUSES`) are rated with the bonuses Civilization VI
+hands its own AI at Lv 5 (King) to Lv 8 (Deity), one to four steps on the
+Scale of Cheating, in the four setups the table has a column for.
+
+- **The tables.** `strategy_elo --add-bonus-games N` adds N tables for each
+  step. Every seat is one of the six. Half of them play with that step's
+  bonuses and half with one step fewer, and the next table seats the same hand
+  the other way round (`strategies::dealt_with_bonuses`). So Lv 5 is measured
+  against no bonuses, Lv 6 against Lv 5, and so on up to Lv 8. Deity against
+  nothing would be won nearly every time and say little about how far apart
+  the two are.
+- **The fit.** The ratings without bonuses are held where their own tables put
+  them, and the strategies with bonuses are placed beside them
+  (`strategies::fit_beside`): no other rating moves. They are the `boosted` part
+  of the published file, by strategy and step, and the page reads them there
+  (`elo_page.with_bonuses`).
+- **The imaginary games.** Every fit here gives each entrant one win and one
+  loss that nobody played, so that no rating is infinite. For these they are
+  against the average strategy with the same bonuses, not the average of all.
+  Against the average of all, the imaginary games of all 24 entrants pulled on
+  the few tables that say how far Lv 5 is from no bonuses: on simulated tables
+  at 191 Elo a step, Lv 8 came out 590 above no bonuses instead of 764 from a
+  full run, and 334 from a quarter of one. The other way it is 768 and 779.
+- **A window of their own.** `--keep-runs K` counts the newest K runs with
+  bonus tables apart from the newest K without, so a run of either kind drops
+  nothing of the other. `tools/elo_run.py play` plays both kinds, and with
+  `--bonuses` only this one: in a full run 240 tables a step in each six-player
+  setup and 720 in the duel, which seat each strategy 120 times at a step's
+  own tables.
+- **What differs from a table without bonuses.** A seat with none is handed
+  what any seat at a Prince table is, nothing. The agents' forecast of who will
+  win has no fit for tables where seats have different bonuses
+  (`learned_clock`), so there every agent goes by its general one.
+
+These are ratings of self-play. How much a step is worth to a CIVVIS strategy
+in Civilization VI itself needs real games with `--agent-cheat-level`.
+
 ## Home: from the verification games alone
 
 Home ranks by Civilization VI's games and nothing else (operator 2026-12-07:
@@ -1013,7 +1054,7 @@ Prince's, and a dash until then:
 | Player | Cheat Lv | From |
 | --- | --- | --- |
 | Every CIVVIS AI strategy Civilization VI can test (`elo_page.TESTABLE`, above), played there yet or not | 0 | the benchmark's games (a lane's are its twin's) and T13's tables |
-| A strategy given AI bonuses | 1-4 | a hot seat table played with `--agent-cheat-level` (`docs/CIV6_HOTSEAT_HANDICAP.md`) |
+| A strategy given AI bonuses | 1-4 | under CIVVIS self-play, the bonus tables ([below](#the-strategies-with-an-ais-bonuses)); under Firaxis play, a hot seat table played with `--agent-cheat-level` (`docs/CIV6_HOTSEAT_HANDICAP.md`) |
 | Firaxis AI, Lv 4 Prince to Lv 8 Deity | 0-4 | every game against it |
 | An AI mod at each level (`elo_page.MODS`, named with the version played: Real Strategy v2.3.1, RHAI v3.2.8, RHAI v5.222 Beta, AI+ of 2019-03-15) | 0-6 | T12's games, T13's tables |
 | Either RHAI version with its AI-only bonuses taken out (`elo_page.MODS_AT_PRINCE`: RHAI v3.2.8 Fair, RHAI v5.222 Fair), at Prince, and at any other level it is rated at | 0-4 | the same |
