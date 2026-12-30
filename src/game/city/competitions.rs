@@ -114,7 +114,7 @@ impl Game {
             // Two civilizations can ask for the same aid at once. One project
             // scores for both; the later one is on the menu longer.
             let native = natives
-                .filter(|running| running.admits(pid) && !self.leaves_the_aid_request(pid, running))
+                .filter(|running| running.admits(pid) && !self.stays_out_of(pid, running))
                 .max_by_key(|running| running.ends)?;
             let ours = native.scores.get(&pid).copied().unwrap_or(0.0);
             let leader = native.scores.values().copied().fold(0.0, f64::max);
@@ -183,14 +183,57 @@ impl Game {
         } else {
             45
         };
-        // SplitMix64's finalizer over the game and the request.
+        self.competition_draw(running) >= answered_pct
+    }
+
+    /// Whether a calibrated rival seat leaves this World Games alone, as the live
+    /// field leaves nearly half of them. In the 42 that ran to their end against RHAI
+    /// v5 in real six-player games (2026-12-12 to 12-29) the best rival had at most
+    /// 100 points, two Training Athletes projects, in 8 of 18 at Immortal and Deity
+    /// and in 20 of 24 below. The native chairs trained in every one: a median 2,812
+    /// points, and our Deity seat had first place in 1 of 104, live in 4 of 18.
+    ///
+    /// Drawn and hidden from the seat's own view as an Aid Request is
+    /// ([`Self::leaves_the_aid_request`], [`Self::competition_shown_to`]). Stadiums
+    /// and Aquatics Centers score all the same.
+    fn leaves_the_world_games(&self, pid: usize, running: &Competition) -> bool {
+        if running.kind != "EMERGENCY_WORLD_GAMES"
+            || self.observed_by == Some(pid)
+            || !self.sends_no_aid_gift(pid)
+            || self.contests_the_leader(pid, 12)
+        {
+            return false;
+        }
+        let trains_pct = match self.difficulty.as_str() {
+            "immortal" | "deity" => 55,
+            _ => 17,
+        };
+        self.competition_draw(running) >= trains_pct
+    }
+
+    /// Whether `pid` is a calibrated rival seat that takes no part in `running`.
+    fn stays_out_of(&self, pid: usize, running: &Competition) -> bool {
+        self.leaves_the_aid_request(pid, running) || self.leaves_the_world_games(pid, running)
+    }
+
+    /// 0 to 99, the same for every seat as long as `running` lasts: SplitMix64's
+    /// finalizer over the game and the turn it ends.
+    fn competition_draw(&self, running: &Competition) -> u64 {
         let mut draw = self
             .seed
             .wrapping_add(u64::from(running.ends))
             .wrapping_mul(0x9e37_79b9_7f4a_7c15);
         draw = (draw ^ (draw >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
         draw = (draw ^ (draw >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        (draw ^ (draw >> 31)) % 100 >= answered_pct
+        (draw ^ (draw >> 31)) % 100
+    }
+
+    /// The Congress's competition on `pid`'s own view: none in a World Games that a
+    /// calibrated rival seat leaves alone.
+    pub(in crate::game) fn competition_shown_to(&self, pid: usize) -> Option<Competition> {
+        self.competition
+            .clone()
+            .filter(|running| !self.leaves_the_world_games(pid, running))
     }
 
     /// The Aid Requests on `pid`'s own view: all of them, less those a
