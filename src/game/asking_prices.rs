@@ -134,7 +134,7 @@ impl Game {
                     ask("city", city.to_string(), request);
                 }
             }
-            prices[first..].sort_by(|left, right| {
+            prices[first..].sort_by_shared(|left, right| {
                 let price = |row: &AskingPrice| row.price.unwrap_or(f64::INFINITY);
                 price(left).total_cmp(&price(right))
             });
