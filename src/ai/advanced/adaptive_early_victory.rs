@@ -18,6 +18,9 @@
 //! random won 41 of 137 six-player games against the old table and 9 of 131
 //! against this one; `docs/VICTORY_GENES.md`, section 12, has every lobby.
 //!
+//! **Among ten or more** the rest play for Science, not Culture, and among eight or
+//! nine without Religion and Diplomacy they build first (`big_table_opening.rs`).
+//!
 //! With **three civilizations from Emperor up, or four from Immortal up**, nobody
 //! plays for Diplomacy: Culture ends the game before the World Congress can. One
 //! more seat on Culture leaves an opponent on it less.
