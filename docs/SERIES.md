@@ -22,7 +22,8 @@ request.** After each game, add its row.
 
 **Every series game gets a video** (operator, 2026-12-29). A film cannot be made
 afterwards, so start the table through `tools/recording/film_table.py`
-([how](../tools/recording/README.md#a-series-game)).
+([how](../tools/recording/README.md#a-series-game)). `tools/recording/series_video.py`
+turns the film and the run's folder into the finished video on the same computer.
 
 **Each new game plays RHAI's newest release** (operator, 2026-12-29: "we should use
 the latest version always"). Name it in the game's row and in the video's title. A
@@ -262,3 +263,4 @@ played on another computer.
 | 5 | `e093f19d2a` | 844796417 | 0 SEONDEOK · 1 MVEMBA **Holy** · 2 POUNDMAKER · 3 DIDO · 4 AMANITORE **Jack** · 5 ELIZABETH **Moonshot** · 6 PETER_GREAT · 7 MANSA_MUSA · 8 GANDHI **Siege** · 9 PEDRO **Tourist** | CIVVIS TouristTrap, Science, turn 140 |
 | 6 | `3aa85ed114` | 1975973761 | 0 CATHERINE_DE_MEDICI_ALT · 1 SHAKA **Holy** · 2 AMANITORE **Tourist** · 3 GITARJA **Jack** · 4 TAMAR **Moonshot** · 5 ELIZABETH · 6 KUBLAI_KHAN_CHINA · 7 LUDWIG · 8 MENELIK **Siege** · 9 BASIL | CIVVIS MoonshotMaven, Science, turn 149 |
 | 7 | `11ccfb71e` | -1967619967 | 0 KUBLAI_KHAN_CHINA **Holy** · 1 LADY_TRIEU **Tourist** · 2 BARBAROSSA · 3 ROBERT_THE_BRUCE · 4 SEONDEOK · 5 AMANITORE **Jack** · 6 POUNDMAKER · 7 MANSA_MUSA **Siege** · 8 JOAO_III · 9 GILGAMESH **Moonshot** | RHAI v5.227, Korea, Science, turn 165 (no film) |
+| 8 | `d91735927` | 1303034113 | 0 QIN_ALT **Moonshot** · 1 AMBIORIX · 2 GILGAMESH **Holy** · 3 CHANDRAGUPTA · 4 TAMAR · 5 ELEANOR_ENGLAND · 6 SALADIN **Jack** · 7 HARALD_ALT **Tourist** · 8 JAYAVARMAN **Siege** · 9 HOJO | RHAI v5.227, Georgia, Culture, turn 157 |

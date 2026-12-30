@@ -1,0 +1,193 @@
+// series-mix PLAN.json: pieces of a game's film, each with its side panels, as one 3840x2160 video.
+//
+// PLAN is {"out", "fps", "mbps", "pieces"}. A piece plays `film` from second `from` to second `to`,
+// or holds the picture `still` for `to - from` seconds. The game goes into the upper left 2560x1440;
+// the rest is the piece's newest panel: `panels` lists [second, picture] on the film's own clock.
+// The film has a frame only where the screen changed, so a tick with nothing new is left out too.
+//
+// Built and run by series_video.py: swiftc -swift-version 5 -O series_mix.swift -o series-mix
+import AVFoundation
+import CoreImage
+import Metal
+import VideoToolbox
+
+struct Piece: Decodable { let film: String?; let still: String?; let from: Double; let to: Double; let panels: [Panel] }
+struct Panel: Decodable {
+    let at: Double, picture: String
+    init(from decoder: Decoder) throws {
+        var row = try decoder.unkeyedContainer()
+        at = try row.decode(Double.self); picture = try row.decode(String.self)
+    }
+}
+struct Plan: Decodable { let out: String; let fps: Int32; let mbps: Double; let pieces: [Piece] }
+
+setbuf(stdout, nil)
+func fail(_ s: String) -> Never { FileHandle.standardError.write((s + "\n").data(using: .utf8)!); exit(1) }
+guard CommandLine.arguments.count == 2, let text = FileManager.default.contents(atPath: CommandLine.arguments[1]) else { fail("usage: series-mix PLAN.json") }
+let plan: Plan
+do { plan = try JSONDecoder().decode(Plan.self, from: text) } catch { fail("the plan does not read: \(error)") }
+let W = 3840, H = 2160, HOLE = (width: 2560, height: 1440)
+
+let gpu = MTLCreateSystemDefaultDevice()!, queue = gpu.makeCommandQueue()!
+let source = """
+#include <metal_stdlib>
+using namespace metal;
+// Each output pixel covers 1.5 x 1.5 pixels of the film: four linear taps.
+kernel void mix_plane(texture2d<float, access::sample> game [[texture(0)]], texture2d<float, access::read> panel [[texture(1)]],
+                      texture2d<float, access::write> out [[texture(2)]], constant float2 &hole [[buffer(0)]], uint2 at [[thread_position_in_grid]]) {
+    if (at.x >= out.get_width() || at.y >= out.get_height()) return;
+    if (float(at.x) < hole.x && float(at.y) < hole.y) {
+        constexpr sampler s(filter::linear, address::clamp_to_edge);
+        float2 uv = (float2(at) + 0.5) / hole, d = 0.375 / float2(game.get_width(), game.get_height());
+        out.write((game.sample(s, uv + float2(-d.x, -d.y)) + game.sample(s, uv + float2(d.x, -d.y)) + game.sample(s, uv + float2(-d.x, d.y)) + game.sample(s, uv + d)) * 0.25, at);
+    } else { out.write(panel.read(at), at); }
+}
+"""
+let mix = try! gpu.makeComputePipelineState(function: gpu.makeLibrary(source: source, options: nil).makeFunction(name: "mix_plane")!)
+var cache: CVMetalTextureCache!
+CVMetalTextureCacheCreate(nil, nil, gpu, nil, &cache)
+func plane(_ buffer: CVPixelBuffer, _ i: Int) -> CVMetalTexture {
+    var texture: CVMetalTexture?
+    CVMetalTextureCacheCreateTextureFromImage(nil, cache, buffer, nil, i == 0 ? .r8Unorm : .rg8Unorm,
+                                              CVPixelBufferGetWidthOfPlane(buffer, i), CVPixelBufferGetHeightOfPlane(buffer, i), i, &texture)
+    guard let made = texture else { fail("no texture") }
+    return made
+}
+
+let format = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+let attrs: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: format, kCVPixelBufferWidthKey as String: W, kCVPixelBufferHeightKey as String: H,
+                            kCVPixelBufferMetalCompatibilityKey as String: true, kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]]
+let plain = CIContext(mtlDevice: gpu, options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
+/// A picture file as a whole frame, fitted into it on black.
+func picture(_ path: String) -> CVPixelBuffer {
+    guard let image = CIImage(contentsOf: URL(fileURLWithPath: path), options: [.colorSpace: NSNull()]) else { fail("no picture \(path)") }
+    let frame = CGRect(x: 0, y: 0, width: W, height: H), scale = min(CGFloat(W) / image.extent.width, CGFloat(H) / image.extent.height)
+    let fitted = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        .transformed(by: CGAffineTransform(translationX: (CGFloat(W) - image.extent.width * scale) / 2, y: (CGFloat(H) - image.extent.height * scale) / 2))
+    var buffer: CVPixelBuffer?
+    CVPixelBufferCreate(nil, W, H, format, attrs as CFDictionary, &buffer)
+    CVBufferSetAttachment(buffer!, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+    plain.render(fitted.composited(over: CIImage(color: .black).cropped(to: frame)), to: buffer!, bounds: frame, colorSpace: nil)
+    return buffer!
+}
+
+let out = URL(fileURLWithPath: plan.out)
+try? FileManager.default.removeItem(at: out)
+let writer = try! AVAssetWriter(url: out, fileType: .mp4)
+let sink = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoWidthKey: W, AVVideoHeightKey: H,
+    AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
+    AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: plan.mbps * 1e6, AVVideoExpectedSourceFrameRateKey: plan.fps, AVVideoMaxKeyFrameIntervalDurationKey: 2,
+                                      AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main_AutoLevel as String, AVVideoAllowFrameReorderingKey: true] as [String: Any]])
+sink.expectsMediaDataInRealTime = false
+sink.mediaTimeScale = 60000
+writer.movieTimeScale = 60000
+writer.shouldOptimizeForNetworkUse = true
+let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: sink, sourcePixelBufferAttributes: attrs)
+writer.add(sink)
+guard writer.startWriting() else { fail("cannot write: \(String(describing: writer.error))") }
+writer.startSession(atSourceTime: .zero)
+
+let inflight = DispatchSemaphore(value: 6), order = DispatchQueue(label: "append"), began = Date()
+var frames = 0
+func submit(_ game: CVPixelBuffer, _ back: CVPixelBuffer, _ tick: Int64) {
+    inflight.wait()
+    var made: CVPixelBuffer?
+    while adaptor.pixelBufferPool == nil { usleep(1000) }
+    CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &made)
+    guard let canvas = made else { fail("no buffer") }
+    let work = queue.makeCommandBuffer()!, pass = work.makeComputeCommandEncoder()!
+    pass.setComputePipelineState(mix)
+    var held: [Any] = [game, back]
+    for i in 0..<2 {
+        let textures = [plane(game, i), plane(back, i), plane(canvas, i)]
+        held += textures as [Any]
+        for (n, texture) in textures.enumerated() { pass.setTexture(CVMetalTextureGetTexture(texture)!, index: n) }
+        var hole = SIMD2<Float>(Float(HOLE.width >> i), Float(HOLE.height >> i))
+        pass.setBytes(&hole, length: 8, index: 0)
+        let w = mix.threadExecutionWidth, h = mix.maxTotalThreadsPerThreadgroup / w
+        pass.dispatchThreadgroups(MTLSize(width: (W >> i) / w + 1, height: (H >> i) / h + 1, depth: 1), threadsPerThreadgroup: MTLSize(width: w, height: h, depth: 1))
+    }
+    pass.endEncoding()
+    work.commit()
+    order.async {
+        work.waitUntilCompleted()
+        held = []
+        guard work.status == .completed else { fail("GPU: \(String(describing: work.error))") }
+        while !sink.isReadyForMoreMediaData {
+            guard writer.status == .writing else { fail("writer: \(String(describing: writer.error))") }
+            usleep(500)
+        }
+        guard adaptor.append(canvas, withPresentationTime: CMTime(value: tick, timescale: plan.fps)) else { fail("frame \(tick): \(String(describing: writer.error))") }
+        inflight.signal()
+    }
+    frames += 1
+    if frames % 600 == 0 { CVMetalTextureCacheFlush(cache, 0) }
+}
+
+/// A film's frames from a moment on, one at a time.
+final class Frames {
+    let reader: AVAssetReader, output: AVAssetReaderTrackOutput
+    init(_ path: String, from: Double, to: Double) {
+        let asset = AVURLAsset(url: URL(fileURLWithPath: path), options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        let ready = DispatchSemaphore(value: 0)
+        var found: AVAssetTrack?
+        Task { found = try? await asset.loadTracks(withMediaType: .video).first; ready.signal() }
+        ready.wait()
+        guard let track = found, let made = try? AVAssetReader(asset: asset) else { fail("no video in \(path)") }
+        reader = made
+        output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: format, kCVPixelBufferMetalCompatibilityKey as String: true])
+        output.alwaysCopiesSampleData = false
+        reader.add(output)
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: max(0, from), preferredTimescale: 60000), end: CMTime(seconds: to, preferredTimescale: 60000))
+        guard reader.startReading() else { fail("cannot read \(path): \(String(describing: reader.error))") }
+    }
+    func next() -> (Double, CVPixelBuffer)? {
+        while let sample = output.copyNextSampleBuffer() {
+            if let image = CMSampleBufferGetImageBuffer(sample) { return (CMSampleBufferGetPresentationTimeStamp(sample).seconds, image) }
+        }
+        guard reader.status == .completed else { fail("reader: \(String(describing: reader.error))") }
+        return nil
+    }
+}
+
+let fps = Double(plan.fps), LEAD = 5.0, REPEAT = Int64(plan.fps) / 2
+var base: Int64 = 0
+for (number, piece) in plan.pieces.enumerated() {
+    guard !piece.panels.isEmpty, piece.to > piece.from else { fail("piece \(number) is empty") }
+    let ticks = Int64(((piece.to - piece.from) * fps).rounded())
+    var game: CVPixelBuffer?, frames: Frames?, ahead: (Double, CVPixelBuffer)?
+    if let still = piece.still { game = picture(still) } else {
+        // The picture on show at `from` may be older than it.
+        frames = Frames(piece.film!, from: piece.from - LEAD, to: piece.to)
+        ahead = frames!.next()
+        game = ahead?.1
+    }
+    var shown = -1, back: CVPixelBuffer?, last: Int64 = -REPEAT
+    for tick in 0..<ticks {
+        autoreleasepool {
+            let now = piece.from + Double(tick) / fps
+            var fresh = tick == 0
+            while let (at, image) = ahead, at <= now + 0.5 / fps { game = image; ahead = frames!.next(); fresh = true }
+            var k = max(shown, 0)
+            while k + 1 < piece.panels.count && piece.panels[k + 1].at <= now { k += 1 }
+            if k != shown { back = picture(piece.panels[k].picture); shown = k; fresh = true }
+            guard fresh || tick - last >= REPEAT else { return }
+            guard let image = game else { fail("piece \(number) has no picture") }
+            submit(image, back!, base + tick)
+            last = tick
+        }
+    }
+    base += ticks
+    if number % 25 == 0 || number == plan.pieces.count - 1 {
+        print(String(format: "piece %d of %d, %.0f s of video, %.0f s taken", number + 1, plan.pieces.count, Double(base) / fps, Date().timeIntervalSince(began)))
+    }
+}
+order.sync {}
+sink.markAsFinished()
+writer.endSession(atSourceTime: CMTime(value: base, timescale: plan.fps))
+let done = DispatchSemaphore(value: 0)
+writer.finishWriting { done.signal() }
+done.wait()
+guard writer.status == .completed else { fail("writer: \(String(describing: writer.error))") }
+print(String(format: "{\"frames\": %d, \"seconds\": %.3f, \"took\": %.1f}", frames, Double(base) / fps, Date().timeIntervalSince(began)))

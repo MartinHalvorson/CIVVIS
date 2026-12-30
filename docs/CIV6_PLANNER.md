@@ -375,7 +375,7 @@ python3 -m unittest discover -s tools -p 'test_civ6_solo_embedded.py'
 ### Changing the translator
 
 `tools/civ6_control/planner/` turns WebAssembly into Lua 5.1, which has no
-integers, no bit operators and no `goto`. Five rules keep the result fast:
+integers, no bit operators and no `goto`. These rules keep the result fast:
 
 * A register is one Lua local for an i32 and two for an i64. Nothing is boxed.
   `lower.py` keeps track of how large each value can be and which low bits
@@ -387,16 +387,36 @@ integers, no bit operators and no `goto`. Five rules keep the result fast:
   untouched new words read as zero without filling the table. This can save
   a seat from doubling its allocation when it crosses 256 pages. A missing
   word outside that seat's memory still reads as `nil`.
+* A byte or half word promises nothing about the alignment of the record it is
+  in. Fields 16 bytes or more from their pointer, and half words 4 or more, are
+  read as if the record were aligned: `m[a/4+4]%256` instead of a remainder, a
+  subtraction and a lookup. On ten recorded stretches that was right 99.7% of
+  the time. A wrong guess gives an index with a fraction, which the table never
+  holds, and its `__index` in `Memory.lua` puts the word together from its two
+  neighbors. Only reads may guess: a write at such an index would add an entry.
+* Civ VI does not run standard Lua but Havok Script, and that one gets a NaN
+  wrong: it is less than, equal to and greater than every number, itself
+  included, and `~=` never holds. The planner marks what it has not worked
+  out yet with a NaN. So a comparison of floats is written with its opposite
+  beside it, `(a<b and not(a>=b))`, which is right in both, and a check for a
+  NaN is `x ~= x or x < x`. Its `math.ceil(-0.5)` is `0`, not `-0`. Every
+  other number instruction gives the same result in both.
 * `reuse.py` keeps `a/4` in a local of its own while the pointer `a` does not
   change, and computes it in front of a loop that never changes it.
 * `emit.py` writes nested `if` and `while` blocks, with a small number that
   tells a path what to pass over. A function that would be too long for one
   chunk or nest too deeply gets a dispatch over its blocks instead.
+* AND, OR and XOR of two registers are calls into `Numbers.lua`. Three of four
+  calls to the OR had a zero operand, so the page tests for that itself. The same
+  test in front of AND and XOR gained nothing.
 * The release build keeps Wasm function names on the build machine so the
-  translator can select the `memchr`, `memmem`, `memcmp`, `skip_to_escape`
-  and `link_words` routines in `Natives.lua`. A missing name or a changed
-  signature leaves that search in ordinary translated Lua. Check `search_helpers` in the build receipt to
-  see which routines were selected. Only the generated scripts go into the mod.
+  translator can select the routines in `Natives.lua`: text searches such as
+  `memchr`, `memmem` and `skip_to_escape`, comparisons and `roundf`. The
+  compiler sometimes drops an argument that never changes. The routine then
+  runs in ordinary translated Lua, and the build prints a warning: add the new
+  signature to `NATIVE`. In December 2026 `skip_to_escape` had been lost that
+  way and took 2% of the planner's time. `search_helpers` in the build receipt
+  lists what was selected. Only the generated scripts go into the mod.
 * The board of a turn is JSON text. `Tape.lua` turns it into numbers, one for
   most names and values, with Lua's own string search, and `src/mirror/json_tape.rs`
   reads the board from those. A name keeps its number from one board to the

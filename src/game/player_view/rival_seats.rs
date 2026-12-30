@@ -9,6 +9,8 @@ use super::*;
 
 #[cfg(test)]
 mod ffa_tests;
+#[cfg(test)]
+mod target_tests;
 
 /// What a rival's shown seat depends on.
 #[derive(Clone, Copy, PartialEq)]
@@ -172,9 +174,37 @@ impl<'a> RivalReader<'a> {
                     science_victory_points: Some(game.science_victory_points(other)),
                     science_victory_points_needed: Some(game.science_victory_points_needed(other)),
                     science_victory_points_per_turn: Some(game.exoplanet_speed(other)),
+                    // World Rankings prints a met rival's "visiting / needed"
+                    // tourists. The view cannot work the need out: it knows
+                    // nothing of an unmet civilization's tourists, and too
+                    // little of our own abroad to count ours at home.
+                    culture_tourists_required: same_seat
+                        .and_then(|stats| stats.culture_tourists_required)
+                        .or_else(|| {
+                            source
+                                .is_major()
+                                .then(|| game.culture_visitors_needed(other))
+                        }),
                     religious_conversion: same_seat
                         .and_then(|stats| stats.religious_conversion)
                         .or_else(|| self.religious_conversion(other, &mut majorities)),
+                    ..Default::default()
+                },
+            );
+        }
+        // World Rankings prints our own tourists too. The view cannot count
+        // them once a rival is met: its Tourism against us is not shown.
+        let pid = self.pid;
+        let met_a_major = game
+            .players
+            .iter()
+            .any(|other| other.id != pid && other.is_major() && game.has_met(pid, other.id));
+        if met_a_major && game.players[pid].is_major() {
+            empires.insert(
+                pid,
+                ObservedPublicEmpireStats {
+                    foreign_tourists: Some(game.foreign_tourists(pid).max(0) as usize),
+                    domestic_tourists: Some(game.domestic_tourists(pid).max(0) as usize),
                     ..Default::default()
                 },
             );

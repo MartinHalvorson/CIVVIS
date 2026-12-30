@@ -22,6 +22,9 @@ pub(super) struct Stop {
 /// Only the order refusal has the issuing frame and origin. The companion
 /// war_refused line alone can close its plot but cannot shorten a walk.
 pub(super) fn stop(line: &[u8]) -> Option<Stop> {
+    if !super::has(line, b"order_refused") || !super::has(line, b"would_declare_war:") {
+        return None;
+    }
     let event: serde_json::Value = serde_json::from_slice(line).ok()?;
     if event["kind"] != "order_refused" || event["verb"] != "MOVE_TO" {
         return None;

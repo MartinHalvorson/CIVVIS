@@ -837,8 +837,10 @@ pub(crate) use visibility::UnitVisionTable;
 /// The number the sight caches' keys and stamps are mixed into. See
 /// `game/vision_key.rs`.
 mod vision_key;
+#[cfg(test)]
 pub(crate) use vision_key::vision_avalanche;
-use vision_key::{vision_key, vision_key_iter, VisionKey};
+pub(crate) use vision_key::RosterKey;
+use vision_key::{vision_key, vision_key_iter, UnitKey, VisionKey, LISTS_ARE_HASHED};
 /// Vision memo: the stamps and frames that let vision be reused. See
 /// `game/vision_memo.rs`.
 mod vision_memo;
