@@ -45,6 +45,16 @@
 //!   builds took 184 of 271 asks from then on and 3 of 50 before.
 //!
 //! Every other gate of `friendship_block` stands.
+//!
+//! ## What it does to the games on record
+//!
+//! Replayed on the five CIVVIS seats' turns 20 to 164 of Game 7, the asks go
+//! from 39 to 91: 13 to a Neutral rival at war with another of our seats, from
+//! 6, and 29 to an Unfriendly one. The simulator's moods (`--rival-mod
+//! rhai-5-moods`) let no Unfriendly rival accept and do not know of the wars, so
+//! they price only the shorter wait: 48 ten-player maps, 26 changed, 73.4
+//! rival-turns of friendship a seat from 70.3, 1.78 cities lost a seat from 1.88
+//! (z -1.5), 10 wins from 7. Only a live game shows what the Unfriendly answer.
 
 use super::*;
 

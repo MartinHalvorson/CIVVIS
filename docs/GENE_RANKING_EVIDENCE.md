@@ -151,6 +151,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
 | `claimed-holy-site-keeps-its-queue` | off (unmeasured) | Opt-in gene `claimed-holy-site-keeps-its-queue`: a Religion seat's claimed Holy Site outlasts the governor's rescoring; see `advanced/claimed_holy_site_keeps_its_queue.rs`. | 1 \| 1 |
+| `friendship-asks-the-embattled` | off (unmeasured) | Opt-in gene `friendship-asks-the-embattled`: a cold rival at war with another person is asked for a friendship every few turns; see `advanced/friendship_asks_the_embattled.rs`. | 1 \| 1 |
 | `spies-take-machiavellianism` | off (unmeasured) | Opt-in `spies-take-machiavellianism`. | 1 \| 1 |
 
 ## Removed from the code
