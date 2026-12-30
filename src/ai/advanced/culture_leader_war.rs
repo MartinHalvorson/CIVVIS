@@ -32,6 +32,11 @@
 //! MoonshotMaxxer among three players at King won 96 of 300 games this way and 72
 //! of the same games without it.
 //!
+//! `culture-leader-gets-war` answers whoever leads that race, on any plan and at
+//! any size of table (2026-12-30). One seat that kept to Culture won 165 of 400
+//! games against three of ours that let the ordinary leader be, and 29 against
+//! three that did not.
+//!
 //! Part of `adaptive-early-victory`. A live Civilization VI seat keeps the
 //! genes it was given, with one exception: **the Workshop's rivals answer a person
 //! who runs away with the game** ([`AdvancedAi::a_person_runs_away`]). Whoever knows
@@ -111,7 +116,8 @@ impl AdvancedAi {
     }
 
     /// Whether `rival`'s Culture race is one we answer: it runs away with it, or
-    /// leads it while we play for Science among three, or has more bonuses
+    /// leads it while we play for Science among three or have the gene
+    /// `culture-leader-gets-war`, or has more bonuses
     /// than we have and a third civilization without them is there to cut it off
     /// too. Teams are left out: a teammate may be the one that answers it. So are
     /// duels, where nobody else is there.
@@ -128,7 +134,9 @@ impl AdvancedAi {
                 && Self::has_more_bonuses(g, pid, rival)
                 && Self::another_is_no_stronger(g, pid, rival))
                 || Self::leads_the_culture_race(g, rival)
-                    && (self.science_seat_among_three(g, pid) || Self::knows_most(g, rival)))
+                    && (self.culture_leader_gets_war
+                        || self.science_seat_among_three(g, pid)
+                        || Self::knows_most(g, rival)))
     }
 
     /// Whether we play for Science among three, where the leader of the Culture

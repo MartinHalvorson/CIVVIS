@@ -316,6 +316,44 @@ fn a_science_seat_answers_an_ordinary_culture_leader() {
 }
 
 #[test]
+fn with_the_gene_any_seat_answers_an_ordinary_culture_leader() {
+    let plain = seat();
+    let mut ai = seat();
+    ai.enable_culture_leader_gets_war();
+    for majors in [3, 4, 6] {
+        let mut g = board(majors);
+        g.handicap_exempt.clear();
+        // Behind on technologies and civics, as an ordinary leader is.
+        for (first, pact, war) in [(3, false, None), (4, true, None), (10, true, Some(25))] {
+            race(&mut g, first, 0, 50);
+            assert_eq!(
+                ai.culture_leader_bars_pact(&g, 0, 1),
+                pact,
+                "{majors} {first}"
+            );
+            assert_eq!(ai.culture_leader_race(&g, 0, 1), war, "{majors} {first}");
+            assert!(
+                !plain.culture_leader_bars_pact(&g, 0, 1),
+                "{majors} {first}"
+            );
+            assert_eq!(
+                plain.culture_leader_race(&g, 0, 1),
+                None,
+                "{majors} {first}"
+            );
+        }
+        // Nobody but the leader is answered.
+        race(&mut g, 10, 11, 50);
+        assert_eq!(ai.culture_leader_race(&g, 0, 1), None, "{majors}");
+        assert_eq!(ai.culture_leader_race(&g, 0, 2), Some(27), "{majors}");
+    }
+    let mut duel = board(2);
+    duel.handicap_exempt.clear();
+    tourists(&mut duel, 20, 40);
+    assert_eq!(ai.culture_leader_race(&duel, 0, 1), None, "a duel");
+}
+
+#[test]
 fn the_war_is_opened_kept_and_forgotten() {
     let mut g = board(4);
     tourists(&mut g, 20, 40);

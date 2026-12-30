@@ -5909,6 +5909,10 @@ pub struct AdvancedAi {
     /// faith at a table plays it without the gene. See
     /// `advanced/faith_war_at_match_point_2.rs`. Off by default.
     converter_gets_no_pact: bool,
+    /// `culture-leader-gets-war`: whoever leads the Culture race gets no new
+    /// friendship or alliance from a tenth of it on and war at a quarter, the
+    /// ordinary leader too. See `advanced/culture_leader_war.rs`. Off by default.
+    culture_leader_gets_war: bool,
     // ---- append: e-f ------------------------------------------------
     /// `friendship-asks-the-embattled`: a cold rival at war with another
     /// person is asked for a friendship every few turns. See
