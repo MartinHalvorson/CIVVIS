@@ -24353,6 +24353,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 	-- `FriendshipAsksNeutral` (`friendship-asks-the-neutral`): a Neutral rival
 	-- is asked too. That ask has its own clock and its own reason, so a
 	-- refusal does not hold back the ask of a rival Friendly the next turn.
+	-- `FriendshipAsksEmbattled` (`friendship-asks-the-embattled`): the planner
+	-- also asks an Unfriendly rival that is at war with another person.
 	if kind == "friendship" then
 		local diplomacy = try(function() return player:GetDiplomacy(); end);
 		if diplomacy == nil then return false, "no_diplomacy"; end
@@ -24372,7 +24374,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			return row ~= nil and row.StateType or nil;
 		end);
 		local neutralAsk = state == "DIPLO_STATE_NEUTRAL" and cfg.FriendshipAsksNeutral == true;
-		if state ~= nil and state ~= "DIPLO_STATE_FRIENDLY" and not neutralAsk then
+		local coldAsk = state == "DIPLO_STATE_UNFRIENDLY" and cfg.FriendshipAsksEmbattled == true;
+		if state ~= nil and state ~= "DIPLO_STATE_FRIENDLY" and not neutralAsk
+				and not coldAsk then
 			return false, "friendship_not_friendly";
 		end
 		-- Our gift's session with this rival is still open: a second one beside
@@ -24380,14 +24384,16 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		if CivvisTrade.sessionThisTurn(subject, turn, "borders") then
 			return false, "friendship_deal_open";
 		end
-		local key = (neutralAsk and "DECLARE_FRIEND_NEUTRAL" or "DECLARE_FRIEND") .. subject;
+		local key = ((neutralAsk or coldAsk) and "DECLARE_FRIEND_NEUTRAL" or "DECLARE_FRIEND")
+			.. subject;
 		local asked = peaceAsked[key];
 		if asked ~= nil and (turn - asked) < (cfg.PeaceRetryTurns or 5) then
 			return false, "friendship_cooldown";
 		end
 		local ok = CivvisTrade.visit(pid, subject, "DECLARE_FRIEND", turn);
 		if ok then peaceAsked[key] = turn; end
-		return ok, ok and (neutralAsk and "friendship_asked_neutral" or "friendship_asked") or "throw";
+		return ok, ok and (neutralAsk and "friendship_asked_neutral"
+			or coldAsk and "friendship_asked_unfriendly" or "friendship_asked") or "throw";
 	end
 
 	-- See `CivvisAllianceStep`: the planner's alliance, on a Diplomatic seat.
