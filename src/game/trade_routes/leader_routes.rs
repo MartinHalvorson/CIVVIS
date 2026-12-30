@@ -148,12 +148,7 @@ impl Game {
         self.players[pid]
             .met
             .iter()
-            .filter(|&&other| {
-                other != pid
-                    && self.players.get(other).is_some_and(|player| {
-                        !player.is_minor && !player.is_barbarian && !player.is_free_city
-                    })
-            })
+            .filter(|&&other| other != pid && self.players.get(other).is_some_and(Player::is_major))
             .count() as i64
     }
 

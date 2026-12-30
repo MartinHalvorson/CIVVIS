@@ -118,7 +118,19 @@ fn a_portuguese_quote_and_the_city_payment_agree_before_and_after_research() {
         );
         let plain = pays(0.0, 0.0, 6.0, 1.0, 1.0, 1.0);
         assert_eq!(g.quoted_route_yields(0, home, abroad), plain);
-        assert_eq!(sent(&mut g, 0, home, abroad).0, plain);
+        // `sent` subtracts two fractional city totals. A unit of Culture
+        // can come back as 0.9999999999999998 even with an exact quote.
+        let paid = sent(&mut g, 0, home, abroad).0;
+        for (actual, expected) in [
+            (paid.food, plain.food),
+            (paid.production, plain.production),
+            (paid.gold, plain.gold),
+            (paid.science, plain.science),
+            (paid.culture, plain.culture),
+            (paid.faith, plain.faith),
+        ] {
+            assert!((actual - expected).abs() < 1e-9, "{paid:?} vs {plain:?}");
+        }
         g.players[0]
             .techs
             .extend([crate::name!("cartography"), crate::name!("education")]);
