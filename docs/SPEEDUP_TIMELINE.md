@@ -5,9 +5,10 @@
 > simulated games. This document explains how the
 > [CIVVIS Performance](https://civvis.ai/charts/civvis-performance/) timeline
 > measures how many times faster than a human game each simulation mode runs.
-> Want to play against the resulting AI inside Civilization VI? Subscribe to
+> Want to play against the resulting AI inside normal Civilization VI (no modded
+> units or balance changes, 100% offline, not an LLM)? Subscribe to
 > [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-> (no external app required).
+> ([setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)).
 
 How many times faster than a person a game of Civilization VI gets played.
 CIVVIS Performance shows it at the top of the page, over the computer control

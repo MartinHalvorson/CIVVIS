@@ -1,5 +1,15 @@
 # Civ 6 mechanics coverage
 
+> **Plain-English overview:** This table tracks how closely CIVVIS's open-source
+> browser simulator ([civvis.ai](https://civvis.ai/)) models *Civilization VI:
+> Gathering Storm* rules so AI strategies tested in self-play carry over cleanly
+> into real Civ VI matches. **Note for Steam Workshop players:** the free
+> [CIVVIS AI fix](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> mod runs inside your real Civ VI game with **normal Civ VI rules** (no modded
+> units, civs, or balance changes — it replaces only the Single Player AI brain,
+> 100% offline, not an LLM; see
+> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/)).
+
 Tracked first against the official [Gathering Storm Civilopedia](https://www.civilopedia.net/en-US/gathering-storm/concepts/intro/),
 with secondary references used only where the in-game documentation omits a
 numeric rule.
@@ -102,6 +112,17 @@ sorted by the human player's net value. Each card exposes the exact terms and
 both civilizations' positive equivalent-Gold gain; accepting revalidates the
 same terms atomically, so a stale treasury, resource export, or declaration of
 war cannot force a deal through.
+
+Below those stands everything else the rivals would sell the person, each good
+at the least its owner takes (`Game::asking_prices`, `game/asking_prices.rs`):
+last copies, goods the person has already, Favor, passage, captured Spies, and
+every city the person knows of. A price the person cannot pay is shown with
+how much is missing, and one that waits on something else (a full stockpile, no
+free slot, a damaged city) with what that is. "Not for sale at any price" lists
+only what a rule keeps out of every trade: a Capital, an only city, and a city
+held by occupation from somebody else. What a good is worth to a person is for
+them to say, so they may pay more than the engine reckons it is worth; the
+seller still has to gain. Computer players trade on `Game::quick_deals` alone.
 
 Lump Gold, Diplomatic Favor, strategic-resource stockpile quantities, Great
 Works, and captured-Spy releases transfer immediately. Gold per turn, usable Luxury access (including Amenity

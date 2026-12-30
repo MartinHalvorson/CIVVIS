@@ -2966,9 +2966,32 @@ class ThePlayScreenSaysWhatIsSo(unittest.TestCase):
     def test_a_deal_says_what_its_numbers_are(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         deals = app[app.index("function drawQuickDeals()"):]
+        card = deals[deals.index("function quickDealCard("):]
+        card = card[:card.index("\n}\n")]
         deals = deals[:deals.index("\n}\n")]
-        self.assertIn("gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}", deals)
+        self.assertIn("gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}", card)
         self.assertEqual(deals.count("the best for you first"), 1)
+
+    def test_quick_deals_shows_all_the_rivals_would_sell(self):
+        """What both gain by, what is dearer than that, what is out of reach, and what has no price."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        moments = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
+
+        def function(source, name):
+            block = source[source.index(f"function {name}("):]
+            return block[:block.index("\n}\n") + 3]
+
+        parts = moments[moments.index("const DEAL_PARTS = ["):]
+        block = parts[:parts.index("\n];\n") + 4]
+        for name in ("workKindWords", "dealsByPart", "dealCityName", "askedGoods", "askingPriceCard",
+                     "pricelessLines", "listInWords"):
+            block += function(moments, name)
+        for name in ("tradeItemIcon", "dealTerms", "drawQuickDeals", "quickDealCard"):
+            block += function(app, name)
+        done = subprocess.run([NODE, "-e", QUICK_DEAL_SCENARIOS.replace("__BLOCK__", block)],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("quick deals checks passed", done.stdout)
 
     def test_the_words(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
@@ -2986,6 +3009,63 @@ class ThePlayScreenSaysWhatIsSo(unittest.TestCase):
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("play screen checks passed", done.stdout)
+
+
+QUICK_DEAL_SCENARIOS = r"""
+const assert = require("node:assert/strict");
+const RESOURCE_PICTOGRAM = {}, tradeBusy = false;
+let tradeFilter = "all", state = null;
+const titleCase = text => String(text).replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase());
+const compactStat = String, exactStat = value => Math.round(value).toLocaleString("en-US");
+const nodes = {};
+const document = {
+  getElementById: id => nodes[id] ||= {innerHTML: "", textContent: "", classList: {contains: () => true}},
+  querySelectorAll: () => [],
+};
+__BLOCK__
+const market = [
+  {partner: 1, category: "luxury", item: "silk", direction: "sell", my_value: 60, partner_value: 60,
+    offer: {resources: {silk: 1}}, request: {gold: 84}},
+  {partner: 1, category: "luxury", item: "wine", direction: "buy", my_value: 40, partner_value: 40,
+    offer: {gold: 90}, request: {resources: {wine: 1}}},
+];
+const ask = (category, item, asking, price, worth, request, more = {}) =>
+  ({partner: 1, category, item, asking, worth, request, ...(price ? {price, offer: {gold: price}} : {}), ...more});
+const prices = [
+  ask("luxury", "wine", "open", 25, 145, {resources: {wine: 1}}),
+  ask("strategic", "iron", "open", 201, 24, {resources: {iron: 10}}),
+  ask("city", "7", "short", 2345, 1900, {cities: [7]}, {short: 1845}),
+  ask("great_work", "music", "waits", 150, 170, {great_works: {music: 1}}, {why: "You have no free slot for it"}),
+  ask("city", "6", "never", 0, 3000, {cities: [6]}, {why: "A capital changes hands in no trade"}),
+];
+state = {quick_deals: market, asking_prices: prices, me: {gold: 500}, players: [{civ: "Rome"}, {civ: "France"}],
+  cities: [{id: 6, name: "Paris"}, {id: 7, name: "Lyon"}]};
+const items = part => part.map(row => row.deal.item);
+let parts = dealsByPart();
+// The market's own price for the Wine makes room for the lower one.
+assert.deepEqual(items(parts.fair), ["wine", "silk"]);
+assert.equal(parts.fair[0].list, "asking_prices");
+assert.deepEqual([items(parts.dear), items(parts.later), items(parts.never)], [["iron"], ["music", "7"], ["6"]]);
+assert.deepEqual(Object.values(dealsByPart("sell")).map(part => part.length), [1, 0, 0, 0]);
+assert.deepEqual(Object.values(dealsByPart("buy")).map(part => part.length), [1, 1, 2, 1]);
+assert.deepEqual(Object.values(dealsByPart("city")).map(part => part.length), [0, 0, 1, 1]);
+drawQuickDeals();
+const list = nodes.tradelist.innerHTML, at = words => { assert.ok(list.includes(words), words); return list.indexOf(words); };
+assert.ok(at("Buy Wine") < at("Sell Silk") && at("Sell Silk") < at("Also for sale") && at("Also for sale") < at("Buy 10 Iron"));
+assert.ok(at("Out of reach for now") < at("Buy Lyon") && at("Buy Lyon") < at("Not for sale at any price"));
+at("asks 2,345 Gold"); at("You are 1,845 Gold short"); at("You have no free slot for it"); at("🏙 Lyon");
+at("<b>Paris</b> · France · A capital changes hands in no trade");
+assert.equal(list.split("<button").length - 1, 3, "only what can be signed has a button");
+at("acceptQuickDeal(1, 'asking_prices')"); at("acceptQuickDeal(0)");
+assert.equal(nodes.tradecount.textContent, "2 good for both, the best for you first · 3 more at their price");
+// A server from before the prices, and a table where no Gold changes hands.
+state.asking_prices = undefined;
+assert.deepEqual(items(dealsByPart().fair), ["silk", "wine"]);
+state.asking_prices = []; state.quick_deals = [];
+drawQuickDeals();
+assert.match(nodes.tradelist.innerHTML, /No deal that both sides would gain by right now/);
+console.log("quick deals checks passed");
+"""
 
 
 EVENT_LOG_SCENARIOS = r"""
