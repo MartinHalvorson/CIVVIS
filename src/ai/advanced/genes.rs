@@ -5484,6 +5484,10 @@ pub const GENES: &[Gene] = &[
     // them lost the race for it and then the game, two points short. Opt-in; see
     // `advanced/temple_claim_outranks_builders.rs`.
     Gene { tag: "temple-claim-outranks-builders", field: "temple_claim_outranks_builders", kind: Kind::OptIn, enable: AdvancedAi::enable_temple_claim_outranks_builders, disable: AdvancedAi::disable_temple_claim_outranks_builders },
+    // Series 5 Game 7 (2026-12-29): the Religion seat claimed seven Holy Sites
+    // after t47 and the production governor replaced each in the same turn.
+    // Opt-in; see `advanced/claimed_holy_site_keeps_its_queue.rs`.
+    Gene { tag: "claimed-holy-site-keeps-its-queue", field: "claimed_holy_site_keeps_its_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_claimed_holy_site_keeps_its_queue, disable: AdvancedAi::disable_claimed_holy_site_keeps_its_queue },
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on
     // 11 of 19 replayed boards the home ring's barbarian alarm (a Scout, a

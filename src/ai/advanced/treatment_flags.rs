@@ -1178,6 +1178,10 @@ impl AdvancedAi {
         /// claim takes a queue held only by a backlog Builder or a bound city's
         /// Granary; see `advanced/temple_claim_outranks_builders.rs`.
         temple_claim_outranks_builders => enable_temple_claim_outranks_builders, disable_temple_claim_outranks_builders;
+        /// Opt-in gene `claimed-holy-site-keeps-its-queue`: a Religion seat's
+        /// claimed Holy Site outlasts the governor's rescoring; see
+        /// `advanced/claimed_holy_site_keeps_its_queue.rs`.
+        claimed_holy_site_keeps_its_queue => enable_claimed_holy_site_keeps_its_queue, disable_claimed_holy_site_keeps_its_queue;
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
         trader_braves_the_far_raid => enable_trader_braves_the_far_raid, disable_trader_braves_the_far_raid;

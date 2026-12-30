@@ -9019,6 +9019,10 @@ pub struct AdvancedAi {
     /// queue held only by a backlog Builder or a bound city's Granary. See
     /// `advanced/temple_claim_outranks_builders.rs`. Off by default.
     temple_claim_outranks_builders: bool,
+    /// `claimed-holy-site-keeps-its-queue`: the production governor leaves a
+    /// Religion seat's newly claimed Holy Site in the queue. See
+    /// `advanced/claimed_holy_site_keeps_its_queue.rs`. Off by default.
+    claimed_holy_site_keeps_its_queue: bool,
     /// A person is at the table and one computer seat was dealt Religion, so
     /// the others leave it to that one. See
     /// `advanced/one_faith_at_the_table.rs`.
@@ -10840,6 +10844,9 @@ mod sweden_builds_open_air_museums;
 /// `temple-claim-outranks-builders`: see
 /// `advanced/temple_claim_outranks_builders.rs`.
 mod temple_claim_outranks_builders;
+/// `claimed-holy-site-keeps-its-queue`: see
+/// `advanced/claimed_holy_site_keeps_its_queue.rs`.
+mod claimed_holy_site_keeps_its_queue;
 /// `trade-district-follows-the-campus`: see
 /// `advanced/trade_district_follows_the_campus.rs`.
 mod trade_district_follows_the_campus;
@@ -19212,6 +19219,7 @@ impl AdvancedAi {
             let faith_building_commitment = committed.as_ref().is_some_and(|(_, item)| {
                 self.religion_seat_faith_building_reserved(g, pid, cid, plan, item)
                     || self.religion_seat_recovery_site_reserved(g, pid, cid, plan, item)
+                    || self.claimed_holy_site_holds(g, pid, cid, plan, item)
             });
             // `prophet-race-earns-its-points`: the race's Shrine finishes
             // before routine rescoring can claim its Holy Site city.
