@@ -88,6 +88,26 @@ end
         self.assertEqual(planner._shorten("x=(y+2147483648)%4294967296"), "x=(y+2^31)%2^32")
         self.assertEqual(planner._shorten("x=(y%16777216)/65536"), "x=(y%2^24)/2^16")
 
+    def test_an_or_with_a_zero_is_answered_without_a_call(self):
+        code = "local v0,v1=...\nreturn N.bor(v0,v1)+1"
+        inline = planner._EITHER_ZERO.sub("", code)
+        self.assertEqual(inline, "local v0,v1=...\nreturn +1")
+        shortened = planner._shorten(code)
+        self.assertIn("(o==0 and v or v==0 and o or B(v,o))+1", shortened)
+        # Loads and constants are read once, so these stay as they are.
+        for same in ("N.bor(m[v0],v1)", "N.bor(v0,8)", "N.bor(N.bxor(v0,v1),v2)", "N.band(v0,v1)"):
+            self.assertNotIn("==0", planner._shorten(same))
+        source = f"""
+local calls=0
+local function B(x,y) calls=calls+1 assert(x~=0 and y~=0) return -5 end
+local f=function(...) {shortened} end
+for _,x in ipairs({{0,1,2^31,2^32-1}}) do
+  assert(f(x,0)==x+1 and f(0,x)==x+1)
+end
+assert(calls==0 and f(3,4)==-4 and calls==1)
+"""
+        subprocess.run([bench.LUA, "-"], input=source, text=True, check=True, timeout=10)
+
     def test_only_arithmetic_with_unchanged_grouping(self):
         pairs = [
             ("x=(a+(b*4))%2^32", "x=(a+b*4)%2^32"),

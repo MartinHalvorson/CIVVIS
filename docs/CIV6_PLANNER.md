@@ -355,6 +355,9 @@ integers, no bit operators and no `goto`. These rules keep the result fast:
 * `emit.py` writes nested `if` and `while` blocks, with a small number that
   tells a path what to pass over. A function that would be too long for one
   chunk or nest too deeply gets a dispatch over its blocks instead.
+* AND, OR and XOR of two registers are calls into `Numbers.lua`. Three of four
+  calls to the OR had a zero operand, so the page tests for that itself. The same
+  test in front of AND and XOR gained nothing.
 * The release build keeps Wasm function names on the build machine so the
   translator can select the routines in `Natives.lua`: text searches such as
   `memchr`, `memmem` and `skip_to_escape`, comparisons and `roundf`. The
