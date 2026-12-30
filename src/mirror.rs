@@ -4253,6 +4253,30 @@ fn host_policy_slots(state: &StateSnapshot) -> Option<crate::rules::PolicySlots>
     (slots.military + slots.economic + slots.diplomatic + slots.wildcard > 0).then_some(slots)
 }
 
+/// Keep what sets the host's policy slots apart from ours. The plan fills the
+/// slots there are, so one too many of ours costs a card of the deck, and one
+/// too few stays empty for the whole game.
+fn step_policy_slots(ctx: &mut HostStepCtx<'_>) {
+    let game = &mut *ctx.game;
+    game.players[0].host_slot_shift = None;
+    let Some(government) = game.players[0].government.as_deref().map(Name::new) else {
+        return;
+    };
+    let Some(host) = host_policy_slots(ctx.state).filter(|_| !game.in_anarchy(0)) else {
+        return;
+    };
+    let ours = game.ruled_slots_under(0, Some(government.as_str()));
+    let shift = crate::rules::PolicySlots {
+        military: host.military - ours.military,
+        economic: host.economic - ours.economic,
+        diplomatic: host.diplomatic - ours.diplomatic,
+        wildcard: host.wildcard - ours.wildcard,
+    };
+    if [shift.military, shift.economic, shift.diplomatic, shift.wildcard] != [0; 4] {
+        game.players[0].host_slot_shift = Some((government, shift));
+    }
+}
+
 /// Civilization VI's node name as CIVVIS spells it, or None if CIVVIS has no such node.
 ///
 /// ⚠ THE TWO RULESETS DISAGREE ON ARTICLES. Civ 6's `TECH_THE_WHEEL` is CIVVIS's
@@ -8119,6 +8143,8 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
         &[
             ("player_ages", BOTH, step_player_ages),
             ("district_progress", BOTH, step_district_progress),
+            // After the wonders, dedications and resolutions that give slots.
+            ("policy_slots", BOTH, step_policy_slots),
             ("record_host_observed", BOTH, step_record_host_observed),
         ],
     ),
