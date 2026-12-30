@@ -19856,9 +19856,10 @@ function skyLabelRank(body) {
 // span the neighbourhood fades in.
 let SKY_STAR_BUCKETS = null;
 function drawSkyStars(depth, radius) {
+  // Zooming out shrinks the projected neighbourhood. Fade the backdrop as
+  // its radius falls from twice the visible span to one span.
   const bubble = SKY_BUBBLE_LY * LIGHT_YEAR * radius;
-  const real = knowsNeighbourhood() ? skyFade(bubble, 22, 120) : 0;
-  const shown = depth * (1 - real);
+  const shown = knowsNeighbourhood() ? depth * skyFade(bubble / skyStageSpan(), 1, 2) : depth;
   if (shown <= .01) return;
   if (!SKY_STAR_BUCKETS) {
     SKY_STAR_BUCKETS = [.275, .425, .575, .725].map(alpha => ({alpha, stars: []}));

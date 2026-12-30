@@ -6248,22 +6248,28 @@ for (const script of ["continents", "earth"]) {
 
     def test_background_stars_fade_in_before_the_sky_scale(self):
         paint = self.cut("const depth = skyDepth(", "\n\n")
-        self.run_node(self.sky() + r'''
+        sky = (self.sky() + self.line("const SKY_BUBBLE_LY") + self.line("let SKY_STAR_BUCKETS")
+               + self.fn("skyFade") + self.fn("drawSkyStars"))
+        self.run_node(sky + r'''
+const MAPW = 1600, MAPH = 1000, PLANET_GPU = null;
+let brightest;
+const cx = {save(){}, restore(){}, fillRect(){ brightest = Math.max(brightest, this.globalAlpha); }};
 function stars(radius, chart = false) {
   const camera = {chart};
-  let opacity = 0;
-  const drawSkyStars = depth => { opacity = depth; };
+  brightest = 0;
   ''' + paint + r'''
-  return opacity;
+  return brightest;
 }
 for (const script of ["earth", "continents"]) {
   state = world(script);
-  expect(stars(120) === 0 && stars(108) > 0, script + ": stars should start just above the surface");
-  expect(stars(108) < stars(96) && stars(96) < 1, script + ": stars should fade in gradually");
+  expect(stars(120) === 0 && stars(108) > 0, script + ": stars should appear before the scale");
+  expect(stars(108) < stars(96) && stars(96) < stars(skyOpenRadius()), script + ": stars should fade in gradually");
   expect(skyDepth(96) === 0, script + ": the scale came up early");
-  expect(stars(skyOpenRadius()) === 1, script + ": the far view lost brightness");
   expect(stars(108, true) === 0, script + ": stars appeared over a chart");
 }
+state = world("earth");
+const far = planetMinScale() * WW() / (2 * Math.PI);
+expect(stars(far) === 0, "background stars cover the named stars at the far stop");
 ''')
 
     def test_a_world_alone_stops_at_the_world_and_is_always_what_a_drag_turns(self):
