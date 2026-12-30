@@ -1784,8 +1784,10 @@ impl AdvancedAi {
                 return memo;
             }
             if !memo.scores.is_empty() {
-                let changed = ground
-                    .same_context(g, inputs)
+                // A score is cheap to work out again. Each plot explored
+                // brings an answer on fresh water, and comparing the ground
+                // that often costs more than the scores it keeps.
+                let changed = (ground.same_context(g, inputs) && ground.same_water(g))
                     .then(|| ground.changed_plots(g, explored))
                     .flatten();
                 match changed {
@@ -3420,6 +3422,11 @@ const GROWTH_READS_WONDERS_WITHIN: i32 = 3;
 /// A rival's city is held against a site nearer than six tiles.
 const SITE_READS_RIVAL_CITIES_WITHIN: i32 = 5;
 
+/// In the Steam mod, deriving a site costs about what it costs to compare 250
+/// plots with those of the last restart, and some of the sites go all the
+/// same. An atlas with less than one site for this many plots starts empty.
+const PLOTS_COMPARED_FOR_A_SITE: usize = 128;
+
 /// A site's static value, and the part of it its growth alone makes up. The
 /// atlas keeps them apart: a new city, or Gold enough for a Granary, changes
 /// the whole and never the growth, which costs half the work.
@@ -3694,10 +3701,12 @@ impl SettlementAtlas {
         // Cities uses IdMap, whose iteration is in ascending ID order.
         let cities: Vec<(u32, Pos, usize)> = atlas_cities(g, inputs.pid).collect();
         let forget = SETTLEMENT_ATLAS_TEST.with(|test| test.get().forget);
+        // A test that keeps one site on a small board means to keep it.
+        let few = !cfg!(test) && self.growth.len() * PLOTS_COMPARED_FOR_A_SITE < g.map.tiles.len();
         let ground = self
             .ground
             .as_ref()
-            .filter(|ground| !forget && ground.same_growth_context(g, inputs));
+            .filter(|ground| !forget && !few && ground.same_growth_context(g, inputs));
         let same_context = ground.is_some_and(|ground| ground.same_context(g, inputs));
         match ground.and_then(|ground| ground.changed_plots(g, explored)) {
             Some(changed) => {

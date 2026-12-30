@@ -1755,7 +1755,6 @@ impl TileScoreMap {
         self.len == 0
     }
 
-    #[cfg(test)]
     #[inline]
     pub(super) fn len(&self) -> usize {
         self.len
