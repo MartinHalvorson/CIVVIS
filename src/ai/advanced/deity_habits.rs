@@ -247,7 +247,7 @@ impl AdvancedAi {
         improvement: &str,
         base_value: f64,
     ) -> f64 {
-        if !(self.eureka_chasing_builder_2 || self.large_no_barbarians_planning_game(g)) {
+        if !self.eureka_chasing_builder_2 {
             return 0.0;
         }
         let tile = &g.map.tiles[&pos];
@@ -423,55 +423,6 @@ mod tests {
         assert_eq!(
             v2_partial, 0.0,
             "one of six Feudalism farms is not paid before it can actually trigger the boost"
-        );
-    }
-
-    #[test]
-    fn large_nobarb_board_auto_arms_eureka_chasing_builder_2() {
-        let make_board = |barb: bool| {
-            let mut game = Game::new_full(6, 74, 46, 41_007, 250, 0, barb);
-            let settler = game
-                .player_unit_ids(0)
-                .into_iter()
-                .find(|uid| game.units[uid].kind == "settler")
-                .unwrap();
-            let home = game.units[&settler].pos;
-            let cid = game.found_city_for(0, home, None);
-            let pos = bare_ring_tile(&game, cid, home);
-            {
-                let tile = game.map.tiles.get_mut(&pos).unwrap();
-                tile.feature = None;
-                tile.improvement = None;
-                tile.hills = true;
-                tile.resource = Some(name!("stone"));
-            }
-            game.players[0].techs.insert(name!("mining"));
-            game.players[0].research = Some("masonry".to_string());
-            (game, pos)
-        };
-
-        let ai = AdvancedAi::new();
-        assert!(!ai.eureka_chasing_builder_2);
-        let (nobarb, pos) = make_board(false);
-        let nobarb_premium = ai.builder_boost_premium(&nobarb, pos, "quarry", 20.0);
-        assert!(
-            nobarb_premium > 0.0,
-            "large No-Barbarians planning board auto-arms eureka-chasing-builder-2"
-        );
-
-        let (barb_game, barb_pos) = make_board(true);
-        assert_eq!(
-            ai.builder_boost_premium(&barb_game, barb_pos, "quarry", 20.0),
-            0.0,
-            "Barbarian board keeps eureka-chasing-builder-2 opt-in"
-        );
-
-        let mut frozen = AdvancedAi::new();
-        frozen.set_rival_rules_frozen();
-        assert_eq!(
-            frozen.builder_boost_premium(&nobarb, pos, "quarry", 20.0),
-            0.0,
-            "frozen rival keeps eureka-chasing-builder-2 opt-in"
         );
     }
 }
