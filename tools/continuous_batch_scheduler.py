@@ -88,7 +88,8 @@ from typing import Any, Iterable
 import self_play_hold
 from _common import sha256_file
 from civ6_env import pid_alive as process_is_alive
-from continuous_screen_status import IncrementalSummary, LedgerError, summarize, validate_analysis
+from continuous_screen_status import (IncrementalSummary, LedgerError, STANDARD_TABLE, summarize,
+                                      table_of, validate_analysis)
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -304,6 +305,16 @@ GAME_WORKER_NAME = "gene_screen"
 VICTORY_MASK = "cycle:none,diplomatic,diplomatic+religious"
 #: ``--victory-mask`` for a batch whose every game keeps all six lanes open.
 ALL_LANES_OPEN = "none"
+# The tables a batch's games are dealt between: the ten-seat free-for-all of
+# CPL practice and the six-seat standard screen (operator, 2026-12-29: "lets
+# actually run a mix of games. we can start with 70% cpl tournament settings
+# and 30% of games under the existing rules").
+TABLE_MIX = "cpl:70,standard:30"
+STANDARD_ONLY = "none"
+TABLE_SEATS = {"cpl": 10, STANDARD_TABLE: 6}
+# In a source whose `gene_screen` can deal a mix. One pinned before it cannot,
+# and refuses the flag.
+TABLE_MIX_SOURCE = "src/bin/gene_screen/tables.rs"
 # One more worker starts only when a whole core is free under the ceiling, and
 # one stops only when the games are this far over it: a band of 1.5 cores, so
 # a host near its ceiling does not start and stop a worker every window.
@@ -1483,7 +1494,7 @@ class ProgressLog:
         goal = int(report["goal_completed_games"])
         parts = [
             f"{utc_now()} progress batch={report['batch']} phase={report['phase']}",
-            f"games={games:,}/{goal:,} seats={seats:,}/{goal * STANDARD_PLAYERS:,}",
+            f"games={games:,}/{goal:,} seats={seats:,}/{expected_seats(goal, report.get('table_mix')):,}",
             f"all_batches games={earlier_games + games:,} seats={earlier_seats + seats:,}",
         ]
         if report.get("recent_games_per_hour") is not None:
@@ -1708,14 +1719,39 @@ def empty_status() -> dict[str, Any]:
     }
 
 
-def known_windows(batch: dict[str, Any]) -> set[tuple[int, int, int, int]]:
+def expected_seats(games: int, table_mix: str | None) -> int:
+    """The seats of ``games`` games: exact for standard ones, the mix's share else."""
+    if not table_mix or table_mix == STANDARD_ONLY:
+        return games * STANDARD_PLAYERS
+    weights = dict(entry.split(":") for entry in table_mix.split(","))
+    seats = sum(int(weight) * TABLE_SEATS[table] for table, weight in weights.items())
+    return round(games * seats / sum(map(int, weights.values())))
+
+
+def table_mix(value: str) -> str:
+    """A ``--table-mix`` value ``gene_screen`` will take.
+
+    Checked at launch: a batch keeps the mix it begins with, so one the engine
+    refuses would hold the batch at its first segment for good.
+    """
+    if value == STANDARD_ONLY:
+        return value
+    found = re.fullmatch(r"cpl:([1-9]\d{0,2})(?:,standard:([1-9]\d{0,2}))?", value)
+    if found is None:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is not a mix such as {TABLE_MIX}, nor '{STANDARD_ONLY}'")
+    cpl, standard = int(found[1]), int(found[2] or 0)
+    masks = VICTORY_MASK.count(",") + 1
+    if standard and math.gcd((cpl + standard) // math.gcd(cpl, standard), masks) > 1:
+        raise argparse.ArgumentTypeError(
+            f"{value} repeats in step with the {masks} victory masks, so its standard games "
+            "would not meet all of them")
+    return value
+
+
+def known_windows(batch: dict[str, Any]) -> set[tuple[int, int, int]]:
     return {
-        (
-            reservation["seed_first"],
-            reservation["seed_last"],
-            reservation["target_games"],
-            reservation["target_games"] * STANDARD_PLAYERS,
-        )
+        (reservation["seed_first"], reservation["seed_last"], reservation["target_games"])
         for reservation in batch["reservations"]
     }
 
@@ -1774,23 +1810,26 @@ def refresh_status(state_root: Path, state: dict[str, Any]) -> dict[str, Any]:
             status = summarize_once_per_change(rows)
         except LedgerError as error:
             raise SchedulerError(f"rows {rows} are not safe to count: {error}") from error
+    # The reader has checked each window's seats against its own tables.
     declared = {
-        (
-            item["seed_first"], item["seed_last"], item["target_games"], item["target_seats"]
-        )
+        (item["seed_first"], item["seed_last"], item["target_games"])
         for item in status["reserved_seed_windows"]
     }
     unknown = declared - known_windows(batch)
     if unknown:
         raise SchedulerError(
             "rows contain a header outside this scheduler state: "
-            + ", ".join(f"{first}..{last}" for first, last, _, _ in sorted(unknown)))
+            + ", ".join(f"{first}..{last}" for first, last, _ in sorted(unknown)))
     if any(item["players"] != STANDARD_PLAYERS for item in status["reserved_seed_windows"]):
         raise SchedulerError(
             f"rows are not the six-major standard screen (expected {STANDARD_PLAYERS} seats/game)")
+    mix = batch.get("table_mix", STANDARD_ONLY)
+    if any(item.get("table_mix", STANDARD_ONLY) != mix for item in status["reserved_seed_windows"]) \
+            and "table_mix" in batch:
+        raise SchedulerError(f"rows were not dealt this batch's tables ({mix})")
     games = int(status["complete_games"])
     seats = int(status["complete_seats"])
-    if seats != games * STANDARD_PLAYERS:
+    if mix == STANDARD_ONLY and seats != games * STANDARD_PLAYERS:
         raise SchedulerError("validated status does not conserve six seats per completed game")
     if int(status["wins"]) != games:
         raise SchedulerError("validated status does not conserve exactly one win per game")
@@ -1819,7 +1858,7 @@ def reserve_segment(state: dict[str, Any], status: dict[str, Any]) -> dict[str, 
         "seed_first": first,
         "seed_last": last,
         "target_games": remaining,
-        "target_seats": remaining * STANDARD_PLAYERS,
+        "target_seats": expected_seats(remaining, batch.get("table_mix")),
         "reserved_at": utc_now(),
         "launch_state": "reserved",
         "returncode": None,
@@ -1867,7 +1906,8 @@ def git_output(repo: Path, *args: str) -> str:
 # `civvis` binary, trained on seeds 1-3, played on seeds 7-9, 120 turns):
 # identical games, 14% fewer instructions, 4.4-5.5% fewer cycles.
 PGO_TRAINING_GAMES = 3
-PGO_TRAINING_SEED = 26_081_900
+# From this seed the 70:30 mix deals two CPL games and a standard one.
+PGO_TRAINING_SEED = 26_081_905
 
 # A panic ends the pinned binary at once instead of unwinding. A panicking
 # game ends its segment either way (the work pool re-raises it), and without
@@ -1969,6 +2009,8 @@ def build_gene_screen(source_dir: Path, build_jobs: int | None = None,
             run_checked([str(instrumented / "release" / "gene_screen"), "--games", str(PGO_TRAINING_GAMES),
                          "--start-seed", str(PGO_TRAINING_SEED), "--jobs", "1", "--quiet",
                          "--victory-mask", VICTORY_MASK,
+                         *(["--table-mix", TABLE_MIX]
+                           if (source_dir / TABLE_MIX_SOURCE).is_file() else []),
                          "--out", str(work / "training.jsonl")],
                         cwd=source_dir, description="play gene_screen's training games")
             run_checked([str(tool), "merge", "-o", str(merged), str(raw)], cwd=source_dir,
@@ -2732,6 +2774,25 @@ def settle_victory_mask(rows: Path, batch: dict[str, Any], requested: str) -> st
     return str(batch["victory_mask"])
 
 
+def settle_table_mix(rows: Path, batch: dict[str, Any], requested: str) -> str:
+    """The tables this batch's games are dealt between, settled as its mask is.
+
+    A batch begun before the mix, and one whose pinned source cannot deal it,
+    plays standard games to its end.
+    """
+    if "table_mix" not in batch:
+        source = batch.get("source") or {}
+        begun = rows.is_file() and rows.stat().st_size > 0
+        if begun:
+            with rows.open(encoding="utf-8") as lines:
+                batch["table_mix"] = json.loads(lines.readline()).get("table_mix") or STANDARD_ONLY
+        elif (Path(str(source.get("worktree", ""))) / TABLE_MIX_SOURCE).is_file():
+            batch["table_mix"] = requested
+        else:
+            batch["table_mix"] = STANDARD_ONLY
+    return str(batch["table_mix"])
+
+
 def run_segment(state_root: Path, state_pathname: Path, state: dict[str, Any],
                 batch: dict[str, Any], reservation: dict[str, Any], *, jobs: int,
                 deadline_at: dt.datetime | None = None,
@@ -2739,7 +2800,8 @@ def run_segment(state_root: Path, state_pathname: Path, state: dict[str, Any],
                 progress: ProgressLog | None = None,
                 publications: PublicationQueue | None = None,
                 prebuilder: Prebuilder | None = None,
-                victory_mask: str = VICTORY_MASK) -> SegmentResult:
+                victory_mask: str = VICTORY_MASK,
+                table_mix: str = TABLE_MIX) -> SegmentResult:
     """Run one reservation, stopping at a durable absolute deadline when set."""
     source = batch.get("source")
     if not isinstance(source, dict):
@@ -2764,6 +2826,9 @@ def run_segment(state_root: Path, state_pathname: Path, state: dict[str, Any],
     mask = settle_victory_mask(rows, batch, victory_mask)
     if mask != ALL_LANES_OPEN:
         command += ["--victory-mask", mask]
+    mix = settle_table_mix(rows, batch, table_mix)
+    if mix != STANDARD_ONLY:
+        command += ["--table-mix", mix]
     caffeinate = Path("/usr/bin/caffeinate")
     if caffeinate.is_file():
         command = [str(caffeinate), "-dims", *command]
@@ -2954,7 +3019,7 @@ def has_nonblank_after(lines: list[bytes], index: int) -> bool:
 def snapshot_complete_prefix(raw_rows: Path, target: Path) -> tuple[dict[str, Any], int]:
     """Freeze only whole terminal game groups from an interrupted raw ledger.
 
-    The generator appends one ordered six-seat group at a time.  A hard
+    The generator appends one ordered group at a time, a game's every seat.  A hard
     deadline can catch its final write halfway through a JSON line or halfway
     through that group.  Preserve the raw ledger untouched and make a stable
     analysis input containing every prior whole group; any malformed or
@@ -2967,6 +3032,8 @@ def snapshot_complete_prefix(raw_rows: Path, target: Path) -> tuple[dict[str, An
         raise SchedulerError(f"cannot read deadline rows {raw_rows}: {error}") from error
     kept: list[bytes] = []
     pending: list[bytes] = []
+    # The seats of each table the last header declares, and of the pending game.
+    seats: dict[str, int] | None = None
     players: int | None = None
     pending_key: tuple[int, int] | None = None
     saw_header = False
@@ -3004,7 +3071,9 @@ def snapshot_complete_prefix(raw_rows: Path, target: Path) -> tuple[dict[str, An
                 pending = []
                 pending_key = None
             try:
-                players = positive_int(record.get("players"), name="deadline header players")
+                seats = {table: positive_int(terms.get("players"), name="deadline header players")
+                         for table, terms in (record.get("tables")
+                                              or {STANDARD_TABLE: record}).items()}
             except SchedulerError as error:
                 raise SchedulerError("deadline header has no valid player count") from error
             kept.append(line)
@@ -3012,7 +3081,7 @@ def snapshot_complete_prefix(raw_rows: Path, target: Path) -> tuple[dict[str, An
             continue
         if kind != "game":
             raise SchedulerError(f"ledger record has unexpected kind {kind!r}")
-        if players is None:
+        if seats is None:
             raise SchedulerError("game row appears before its header")
         seed = record.get("seed")
         arm = record.get("arm", 0)
@@ -3027,6 +3096,10 @@ def snapshot_complete_prefix(raw_rows: Path, target: Path) -> tuple[dict[str, An
             pending_key = None
         if pending_key is None:
             pending_key = key
+            players = seats.get(table_of(record))
+            if players is None:
+                raise SchedulerError(f"game row at a table its header does not declare: "
+                                     f"{table_of(record)}")
         pending.append(line)
         if len(pending) > players:
             raise SchedulerError("a game group has more rows than its declared player count")
@@ -4621,7 +4694,8 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
          governor: CpuGovernor | None = None, progress: ProgressLog | None = None,
          overlap: bool = False, publications: PublicationQueue | None = None,
          prebuilder: Prebuilder | None = None, speculate: bool = False,
-         games_stopped: bool = False, victory_mask: str = VICTORY_MASK) -> str:
+         games_stopped: bool = False, victory_mask: str = VICTORY_MASK,
+         table_mix: str = TABLE_MIX) -> str:
     """Advance one durable boundary: a segment, freeze, publication, or rotation."""
     poll_publications(state_root, state_pathname, state, publications)
     batch = state["current"]
@@ -4706,12 +4780,14 @@ def tick(state_root: Path, state_pathname: Path, state: dict[str, Any], *, repo:
                                speculative=speculate and not overlap)
         del source
         atomic_json(state_pathname, state)
+        settle_table_mix(rows_path(state_root, batch), batch, table_mix)
         reservation = reserve_segment(state, status)
         atomic_json(state_pathname, state)
         result = run_segment(
             state_root, state_pathname, state, batch, reservation, jobs=jobs,
             deadline_at=deadline, governor=governor, progress=progress,
-            publications=publications, prebuilder=prebuilder, victory_mask=victory_mask)
+            publications=publications, prebuilder=prebuilder, victory_mask=victory_mask,
+            table_mix=table_mix)
         atomic_json(state_pathname, state)
         if result.stopped_at_deadline:
             return finish_deadline(result.stopped_at)
@@ -4794,6 +4870,7 @@ def status_report(state_root: Path, state: dict[str, Any]) -> dict[str, Any]:
         "reserved_segments": len(batch["reservations"]),
         "next_seed": state["next_seed"],
         "victory_mask": batch.get("victory_mask"),
+        "table_mix": batch.get("table_mix"),
         "publication": batch["publication"].get("stage", "not_started"),
         "publication_pr": batch["publication"].get("pr_number"),
         "source_commit": (batch.get("source") or {}).get("commit"),
@@ -4918,6 +4995,8 @@ def print_status(state_root: Path, state: dict[str, Any], *, as_json: bool = Fal
     print(f"  source: {report['source_commit'] or 'not pinned yet'}{built if report['source_commit'] else ''}")
     if report["victory_mask"]:
         print(f"  victories closed: {report['victory_mask']}")
+    if report["table_mix"]:
+        print(f"  tables: {'standard' if report['table_mix'] == STANDARD_ONLY else report['table_mix']}")
     pr = f" (PR #{report['publication_pr']})" if report["publication_pr"] else ""
     print(f"  publication: {report['publication']}{pr}")
     print(f"  scheduler: {'running (lock held)' if report['scheduler_running'] else 'not running'}")
@@ -5023,6 +5102,10 @@ def main(argv: list[str] | None = None) -> int:
                         help=("victories each game of a new batch closes, as gene_screen reads "
                               f"them (default: {VICTORY_MASK}); '{ALL_LANES_OPEN}' leaves every "
                               "lane open; a batch under way keeps the mask it began with"))
+    parser.add_argument("--table-mix", metavar="MIX", type=table_mix, default=TABLE_MIX,
+                        help=("tables a new batch's games are dealt between, as gene_screen reads "
+                              f"them (default: {TABLE_MIX}); '{STANDARD_ONLY}' plays the standard "
+                              "table alone; a batch under way keeps the tables it began with"))
     parser.add_argument("--cpu-share", type=int, metavar="PERCENT",
                         help="game workers as floor(PERCENT%% of logical cores), at most 85")
     parser.add_argument("--machine-cpu-ceiling", type=float, metavar="PERCENT",
@@ -5279,7 +5362,7 @@ def main(argv: list[str] | None = None) -> int:
                     machine=machine, agent=args.publisher_agent, publish=publish,
                     governor=governor, progress=progress,
                     overlap=args.overlap_publication, publications=publications,
-                    prebuilder=prebuilder, victory_mask=args.victory_mask,
+                    prebuilder=prebuilder, victory_mask=args.victory_mask, table_mix=args.table_mix,
                     speculate=not (args.overlap_publication or args.stop_after_publish
                                    or args.no_speculative_build),
                     games_stopped=not (args.overlap_publication or args.stop_after_publish),

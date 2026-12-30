@@ -58,7 +58,7 @@ impl AdvancedAi {
         // card it does not price, Praetorium among them; the deck this turn
         // began with is the one the host holds.
         let card = crate::name!("praetorium");
-        if !self.praetorium_holds_until_loyal
+        if !(self.praetorium_holds_until_loyal || self.large_no_barbarians_planning_game(g))
             || !(g.players[pid].policies.contains(&card)
                 || self.turn_start_policies.contains(&card))
         {

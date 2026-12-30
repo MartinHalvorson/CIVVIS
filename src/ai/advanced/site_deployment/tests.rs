@@ -2,9 +2,21 @@ use super::*;
 use crate::ai::run_game;
 use crate::game::GameOptions;
 
+/// The log of a game whose majors are `seat`'s. City-states and Barbarians keep
+/// the stock controller: some rules would move them too.
 fn played(options: &GameOptions, seat: impl Fn() -> AdvancedAi) -> String {
     let mut game = Game::new_with(options.clone());
-    let mut ais: Vec<AdvancedAi> = game.players.iter().map(|_| seat()).collect();
+    let mut ais: Vec<AdvancedAi> = game
+        .players
+        .iter()
+        .map(|player| {
+            if player.is_major() {
+                seat()
+            } else {
+                AdvancedAi::new()
+            }
+        })
+        .collect();
     run_game(&mut game, &mut ais);
     serde_json::to_string(&game.log).expect("the action log serializes")
 }

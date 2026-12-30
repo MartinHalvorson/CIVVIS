@@ -652,7 +652,7 @@
     {
       "name": "Top Non-Cheating AI Mods",
       "description": "Top Non-Cheating AI Mods",
-      "idea": "Which AI mod is strongest at Prince? Each game seats two CIVVIS agents and four copies of the AI it tests: Firaxis’ own AI, Real Strategy v2.3.1, AI+ (2019-03-15), both RHAI versions with their AI-only bonuses taken out (none of these has bonuses of its own), RHAI v3.2.8 (+1★: its AI alone gets extra Amenities, free strategic resources and cheaper upgrades), or RHAI v5.222 Beta (+1★: its AI alone gets cheaper units, Settlers and Builders, and boosts to spies and Tourism). A player as strong as the rest wins a sixth of its seats.",
+      "idea": "Which AI mod is strongest at Prince? Each game seats two CIVVIS agents and four copies of the AI it tests: Firaxis’ own AI, Real Strategy v2.3.1, AI+ (2019-03-15), both RomanHoliday’s AI Rework (RHAI) versions with their AI-only bonuses taken out (none of these has bonuses of its own), RHAI v3.2.8 (+1★: its AI alone gets extra Amenities, free strategic resources and cheaper upgrades), or RHAI v5.222 Beta (+1★: its AI alone gets cheaper units, Settlers and Builders, and boosts to spies and Tourism). A player as strong as the rest wins a sixth of its seats.",
       "conditions": "Prince 6P Continents Online, 2 CIVVIS + 4 of the AI under test (Firaxis, Real Strategy v2.3.1, AI+ of 2019-03-15, RHAI v3.2.8 +1★, RHAI v5.222 Beta +1★, both RHAI without their own bonuses); every victory, no Diplomatic, no Diplomatic or Religious at 1:2:1",
       "start": "civvis-t13-",
       "prefix": "civvis-t13-",

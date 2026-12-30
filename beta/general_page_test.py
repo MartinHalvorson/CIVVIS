@@ -1291,6 +1291,10 @@ class Drawn(unittest.TestCase):
         for card in seen["cards"]:
             self.assertEqual(card["svg"][0], card["svg"][1])
             self.assertLessEqual(card["svg"][0], 390)
+        general_src = (BETA / "general.html").read_text(encoding="utf-8")
+        for control in ('data-view="week"', 'data-view="day"', 'data-view="total"', 'data-range="30"', 'data-range="90"', 'data-range="all"'):
+            self.assertRegex(general_src, rf'{re.escape(control)}[^>]+title="[^"]+"')
+        self.assertGreaterEqual(general_src.count('href="../elo-rankings/">ELO Rankings</a>'), 4)
 
     def test_a_page_without_a_record_says_so_and_draws_nothing(self):
         seen = self.opened("general-bare", 1280, PAGE_READ)
@@ -1322,6 +1326,11 @@ class Drawn(unittest.TestCase):
         self.assertEqual((seen_960["navRows"], seen_960["utilRows"]), (1, 1), seen_960)
         self.assertTrue(seen_960["flushLeft"], seen_960)
         self.assertEqual(seen_960["page"][0], seen_960["page"][1])
+
+    def test_daily_table_headers_have_tooltips(self):
+        for col in ("Day (UTC)", "Games that day", "Games in the 7 days to it"):
+            matches = re.findall(rf'<th scope="col" title="[^"]+">{re.escape(col)}</th>', PAGE)
+            self.assertEqual(len(matches), 6, col)
 
 
 if __name__ == "__main__":

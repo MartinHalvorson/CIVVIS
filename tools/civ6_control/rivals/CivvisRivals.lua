@@ -284,8 +284,8 @@ local function engineGoals(config, seats)
         -- With every race open, rotate Culture through the whole table
         -- if another rival can found. Keep the old deal otherwise.
         local period, founder = 5
-        if (n == 3 or n == 5 or n == 7) and enabled.moonshot and enabled.tourist and enabled.swing
-                and enabled.siege and enabled.holy then
+        if (n == 3 or n == 5 or n == 7 or n == 9) and enabled.moonshot and enabled.tourist
+                and enabled.swing and enabled.siege and enabled.holy then
             for offset = 1, n - 1 do
                 local id = order[1 + (offset - config.seed) % n]
                 if not excluded(id) then period, founder = n, id break end

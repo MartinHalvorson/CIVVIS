@@ -50,6 +50,19 @@
 //! same maps a seat assigned Culture won 66 of 117 games at Emperor, 70 of 231
 //! at Immortal and 25 of 128 at Deity, and one assigned Science 39, 27 and 6.
 //!
+//! That is a seat without a bonus. One that was given Emperor's or more itself
+//! opens on Science with Diplomacy closed. Of 96 Deity games each, a seat
+//! assigned Science and one assigned Religion won:
+//!
+//! | The seat's own bonus | RHAI rivals | Firaxis rivals |
+//! |---|---:|---:|
+//! | none | 2 and 2 | 2 and 40 |
+//! | King's | 19 and 17 | |
+//! | Emperor's | 48 and 27 | 90 and 26 |
+//! | Deity's | 90 and 57 | 96 and 66 |
+//!
+//! With Diplomacy open the four races won 80 to 90 of 96, and nothing changes.
+//!
 //! In a **duel** there is nobody to split with, and Diplomacy opens it. Religion
 //! did until both sides defended against it (`table_guards_its_faith`): from
 //! then on it won 91 of 201 duels and Diplomacy 137 of 189. A live seat, whose
@@ -90,6 +103,8 @@ use super::*;
 
 /// The order of Prince, the difficulty that gives no major a bonus.
 const LEVEL_TERMS_ORDER: usize = 3;
+/// Emperor's place on the scale of cheating (`Game::seat_cheat_level`).
+const LAUNCH_BONUS_LEVEL: usize = 2;
 /// The most civilizations a crusade is the better opening among on level terms.
 pub(super) const CRUSADE_MAJORS: usize = 4;
 /// Start eras, counted from the Ancient era at 0.
@@ -363,7 +378,8 @@ impl AdvancedAi {
     /// players and split nothing with us, so take the race that wins most
     /// often for one seat: Religion with up to four civilizations on level
     /// terms and Culture with more; against a difficulty bonus Religion
-    /// ([`Self::strangers_at_a_bonus`]), Culture with both Religion and
+    /// ([`Self::strangers_at_a_bonus`]) or, on a bonus of its own, Science
+    /// ([`Self::launches_on_its_own_bonus`]); Culture with both Religion and
     /// Diplomacy closed, then Diplomacy, then Science.
     fn opening_among_strangers(
         &self,
@@ -374,6 +390,9 @@ impl AdvancedAi {
         use VictoryTarget::{Culture, Diplomacy, Religion, Science};
         let rules = &g.victory_conditions;
         if self.strangers_at_a_bonus(g, pid, majors) {
+            if rules.science && !rules.diplomatic && Self::launches_on_its_own_bonus(g, pid) {
+                return Some(Science);
+            }
             // On a large table (8+ majors) against difficulty-bonus rivals
             // with Diplomatic Victory closed, converting 8-10 civilizations
             // is a low-odds crusade compared with racing Science (or Culture).
@@ -413,6 +432,16 @@ impl AdvancedAi {
     /// opponent rather than branching on installed rival mod IDs.
     fn strangers_at_a_bonus(&self, g: &Game, pid: usize, majors: usize) -> bool {
         majors >= CRUSADE_MAJORS && !Self::on_level_terms(g) && self.plays_as_a_live_seat(g, pid)
+    }
+
+    /// Whether this seat has a bonus of its own big enough to land first.
+    /// [`Self::strangers_at_a_bonus`] speaks of a seat without one. With
+    /// Emperor's, ours lands around turn 150 and theirs around 165 to 180;
+    /// with King's the two races won alike. The live board says which it was
+    /// given (`apply_cheat_levels`).
+    fn launches_on_its_own_bonus(g: &Game, pid: usize) -> bool {
+        g.seat_cheat_level(pid)
+            .is_some_and(|level| level >= LAUNCH_BONUS_LEVEL)
     }
 
     /// Whether this seat can enter the Prophet race.

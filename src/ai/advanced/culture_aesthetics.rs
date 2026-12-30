@@ -22,7 +22,7 @@ const AESTHETICS_MIN_THEATER_CITIES: usize = 3;
 
 impl AdvancedAi {
     pub(super) fn culture_aesthetics_leads(&self, g: &Game, city_ids: &[u32]) -> bool {
-        self.culture_keeps_its_aesthetics
+        (self.culture_keeps_its_aesthetics || self.large_no_barbarians_planning_game(g))
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
             && city_ids
@@ -99,5 +99,45 @@ mod tests {
         let (g, ids) = board(3);
         let ai = AdvancedAi::targeting(VictoryTarget::Culture);
         assert!(!ai.culture_aesthetics_leads(&g, &ids));
+    }
+
+    #[test]
+    fn large_no_barbarians_board_arms_culture_aesthetics_pingala_and_band_bank_with_parity() {
+        let mut g = Game::new_full(6, 74, 46, 811_103, 250, 0, false);
+        assert!(g.barb_pid.is_none());
+        let first = g.found_city_for(0, (10, 10), None);
+        let pos = g.cities[&first].pos;
+        let ids: Vec<u32> = vec![first, first + 1_000, first + 2_000];
+        for &extra in &ids[1..] {
+            let mut city = g.cities[&first].clone();
+            city.id = extra;
+            g.cities.insert(extra, city);
+        }
+        for &id in &ids {
+            g.cities
+                .get_mut(&id)
+                .unwrap()
+                .districts
+                .insert(crate::name!("theater_square"), pos);
+        }
+        g.players[0].civics.insert(crate::name!("ideology"));
+        g.players[0].civics.insert(crate::name!("cold_war"));
+
+        let ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        assert!(!ai.culture_keeps_its_aesthetics);
+        assert!(!ai.culture_keeps_pingala_home);
+        assert!(!ai.culture_banks_for_the_bands);
+        assert!(ai.culture_aesthetics_leads(&g, &ids));
+        assert!(ai.culture_pingala_stays_home(&g).is_some());
+
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        assert!(!frozen.culture_aesthetics_leads(&g, &ids));
+        assert!(frozen.culture_pingala_stays_home(&g).is_none());
+
+        let mut with_barbs = g.clone();
+        with_barbs.barb_pid = Some(6);
+        assert!(!ai.culture_aesthetics_leads(&with_barbs, &ids));
+        assert!(ai.culture_pingala_stays_home(&with_barbs).is_none());
     }
 }

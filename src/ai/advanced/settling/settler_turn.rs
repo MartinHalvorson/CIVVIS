@@ -118,8 +118,12 @@ impl AdvancedAi {
     }
 
     /// Whether the site forecast is the one of a Science seat, which is the stricter.
-    fn science_judges_loyalty(&self, g: &Game) -> bool {
+    /// On large No-Barbarians planning boards, Science seats match the frontier
+    /// Loyalty rules used by Adaptive (`civvis`) seats so contested Pangaea
+    /// expansion does not stall out or lose wandering Settlers.
+    pub(in crate::ai::advanced) fn science_judges_loyalty(&self, g: &Game) -> bool {
         self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && !self.large_no_barbarians_planning_game(g)
     }
 
     // ---- safety first

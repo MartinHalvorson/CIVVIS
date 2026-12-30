@@ -168,16 +168,16 @@ pub(crate) fn level_two_reachable(turn: u32, max_turns: u32) -> bool {
 }
 
 impl AdvancedAi {
-    /// Total science of an empire's cities. The same sum
+    fn research_alliance_first_on(&self, g: &Game) -> bool {
+        self.research_alliance_first || self.large_no_barbarians_planning_game(g)
+    }
+
+    /// Total science of an empire's cities (using public observed yield
+    /// adjustments when present). The same sum
     /// `ALLIANCE_SCIENCE_SHARING_FROM_ALLY` takes 10 percent of, so the
     /// ranking is measured in the units the alliance actually pays in.
     pub(crate) fn research_alliance_science(g: &Game, pid: usize) -> f64 {
-        // One memo for the whole sweep; see `Game::query_memo`.
-        let _memo = g.query_memo();
-        g.player_city_ids(pid)
-            .into_iter()
-            .map(|city| g.city_yields(city).science)
-            .sum()
+        Self::seat_science_per_turn(g, pid)
     }
 
     /// Do we already hold the alliance this gene exists to get?
@@ -189,9 +189,10 @@ impl AdvancedAi {
     }
 
     /// What the stock alliance desk does this turn under the gene. `Stock`
-    /// whenever the gene is off, so the desk is byte-identical off.
+    /// whenever the gene is off (outside large No-Barbarians planning boards),
+    /// so the desk is byte-identical off.
     pub(crate) fn research_alliance_lane(&self, g: &Game, pid: usize) -> ResearchAllianceLane {
-        if !self.research_alliance_first
+        if !self.research_alliance_first_on(g)
             || Self::research_alliance_held(g, pid)
             || !level_two_reachable(g.turn, g.max_turns)
         {
@@ -203,7 +204,7 @@ impl AdvancedAi {
     /// Is this partner barred from the research desk: a culture threat, or
     /// inside the cool-down on our last ask of them? Never barred off.
     pub(crate) fn research_alliance_barred(&self, g: &Game, pid: usize, partner: usize) -> bool {
-        if !self.research_alliance_first {
+        if !self.research_alliance_first_on(g) {
             return false;
         }
         // `alliance-remembers-the-refusal` keeps its own, finer note of the same ask:
@@ -225,7 +226,7 @@ impl AdvancedAi {
         partner: usize,
         kind: &str,
     ) -> f64 {
-        if !self.research_alliance_first || kind != ALLY_RESEARCH_KIND {
+        if !self.research_alliance_first_on(g) || kind != ALLY_RESEARCH_KIND {
             return 0.0;
         }
         ALLY_SCIENCE_WEIGHT
@@ -244,7 +245,7 @@ impl AdvancedAi {
         partner: usize,
         kind: &str,
     ) {
-        if !self.research_alliance_first || kind != ALLY_RESEARCH_KIND {
+        if !self.research_alliance_first_on(g) || kind != ALLY_RESEARCH_KIND {
             return;
         }
         self.research_alliance_asked.insert(partner, g.turn);
@@ -262,7 +263,7 @@ impl AdvancedAi {
         pid: usize,
         owner: usize,
     ) -> f64 {
-        if !self.research_alliance_first {
+        if !self.research_alliance_first_on(g) {
             return 0.0;
         }
         let Some(alliance) = g

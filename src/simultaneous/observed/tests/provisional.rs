@@ -5,6 +5,141 @@ use crate::game::{EmergencyProposal, Item};
 use crate::simultaneous::OrderOutcome::{Committed, Dropped};
 use std::cell::RefCell;
 
+fn wonder_turn(offset: u32) -> Game {
+    let mut g = neighbors();
+    let city = g.player_city_ids(1)[0];
+    let home = g.cities[&city].pos;
+    let open = g.nbrs(home);
+    let site = open[0];
+    let pos = open[1];
+    assert_eq!(g.wdist(site, pos), 1);
+    for at in [site, pos] {
+        let tile = g.map.tiles.get_mut(&at).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.owner_city = Some(city);
+    }
+    let district = crate::name!("holy_site");
+    g.map.tiles.get_mut(&site).unwrap().district = Some(district);
+    g.map.tiles.get_mut(&pos).unwrap().feature = Some(crate::name!("forest"));
+    let c = g.cities.get_mut(&city).unwrap();
+    c.districts.insert(district, site);
+    c.buildings
+        .extend([crate::name!("shrine"), crate::name!("temple")]);
+    c.pressure.insert("Home".into(), 1000.);
+    let p = &mut g.players[1];
+    p.techs.insert(crate::name!("astrology"));
+    p.civics.insert(crate::name!("theology"));
+    p.religion = Some("Home".into());
+    g.current = 1;
+    g.board_written();
+    let item = Item::Wonder {
+        wonder: crate::name!("mahabodhi_temple"),
+        pos,
+    };
+    let due = g.item_cost_for_city(1, city, &item);
+    g.apply(1, &Action::Produce { city, item }).unwrap();
+    g.cities.get_mut(&city).unwrap().production = due - 0.1;
+    g.current = 0;
+    g.next_id += offset;
+    g
+}
+
+#[test]
+fn the_apostles_of_mahabodhi_have_no_draw_until_their_host_ids_arrive() {
+    let mut draws = std::collections::BTreeSet::new();
+    for extra in [0, 1, 37] {
+        let mut g = wonder_turn(extra);
+        let first = g.next_id;
+        let apostles = |v: &Game| {
+            v.player_unit_ids(1)
+                .into_iter()
+                .filter(|id| v.units[id].kind == "apostle")
+                .collect::<Vec<_>>()
+        };
+        assert!(apostles(&g).is_empty());
+        let result = play(&mut g, |v, pid| {
+            if pid != 1 {
+                return;
+            }
+            let granted = apostles(v);
+            assert_eq!(granted.len(), 2);
+            for id in granted {
+                assert_ne!(id, first);
+                assert!(v.units[&id].moves_left > 0.);
+                assert!(v.promotion_pending(id));
+                assert!(v.available_promotions(id).is_empty());
+                assert!(v
+                    .player_decision_view(1)
+                    .available_promotions(id)
+                    .is_empty());
+                let guess = Action::Promote {
+                    unit: id,
+                    promotion: crate::name!("debater"),
+                };
+                assert!(v.apply(1, &guess).is_err());
+            }
+        });
+        assert_eq!((result.applied, result.dropped), (0, 0));
+        assert_eq!(apostles(&g), vec![first, first + 1]);
+        let result = play(&mut g, |v, pid| {
+            if pid == 1 {
+                for unit in apostles(v) {
+                    let cards = v.available_promotions(unit);
+                    assert_eq!(cards.len(), 3);
+                    v.apply(
+                        1,
+                        &Action::Promote {
+                            unit,
+                            promotion: cards[0],
+                        },
+                    )
+                    .unwrap();
+                }
+            }
+        });
+        assert_eq!((result.applied, result.dropped), (2, 0));
+        for unit in apostles(&g) {
+            let chosen = &g.units[&unit].promotions;
+            assert_eq!(chosen.len(), 1);
+            draws.insert(*chosen.first().unwrap());
+        }
+    }
+    assert!(draws.len() > 1);
+}
+
+#[test]
+fn only_a_random_draw_needs_to_wait_for_an_issued_id() {
+    use std::sync::Arc;
+    let mut g = neighbors();
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    let _ = Slots::observed(&g).unwrap().orders(&mut g, 0);
+    let fighter = g.spawn_unit("warrior", 0, home);
+    g.units.get_mut(&fighter).unwrap().xp = 30;
+    assert!(!g.available_promotions(fighter).is_empty());
+    let band = g.spawn_unit("rock_band", 0, home);
+    assert!(g.promotion_pending(band));
+    assert!(g.available_promotions(band).is_empty());
+    let mut other = g.clone();
+    other.duel_trades = None;
+    let cards = other.available_promotions(band);
+    assert_eq!(cards.len(), 3);
+    let mut native = g.clone();
+    native.host_observed = Arc::new([home].into());
+    assert_eq!(native.available_promotions(band), cards);
+    let offered = cards[1];
+    Arc::make_mut(&mut g.host_band_promotions).insert(
+        band,
+        crate::game::HostBandPromotions {
+            held: Default::default(),
+            offered: [offered].into(),
+        },
+    );
+    assert_eq!(g.available_promotions(band), [offered]);
+}
+
 #[test]
 fn hidden_pieces_cannot_change_the_allocator_or_a_second_look_at_the_new_city() {
     let start = table(2, 0);
@@ -118,6 +253,12 @@ fn an_upkeep_spy_keeps_the_target_and_binds_to_the_actual_agent() {
         let mut ais = vec![
             Controller(|v: &mut Game, pid| if pid == 1 {
                 let local = *v.spies.keys().next().unwrap();
+                // A promotion drawn for a speculative level must also wait.
+                let mut earned = v.speculative_clone();
+                earned.spies.get_mut(&local).unwrap().level = 1;
+                assert!(earned.available_spy_promotions(local).is_empty());
+                earned.duel_trades = None;
+                assert_eq!(earned.available_spy_promotions(local).len(), 3);
                 v.apply(
                     1,
                     &Action::AssignSpy {

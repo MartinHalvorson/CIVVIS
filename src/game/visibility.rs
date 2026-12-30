@@ -3107,8 +3107,12 @@ impl Game {
             crate::world::Topology::Cylinder => 0,
             crate::world::Topology::Rectangle => 1,
             crate::world::Topology::Mobius => 1 << 31,
-            crate::world::Topology::Portals { zones, radius } => {
-                (1 << 63) | (u64::from(zones) << 16) | u64::from(radius)
+            crate::world::Topology::Portals {
+                zones,
+                radius,
+                round,
+            } => {
+                (1 << 63) | (u64::from(round) << 32) | (u64::from(zones) << 16) | u64::from(radius)
             }
             crate::world::Topology::Globe(frequency) => 2_u64.wrapping_add(frequency as i64 as u64),
             crate::world::Topology::Solid(solid, frequency) => (solid as u64 + 1)
@@ -3657,6 +3661,22 @@ impl Game {
     /// memory of it. See `Game::memory_follows`.
     pub(crate) fn hold_the_memory(&mut self, hold: bool) {
         self.memory_follows = hold;
+    }
+
+    /// The mirror places our own pieces before any foreign pieces. There is
+    /// nobody to meet yet. When the host supplies sight, placing an existing
+    /// city or unit must not simulate the view from a new founding or birth.
+    pub(crate) fn place_host_piece<R>(
+        &mut self,
+        owner: usize,
+        host_sight: bool,
+        place: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let old = self.visibility_suppressed;
+        self.visibility_suppressed |= host_sight && owner == MIRRORED_SEAT;
+        let result = place(self);
+        self.visibility_suppressed = old;
+        result
     }
 
     /// Stop (or resume) maintaining the remembered map of fogged tiles and

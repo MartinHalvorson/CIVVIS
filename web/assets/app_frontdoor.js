@@ -102,14 +102,16 @@ function fdDifficultyNote(id) {
   const prod = rules.ai_yield_pct?.production || 0;
   const sci = rules.ai_yield_pct?.science || 0;
   const combat = rules.ai_combat_strength || 0;
+  const xp = rules.ai_xp_pct || 0;
   const head = Object.values(rules.ai_bonus_units || {}).reduce((sum, n) => sum + n, 0);
   // The level is what the rules hand each side; how well a rival plays is who it is.
   if (edge > 0) return `Your units fight at +${edge} strength. The rivals get no help, and play as well as at any other level.`;
-  if (!prod && !sci && !combat && !head) return "An even match: nobody gets a head start.";
+  if (!prod && !sci && !combat && !xp && !head) return "An even match: nobody gets a head start.";
   const parts = [];
   if (prod) parts.push(`+${prod}% production & gold`);
   if (sci) parts.push(`+${sci}% science, culture & faith`);
   if (combat) parts.push(`+${combat} combat strength`);
+  if (xp) parts.push(`+${xp}% unit XP`);
   if (head) parts.push(`${head} extra starting unit${head === 1 ? "" : "s"}`);
   return `Rivals get ${parts.join(", ")}.`;
 }
@@ -135,7 +137,7 @@ function fdSelectOptions(id) {
 function fdMirrorMarkup(id) {
   const usable = option => !option.disabled && !option.hidden;
   const one = option =>
-    `<option value="${FD_ESCAPE(option.value)}"${option.selected ? " selected" : ""}>${FD_ESCAPE(option.textContent)}</option>`;
+    `<option value="${FD_ESCAPE(option.value)}"${option.title ? ` title="${FD_ESCAPE(option.title)}"` : ""}${option.selected ? " selected" : ""}>${FD_ESCAPE(option.textContent)}</option>`;
   return [...(fdElement(id)?.children || [])].map(child => {
     if (child.tagName !== "OPTGROUP") return usable(child) ? one(child) : "";
     const inside = [...child.children].filter(usable).map(one).join("");
@@ -157,20 +159,28 @@ function fdShow(panel) {
   const focus = {create: "fd-begin", pause: "fd-resume", intro: "fd-intro-go"}[panel] || "fd-play";
   fdElement(focus)?.focus({preventScroll: true});
 }
+function fdLeaderTip(entry) {
+  const abilities = fdAbilities(entry.civ, entry.leader);
+  const first = abilities[0];
+  const preview = first ? (first.name ? `${first.name}: ${first.text}` : first.text) : "";
+  return `${entry.civ} (${leaderLabel(entry)})${preview ? ` — ${preview}` : ""}`;
+}
 function fdRenderLeaders() {
   const grid = fdElement("fd-leaders");
   if (!grid) return;
   const needle = fdLeaderFilter.trim().toLowerCase();
   const leaders = fdLeaders().filter(entry => !needle ||
     `${entry.civ} ${entry.leader}`.toLowerCase().includes(needle));
-  const tile = (pick, title, sub, crest) =>
+  const tile = (pick, title, sub, crest, tip = "") =>
     `<button type="button" class="fd-leader${fdChoice === pick ? " on" : ""}" role="radio" ` +
-    `aria-checked="${fdChoice === pick}" data-pick="${FD_ESCAPE(pick)}">${crest}` +
+    `aria-checked="${fdChoice === pick}" data-pick="${FD_ESCAPE(pick)}"` +
+    `${tip ? ` title="${FD_ESCAPE(tip)}"` : ""}>${crest}` +
     `<span class="fd-leader-text"><b>${FD_ESCAPE(title)}</b> <small>${FD_ESCAPE(sub)}</small></span></button>`;
   grid.innerHTML =
     (needle ? "" : tile("", "Random", "Surprise me",
-      `<span class="fd-crest fd-crest-random" aria-hidden="true"><span>?</span></span>`)) +
-    leaders.map(entry => tile(entry.pick, entry.civ, leaderLabel(entry), fdCrest(entry.civ))).join("") +
+      `<span class="fd-crest fd-crest-random" aria-hidden="true"><span>?</span></span>`,
+      "Let history pick a random civilization and leader for you")) +
+    leaders.map(entry => tile(entry.pick, entry.civ, leaderLabel(entry), fdCrest(entry.civ), fdLeaderTip(entry))).join("") +
     (leaders.length ? "" : `<p class="fd-empty">No civilization matches that.</p>`);
 }
 function fdRenderDossier() {
@@ -198,10 +208,13 @@ function fdRenderOptions() {
   const difficulty = fdElement("fd-difficulty");
   if (difficulty) {
     const options = fdSelectOptions("difficulty");
-    difficulty.innerHTML = options.map(option =>
-      `<button type="button" role="radio" aria-checked="${option.selected}" ` +
-      `class="fd-step${option.selected ? " on" : ""}" data-value="${FD_ESCAPE(option.value)}">` +
-      `${FD_ESCAPE(option.label)}</button>`).join("");
+    difficulty.innerHTML = options.map(option => {
+      const tip = fdDifficultyNote(option.value);
+      return `<button type="button" role="radio" aria-checked="${option.selected}" ` +
+        `class="fd-step${option.selected ? " on" : ""}" data-value="${FD_ESCAPE(option.value)}"` +
+        `${tip ? ` title="${FD_ESCAPE(tip)}"` : ""}>` +
+        `${FD_ESCAPE(option.label)}</button>`;
+    }).join("");
     const chosen = options.find(option => option.selected);
     fdElement("fd-difficulty-note").textContent = chosen ? fdDifficultyNote(chosen.value) : "";
   }

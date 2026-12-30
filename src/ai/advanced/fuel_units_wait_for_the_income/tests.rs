@@ -296,3 +296,132 @@ fn delegated_cities_obey_fuel_units_wait_for_the_income() {
         "legacy controller preserves pre-fix delegated_cities selection"
     );
 }
+
+#[test]
+fn large_nobarb_blocks_launched_space_gdr_and_caps_multi_city_fuel_burners() {
+    let make_board = |barb: bool| {
+        let mut options = crate::game::GameOptions::new(8, 76, 48, 380_209, 250, 0);
+        options.barbarians = barb;
+        let mut g = Game::new_with(options);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .unwrap();
+        let home = g.units[&settler].pos;
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        let c1 = g.found_city_for(0, home, None);
+        let mut sites: Vec<Pos> = g
+            .map
+            .tiles
+            .iter()
+            .filter(|(pos, tile)| {
+                (5..=12).contains(&g.wdist(**pos, home)) && !g.rules.is_water(tile)
+            })
+            .map(|(pos, _)| *pos)
+            .collect();
+        sites.sort();
+        let c2 = g.found_city_for(0, sites[0], None);
+        for goal in ["robotics", "rocketry", "nanotechnology", "offworld_mission"] {
+            if let Some(anc) = g.rules.tech_ancestors.get(goal) {
+                g.players[0]
+                    .techs
+                    .extend(anc.iter().map(|tech| Name::new(tech)));
+            }
+            g.players[0].techs.insert(Name::new(goal));
+        }
+        for cid in [c1, c2] {
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.pop = 10;
+            city.buildings
+                .extend([crate::name!("monument"), crate::name!("granary")]);
+        }
+        // Enough Uranium for exactly ONE GDR (+3/t, stock 5), NOT two (+6/t).
+        g.players[0]
+            .strategic_resources
+            .insert(crate::name!("uranium"), 5.0);
+        std::sync::Arc::make_mut(&mut g.observed_strategic_income_adjustments)
+            .insert(0, BTreeMap::from([(crate::name!("uranium"), 3.0)]));
+        g.current = 0;
+        g.turn = 148;
+        g.board_written();
+        (g, c1, c2)
+    };
+    let (mut g, c1, c2) = make_board(false);
+    let (mut with_barbs, bc1, bc2) = make_board(true);
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_fuel_units_wait_for_the_income();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 2,
+        assessed_turn: g.turn,
+    };
+    ai.plan = Some(plan.clone());
+
+    // Pre-launch: one idle city may keep GDR unblocked, the second is blocked
+    // so both cities cannot commit 6 Uranium/t against +3/t income in one turn.
+    let gdr_key = Game::production_block_key(&unit("giant_death_robot"));
+    let mut pre_launch = g.clone();
+    let held = ai.reserve_delegated_fuel_production(&mut pre_launch, 0, &plan);
+    let blocked_count = [c1, c2]
+        .iter()
+        .filter(|cid| {
+            pre_launch
+                .blocked_production
+                .get(cid)
+                .is_some_and(|keys| keys.contains(&gdr_key))
+        })
+        .count();
+    assert_eq!(
+        blocked_count, 1,
+        "multi-city fuel budget allows at most one simultaneous GDR on +3 Uranium/t"
+    );
+    AdvancedAi::restore_delegated_fuel_production(&mut pre_launch, held);
+
+    // Post-Exoplanet launch: peacetime non-Domination cities block GDR entirely.
+    g.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".to_string());
+    let mut launched = g.clone();
+    let held = ai.reserve_delegated_fuel_production(&mut launched, 0, &plan);
+    let blocked_launched = [c1, c2]
+        .iter()
+        .filter(|cid| {
+            launched
+                .blocked_production
+                .get(cid)
+                .is_some_and(|keys| keys.contains(&gdr_key))
+        })
+        .count();
+    assert_eq!(
+        blocked_launched, 2,
+        "launched Space Race blocks peacetime GDR in delegated_cities"
+    );
+    AdvancedAi::restore_delegated_fuel_production(&mut launched, held);
+
+    // Barbarian parity: both cities remain unblocked when single-unit fuel fits.
+    with_barbs.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".to_string());
+    let held = ai.reserve_delegated_fuel_production(&mut with_barbs, 0, &plan);
+    let blocked_barbs = [bc1, bc2]
+        .iter()
+        .filter(|cid| {
+            with_barbs
+                .blocked_production
+                .get(cid)
+                .is_some_and(|keys| keys.contains(&gdr_key))
+        })
+        .count();
+    assert_eq!(
+        blocked_barbs, 0,
+        "Barbarian board preserves pre-fix delegated fuel behavior"
+    );
+    AdvancedAi::restore_delegated_fuel_production(&mut with_barbs, held);
+}

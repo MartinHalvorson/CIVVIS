@@ -42,6 +42,18 @@ function playerNameLines(name) {
       `<span class="player-line">${escapeAttr(cut[2])}</span>`
     : escapeAttr(name);
 }
+function seatStrategyBlurb(player) {
+  if (!player || player.player_username || typeof RULES === "undefined" || !Array.isArray(RULES?.strategies)) return "";
+  const row = RULES.strategies.find(entry =>
+    (player.ai_agent && entry.name === player.ai_agent) ||
+    (player.ai_username && entry.username === player.ai_username));
+  return row?.blurb || "";
+}
+function seatPlayerTitle(player) {
+  const name = seatPlayerName(player);
+  const blurb = seatStrategyBlurb(player);
+  return [name, player?.ai_strat_label].filter(Boolean).join(" · ") + (blurb ? ` — ${blurb}` : "");
+}
 function seatPlayerLines(name) {
   return `<span class="diplomacy-player">${playerNameLines(name)}</span>`;
 }
@@ -193,6 +205,42 @@ function averageRow(key, label, value, name, signed = true, extra = "") {
   return [key, label, averageStat(value), averageTitle(name, value, signed) + extra];
 }
 
+// Game Elo comes from the server (`src/game_elo.rs`): how strongly each empire
+// is playing this game, from a forecast fitted to self-play games of rated
+// agents, or to recorded games of Civ VI when the page shows one of those.
+
+// "62 above its own 1500": what the game has done to a player's rating so far.
+// Civ VI's own AI has no rating but its level's, bonuses and all.
+function gameEloMove(reading) {
+  const move = reading.elo - reading.own;
+  return `${move ? `${Math.abs(move)} ${move > 0 ? "above" : "below"}` : "level with"} ` +
+    (reading.level ? `the ${reading.own} of ${/^[EI]/.test(reading.level) ? "an" : "a"} ${reading.level} AI`
+      : reading.rated ? `its own ${reading.own}` : `the ${reading.own} its play suggests`);
+}
+
+// The first turn an unrated player is read on: the tenth at Online speed.
+const GAME_ELO_FIRST = {online:10, quick:14, standard:20, epic:30, marathon:60,
+                        ultramarathon:250, super_ultramarathon:500};
+function gameEloNote(player) {
+  const reading = player.game_elo;
+  if (reading) {
+    return `${reading.elo} · ${gameEloMove(reading)}` + (gameFinished() ? " · final"
+      : player.alive === false ? " · out of the game"
+      : ` · a win makes it ${reading.if_won}, a loss from here ${reading.if_lost}`);
+  }
+  const first = GAME_ELO_FIRST[state.game_speed];
+  return state.start_era && state.start_era !== "ancient" ? "Available for Ancient starts"
+    : player.alive !== false && reportedTurn(state) < first ? `First estimate on turn ${first}`
+    : player.met === false ? "Not met yet"
+    : "No current reading";
+}
+
+// Beside the turn on the result card of a game you played.
+function playedGameElo(st) {
+  const you = st.players.find(player => player.id === st.player);
+  return you?.game_elo ? ` · <span title="${escapeAttr(`Game Elo ${gameEloNote(you)}`)}">Your Game Elo ${you.game_elo.elo}</span>` : "";
+}
+
 // Online turn and median empire output for stock Prince through Deity.
 // See docs/ELO.md for the sample, fit and limitations. Only the seat's
 // rules-based handicap enters here, never its identity, rating or win odds.
@@ -217,13 +265,14 @@ const GAME_ELO_PACE = [
   [170, 471.86, 589.64, 752.56, 857.94, 963.68],
   [180, 502.49, 628.71, 801.99, 899.13, 1024.58],
 ];
-const GAME_ELO_SPEED = {online:50, quick:67, standard:100, epic:150, marathon:300};
+const GAME_ELO_SPEED = {online:50, quick:67, standard:100, epic:150, marathon:300,
+                        ultramarathon:1250, super_ultramarathon:2500};
 // Rounded prices of the five packages (src/odds.rs, handicap_elo).
 const GAME_ELO_BONUSES = [63, 266, 470, 673, 876];
 
 function gameEloReference(age) {
   const rows = GAME_ELO_PACE, i = rows.findIndex(row => row[0] >= age);
-  // Beyond the sample extend the last 30 turns, not the last observation.
+  // Extend the last 30 turns' trend beyond the sample.
   const a = i < 0 ? rows.at(-4) : rows[Math.max(0, i - 1)];
   const b = i < 0 ? rows.at(-1) : rows[Math.max(1, i)];
   const f = (age - a[0]) / (b[0] - a[0]);
@@ -248,7 +297,7 @@ function gameEloTarget(p, age, reference) {
     const f = (bonus - prices[i - 1]) / (prices[i] - prices[i - 1]);
     excess = scale * (output - (reference[i - 1] + f * (reference[i] - reference[i - 1])));
   }
-  // Keep the measured 944-point span linear. Compress the tails smoothly
+  // Keep the measured 944 point span linear. Compress the tails smoothly
   // so struggling empires don't all tie at 400, or runaways at 2600.
   const tail = (x, room) => room * x / Math.hypot(room, x);
   if (excess < 0) excess = tail(excess, 600);
@@ -282,7 +331,7 @@ function gameEloStep(previous, age, target) {
 // Keep only visible majors. A rewind, a new world or a switch into another
 // seat's fog starts afresh, even if the same seat ids appear again.
 let gameEloSeats = new Map();
-function updateGameElo(st, reset) {
+function updatePerformanceElo(st, reset) {
   const previous = gameEloSeats;
   gameEloSeats = new Map();
   const age = reportedTurn(st) * 50 / GAME_ELO_SPEED[st.game_speed];
@@ -299,16 +348,21 @@ function updateGameElo(st, reset) {
   }
 }
 
-function gameEloRow(player) {
+function performanceEloRow(player) {
   const seat = gameEloSeats.get(player.id);
   const value = seat ? Math.round(seat.value / 10) * 10 : null;
-  const first = Math.ceil(GAME_ELO_SPEED[state.game_speed] / 5);
+  const first = GAME_ELO_FIRST[state.game_speed];
   const note = seat
     ? `${value} · ${seat.age < 25 ? "Early estimate" : seat.age > 180 ? "Projected pace" : "This game"} · ` +
       `Seat handicap ${player.odds_handicap_elo > 0 ? "+" : ""}${player.odds_handicap_elo} Elo accounted for`
     : state.start_era && state.start_era !== "ancient" ? "Available for Ancient starts"
     : reportedTurn(state) < first ? `First estimate on turn ${first}` : "No current reading";
-  return ["game_elo", "Game ELO est", value, `Game ELO est · ${note}`];
+  return ["game_elo", "Game ELO est", value, `Performance only · ${note}`];
+}
+
+function gameEloRow(player, performanceOnly = false) {
+  if (performanceOnly) return performanceEloRow(player);
+  return ["game_elo", "Game ELO est", player.game_elo?.elo ?? null, `Game ELO est · ${gameEloNote(player)}`];
 }
 
 // What each figure means, in a sentence, shown in a box under its heading
@@ -319,13 +373,14 @@ function gameEloRow(player) {
 // The headings before the figures have one too: START 25, NOW 74 and score-82
 // say nothing to whoever has not met them, nor that the first two are per cent.
 const PLAYER_HUD_HEAD_EXPLAIN = {
-  player:"The level whose AI bonuses it gets, who made it, its name and its version’s date. A player given none is at Lv 4 (Prince).",
+  player:"The level whose AI bonuses it gets, who made it, its name and its version’s date. A player given none is at Lv 4 (Prince). Hover any CIVVIS strategy to read its playbook.",
   elo:"How strong the player is, from rated games before this one. Lv 4 (Prince) is 1000.",
   elo_delta:"What its position now is worth in Elo, against the civs still in the game.",
-  win_start:"Its chance of winning when the game began, in %.",
+  win_start:"Its chance of winning when the game began, in %. " +
+    "Between AI agents it goes by how each has been doing lately, so it can differ from ELO.",
   win_delta:"Its chance of winning since the start: ↗ up, ↘ down, → about the same.",
   win:"Its chance of winning now, in %, from its player’s strength and how it stands on the board.",
-  game_elo:"This game only. Compares score, production, military, faith, science and culture at the same pace and handicap. Sustained gains raise the estimate. Prince pace is 1000.",
+  game_elo:"How strongly it is playing this game. It starts at the player’s own rating and moves with its chance of winning and where it stands. Winning ends above that rating, losing does not.",
   closest_victory:"The victory it is nearest to and about how many turns away: score-82 is a Score victory in about 82 turns.",
   plan:"The victory its AI is playing for now.",
   age:"Its age this era, as in Civ 6: Dark, Normal, Golden or Heroic.",
@@ -359,7 +414,10 @@ function hideHudExplain() {
   if (box) box.hidden = true;
 }
 function showHudExplain(head) {
-  const key = head.dataset.hudCol, text = PLAYER_HUD_HEAD_EXPLAIN[key];
+  const key = head.dataset.hudCol;
+  const text = key === "game_elo" && playerHudPerformanceOnly
+    ? "Performance only. Compares this empire’s development with the pace for its turn and handicap. Sustained gains lift the estimate. Ratings and win odds are excluded."
+    : PLAYER_HUD_HEAD_EXPLAIN[key];
   if (!text || !head.isConnected) return hideHudExplain();
   const box = hudExplainBox();
   box.innerHTML = `<b>${PLAYER_HUD_HEAD_LABELS[key][1]}</b>${text}<small>Click to sort · drag to move</small>`;
@@ -586,6 +644,8 @@ function finalStandingsMarkup(st, winnerIds) {
     [kind, Math.max(...majors.map(player => Number(figure(player, kind)[2] || 0)))]));
   const rated = majors.some(player => playerHudEloValue(player) !== null);
   const bestElo = Math.max(...majors.map(player => playerHudEloValue(player) ?? -Infinity));
+  const played = majors.some(player => player.game_elo);
+  const bestGame = Math.max(...majors.map(player => player.game_elo?.elo ?? -Infinity));
   const founded = new Set(), seat = new Set();
   for (const city of st.cities || []) {
     if (!city.is_capital) continue;
@@ -602,6 +662,7 @@ function finalStandingsMarkup(st, winnerIds) {
   const tile = (leads, text) => leads ? `<b class="category-leader">${text}</b>` : `<b>${text}</b>`;
   const head = `<th scope="col" class="final-civ">Civ</th><th scope="col" class="final-player">Level-Player-Version</th>` +
     (rated ? `<th scope="col" class="elo" title="Each player’s published Elo rating when this game began. A game watched here changes no rating.">Elo</th>` : ``) +
+    (played ? `<th scope="col" class="game-elo" title="How strongly each player played this game. The winner ends above its own rating, and the others no higher than theirs.">Game Elo</th>` : ``) +
     `<th scope="col" class="final-closest" title="The victory each civilization was closest to, and how many turns away its AI judged it. The winner’s is the victory it won, at 0 turns.">Closest victory</th>` +
     FINAL_STANDINGS_STATS.map(([kind, label]) =>
       `<th scope="col" title="${escapeAttr(PLAYER_HUD_HEAD_EXPLAIN[kind] || label)}">${label}</th>`).join("");
@@ -632,9 +693,11 @@ function finalStandingsMarkup(st, winnerIds) {
       `title="Score rank ${index + 1}${player.alive === false ? " · defeated" : ""}">${escapeAttr(player.civ)}</span>` +
       // Under its civilization on a phone, where the Player column is not shown.
       `<span class="final-name">${playerNameLines(name)}</span></th>` +
-      `<td class="final-player">${playerNameLines(name)}</td>` +
+      `<td class="final-player" title="${escapeAttr(seatPlayerTitle(player))}">${playerNameLines(name)}</td>` +
       (rated ? `<td class="final-stat elo" title="${escapeAttr(playerEloTitle(player))}">` +
         `${tile(elo !== null && elo === bestElo, playerEloLabel(player))}</td>` : ``) +
+      (played ? `<td class="final-stat game-elo" title="${escapeAttr(`Game Elo ${gameEloNote(player)}`)}">` +
+        `${tile(player.game_elo?.elo === bestGame, player.game_elo?.elo ?? "—")}</td>` : ``) +
       `<td class="final-closest" title="${escapeAttr(closestVictoryTitle(player))}">` +
       (closest
         ? `<span class="ai-plan${tone ? ` ${tone}` : ""}">${escapeAttr(titleCase(closest.victory))} ` +

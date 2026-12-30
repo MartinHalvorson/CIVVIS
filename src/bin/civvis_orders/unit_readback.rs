@@ -206,15 +206,13 @@ impl<'a> UnitReadback<'a> {
                 let done = self.spent(charges) || great_work_made(self.was, before, after);
                 Verdict::of(done, "not_activated")
             }
-            "SPREAD_RELIGION" | "RELIGIOUS_HEAL" | "REMOVE_HERESY" | "LAUNCH_INQUISITION"
-            | "CONVERT_BARBARIANS" => {
-                // A Guru heals from a pool of its own; its spread charges read 0.
-                let spent = if self.op == "RELIGIOUS_HEAL" {
-                    self.spent(|unit| unit.heal_charges)
-                } else {
-                    self.spent(|unit| unit.spread_charges)
-                };
-                Verdict::of(spent, "charge_not_spent")
+            // A Guru heals from a pool of its own. Its spread charges read 0.
+            "RELIGIOUS_HEAL" => self.religious_charge(|unit| unit.heal_charges),
+            "SPREAD_RELIGION" | "REMOVE_HERESY" => {
+                self.religious_charge(|unit| unit.spread_charges)
+            }
+            "LAUNCH_INQUISITION" | "CONVERT_BARBARIANS" => {
+                Verdict::of(self.spent(|unit| unit.spread_charges), "charge_not_spent")
             }
             // A soldier has no charge to read. The host logs the unit it removed; a target
             // out of sight, or a lost soldier, would prove nothing.
@@ -737,6 +735,84 @@ impl<'a> UnitReadback<'a> {
             }
         }
         self.still_ours(|unit| Verdict::of(unit.formation_count <= 1, "still_in_formation"))
+    }
+
+    fn religious_charge(&self, charges: fn(&StateUnit) -> Option<i32>) -> Verdict {
+        let all = self.all;
+        // A spread queued behind a walk can be refused on a different
+        // frame. The frame of the refusal alone cannot identify the order.
+        let refused = |frame: u32| {
+            self.events("order_refused").any(|event| {
+                event["ctx"] == "agent"
+                    && event["verb"] == all.verb()
+                    && event["issued_frame"].as_u64() == Some(u64::from(frame))
+            })
+        };
+        let requests = |frame: &PendingOrders| {
+            frame
+                .orders
+                .iter()
+                .filter(|order| {
+                    order.kind == "unit"
+                        && order.subject == Some(self.id)
+                        && order.verb == all.order.verb
+                })
+                .count()
+        };
+        if refused(all.before.frame) {
+            if all
+                .later
+                .frames
+                .iter()
+                .any(|frame| frame.frame == all.before.frame && requests(frame) > 1)
+            {
+                return Verdict::Unverifiable;
+            }
+            return Verdict::failed("charge_refused");
+        }
+        let Some(start) = self.was.and_then(charges).filter(|n| *n > 0) else {
+            return Verdict::Unverifiable;
+        };
+        // A unit can die between turns. A lower count on another board
+        // this turn still witnesses the spend. Disappearance alone can
+        // only account for the last charge.
+        let remaining = self.now.and_then(charges);
+        let next = all
+            .later
+            .frames
+            .iter()
+            .map(|frame| &frame.before)
+            .chain(all.later.states)
+            .filter(|state| state.turn == all.turn && state.frame > all.before.frame)
+            .filter_map(|state| own_unit(state, self.id).and_then(charges))
+            .chain(remaining)
+            .filter(|n| (0..start).contains(n))
+            .max();
+        let spent = match next {
+            Some(after) => (start - after) as usize,
+            None if self.now.is_none() && start == 1 => 1,
+            None if remaining.is_some_and(|n| n >= start) => {
+                return Verdict::failed("charge_not_spent");
+            }
+            None => return Verdict::Unverifiable,
+        };
+        let mut possible = 0;
+        for frame in all.later.frames {
+            // A request from four charges cannot explain the fifth.
+            if own_unit(&frame.before, self.id).and_then(charges) != Some(start) {
+                continue;
+            }
+            let count = requests(frame);
+            possible += count;
+            if count != 0 && frame.frame != all.before.frame && refused(frame.frame) {
+                possible -= 1;
+            }
+        }
+        if possible > spent {
+            Verdict::Unverifiable
+        } else {
+            Verdict::Verified
+        }
     }
 
     fn promotion(&self) -> Verdict {

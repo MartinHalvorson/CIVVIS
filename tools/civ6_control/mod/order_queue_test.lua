@@ -1068,6 +1068,40 @@ do
 	for _ = 1, 65 do queue.drain(player, PID, 7) end
 	check("a stuck Inquisitor cannot hold the Guru", queue.pending[42], nil)
 	check("a timeout grants no heal", ops(42), "")
+
+	-- T117: an adjacent Inquisitor was still at full HP when we
+	-- requested its attack. The next board showed 22 damage.
+	local function skirmish(case)
+		party()
+		host.units[41].x, host.units[41].y, host.units[41].damage = 12, 14, 0
+		local fight, heal = row(41, "ATTACK", 11, 14), row(42, "RELIGIOUS_HEAL")
+		if case == "distant" then host.units[41].x = 10
+		elseif case == "other faith" then host.units[41].faith = 5
+		elseif case == "soldier" then host.units[41].kind = "UNIT_WARRIOR"
+		elseif case == "refused" then host.refuse[41] = { UNITOPERATION_MOVE_TO = true }
+		elseif case == "later" then fight, heal = heal, fight end
+		applyOrders(player, PID, 7, { fight, heal })
+	end
+	skirmish()
+	check("the Inquisitor has attacked", ops(41), "UNITOPERATION_MOVE_TO")
+	check("the Guru waits for combat", queue.pending[42] ~= nil, true)
+	queue.drain(player, PID, 7)
+	host.units[41].damage, host.refuse[42] = 22, nil
+	queue.drain(player, PID, 7)
+	queue.drain(player, PID, 7)
+	check("one legal heal after the fight", ops(42), "UNITOPERATION_RELIGIOUS_HEAL")
+	for _, case in ipairs({"distant", "other faith", "soldier", "refused", "later"}) do
+		skirmish(case)
+		check("no combat wait for " .. case, queue.pending[42], nil)
+	end
+	skirmish()
+	host.units[41].gone = true
+	queue.drain(player, PID, 7)
+	check("the lost attacker frees the Guru", queue.pending[42], nil)
+	skirmish()
+	for _ = 1, 12 do queue.drain(player, PID, 7) end
+	check("no damage frees the Guru by poll twelve", queue.pending[42], nil)
+	check("a predicted wound earns no heal", ops(42), "")
 end
 
 -- single-20261225T060604Z-p2 t84. The Guru's orders came before
@@ -1861,6 +1895,42 @@ host.refuse[31] = nil
 LOG = {}
 applyOrders(player, PID, 7, { row(31, "MOVE_TO", 2, 1) })
 check("an accepted order writes no such row", lastEvent("order_refused"), nil)
+
+-- A charge can be refused while the next plan for the unit is current.
+-- The walk owns its destination. The follow-up only needs its source frame.
+do
+	local saved = CivvisFrames.current
+	for _, verb in ipairs({"SPREAD_RELIGION", "REMOVE_HERESY", "RELIGIOUS_HEAL"}) do
+		reset()
+		LOG = {}
+		local kind = verb == "RELIGIOUS_HEAL" and "UNIT_GURU"
+			or verb == "REMOVE_HERESY" and "UNIT_INQUISITOR" or "UNIT_MISSIONARY"
+		host.units[31] = { id = 31, kind = kind, x = 1, y = 1, moves = 4, faith = 3, heals = 2 }
+		host.refuse[31] = { ["UNITOPERATION_" .. verb] = true }
+		local walk, action = row(31, "MOVE_TO", 2, 1), row(31, verb)
+		walk.frame, action.frame, CivvisFrames.current = 0, 0, 0
+		applyOrders(player, PID, 7, {walk, action})
+		check(verb .. " waits for its walk", lastEvent("order_refused"), nil)
+		CivvisFrames.current = 2
+		host.arrive(31)
+		for _ = 1, 4 do queue.drain(player, PID, 7) end
+		local refusal = lastEvent("order_refused") or ""
+		check(verb .. " refused while draining", field(refusal, "verb"), verb)
+		check(verb .. " records the current frame", field(refusal, "frame"), 2)
+		check(verb .. " identifies the original request", field(refusal, "issued_frame"), 0)
+		check(verb .. " has no move target", refusal:find('"issued_want"', 1, true), nil)
+		LOG = {}
+		action.frame = 2
+		applyOrders(player, PID, 7, {action})
+		check(verb .. " also names a direct refusal", field(lastEvent("order_refused"), "issued_frame"), 2)
+		LOG = {}
+		action.frame = nil
+		applyOrders(player, PID, 7, {action})
+		check(verb .. " keeps an unknown frame unknown", field(lastEvent("order_refused"), "issued_frame"), nil)
+	end
+	CivvisFrames.current = saved
+end
+
 -- Bounded per turn (the count is the turn's, so start it afresh here).
 reset()
 LOG = {}
@@ -2054,6 +2124,7 @@ do
 	end
 	leaveWalkFound()
 	check("found behind a queued walk: the escort is left first", host.commands[1] and host.commands[1].command, "UNITCOMMAND_EXIT_FORMATION")
+	check("found behind a queued walk: no early refusal", field(lastEvent("orders"), "refused"), 0)
 	check("found behind a queued walk: walk and found both wait", queue.pendingCount(), 2)
 	queue.drain(player, PID, 7)
 	check("found behind a queued walk: the walk goes out alone", ops(13), "UNITOPERATION_MOVE_TO")
@@ -2068,6 +2139,7 @@ do
 	leaveWalkFound()
 	check("found behind a refused first order: nothing waits", queue.pendingCount(), 0)
 	check("found behind a refused first order: nothing is sent", ops(13), "")
+	check("a refused exit holds both the move and the founding", field(lastEvent("orders"), "queue_prior_refused"), 2)
 	-- A found refused where the settler already stands has no walk to wait for.
 	exits = true
 	reset()
@@ -2076,6 +2148,50 @@ do
 	applyOrders(player, PID, 7, { row(13, "EXIT_FORMATION"), row(13, "FOUND_CITY", 4, 3) })
 	check("found refused in place is not asked again", queue.pendingCount(), 0)
 	UnitManager.CanStartCommand = canStart
+end
+
+do
+	-- Workshop opening, seat 3. The Settler moved and the city
+	-- appeared at (46,16) in the very next look at turn one.
+	local function walk(x, blocked)
+		reset()
+		host.units[13] = { id = 13, kind = "UNIT_SETTLER", x = 46, y = 15, moves = 2 }
+		if blocked then host.refuse[13] = { UNITOPERATION_MOVE_TO = true } end
+		applyOrders(player, PID, 7, { row(13, "MOVE_TO", 46, 16), row(13, "FOUND_CITY", x, 16) })
+	end
+	walk(46)
+	check("opening: the Settler is still walking", ops(13), "UNITOPERATION_MOVE_TO")
+	check("opening: no off-site refusal before arriving", field(lastEvent("orders"), "refused"), 0)
+	check("opening: both authored orders counted", lastEvent("orders"):find('"seen_by":{"unit":2}', 1, true) ~= nil, true)
+	check("opening: a single founding waits", queue.pendingCount(), 1)
+	host.arrive(13)
+	queue.drain(player, PID, 7)
+	check("opening: found exactly once", ops(13), "UNITOPERATION_MOVE_TO,UNITOPERATION_FOUND_CITY")
+	walk(45)
+	check("different site keeps the original check", field(lastEvent("orders"), "found_off_site"), 1)
+	walk(46, true)
+	check("a blocked walk holds the founding", field(lastEvent("orders"), "queue_prior_refused"), 1)
+	check("a blocked walk leaves no founding", queue.pendingCount(), 0)
+	check("a blocked walk sends nothing", ops(13), "")
+	local steps = {row(13, "MOVE_TO", 46, 16), row(13, "FOUND_CITY", 46, 16)}
+	host.units[13].y = 16
+	check("already on the site tries the early pass", queue.foundFollowsWalk(PID, steps, 2), false)
+	host.units[13].y = 15
+	steps[3] = row(13, "FOUND_CITY", 46, 16)
+	check("duplicate founding keeps the original check", queue.foundFollowsWalk(PID, steps, 2), false)
+	steps[3], steps[2].x = nil, nil
+	check("an incomplete site keeps the original check", queue.foundFollowsWalk(PID, steps, 2), false)
+	local cfg
+	for i = 1, 100 do
+		local name, value = debug.getupvalue(applyOrders, i)
+		if name == "cfg" then cfg = value; break end
+	end
+	local saved = rawget(cfg, "OrderQueue")
+	rawset(cfg, "OrderQueue", false)
+	walk(46)
+	check("queue off keeps the original check", field(lastEvent("orders"), "found_off_site"), 1)
+	check("queue off leaves no follow-up order", queue.count, 0)
+	rawset(cfg, "OrderQueue", saved)
 end
 
 -- 5b. A target-specific ranged refusal is named with the host's probe and
@@ -2798,6 +2914,29 @@ do
 	check("religious column: no wait for a stationary Apostle", waited(), false)
 	check("religious column: the path still blocks the Guru", ops(BEHIND), "")
 
+	-- T89: an Apostle at 64 HP was still waiting for a departure
+	-- when the Guru tried to heal it. The Apostle arrived that frame.
+	do
+		column("UNIT_APOSTLE")
+		host.units[AHEAD].kind = "UNIT_APOSTLE"
+		host.units[BEHIND].faith, host.units[BEHIND].damage = 3, 36
+		host.units[42] = {id = 42, kind = "UNIT_GURU", x = 6, y = 6, moves = 4, heals = 2, faith = 3}
+		host.refuse[42] = {UNITOPERATION_RELIGIOUS_HEAL = true}
+		applyOrders(player, PID, 7, {lead(), follow(), row(42, "RELIGIOUS_HEAL")})
+		check("the Apostle has to wait", waited(), true)
+		check("the Guru sees the queued patient", queue.pending[42] ~= nil, true)
+		queue.drain(player, PID, 7)
+		host.arrive(AHEAD)
+		queue.drain(player, PID, 7)
+		check("the patient is walking", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+		check("the Guru still waits for arrival", queue.pending[42] ~= nil, true)
+		host.arrive(BEHIND)
+		host.refuse[42] = nil
+		queue.drain(player, PID, 7)
+		queue.drain(player, PID, 7)
+		check("heal the arriving Apostle once", ops(42), "UNITOPERATION_RELIGIOUS_HEAL")
+	end
+
 	-- A plot opening up does not clear a safety refusal. Feed the flags
 	-- set by the board checks to the same column as the positive case.
 	for _, reason in ipairs({"builder_barbarian_guard_hold", "builder_barbarian_capture_hold",
@@ -3388,6 +3527,57 @@ do
 			for _ = 6, 18 do tickAt(0) end
 			check(mode .. " burst: absolute cap", queue.pending[BEHIND], nil)
 			check(mode .. " burst: no move after timeout", ops(BEHIND), "")
+
+			-- A busy batch on turn 194 made all 18 polls while other
+			-- units were crossing the map. Simulate a third unit landing.
+			local function landed(id)
+				host.units[id] = {id = id, kind = "UNIT_WARRIOR", x = 9, y = 7, moves = 1}
+				queue.watch(id, {x = 9, y = 7}, {x = 8, y = 7}, "MOVE_TO")
+			end
+			local function busy(last)
+				start()
+				for i = 6, 17 do
+					queue.ticks = i
+					if i == last then landed(AHEAD + 1) end
+					tickAt(0)
+				end
+				queue.ticks = 18
+			end
+			busy(17)
+			tickAt(0)
+			check(mode .. " busy: keep the walk while a watched column moves", queue.pending[BEHIND] ~= nil, true)
+			check(mode .. " busy: do not move through the occupied plot", ops(BEHIND), "")
+			host.arrive(AHEAD)
+			queue.ticks = 19
+			tickAt(0.04)
+			check(mode .. " busy: original walk on clearance", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+			host.arrive(BEHIND)
+			tickAt(0.05)
+			check(mode .. " busy: sent once and drained", queue.pendingCount(), 0)
+			check(mode .. " busy: no repeat", ops(BEHIND), "UNITOPERATION_MOVE_TO")
+
+			busy(11)
+			tickAt(0)
+			check(mode .. " busy: earlier traffic has gone quiet", queue.pending[BEHIND], nil)
+			busy(17)
+			queue.dropWatch(AHEAD, queue.pending[AHEAD])
+			tickAt(0.1)
+			check(mode .. " busy: no extension without the leading walk", queue.pending[BEHIND], nil)
+			busy(17)
+			tickAt(-1)
+			check(mode .. " busy: no extension on a backwards clock", queue.pending[BEHIND], nil)
+			busy(17)
+			tickAt(1.76)
+			check(mode .. " busy: still respect elapsed time", queue.pending[BEHIND], nil)
+			busy(17)
+			for i = 18, 24 do
+				queue.ticks = i
+				if i == 21 then landed(AHEAD + 2) end
+				tickAt(0.04)
+				if i == 23 then check(mode .. " busy: traffic is still landing", queue.pending[BEHIND] ~= nil, true) end
+			end
+			check(mode .. " busy: capped even if the leader never clears", queue.pending[BEHIND], nil)
+			check(mode .. " busy: no move after timeout", ops(BEHIND), "")
 
 			for _, case in ipairs({"ended", "turn", "wrong id", "lost watch", "same plot", "backwards", "elapsed"}) do
 				start()

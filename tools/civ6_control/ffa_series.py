@@ -60,6 +60,25 @@ def lineup(terrain, exercise):
     return tuple(picks["seats"])
 
 
+def turn_limit(turn, limit, seconds_per_order):
+    """Use only the regular Multiplayer Helper base clock, the same for every seat."""
+    if seconds_per_order is None:
+        return limit
+    clock = ((5, 30), (10, 35), (20, 45), (30, 65), (50, 70), (75, 75), (100, 80))
+    seconds = next((s for last, s in clock if turn <= last), 85)
+    return (seconds - 6) // seconds_per_order  # one second for planning and five for overhead
+
+
+def checked_limit(entry, limit, seconds_per_order):
+    expected = turn_limit(entry["turn"], limit, seconds_per_order)
+    if seconds_per_order is None:
+        require("input_limit" not in entry, "unexpected per-turn input limit")
+    else:
+        require(audit.natural(entry.get("input_limit")) and entry["input_limit"] == expected,
+                "incorrect per-turn input limit")
+    return expected
+
+
 def fixtures(options):
     """Every ten trials cover the table. Each map visits all seats every 100."""
     for i in range(options["pairs"]):
@@ -88,6 +107,8 @@ def fixtures(options):
                 field[enemy - int(enemy > seat)] = "ffa-raid"
         if options["order_limit"] is not None:
             match["order-limit"] = options["order_limit"]
+        if "seconds_per_order" in options:
+            match["seconds-per-order"] = options["seconds_per_order"]
         if options.get("audit_builders"):
             match["audit-builders"] = True
         match["opponents"] = ",".join(field)
@@ -95,7 +116,8 @@ def fixtures(options):
 
 
 def plan(binary_hash, *, candidate, seed, pairs, reference="jack", draft="random",
-         refuse=None, through=None, order_limit=None, field="mixed", audit_builders=False):
+         refuse=None, through=None, order_limit=None, seconds_per_order=None,
+         field="mixed", audit_builders=False):
     require(audit.valid_hash(binary_hash), "expected a SHA-256 of the executable")
     require(audit.natural(seed) and audit.natural(pairs) and 1 <= pairs <= 10000
             and seed + pairs <= 2**64, "invalid size or seed range")
@@ -106,6 +128,10 @@ def plan(binary_hash, *, candidate, seed, pairs, reference="jack", draft="random
     require(all(re.fullmatch(r"[a-z][a-z0-9-]*", agent) for agent in (reference, candidate)), "invalid player")
     options = dict(candidate=candidate, reference=reference, seed=seed, pairs=pairs,
                    draft=draft, refuse=refuse, through=through, order_limit=order_limit)
+    if seconds_per_order is not None:
+        require(order_limit is None and audit.natural(seconds_per_order) and 1 <= seconds_per_order <= 24,
+                "expected 1–24 seconds per order without a fixed order limit")
+        options["seconds_per_order"] = seconds_per_order
     if field != "mixed":
         options["field"] = field
     require(type(audit_builders) is bool, "invalid builder review option")
@@ -123,6 +149,10 @@ def read_pair(data, game, binary_hash):
     audit.check_pair(arms)
     require(("ages" in rows[0]) == ("ages" in rows[1]), "different opening records")
     require(("market" in rows[0]) == ("market" in rows[1]), "different market records")
+    limit = game.get("order-limit")
+    pace = game.get("seconds-per-order")
+    if "seconds-per-order" in game:
+        require("order-limit" not in game and audit.natural(pace) and 1 <= pace <= 24, "invalid pacing")
     for arm, row in arms.items():
         require(row["format"] == audit.SIM and row["agent"] == game[arm], "wrong player")
         require(all(row[k] == game[k] for k in ("seed", "seat", "map")), "unexpected fixture")
@@ -132,8 +162,13 @@ def read_pair(data, game, binary_hash):
         if "leaders" in game:
             require(row["leaders"] == game["leaders"].split(","), "wrong draft")
         rules = row["settings"]
+        if pace is None:
+            require("seconds_per_order" not in rules, "unexpected pacing")
+        else:
+            require(audit.natural(rules.get("seconds_per_order")) and rules["seconds_per_order"] == pace
+                    and "order_limit" in rules, "incorrect pacing")
         require(rules["visibility"] == "after_upkeep" and rules["binary_sha256"] == binary_hash
-                and rules["refuse"] == game["refuse"] and rules.get("order_limit") == game.get("order-limit")
+                and rules["refuse"] == game["refuse"] and rules.get("order_limit") == limit
                 and rules["limit"] == 250 and rules["minors"] == 15 and rules["start"] == "balanced"
                 and rules["resources"] == "bbm_abundant" and rules["minor_start"] == "settlers"
                 and rules["capital_yields"] == "maximum"
@@ -147,8 +182,9 @@ def read_pair(data, game, binary_hash):
         orders = row["orders"]
         require(orders["aborted"] is False and all(audit.natural(orders[k]) for k in DIAGNOSTICS)
                 and orders["applied"] + orders["dropped"] <= orders["planned"], "invalid host resolution")
-        check_budget(row, game.get("order-limit"))
-        check_separation(row, game.get("order-limit"))
+        require(isinstance(row.get("planning"), list), "missing planning trace")
+        check_budget(row, limit, pace)
+        check_separation(row, limit, pace)
         previous = 0
         for call in row["planning"]:
             require(audit.natural(call["turn"]) and previous < call["turn"] <= result["turn"]
@@ -156,7 +192,7 @@ def read_pair(data, game, binary_hash):
             if "clock_seconds" in call:
                 require(audit.natural(call["clock_seconds"]) and call["clock_seconds"] >= 30,
                         "invalid regular clock estimate")
-            check_receipts(call, game.get("order-limit"))
+            check_receipts(call, checked_limit(call, limit, pace))
             previous = call["turn"]
         check_reviews(row)
         if "market" in row:
@@ -373,10 +409,12 @@ def check_reviews(row):
                 "invalid decision outcome")
 
 
-def check_budget(row, limit):
-    if limit is None:
+def check_budget(row, limit, pace=None):
+    if limit is None and pace is None:
         require(row.get("submissions") is None and row.get("calls_per_seat") is None, "unexpected input limit")
         return
+    require(isinstance(row.get("submissions"), list) and isinstance(row.get("calls_per_seat"), list),
+            "missing submission history")
     seen = {}
     totals = [0] * 10
     total = 0
@@ -385,7 +423,8 @@ def check_budget(row, limit):
         require(audit.natural(turn) and 1 <= turn <= row["result"]["turn"]
                 and audit.natural(seat) and seat < 10 and (turn, seat) not in seen
                 and audit.natural(step["planned"]) and audit.natural(step["submitted"])
-                and step["submitted"] == min(limit, step["planned"]), "invalid input count")
+                and step["submitted"] == min(checked_limit(step, limit, pace), step["planned"]),
+                "invalid input count")
         total += step["submitted"]
         seen[turn, seat] = step["planned"]
         totals[seat] += 1
@@ -402,7 +441,7 @@ def check_budget(row, limit):
         require(all((1, i) in seen for i in range(10)), "missing first turn")
 
 
-def check_separation(row, limit):
+def check_separation(row, limit, pace=None):
     seen = set()
     require(isinstance(row["separation"], list), "missing combat checks")
     for entry in row["separation"]:
@@ -412,7 +451,8 @@ def check_separation(row, limit):
                 and audit.natural(seat) and seat < 10 and (turn, seat) not in seen
                 and isinstance(entry["orders"], list)
                 and all(a["type"] in ("move", "move_to", "disband_unit") for a in entry["orders"])
-                and audit.natural(entry["submitted"]) and entry["submitted"] == min(planned, limit or planned)
+                and audit.natural(entry["submitted"])
+                and entry["submitted"] == min(planned, turn_limit(turn, limit, pace) or planned)
                 and type(entry["cleared_in_plan"]) is bool and type(entry["matched_prefix"]) is bool,
                 "invalid separation record")
         cleared = planned > 0 and entry["cleared_in_plan"] and entry["matched_prefix"] and entry["submitted"] == planned
@@ -524,6 +564,8 @@ def review(root, expected):
             calls.sort()
             summary["planning_us"][arm] = dict(calls=len(calls), median=median(calls),
                                                 p95=calls[math.ceil(0.95 * len(calls)) - 1], peak=calls[-1])
+            if "seconds_per_order" in record["options"]:
+                summary["planning_us"][arm]["over_one_second"] = sum(t > 1_000_000 for t in calls)
         if intervals := sorted(available[arm]):
             summary["seconds_per_submission"][arm] = dict(
                 turns=len(intervals), median=median(intervals), p05=intervals[math.ceil(0.05 * len(intervals)) - 1])
@@ -602,7 +644,10 @@ def main(argv=None):
     create.add_argument("--draft", choices=DRAFTS, default="random")
     create.add_argument("--field", choices=tuple(POOLS), default="mixed")
     create.add_argument("--refuse", choices=("pacts", "luxuries", "both"))
-    create.add_argument("--order-limit", type=int)
+    budget = create.add_mutually_exclusive_group()
+    budget.add_argument("--order-limit", type=int)
+    budget.add_argument("--seconds-per-order", type=int, metavar="N",
+                        help="allow 1–24 seconds per order against the regular base turn clock")
     create.add_argument("--audit-builders", action="store_true")
     create.add_argument("--through", type=int)
     for name in ("play", "review"):

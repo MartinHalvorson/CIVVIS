@@ -1269,7 +1269,7 @@ impl Game {
         if !closed_to_bands.is_empty() {
             view.rock_band_barred_hosts = closed_to_bands;
         }
-        view.deal_quotes = self.quoted_deals(pid);
+        self.post_deal_quotes(pid, &mut view);
         view.treaty_terms = self.shown_treaty_terms(pid);
         view
     }
@@ -1486,7 +1486,7 @@ impl Game {
             congress,
             next_regular_congress: self.next_regular_congress,
             active_congress_effects: self.active_congress_effects.clone(),
-            competition: self.competition.clone(),
+            competition: self.competition_shown_to(pid),
             aid_requests: self.aid_requests_shown_to(pid),
             competition_lockout_until: self.shown_competition_lockouts(),
             native_competitions: self.native_competitions,

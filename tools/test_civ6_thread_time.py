@@ -5,15 +5,20 @@ and how a thread waits from a `sample` report."""
 
 from __future__ import annotations
 
+import contextlib
+import ctypes
+import io
 import json
 import pathlib
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import civ6_thread_time as thread_time  # noqa: E402
+import civ6_windows_threads as windows  # noqa: E402
 
 
 def snap(at: float, **threads: tuple[str, float]) -> dict:
@@ -104,6 +109,140 @@ class Spent(unittest.TestCase):
             played = thread_time.turns(run)
         self.assertEqual([turn for turn, _ in played], [1, 2])
         self.assertAlmostEqual(played[1][1] - played[0][1], 1.5)
+
+    def test_a_process_total_counts_exited_threads_and_rejects_a_reused_pid(self):
+        first = dict(snap(100, a=("WinMain", 2.0)), process="11-1000", cpu_seconds=8.0)
+        last = dict(snap(110, a=("WinMain", 3.0)), process="11-1000", cpu_seconds=13.0)
+        used = thread_time.spent([first, last], 100, 110)
+        self.assertEqual(used["cpu_seconds"], 5.0)
+        self.assertEqual(used["threads"], {"WinMain": 1.0})
+        last["process"] = "11-2000"
+        self.assertIsNone(thread_time.spent([first, last], 100, 110))
+        with (patch.object(thread_time, "snapshot", side_effect=[first, last]),
+              patch.object(thread_time.time, "sleep"), contextlib.redirect_stdout(io.StringIO()) as output):
+            self.assertEqual(thread_time.main(["times", "record", "17"]), 0)
+        self.assertEqual(json.loads(output.getvalue()), first)
+
+    def test_streamed_reading_keeps_the_earlier_sample_on_a_tie(self):
+        played = [(1, 90), (2, 102.5), (3, 108), (4, 120)]
+        self.assertEqual(thread_time.reading(iter(SNAPSHOTS), played),
+                         thread_time.reading(SNAPSHOTS, [(2, 100), (3, 110)]))
+        self.assertIsNone(thread_time.reading(iter(SNAPSHOTS), [(2, 101), (3, 102)]))
+        first, middle, last = SNAPSHOTS
+        repeated = [first, snap(100), middle, last]
+        self.assertEqual(thread_time.reading(iter(repeated), [(1, 101), (2, 110)])["cpu_seconds"], 22.5)
+        self.assertIsNone(thread_time.reading([middle, first, last], [(1, 105), (2, 110)]))
+
+    def test_read_accepts_windows_redirected_text_and_streams_the_game_events(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            run = pathlib.Path(scratch)
+            (run / "events.jsonl").write_text(
+                '{"kind":"turn","turn":3,"utc":"1970-01-01T00:01:40Z"}\n'
+                'null\n{"kind":"turn","turn":4,"utc":"1970-01-01T00:01:50Z"}\n', encoding="utf-8-sig")
+            log = run / "times.jsonl"
+            for encoding in ("utf-8", "utf-16"):
+                log.write_text("\n".join(map(json.dumps, SNAPSHOTS)), encoding=encoding)
+                with (self.subTest(encoding=encoding), contextlib.redirect_stdout(io.StringIO()) as output,
+                      patch.object(pathlib.Path, "read_text", side_effect=AssertionError("read whole log"))):
+                    self.assertEqual(thread_time.main(["times", "read", str(log), str(run)]), 0)
+                    self.assertEqual(json.loads(output.getvalue())["cpu_seconds"], 22.5)
+
+    def test_invalid_intervals_cannot_spin_a_recorder(self):
+        for seconds in ("0", "-1", "nan", "inf"):
+            with self.subTest(seconds=seconds), patch.object(thread_time, "snapshot", return_value=None) as sample:
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                    thread_time.main(["times", "record", "17", "--every", seconds])
+                self.assertEqual(error.exception.code, 2)
+                sample.assert_not_called()
+
+
+class WindowsThreads(unittest.TestCase):
+    def test_only_the_requested_process_is_measured_and_all_handles_close(self):
+        api = Mock()
+        api.OpenProcess.return_value = 11
+        api.GetCurrentProcess.return_value = 99
+        api.PssCaptureSnapshot.return_value = api.PssWalkMarkerCreate.return_value = 0
+        api.PssWalkMarkerFree.return_value = api.PssFreeSnapshot.return_value = 0
+        api.WaitForSingleObject.return_value = 258
+        entries = iter([20, 22, 23])
+
+        def entry(snapshot, what, marker, ptr, size):
+            self.assertEqual(what, 3)
+            self.assertEqual(size, ctypes.sizeof(windows.ThreadEntry))
+            tid = next(entries, None)
+            if tid is None:
+                return 259
+            ptr._obj.tid = tid
+            return 0
+
+        def times(handle, born, end, kernel, user):
+            born._obj.value = 32
+            kernel._obj.value = 2_500_000
+            user._obj.value = 5_000_000
+            return True
+
+        api.PssWalkSnapshot.side_effect = entry
+        api.OpenThread.side_effect = [24, None, 25]  # 22 exited and 23 now belongs to 18.
+        api.GetProcessIdOfThread.side_effect = [17, 18]
+        api.GetThreadTimes.side_effect = api.GetProcessTimes.side_effect = times
+        api.GetThreadDescription.return_value = -1
+        with patch.object(windows, "_kernel", return_value=api):
+            result = windows.snapshot(17)
+        self.assertEqual(result["threads"], {"14-20": {"name": "", "seconds": 0.75}})
+        self.assertEqual(result["cpu_seconds"], 0.75)
+        self.assertEqual([c.args[-1] for c in api.OpenThread.call_args_list], [20, 22, 23])
+        self.assertCountEqual([c.args[0] for c in api.CloseHandle.call_args_list], [11, 24, 25])
+        self.assertEqual(api.PssCaptureSnapshot.call_args.args[:3], (11, 0x80, 0))
+        api.PssWalkMarkerFree.assert_called_once()
+        self.assertEqual(api.PssFreeSnapshot.call_args.args[0], 99)
+
+    def test_frees_the_windows_thread_name(self):
+        name = ctypes.create_unicode_buffer("Game Core (WinID 4)")
+        api = Mock()
+
+        def fill(handle, pointer):
+            pointer._obj.value = ctypes.addressof(name)
+            return 0
+
+        api.GetThreadDescription.side_effect = fill
+        self.assertEqual(windows._name(api, 15), name.value)
+        self.assertEqual(api.LocalFree.call_args.args[0].value, ctypes.addressof(name))
+
+    def test_failed_snapshot_read_closes_the_process_and_snapshot(self):
+        api = Mock()
+        api.OpenProcess.return_value = 11
+        api.PssCaptureSnapshot.return_value = api.PssWalkMarkerCreate.return_value = 0
+        api.PssWalkMarkerFree.return_value = api.PssFreeSnapshot.return_value = 0
+        api.PssWalkSnapshot.return_value = 8
+        api.WaitForSingleObject.return_value = 258
+        with (patch.object(windows, "_kernel", return_value=api),
+              patch.object(ctypes, "WinError", side_effect=OSError("snapshot failed"), create=True)):
+            with self.assertRaisesRegex(OSError, "snapshot failed"):
+                windows.snapshot(17)
+        api.PssWalkMarkerFree.assert_called_once()
+        api.PssFreeSnapshot.assert_called_once()
+        api.CloseHandle.assert_called_once_with(11)
+
+    def test_process_exiting_before_the_thread_capture_is_a_clean_end(self):
+        api = Mock()
+        api.OpenProcess.return_value = 11
+        api.PssCaptureSnapshot.return_value = 1168
+        api.WaitForSingleObject.return_value = 0
+        with (patch.object(windows, "_kernel", return_value=api),
+              patch.object(ctypes, "WinError", side_effect=OSError("exited"), create=True)):
+            self.assertIsNone(windows.snapshot(17))
+        api.CloseHandle.assert_called_once_with(11)
+        api.PssFreeSnapshot.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == "win32", "requires Windows thread counters")
+    def test_current_thread_is_in_the_live_snapshot(self):
+        import os
+        import threading
+
+        pid = os.getpid()
+        sample = thread_time.snapshot(pid)
+        self.assertTrue(sample["process"].startswith(f"{pid:x}-"))
+        self.assertTrue(any(key.startswith(f"{threading.get_native_id():x}-") for key in sample["threads"]))
 
 
 class Stacks(unittest.TestCase):

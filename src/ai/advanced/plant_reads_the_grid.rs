@@ -136,6 +136,14 @@ fn regional_powered_sources(g: &Game, city: &City) -> Vec<(Name, Pos, i32, Yield
 }
 
 impl AdvancedAi {
+    /// Whether the grid-aware Power Plant scorer and claim are active: via
+    /// the opt-in gene or automatically on large No-Barbarians planning boards
+    /// so every lane (including Adaptive and pivoting seats) lights its
+    /// Factory + Research Lab cities.
+    pub(super) fn plant_reads_the_grid_active(&self, g: &Game) -> bool {
+        self.plant_reads_the_grid || self.large_no_barbarians_planning_game(g)
+    }
+
     /// What the fuel-burning plant `spec` would switch on across the grid in
     /// reach of `city`'s Industrial Zone. Zero for anything else, or with no
     /// fuel to burn. See the module note.
@@ -148,7 +156,7 @@ impl AdvancedAi {
     /// on the fuel we hold. `None` with the gene off, with no fuel, or with
     /// nothing to switch on, which leaves `factory_claim_item`'s Coal path.
     pub(super) fn grid_plant_claim(&self, g: &Game, pid: usize, cid: u32) -> Option<(Item, usize)> {
-        if !self.plant_reads_the_grid {
+        if !self.plant_reads_the_grid_active(g) {
             return None;
         }
         let city = g.cities.get(&cid)?;
