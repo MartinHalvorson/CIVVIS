@@ -15638,19 +15638,25 @@ impl AdvancedAi {
                 })
             };
             let returning = g.players[pid].past_governments.contains(&government);
+            let unmapped_gov = g.players[pid].host_unmapped_government;
             let current_capacity = g.players[pid]
                 .government
                 .as_deref()
-                .map_or(0, policy_capacity);
+                .map_or(0, policy_capacity)
+                .max(if unmapped_gov {
+                    g.players[pid].host_policy_slots.unwrap_or(i64::MAX)
+                } else {
+                    0
+                });
             let choice_capacity = policy_capacity(&government);
             // A newly tried government is free, but dropping from a mature
             // eight-slot government to a six-slot faith or military stopgap
             // invites an expensive return as soon as the adaptive plan moves
             // again. Never give up policy capacity; among equal-capacity
-            // governments a first adoption remains free, while a repeat is
-            // still blocked by the Anarchy guard below.
+            // governments a first adoption remains free, while a repeat (or an
+            // active modded government of equal capacity) is blocked.
             if choice_capacity < current_capacity
-                || (returning && choice_capacity == current_capacity)
+                || ((returning || unmapped_gov) && choice_capacity == current_capacity)
             {
                 think!(self.journal(), Government, Detail,
                        "Staying under {}",
@@ -20472,10 +20478,7 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|player| {
-                player.id != pid
-                    && player.alive
-                    && player.is_major()
-                    && g.is_at_war(pid, player.id)
+                player.id != pid && player.alive && player.is_major() && g.is_at_war(pid, player.id)
             })
             .peekable();
         if foes.peek().is_none() {

@@ -36,40 +36,92 @@ pub(super) fn bridged(
     if foreign.is_empty() && !nodes.iter().any(unknown) {
         return None;
     }
-    let bridge = |node: &HostNode| {
-        let mut requires = BTreeSet::new();
-        let mut seen = BTreeSet::new();
-        // Is an unknown node still to come, and is there nothing else to wait for?
-        let [mut to_come, mut clear] = [false, true];
-        // A node, and whether it is in front of an unknown one the seat has.
-        // That one can have come without it, by a free technology or a boost.
-        let mut ahead: Vec<(&str, bool)> = Vec::new();
-        ahead.extend(node.requires.iter().map(|name| (name.as_str(), false)));
-        while let Some((name, past)) = ahead.pop() {
-            let has = done.contains(name);
-            if (past && !has) || !seen.insert((name, past)) {
-                continue;
+    struct BridgeWalk<'a, F> {
+        root: &'a str,
+        foreign: &'a BTreeMap<&'a str, &'a HostNode>,
+        known: &'a F,
+        done: &'a BTreeSet<&'a str>,
+        requires: BTreeSet<&'a str>,
+        seen: BTreeSet<(&'a str, bool)>,
+        visiting: BTreeSet<&'a str>,
+        // Is an unknown node still to come, is at least one unowned foreign
+        // ancestor currently open, and is there nothing else to wait for?
+        to_come: bool,
+        clear: bool,
+        has_open_foreign: bool,
+    }
+    impl<'a, F: Fn(&str) -> bool> BridgeWalk<'a, F> {
+        // Recursive DFS over unowned/owned ancestry so foreign cycles and
+        // vanilla-foreign cycles are detected without fabricating openness or
+        // emitting self-loops that abort `set_host_*_prerequisites`.
+        fn walk(&mut self, name: &'a str, past: bool) -> bool {
+            let has = self.done.contains(name);
+            if past && !has {
+                return true;
             }
-            if known(name) {
-                requires.insert(name);
-                clear &= has;
-            } else {
-                let Some(row) = foreign.get(name) else {
-                    if past {
-                        continue;
+            if !past && !has && self.visiting.contains(name) {
+                self.clear = false;
+                return true;
+            }
+            if !self.seen.insert((name, past)) {
+                return true;
+            }
+            if (self.known)(name) {
+                if name == self.root {
+                    self.clear = false;
+                } else {
+                    self.requires.insert(name);
+                    self.clear &= has;
+                }
+                return true;
+            }
+            let Some(row) = self.foreign.get(name) else {
+                return past;
+            };
+            let ready = (row.requires.iter()).all(|parent| self.done.contains(parent.as_str()));
+            self.to_come |= !has;
+            if !has && ready && row.can != Some(false) {
+                self.has_open_foreign = true;
+            }
+            self.clear &= has || !ready || row.can != Some(false);
+            let pushed = !past && !has && self.visiting.insert(name);
+            for parent in &row.requires {
+                if !self.walk(parent.as_str(), has) {
+                    if pushed {
+                        self.visiting.remove(name);
                     }
-                    return None;
-                };
-                let ready = (row.requires.iter()).all(|parent| done.contains(parent.as_str()));
-                to_come |= !has;
-                clear &= has || !ready || row.can != Some(false);
-                ahead.extend(row.requires.iter().map(|parent| (parent.as_str(), has)));
+                    return false;
+                }
+            }
+            if pushed {
+                self.visiting.remove(name);
+            }
+            true
+        }
+    }
+    let bridge = |node: &HostNode| {
+        let mut state = BridgeWalk {
+            root: node.name.as_str(),
+            foreign: &foreign,
+            known: &known,
+            done: &done,
+            requires: BTreeSet::new(),
+            seen: BTreeSet::new(),
+            visiting: BTreeSet::new(),
+            to_come: false,
+            clear: true,
+            has_open_foreign: false,
+        };
+        for parent in &node.requires {
+            if !state.walk(parent.as_str(), false) {
+                return None;
             }
         }
-        let opens = to_come && clear && !done.contains(node.name.as_str());
+        let opens =
+            state.to_come && state.clear && state.has_open_foreign && !done.contains(state.root);
         Some(HostNode {
             name: node.name.clone(),
-            requires: requires.into_iter().map(str::to_owned).collect(),
+            requires: state.requires.into_iter().map(str::to_owned).collect(),
             can: node.can.map(|can| can || opens),
         })
     };
@@ -184,6 +236,36 @@ mod tests {
             node("X2", &["X1"], false),
             node("A", &["X1"], false),
         ];
-        assert_eq!(ours(&ring, &[]).unwrap()[0].requires, Vec::<String>::new());
+        let out = ours(&ring, &[]).unwrap();
+        assert_eq!(out[0].requires, Vec::<String>::new());
+        assert_eq!(
+            out[0].can,
+            Some(false),
+            "a foreign cycle must not fabricate can_research=true"
+        );
+    }
+
+    #[test]
+    fn a_foreign_cycle_beside_an_open_foreign_branch_stays_closed() {
+        let tree = [
+            node("X1", &["X2"], false),
+            node("X2", &["X1"], false),
+            node("X3", &[], true),
+            node("A", &["X1", "X3"], false),
+        ];
+        let out = ours(&tree, &[]).unwrap();
+        assert_eq!(out[0].can, Some(false));
+    }
+
+    #[test]
+    fn a_vanilla_foreign_cycle_omits_self_dependency() {
+        let tree = [
+            node("X1", &["A"], false),
+            node("A", &["X1"], false),
+            node("B", &[], true),
+        ];
+        let out = ours(&tree, &[]).unwrap();
+        assert_eq!(out[0], node("A", &[], false));
+        assert_eq!(out[1], node("B", &[], true));
     }
 }
