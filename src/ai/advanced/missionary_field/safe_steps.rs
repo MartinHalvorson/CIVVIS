@@ -23,10 +23,20 @@ impl SafeSteps {
         }
     }
 
+    /// The march would go to none of these, whatever the city.
+    pub(in crate::ai::advanced) fn all_refused(&self) -> bool {
+        self.refused.len() == self.tiles.len()
+    }
+
+    /// The march would not go to the tiles that `others` tells of.
+    pub(in crate::ai::advanced) fn refuse_those(&mut self, others: impl Fn(Pos) -> bool) {
+        let refused = |tile: &Pos| self.refused.contains(tile) || others(*tile);
+        self.refused = self.tiles.iter().copied().filter(refused).collect();
+    }
+
     /// The march would not go to `step`, nor to the tiles that `others` tells of.
     pub(in crate::ai::advanced) fn refuse(&mut self, step: Pos, others: impl Fn(Pos) -> bool) {
-        let refused = |tile: &Pos| *tile == step || self.refused.contains(tile) || others(*tile);
-        self.refused = self.tiles.iter().copied().filter(refused).collect();
+        self.refuse_those(|tile| tile == step || others(tile));
     }
 
     /// The step toward `target`: the road's where that is safe, else the safe tile nearest to
@@ -45,7 +55,7 @@ impl SafeSteps {
         let near = (self.tiles.iter()).map(|tile| (g.wdist(*tile, target), *tile));
         let nearest = near.filter(|(distance, _)| *distance < here).min();
         let nearest = nearest.map(|(_, tile)| tile);
-        if nearest.is_some() && self.refused.len() == self.tiles.len() {
+        if nearest.is_some() && self.all_refused() {
             g.forget_road(uid);
             return nearest;
         }
