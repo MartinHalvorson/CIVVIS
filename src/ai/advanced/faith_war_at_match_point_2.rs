@@ -313,7 +313,7 @@ impl AdvancedAi {
     /// accepting a Declaration of Friendship or Alliance with `rival`, so a
     /// pact never locks out our religious defense war.
     pub(crate) fn faith_war_v2_bars_pact(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        let Some((faith, majors, _converted)) = self.faith_war_v2_rival_tally(g, pid, rival) else {
+        let Some((faith, majors, converted)) = self.faith_war_v2_rival_tally(g, pid, rival) else {
             return false;
         };
         if majors <= 2 {
@@ -322,7 +322,8 @@ impl AdvancedAi {
             return true;
         }
         self.meets_the_converter_early(g, pid, rival)
-            || (self.refuses_converters() && Self::faith_holds_a_third(g, rival, faith))
+            || (self.refuses_converters()
+                && Self::faith_holds_a_third(g, rival, faith, converted, majors))
             || Self::we_are_the_last_holdout(g, pid, rival)
             || self.faith_at_match_point(g, rival)
             || self.local_conversion_wave(g, pid, rival, faith).is_some()
@@ -350,15 +351,20 @@ impl AdvancedAi {
     /// its founder, ourselves among them: one of three, two of five, three of
     /// nine. At the first convert the bar gave up friendships over faiths that
     /// were never going to win; at three fifths it came too late.
-    fn faith_holds_a_third(g: &Game, founder: usize, faith: &str) -> bool {
-        let (mut others, mut holds) = (0, 0);
-        for other in &g.players {
-            if other.alive && other.is_major() && other.id != founder {
-                others += 1;
-                holds += usize::from(g.civ_follows_religion(other.id, faith));
-            }
-        }
-        holds > 0 && holds * 3 >= others
+    ///
+    /// Counted from the public tally, `converted` of `majors`, which covers the
+    /// civilizations we have never met. By name alone, of 29 last holdouts that
+    /// lost a four-player game behind a pact 20 had signed it with the faith at
+    /// one of three. The four replayed had all met the founder before its convert.
+    fn faith_holds_a_third(
+        g: &Game,
+        founder: usize,
+        faith: &str,
+        converted: usize,
+        majors: usize,
+    ) -> bool {
+        let holds = converted.saturating_sub(usize::from(g.civ_follows_religion(founder, faith)));
+        holds > 0 && holds * 3 >= majors.saturating_sub(1)
     }
 
     /// Whether a match-point founder's visible spreaders and leaning cities
