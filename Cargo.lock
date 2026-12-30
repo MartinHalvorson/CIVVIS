@@ -25,6 +25,7 @@ dependencies = [
  "civvis-foundation",
  "civvis-mapgen",
  "civvis-rules",
+ "civvis-runtime",
  "civvis-world",
  "libm",
  "memchr",
@@ -59,6 +60,14 @@ name = "civvis-rules"
 version = "0.6.0"
 dependencies = [
  "civvis-foundation",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "civvis-runtime"
+version = "0.6.0"
+dependencies = [
  "serde",
  "serde_json",
 ]
