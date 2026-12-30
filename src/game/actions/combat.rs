@@ -1145,7 +1145,7 @@ impl Game {
                     let again = damage(att, ds, &self.rules.parameters, &mut self.rng);
                     self.apply_unit_damage(uid, did, again - dmg_out);
                 } else if self.can_stop(uid, target) {
-                    self.enter_tile(uid, target);
+                    self.winner_goes_in(pid, uid, target);
                 }
             }
             let d_dead = self.units[&did].hp <= 0;
@@ -1185,7 +1185,7 @@ impl Game {
                     // A unit we are at peace with may still hold the tile: the
                     // winner stays where it struck from.
                     if !city_blocks && self.can_stop(uid, target) {
-                        self.enter_tile(uid, target);
+                        self.winner_goes_in(pid, uid, target);
                     }
                 }
             }
@@ -1226,7 +1226,7 @@ impl Game {
                         self.tally_kill_with(pid, attacker.kind.as_str());
                         self.capture_city(cid, pid);
                         self.apply_capture_formation_upgrade(pid, uid);
-                        self.enter_tile(uid, target);
+                        self.winner_goes_in(pid, uid, target);
                     }
                 } else {
                     self.award_initiated_combat_xp(uid, defender, 3.0);
@@ -1239,10 +1239,19 @@ impl Game {
                 // attack made after the city was already at 0 HP.
                 self.capture_city(cid, pid);
                 self.apply_capture_formation_upgrade(pid, uid);
-                self.enter_tile(uid, target);
+                self.winner_goes_in(pid, uid, target);
             }
         }
         Ok(())
+    }
+
+    /// The winner of a fight takes the tile, if it still serves `pid`. Taking a city can
+    /// finish a city-state's quest, and the Envoy that pays may end the levy the winner
+    /// serves under: it has gone home by now, or is no more.
+    fn winner_goes_in(&mut self, pid: usize, uid: u32, target: Pos) {
+        if self.units.get(&uid).is_some_and(|unit| unit.owner == pid) {
+            self.enter_tile(uid, target);
+        }
     }
 
     pub(in crate::game) fn enter_tile(&mut self, uid: u32, pos: Pos) {
