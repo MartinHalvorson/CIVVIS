@@ -185,12 +185,15 @@ impl Field {
     }
 
     fn favors_culture(&self, turn: u32, r: &VictoryRaces, us: &EmpireReading) -> bool {
-        // A weak field is useful only if we can build the districts and
-        // keep up with the strongest individual defender, including the
-        // public domestic bar for rivals we haven't met.
-        let age = f64::from(turn);
+        // Hold both reviews to the same domestic standard. A growing
+        // visitor target can invalidate the last review even if none
+        // of the cultural rivals we know is especially strong.
+        if r.domestic_tourists * 5 < r.rival_domestic * 4 {
+            return false;
+        }
         // As economies mature, Culture becomes common even for rivals
         // pursuing Science. Demand a more decisive research deficit then.
+        let age = f64::from(turn);
         let opportunity = match turn {
             45..=65 => self.cultural_rivals <= 1 && self.researchers >= 1,
             70..=85 => self.researchers >= 2,
@@ -199,11 +202,8 @@ impl Field {
         if opportunity
             && self.known >= 5
             && us.production >= 1.8 * age
-            && us.culture
-                >= (0.35 * age)
-                    .max(0.8 * us.science)
-                    .max(0.8 * self.top_culture)
-            && r.domestic_tourists * 3 >= r.rival_domestic * 2
+            && us.culture >= 0.35 * age
+            && us.culture >= 0.8 * us.science.max(self.top_culture)
         {
             return true;
         }
@@ -215,7 +215,6 @@ impl Field {
             && turn >= 55
             && us.culture >= us.science
             && us.culture >= 0.5 * age
-            && r.domestic_tourists * 5 >= r.rival_domestic * 4
     }
 }
 

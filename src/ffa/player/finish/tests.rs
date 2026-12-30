@@ -108,7 +108,7 @@ fn invest_before_tourists_only_when_the_field_leaves_room() {
     let mut v = observed();
     v.turn = 50;
     let mut r = v.victory_races(0, 0);
-    r.domestic_tourists = 6;
+    r.domestic_tourists = 7;
     r.rival_domestic = 8;
     let mut us = EmpireReading {
         production: 110.,
@@ -135,11 +135,47 @@ fn invest_before_tourists_only_when_the_field_leaves_room() {
     field.top_culture = 40.;
     assert!(!field.favors_culture(v.turn, &r, &us));
     field.top_culture = 26.;
-    r.rival_domestic = 11;
+    r.rival_domestic = 9;
     assert!(!field.favors_culture(v.turn, &r, &us));
     r.rival_domestic = 8;
     us.production = 80.;
     assert!(!field.favors_culture(v.turn, &r, &us));
+}
+
+#[test]
+fn a_rising_domestic_bar_can_cancel_an_early_switch_and_allow_one_later() {
+    let mut choice = Choice::default();
+    let mut r = observed().victory_races(0, 0);
+    // No contact looks like a Culture specialist. The public target
+    // still moves out of reach on the second review.
+    let field = Field {
+        known: 6,
+        researchers: 3,
+        cultural_rivals: 0,
+        top_culture: 68.,
+    };
+    for (turn, domestic, bar, science, culture) in [
+        (65, 12, 11, 45., 47.),
+        (70, 16, 22, 56., 55.),
+        (75, 26, 29, 75., 84.),
+        (80, 32, 35, 94., 102.),
+    ] {
+        r.domestic_tourists = domestic;
+        r.rival_domestic = bar;
+        let us = EmpireReading {
+            production: 190.,
+            science,
+            culture,
+            ..Default::default()
+        };
+        let proposal = field
+            .favors_culture(turn, &r, &us)
+            .then_some((Culture, false));
+        assert_eq!(
+            choice.confirm(turn, proposal),
+            (turn == 80).then_some(Culture)
+        );
+    }
 }
 
 #[test]

@@ -138,8 +138,9 @@ The postgame field records are for analysis only.
   turn number. At turns 70 to 85, require two faster researchers
   instead. In both cases our Culture must reach 80% of both our
   Science and the highest reported Culture, and our domestic
-  tourists must reach two thirds of the largest rival domestic
-  pool. The public visitor target includes unseen opponents.
+  tourists must reach 80% of the largest rival domestic pool at
+  both reviews. A jump in the public visitor target can cancel a
+  pending switch even when the strongest rival is still unseen.
   From turn 55 a strong cultural economy near the domestic lead can
   also justify Theater Squares with fewer contacts. With three or
   more cultural rivals, still check the strongest reported rate.
