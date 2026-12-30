@@ -279,6 +279,25 @@ def search_helpers(pages: dict[str, str]) -> list[str]:
                    for name in re.findall(r"^F\[\d+\]=D\.X\.(\w+)(?:\(F\[\d+\]\))?$", page, re.MULTILINE)})
 
 
+# Lua keeps a rival's memory in one table, 16 bytes to a word, and a table only
+# doubles: 64 MB of the player's memory up to here, 128 MB one word further.
+ROOM = 1 << 24
+
+
+def crowded(replays: list[dict]) -> str | None:
+    """Which recordings take a rival's memory past the size where Lua's doubles.
+
+    A warning and no failure: the rival plays on. Long games pass it at some turn
+    anyway, and the assault did when this was written.
+    """
+    most = {events: max(row["memory_bytes"] for replay in replays for row in replay[events].values())
+            for events in replays[0]}
+    over = [f"{events} {size / (1 << 20):.1f} MB" for events, size in most.items()
+            if size > ROOM and events != worker.ASSAULT]
+    return (f"::warning title=A rival's planner takes twice the memory::Past {ROOM >> 20} MB a rival "
+            f"can take 128 MB of the player's memory, not 64: {', '.join(over)}") if over else None
+
+
 def compile_and_test(jobs: int, directory: Path, samples: dict | None = None) -> tuple[dict, dict]:
     for name in ("cargo", "node", "lua5.1"):
         if not shutil.which(name):
@@ -316,6 +335,8 @@ def compile_and_test(jobs: int, directory: Path, samples: dict | None = None) ->
         stats = {k: v for batch in batches for k, v in batch[events.name].items()}
         receipt["replay"][events.name] = {name: stats[name] for name in names}
         receipt["live_replay"][events.name] = {name: stats[name] for name in additional}
+    if warning := crowded([receipt["replay"], receipt["live_replay"]]):
+        print(warning, file=sys.stderr, flush=True)
     return pages, receipt
 
 
