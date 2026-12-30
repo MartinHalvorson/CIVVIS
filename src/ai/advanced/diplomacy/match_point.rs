@@ -1,12 +1,16 @@
 //! Fund the modeled World Leader veto when the current agenda can award the finish.
 //!
-//! **Among three or more civilizations only a rival that runs away is stopped**
+//! **Among three or more civilizations a rival that runs away is stopped**
 //! (2026-12-26): one that has more bonuses than we have or more technologies and
 //! civics than anybody else, and with all the Favor that takes. The seat that
 //! wins in the World Congress is what most often beats a strong player to it, and
 //! a table that stopped that seat too lost more games to the strong player.
 //! `docs/VICTORY_GENES.md`, section 12, has the tables. In a duel, in a team game
 //! and for a seat that plays as a live one, any leader is stopped with six votes.
+//!
+//! **A leader that is none of the table's own is stopped however ordinary**
+//! (2026-12-30): a named player, or the person where nobody said who sits where
+//! ([`AdvancedAi::answers_an_ordinary_leader`]). Free seats let each other finish.
 
 use super::*;
 use crate::game::{CongressResolution, DIPLOMATIC_VICTORY_POINTS};
@@ -62,7 +66,10 @@ impl AdvancedAi {
         let choice = format!("B:{}", leader.id);
         let affordable = g.congress_affordable_votes(pid);
         let votes = if self.sits_at_an_open_table(g, pid) {
-            if !Self::has_more_bonuses(g, pid, leader.id) && !Self::knows_most(g, leader.id) {
+            if !self.answers_an_ordinary_leader(g, pid, leader.id)
+                && !Self::has_more_bonuses(g, pid, leader.id)
+                && !Self::knows_most(g, leader.id)
+            {
                 return;
             }
             Self::votes_against_the_finish(g, leader.id, world).min(affordable)
@@ -229,6 +236,47 @@ mod tests {
         );
         assert_eq!(ballot(21, Some(12), false), against(7), "half of it");
         assert_eq!(ballot(21, Some(40), true), against(18), "what we can");
+    }
+
+    /// An ordinary leader, as the seats of a table see it.
+    #[test]
+    fn a_table_stops_a_stranger_and_lets_its_own_finish() {
+        use SeatPlan::{Free, PlaysFor, Unknown};
+        let votes = |line_up: &[SeatPlan], person: bool| {
+            let mut g = Game::new_full(3, 44, 26, 20261230160000, 250, 0, false);
+            g.game_speed = crate::setup::GameSpeed::Online;
+            g.turn = 200;
+            for other in 1..3 {
+                g.record_contact(0, other);
+            }
+            let known: Vec<Name> = g.rules.techs.keys().take(20).copied().collect();
+            for pid in 0..3 {
+                g.players[pid].techs = known.iter().copied().collect();
+                g.players[pid].civics.clear();
+            }
+            g.players[0].diplomatic_favor = 652.0;
+            g.players[1].dvp = 15;
+            g.congress = agenda().congress;
+            if person {
+                g.human_seats = [1].into();
+            }
+            let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+            ai.read_the_line_up(line_up);
+            ai.cast_modeled_match_point_veto(&mut g, 0);
+            let world = &g.congress.as_ref().unwrap().resolutions[2];
+            world
+                .ballots
+                .get(&0)
+                .is_some_and(|(choice, _)| choice == "B:1")
+        };
+        let named = PlaysFor(VictoryTarget::Diplomacy);
+        assert!(votes(&[Free, named, Free], false));
+        assert!(votes(&[named, named, Free], false));
+        assert!(votes(&[named, Free, Free], false));
+        assert!(votes(&[Free, Unknown, Free], false));
+        assert!(!votes(&[Free, Free, named], false));
+        assert!(votes(&[], true), "the person");
+        assert!(!votes(&[], false), "nobody said who it is");
     }
 
     #[test]
