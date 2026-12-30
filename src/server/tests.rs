@@ -12784,6 +12784,73 @@ fn a_reloaded_game_keeps_the_rivals_a_person_chose() {
     assert!(save.get("rivals").is_none());
 }
 
+#[test]
+fn a_saved_game_preserves_ai_campaign_settler_livelock_and_fog_memory() {
+    let mut session = Session::new(current());
+    session
+        .start_new_game(&json!({
+            "seed": 42, "spectate": false, "force": true, "rival_strategy": "SiegeTheDay",
+        }))
+        .expect("new game starts");
+    session.autoplay(8);
+    let mut injected = session
+        .ais
+        .get(1)
+        .and_then(|ai| ai.save_memory())
+        .unwrap_or_default();
+    injected.advanced_state = true;
+    injected.settler_targets.insert(701, (11, 9));
+    injected.builder_targets.insert(702, (6, 4));
+    injected.refused_city_sites.insert((3, 5));
+    injected.major_war_since = Some(5);
+    injected.peace_until = 18;
+    injected.post_peace_hold_until = 14;
+    injected.belief.updated_turn = 8;
+    injected.belief.cities.insert(
+        99,
+        crate::belief::CitySighting {
+            pos: (12, 7),
+            turn: 8,
+            owner: 0,
+            hp: 145,
+            wall_hp: 50,
+            strength: 28.0,
+        },
+    );
+    injected.unit_motion.insert(
+        701,
+        crate::ai::saved_memory::SavedUnitMotion {
+            tiles: std::collections::VecDeque::from([(4, 4), (5, 4), (4, 4)]),
+            observed_turn: Some(8),
+            work: (0, 0, 100, 0, 0),
+            fruitless: 3,
+            resume_turn: 12,
+            looping: true,
+        },
+    );
+    session.ais[1].restore_memory(injected.clone());
+    let expected = session.saved_ai_memories();
+    assert_eq!(expected.get(&1), Some(&injected));
+
+    let mut bytes = Vec::new();
+    assert!(crate::routes::save(&session, &mut bytes));
+    let payload: Value = serde_json::from_slice(&bytes).expect("valid save JSON");
+    assert!(payload.get("ai_memories").is_some());
+
+    let mut uploaded = Session::new(current());
+    crate::routes::load_uploaded(&mut uploaded, &json!({"game": payload.clone()}))
+        .expect("uploaded save loads");
+    assert_eq!(uploaded.saved_ai_memories(), expected);
+
+    let file = std::env::temp_dir().join(format!("civvis-ai-mem-{}.json", std::process::id()));
+    super::write_save(&session, &file).expect("disk save written");
+    let raw = std::fs::read(&file).expect("disk save readable");
+    std::fs::remove_file(&file).expect("disk save removed");
+    let disk_saved = crate::protocol::saved_from(serde_json::from_slice(&raw).unwrap()).unwrap();
+    let from_disk = Session::from_save(current(), disk_saved);
+    assert_eq!(from_disk.saved_ai_memories(), expected);
+}
+
 /// A person chooses who they play against. The choice is one of the
 /// registered Civ AI Agents, it survives into the next game at the same
 /// table, and a name nobody registered is refused rather than swapped for

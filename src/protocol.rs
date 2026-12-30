@@ -7,9 +7,12 @@
 //! while the loader still accepts the pre-envelope saves shipped by older
 //! builds.
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
+use crate::ai::SavedAiMemory;
 use crate::game::Game;
 
 /// The name carried by responses and save envelopes.
@@ -71,11 +74,18 @@ pub struct Saved {
     /// `None` for the house fleet, and in every save written before
     /// 2026-12-27, which lost the choice.
     pub rivals: Option<String>,
+    /// Per-seat cross-turn planning memory (campaigns, Settler/Builder targets,
+    /// livelock history and fog sightings). Empty in legacy or bare-world saves.
+    pub ai_memories: BTreeMap<usize, SavedAiMemory>,
 }
 
 impl From<Game> for Saved {
     fn from(game: Game) -> Self {
-        Saved { game, rivals: None }
+        Saved {
+            game,
+            rivals: None,
+            ai_memories: BTreeMap::new(),
+        }
     }
 }
 
@@ -86,12 +96,24 @@ pub fn save_value(game: &Game) -> serde_json::Result<Value> {
 
 /// [`save_value`], naming the agent the rivals were seated with.
 pub fn save_value_against(game: &Game, rivals: Option<&str>) -> serde_json::Result<Value> {
-    serde_json::to_value(SaveEnvelope::of(game, rivals))
+    let empty = BTreeMap::new();
+    save_value_with_memories(game, rivals, &empty)
+}
+
+/// [`save_value_against`], including per-seat AI cross-turn planning memory.
+pub fn save_value_with_memories(
+    game: &Game,
+    rivals: Option<&str>,
+    ai_memories: &BTreeMap<usize, SavedAiMemory>,
+) -> serde_json::Result<Value> {
+    serde_json::to_value(SaveEnvelope::of(game, rivals, ai_memories))
 }
 
 /// What goes around the world in a save.
 #[derive(Serialize)]
 struct SaveEnvelope<'a, G> {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    ai_memories: &'a BTreeMap<usize, SavedAiMemory>,
     format: &'static str,
     game: &'a G,
     protocol: &'static str,
@@ -102,8 +124,13 @@ struct SaveEnvelope<'a, G> {
 }
 
 impl<'a, G> SaveEnvelope<'a, G> {
-    fn of(game: &'a G, rivals: Option<&'a str>) -> Self {
+    fn of(
+        game: &'a G,
+        rivals: Option<&'a str>,
+        ai_memories: &'a BTreeMap<usize, SavedAiMemory>,
+    ) -> Self {
         SaveEnvelope {
+            ai_memories,
             format: SAVE_FORMAT_NAME,
             game,
             protocol: PROTOCOL_NAME,
@@ -121,7 +148,18 @@ impl<'a, G> SaveEnvelope<'a, G> {
 /// its own to be written out once and dropped. A played game does this at the
 /// top of every turn.
 pub fn write_save(game: &Game, rivals: Option<&str>, out: &mut Vec<u8>) -> serde_json::Result<()> {
-    serde_json::to_writer(out, &SaveEnvelope::of(game, rivals))
+    let empty = BTreeMap::new();
+    write_save_with_memories(game, rivals, &empty, out)
+}
+
+/// [`write_save`], including per-seat AI cross-turn planning memory.
+pub fn write_save_with_memories(
+    game: &Game,
+    rivals: Option<&str>,
+    ai_memories: &BTreeMap<usize, SavedAiMemory>,
+    out: &mut Vec<u8>,
+) -> serde_json::Result<()> {
+    serde_json::to_writer(out, &SaveEnvelope::of(game, rivals, ai_memories))
 }
 
 /// The follower passes the inner game of a mirror save to the visible
@@ -143,7 +181,8 @@ pub(crate) fn write_mirror_save(
         game,
         mirror_standings: standings,
     };
-    serde_json::to_writer(out, &SaveEnvelope::of(&frame, None))
+    let empty = BTreeMap::new();
+    serde_json::to_writer(out, &SaveEnvelope::of(&frame, None, &empty))
 }
 
 fn version_field(object: &Map<String, Value>, field: &str, expected: u32) -> Result<(), String> {
@@ -170,6 +209,7 @@ pub fn game_from_save(value: Value) -> Result<Game, String> {
 /// [`game_from_save`], with whom it was played against.
 pub fn saved_from(value: Value) -> Result<Saved, String> {
     let mut rivals = None;
+    let mut ai_memories = BTreeMap::new();
     let payload = match value {
         Value::Object(mut object)
             if object.contains_key("save_format_version")
@@ -185,6 +225,10 @@ pub fn saved_from(value: Value) -> Result<Saved, String> {
                 .get("rivals")
                 .and_then(Value::as_str)
                 .map(str::to_string);
+            if let Some(raw_memories) = object.remove("ai_memories") {
+                ai_memories = serde_json::from_value(raw_memories)
+                    .map_err(|error| format!("that save has invalid ai_memories: {error}"))?;
+            }
             object
                 .remove("game")
                 .ok_or_else(|| "that save has no game payload".to_string())?
@@ -200,7 +244,11 @@ pub fn saved_from(value: Value) -> Result<Saved, String> {
     };
 
     serde_json::from_value(payload)
-        .map(|game| Saved { game, rivals })
+        .map(|game| Saved {
+            game,
+            rivals,
+            ai_memories,
+        })
         .map_err(|error| format!("that is not a save: {error}"))
 }
 
