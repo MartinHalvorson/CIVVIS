@@ -1584,7 +1584,7 @@ class Windows(unittest.TestCase):
         colours = re.findall(r"--v-(\w+): #[0-9a-f]{6};", PAGE)
         self.assertEqual(colours, research_page.VICTORIES)
         # Benchmark disclosure explains zero-bonus CIVVIS vs. Firaxis Deity handicaps.
-        for phrase in ("zero AI bonuses", "+100% Production/Gold", 'href="../../battle-civvis-ai-in-civ-6/#bonus-levels"', 'href="../elo-rankings/"'):
+        for phrase in ("zero AI bonuses", "+100% Production/Gold", 'href="../../steam-mod-civvis-ai-fix/#bonus-levels"', 'href="../elo-rankings/"'):
             self.assertIn(phrase, PAGE)
 
 
@@ -2872,9 +2872,9 @@ class Page(unittest.TestCase):
         # civvis... then civvis, then ai debugger, then home, then other").
         self.assertIn(
             '<nav class="site-nav" aria-label="CIVVIS sites">\n'
-            '      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" '
+            '      <a class="site-link" href="../../steam-mod-civvis-ai-fix/" '
             'title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">'
-            'Battle CIVVIS AI in Civ 6 ⚔️</a>\n'
+            'Steam Mod:\nCIVVIS AI fix</a>\n'
             '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n',
             PAGE,
         )

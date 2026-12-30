@@ -951,9 +951,9 @@ class TournamentsPage(unittest.TestCase):
         # then other").
         self.assertIn(
             '<nav class="site-nav" aria-label="CIVVIS sites">\n'
-            '      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" '
+            '      <a class="site-link" href="../../steam-mod-civvis-ai-fix/" '
             'title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">'
-            'Battle CIVVIS AI in Civ 6 ⚔️</a>\n'
+            'Steam Mod:\nCIVVIS AI fix</a>\n'
             '      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n'
             '      <a class="site-link" href="../../debugger" '
             'title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>\n'
@@ -1007,7 +1007,7 @@ class TournamentsPage(unittest.TestCase):
         # (2026-12-25, above), each in its own markup, with the three games
         # last.
         for page, pattern in (
-            (LANDING, r'>Battle CIVVIS AI in Civ 6 ⚔️</a>'
+            (LANDING, r'>Steam Mod:\nCIVVIS AI fix</a>'
                       r'\s*<a class="site-link" href="\.\./"[^>]*>CIVVIS</a>'
                       r'\s*<a class="site-link" href="\.\./debugger"[^>]*>AI Debugger</a>'
                       r'\s*<a class="site-link" href="\./" aria-current="page">Home</a>'
@@ -1018,8 +1018,7 @@ class TournamentsPage(unittest.TestCase):
                       r'\s*<a class="site-link sub-link" href="\.\./doctor-strange"[^>]*>[^<]*</a>'
                       r'\s*<a class="site-link sub-link" href="\.\./moneyball"[^>]*>CIVVIS: Moneyball</a>'
                       r'\s*</div>\s*</div>\s*</nav>'),
-            (VIEWER, r'id="civ6betalink" [^>]*>Battle CIVVIS AI\n'
-                     r'<span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>\s*'
+            (VIEWER, r'id="civ6betalink" [^>]*>Steam Mod:\nCIVVIS AI fix</a>\s*'
                      r'<a class="home-link" id="watchlink" href="\./" target="_top"[^>]*>CIVVIS</a>\s*'
                      r'<a class="home-link" id="playlink" href="debugger" target="_top"[^>]*>AI Debugger</a>\s*'
                      r'<a class="home-link" id="homelink" href="/home" target="_top"[^>]*>Home</a>\s*'
@@ -1730,7 +1729,7 @@ class Drawn(unittest.TestCase):
         self.assertEqual(drawn["unsure"], ["±240", "±240"])
         self.assertEqual(drawn["more"], [
             ["Elo over time", "../elo-rankings/#elo-over-time"],
-            ["Play in Civ VI →", "../../battle-civvis-ai-in-civ-6/"],
+            ["Play in Civ VI →", "../../steam-mod-civvis-ai-fix/"],
         ])
         # One table: every row runs from the player and the scale through
         # the four kinds of game, a column each, and in this column's width

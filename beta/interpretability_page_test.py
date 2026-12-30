@@ -1190,7 +1190,7 @@ class Drawn(unittest.TestCase):
                           ("diplomatic", "SwingVote"), ("religious", "LeapOfFaith"), ("domination", "SiegeTheDay")):
             if key in tips:
                 self.assertIn(name, tips[key])
-        self.assertIn('href="../../battle-civvis-ai-in-civ-6/#strategies"', PAGE)
+        self.assertIn('href="../../steam-mod-civvis-ai-fix/#strategies"', PAGE)
 
     def test_the_phases_of_a_plan_are_told_in_order(self):
         # Religious seats open on Religion, turn to Expansion and come back:
@@ -1503,7 +1503,7 @@ class TheSiteList(unittest.TestCase):
                 # The order asked on 2026-12-25 (operator: "first lets have battle
                 # civvis... then civvis, then ai debugger, then home, then
                 # other").
-                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
+                ("site-link", "../../steam-mod-civvis-ai-fix/", 'Steam Mod:\nCIVVIS AI fix'),
                 ("site-link", "../../", "CIVVIS"),
                 ("site-link", "../../debugger", "AI Debugger"),
                 ("site-link", "../../home/", "Home"),

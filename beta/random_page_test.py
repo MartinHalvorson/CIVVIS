@@ -1554,7 +1554,7 @@ class LikeWithLike(VictoriesRead):
         self.assertIn("pre-v13", mods_section)
         self.assertIn("before v13+ embedded the full CIVVIS engine", mods_section)
         self.assertIn('href="../elo-rankings/"', mods_section)
-        self.assertIn('href="../../battle-civvis-ai-in-civ-6/"', mods_section)
+        self.assertIn('href="../../steam-mod-civvis-ai-fix/"', mods_section)
         self.assertEqual([(panel["name"], [row["value"] for row in panel["rows"]]) for panel in seen["panels"]], [
             ("Games CIVVIS wins points", ["\u221230", "+36"]), ("CIVVIS eliminated points", ["+36", "\u22128"]), ("CIVVIS invaded by turn 100 points", ["+29", "\u221217"]),
             ("Most cities a rival has, turn 50", ["+3.2", "0.0"]), ("Strongest rival army, turn 100", ["+158%", "\u2013"]), ("Most technologies a rival has, turn 100", ["+2.0", "\u22124.6"])])

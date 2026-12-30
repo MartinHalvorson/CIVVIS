@@ -2602,7 +2602,7 @@ fn viewer_marks_the_selected_revision_and_its_compact_ages_under_the_minimap() {
 /// keeps the address it had. The same day AI Debugger, named CIVVIS AI
 /// Debugger since 2026-11-26, took its shorter name back (operator: "change
 /// civvis ai debugger to AI Debugger"). Since 2026-12-25 the list reads
-/// Battle CIVVIS AI in Civ 6, CIVVIS, AI Debugger, Home, Other (operator:
+/// Steam Mod: CIVVIS AI fix, CIVVIS, AI Debugger, Home, Other (operator:
 /// "first lets have battle civvis... then civvis, then ai debugger, then
 /// home, then other"). Other is what Charts/ was: the same folder on the
 /// pages and here, the charts and, at its foot, the thought exercises, and
@@ -2616,11 +2616,11 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         // The order asked on 2026-12-25 (operator: "first lets have battle
         // civvis... then civvis, then ai debugger, then home, then other").
         "        <a class=\"home-link\" id=\"civ6betalink\" ",
-        "href=\"/battle-civvis-ai-in-civ-6\" ",
+        "href=\"/steam-mod-civvis-ai-fix\" ",
         "target=\"_top\" title=\"Get CIVVIS AI fix from the Steam Workshop for Single Player or ",
         "set up the desktop app for Hot Seat.\" ",
-        "aria-label=\"Battle CIVVIS AI in Civ 6\">Battle CIVVIS AI\n",
-        "<span class=\"sword\">⚔️</span> in Civ 6 <span class=\"sword\">⚔️</span></a>\n",
+        "aria-label=\"Steam Mod: CIVVIS AI fix\">Steam Mod:\n",
+        "CIVVIS AI fix</a>\n",
         "        <a class=\"home-link\" id=\"watchlink\" href=\"./\" target=\"_top\" ",
         "title=\"Every civilization is played by a CIVVIS AI agent.\">CIVVIS</a>\n",
         "        <a class=\"home-link\" id=\"playlink\" href=\"debugger\" target=\"_top\" ",
@@ -2907,11 +2907,11 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     assert!(EMBEDDED_INDEX.contains(".head-links[hidden] { display: none; }"));
     assert!(EMBEDDED_INDEX
         .contains("#side[data-type-size=\"compact\"] .head-links {\n    grid-column: 1 / -1;"));
-    // Two by two, Battle CIVVIS AI has the first row, CIVVIS and AI DEBUGGER
+    // Two by two, the Steam link has the first row, CIVVIS and AI DEBUGGER
     // the second and HOME and OTHER the third (operator, 2026-12-25). Every
     // link is half its row and the four are one size (operator, 2026-12-30:
     // "the sizing onthe buttons looks off"): one rule sizes them, their rows
-    // share one height and Battle CIVVIS AI's has one and a half of it.
+    // share one height and the Steam link has one and a half of it.
     assert!(EMBEDDED_INDEX.contains(concat!(
         "  .head-links > .home-link, #otherlink {\n",
         "    min-height: 26px; padding: 2px 3px; justify-content: center; text-align: center;\n",
@@ -2976,11 +2976,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
     );
     // The column is not on the right any more.
     assert!(!EMBEDDED_INDEX.contains("auto minmax(0, 1fr) var(--site-rail)"));
-    // Every name in the column stands on one line, Battle CIVVIS AI on its
-    // two (operator, 2026-11-26: "make the vertical rows of buttons (home...
-    // civ 6) a bit wider. wide enough that all button text fits on 2
-    // lines"). Battle CIVVIS AI's upper line sets the width: 96px of the
-    // page's own type at 12px in a column of 110px, 100px until 2026-12-30.
+    // The Steam link keeps its two lines in the narrow column too.
     // Each link is one track in the column wherever it stands two by two.
     assert!(EMBEDDED_INDEX.contains(concat!(
         "    #side .brand:has(> .head-links:not([hidden])) :is(.head-links > .home-link, #otherlink) { grid-column: auto; letter-spacing: .03em; }\n",
@@ -10475,6 +10471,10 @@ fn every_link_of_the_page_leads_to_a_page() {
         ("/home", "https://civvis.ai/home"),
         ("/home/", "https://civvis.ai/home"),
         ("/charts/", "https://civvis.ai/charts"),
+        (
+            "/steam-mod-civvis-ai-fix",
+            "https://civvis.ai/steam-mod-civvis-ai-fix",
+        ),
         (
             "/charts/elo-rankings/",
             "https://civvis.ai/charts/elo-rankings",

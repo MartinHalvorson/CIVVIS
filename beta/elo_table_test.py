@@ -329,7 +329,7 @@ class OneTable(unittest.TestCase):
         # Its title (operator 2026-12-10: "change elo rankings to ELO
         # Leaderboard: Civ 6 no-cheat AI (and swaps to ...Civ 6 AI)").
         self.assertIn('<h2 class="res-side-title" id="home-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
-        self.assertIn('<a href="../battle-civvis-ai-in-civ-6/#strategies" title="See playbooks and counterplay for all 8 CIVVIS AI strategies">Meet the 8 strategies</a>', section)
+        self.assertIn('<a href="../steam-mod-civvis-ai-fix/#strategies" title="See playbooks and counterplay for all 8 CIVVIS AI strategies">Meet the 8 strategies</a>', section)
         self.assertIn('<a href="../charts/elo-rankings/#elo-over-time" title="View historical Elo trend lines for CIVVIS strategies and Firaxis AI levels">Elo over time</a>', section)
         self.assertIn('<th class="is-n" scope="col" title="Rank in the currently sorted column (ties share a place; Human Dev sits unmedaled above the AI podium)"><span aria-label="Place">#</span></th>', section)
         self.assertIn(FAIR_MARKUP, section)
@@ -472,7 +472,7 @@ class Drawn(unittest.TestCase):
             links = self.dev.evaluate("""[...document.querySelectorAll('main .start-here a')].map(a => [
               a.getAttribute('href'), a.offsetHeight > 0 && !!(a.compareDocumentPosition(document.querySelector('#elo'))
                 & Node.DOCUMENT_POSITION_FOLLOWING)])""")
-            self.assertEqual(links, [["../", True], ["../debugger", True], ["../battle-civvis-ai-in-civ-6/", True]])
+            self.assertEqual(links, [["../", True], ["../debugger", True], ["../steam-mod-civvis-ai-fix/", True]])
 
     def test_the_ratings_guide_stays_open_when_switching_games(self):
         for page in PAGES:
@@ -489,9 +489,9 @@ class Drawn(unittest.TestCase):
             self.assertIn(phrase, FAIR_MARKUP)
         elo_src = (BETA / "elo.html").read_text(encoding="utf-8")
         for href in (
-            'href="../../battle-civvis-ai-in-civ-6/#strategies"',
-            'href="../../battle-civvis-ai-in-civ-6/#bonus-levels"',
-            'href="../../battle-civvis-ai-in-civ-6/"',
+            'href="../../steam-mod-civvis-ai-fix/#strategies"',
+            'href="../../steam-mod-civvis-ai-fix/#bonus-levels"',
+            'href="../../steam-mod-civvis-ai-fix/"',
         ):
             self.assertIn(href, elo_src)
         for control in ('data-board="6p"', 'data-board="4p"', 'data-diplo="on"', 'data-diplo="off"', 'data-ci="off"', 'data-ci="on"'):

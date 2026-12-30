@@ -59,7 +59,7 @@ class Home(Page):
         #
         # The order was asked on 2026-12-25 (operator: "first lets have battle
         # civvis... then civvis, then ai debugger, then home, then other").
-        # Battle CIVVIS AI in Civ 6 opens the site's own setup page. Charts/
+        # The Steam link opens the site's own setup page. Charts/
         # became Other the same day, the three games went to its foot under
         # their own caption, and the link to Civ 6 on Steam came off ("lets
         # change charts/ to Other and lets move thought exercises to the
@@ -68,9 +68,8 @@ class Home(Page):
             ('<header class="shell site-header">\n'
              "    <!-- The site's pages,"),
             ('<nav class="site-nav" aria-label="CIVVIS sites">\n'
-             '      <a class="site-link" href="../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for '
-             'Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 '
-             '⚔️</a>\n'
+             '      <a class="site-link" href="../steam-mod-civvis-ai-fix/" title="Get CIVVIS AI fix from the Steam Workshop for '
+             'Single Player or set up the desktop app for Hot Seat.">Steam Mod:\nCIVVIS AI fix</a>\n'
              '      <a class="site-link" href="../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>\n'
              '      <a class="site-link" href="../debugger" title="You play one civilization. CIVVIS AI agents play the '
              'rest.">AI Debugger</a>\n'
