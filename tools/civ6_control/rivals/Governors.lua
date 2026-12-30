@@ -508,9 +508,16 @@ local function chooseGovernors(id, lane, support)
         end
     end
 
+    local hasCityStates = true
+    if PlayerManager and PlayerManager.GetAliveMinorIDs then
+        local ok, minors = pcall(PlayerManager.GetAliveMinorIDs)
+        if ok and type(minors) == "table" then hasCityStates = #minors > 0 end
+    end
+
     for _, step in ipairs(plan) do
         local govRow = GameInfo.Governors[step.gov]
-        if govRow and govRow.Hash ~= nil and govRow.Index ~= nil then
+        if govRow and govRow.Hash ~= nil and govRow.Index ~= nil
+            and (hasCityStates or step.gov ~= "GOVERNOR_THE_AMBASSADOR") then
             if step.promo == nil then
                 if canLegallyAppoint(governors, govRow) then
                     return submitAppoint(id, govRow)
@@ -520,6 +527,32 @@ local function chooseGovernors(id, lane, support)
                 if canLegallyPromote(governors, govRow, promoRow, sets, prereqs) then
                     return submitPromote(id, govRow, promoRow)
                 end
+            end
+        end
+    end
+
+    -- Fallback for governor-overhaul mods (e.g. YAGM) that rewire promotion
+    -- prerequisites so none of our stock-ordered steps are immediately earnable.
+    local seenGov = {}
+    for _, step in ipairs(plan) do
+        if not seenGov[step.gov] and (hasCityStates or step.gov ~= "GOVERNOR_THE_AMBASSADOR") then
+            seenGov[step.gov] = true
+            local govRow = GameInfo.Governors[step.gov]
+            local allowed = govRow and sets[govRow.GovernorType]
+            if allowed and read(governors, "HasGovernor", false, govRow.Hash) == true then
+                local bestRow
+                for promoType in pairs(allowed) do
+                    local promoRow = GameInfo.GovernorPromotions[promoType]
+                    if canLegallyPromote(governors, govRow, promoRow, sets, prereqs) then
+                        local bestLvl = bestRow and (tonumber(bestRow.Level) or 99) or 100
+                        local curLvl = tonumber(promoRow.Level) or 99
+                        if not bestRow or curLvl < bestLvl
+                            or (curLvl == bestLvl and (promoRow.Index or 0) < (bestRow.Index or 0)) then
+                            bestRow = promoRow
+                        end
+                    end
+                end
+                if bestRow then return submitPromote(id, govRow, bestRow) end
             end
         end
     end
