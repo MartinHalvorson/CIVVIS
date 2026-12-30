@@ -217,9 +217,8 @@ impl AdvancedAi {
         if !has_uni_or_lab || g.city_amenity_surplus(city) < 0 {
             return 0.0;
         }
-        if g.wdist_capped(city.pos, pos, crate::game::CITY_WORK_RANGE)
-            > crate::game::CITY_WORK_RANGE
-        {
+        let work_range = g.city_work_range(city.id);
+        if g.wdist_capped(city.pos, pos, work_range) > work_range {
             return 0.0;
         }
         let is_farm = spec.yields.food > 0.0

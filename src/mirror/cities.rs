@@ -461,12 +461,15 @@ pub(super) fn apply_observed_city_infrastructure(
         {
             continue;
         }
+        let pos = crate::hex::offset_to_axial(district.x, district.y);
         let Some(name) = civvis_node_name(&game.rules.districts, &district.kind, "DISTRICT_")
         else {
             remember_issue(unmapped, format!("{}:district", district.kind));
+            if game.map.tiles.contains_key(&pos) {
+                Arc::make_mut(&mut game.host_unmapped_districts).insert(pos);
+            }
             continue;
         };
-        let pos = crate::hex::offset_to_axial(district.x, district.y);
         if !game.map.tiles.contains_key(&pos) {
             remember_issue(
                 unmapped,
@@ -702,11 +705,12 @@ pub(super) fn apply_observed_city_economy(
                 // district, foundation or wonder plot as a tile job, so this is
                 // the import matching the engine, not a new rule.
                 .filter(|worked_pos| {
-                    game.map.get(*worked_pos).is_none_or(|tile| {
-                        tile.district.is_none()
-                            && tile.district_foundation.is_none()
-                            && tile.wonder.is_none()
-                    })
+                    !game.host_unmapped_districts.contains(worked_pos)
+                        && game.map.get(*worked_pos).is_none_or(|tile| {
+                            tile.district.is_none()
+                                && tile.district_foundation.is_none()
+                                && tile.wonder.is_none()
+                        })
                 })
                 .collect::<Vec<_>>();
             let all_valid = positions.iter().all(|worked_pos| {

@@ -63,13 +63,14 @@ fn native_dedication_history_changes_the_real_choice_after_event_import() {
     game.world_era = 1;
     let mut legacy = observed.clone();
     legacy.observed_dedication_activity = None;
-    super::super::apply_player_ages(&mut game, &legacy);
+    let mut unmapped = Vec::new();
+    super::super::apply_player_ages(&mut game, &legacy, &mut unmapped);
     let mut control = game.clone();
     crate::ai::choose_dedications(&mut control, 0, crate::ai::DedicationChoice::Banking);
     assert!(control.players[0]
         .dedications
         .contains("exodus_of_the_evangelists"));
-    super::super::apply_player_ages(&mut game, &observed);
+    super::super::apply_player_ages(&mut game, &observed, &mut unmapped);
     crate::ai::choose_dedications(&mut game, 0, crate::ai::DedicationChoice::Banking);
     assert!(game.players[0].dedications.contains("free_inquiry"));
 }
