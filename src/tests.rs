@@ -3,6 +3,7 @@ use crate::game::{Action, Game, GameOptions};
 use crate::hex;
 use crate::name::Name;
 use crate::rules::Rules;
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 
 mod odd_orders;
@@ -15,6 +16,41 @@ fn options(difficulty: &str, speed: &str, human_seats: &[usize]) -> GameOptions 
         barbarians: false,
         ..GameOptions::new(2, 20, 14, 7, 40, 0)
     }
+}
+
+thread_local! {
+    static PRINCE_HUMAN_ZERO: OnceCell<Game> = const { OnceCell::new() };
+    static DEITY_HUMAN_ZERO: OnceCell<Game> = const { OnceCell::new() };
+    static PRINCE_AI_ONLY: OnceCell<Game> = const { OnceCell::new() };
+    static SOLO_FIELD: OnceCell<Game> = const { OnceCell::new() };
+}
+
+fn prince_human_zero_game() -> Game {
+    PRINCE_HUMAN_ZERO.with(|cell| {
+        cell.get_or_init(|| Game::new_with(options("prince", "standard", &[0])))
+            .clone()
+    })
+}
+
+fn deity_human_zero_game() -> Game {
+    DEITY_HUMAN_ZERO.with(|cell| {
+        cell.get_or_init(|| Game::new_with(options("deity", "standard", &[0])))
+            .clone()
+    })
+}
+
+fn prince_ai_only_game() -> Game {
+    PRINCE_AI_ONLY.with(|cell| {
+        cell.get_or_init(|| Game::new_with(options("prince", "standard", &[])))
+            .clone()
+    })
+}
+
+fn solo_field_game() -> Game {
+    SOLO_FIELD.with(|cell| {
+        cell.get_or_init(|| Game::new_full(1, 20, 14, 17, 30, 0, false))
+            .clone()
+    })
 }
 
 /// The ladder is a contiguous run from Settler to Deity, Prince is the
@@ -49,7 +85,7 @@ fn the_difficulty_ladder_is_ordered_and_neutral_at_prince() {
 /// the same, and the seat's rung still governs everything else.
 #[test]
 fn barbarians_play_at_their_own_difficulty() {
-    let prince = Game::new_with(options("prince", "standard", &[0]));
+    let prince = prince_human_zero_game();
     assert_eq!(prince.barbarian_difficulty, "emperor");
     assert_eq!(prince.barbarian_spec().order, 5);
     assert_eq!(prince.barbarian_spec().barb_force_scale, 1.0);
@@ -62,7 +98,7 @@ fn barbarians_play_at_their_own_difficulty() {
     assert_eq!(prince.handicap_combat_strength(1), 0.0);
 
     // The rung can be set to any ladder key, and to nothing else.
-    let mut standard = Game::new_with(options("prince", "standard", &[0]));
+    let mut standard = prince.clone();
     standard.set_barbarian_difficulty("king").unwrap();
     assert_eq!(standard.barbarian_spec().barb_force_scale, 1.0);
     assert_eq!(standard.barbarian_spec().barb_spawn_scale, 1.0);
@@ -82,8 +118,8 @@ fn barbarians_play_at_their_own_difficulty() {
 /// stronger army, and extra soldiers already on the map at turn one.
 #[test]
 fn deity_hands_its_bonuses_to_the_ai_seats() {
-    let deity = Game::new_with(options("deity", "standard", &[0]));
-    let prince = Game::new_with(options("prince", "standard", &[0]));
+    let deity = deity_human_zero_game();
+    let prince = prince_human_zero_game();
     // Seat 0 is the human and is untouched; seat 1 is an AI major.
     assert_eq!(deity.handicap_combat_strength(0), 0.0);
     // Native Deity preview: +4 Combat Strength bonus due to difficulty.
@@ -109,10 +145,10 @@ fn deity_hands_its_bonuses_to_the_ai_seats() {
 /// game's own Prince, whose AI is paid one step. King pays every AI either way.
 #[test]
 fn a_prince_table_of_ai_seats_alone_plays_base_rules() {
-    let field = Game::new_with(options("prince", "standard", &[]));
+    let field = prince_ai_only_game();
     assert_eq!(field.rung_yield_pct(), Default::default());
     assert_eq!(field.handicap_xp_pct(1), 0.0);
-    let prince = Game::new_with(options("prince", "standard", &[0]));
+    let prince = prince_human_zero_game();
     assert_eq!(prince.handicap_xp_pct(0), 0.0);
     assert_eq!(prince.handicap_xp_pct(1), 10.0);
     assert_eq!(field.handicap_yield_pct(1), Default::default());
@@ -324,8 +360,8 @@ fn a_high_difficulty_city_state_opens_behind_walls_that_fight() {
 /// strength an opponent actually has to fight through.
 #[test]
 fn handicaps_reach_city_yields_and_unit_strength() {
-    let mut deity = Game::new_with(options("deity", "standard", &[0]));
-    let mut prince = Game::new_with(options("prince", "standard", &[0]));
+    let mut deity = deity_human_zero_game();
+    let mut prince = prince_human_zero_game();
     for game in [&mut deity, &mut prince] {
         for pid in 0..2 {
             let settler = game
@@ -365,7 +401,7 @@ fn handicaps_reach_city_yields_and_unit_strength() {
 #[test]
 fn game_speed_scales_every_cost() {
     let marathon = Game::new_with(options("prince", "marathon", &[]));
-    let standard = Game::new_with(options("prince", "standard", &[]));
+    let standard = prince_ai_only_game();
     let online = Game::new_with(options("prince", "online", &[]));
     assert_eq!(marathon.speed_cost_mult(), 3.0);
     assert_eq!(online.speed_cost_mult(), 0.5);
@@ -1065,7 +1101,7 @@ fn movement_range_and_move_to() {
 
 #[test]
 fn long_range_route_detours_around_obstacles() {
-    let mut g = Game::new_full(1, 20, 14, 17, 30, 0, false);
+    let mut g = solo_field_game();
     let uid = g
         .player_unit_ids(0)
         .into_iter()
@@ -1159,7 +1195,7 @@ fn route_finding_escapes_deep_local_minima() {
 /// connectivity regions answer without flooding the map per call.
 #[test]
 fn route_finding_refuses_disconnected_targets_until_a_bridge_appears() {
-    let mut g = Game::new_full(1, 20, 14, 17, 30, 0, false);
+    let mut g = solo_field_game();
     let uid = g
         .player_unit_ids(0)
         .into_iter()

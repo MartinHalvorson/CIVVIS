@@ -56,6 +56,7 @@ pub use civvis_rules::{
     city_states, civ6, great_person_words, historical_scenarios, leader_roster, leaders, mods,
     pedia, rules, setup, shown_names, validate,
 };
+pub use civvis_runtime::{parallel, valuenet};
 pub use civvis_world::world;
 
 /// Whether every crate of the engine was compiled in `checkout`, the
@@ -74,6 +75,7 @@ pub fn engine_compiled_in(checkout: &str) -> bool {
             civvis_mapgen::COMPILED_IN,
             civvis_world::COMPILED_IN,
             civvis_rules::COMPILED_IN,
+            civvis_runtime::COMPILED_IN,
             civvis_foundation::COMPILED_IN,
         ],
     )
@@ -98,6 +100,7 @@ mod compiled_in_tests {
             "/b/crates/civvis-mapgen",
             "/b/crates/civvis-world",
             "/b/crates/civvis-rules",
+            "/b/crates/civvis-runtime",
             "/b/crates/civvis-foundation",
         ];
         assert!(all_compiled_in("/b", "/b", &base));
@@ -136,7 +139,6 @@ pub mod host_tactics;
 pub mod mirror;
 pub mod obs;
 pub mod odds;
-pub mod parallel;
 mod per_rules;
 pub mod protocol;
 /// Rival declaration pace, RHAI army scaling, and diplomatic mood harness
@@ -153,7 +155,6 @@ pub mod skirmish;
 pub mod strategic;
 pub mod strategies;
 pub mod trade_decider;
-pub mod valuenet;
 
 #[cfg(test)]
 mod tests;
