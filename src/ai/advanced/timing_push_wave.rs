@@ -202,7 +202,7 @@ impl AdvancedAi {
             return 0.0;
         };
         let next_unit = g.player_unit_replacement(pid, base_next);
-        let Some(next_spec) = g.rules.units.get(&next_unit) else {
+        let Some(next_spec) = g.rules.units.get(next_unit) else {
             return 0.0;
         };
         if !next_spec.buildable
@@ -432,13 +432,13 @@ impl AdvancedAi {
                 let active_tech = imminent_tech?;
                 let base_next = from.upgrade_to?;
                 let next_unit = g.player_unit_replacement(pid, base_next);
-                let next_spec = g.rules.units.get(&next_unit)?;
+                let next_spec = g.rules.units.get(next_unit)?;
                 (next_spec.buildable && next_spec.tech == Some(active_tech)).then_some(next_unit)
             });
             let Some(next_unit) = target else {
                 continue;
             };
-            let Some(to) = g.rules.units.get(&next_unit) else {
+            let Some(to) = g.rules.units.get(next_unit) else {
                 continue;
             };
             let gain = to.strength.max(to.ranged_attack_strength())
@@ -511,7 +511,7 @@ impl AdvancedAi {
             let Some((target, raw_gold, raw_res)) = raw_offer else {
                 continue;
             };
-            let Some(to) = g.rules.units.get(&target) else {
+            let Some(to) = g.rules.units.get(target) else {
                 continue;
             };
             let from_power = from.strength.max(from.ranged_attack_strength());
