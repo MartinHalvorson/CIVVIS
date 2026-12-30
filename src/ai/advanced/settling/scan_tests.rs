@@ -387,3 +387,33 @@ fn a_world_wide_walk_costs_the_same_as_one_bounded_by_the_farthest_plot() {
         );
     }
 }
+
+#[test]
+fn blank_tiles_and_all_combinations_of_their_flags_keep_both_settling_keys() {
+    let (mut g, _) = capital_board(2);
+    g.edit_rules().enable_unknown_terrain();
+    let tables = SettlingRuleTables::build(&g.rules);
+    let mut tile = g.map.tiles[&START];
+    for terrain in ["unknown", "grassland", "ocean", "mountain"] {
+        tile.terrain = Name::new(terrain);
+        // One bit per field that distinguishes a blank tile, including
+        // one for each of the six river edges.
+        for mask in 0u32..1 << 14 {
+            let set = |bit: usize| mask & (1 << bit) != 0;
+            tile.hills = set(0);
+            tile.assumed_navigable = set(1);
+            tile.assumed_traversable = set(2);
+            tile.pillaged = set(3);
+            tile.feature = set(4).then_some(crate::name!("forest"));
+            tile.district = set(5).then_some(crate::name!("campus"));
+            tile.wonder = set(6).then_some(crate::name!("pyramids"));
+            tile.improvement = set(7).then_some(crate::name!("mine"));
+            tile.river_edges = std::array::from_fn(|i| set(8 + i));
+            assert_eq!(
+                tables.tile_sigs(&tile),
+                tile_settling_sigs(&tile, &g.rules),
+                "{terrain}, mask {mask:#x}"
+            );
+        }
+    }
+}

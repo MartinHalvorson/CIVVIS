@@ -324,6 +324,24 @@ impl SettlingRuleTables {
     #[inline]
     fn tile_sigs(&self, tile: &crate::world::Tile) -> (u64, u64) {
         let tid_u = tile.terrain.id() as usize;
+        // Most of a player's opening map is blank. In the Workshop
+        // planner each packed flag costs several Lua operations. With no
+        // improvement or pillage, passability cannot change the walk key.
+        #[cfg(any(test, feature = "embedded-orders"))]
+        if tile.feature.is_none()
+            && tile.district.is_none()
+            && tile.wonder.is_none()
+            && tile.improvement.is_none()
+            && !tile.pillaged
+            && !tile.hills
+            && !tile.assumed_traversable
+            && !tile.assumed_navigable
+            && tile.river_edges == [false; 6]
+        {
+            // The missing feature, district, wonder and improvement each
+            // have ID 0xffff. All other bits except the terrain are zero.
+            return (tid_u as u64 | (0xffff << 20), 0xffff_ffff_ffff);
+        }
         let fid = tile.feature.map_or(0xFFFFu64, |f| u64::from(f.id()));
         let re = tile.river_edges;
         let rbits = u64::from(re[0])
