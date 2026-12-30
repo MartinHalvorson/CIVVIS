@@ -2087,11 +2087,11 @@
           <div class="res-scroll">
             <table class="rank-table" id="res-summary">
               <thead>
-                <tr><th></th><th class="is-group" colspan="6" data-say="CIVVIS vs {level} AI">CIVVIS vs Lv 8 Deity AI</th><th class="is-group" colspan="4">CIVVIS self-play</th></tr>
+                <tr><th></th><th class="is-group" colspan="6" data-say="CIVVIS vs {level} AI" title="Real Civilization VI games pitting zero-bonus CIVVIS against Firaxis AI at the selected difficulty">CIVVIS vs Lv 8 Deity AI</th><th class="is-group" colspan="4" title="Fast simulator games where CIVVIS strategies play against one another with zero bonuses">CIVVIS self-play</th></tr>
                 <tr>
-                  <th scope="col">Victory</th>
-                  <th scope="col">Games</th><th scope="col">Share</th><th scope="col" data-say="{rung} AI won">Deity AI won</th><th scope="col">Median turn</th><th scope="col">CIVVIS won</th><th scope="col">Median turn</th>
-                  <th scope="col">Games</th><th scope="col">Share</th><th scope="col">Median turn</th><th scope="col">Busiest span</th>
+                  <th scope="col" title="Victory condition that ended the game">Victory</th>
+                  <th scope="col" title="Total real Civ VI games ending in this victory">Games</th><th scope="col" title="Percentage of real Civ VI games ending in this victory">Share</th><th scope="col" data-say="{rung} AI won" title="Games won by the Firaxis AI opponent via this victory">Deity AI won</th><th scope="col" title="Median turn when Firaxis AI achieved this victory">Median turn</th><th scope="col" title="Games won by zero-bonus CIVVIS via this victory">CIVVIS won</th><th scope="col" title="Median turn when CIVVIS achieved this victory">Median turn</th>
+                  <th scope="col" title="Total simulator self-play games ending in this victory">Games</th><th scope="col" title="Percentage of simulator self-play games ending in this victory">Share</th><th scope="col" title="Median turn when self-play games ended via this victory">Median turn</th><th scope="col" title="Turn range where most self-play finishes for this victory occurred">Busiest span</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -2138,8 +2138,8 @@
           <div class="res-scroll">
             <table class="rank-table" id="elo-levels-table" aria-labelledby="elo-levels-title">
               <thead>
-                <tr><th scope="col" rowspan="2">Level</th><th scope="col" rowspan="2">Strategy</th><th scope="colgroup" colspan="2" class="is-group">Every victory allowed</th><th scope="colgroup" colspan="2" class="is-group">Diplomatic victory off</th></tr>
-                <tr><th scope="col">Real</th><th scope="col">Simulated</th><th scope="col">Real</th><th scope="col">Simulated</th></tr>
+                <tr><th scope="col" rowspan="2" title="Opponent difficulty level and AI bonuses tested">Level</th><th scope="col" rowspan="2" title="CIVVIS strategy or opponent evaluated">Strategy</th><th scope="colgroup" colspan="2" title="Matches with every Civilization VI victory condition enabled" class="is-group">Every victory allowed</th><th scope="colgroup" colspan="2" title="Matches with Diplomatic Victory turned off" class="is-group">Diplomatic victory off</th></tr>
+                <tr><th scope="col" title="Win rate measured in real Civilization VI games">Real</th><th scope="col" title="Win rate predicted or measured in the CIVVIS simulator">Simulated</th><th scope="col" title="Win rate measured in real Civilization VI games without Diplomatic Victory">Real</th><th scope="col" title="Win rate predicted or measured in the simulator without Diplomatic Victory">Simulated</th></tr>
               </thead>
               <tbody></tbody>
             </table>
@@ -2239,7 +2239,7 @@
           <summary>Every span of time as a table</summary>
           <div class="res-scroll">
             <table class="rank-table" id="perf-spans-table">
-              <thead><tr><th scope="col">Game time</th><th scope="col">Games</th><th scope="col">Share</th><th scope="col">Share so far</th></tr></thead>
+              <thead><tr><th scope="col" title="Wall-clock duration bucket for one simulated game">Game time</th><th scope="col" title="Number of games that finished inside this duration bucket">Games</th><th scope="col" title="Percentage of all measured games in this bucket">Share</th><th scope="col" title="Cumulative percentage of games finishing at or faster than this bucket">Share so far</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -2274,9 +2274,9 @@
           <table class="rank-table" id="perf-batches-table">
             <thead>
               <tr>
-                <th scope="col">Began</th><th scope="col">Build</th><th scope="col">Games</th>
-                <th scope="col">p1</th><th scope="col">p10</th><th scope="col">p50</th><th scope="col">p90</th><th scope="col">p99</th>
-                <th scope="col">Fastest</th><th scope="col">Median</th><th scope="col">A turn</th>
+                <th scope="col" title="UTC date and time this self-play batch began">Began</th><th scope="col" title="Git commit revision benchmarked">Build</th><th scope="col" title="Total simulated games completed in this batch">Games</th>
+                <th scope="col" title="1st percentile: fastest 1% of games finished within this time">p1</th><th scope="col" title="10th percentile: fastest 10% of games finished within this time">p10</th><th scope="col" title="50th percentile (median): half of all games finished faster than this">p50</th><th scope="col" title="90th percentile: 90% of games finished within this time">p90</th><th scope="col" title="99th percentile: 99% of games finished within this time (slowest tail)">p99</th>
+                <th scope="col" title="Fastest single game duration recorded in the batch">Fastest</th><th scope="col" title="Median turn count to victory in the batch">Median</th><th scope="col" title="Median wall-clock time per simulated turn">A turn</th>
               </tr>
             </thead>
             <tbody></tbody>
