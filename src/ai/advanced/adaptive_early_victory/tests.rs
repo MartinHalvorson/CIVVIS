@@ -887,7 +887,7 @@ fn a_live_seat_opens_on_the_race_for_one_seat_and_splits_nothing() {
         (6, "deity", "science,domination,score", Science),
         (4, "deity", all, Religion),
         (3, "deity", all, Religion),
-        (6, "prince", all, Religion),
+        (6, "prince", all, Culture),
         (6, "prince", no_diplomacy, Religion),
         (6, "prince", neither, Science),
         (4, "prince", all, Religion),

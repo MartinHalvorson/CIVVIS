@@ -1457,7 +1457,7 @@ on 108 other Deity maps:
 Leaving a contested race is right at a table of our own players and wrong here:
 nearly every Deity rival that founds holds its faith at turn 50, and we convert
 them later. So a live seat stays until no religion can be founded, and then
-plays for Science as before. At Prince a free seat still opens on Culture.
+plays for Science as before. Prince followed on 2026-12-30, see below.
 
 Culture was played on the same maps and is left out on purpose. The simulated
 Culture seat won at Deity with several times the visitors that real seats have at
@@ -1512,6 +1512,25 @@ passes z 1.5, so the opening stays.
 one dealt Religion, which open alike, end differently on 35 of the 150 maps.
 Religion and Diplomacy do on 24. What separates two victories on one map is
 no larger than what separates two plays of the same one.
+
+### Nor does changing over at turn 80 (2026-12-30)
+
+The same 150 Deity maps, identical up to turn 80, then our seat goes over to each
+victory in turn (#13101; seeds from 976000000 and 977000000). It opened on Religion
+and has no bonus of its own:
+
+| From turn 80 | RHAI rivals, every victory open | Firaxis rivals, Diplomacy closed |
+|---|---:|---:|
+| Religion, left alone | 83 | 34 |
+| Religion, dealt again | 75 | 39 |
+| Diplomacy | 84 | closed |
+| Culture | 78 | 1 |
+| Science | 73 | 2 |
+| Domination | not played | 4 |
+
+With Diplomacy closed every change loses. With it open nearly every win is
+Diplomatic whatever the seat plays for, and no change does better than two plays of
+the same victory differ. So there is no choice here for a learned rule to make.
 
 ### Below Deity Religion is still the best opening (2026-12-30)
 

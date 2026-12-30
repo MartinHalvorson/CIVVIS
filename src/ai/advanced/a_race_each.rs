@@ -3,16 +3,16 @@
 //! On a live Civilization VI board a seat knows nothing of what the others play
 //! for. One without an assigned victory opens on the race that a single seat
 //! wins most often among strangers ([`AdvancedAi::opening_among_strangers`]),
-//! which is mostly Religion. Among the Workshop's own rivals that is the
-//! wrong one to take. HolyRoller, who plays for Religion, is in nearly every
-//! deal, and two crusades stand in each other's way: each has to win over the
-//! other's cities as well.
+//! which is Religion, or Culture at Prince with Diplomacy open. Among the
+//! Workshop's own rivals Religion is the wrong one to take. HolyRoller, who plays
+//! for it, is in nearly every deal, and two crusades stand in each other's way:
+//! each has to win over the other's cities as well.
 //!
 //! Whoever deals the table knows its seats, and now says so
 //! ([`AdvancedAi::sit_at`]). Each seat works out the same deal from that list
 //! and takes its own part. A seat with an assigned victory keeps it. The others
-//! choose in the order of the seats: each takes the first of [`LANES`] that has
-//! a place left. If a
+//! choose in the order of the seats: each opens as it would alone while that
+//! race has a place left, else on the first of [`LANES`] that has one. If a
 //! seat plays for Religion, the others found none (`one_faith_at_the_table.rs`).
 //!
 //! 1,600 simulated games of six chose it: the same maps and seats with
@@ -25,6 +25,7 @@
 //! whose game was loaded later had no race at all. For that a table of one is
 //! worth naming too: such a seat opens as it does among strangers.
 
+use super::adaptive_early_victory::CRUSADE_MAJORS;
 use super::*;
 
 /// The victories an adaptive seat plays for, in the order in which it looks for
@@ -80,9 +81,12 @@ impl AdvancedAi {
             if races[place].is_some() || seat.names_it_late {
                 continue;
             }
-            let mut lanes = LANES.into_iter().filter(|lane| {
-                open(lane) && (*lane != VictoryTarget::Religion || !seat.no_prophet)
-            });
+            let mut lanes = [Self::best_alone(g)]
+                .into_iter()
+                .chain(LANES)
+                .filter(|lane| {
+                    open(lane) && (*lane != VictoryTarget::Religion || !seat.no_prophet)
+                });
             let has_a_place = |lane: &VictoryTarget| {
                 races.iter().filter(|held| **held == Some(*lane)).count() < places(*lane)
             };
@@ -91,6 +95,18 @@ impl AdvancedAi {
             races[place] = dealt;
         }
         races
+    }
+
+    /// The race one adaptive seat among strangers opens on
+    /// ([`Self::opening_among_strangers`]), told from the lobby alone, so that
+    /// every seat of the table names the same one on any turn.
+    fn best_alone(g: &Game) -> VictoryTarget {
+        let majors = g.players.iter().filter(|p| p.is_major()).count();
+        if majors > CRUSADE_MAJORS && Self::on_level_terms(g) && g.victory_conditions.diplomatic {
+            VictoryTarget::Culture
+        } else {
+            VictoryTarget::Religion
+        }
     }
 }
 

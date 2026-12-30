@@ -49,18 +49,39 @@ fn an_adaptive_seat_leaves_religion_to_a_seat_that_plays_for_it() {
         ("tourist,holy,jack:me,tourist,swing", Science),
         ("tourist,holy,moonshot,moonshot,jack:me,tourist", Science),
     ] {
-        for difficulty in ["prince", "deity"] {
-            let g = lobby(6, difficulty, 1);
-            assert_eq!(race(&g, table), Some(expected), "{table}, {difficulty}");
-        }
+        assert_eq!(race(&board(1), table), Some(expected), "{table}");
+        // With six civilizations on level terms a single seat opens on Culture.
+        let level = lobby(6, "prince", 1);
+        let expected = if expected == Religion {
+            Culture
+        } else {
+            expected
+        };
+        assert_eq!(race(&level, table), Some(expected), "{table}, Prince");
     }
 }
 
 #[test]
 fn several_adaptive_seats_share_out_the_races() {
-    let dealt = [Religion, Culture, Culture, Science, Science];
-    for difficulty in ["prince", "deity"] {
-        let g = lobby(6, difficulty, 1);
+    for (difficulty, diplomacy, dealt) in [
+        (
+            "deity",
+            true,
+            [Religion, Culture, Culture, Science, Science],
+        ),
+        (
+            "prince",
+            true,
+            [Culture, Culture, Religion, Science, Science],
+        ),
+        (
+            "prince",
+            false,
+            [Religion, Culture, Culture, Science, Science],
+        ),
+    ] {
+        let mut g = lobby(6, difficulty, 1);
+        g.victory_conditions.diplomatic = diplomacy;
         let races = (0..5).map(|me| {
             let mut table = ["jack"; 5].map(String::from);
             table[me].push_str(":me");
