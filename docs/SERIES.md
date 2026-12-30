@@ -20,6 +20,14 @@ screens filmed before it started.
 **When you start a series or change one, change this file in the same pull
 request.** After each game, add its row.
 
+**Every series game gets a video** (operator, 2026-12-29). A film cannot be made
+afterwards, so start the table through `tools/recording/film_table.py`
+([how](../tools/recording/README.md#a-series-game)).
+
+**Each new game plays RHAI's newest release** (operator, 2026-12-29: "we should use
+the latest version always"). Name it in the game's row and in the video's title. A
+game under way keeps the release it started with.
+
 | | [Series 1](#series-1) | [Series 2](#series-2) | [Series 3](#series-3) | [Series 4](#series-4) | [Series 5](#series-5) |
 |---|---|---|---|---|---|
 | Dates (2026) | Dec 16 to 22 | Dec 23 to 26 | Dec 26 to 28 | Dec 28 | since Dec 28 |
