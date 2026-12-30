@@ -108,6 +108,7 @@
     "/intel", "/spectator-status", "/next-game-settings", "/new",
     "/supervisor-new", "/pace", "/next-game", "/forks", "/autosearch",
     "/machine-metrics", "/civ6", "/civ6/start", "/policy-effects", "/reasoning", "/map-search-buildings",
+    "/stat-sources",
     "/live-pause", "/live-new-game",
   ]);
   const LOCAL_DESKTOP_HOST = here.pathname.startsWith("/wasm/");

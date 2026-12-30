@@ -546,6 +546,9 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
 
         ("GET", "/pedia") => with_session(|session| crate::routes::pedia(session)),
         ("GET", "/reasoning") => with_session(|session| crate::routes::reasoning(session, target)),
+        ("GET", "/stat-sources") => {
+            with_session(|session| crate::routes::stat_sources(session, target))
+        }
         ("GET", "/policy-effects") => {
             with_session(|session| crate::routes::policy_effects(session))
         }

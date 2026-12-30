@@ -9,6 +9,7 @@
 //! Training a Corps or an Army takes from its cost instead (`item_cost_for_city`), as the
 //! quote on a live menu does.
 
+use super::notes::{NoNotes, PaidBy, Tally};
 use super::*;
 
 #[cfg(test)]
@@ -43,7 +44,7 @@ impl OrderKind {
 ///
 /// Every percentage is added by itself, in a fixed order: the same game played again has to
 /// come out the same to the last bit.
-struct BuildSpeed<'a> {
+struct BuildSpeed<'a, T> {
     game: &'a Game,
     pid: usize,
     cid: u32,
@@ -51,6 +52,8 @@ struct BuildSpeed<'a> {
     player: &'a Player,
     /// As a share of the city's Production, 0.5 for +50%.
     bonus: f64,
+    /// Who adds what, for the standings' breakdown.
+    tally: &'a mut T,
 }
 
 impl Game {
@@ -69,6 +72,17 @@ impl Game {
     /// How many times its Production `cid` puts into `item`. Zero for a building that the
     /// World Congress forbids.
     pub fn item_prod_mult(&self, pid: usize, cid: u32, item: Option<&Item>) -> f64 {
+        self.item_prod_mult_noted(pid, cid, item, &mut NoNotes)
+    }
+
+    /// The same, telling `tally` how many per cent each source adds.
+    pub(super) fn item_prod_mult_noted<T: Tally>(
+        &self,
+        pid: usize,
+        cid: u32,
+        item: Option<&Item>,
+        tally: &mut T,
+    ) -> f64 {
         let Some(item) = item else {
             return 1.0;
         };
@@ -84,6 +98,7 @@ impl Game {
             city,
             player: &self.players[pid],
             bonus: 0.0,
+            tally,
         };
         match item {
             Item::Unit { unit } | Item::Formation { unit, .. } => speed.add_unit(*unit),
@@ -93,10 +108,16 @@ impl Game {
             Item::Project { project } => speed.add_project(*project),
             // Create New Product is a city project, so project modifiers
             // apply even though its resource identity is dynamic.
-            Item::Product { .. } => speed.add(self.gov_effects(pid).project_production_pct),
+            Item::Product { .. } => {
+                let more = self.gov_effects(pid).project_production_pct;
+                speed.add(PaidBy::Government, more);
+            }
             Item::Repair { .. } => {}
         }
-        speed.add(self.leader_production_pct(pid, city, item));
+        speed.add(
+            PaidBy::Civilization,
+            self.leader_production_pct(pid, city, item),
+        );
         // Mali's TRAIT_LESS_BUILDING_PRODUCTION scales the rate with item bonuses.
         // Under Limes a Castle at 12 Production earned 17 progress at t140
         // of civvis-t11-20261208T215049Z (12 x 2 x 0.7, rounded).
@@ -108,14 +129,16 @@ impl Game {
         {
             rate += civilization / 100.0;
         } else {
-            speed.add(civilization);
+            speed.add(PaidBy::Civilization, civilization);
         }
         // BBG limits the Governor's building rate to IsWonder=0. Apply
         // the same non-wonder rule as the building rate above.
         if self.base_ruleset.uses_bbg() && matches!(item, Item::Building { .. }) {
             rate += self.governor_effect(pid, cid, crate::name!("building_production_pct")) / 100.0;
         }
-        (1.0 + speed.bonus) * rate
+        let bonus = speed.bonus;
+        tally.part(PaidBy::Civilization, (1.0 + bonus) * (rate - 1.0) * 100.0);
+        (1.0 + bonus) * rate
     }
 
     /// The percentage a kind of order adds to the city's own Production while it is
@@ -207,33 +230,50 @@ impl Game {
     }
 }
 
-impl BuildSpeed<'_> {
-    fn add(&mut self, pct: f64) {
+impl<T: Tally> BuildSpeed<'_, T> {
+    fn add(&mut self, by: PaidBy, pct: f64) {
         self.bonus += pct / 100.0;
+        self.tally.part(by, pct);
+    }
+
+    /// The same for what is already a share, 0.5 for +50%.
+    fn add_share(&mut self, by: PaidBy, share: f64) {
+        self.bonus += share;
+        self.tally.part(by, share * 100.0);
     }
 
     fn add_cards(&mut self, effect: Name) {
-        self.add(self.game.policy_effect(self.pid, effect));
+        self.add(PaidBy::Policies, self.game.policy_effect(self.pid, effect));
     }
 
     /// Cards that speed a kind of unit, some of them only up to an era.
     fn add_unit_cards(&mut self, effect: &str, unit: Name) {
-        self.add(self.game.policy_effect_for_unit(self.pid, effect, &unit));
+        self.add(
+            PaidBy::Policies,
+            self.game.policy_effect_for_unit(self.pid, effect, &unit),
+        );
     }
 
     fn add_governor(&mut self, effect: Name) {
-        self.add(self.game.governor_effect(self.pid, self.cid, effect));
+        self.add(
+            PaidBy::Governors,
+            self.game.governor_effect(self.pid, self.cid, effect),
+        );
     }
 
     fn add_buildings_here(&mut self, effect: Name) {
         if !self.city.buildings.is_empty() {
-            self.add(self.game.city_building_effect(self.city, effect));
+            let more = self.game.city_building_effect(self.city, effect);
+            self.add(PaidBy::Buildings, more);
         }
     }
 
     /// What Great People have left with the player.
     fn add_great_people(&mut self, name: &str) {
-        self.add(self.game.great_person_bonus(self.pid, name));
+        self.add(
+            PaidBy::GreatPeople,
+            self.game.great_person_bonus(self.pid, name),
+        );
     }
 
     /// The city's Industry, Corporation and Products.
@@ -249,48 +289,54 @@ impl BuildSpeed<'_> {
         let is_military = spec.class == "military";
         let is_naval = spec.domain.as_deref() == Some("sea");
         let government = game.gov_effects(pid);
-        self.add(government.unit_production_pct);
+        self.add(PaidBy::Government, government.unit_production_pct);
         if is_military && government.armed_city_unit_production_pct != 0.0 && self.is_armed_city() {
-            self.add(government.armed_city_unit_production_pct);
+            self.add(
+                PaidBy::Government,
+                government.armed_city_unit_production_pct,
+            );
         }
         // Flower Power's ADJUST_UNIT_PRODUCTION_MODIFIER (-100).
         self.add_cards(crate::name!("unit_production_pct"));
         if is_military {
-            self.add(
-                self.industry()
-                    .map_or(0.0, |made| made.military_unit_production_pct),
-            );
+            let more = self
+                .industry()
+                .map_or(0.0, |made| made.military_unit_production_pct);
+            self.add(PaidBy::Products, more);
         } else if matches!(unit.as_str(), "builder" | "settler" | "trader") {
-            self.add(
-                self.industry()
-                    .map_or(0.0, |made| made.civilian_unit_production_pct),
-            );
+            let more = self
+                .industry()
+                .map_or(0.0, |made| made.civilian_unit_production_pct);
+            self.add(PaidBy::Products, more);
         }
         // `MINOR_CIV_DEFAULT_TRAIT`: a city-state trains Builders 200% faster,
         // and military units too while it holds few of them.
         if self.player.is_city_state()
             && (unit == "builder" || (is_military && self.has_small_military()))
         {
-            self.add(200.0);
+            self.add(PaidBy::Civilization, 200.0);
         }
         if is_military && self.allies_at_war() {
-            self.add(15.0);
+            self.add(PaidBy::Alliances, 15.0);
         }
         // COMMEMORATION_MILITARY_GA_PRODUCTION: 15, support units too.
         // (POLICY_TO_ARMS_GA_PRODUCTION's 25 is Dramatic Ages' card.)
         if is_military || spec.class == "support" {
             if game.dedication_active(pid, "to_arms") {
-                self.add(15.0);
+                self.add(PaidBy::Dedications, 15.0);
             }
             // BBG Drums uses the same modifier with an explicit EndEra.
             if game.drums_of_war(pid) && game.unit_era(unit.as_str()) <= 7 {
-                self.add(15.0);
+                self.add(PaidBy::Dedications, 15.0);
             }
         }
         if unit == "settler" {
             self.add_cards(crate::name!("settler_production_pct"));
             self.add_buildings_here(crate::name!("settler_production_pct"));
-            self.add(game.pantheon_effect(pid, crate::name!("settler_production_pct")));
+            self.add(
+                PaidBy::Beliefs,
+                game.pantheon_effect(pid, crate::name!("settler_production_pct")),
+            );
         }
         if is_naval {
             // The naval cards' rows name three classes, not the Carrier's.
@@ -303,11 +349,15 @@ impl BuildSpeed<'_> {
             self.add_buildings_here(crate::name!("naval_unit_production_pct"));
         }
         if is_military {
-            self.add(f64::from(self.city.keepsakes.military_unit_production_pct));
+            self.add(
+                PaidBy::GreatPeople,
+                f64::from(self.city.keepsakes.military_unit_production_pct),
+            );
             self.add_governor(crate::name!("military_unit_production_pct"));
             // GOV_CONQUEST_PRODUCTION_BONUS ends with Information Era units.
             if game.base_ruleset.uses_bbg() && game.unit_era(unit.as_str()) <= 7 {
                 self.add(
+                    PaidBy::Buildings,
                     game.league_throne_effect(pid, crate::name!("military_unit_production_pct")),
                 );
             }
@@ -318,7 +368,10 @@ impl BuildSpeed<'_> {
             }
         }
         if is_naval || unit == "settler" {
-            self.add(game.city_district_effect(self.city, "naval_settler_production_pct"));
+            self.add(
+                PaidBy::Districts,
+                game.city_district_effect(self.city, "naval_settler_production_pct"),
+            );
         }
         for (is_one, cards) in [
             (spec.domain.as_deref() == Some("air"), "air_production_pct"),
@@ -336,7 +389,10 @@ impl BuildSpeed<'_> {
             }
         }
         if class == "anti_cavalry" {
-            self.add(game.empire_wonder_effect(pid, crate::name!("anti_cavalry_production_pct")));
+            self.add(
+                PaidBy::FarWonders,
+                game.empire_wonder_effect(pid, crate::name!("anti_cavalry_production_pct")),
+            );
         }
         match unit.as_str() {
             "builder" => self.add_cards(crate::name!("builder_production_pct")),
@@ -348,7 +404,7 @@ impl BuildSpeed<'_> {
         if is_military {
             let early = game.pantheon_effect(pid, crate::name!("early_military_production_pct"));
             if early != 0.0 && game.unit_era(&unit) <= 1 {
-                self.add(early);
+                self.add(PaidBy::Beliefs, early);
             }
         }
     }
@@ -373,7 +429,7 @@ impl BuildSpeed<'_> {
             "campus" | "harbor" | "industrial_zone" | "spaceport"
         ) {
             let read = |effects: &crate::rules::GovEffects| effects.works_production_pct;
-            self.add(self.game.government_sum(self.pid, read));
+            self.add(PaidBy::Government, self.game.government_sum(self.pid, read));
         }
     }
 
@@ -401,26 +457,29 @@ impl BuildSpeed<'_> {
     fn add_building(&mut self, building: Name) {
         let game = self.game;
         let family = game.district_family_of_building(building);
-        self.add(game.emissary_production(self.city, family, true));
+        self.add(
+            PaidBy::Governors,
+            game.emissary_production(self.city, family, true),
+        );
         let is_wall = game.rules.is_wall(building);
         if building == crate::name!("research_lab") {
             self.add_great_people("great_person:research_lab_production_pct");
         }
-        self.add(
-            self.industry()
-                .map_or(0.0, |made| made.building_production_pct),
-        );
+        let more = self
+            .industry()
+            .map_or(0.0, |made| made.building_production_pct);
+        self.add(PaidBy::Products, more);
         // `MINOR_CIV_PRODUCTION_WALLS`: 200% on all three tiers.
         if is_wall && self.player.is_city_state() {
-            self.add(200.0);
+            self.add(PaidBy::Civilization, 200.0);
         }
         if let Some(side) = game.congress_side("urban_development_treaty", family.as_str()) {
-            self.add(side.district_building_production_pct);
+            self.add(PaidBy::Congress, side.district_building_production_pct);
         }
         // `WC_RES_BUILDING_PRODUCTION_BUFF`: faster work, at the old price on the menu
         // and in Gold.
         if game.congress_effect_active("global_energy_treaty", "B", &building) {
-            self.add(100.0);
+            self.add(PaidBy::Congress, 100.0);
         }
         if is_wall {
             self.add_cards(crate::name!("wall_production_pct"));
@@ -463,24 +522,39 @@ impl BuildSpeed<'_> {
     fn add_district(&mut self, district: Name, pos: Pos) {
         let (game, pid) = (self.game, self.pid);
         let family = game.district_family(district);
-        self.bonus += game.ik_kil_production(pos);
+        self.add_share(PaidBy::NaturalWonders, game.ik_kil_production(pos));
         self.add_governor(crate::name!("district_production_pct"));
-        self.add(game.gov_effects(pid).district_production_pct);
+        self.add(
+            PaidBy::Government,
+            game.gov_effects(pid).district_production_pct,
+        );
         self.add_government_works(family);
         self.add_cards_of_a_base(family);
         if family == "dam" {
-            self.add(game.civ_effect(pid, crate::name!("dam_district_production_pct")));
+            self.add(
+                PaidBy::Civilization,
+                game.civ_effect(pid, crate::name!("dam_district_production_pct")),
+            );
         }
-        self.add(game.city_state_district_production_pct(pid, family.as_str()));
-        self.add(game.emissary_production(self.city, family, false));
+        self.add(
+            PaidBy::Suzerain,
+            game.city_state_district_production_pct(pid, family.as_str()),
+        );
+        self.add(
+            PaidBy::Governors,
+            game.emissary_production(self.city, family, false),
+        );
     }
 
     fn add_wonder(&mut self, wonder: Name, pos: Pos) {
         let (game, pid) = (self.game, self.pid);
         let era = game.wonder_era(&wonder);
-        self.bonus += game.ik_kil_production(pos);
+        self.add_share(PaidBy::NaturalWonders, game.ik_kil_production(pos));
         self.add_cards(crate::name!("wonder_production_pct"));
-        self.add(game.gov_effects(pid).wonder_production_pct);
+        self.add(
+            PaidBy::Government,
+            game.gov_effects(pid).wonder_production_pct,
+        );
         // ADJUST_WONDER_ERA_PRODUCTION carries a StartEra/EndEra window,
         // and two of the three cards using it are named after a window
         // they do not have: GOTHICARCHITECTURE_MEDIEVALRENAISSANCEWONDER
@@ -497,21 +571,21 @@ impl BuildSpeed<'_> {
         // Not in `Expansion2_RemoveData.xml`.
         if era as f64 <= game.rules.abilities.monument_to_the_gods_end_era {
             let effect = crate::name!("ancient_classical_wonder_production_pct");
-            self.add(game.pantheon_effect(pid, effect));
+            self.add(PaidBy::Beliefs, game.pantheon_effect(pid, effect));
         }
         if era <= 3 {
             self.add_cards(crate::name!("renaissance_wonder_production_pct"));
         }
         // COMMEMORATION_INDUSTRIAL_GA_INDUSTRIALINFORMATION.
         if (4..=7).contains(&era) && game.dedication_active(pid, "heartbeat_of_steam") {
-            self.add(10.0);
+            self.add(PaidBy::Dedications, 10.0);
         }
         // Egypt: Iteru (river cities)
         if game.has_ability(pid, "iteru") && game.map.tiles[&pos].has_river() {
-            self.add(15.0);
+            self.add(PaidBy::Civilization, 15.0);
         }
         if game.grants_city_state_unique_bonus(pid, "Brussels") {
-            self.add(15.0);
+            self.add(PaidBy::Suzerain, 15.0);
         }
     }
 
@@ -529,15 +603,15 @@ impl BuildSpeed<'_> {
         // A Spaceport alone grants no Production, at any speed.
         let is_space_race = Game::is_space_race_project(project.as_str());
         if is_space_race {
-            self.bonus += game.station_production_bonus(pid);
+            self.add_share(PaidBy::Congress, game.station_production_bonus(pid));
         }
         let government = game.gov_effects(pid);
-        self.add(government.project_production_pct);
+        self.add(PaidBy::Government, government.project_production_pct);
         if is_space_race {
-            self.add(government.space_project_production_pct);
+            self.add(PaidBy::Government, government.space_project_production_pct);
         }
         if game.grants_city_state_unique_bonus(pid, "Hong Kong") {
-            self.add(20.0);
+            self.add(PaidBy::Suzerain, 20.0);
         }
         if is_device {
             self.add_governor(crate::name!("nuclear_armament_production_pct"));
@@ -552,9 +626,9 @@ impl BuildSpeed<'_> {
         // Automated Workforce: ADJUST_ALL_PROJECTS_PRODUCTION.
         self.add_cards(crate::name!("project_production_pct"));
         if game.congress_effect_active("public_works_program", "A", &project) {
-            self.add(100.0);
+            self.add(PaidBy::Congress, 100.0);
         } else if game.congress_effect_active("public_works_program", "B", &project) {
-            self.add(-50.0);
+            self.add(PaidBy::Congress, -50.0);
         }
         if is_space_race {
             self.add_great_people("great_person:space_race_production_pct");
@@ -569,7 +643,10 @@ impl BuildSpeed<'_> {
         if let Some(&completions) = completions {
             let effects = &game.rules.techs["future_tech"].effects;
             let each = effects.get("project_production_pct_per_completion");
-            self.add(completions as f64 * each.copied().unwrap_or(0.0));
+            self.add(
+                PaidBy::Other,
+                completions as f64 * each.copied().unwrap_or(0.0),
+            );
         }
     }
 }

@@ -348,6 +348,84 @@ fn no_march_over_a_real_map_takes_longer_than_the_quickest_road() {
     assert!(misdrawn.is_empty(), "{misdrawn:?}");
 }
 
+/// Prices kept from other searches lead no unit another way than prices read for its own, while
+/// roads are built, woods go and cities are founded, and units that pay less for hills, woods or
+/// a shore ask in turn.
+#[test]
+fn kept_prices_lead_the_same_way() {
+    let mut rng = crate::rng::Rng::new(79);
+    let mut options = GameOptions::new(3, 44, 28, 5, 250, 0);
+    options.map_script = MapScript::Continents;
+    let mut g = Game::new_with(options);
+    for id in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(id);
+    }
+    let everything: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    g.players[0].explored.extend(everything);
+    g.players[0].techs.insert(crate::name!("shipbuilding"));
+    let tiles = g.map.tiles.values().as_slice().iter();
+    let land: Vec<Pos> = tiles
+        .filter(|tile| !g.rules.is_water(tile) && g.rules.is_passable(tile))
+        .map(|tile| tile.pos)
+        .collect();
+    let any = |rng: &mut crate::rng::Rng| land[rng.randint(0, land.len() as i32 - 1) as usize];
+    let kinds = [
+        "settler", "scout", "horseman", "warrior", "scout", "warrior",
+    ];
+    let units: Vec<u32> = (kinds.iter())
+        .map(|kind| g.spawn_test_unit(kind, 0, any(&mut rng)))
+        .collect();
+    let learn = |g: &mut Game, unit: usize, promotion: &str| {
+        let unit = g.units.get_mut(&units[unit]).unwrap();
+        unit.promotions.insert(promotion.into());
+    };
+    learn(&mut g, 4, "alpine");
+    learn(&mut g, 5, "amphibious");
+    for &unit in &units {
+        rest(&mut g, unit);
+    }
+    let known = || {
+        ROADS.with_borrow(|roads| {
+            roads
+                .prices
+                .iter()
+                .map(|kept| kept.from.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    forget_boards();
+    let (mut roads, mut reused) = (0, 0);
+    for round in 0..60 {
+        let changed = any(&mut rng);
+        match round % 4 {
+            0 => g.map.tiles.get_mut(&changed).unwrap().road = 1 + (round / 4 % 4) as u8,
+            1 => g.map.tiles.get_mut(&changed).unwrap().feature = None,
+            2 if round < 20 && g.city_at(changed).is_none() => {
+                g.place_city(0, changed, None);
+            }
+            _ => {}
+        }
+        for _ in 0..8 {
+            let (unit, to) = (units[rng.randint(0, 5) as usize], any(&mut rng));
+            let road = |g: &Game| {
+                g.forget_road(unit);
+                g.route_preview(unit, to)
+            };
+            let before = known();
+            let kept = road(&g);
+            reused += usize::from(before.len() == known().len());
+            roads += usize::from(kept.is_some());
+            let of_others = ROADS.with(RefCell::take);
+            assert_eq!(kept, road(&g), "round {round}: {unit} to {to:?}");
+            ROADS.with(|roads| roads.replace(of_others));
+        }
+        assert!(known().len() <= KEPT_PAYERS);
+    }
+    assert!(roads > 200 && reused > 200, "{roads} {reused}");
+    forget_boards();
+    assert!(known().is_empty());
+}
+
 /// [`nearest_whole`] is `f64::round`, at the halves and right beside them too.
 #[test]
 fn the_cheap_rounding_is_the_librarys() {

@@ -135,13 +135,14 @@ fn only_reads(method: &str, path: &str) -> bool {
 
 /// Whether a request is one a pane answers from its own session.
 pub(super) fn concerns_a_world(method: &str, path: &str) -> bool {
-    const WORLD: [(&str, &str); 24] = [
+    const WORLD: [(&str, &str); 25] = [
         ("GET", "/state"),
         ("GET", "/reasoning"),
         ("GET", "/rules"),
         ("GET", "/pedia"),
         ("GET", "/policy-effects"),
         ("GET", "/map-search-buildings"),
+        ("GET", "/stat-sources"),
         ("GET", "/save"),
         ("POST", "/save"),
         ("POST", "/load"),
@@ -380,6 +381,7 @@ pub(super) fn answer(
         ("GET", "/reasoning") => bare(crate::routes::reasoning(session, target)),
         ("GET", "/policy-effects") => whole(crate::routes::policy_effects(session)),
         ("GET", "/map-search-buildings") => whole(crate::routes::map_search_buildings(session)),
+        ("GET", "/stat-sources") => bare(crate::routes::stat_sources(session, target)),
         ("GET", "/save") => bare(
             crate::protocol::save_value_against(&session.game, session.rival_strategy_name())
                 .unwrap_or(Value::Null),

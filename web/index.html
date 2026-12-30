@@ -1975,6 +1975,7 @@
   .ribbon-stat em { display: block; margin-top: 2px; color: #82958e; font-size: var(--type-micro); font-style: normal; font-weight: 850; letter-spacing: .02em; line-height: 1; }
   .ribbon-stat.food { --stat-color: #8fd6a4; }
   .ribbon-stat.production { --stat-color: #e9ad74; }
+  .ribbon-stat.production_effective { --stat-color: #f3c48f; }
   .ribbon-stat.science { --stat-color: var(--blue); }
   .ribbon-stat.culture { --stat-color: var(--violet); }
   .ribbon-stat.tourism { --stat-color: #e9b5dd; }
@@ -5137,6 +5138,21 @@
   #hudexplain[hidden] { display: none; }
   #hudexplain b { display: block; margin-bottom: 2px; color: var(--gold-bright); font-weight: 750; }
   #hudexplain small { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }
+  /* The same box under a figure, with what makes it (`drawHudStat`). */
+  #hudexplain.hud-stat-box { min-width: 190px; max-width: 300px; background: #080a0bfa; font-variant-numeric: tabular-nums; }
+  #hudexplain .hud-stat-head { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 4px; }
+  #hudexplain .hud-stat-part {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 14px;
+  }
+  #hudexplain .hud-stat-part + .hud-stat-part { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
+  #hudexplain .hud-stat-name { color: var(--text); overflow-wrap: anywhere; }
+  #hudexplain .hud-stat-name i { color: var(--muted); font-style: normal; }
+  #hudexplain .hud-stat-said { color: var(--muted); text-align: right; }
+  #hudexplain .hud-stat-said.sum { color: var(--text); font-weight: 700; }
+  #hudexplain .hud-stat-said.less { color: #f2a09b; font-weight: 700; }
+  #hudexplain .hud-stat-part em { grid-column: 1 / -1; color: var(--muted); font-size: 10px; font-style: normal; }
+  #hudexplain p { margin: 0; }
+  #hudexplain p.hud-stat-note { margin-top: 4px; color: var(--muted); }
   .hud-head-stat {
     display: grid; place-items: center; border-left: 0;
     font-size: var(--type-caption); letter-spacing: .015em;

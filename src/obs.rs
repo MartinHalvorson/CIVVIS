@@ -1861,6 +1861,9 @@ struct CityObsMetrics {
     housing_headroom: f64,
     loyalty_per_turn: f64,
     amenity_surplus: i64,
+    /// What it makes a turn, and that taken apart by what it is building.
+    made: f64,
+    production: crate::game::ProductionRates,
 }
 
 #[cfg(test)]
@@ -1956,6 +1959,9 @@ fn city_inside(g: &Game, city: &City, out: &mut Fields) -> CityObsMetrics {
     out.put("wonders", &city.wonders);
     out.put("owned_tiles", &city.owned_tiles);
     out.put("yields", tenths(&yields));
+    let production = g.city_production_rates(city, yields.production);
+    out.put("production_base", round1(production.base));
+    out.put("production_effective", round1(production.effective));
     out.put("housing", housing);
     out.put("amenities", amenities);
     out.put("amenities_required", amenities_required);
@@ -2005,6 +2011,8 @@ fn city_inside(g: &Game, city: &City, out: &mut Fields) -> CityObsMetrics {
         housing_headroom: housing - city.pop as f64,
         loyalty_per_turn,
         amenity_surplus,
+        made: yields.production,
+        production,
     }
 }
 
@@ -2222,7 +2230,7 @@ pub(crate) fn round1(v: f64) -> f64 {
 /// one unhappy outlier no longer sets the figure alone. The city is the one
 /// nearest that point, the unhappier one at an even split; equal readings
 /// keep the civ's order. `None` when there is no city to read.
-fn tenth_percentile(mut readings: Vec<(u32, i64)>) -> Option<(u32, f64)> {
+pub(crate) fn tenth_percentile(mut readings: Vec<(u32, i64)>) -> Option<(u32, f64)> {
     let last = readings.len().checked_sub(1)?;
     readings.sort_by_key_shared(|&(_, reading)| reading);
     let at = 0.1 * last as f64;
