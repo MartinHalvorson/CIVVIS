@@ -198,6 +198,9 @@ impl AdvancedAi {
         let Some(target) = target else {
             return;
         };
+        if self.builds_first_at_a_big_table(g, pid, target) {
+            return;
+        }
         think!(self.journal(), Strategy, Strategy,
             "Opening on {}", target.as_str();
             "adaptive-early-victory: no assigned race, {} turns available for the opening plan", g.max_turns.saturating_sub(g.turn));
