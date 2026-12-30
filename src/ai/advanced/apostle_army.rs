@@ -267,13 +267,16 @@ impl AdvancedAi {
         if home <= FAR_FROM_HOME {
             return false;
         }
+        // Healing takes the walk back as well, so a city on this side of it is
+        // reached long before a healed unit would be.
+        let reach = SPEND_REACH.max(home - 1);
         // The same cities the spreader's own target list would take with an
         // offensive posture: ours that need the faith back, and rivals' at
         // peace that do not already hold it.
         let Some((target, name)) = g
             .cities
             .values()
-            .filter(|city| g.wdist(here, city.pos) <= SPEND_REACH)
+            .filter(|city| g.wdist(here, city.pos) <= reach)
             .filter(|city| {
                 Self::city_needs_religious_support(g, pid, city, religion)
                     || (city.owner != pid
