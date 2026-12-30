@@ -1,6 +1,6 @@
 name: exp-late-counts
 # TEMPORARY, on this branch only: the site's late turns under callgrind, one job a
-# revision. The revisions are in .github/lab/late-counts.txt, NAME=REVISION words.
+# revision. The revisions are in .github/lab/late-counts.txt, NAME=REVISION[+CHANGE..] words.
 on:
   push:
     branches: ['agent/*/claude-late-speed/exact-late-call-counts-*']
@@ -17,7 +17,7 @@ jobs:
         with:
           sparse-checkout: .github/lab
       - id: l
-        run: echo "refs=$(printf '%s\n' $(cat .github/lab/late-counts.txt) | jq -Rnc '[inputs|split("=")|{name:.[0],ref:.[1]}]')" >> "$GITHUB_OUTPUT"
+        run: echo "refs=$(printf '%s\n' $(cat .github/lab/late-counts.txt) | jq -Rnc '[inputs|split("=")|{name:.[0],ref:(.[1]|split("+")[0]),changes:(.[1]|split("+")[1:]|join(" "))}]')" >> "$GITHUB_OUTPUT"
   counts:
     needs: list
     runs-on: ubuntu-latest
@@ -33,7 +33,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ matrix.build.ref }}
-          fetch-depth: 1
+          fetch-depth: 0
+          filter: blob:none
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
@@ -41,7 +42,11 @@ jobs:
             !/docs/gene_screens/
       - uses: dtolnay/rust-toolchain@stable
       - run: bash .github/scripts/install-apt-packages.sh valgrind || (sudo apt-get update -q && sudo apt-get install -y -q valgrind)
-      - run: cargo build --release --bin civvis && mkdir out
+      - run: |
+          git config user.name lab; git config user.email lab@example.invalid
+          for change in ${{ matrix.build.changes }}; do git fetch -q origin "$change"; git merge -q --no-edit "$change"; done
+          git diff --stat ${{ matrix.build.ref }} -- src crates
+          cargo build --release --bin civvis && mkdir out
       # The late turns are what a run to 170 holds beyond a run of the same game to 110.
       - run: |
           for s in 101 102 103 104; do for t in 170 110; do echo "$s $t"; done; done | sort -k2 -r | xargs -P 4 -L1 sh -c 'valgrind --tool=callgrind --callgrind-out-file=out/s$0-t$1.out ./target/release/civvis site-bench --seed $0 --turns $1 > out/s$0-t$1.txt 2> out/s$0-t$1.err'
