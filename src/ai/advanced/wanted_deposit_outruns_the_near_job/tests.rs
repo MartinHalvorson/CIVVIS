@@ -262,10 +262,42 @@ fn a_search_checks_income_only_when_a_job_can_open_a_deposit() {
     assert_eq!(score(empty, "mine", two), plain);
     assert_eq!(score(far, "farm", two), plain);
     assert_eq!(score(far, "mine", BuilderTravel::LEGACY), untreated);
+    assert_eq!(score(far, "mine", BuilderTravel::in_turns(8.0)), 40.0);
     assert_eq!(calls.get(), 0);
     assert_eq!(score(far, "mine", two), untreated);
     assert_eq!(score(far, "mine", two), untreated);
     assert_eq!(calls.get(), 1);
+}
+
+#[test]
+fn ordinary_resources_skip_the_survey_but_a_reclassified_fuel_still_counts() {
+    let (mut g, _, _, far) = board((5, 5));
+    let two = BuilderTravel::in_turns(2.0);
+    g.map.tiles.get_mut(&far).unwrap().resource = Some(crate::name!("wheat"));
+    assert!(g.rules.improvements["farm"]
+        .resources
+        .contains(&crate::name!("wheat")));
+    let farm = AdvancedAi::builder_job_score(
+        &g,
+        far,
+        "farm",
+        two,
+        |_| panic!("Wheat cannot need strategic income"),
+        40.0,
+        7,
+    );
+    assert_eq!(farm, two.score(40.0, 7));
+
+    let oil = g.edit_rules().resources.get_mut("oil").unwrap();
+    oil.class = "bonus".to_string();
+    oil.tech = Some(crate::name!("mining"));
+    g.map.tiles.get_mut(&far).unwrap().resource = Some(crate::name!("oil"));
+    let science = controller(VictoryTarget::Science, true);
+    let wanted = science.builder_wanted_deposits(&g, 0);
+    assert!(wanted.contains(&crate::name!("oil")));
+    let well =
+        AdvancedAi::builder_job_score(&g, far, "oil_well", two, |r| wanted.contains(r), 40.0, 7);
+    assert_eq!(well, BuilderTravel::LEGACY.score(40.0, 7));
 }
 
 #[test]

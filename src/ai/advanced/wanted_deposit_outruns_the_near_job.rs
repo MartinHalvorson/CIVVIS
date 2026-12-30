@@ -43,6 +43,13 @@ use super::builder_travel_turns::BuilderTravel;
 use super::*;
 use std::collections::BTreeSet;
 
+// Fuel, usual reveal technology and plant. Oil follows the rules' reveal.
+const PLANT_FUELS: [(&str, &str, &str); 3] = [
+    ("coal", "industrialization", "coal_power_plant"),
+    ("oil", "refining", "oil_power_plant"),
+    ("uranium", "combined_arms", "nuclear_power_plant"),
+];
+
 impl AdvancedAi {
     /// Power-plant strategic fuels (`coal`, `oil`, `uranium`) revealed by tech
     /// that this empire currently lacks (or, on a Science seat with Industrial
@@ -63,17 +70,16 @@ impl AdvancedAi {
                             .any(|b| g.building_is_family(*b, crate::name!("research_lab"))))
             });
         let mut wanted = BTreeSet::new();
-        let oil_reveal = g
-            .rules
-            .resources
-            .get("oil")
-            .and_then(|r| r.tech.as_deref())
-            .unwrap_or("refining");
-        for (fuel, reveal_tech, plant) in [
-            ("coal", "industrialization", "coal_power_plant"),
-            ("oil", oil_reveal, "oil_power_plant"),
-            ("uranium", "combined_arms", "nuclear_power_plant"),
-        ] {
+        for (fuel, usual, plant) in PLANT_FUELS {
+            let reveal_tech = if fuel == "oil" {
+                g.rules
+                    .resources
+                    .get(fuel)
+                    .and_then(|r| r.tech.as_deref())
+                    .unwrap_or(usual)
+            } else {
+                usual
+            };
             if self.diplomatic_lane_refuses_fossil_power(plant)
                 || !player.techs.contains(&Name::new(reveal_tech))
             {
@@ -128,18 +134,33 @@ impl AdvancedAi {
         if !travel.priced_in_turns() {
             return score;
         }
-        // One income survey per search, only if a job can work a deposit.
-        // A kept destination or a list of ordinary jobs needs none.
+        // An exemption cannot lower the score. Only survey income if it
+        // could change this job, and only once in a search on a fixed board.
         let Some(resource) = g.map.get(pos).and_then(|tile| tile.resource.as_ref()) else {
             return score;
         };
-        if g.rules
-            .improvements
-            .get(improvement)
-            .is_some_and(|spec| spec.resources.iter().any(|entry| entry == resource))
-            && wanted(resource)
+        let legacy = BuilderTravel::LEGACY.score(value, distance);
+        if score > legacy
+            || !g
+                .rules
+                .improvements
+                .get(improvement)
+                .is_some_and(|spec| spec.resources.contains(resource))
         {
-            score.max(BuilderTravel::LEGACY.score(value, distance))
+            return score;
+        }
+        // The army asks only for strategic resources. A power plant asks
+        // for its named fuel even if a ruleset changed that resource's class.
+        let eligible = g
+            .rules
+            .resources
+            .get_interned(*resource)
+            .is_some_and(|spec| spec.class == "strategic")
+            || PLANT_FUELS
+                .iter()
+                .any(|&(fuel, _, _)| resource.as_str() == fuel);
+        if eligible && wanted(resource) {
+            score.max(legacy)
         } else {
             score
         }
