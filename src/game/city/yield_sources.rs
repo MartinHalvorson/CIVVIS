@@ -82,7 +82,19 @@ impl Game {
     }
 
     /// What `city`'s buildings pay it. One that is pillaged pays nothing.
+    #[cfg(test)]
     pub(super) fn add_building_yields(&self, city: &City, ys: &mut Yields) {
+        self.add_building_yields_noted(city, ys, &mut NoNotes);
+    }
+
+    /// The same, telling `notes` what each building pays and what the policy
+    /// cards add to it.
+    pub(super) fn add_building_yields_noted<N: Notes>(
+        &self,
+        city: &City,
+        ys: &mut Yields,
+        notes: &mut N,
+    ) {
         if city.buildings.is_empty() {
             return;
         }
@@ -193,7 +205,12 @@ impl Game {
                         BuildingCard::TheaterSquareCulture => &mut yields.culture,
                         _ => &mut yields.faith,
                     };
+                    let printed = *paid;
                     *paid *= 1.0 + more / 100.0;
+                    if N::KEPT {
+                        let gained = *paid - printed;
+                        notes.part(PaidBy::Policies, card.pays(gained));
+                    }
                 }
             }
             if let (Some(paid), Some(district)) = (&row.from_adjacency, district) {
@@ -234,6 +251,7 @@ impl Game {
                 yields.add(self.building_modifier_yields(city, building));
             }
             ys.add(yields);
+            notes.flat(PaidBy::Building(*building), ys);
         }
     }
 

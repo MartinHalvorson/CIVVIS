@@ -10,6 +10,7 @@
 //! the rules moved, only the text.  See `docs/VERSION_CONTROL.md`.
 
 use super::emissions::Burner;
+use super::notes::{AppliedTo, NoNotes, Notes, PaidBy};
 use super::*;
 
 type ImprovementFilter<'a> = &'a dyn Fn(Name, Option<&crate::rules::ImprovementSpec>) -> bool;
@@ -4435,6 +4436,17 @@ impl Game {
         weights: Option<Yields>,
         apply_observation: bool,
     ) -> Yields {
+        self.city_yields_noted(cid, weights, apply_observation, &mut NoNotes)
+    }
+
+    /// [`Self::city_yields_inner`], telling `notes` what each source paid.
+    pub(in crate::game) fn city_yields_noted<N: Notes>(
+        &self,
+        cid: u32,
+        weights: Option<Yields>,
+        apply_observation: bool,
+        notes: &mut N,
+    ) -> Yields {
         // An arena's city is a unit tap, not a settlement. It collects the
         // one flat Production figure both sides are granted and nothing else:
         // no Food, so it never grows and the two sides cannot drift apart in
@@ -4444,10 +4456,12 @@ impl Game {
         // and model views read the same truth as the turn does, so nothing
         // plans against tile yields the arena will never pay out.
         if self.is_arena() {
-            return Yields {
+            let granted = Yields {
                 production: f64::from(self.tactics.production),
                 ..Yields::default()
             };
+            notes.flat(PaidBy::CityCenter, &granted);
+            return granted;
         }
         // A city's yields reach for two empire-wide derivations — its Amenity
         // band and its housed Great Works. Opening a scope here means they are
@@ -4461,9 +4475,16 @@ impl Game {
         let tables = worked_yield_tables(&self.rules);
         let names = CityYieldNames::get();
         let cs_mask = self.city_yield_cs_bonus_mask(owner, CS_BONUS_ALL_CITY_YIELDS);
-        let ys =
-            self.city_yields_before_districts_with_cs(cid, weights, Some(cs_mask), tables, names);
-        let base = self.city_yields_from_districts_to_palace_with_cs(cid, ys, Some(cs_mask), names);
+        let ys = self.city_yields_before_districts_with_cs(
+            cid,
+            weights,
+            Some(cs_mask),
+            tables,
+            names,
+            notes,
+        );
+        let base =
+            self.city_yields_from_districts_to_palace_with_cs(cid, ys, Some(cs_mask), names, notes);
         self.city_yields_for_order_with_cs(
             cid,
             base,
@@ -4472,7 +4493,32 @@ impl Game {
             Some(cs_mask),
             tables,
             names,
+            notes,
         )
+    }
+
+    /// What each worked tile and each specialist pays, for the notes alone.
+    /// The tiles go under what has been built on them. A city's own rules can
+    /// add to a tile, and that stays with the tiles as a whole.
+    #[cold]
+    #[inline(never)]
+    fn note_the_citizens_work<N: Notes>(&self, city: &City, notes: &mut N) {
+        let plan = self.city_citizen_plan(city.id);
+        for &at in &plan.worked_tiles {
+            let tile = &self.map.tiles[&at];
+            let by = match tile.improvement {
+                _ if self.tile_is_natural_wonder(tile) => PaidBy::NaturalWonders,
+                Some(improvement) if !tile.pillaged => PaidBy::Improvement(improvement),
+                _ => PaidBy::Tiles,
+            };
+            notes.part(by, self.workable_tile_yields(at));
+        }
+        let jobs = self.city_specialist_jobs(city);
+        for family in &plan.specialists {
+            if let Some((_, paid)) = jobs.iter().find(|(district, _)| district == family) {
+                notes.part(PaidBy::Specialists, *paid);
+            }
+        }
     }
 
     /// The running total through worked tiles, specialists, districts,
@@ -4488,16 +4534,17 @@ impl Game {
     pub(crate) fn city_yields_before_districts(&self, cid: u32, weights: Option<Yields>) -> Yields {
         let tables = worked_yield_tables(&self.rules);
         let names = CityYieldNames::get();
-        self.city_yields_before_districts_with_cs(cid, weights, None, tables, names)
+        self.city_yields_before_districts_with_cs(cid, weights, None, tables, names, &mut NoNotes)
     }
 
-    fn city_yields_before_districts_with_cs(
+    fn city_yields_before_districts_with_cs<N: Notes>(
         &self,
         cid: u32,
         weights: Option<Yields>,
         cs_mask: Option<u16>,
         tables: &WorkedYieldTables,
         names: &CityYieldNames,
+        notes: &mut N,
     ) -> Yields {
         let city = &self.cities[&cid];
         let player = &self.players[city.owner];
@@ -4532,6 +4579,7 @@ impl Game {
         if is_major {
             ys.add(self.leader_center_yields(city.owner, city.pos));
         }
+        notes.flat(PaidBy::CityCenter, &ys);
         let trace_policy_reads = self.query_memo.policy_reads_on.get();
         // Collectivism's COLLECTIVISM_FARM_FOOD_MODIFIER is a plot yield on
         // Farm plots, so it is paid where a citizen works one.
@@ -4568,7 +4616,12 @@ impl Game {
         // Population" for one unemployed citizen (t81-96), "+1" for two
         // (t97-106) and nothing once new plots were worked (t107) — the only
         // per-citizen Gold in the game, and nothing in the other five ledgers.
+        if N::KEPT {
+            self.note_the_citizens_work(city, notes);
+        }
+        notes.flat(PaidBy::Tiles, &ys);
         ys.gold += 0.5 * (city.pop as f64 - employed as f64).max(0.0);
+        notes.flat(PaidBy::Unemployed, &ys);
         ys
     }
 
@@ -4711,7 +4764,8 @@ impl Game {
     }
 
     pub(crate) fn city_yields_from_districts_to_palace(&self, cid: u32, ys: Yields) -> Yields {
-        self.city_yields_from_districts_to_palace_with_cs(cid, ys, None, CityYieldNames::get())
+        let names = CityYieldNames::get();
+        self.city_yields_from_districts_to_palace_with_cs(cid, ys, None, names, &mut NoNotes)
     }
 
     #[cold]
@@ -4762,7 +4816,12 @@ impl Game {
 
     #[cold]
     #[inline(never)]
-    fn add_city_wonders_non_regional_yields(&self, city: &City, ys: &mut Yields) {
+    fn add_city_wonders_non_regional_yields<N: Notes>(
+        &self,
+        city: &City,
+        ys: &mut Yields,
+        notes: &mut N,
+    ) {
         let tables = worked_yield_tables(&self.rules);
         let qin = self.base_ruleset.uses_bbg() && self.led_by_the_first_emperor(city.owner);
         for (&wonder, _) in city.working_wonders() {
@@ -4777,6 +4836,7 @@ impl Game {
                     ys.add(spec.yields);
                 }
             }
+            notes.flat(PaidBy::Wonder(wonder), ys);
         }
     }
 
@@ -4863,12 +4923,13 @@ impl Game {
         }
     }
 
-    fn city_yields_from_districts_to_palace_with_cs(
+    fn city_yields_from_districts_to_palace_with_cs<N: Notes>(
         &self,
         cid: u32,
         mut ys: Yields,
         precomputed_cs_mask: Option<u16>,
         names: &CityYieldNames,
+        notes: &mut N,
     ) -> Yields {
         let city = &self.cities[&cid];
         let player = &self.players[city.owner];
@@ -4908,6 +4969,7 @@ impl Game {
                         continue;
                     }
                     ys.add(self.district_yields_for_city(city, dname, dpos, idx_opt));
+                    notes.flat(PaidBy::District(dname), &ys);
                 }
             }
         }
@@ -4927,7 +4989,8 @@ impl Game {
         {
             ys.gold += 1.0;
         }
-        self.add_building_yields(city, &mut ys);
+        notes.flat(PaidBy::Suzerain, &ys);
+        self.add_building_yields_noted(city, &mut ys, notes);
         let skip_regional = self
             .memo
             .regional_slots
@@ -4935,24 +4998,34 @@ impl Game {
             .is_some_and(|slots| slots.is_empty());
         if !skip_regional {
             ys.add(self.regional_building_effects(city).0);
+            if N::KEPT {
+                for (building, paid) in self.regional_building_sources(city) {
+                    notes.part(PaidBy::Regional(building), paid);
+                }
+            }
+            notes.flat(PaidBy::Other, &ys);
         }
         if !city.wonders.is_empty() {
-            self.add_city_wonders_non_regional_yields(city, &mut ys);
+            self.add_city_wonders_non_regional_yields(city, &mut ys, notes);
         }
         if self.cities.player_has_any_wonder(city.owner) {
             ys.add(self.regional_wonder_effects(city).0);
+            notes.flat(PaidBy::FarWonders, &ys);
         }
         // Products are economic Great Works: only Products backed by active
         // Stock Exchange/Seaport slots yield or confer their Industry effect.
         if !city.products.is_empty() {
             ys.add(self.city_product_yields(city));
+            notes.flat(PaidBy::Products, &ys);
         }
         if may_have_great_works {
             self.add_housed_great_works_yields(cid, city, cs_mask, names, &mut ys);
+            notes.flat(PaidBy::GreatWorks, &ys);
         }
         ys.science +=
             (self.rules.parameters.science_percentage_yield_per_pop / 100.0) * f64::from(city.pop);
         ys.culture += 0.3 * city.pop as f64;
+        notes.flat(PaidBy::Population, &ys);
         ys
     }
 
@@ -5028,7 +5101,16 @@ impl Game {
     ) -> Yields {
         let tables = worked_yield_tables(&self.rules);
         let names = CityYieldNames::get();
-        self.city_yields_for_order_with_cs(cid, ys, apply_observation, order, None, tables, names)
+        self.city_yields_for_order_with_cs(
+            cid,
+            ys,
+            apply_observation,
+            order,
+            None,
+            tables,
+            names,
+            &mut NoNotes,
+        )
     }
 
     #[cold]
@@ -5746,7 +5828,7 @@ impl Game {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn city_yields_for_order_with_cs(
+    fn city_yields_for_order_with_cs<N: Notes>(
         &self,
         cid: u32,
         mut ys: Yields,
@@ -5755,6 +5837,7 @@ impl Game {
         precomputed_cs_mask: Option<u16>,
         tables: &WorkedYieldTables,
         names: &CityYieldNames,
+        notes: &mut N,
     ) -> Yields {
         let city = &self.cities[&cid];
         let player = &self.players[city.owner];
@@ -5778,6 +5861,7 @@ impl Game {
         if has_palace {
             if !city.ruined.contains(&crate::name!("palace")) {
                 ys.add(tables.palace_yields);
+                notes.flat(PaidBy::Palace, &ys);
             }
             if has_policy_effects {
                 if let Some(fp) = fast_policies {
@@ -5802,6 +5886,7 @@ impl Game {
                 }
             }
         }
+        notes.flat(PaidBy::Policies, &ys);
         // A civilization whose signature ability is a flat yield in every city
         // pays it here, once per city, alongside the policy that does the same.
         let mut civ_science_pct = 0.0;
@@ -5825,6 +5910,7 @@ impl Game {
                     .and_then(|row| self.leader_yields(city.owner, row));
             }
         }
+        notes.flat(PaidBy::Civilization, &ys);
         let cs_mask = match precomputed_cs_mask {
             Some(mask) => mask,
             None => {
@@ -5846,6 +5932,7 @@ impl Game {
         if (cs_mask & CS_BONUS_SINGAPORE) != 0 && !self.base_ruleset.uses_bbg() {
             self.add_singapore_production(cid, city, &mut ys);
         }
+        notes.flat(PaidBy::Suzerain, &ys);
         // Public Transport pays per Neighborhood, not once per city, and its
         // Food and Production are banded by that district's own tile Appeal:
         // PUBLICTRANSPORT_NEIGHBORHOOD_GOLD is unconditional, the Charming
@@ -5856,6 +5943,7 @@ impl Game {
             && fast_policies.is_none_or(|fp| fp.has_neighborhood_policy)
         {
             self.add_neighborhood_policy_yields(city, names, fast_policies, &mut ys);
+            notes.flat(PaidBy::Policies, &ys);
         }
         // Merchant Confederation's Gold per Envoy, an Emergency's Gold per
         // Envoy and Raj's yields per tributary are PLAYER-level income
@@ -5877,6 +5965,7 @@ impl Game {
         if has_outgoing_route {
             self.add_trade_route_yields(cid, city, &mut ys, Some(cs_mask));
             self.amani_route_bonus(city, &mut ys);
+            notes.flat(PaidBy::TradeRoutes, &ys);
         }
         // A mirrored host can report that a foreign route enters this city
         // while its origin city remains outside our visibility. Such a route
@@ -5897,6 +5986,7 @@ impl Game {
             self.add_leader_yields(row, city, &mut ys);
         }
         self.expanded_city_yields(city, &mut ys);
+        notes.flat(PaidBy::Civilization, &ys);
         // BBG Citadel of God attaches to cities, including the post itself,
         // when their center is within six tiles and they have a Holy Site.
         if self.base_ruleset.uses_bbg() && !player.governor_roster.is_empty() {
@@ -5934,7 +6024,9 @@ impl Game {
             iys.gold += incoming_routes * self.leader_arrival_gold(city);
         }
         if iys != Yields::default() {
+            notes.flat(PaidBy::Governors, &ys);
             ys.add(self.with_arrival_percents(city.owner, iys));
+            notes.flat(PaidBy::TradeRoutes, &ys);
         }
         if let Some(gov) = est_gov {
             if gov.incoming_foreign_trade_gold != 0.0 {
@@ -5957,8 +6049,10 @@ impl Game {
                 }
             }
         }
+        notes.flat(PaidBy::Governors, &ys);
         if !player.is_minor {
             ys.add(self.envoy_yields_with_palace(city.owner, city, has_palace));
+            notes.flat(PaidBy::Envoys, &ys);
         }
         let mut follower_production_pct = 0.0;
         if !city.pressure.is_empty()
@@ -5970,12 +6064,14 @@ impl Game {
         {
             follower_production_pct =
                 self.add_religion_belief_city_yields(city, tables, names, &mut ys);
+            notes.flat(PaidBy::Beliefs, &ys);
         }
         if !city.districts.is_empty()
             && !player.dedications.is_empty()
             && matches!(player.age.as_str(), "golden" | "heroic")
         {
             self.add_golden_dedication_city_yields(city, player, names, &mut ys);
+            notes.flat(PaidBy::Dedications, &ys);
         }
         let eff = self.gov_effects(city.owner);
         ys.production += eff.production_per_pop * city.pop as f64;
@@ -5988,6 +6084,7 @@ impl Game {
             // not from arrival: 79 of 79 live postings, 2026-12-24.
             ys.production += eff.governor_production_per_pop * city.pop as f64;
             ys.faith += eff.governor_faith_per_pop * city.pop as f64;
+            notes.flat(PaidBy::Government, &ys);
             ys.science += gov.science_per_pop * city.pop as f64;
             ys.culture += gov.culture_per_pop * city.pop as f64;
             ys.gold += gov.gold_per_pop * city.pop as f64;
@@ -5999,10 +6096,13 @@ impl Game {
             {
                 self.add_governor_special_city_yields(city, gov, names, &mut ys);
             }
+            notes.flat(PaidBy::Governors, &ys);
         }
+        notes.flat(PaidBy::Government, &ys);
         if city.keepsakes.holy_site_science != 0 {
             // Hildegard of Bingen, Scripture's doubling included.
             ys.science += self.holy_site_faith_adjacency(city);
+            notes.flat(PaidBy::GreatPeople, &ys);
         }
         if has_palace {
             ys.add(eff.capital_yields);
@@ -6019,6 +6119,7 @@ impl Game {
         if by_holdings {
             self.add_government_holding_yields(city, &eff, &mut ys);
         }
+        notes.flat(PaidBy::Government, &ys);
         // `CORPORATE_LIBERTARIANISM_COMMERCIAL_HUB_PRODUCTION` and
         // `_ENCAMPMENT_PRODUCTION`: two rows, and a city with both has both.
         let district_production_pct =
@@ -6038,15 +6139,27 @@ impl Game {
         if by_holdings {
             self.add_government_holding_pct(city, &eff, names, &mut pct);
         }
+        if N::KEPT {
+            let production = follower_production_pct;
+            let paid = Yields {
+                production,
+                ..Yields::default()
+            };
+            notes.percent_part(PaidBy::Beliefs, paid);
+        }
         if let Some(gov) = est_gov {
             pct.gold += eff.governor_gold_pct;
+            notes.percent(PaidBy::Government, &pct);
             pct.science += gov.science_pct;
             pct.culture += gov.culture_pct;
+            notes.percent(PaidBy::Governors, &pct);
         }
+        notes.percent(PaidBy::Government, &pct);
         if let Some(row) = leader {
             self.add_leader_yield_pct(row, city, &mut pct);
         }
         self.expanded_city_percentages(city, &mut pct);
+        notes.percent(PaidBy::Civilization, &pct);
         // Dark Age cards buy their strength with an empire-wide penalty.
         if has_policy_effects {
             if let Some(fp) = fast_policies {
@@ -6076,6 +6189,7 @@ impl Game {
             } else {
                 self.add_slow_policy_yield_pct(city, names, trace_policy_reads, &mut pct);
             }
+            notes.percent(PaidBy::Policies, &pct);
         }
         let has_any_wonder = self.cities.player_has_any_wonder(city.owner);
         if !city.wonders.is_empty() {
@@ -6085,6 +6199,7 @@ impl Game {
         if has_any_wonder {
             self.add_empire_wonder_city_pct(city, player, names, &mut foreign_continent, &mut pct);
         }
+        notes.percent(PaidBy::FarWonders, &pct);
         if !player.counters.is_empty()
             && player
                 .counters
@@ -6092,6 +6207,7 @@ impl Game {
                 .is_some_and(|until| *until >= self.turn as i64)
         {
             self.add_warlords_throne_pct(city, names, &mut pct);
+            notes.percent(PaidBy::Building(crate::name!("warlords_throne")), &pct);
         }
         if self.macedon_conquest_active(city.owner) {
             pct.production += 20.0;
@@ -6099,6 +6215,7 @@ impl Game {
         if player.counters.has_leader_war() {
             pct.production += self.leader_war_production_pct(city.owner);
         }
+        notes.percent(PaidBy::Civilization, &pct);
         if has_policy_effects {
             let (foreign_gold, foreign_prod) = if let Some(fp) = fast_policies {
                 (
@@ -6122,12 +6239,14 @@ impl Game {
                 pct.gold += foreign_gold;
                 pct.production += foreign_prod;
             }
+            notes.percent(PaidBy::Policies, &pct);
         }
         if !city.products.is_empty()
             || (!self.game_modes.is_empty() && self.game_mode("monopolies"))
         {
             let economic_yields = self.city_resource_industry_effects(city).city_yield_pct;
             pct.add(economic_yields);
+            notes.percent(PaidBy::Products, &pct);
         }
         // No age multiplies yields. Gathering Storm's `Modifiers` carry no
         // yield term keyed on PLAYER_HAS_GOLDEN_AGE or a Dark Age beyond the
@@ -6147,6 +6266,7 @@ impl Game {
             pct.science += scottish_happiness * happy_science;
             pct.production += scottish_happiness * happy_production;
         }
+        notes.percent(PaidBy::Civilization, &pct);
         // Ibn Khaldun, `EFFECT_ADJUST_CITY_HAPPINESS_YIELD` on five yields and
         // not on Food: 2% where a city is happy and 4% where it is ecstatic.
         // The host's own band went from 10% to 12% the turn after Mahendraparvata
@@ -6160,6 +6280,7 @@ impl Game {
             pct.faith += khaldun;
             pct.gold += khaldun;
             pct.production += khaldun;
+            notes.percent(PaidBy::GreatPeople, &pct);
         }
         // Loyalty bands the non-Food yields only. `LoyaltyLevels.YieldChange`
         // (-25% / -50% / -100%) never reaches Food; the level's `GrowthChange`
@@ -6173,21 +6294,42 @@ impl Game {
         let band = band + (Self::loyalty_yield_mult(city.loyalty) - 1.0) * 100.0;
         pct.production += band;
         let order = order.unwrap_or_else(|| OrderKind::of(city.queue.first()));
+        if N::KEPT {
+            let unrest = (Self::loyalty_yield_mult(city.loyalty) - 1.0) * 100.0;
+            let paid = Yields {
+                food: 0.0,
+                production: unrest,
+                gold: unrest,
+                science: unrest,
+                culture: unrest,
+                faith: unrest,
+            };
+            notes.percent_part(PaidBy::Loyalty, paid);
+            let paid = Yields {
+                production: self.order_production_pct(city, order),
+                ..Yields::default()
+            };
+            notes.percent_part(PaidBy::Order, paid);
+        }
         pct.production += self.order_production_pct(city, order);
         pct.gold += band;
         pct.science += band;
         pct.culture += band;
         pct.faith += band;
+        notes.percent(PaidBy::Happiness, &pct);
         // `MINOR_CIV_PRODUCTION_PENALTY`: a city-state's cities carry -50%
         // Production in the same additive sum.
         if player.is_minor && !player.is_barbarian {
             pct.production -= 50.0;
+            notes.percent(PaidBy::Civilization, &pct);
         }
         if (cs_mask & (CS_BONUS_GENEVA | CS_BONUS_TARUGA)) != 0 {
             self.add_cs_bonus_yield_pct(city, cs_mask, &mut pct);
+            notes.percent(PaidBy::Suzerain, &pct);
         }
         if has_any_wonder {
             self.add_kilwa_yield_pct(city, &mut pct);
+            notes.percent(PaidBy::FarWonders, &pct);
         }
         // The difficulty handicap is one more term of the same sum.
         let handicap = self.handicap_yield_pct(city.owner);
@@ -6196,10 +6338,12 @@ impl Game {
         pct.science += handicap.science;
         pct.culture += handicap.culture;
         pct.faith += handicap.faith;
+        notes.percent(PaidBy::Difficulty, &pct);
         // The one application. A sum below -100 (Unrest on top of a Dark
         // Age card) pays nothing rather than a negative yield.
         let apply = |value: f64, percent: f64| value * (1.0 + percent / 100.0).max(0.0);
         ys.production = apply(ys.production, pct.production);
+        notes.applied(AppliedTo::Production, &ys);
         // A running district project converts a share of the city's
         // PRODUCTION RATE into its yield every turn — Firaxis
         // `Project_YieldConversions.PercentOfProductionRate` (Commercial Hub
@@ -6211,10 +6355,12 @@ impl Game {
         // city's yield read short of the host for every project turn.
         if let Some(Item::Project { project }) = city.queue.first() {
             self.add_ongoing_project_yields(city, *project, &mut ys);
+            notes.flat(PaidBy::Project, &ys);
         }
         ys.food = apply(ys.food, pct.food);
         ys.gold = apply(ys.gold, pct.gold);
         ys.faith = apply(ys.faith, pct.faith);
+        notes.applied(AppliedTo::FoodGoldAndFaith, &ys);
         // Patron Saint reads finished Faith, as Menelik's modifier does.
         if self.base_ruleset.uses_bbg() && est_gov.is_some() {
             let faith = ys.faith.max(0.0) / 100.0;
@@ -6222,17 +6368,21 @@ impl Game {
                 * self.governor_effect(city.owner, cid, crate::name!("science_from_faith_pct"));
             ys.culture += faith
                 * self.governor_effect(city.owner, cid, crate::name!("culture_from_faith_pct"));
+            notes.flat(PaidBy::Governors, &ys);
         }
         if let Some(row) = leader {
             let share = self.faith_to_science_and_culture(row, city, ys.faith);
             ys.science += share;
             ys.culture += share;
+            notes.flat(PaidBy::Civilization, &ys);
         }
         ys.science = apply(ys.science, pct.science);
         ys.culture = apply(ys.culture, pct.culture);
+        notes.applied(AppliedTo::ScienceAndCulture, &ys);
         if apply_observation && !self.observed_city_yield_adjustments.is_empty() {
             if let Some(adjustment) = self.observed_city_yield_adjustments.get(&cid) {
                 ys.add(*adjustment);
+                notes.after(PaidBy::Host, *adjustment);
             }
         }
         ys
