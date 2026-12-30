@@ -4267,8 +4267,9 @@
     flex: 0 1 auto; width: auto; min-width: 0; min-height: 24px; height: 24px; margin: 0;
     padding-block: 0; font-size: var(--type-small); font-weight: 800;
   }
-  /* Back on the left, on to the right, the nearest in the middle. */
-  .seek-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; margin-top: 6px; }
+  /* Back on the left, on to the right, the nearest in the middle, and each as
+     wide as its words ask on the narrowest deck. */
+  .seek-row { display: grid; grid-template-columns: 1.4fr 1.2fr 1fr 1fr 1.2fr 1.4fr; gap: 4px; margin-top: 6px; }
   .seek-row[hidden] { display: none !important; }
   .seek-row button {
     min-width: 0; min-height: 30px; margin: 0; padding: 0; color: #c7ccca;
