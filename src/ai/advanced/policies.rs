@@ -1093,6 +1093,12 @@ impl AdvancedAi {
                 priority.to_mut().insert(slot, "fire_is_born");
             }
         }
+        for own in ["liang", "moksha"] {
+            if self.base.x_set(own) {
+                priority.to_mut().retain(|name| *name != own);
+                priority.to_mut().insert(0, own);
+            }
+        }
         while g.governor_titles_available(pid) > 0 {
             // Strategy can change every assessment window, but Governor
             // Titles arrive much more slowly. Finish the earliest incumbent's

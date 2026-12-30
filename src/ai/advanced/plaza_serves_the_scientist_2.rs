@@ -175,6 +175,71 @@ struct PlazaLanePlan {
 }
 
 impl AdvancedAi {
+    pub fn x_set_key(&mut self, key: u64) {
+        self.base.x_key = Some(key);
+    }
+
+    /// EXPERIMENT: the drawn wonder goes first in the city that finishes it soonest.
+    pub(super) fn x_claim_wonder(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        if !self.base.x_set("colosseum") {
+            return;
+        }
+        let name = "colosseum";
+        let cities = g.player_city_ids(pid);
+        if cities.len() < 3 && g.turn < 40 || plan.threatened_city.is_some() || self.base.minor {
+            return;
+        }
+        if cities.iter().any(|cid| matches!(g.cities[cid].queue.first(), Some(Item::Wonder { wonder, .. }) if wonder.as_str() == name)) {
+            return;
+        }
+        let best_production = cities
+            .iter()
+            .map(|cid| g.city_yields(*cid).production)
+            .fold(0.0_f64, f64::max);
+        let mut best: Option<(f64, u32, Item)> = None;
+        for cid in cities {
+            let production = g.city_yields(cid).production;
+            if production < 0.4 * best_production {
+                continue;
+            }
+            if let Some(head) = g.cities[&cid].queue.first() {
+                let cost = g.item_cost_for_city(pid, cid, head);
+                let paid = g.item_invested_production(cid, head);
+                let military =
+                    matches!(head, Item::Unit { unit } if g.rules.units[*unit].class == "military");
+                if military
+                    || cost - paid <= production
+                    || (matches!(head, Item::Unit { unit } if *unit == "settler")
+                        && paid > 0.25 * cost)
+                {
+                    continue;
+                }
+            }
+            let Some(pos) = g.wonder_sites(cid, name).into_iter().find(|pos| {
+                g.can_produce(
+                    pid,
+                    cid,
+                    &Item::Wonder {
+                        wonder: Name::new(name),
+                        pos: *pos,
+                    },
+                )
+            }) else {
+                continue;
+            };
+            let item = Item::Wonder {
+                wonder: Name::new(name),
+                pos,
+            };
+            let turns = g.item_remaining_cost_for_city(pid, cid, &item) / production.max(0.5);
+            if turns <= 16.0 && best.as_ref().is_none_or(|b| turns < b.0) {
+                best = Some((turns, cid, item));
+            }
+        }
+        if let Some((_, city, item)) = best {
+            let _ = g.apply(pid, &Action::Produce { city, item });
+        }
+    }
     /// Whether the Science tier list is in force: either version on, on a
     /// Science aim.
     pub(super) fn plaza_serves_science_on(&self) -> bool {
@@ -194,7 +259,14 @@ impl AdvancedAi {
     }
 
     fn plaza_lane_plan(&self, g: &Game, pid: usize, is_district: bool) -> Option<PlazaLanePlan> {
-        let own = self.plaza_lane_plan_of_its_own(g, pid, is_district);
+        let own = self
+            .plaza_lane_plan_of_its_own(g, pid, is_district)
+            .map(|mut lane| {
+                if self.base.x_set("audience_chamber") {
+                    lane.tiers[0] = "audience_chamber";
+                }
+                lane
+            });
         if !self.ministry_serves_every_lane(g) {
             return own;
         }

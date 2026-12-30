@@ -1547,6 +1547,8 @@ pub(crate) const OBSOLETE_BUY_ERAS_BEHIND: usize = 2;
 
 #[derive(Clone)]
 pub struct BasicAi {
+    /// EXPERIMENT: this seat's key for its drawn choices.
+    pub x_key: Option<u64>,
     minor: bool,
     barb: bool,
     /// Apply the default early-game barbarian response. The frozen
@@ -3315,6 +3317,73 @@ impl Default for BasicAi {
 /// An ordinary turn succeeds on the first and pays nothing either way.
 pub(crate) const BUILDER_ROUTE_ATTEMPTS: usize = 2;
 
+/// EXPERIMENT, never to be merged. Every planning seat draws one level of each
+/// factor, level 0 being the rule of the day, so one batch of games prices them
+/// all. A seat's draws follow from the game's seed and the seat alone.
+const X_FACTORS: &[&[&str]] = &[
+    &["liang", "moksha"],
+    &["colosseum"],
+    &["goddess_of_festivals", "fertility_rites"],
+    &["audience_chamber"],
+    &["monfirst"],
+    X_DISTRICTS,
+    X_DISTRICTS,
+    &["own_district"],
+];
+const X_DISTRICTS: &[&str] = &[
+    "campus",
+    "commercial_hub",
+    "theater_square",
+    "industrial_zone",
+    "encampment",
+    "holy_site",
+];
+
+impl BasicAi {
+    fn x_level(&self, factor: usize) -> Option<&'static str> {
+        let mut h = self.x_key? ^ 0x51_7C_C1_B7;
+        for byte in format!("fac{factor}").bytes() {
+            h = (h ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01B3);
+        }
+        h ^= h >> 31;
+        h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        h ^= h >> 29;
+        let levels = X_FACTORS[factor];
+        let drawn = ((h >> 16) & 0xFFFF_FFFF) % (levels.len() as u64 + 1);
+        (drawn > 0).then(|| levels[drawn as usize - 1])
+    }
+
+    /// Whether this seat drew that choice.
+    pub(crate) fn x_set(&self, name: &str) -> bool {
+        (0..5).any(|factor| self.x_level(factor) == Some(name))
+    }
+
+    /// What a district is worth to this seat, against our own price: three
+    /// times as much for the family it drew as a city's first (or second), and
+    /// for its civilization's own district.
+    pub(crate) fn x_district_weight(&self, g: &Game, cid: u32, district: Name) -> f64 {
+        if self.x_key.is_none() || !g.rules.districts[&district].specialty {
+            return 1.0;
+        }
+        let family = g.district_family(district);
+        let held = g.cities[&cid]
+            .districts
+            .keys()
+            .filter(|own| g.rules.districts[*own].specialty)
+            .count();
+        let wanted = held < 2
+            && self.x_level(5 + held).is_some_and(|want| {
+                family == want || want == "commercial_hub" && family == "harbor"
+            });
+        let own = family != district && self.x_level(7).is_some();
+        if wanted || own {
+            3.0
+        } else {
+            1.0
+        }
+    }
+}
+
 impl BasicAi {
     pub(crate) fn unit_doctrine(g: &Game, uid: u32) -> UnitDoctrine {
         let spec = &g.rules.units[g.units[&uid].kind];
@@ -4208,6 +4277,7 @@ impl BasicAi {
 
     pub fn with_weights(w: Weights) -> BasicAi {
         BasicAi {
+            x_key: None,
             minor: false,
             barb: false,
             barbarian_tactics: true,

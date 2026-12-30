@@ -23106,7 +23106,13 @@ impl AdvancedAi {
                     + self.science_drive_production_bonus(g, pid, cid, item)
             }
             Item::District { district, pos } => {
-                self.district_production_value(&frame, district, pos)
+                let value = self.district_production_value(&frame, district, pos);
+                value
+                    * if value > 0.0 {
+                        self.base.x_district_weight(g, cid, *district)
+                    } else {
+                        1.0
+                    }
             }
             // It costs what the Wonder cost, and gives back what it gave.
             Item::Repair { repair, .. } if g.rules.wonders.contains_key(repair) => {

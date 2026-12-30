@@ -68,7 +68,7 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
-        if !self.monument_first {
+        if !self.monument_first && !self.base.x_set("monfirst") {
             return None;
         }
         let city = g.cities.get(&cid)?;
@@ -103,7 +103,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        if !self.monument_first {
+        if !self.monument_first && !self.base.x_set("monfirst") {
             return false;
         }
         // Most heads are no Monument: answer those before the city's reach.
@@ -150,7 +150,7 @@ impl AdvancedAi {
     /// See the module: every idle city of ours with no Monument starts one.
     /// Exact no-op with the gene off.
     pub(super) fn claim_opening_monuments(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.monument_first {
+        if !self.monument_first && !self.base.x_set("monfirst") {
             return;
         }
         for cid in g.player_city_ids(pid) {

@@ -538,6 +538,10 @@ impl BasicAi {
                     .unwrap_or(std::cmp::Ordering::Equal)
                     .then(left.0.cmp(&right.0))
             });
+            if let Some(at) = ranked.iter().position(|(_, b, _)| self.x_set(b)) {
+                let first = ranked.remove(at);
+                ranked.insert(0, first);
+            }
             for (rank, b, score) in &ranked {
                 if g.apply(
                     pid,
