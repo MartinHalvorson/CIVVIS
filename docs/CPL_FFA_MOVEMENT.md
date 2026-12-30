@@ -23,7 +23,7 @@ host's own eligibility check in `Base/Assets/UI/Choosers/TradeOriginChooser.lua:
 and `Base/Assets/UI/Choosers/TradeRouteChooser.lua:834–835`.
 
 In 16 archived Firaxis logs, these were the same-turn movement readings
-that could be matched to verified orders and our own observed units.
+that could be matched to verified orders and CIVVIS's own observed units.
 
 | Order | Matched | Zero movement | Positive movement at next turn's first observation |
 | --- | ---: | ---: | ---: |

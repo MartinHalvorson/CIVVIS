@@ -172,3 +172,12 @@ culture-seat-allies
 # goes by the turn. Also, inside this gene: 35 Gold is kept from turn 15 until every rival is
 # met, for the Delegation.
 friend-gift-grants-borders
+# Joint same-turn city capture, river-aware ZoC siege ring sealing, and 2-ply
+# counter-fire survival inside `plan_battle` (`src/ai/advanced/siege_assault_solver.rs`;
+# `docs/eval/2026-12-30-superhuman-engines-eval.md`).
+siege-assault-turn-solver
+# Pre-spike hull pre-builds, Upgrade Gold reservation, Mercenaries timing, and
+# immediate post-tech wave modernization on active war, campaign, or Domination
+# fronts (`src/ai/advanced/timing_push_wave.rs`;
+# `docs/eval/2026-12-30-superhuman-engines-eval.md`).
+timing-push-upgrade-wave

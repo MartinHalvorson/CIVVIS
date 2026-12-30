@@ -3602,6 +3602,33 @@ class CultureIsLedOnTouristsOverTheTouristsNeeded(unittest.TestCase):
         self.assertIn("culture rank checks passed", done.stdout)
 
 
+@unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class ScienceExpeditionSpeed(unittest.TestCase):
+    def test_each_row_shows_its_rate_from_the_launch_turn(self):
+        source = (ASSETS / "app.js").read_text(encoding="utf-8")
+        figures = source[source.index("function victoryMeter("):
+                         source.index("const DEFAULT_VICTORY_LEADERS = 3;")]
+        compact = source[source.index("function compactStat("):]
+        script = figures + compact[:compact.index("\n}\n") + 3] + r"""
+const assert = require("node:assert/strict");
+const flight = {projects:4, project_target:4, distance:0, distance_target:30, speed:1};
+const row = changes => victoryTrackerStats("science", {...flight, ...changes}).replace(/<[^>]+>/g, "");
+assert.equal(row({projects:3}), "3/4");
+assert.equal(row({}), "0/30ly 1lypt");
+assert.equal(row({distance:18, speed:3.5}), "18/30ly 3.5lypt");
+assert.equal(row({speed:0}), "0/30ly 0lypt");
+assert.match(victoryDescription("science", {...flight, speed:3.5}), /3\.5 light-years per turn/);
+for (const speed of [undefined, null, NaN, Infinity, -1])
+  assert.equal(row({speed}), "0/30ly");
+const mars = {...flight, projects:5, project_target:5, speed:0};
+assert.equal(row(mars), "5/5");
+assert.match(victoryMeter("science", mars), /victory-dots/);
+assert.doesNotMatch(victoryDescription("science", mars), /light-years/);
+"""
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+
+
 DOMINATION_ROW_SCENARIOS = r"""
 __FIGURES__
 __COMPACT__
@@ -6643,7 +6670,7 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
             self.assertIn(phrase, watch)
         play = page.split('<details class="sim-guide play">', 1)[1].split("</details>", 1)[0]
         for phrase in ("deterministic, no-cheat AI (not an LLM)", "full fog of war",
-                       "exact same AI brain inside our free Steam Workshop mod", "<b>Civ AI</b>", "<b>Branch</b>"):
+                       "exact same AI brain inside CIVVIS&#8217;s free Steam Workshop mod", "<b>Civ AI</b>", "<b>Branch</b>"):
             self.assertIn(phrase, play)
         fd_menu = page.split('<section class="fd-menu" id="fd-menu">', 1)[1].split("</section>", 1)[0]
         self.assertIn("without changing game rules", fd_menu)
@@ -6689,13 +6716,20 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
             '  }',
             page,
         )
+        self.assertIn(
+            'html[data-guide="tomorrow"] #side.deck-stops '
+            '.side-scroll:has(> .sim-guide.tomorrow[open]) > .sidebar-section:not([open]) {\n'
+            '    position: static; box-shadow: none;\n'
+            '  }',
+            page,
+        )
         self.assertIn(".sim-guide summary { padding: 10px 4px; }", page)
         self.assertRegex(page, r'<button class="primary" id="specpause" title="[^"]+">')
         summaries = re.findall(r'<summary class="section-label"([^>]*)>', page)
         self.assertEqual(len(summaries), 9)
         for attrs in summaries:
             self.assertIn('title="', attrs)
-        for guide_cls in ("watch", "play"):
+        for guide_cls in ("watch", "play", "tomorrow"):
             block = page.split(f'<details class="sim-guide {guide_cls}">', 1)[1].split("</details>", 1)[0]
             self.assertRegex(block, r'<summary title="[^"]+">')
 
@@ -6903,7 +6937,7 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
         self.assertRegex(page, r'<th scope="col" title="[^"]+">Civ — leader</th>')
         self.assertRegex(page, r'<label title="[^"]+"><input type="radio" name="game-elo-source" value="forecast"')
         self.assertRegex(page, r'<label title="[^"]+"><input type="radio" name="game-elo-source" value="performance"')
-        for guide_cls in ("watch", "play"):
+        for guide_cls in ("watch", "play", "tomorrow"):
             block = page.split(f'<details class="sim-guide {guide_cls}">', 1)[1].split("</details>", 1)[0]
             for link in re.findall(r"<a\b[^>]*>", block):
                 self.assertIn('title="', link)

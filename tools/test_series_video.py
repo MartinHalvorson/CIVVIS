@@ -39,9 +39,51 @@ def rival(player, cities=(), **more):
     return {"player": player, "leader": leader, "civ": civ, "cities": list(cities), **more}
 
 
+def journal(folder, *rows):
+    folder.mkdir(exist_ok=True)
+    with (folder / "events.jsonl").open("w") as file:
+        for second, kind, turn in rows:
+            event = {"kind": kind, "turn": turn, "relay_utc": f"1970-01-01T00:00:{second:02}Z"}
+            print(json.dumps(event, separators=(",", ":")), file=file)
+
+
 class Cut(unittest.TestCase):
     def test_a_long_wait_is_cut_down_and_a_short_one_stays(self):
         self.assertEqual(video.lively([0, 3, 6, 100, 104], keep=4), [(0, 8), (98, 104)])
+
+    def test_a_late_move_or_battle_stays_on_screen(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = table(Path(folder))
+            run = Path(folder) / "game"
+            journal(run, (1, "watch_seat_begin", 1), (2, "watch_action", 1), (45, "watch_seat_begin", 2))
+            journal(run / "game-p0", (1, "state", 1), (6, "host_move", 1), (9, "combat", 1), (15, "pulse_tick", 1))
+            journal(run / "game-p2", (24, "gp", 1), (28, "order_refused", 1), (34, "state", 1))
+            events, spans = video.read(game, ["game"], [run])
+            self.assertEqual(spans, [(1, 11), (22, 30), (43, 45)])
+            self.assertEqual([(at, seat, e["kind"]) for at, seat, e in events], [(1, 0, "state"), (34, 2, "state")])
+
+    def test_a_resume_replaces_the_old_copy_of_a_turn(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = table(Path(folder))
+            run, resume = Path(folder) / "game", Path(folder) / "resume"
+            journal(run, (1, "watch_seat_begin", 1), (4, "watch_action", 1), (18, "watch_seat_begin", 2))
+            journal(run / "game-p2", (8, "host_move", 1), (18, "combat", 2), (20, "host_move", 2))
+            journal(resume, (30, "watch_seat_begin", 2), (45, "watch_seat_turn", 2))
+            journal(resume / "resume-p2", (34, "combat", 2), (38, "unit_lost", 2))
+            _, spans = video.read(game, ["game", "resume"], [run, resume])
+            self.assertEqual(spans, [(1, 10), (30, 40), (43, 45)])
+
+    def test_the_last_effect_stops_at_the_handoff_even_if_a_seat_logs_later(self):
+        with tempfile.TemporaryDirectory() as folder:
+            game = table(Path(folder))
+            run, resume = Path(folder) / "game", Path(folder) / "resume"
+            journal(run, (1, "watch_seat_begin", 1), (5, "watch_action", 1), (11, "watch_seat_begin", 2))
+            journal(run / "game-p0", (10, "city_occupation", 1), (12, "state", 2))
+            journal(resume, (20, "watch_seat_begin", 2), (29, "defeat", 2), (45, "watch_seat_turn", 2))
+            journal(resume / "resume-p0", (32, "defeat", 2))   # the seat reports it a few seconds later
+            events, spans = video.read(game, ["game", "resume"], [run, resume])
+            self.assertEqual(spans, [(1, 11), (20, 22), (27, 34), (43, 45)])
+            self.assertEqual([(at, e["kind"]) for at, _, e in events], [(29, "defeat")])
 
     def test_the_ending_lasts_until_the_harness_closes_the_game(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -168,6 +210,22 @@ const civ = (id, name) => ({id, name, met: true, gone: false});
 const labels = (rows, cities) => civLabels({rows, cities}, (x, y) => [x, y], g);
 """ + check, text=True, capture_output=True, timeout=15)
         self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_turn_box_names_the_match_before_play_through_the_result(self):
+        self.check_map("""
+const fields = {};
+const document = {getElementById: id => fields[id] ??= {style: {}}};
+for (const [series, game] of [[1, 17], [5, 9], [5, 10], [12, 103]]) {
+  for (const over of [false, true]) {
+    drawTurn({series, title: `Game ${game}`, turn: over ? 137 : 1, max: 250,
+              score: [3, over ? 6 : 5], era: 'Modern Era', over});
+    assert.equal(fields.name.textContent, `Series ${series} Game ${game}`);
+    assert.equal(fields.era.textContent, 'Modern Era');
+    assert.equal(fields.turn.innerHTML, over ? 'TURN <b>137</b>FINAL' : 'TURN <b>1</b>/ 250');
+    assert.equal(fields.tally.innerHTML, `CIVVIS 3<u>–</u><b>${over ? 6 : 5} RHAI</b>`);
+  }
+}
+""")
 
     def test_civs_follow_known_homes_and_exit_on_defeat(self):
         self.check_map("""

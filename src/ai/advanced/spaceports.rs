@@ -487,7 +487,7 @@ impl AdvancedAi {
     pub(super) fn space_race_production(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         if !g.victory_conditions.science
             || (self.victory_target == Some(VictoryTarget::Domination)
-                && self.space_race_excluded_for(g))
+                && !self.science_endgame_allowed(g, pid))
         {
             return;
         }
@@ -580,7 +580,7 @@ impl AdvancedAi {
     pub(super) fn science_production(&self, g: &mut Game, pid: usize) {
         if !g.victory_conditions.science
             || (self.victory_target == Some(VictoryTarget::Domination)
-                && self.space_race_excluded_for(g))
+                && !self.science_endgame_allowed(g, pid))
         {
             return;
         }

@@ -291,7 +291,7 @@
       "category": "capability",
       "title": "Deity wins stop being rare",
       "detail": "With every victory allowed, six players on Continents: 5 wins in the first 766 Deity games, to Nov 15, or 0.7%. In the week of Nov 16, 42 in 240, or 18%.",
-      "sources": [{"kind": "ledger", "ref": "results.jsonl", "says": "our game records"}]
+      "sources": [{"kind": "ledger", "ref": "results.jsonl", "says": "CIVVIS game records"}]
     },
     {
       "date": "2026-11-22",
@@ -426,7 +426,7 @@
       "category": "capability",
       "title": "More than one Deity game in four",
       "detail": "In the 30 days to Dec 16, 84 of 312 Deity games with every victory allowed are won, or 27%. Six equal players would each win 16.7%.",
-      "sources": [{"kind": "ledger", "ref": "results.jsonl", "says": "our game records"}]
+      "sources": [{"kind": "ledger", "ref": "results.jsonl", "says": "CIVVIS game records"}]
     },
     {
       "date": "2026-12-17",

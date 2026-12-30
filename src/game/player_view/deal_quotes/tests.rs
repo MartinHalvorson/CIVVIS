@@ -44,6 +44,13 @@ fn a_seat_is_quoted_what_the_board_would_trade() {
 #[test]
 fn a_rival_that_has_silk_is_not_offered_a_first_copy() {
     let mut game = market();
+    let sells_silk = |game: &Game| {
+        let view = game.player_decision_view(0);
+        view.quick_deals(0)
+            .iter()
+            .any(|deal| deal.direction == "sell" && deal.item == "silk")
+    };
+    assert!(sells_silk(&game), "a rival that has none");
     let city = game.player_city_ids(1)[0];
     let plot = game.cities[&city]
         .owned_tiles
@@ -55,25 +62,32 @@ fn a_rival_that_has_silk_is_not_offered_a_first_copy() {
     tile.resource = Some(crate::name!("silk"));
     tile.improvement = Some(crate::name!("plantation"));
     game.board_written();
-    let sells_silk = |game: &Game| {
-        game.quick_deals(0)
-            .iter()
-            .any(|deal| deal.direction == "sell" && deal.item == "silk")
-    };
-    assert!(!sells_silk(&game.player_decision_view(0)));
-    let mut blind = game.player_decision_view(0);
-    blind.deal_quotes = None;
-    assert!(sells_silk(&blind), "what every view did before");
+    assert!(!sells_silk(&game), "a second copy is worth little to it");
 }
 
 #[test]
-fn the_market_opens_on_a_seats_own_trade_turns() {
+fn the_market_opens_on_the_turns_a_seat_trades() {
     let mut game = market();
     assert!(game.player_decision_view(1).deal_quotes.is_none());
     game.turn = 13;
     game.board_written();
     assert!(game.player_decision_view(0).deal_quotes.is_none());
     assert!(game.player_decision_view(1).deal_quotes.is_some());
+    // Every second turn it sells what it has spare.
+    game.turn = 14;
+    game.board_written();
+    assert!(game.player_decision_view(0).deal_quotes.is_some());
+    // And at once when it is short of Gold or a city of Amenities.
+    game.turn = 13;
+    game.players[0].gold = 0.0;
+    game.players[0].gold_per_turn = -2.0;
+    game.board_written();
+    assert!(game.player_decision_view(0).deal_quotes.is_some());
+    game.players[0].gold = 500.0;
+    let city = game.player_city_ids(0)[0];
+    game.cities.get_mut(&city).unwrap().pop = 14;
+    game.board_written();
+    assert!(game.player_decision_view(0).deal_quotes.is_some());
 }
 
 #[test]

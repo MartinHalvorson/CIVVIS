@@ -7,9 +7,11 @@
 //! and reads output_len() bytes at its result. Buffers belong to this instance.
 //! Call reset() before a load or a change of seat.
 
+use civvis_foundation::fast_map::FastSet;
 use serde::Deserialize;
 use std::cell::RefCell;
 use std::fmt::Write;
+use std::sync::OnceLock;
 
 use super::{genome_line, live_agent, mirror, Options, Session};
 
@@ -58,17 +60,34 @@ fn family(tag: &str) -> &str {
         .map_or(tag, |(name, _)| name)
 }
 
+/// The plans of the mod's competition tactics.
+const LANES: [&str; 8] = [
+    "production",
+    "civvis",
+    "science",
+    "culture",
+    "religious",
+    "diplomatic",
+    "domination",
+    "score",
+];
+
+/// [`deployment`] of every lane. The build works them out: a rival finds them in the
+/// memory that it starts with.
+fn deployments() -> &'static [Vec<&'static str>; 8] {
+    static KEPT: OnceLock<[Vec<&'static str>; 8]> = OnceLock::new();
+    KEPT.get_or_init(|| LANES.map(deployment))
+}
+
 /// Competition lanes use the live table, including its per-goal additions.
 /// A named roster entry supplies its own genome via --workshop-agent.
 fn deployment(lane: &str) -> Vec<&'static str> {
-    let mut defaults = Vec::new();
-    for tag in tags(include_str!("../../../deploy/live-force-on.txt"))
+    let mut named = FastSet::default();
+    let mut defaults: Vec<_> = tags(include_str!("../../../deploy/live-force-on.txt"))
         .chain(tags(include_str!("../../../deploy/hotseat-force-on.txt")))
-    {
-        if !defaults.contains(&tag) {
-            defaults.push(tag);
-        }
-    }
+        .filter(|tag| named.insert(*tag))
+        .collect();
+    let mut families: FastSet<_> = defaults.iter().map(|tag| family(tag)).collect();
     let extra = match lane {
         "science" => include_str!("../../../deploy/lane-force-on/science.txt"),
         "culture" => include_str!("../../../deploy/lane-force-on/culture.txt"),
@@ -78,11 +97,16 @@ fn deployment(lane: &str) -> Vec<&'static str> {
         _ => "",
     };
     for tag in tags(extra) {
-        let conflict = defaults.iter().any(|held| {
-            family(held) == family(tag)
-                && !(tag == "embassy-finds-the-capital-2" && *held == "embassy-finds-the-capital")
-        });
+        // Hundreds of names are held, and few share a family with one that a goal adds.
+        let of = family(tag);
+        let conflict = families.contains(of)
+            && defaults.iter().any(|held| {
+                family(held) == of
+                    && !(tag == "embassy-finds-the-capital-2"
+                        && *held == "embassy-finds-the-capital")
+            });
         if !conflict {
+            families.insert(of);
             defaults.push(tag);
         }
     }
@@ -100,21 +124,19 @@ fn options(request: &Request) -> Result<Options, String> {
         args.extend(["--workshop-agent".to_owned(), id.to_owned()]);
     } else {
         let plan = request.plan.as_str();
+        let Some(lane) = LANES.iter().position(|lane| *lane == plan) else {
+            return Err("unknown seat plan".to_owned());
+        };
         if plan == "production" {
             args.extend([
                 "--victory".to_owned(),
                 "civvis".to_owned(),
                 "--industry-first".to_owned(),
             ]);
-        } else if matches!(
-            plan,
-            "civvis" | "science" | "culture" | "domination" | "religious" | "diplomatic" | "score"
-        ) {
-            args.extend(["--victory".to_owned(), plan.to_owned()]);
         } else {
-            return Err("unknown seat plan".to_owned());
+            args.extend(["--victory".to_owned(), plan.to_owned()]);
         }
-        for tag in deployment(plan) {
+        for &tag in &deployments()[lane] {
             if !request.without.iter().any(|held| held == tag) {
                 args.extend(["--with".to_owned(), tag.to_owned()]);
             }
@@ -257,7 +279,8 @@ pub extern "C" fn init() {
     let _ = civvis::rules::Rules::shared();
     let _ = civvis::leader_roster::all();
     let _ = mirror::Vocabulary::embedded();
-    let _ = civvis::ai::gene("no-city-limit");
+    let _ = civvis::ai::ledger_default_on("no-city-limit");
+    let _ = deployments();
 }
 
 #[no_mangle]

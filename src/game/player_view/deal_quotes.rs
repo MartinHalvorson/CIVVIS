@@ -48,6 +48,16 @@ impl Game {
             && self.league_income_fits(from, to, give, request)
     }
 
+    /// Whether a computer player may trade this turn: every sixth it looks at the
+    /// whole market and every second it sells what it has spare; it sells at once
+    /// when its Gold runs out, and buys a Luxury when a city wants for Amenities.
+    /// Without the quotes it can only guess what a rival whose lands it cannot see
+    /// would pay, and is turned down. The League's market keeps its own turns.
+    fn may_trade_now(&self, pid: usize, ffa: bool) -> bool {
+        let due = |every: u32| self.turn % every == pid as u32 % every;
+        due(6) || !ffa && (due(2) || self.runs_out_of_gold(pid) || self.short_of_amenities(pid))
+    }
+
     /// On trade turns the acting seat gets the market screen. A board
     /// that mirrors a host has its own readings.
     pub(super) fn post_deal_quotes(&self, pid: usize, view: &mut Game) {
@@ -56,7 +66,7 @@ impl Game {
             view.observed_luxury_adjustments = Default::default();
         }
         let player = &self.players[pid];
-        if !player.is_major() || !self.host_observed.is_empty() || self.turn % 6 != pid as u32 % 6 {
+        if !player.is_major() || !self.host_observed.is_empty() || !self.may_trade_now(pid, ffa) {
             return;
         }
         if ffa && self.observed_by.is_none() {

@@ -820,7 +820,7 @@ for the waits of a person's game.
 
 A rival builds its whole board again at every look of a turn, up to three
 times. What would come out the same each time is kept from one look to the
-next: Civ VI's names in our spelling, the tech and civic trees while their
+next: Civ VI's names in CIVVIS's spelling, the tech and civic trees while their
 rows are unchanged, and the sum of the plots in sight. A plan also ends
 without beginning the next player's turn (`Game::close_without_a_next_turn`).
 Before you merge a speed change, replay the recorded live games through the

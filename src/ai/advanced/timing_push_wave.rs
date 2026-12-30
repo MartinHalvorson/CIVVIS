@@ -115,14 +115,29 @@ impl AdvancedAi {
     }
 
     /// Whether `pid` has a living major war enemy, a Conquest/Domination
-    /// posture, or a met legal campaign neighbour with a city within
-    /// [`CAMPAIGN_REACH`] of ours.
+    /// posture, or (on an unassigned/adaptive seat) a met legal campaign
+    /// neighbour with a city within [`CAMPAIGN_REACH`] of ours.
     pub(super) fn has_timing_push_front(&self, g: &Game, pid: usize) -> bool {
         if g.at_war_with_a_major(pid)
             || self.active_victory_target(g) == Some(VictoryTarget::Domination)
             || self.city_campaign_stands(g, pid)
+            || self
+                .plan
+                .as_ref()
+                .is_some_and(|p| p.strategy == GrandStrategy::Conquest)
         {
             return true;
+        }
+        if matches!(
+            self.active_victory_target(g),
+            Some(
+                VictoryTarget::Science
+                    | VictoryTarget::Culture
+                    | VictoryTarget::Religion
+                    | VictoryTarget::Diplomacy
+            )
+        ) {
+            return false;
         }
         let mine = g.player_city_ids(pid);
         if mine.is_empty() {

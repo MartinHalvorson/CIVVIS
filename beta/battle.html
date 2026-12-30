@@ -54,7 +54,7 @@
           "name": "How does the civvis.ai website and browser simulator relate to the Steam Workshop mod?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "The browser simulator at civvis.ai is our free open-source test lab — you do not need the website to play the Steam mod. Because real Civ VI matches take 10–30 minutes each, we built a fast simulator that plays millions of Civ VI-rules games in seconds to find stronger no-cheat strategies, verified them beating Lv 8 Deity Firaxis AI in real Civ VI, and compiled that exact AI 100% offline inside the free Steam Workshop mod."
+            "text": "The browser simulator at civvis.ai is CIVVIS’s free open-source test lab — you do not need the website to play the Steam mod. Because real Civ VI matches take 10–30 minutes each, CIVVIS has a fast simulator that plays millions of Civ VI-rules games in seconds to find stronger no-cheat strategies, verified them beating Lv 8 Deity Firaxis AI in real Civ VI, and compiled that exact AI 100% offline inside the free Steam Workshop mod."
           }
         },
         {
@@ -587,6 +587,8 @@
   .bt-workshop.is-optional .bt-ai-help { border-top-color: var(--border-strong); }
   .bt-workshop.is-optional .bt-ai-help summary { color: var(--accent); }
   .bt-workshop h3, .bt-desktop { margin: 0; color: #fff; font-size: 20px; line-height: 1.3; }
+  .bt-desktop { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+  .bt-desktop-opt { font-size: 13.5px; font-weight: 600; color: var(--gold); }
   .bt-workshop .intro, .bt-workshop .bt-setup-hint { color: #ccddeb; }
   .bt-workshop .bt-kicker { margin-bottom: 5px; color: #91d8ff; }
   .bt-workshop .bt-btn { grid-column: 2; grid-row: 1; align-self: start; justify-content: center; align-items: center; min-height: 46px; }
@@ -632,6 +634,7 @@
     display: inline-block; justify-self: start; padding: 2px 8px; border-radius: 999px;
     font-size: 11px; font-weight: 800; letter-spacing: 0.02em; white-space: nowrap;
   }
+  .bt-stat-pill.is-ready { background: #173c44; color: #8ee6df; box-shadow: inset 0 0 0 1px rgba(142, 230, 223, 0.35); }
   .bt-stat-pill.is-active { background: #15412f; color: #7fe0a8; box-shadow: inset 0 0 0 1px rgba(127, 224, 168, 0.35); }
   .bt-stat-pill.is-conn { background: #20374c; color: #a8d8f5; box-shadow: inset 0 0 0 1px rgba(168, 216, 245, 0.3); }
   .bt-stat-pill.is-app { background: #443515; color: #f2ce7c; box-shadow: inset 0 0 0 1px rgba(242, 206, 124, 0.32); }
@@ -1243,7 +1246,7 @@
         </li>
         <li class="bt-pillar">
           <b>Purpose-built victory strategies</b>
-          <span>Built in our open-source simulator (civvis.ai), each opponent commits to a real victory path — Science, Culture, Religion, Domination, Diplomacy, or Industry — and adapts as the map unfolds.</span>
+          <span>Built in CIVVIS&#8217;s open-source simulator (civvis.ai), each opponent commits to a real victory path — Science, Culture, Religion, Domination, Diplomacy, or Industry — and adapts as the map unfolds.</span>
         </li>
       </ul>
       <p class="bt-version-note">Already subscribed? Check <b>Additional Content → Mods</b>: in <b>version 13 or later</b>, all eight CIVVIS strategies and their unit tactics run inside the game. On <b>version 12</b>, Civ VI moves the units without the <a href="#desktop-app">desktop app</a> in Gathering Storm.</p>
@@ -1288,8 +1291,9 @@
               <b>Confirm in Reports</b>
               <svg class="bt-ws-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
             </div>
-            <div>After a computer turn, open <b>Reports → Global</b> (top-right toolbar in Civ VI) and click the CIVVIS button (shows <b>CIVVIS ready</b> on turn 1, then <b>CIVVIS active</b> once running):</div>
+            <div>After a computer turn, open <b>Reports → Global</b> (top-right toolbar in Civ VI) and click the CIVVIS button:</div>
             <ul class="bt-statuses">
+              <li><span class="bt-stat-pill is-ready">CIVVIS ready</span> <span>turn 1; switches to CIVVIS active after the first AI turn</span></li>
               <li><span class="bt-stat-pill is-active">CIVVIS active</span> <span>built-in CIVVIS engine is issuing orders</span></li>
               <li><span class="bt-stat-pill is-conn">Connected</span> <span>mod sets strategy priorities, Civ VI moves units</span></li>
               <li><span class="bt-stat-pill is-app">CIVVIS app</span> <span>optional desktop app is running the AI</span></li>
@@ -1327,7 +1331,7 @@
                   <span class="bt-mock-tab">Resources</span>
                   <span class="bt-mock-tab is-active">CIVVIS active</span>
                 </div>
-                <div class="bt-mock-sub">Opens <b>Your Elo</b> (offline estimate), <b>Victory pace</b>, and all 8 strategy playbooks.</div>
+                <div class="bt-mock-sub">Opens <b>Your Elo</b> (offline), <b>Victory pace</b>, and all 8 strategy playbooks (shows <b>CIVVIS ready</b> on turn 1).</div>
               </div>
               <div class="bt-screen-cap">Green status confirms the built-in CIVVIS engine is playing.</div>
             </div>
@@ -1488,7 +1492,7 @@
         <summary title="Expand answers on Civ VI rules, how the simulator relates to the Steam mod, LLM/offline myths, fair play, first-game difficulty, rulesets, mod compatibility, and Reports statuses">Quick troubleshooting &amp; FAQ</summary>
         <ul class="bt-list">
           <li><b>Does this mod change Civ VI rules, units, civs, or game balance?</b> No — normal <cite>Civilization VI</cite> rules stay untouched. CIVVIS adds zero modded units, civs, techs, wonders, or balance changes; it replaces only the Single Player AI brain (deciding tech, cities, fair trades, and every unit move under full fog of war).</li>
-          <li><b>How does the civvis.ai simulator relate to the Steam Workshop mod?</b> The browser simulator at <a href="../">civvis.ai</a> is our open-source test lab — you do not need the website to play the Steam mod. Because real Civ VI matches take 10–30 minutes each, we built a fast simulator that plays millions of games in seconds to discover stronger no-cheat strategies, verified them beating Lv 8 Deity Firaxis AI in real Civ VI, and compiled that exact AI 100% offline into the free Steam Workshop mod.</li>
+          <li><b>How does the civvis.ai simulator relate to the Steam Workshop mod?</b> The browser simulator at <a href="../">civvis.ai</a> is CIVVIS&#8217;s open-source test lab — you do not need the website to play the Steam mod. Because real Civ VI matches take 10–30 minutes each, CIVVIS has a fast simulator that plays millions of games in seconds to discover stronger no-cheat strategies, verified them beating Lv 8 Deity Firaxis AI in real Civ VI, and compiled that exact AI 100% offline into the free Steam Workshop mod.</li>
           <li><b>Is this an LLM (like ChatGPT)? Does it need internet?</b> No — CIVVIS is a fast, deterministic game-strategy engine built directly into the mod. It needs no API keys, no cloud calls, no internet connection, and no account, and never alters base game files.</li>
           <li><b>Do CIVVIS AI opponents cheat or get extra bonuses?</b> No — every CIVVIS opponent obeys full fog of war and normal Civ VI rules with zero undocumented cheats. By default, <b>CIVVIS bonuses</b> matches your game difficulty; to remove even Civ VI&#8217;s built-in Prince AI yields (+8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP), pick <b>Lv 4 (Prince) - No bonuses</b> under <b>Advanced Setup → CIVVIS bonuses</b> (see the <a href="#bonus-levels">bonus table above</a>).</li>
           <li><b>What difficulty should I pick for my first game?</b> Because CIVVIS executes coordinated victory plans instead of relying on huge handicaps, start with <b>Lv 4 (Prince) - No bonuses</b> under <b>Advanced Setup → CIVVIS bonuses</b> for a true zero-cheat first match (even if you usually beat stock Emperor&#8211;Deity), then step up through King&#8211;Deity+2 as desired.</li>
@@ -1520,7 +1524,7 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4"/></svg>
             <span>2. CIVVIS engine plans offline</span>
           </div>
-          <span>Built from our open-source simulator (civvis.ai) into this Steam mod (not an LLM — no API key or internet). Plans tech, civics, cities, fair trades, and every unit move locally.</span>
+          <span>Built from CIVVIS&#8217;s open-source simulator (civvis.ai) into this Steam mod (not an LLM — no API key or internet). Plans tech, civics, cities, fair trades, and every unit move locally.</span>
         </div>
         <div class="bt-flow-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></div>
         <div class="bt-flow-card is-fair">
@@ -1591,13 +1595,13 @@
       </div>
       <a class="bt-btn is-battle" href="#desktop-app" title="Jump to the optional Windows and macOS desktop app install steps">Get the CIVVIS app</a>
       <div class="bt-workshop-body">
-        <p class="bt-setup-hint">Runs the planner natively on your computer for faster late-game turns in Gathering Storm, and unlocks Hot Seat play against CIVVIS agents.</p>
+        <p class="bt-setup-hint">Optional — not needed for Single Player. Runs the same CIVVIS planner natively on your computer for faster late-game turns in Gathering Storm, and unlocks Hot Seat play against CIVVIS agents.</p>
         <ul class="bt-quick">
           <li><b>Start in Single Player:</b> open the app, pick <b>Single Player</b> → <b>Play</b>, then start or load any Gathering Storm game. With the Steam mod it uses <b>Choose AI</b> and <b>CIVVIS bonuses</b>; without it, the engine plays every computer opponent.</li>
           <li><b>Same planners as civvis.ai:</b> with version 12 or later of the mod and the latest app, the <b>civvis.ai lineup</b> and named strategies run the same planners that play on civvis.ai (pick <b>Mixed AI Strategies</b> for specialists in Culture, Religion, Science, Diplomacy and Domination).</li>
         </ul>
         <div class="bt-proof">
-          <div class="bt-proof-card"><b>2–4× science by turn 100</b> vs. the Firaxis AI in our first Deity games, on equal bonuses.</div>
+          <div class="bt-proof-card"><b>2–4× science by turn 100</b> vs. the Firaxis AI in CIVVIS&#8217;s first Deity games, on equal bonuses.</div>
           <div class="bt-proof-card"><b>Wins on turns 102–146</b> Science, Culture and Religion in Online-speed Deity tests (scripted human turns).</div>
         </div>
       </div>
@@ -1612,8 +1616,8 @@
       </details>
     </section>
 
-    <h3 class="bt-desktop" id="desktop-app">The CIVVIS app</h3>
-    <p class="bt-setup-hint">Choose your computer for Gathering Storm Single Player or Hot Seat.</p>
+    <h3 class="bt-desktop" id="desktop-app">The CIVVIS app <small class="bt-desktop-opt">(optional — not needed for Single Player)</small></h3>
+    <p class="bt-setup-hint">For most Single Player games, use the free <a href="#steam-workshop">Steam Workshop mod above</a> (100% offline, no app). Install the desktop app below only for faster Gathering Storm turns or Hot Seat play.</p>
 
     <!-- Windows, Mac: the visitor's own system is picked when the page
          opens (the script at the end), and a link can name one with
@@ -1667,7 +1671,7 @@
             <li>With the zip: unzip it and open <code>CIVVIS.exe</code> in the <code>civvis-hotseat</code> folder. Windows warns the first time (it isn&#8217;t signed yet): <span class="bt-ui">More info</span>, then <span class="bt-ui">Run anyway</span>.</li>
             <li>The PowerShell line picks the build for your computer. For the zip on Windows on ARM (Snapdragon), <a href="https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-windows-arm64.zip">take this one</a>: it is built for it and runs faster there.</li>
           </ul>
-          <p class="bt-meta"><span class="bt-chip is-warn">Early preview</span> Built and self-checked; early turns tested on Windows 11, full games not yet verified. <a href="../home/?kind=issue#report" target="_blank" rel="noopener">Tell us how it went</a>.</p>
+          <p class="bt-meta"><span class="bt-chip is-warn">Early preview</span> Built and self-checked; early turns tested on Windows 11, full games not yet verified. <a href="../home/?kind=issue#report" target="_blank" rel="noopener">Report how it went</a>.</p>
         </li>
         <li class="bt-step bt-mod">
           <div class="bt-step-head">
@@ -1680,7 +1684,7 @@
           <p class="bt-mode-label">Hot Seat</p>
           <p>Press Play with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
           <ul class="bt-list">
-            <li>A quick game has the settings of our single-player games: 6 players on a Small Continents map at Online speed, Deity difficulty, no game modes, with a random leader for you. CIVVIS seats play fairly whatever the difficulty, with no AI cheats or difficulty bonuses.</li>
+            <li>A quick game has the settings of CIVVIS&#8217;s single-player games: 6 players on a Small Continents map at Online speed, Deity difficulty, no game modes, with a random leader for you. CIVVIS seats play fairly whatever the difficulty, with no AI cheats or difficulty bonuses.</li>
             <li>For custom settings, pick your <b>Leader / Civ</b>, <b>Difficulty</b>, <b>Game speed</b>, <b>Map</b>, and <b>Map size</b> in the CIVVIS window. The <b>7 standard UI mods</b> are on by default, and <b>Better Balanced Starts (BBS)</b> is optional (details under Good to know).</li>
             <li>Your first turn arrives in about a minute — you are seat 1, and players named CIVVIS are the agents.</li>
             <li>The desktop app installs its own mod. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
@@ -1739,7 +1743,7 @@
           <p class="bt-mode-label">Hot Seat</p>
           <p>Press Play with Civ 6 closed. Civ 6 opens and sets the game up by itself. Nothing else to press.</p>
           <ul class="bt-list">
-            <li>A quick game has the settings of our single-player games: 6 players on a Small Continents map at Online speed, Deity difficulty, no game modes, with a random leader for you. CIVVIS seats play fairly whatever the difficulty, with no AI cheats or difficulty bonuses.</li>
+            <li>A quick game has the settings of CIVVIS&#8217;s single-player games: 6 players on a Small Continents map at Online speed, Deity difficulty, no game modes, with a random leader for you. CIVVIS seats play fairly whatever the difficulty, with no AI cheats or difficulty bonuses.</li>
             <li>For custom settings, pick your <b>Leader / Civ</b>, <b>Difficulty</b>, <b>Game speed</b>, <b>Map</b>, and <b>Map size</b> in the CIVVIS window. The <b>7 standard UI mods</b> are on by default, and <b>Better Balanced Starts (BBS)</b> is optional (details under Good to know).</li>
             <li>Your first turn arrives in about a minute — you are seat 1, and players named CIVVIS are the agents.</li>
             <li>The desktop app installs its own mod. <span class="bt-ui">Remove CIVVIS from Civ VI</span> takes it out.</li>
@@ -1779,11 +1783,11 @@
   <footer class="shell site-foot">
     <nav class="foot-cta" aria-label="Next steps">
       <span class="foot-cta-label">Next steps</span>
-      <a class="foot-link is-workshop" href="#steam-workshop">Back to Steam Workshop setup ↑</a>
-      <a class="foot-link" href="../">Watch live simulator</a>
-      <a class="foot-link" href="../debugger">Open AI Debugger</a>
-      <a class="foot-link" href="../charts/elo-rankings/">ELO Rankings</a>
-      <a class="foot-link" href="../home/?kind=issue#report">Report a Civ VI mod issue</a>
+      <a class="foot-link is-workshop" href="#steam-workshop" title="Return to the 3-step free Steam Workshop Single Player setup">Back to Steam Workshop setup ↑</a>
+      <a class="foot-link" href="../" title="Watch CIVVIS AI civilizations play full games live in your browser">Watch live simulator</a>
+      <a class="foot-link" href="../debugger" title="Play a turn, rewind to any era, swap AI strategies, and branch timelines">Open AI Debugger</a>
+      <a class="foot-link" href="../charts/elo-rankings/" title="Compare no-cheat CIVVIS strategies against Prince–Deity Firaxis AI and AI mods">ELO Rankings</a>
+      <a class="foot-link" href="../home/?kind=issue#report" title="Report a Steam Workshop or Civ VI issue directly — no GitHub account required">Report a Civ VI mod issue</a>
     </nav>
     <p>CIVVIS is a fan project, not affiliated with or endorsed by Firaxis Games, 2K or Take-Two Interactive. Sid Meier&#8217;s Civilization and Civilization VI are their trademarks. <a href="https://civvis.ai/github/blob/main/CONTRIBUTING.md#acknowledgements">Thanks to the people whose reports improved CIVVIS.</a></p>
   </footer>

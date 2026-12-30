@@ -211,7 +211,7 @@ fn buying_one_iron_restores_recovery_after_a_same_material_upgrade() {
     let mut goods = DealItems::default();
     goods.resources.insert("iron".into(), 1);
     let payment = DealItems {
-        gold: 24.0,
+        gold: 11.0,
         ..Default::default()
     };
     game.do_trade(1, 0, &goods, &payment).unwrap();
