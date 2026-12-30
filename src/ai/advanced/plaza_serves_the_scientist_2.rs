@@ -219,15 +219,21 @@ impl AdvancedAi {
             && (g.at_war_with_a_major(pid)
                 || g.player_city_ids(pid).len() < NEW_LANE_PLAZA_MIN_CITIES);
         match target {
-            Some(VictoryTarget::Science) => Some(PlazaLanePlan {
-                lane: "Science",
-                tiers: SCIENCE_PLAZA_TIERS,
-                second_tier_desc: "Intelligence Agency (a Spy slot and a level on every operation)",
-                wait_for_theater: false,
-                wait_for_holy_site: false,
-                keep_theater_chain: false,
-                keep_holy_chain: false,
-            }),
+            Some(VictoryTarget::Science) => {
+                if self.large_no_barbarians_planning_game(g) && skip_new_district {
+                    return None;
+                }
+                Some(PlazaLanePlan {
+                    lane: "Science",
+                    tiers: SCIENCE_PLAZA_TIERS,
+                    second_tier_desc:
+                        "Intelligence Agency (a Spy slot and a level on every operation)",
+                    wait_for_theater: false,
+                    wait_for_holy_site: false,
+                    keep_theater_chain: false,
+                    keep_holy_chain: false,
+                })
+            }
             Some(VictoryTarget::Diplomacy) => Some(PlazaLanePlan {
                 lane: "Diplomatic",
                 tiers: DIPLOMAT_PLAZA_TIERS,
@@ -283,17 +289,36 @@ impl AdvancedAi {
                     keep_holy_chain: false,
                 })
             }
-            Some(VictoryTarget::Domination) => (self.ministry_serves_every_lane(g)
-                && !skip_new_district)
-                .then_some(PlazaLanePlan {
-                    lane: "Domination",
-                    tiers: DIPLOMAT_PLAZA_TIERS,
-                    second_tier_desc: MINISTRY_DESC,
-                    wait_for_theater: false,
-                    wait_for_holy_site: false,
-                    keep_theater_chain: false,
-                    keep_holy_chain: false,
-                }),
+            Some(VictoryTarget::Domination) => {
+                if self.ministry_serves_every_lane(g) && !skip_new_district {
+                    Some(PlazaLanePlan {
+                        lane: "Domination",
+                        tiers: DIPLOMAT_PLAZA_TIERS,
+                        second_tier_desc: MINISTRY_DESC,
+                        wait_for_theater: false,
+                        wait_for_holy_site: false,
+                        keep_theater_chain: false,
+                        keep_holy_chain: false,
+                    })
+                } else if self.large_no_barbarians_planning_game(g)
+                    && !g.victory_conditions.diplomatic
+                    && !skip_new_district
+                    && !self.base.kristina_builds_here(g, pid)
+                {
+                    Some(PlazaLanePlan {
+                        lane: "Domination",
+                        tiers: SCIENCE_PLAZA_TIERS,
+                        second_tier_desc:
+                            "Intelligence Agency (a Spy slot and a level on every operation)",
+                        wait_for_theater: false,
+                        wait_for_holy_site: false,
+                        keep_theater_chain: false,
+                        keep_holy_chain: false,
+                    })
+                } else {
+                    None
+                }
+            }
         }
     }
 

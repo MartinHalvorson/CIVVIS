@@ -245,12 +245,14 @@ impl Ai for Player {
             self.press(g, pid, None, true);
         }
         if !g.is_finished() {
-            if self.raid {
-                self.ai.take_turn(g, pid);
-            } else {
-                let limit = self.limit(turn);
-                clock::fit(g, pid, &mut self.ai, limit);
-            }
+            let limit = self.limit(turn);
+            super::hand::play(g, pid, limit, |copy| {
+                if self.raid {
+                    self.ai.take_turn(copy, pid);
+                } else {
+                    clock::fit(copy, pid, &mut self.ai, limit);
+                }
+            });
         }
         table::Terms::restore(g);
         // Record our own submitted approaches, including those from

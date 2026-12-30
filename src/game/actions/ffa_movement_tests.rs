@@ -185,3 +185,27 @@ fn other_profiles_keep_their_purchase_and_stationary_trader_rules() {
         check(&g, 0, &Action::TradeRoute { unit, city }, true);
     }
 }
+
+/// A live board carries the lobby's CPL terms as well, and reports a waiting
+/// Trader with no movement. Its route must stay legal: with the profile alone
+/// deciding, no seat of a filmed table opened one all game (2026-12-29).
+#[test]
+fn a_waiting_trader_on_a_live_cpl_board_can_open_its_route() {
+    for pid in [0, 1] {
+        let (mut g, _, second) = board(pid, Some(DuelTrades::CplFfa));
+        let trader = g.spawn_test_unit("trader", pid, HOME);
+        g.units.get_mut(&trader).unwrap().moves_left = 0.0;
+        let route = Action::TradeRoute {
+            unit: trader,
+            city: second,
+        };
+        assert!(
+            !g.legal_actions(pid).contains(&route),
+            "the private table waits for movement"
+        );
+
+        std::sync::Arc::make_mut(&mut g.host_observed).insert(HOME);
+        assert!(g.legal_actions(pid).contains(&route), "seat {pid}");
+        g.apply(pid, &route).unwrap();
+    }
+}

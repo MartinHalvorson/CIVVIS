@@ -79,3 +79,184 @@ fn fallback_projects_skip_send_aid_when_diplo_off_and_prefer_goal_over_cheaper_p
         "carbon_recapture must be excluded from fallback_projects when Diplomatic Victory is off"
     );
 }
+
+#[test]
+fn science_goal_fallback_wonder_skips_spent_stonehenge_and_off_lane_wonders_while_keeping_science_wonders(
+) {
+    let mut g = Game::new_full(8, 84, 54, 140_819, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+    }
+    let city = g.found_city_for(0, (10, 10), None);
+    // Give flat stone next to city so Stonehenge is legal, and a Campus + Library
+    // so Great Library is legal once Writing is known.
+    let stone_pos = (11, 10);
+    g.map.tiles.get_mut(&stone_pos).unwrap().resource = Some(crate::name!("stone"));
+    for pos in g.wdisk((10, 10), 2) {
+        if pos != (10, 10) {
+            let owned = &mut g.cities.get_mut(&city).unwrap().owned_tiles;
+            if !owned.contains(&pos) {
+                owned.push(pos);
+            }
+            if let Some(t) = g.map.tiles.get_mut(&pos) {
+                t.owner_city = Some(city);
+            }
+        }
+    }
+    g.players[0].techs.insert(crate::name!("astrology"));
+    g.players[0].techs.insert(crate::name!("masonry"));
+    g.players[0].techs.insert(crate::name!("writing"));
+    g.players[0].civics.insert(crate::name!("recorded_history"));
+    install_test_district(&mut g, city, "campus");
+    let c = g.cities.get_mut(&city).unwrap();
+    c.buildings.push(crate::name!("library"));
+    c.buildings.push(crate::name!("granary"));
+    c.buildings.push(crate::name!("monument"));
+    // Exhaust all Great Prophets so Stonehenge is dead.
+    let max_rel = g.max_religions();
+    for pid in 1..=max_rel.min(g.players.len() - 1) {
+        g.players[pid].religion = Some(format!("faith_{pid}"));
+    }
+    g.board_written();
+
+    let stonehenge_legal = BasicAi::available_wonders(&g, 0, city)
+        .iter()
+        .any(|item| matches!(item, Item::Wonder { wonder, .. } if wonder.as_str() == "stonehenge"));
+    assert!(stonehenge_legal, "fixture: Stonehenge is legally buildable");
+
+    // Without a goal project (legacy/smaller-board parity), cheapest fallback picks Stonehenge.
+    assert!(matches!(
+        BasicAi::fallback_wonder_for_goal(&g, 0, city, None, false),
+        Some(Item::Wonder { wonder, .. }) if wonder.as_str() == "stonehenge"
+    ));
+
+    // With Science goal project, dead Stonehenge is skipped in favor of a Science wonder (Great Library).
+    let picked =
+        BasicAi::fallback_wonder_for_goal(&g, 0, city, Some("campus_research_grants"), false);
+    assert!(
+        !matches!(picked, Some(Item::Wonder { wonder, .. }) if wonder.as_str() == "stonehenge"),
+        "Science goal must never build spent Stonehenge; got {picked:?}"
+    );
+    assert!(
+        matches!(picked, Some(Item::Wonder { wonder, .. }) if wonder.as_str() == "great_library"),
+        "Science goal keeps genuine Science wonders like Great Library; got {picked:?}"
+    );
+
+    // On a large No-Barbarians planning board, AdvancedAi::goal_project lends
+    // `campus_research_grants` to Science seats, while Barbarian-active boards stay None.
+    let sci_ai = crate::ai::AdvancedAi::targeting(crate::ai::VictoryTarget::Science);
+    assert_eq!(
+        sci_ai.goal_project_for_test(&g, 0),
+        Some("campus_research_grants")
+    );
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(8);
+    assert_eq!(sci_ai.goal_project_for_test(&with_barbs, 0), None);
+}
+
+#[test]
+fn religion_goal_fallback_wonder_filter_skips_off_lane_wonders_for_prayers_with_parity() {
+    let mut g = Game::new_full(8, 84, 54, 140_823, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+        tile.hills = false;
+    }
+    let city = g.found_city_for(0, (10, 10), None);
+    for pos in g.wdisk((10, 10), 2) {
+        if pos != (10, 10) {
+            let owned = &mut g.cities.get_mut(&city).unwrap().owned_tiles;
+            if !owned.contains(&pos) {
+                owned.push(pos);
+            }
+            if let Some(t) = g.map.tiles.get_mut(&pos) {
+                t.owner_city = Some(city);
+            }
+        }
+    }
+    // Give Campus + Library (so Great Library is an off-lane legal wonder)
+    // and Holy Site + Shrine + Temple (so Mahabodhi Temple is a genuine Religion wonder).
+    install_test_district(&mut g, city, "campus");
+    let hs_pos = install_test_district(&mut g, city, "holy_site");
+    let c = g.cities.get_mut(&city).unwrap();
+    c.buildings.push(crate::name!("library"));
+    c.buildings.push(crate::name!("shrine"));
+    c.buildings.push(crate::name!("temple"));
+    c.buildings.push(crate::name!("granary"));
+    g.players[0].techs.insert(crate::name!("writing"));
+    g.players[0].civics.insert(crate::name!("recorded_history"));
+    g.players[0].civics.insert(crate::name!("theology"));
+    g.players[0].religion = Some("TestFaith".into());
+    // Place a forest tile adjacent to Holy Site so Mahabodhi Temple is buildable.
+    let woods_pos = g
+        .nbrs(hs_pos)
+        .into_iter()
+        .find(|p| {
+            *p != g.cities[&city].pos
+                && g.map
+                    .tiles
+                    .get(p)
+                    .is_some_and(|t| t.owner_city == Some(city))
+        })
+        .expect("adjacent owned tile for Mahabodhi Temple");
+    g.map.tiles.get_mut(&woods_pos).unwrap().feature = Some(crate::name!("forest"));
+    g.world_era = 4;
+    g.board_written();
+
+    let available: Vec<String> = BasicAi::available_wonders(&g, 0, city)
+        .into_iter()
+        .filter_map(|item| match item {
+            Item::Wonder { wonder, .. } => Some(wonder.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        available.iter().any(|w| w == "great_library"),
+        "fixture: Great Library is legally buildable; got {available:?}"
+    );
+    assert!(
+        available.iter().any(|w| w == "mahabodhi_temple"),
+        "fixture: Mahabodhi Temple is legally buildable; got {available:?}"
+    );
+
+    // Parity (filter_religion_wonders = false): cheapest available wonder (Great Library) is chosen.
+    assert!(matches!(
+        BasicAi::fallback_wonder_for_goal(&g, 0, city, Some("holy_site_prayers"), false),
+        Some(Item::Wonder { wonder, .. }) if wonder.as_str() == "great_library"
+    ));
+
+    // Filtered Religion seat: skips off-lane Great Library and picks Mahabodhi Temple (+2 Apostles).
+    assert!(matches!(
+        BasicAi::fallback_wonder_for_goal(&g, 0, city, Some("holy_site_prayers"), true),
+        Some(Item::Wonder { wonder, .. }) if wonder.as_str() == "mahabodhi_temple"
+    ));
+
+    // Once Mahabodhi Temple is already built, Industrial+ filtered Religion
+    // seat returns None instead of building Great Library or other off-lane
+    // wonders, letting NextBuild fall through to `holy_site_prayers`.
+    let mut after = g.clone();
+    after
+        .cities
+        .get_mut(&city)
+        .unwrap()
+        .wonders
+        .insert(crate::name!("mahabodhi_temple"), woods_pos);
+    after.board_written();
+    assert_eq!(
+        BasicAi::fallback_wonder_for_goal(&after, 0, city, Some("holy_site_prayers"), true),
+        None
+    );
+    assert!(matches!(
+        BasicAi::fallback_wonder_for_goal(&after, 0, city, Some("holy_site_prayers"), false),
+        Some(Item::Wonder { wonder, .. }) if wonder.as_str() == "great_library"
+    ));
+}

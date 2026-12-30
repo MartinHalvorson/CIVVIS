@@ -59,11 +59,28 @@ use super::disrupt_waits_for_the_match_point::MATCH_POINT_STAGES;
 use super::*;
 
 impl AdvancedAi {
+    /// Whether `disrupt-from-the-first-landing` is active on `g`: explicitly
+    /// armed, or auto-armed on large No-Barbarians planning boards.
+    pub(super) fn disrupt_from_the_first_landing_active(&self, g: &Game) -> bool {
+        self.disrupt_from_the_first_landing || self.large_no_barbarians_planning_game(g)
+    }
+
     /// The racer stages before which the match point's broad hold keeps
     /// Disrupt Rocketry from our Spies: [`MATCH_POINT_STAGES`], or
     /// [`DISRUPT_FROM_STAGES`] under `disrupt-from-the-first-landing`.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn match_point_stages(&self) -> usize {
         if self.disrupt_from_the_first_landing {
+            DISRUPT_FROM_STAGES
+        } else {
+            MATCH_POINT_STAGES
+        }
+    }
+
+    /// Board-aware counterpart of [`Self::match_point_stages`] that auto-arms
+    /// first-landing disruption on large No-Barbarians planning boards.
+    pub(super) fn match_point_stages_on(&self, g: &Game) -> usize {
+        if self.disrupt_from_the_first_landing_active(g) {
             DISRUPT_FROM_STAGES
         } else {
             MATCH_POINT_STAGES
@@ -75,7 +92,8 @@ impl AdvancedAi {
     /// landed at least one project but fewer than three, with the match point
     /// on and the disruption in `legal`.
     pub(super) fn journal_first_landing_release(&self, g: &Game, spy: u32, legal: &[Action]) {
-        if !self.disrupt_from_the_first_landing || !self.disrupt_waits_for_the_match_point {
+        if !self.disrupt_from_the_first_landing_active(g) || !self.disrupt_waits_for_the_match_point
+        {
             return;
         }
         let Some(city) = g

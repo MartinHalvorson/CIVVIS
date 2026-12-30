@@ -192,3 +192,66 @@ fn assigned_science_drive_forces_chemistry_after_industrialization_without_opt_i
         "once Industrialization and a University stand, Chemistry leads Rocketry"
     );
 }
+
+#[test]
+fn large_nobarb_planning_forces_chemistry_after_industrialization_without_opt_in() {
+    let mut game = Game::new_full(8, 84, 54, 8_821, 250, 0, false);
+    game.barb_pid = None;
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    for pid in 0..8 {
+        for uid in game.player_unit_ids(pid) {
+            game.remove_unit(uid);
+        }
+    }
+    let city = game.found_city_for(0, (12, 22), None);
+    for pid in 1..8 {
+        game.found_city_for(pid, (12 + (pid as i32) * 7, 22), None);
+    }
+    install_ai_test_district(&mut game, city, "campus");
+    game.cities.get_mut(&city).unwrap().buildings =
+        vec![crate::name!("library"), crate::name!("university")];
+    let held_back = ["chemistry", "steam_power", "flight", "radio"];
+    let ancestors = game.rules.tech_ancestors.get("rocketry").cloned().unwrap();
+    for tech in ancestors.iter() {
+        let blocked = held_back.contains(&tech.as_str())
+            || game
+                .rules
+                .tech_ancestors
+                .get(tech.as_str())
+                .is_some_and(|before| held_back.iter().any(|held| before.contains(*held)));
+        if !blocked {
+            game.players[0].techs.insert(Name::new(tech));
+        }
+    }
+    game.players[0]
+        .techs
+        .insert(crate::name!("industrialization"));
+
+    let planning = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(!planning.chemistry_before_the_rocket);
+    assert_eq!(
+        planning.chemistry_before_the_rocket_goal(&game, 0, GrandStrategy::Science, true),
+        Some("chemistry"),
+        "large No-Barbarians Science seat takes Chemistry after Industrialization"
+    );
+
+    let mut barb = game.clone();
+    barb.barb_pid = Some(8);
+    assert_eq!(
+        planning.chemistry_before_the_rocket_goal(&barb, 0, GrandStrategy::Science, true),
+        None,
+        "Barbarian-active boards stay unchanged without opt-in"
+    );
+
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Science);
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.chemistry_before_the_rocket_goal(&game, 0, GrandStrategy::Science, true),
+        None,
+        "frozen controllers stay unchanged"
+    );
+}

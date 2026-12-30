@@ -59,6 +59,22 @@ const RUNAWAY_KNOWS_PERCENT: usize = 104;
 /// runaway. Below it one technology more is already that lead.
 const PERSON_RUNS_FROM: usize = 40;
 
+/// On large No-Barbarians planning boards under BBG, bar new Friendships and
+/// Alliances once a rival enters Renaissance+ with meaningful early tourism so
+/// seats do not lock into 15-30 turn Open Borders pacts right before a fast
+/// Online-speed Culture finish (Series 5 Game 1 Greece t95, Game 4 Mapuche t88)
+/// without breaking Medieval Research/Cultural Alliances with peaceful neighbors.
+const LARGE_NOBARB_BBG_PACT_BAR_ERA: usize = 3;
+const LARGE_NOBARB_BBG_PACT_BAR_TOURISTS: i64 = 6;
+const LARGE_NOBARB_BBG_PACT_BAR_PRESSURE: i32 = 12;
+
+/// On large No-Barbarians planning boards, keep any active war (chosen or
+/// unchosen, live or simulated) against a runaway Culture leader once its
+/// Culture pressure hits 60% with at least 15 visiting tourists, unless it is
+/// actively sieging or holding one of our cities.
+const LARGE_NOBARB_KEEP_WAR_PRESSURE: i32 = 60;
+const LARGE_NOBARB_KEEP_WAR_TOURISTS: i64 = 15;
+
 impl AdvancedAi {
     /// Whether we are a rival in a live game and `rival` is a person who runs away
     /// with it: they know more than anybody else, us included. Never in a duel or
@@ -108,7 +124,8 @@ impl AdvancedAi {
             && g.has_met(pid, rival)
             && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
             && (!self.plays_as_a_live_seat(g, pid) || self.a_person_runs_away(g, pid, rival))
-            && ((Self::has_more_bonuses(g, pid, rival)
+            && ((!self.large_no_barbarians_planning_game(g)
+                && Self::has_more_bonuses(g, pid, rival)
                 && Self::another_is_no_stronger(g, pid, rival))
                 || Self::leads_the_culture_race(g, rival)
                     && (self.science_seat_among_three(g, pid) || Self::knows_most(g, rival)))
@@ -177,9 +194,15 @@ impl AdvancedAi {
     /// a 30-turn pact with a runaway Culture leader. In a live game a person who
     /// runs away gets none either, whatever their race.
     pub(super) fn culture_leader_bars_pact(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        let large_nobarb_bbg_bar = self.large_no_barbarians_planning_game(g)
+            && g.base_ruleset.uses_bbg()
+            && g.world_era >= LARGE_NOBARB_BBG_PACT_BAR_ERA
+            && g.foreign_tourists(rival) >= LARGE_NOBARB_BBG_PACT_BAR_TOURISTS
+            && self.is_culture_threat_at(g, pid, rival, LARGE_NOBARB_BBG_PACT_BAR_PRESSURE);
         self.a_person_runs_away(g, pid, rival)
             || (g.foreign_tourists(rival) > 0 && self.answers_the_culture_race_of(g, pid, rival))
             || (g.base_ruleset.uses_bbg() && self.is_culture_open_borders_threat(g, pid, rival))
+            || large_nobarb_bbg_bar
     }
 
     /// Percent of the way to a Culture Victory, for a rival far enough along to
@@ -257,11 +280,83 @@ impl AdvancedAi {
             .filter(|&rival| g.is_at_war(pid, rival))
     }
 
+    /// Whether `rival` currently holds one of our original cities or has a
+    /// visible military unit pressing a damaged city of ours. Used to allow
+    /// survival peace even against a runaway Culture leader.
+    fn rival_actively_sieges_us(g: &Game, pid: usize, rival: usize) -> bool {
+        if g.cities
+            .values()
+            .any(|city| city.owner == rival && city.original_owner == pid)
+        {
+            return true;
+        }
+        let visible = g.player_vision_frame(pid);
+        let damaged_homes: Vec<Pos> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter_map(|cid| {
+                let city = &g.cities[&cid];
+                let max_wall = g.city_max_wall_hp(city);
+                let damaged = city.hp < 200 || (max_wall > 0 && city.wall_hp < max_wall);
+                damaged.then_some(city.pos)
+            })
+            .collect();
+        if damaged_homes.is_empty() {
+            return false;
+        }
+        g.units.values().any(|unit| {
+            unit.owner == rival
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && g.rules
+                    .units
+                    .get(unit.kind)
+                    .is_some_and(|spec| spec.class == "military")
+                && damaged_homes
+                    .iter()
+                    .any(|home| g.wdist(*home, unit.pos) <= 4)
+        })
+    }
+
+    /// Whether an active war (chosen or unchosen, including on live seats)
+    /// against a runaway Culture leader on a large No-Barbarians planning board
+    /// is kept so we never hand Open Borders and Trade Routes back before their
+    /// Culture finish.
+    fn large_nobarb_culture_runaway_war_kept(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        if !self.large_no_barbarians_planning_game(g)
+            || !self.deny_leaders
+            || !g.victory_conditions.culture
+            || rival == pid
+            || !g.players[rival].alive
+            || !g.players[rival].is_major()
+            || g.same_team(pid, rival)
+            || !g.is_at_war(pid, rival)
+        {
+            return false;
+        }
+        if g.foreign_tourists(rival) < LARGE_NOBARB_KEEP_WAR_TOURISTS {
+            return false;
+        }
+        let progress = self.rival_culture_progress(g, rival);
+        if progress < LARGE_NOBARB_KEEP_WAR_PRESSURE {
+            return false;
+        }
+        if self.active_victory_target(g) == Some(VictoryTarget::Culture)
+            && progress <= self.rival_culture_progress(g, pid)
+        {
+            return false;
+        }
+        !Self::rival_actively_sieges_us(g, pid, rival)
+    }
+
     /// Whether we make no peace with `rival`: the war was opened here and its
-    /// race still stands that far along, whether or not it still knows the most.
+    /// race still stands that far along, whether or not it still knows the most,
+    /// or (on large No-Barbarians planning boards) any active war against a
+    /// runaway Culture leader that is not actively sieging our cities.
     pub(super) fn culture_leader_war_is_kept(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        self.culture_leader_at_war(g, pid) == Some(rival)
-            && Self::culture_race_percent(g, rival) >= WAR_AT_PERCENT
+        (self.culture_leader_at_war(g, pid) == Some(rival)
+            && Self::culture_race_percent(g, rival) >= WAR_AT_PERCENT)
+            || self.large_nobarb_culture_runaway_war_kept(g, pid, rival)
     }
 }
 

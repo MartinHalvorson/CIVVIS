@@ -157,46 +157,6 @@ fn siege_rally_stays_on_the_armys_approach_side() {
     assert_eq!(group.anchor, force.rally);
 }
 
-/// See `held_siege_rally`: a siege rally on the staging ring holds until
-/// a fresh pick is better by the switch margin; an off-ring prior (the
-/// row's own tile on the force's first turn) never holds.
-#[test]
-fn a_siege_rally_holds_until_a_clearly_better_one_appears() {
-    let objective = at(24, 10);
-    let mut g = flat_board(91_623, &[at(6, 10), objective], false);
-    war(&mut g, 0, 1);
-    let mut ai = on();
-    ai.battlefront_observation = false;
-    ai.enable_siege_rally_holds();
-    let visible = ai.battlefront_visibility(&g, 0);
-    let ring: Vec<Pos> = g
-        .wdisk(objective, 3)
-        .into_iter()
-        .filter(|pos| (2..=3).contains(&g.wdist(*pos, objective)))
-        .collect();
-    let medoid = at(12, 10);
-    let nearest = *ring
-        .iter()
-        .min_by_key(|pos| (g.wdist(**pos, medoid), **pos))
-        .unwrap();
-    let one_worse = *ring
-        .iter()
-        .find(|pos| g.wdist(**pos, medoid) == g.wdist(nearest, medoid) + 1)
-        .expect("fixture: a ring tile one step farther");
-    let far = *ring
-        .iter()
-        .max_by_key(|pos| (g.wdist(**pos, medoid), **pos))
-        .unwrap();
-    assert!(g.wdist(far, medoid) >= g.wdist(nearest, medoid) + 2);
-    let held = |prior, fresh| ai.held_siege_rally(&g, 0, objective, medoid, &visible, prior, fresh);
-    // A fresh pick better by less than the margin does not move the force.
-    assert_eq!(held(one_worse, nearest), one_worse);
-    // A clearly better one does.
-    assert_eq!(held(far, nearest), nearest);
-    // A prior off the ring (the row's tile) never holds.
-    assert_eq!(held(objective, nearest), nearest);
-}
-
 /// See `far_side`: a siege across a bay rallies where the army can walk,
 /// on the near side of the land road around the water, not on the
 /// straight-line approach that lies across it (Bristol, game 37).

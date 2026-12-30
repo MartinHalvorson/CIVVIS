@@ -202,7 +202,7 @@ function warWords(kind, target) {
     : `${cost ? `They gain ${cost} Grievances against you` : "Gives them no Grievances against you"}. A surprise war gives them ${surprise}`;
 }
 function denounceWords() {
-  const wait = {epic: 10, marathon: 15}[state.game_speed] || 5;
+  const wait = {epic: 10, marathon: 15, ultramarathon: 34, super_ultramarathon: 65}[state.game_speed] || 5;
   return `They gain 25 Grievances against you. From ${wait} turns later you may declare a Formal War on them, ` +
     `which gives them ${WAR_GRIEVANCES.formal_war} Grievances; a surprise war gives ${surpriseGrievances()}`;
 }
@@ -731,16 +731,22 @@ function gameStatsMarkup(st) {
       score: Number(player.score) || 0, wonders: player.wonder_count ?? 0,
       population: player.population ?? 0, held: player.cities ?? 0,
       // A watched table is a contest between Civ AI Agents, so each chart
-      // names the one that played it, and its rating.
+      // names the one that played it, its rating, and its playbook on hover.
       by: SPEC && player.ai_username
         ? seatPlayerName(player) + (playerHudEloValue(player) === null ? "" : ` ${playerEloLabel(player)}`) : "",
+      byTitle: (() => {
+        if (!SPEC || !player.ai_username) return "";
+        const label = seatPlayerName(player) + (playerHudEloValue(player) === null ? "" : ` ${playerEloLabel(player)}`);
+        const blurb = typeof seatStrategyBlurb === "function" ? seatStrategyBlurb(player) : "";
+        return blurb ? `${label} — ${blurb}` : label;
+      })(),
       out: player.alive === false && played >= 0 && played < last ? stats.turns[played] : null};
   }).sort((a, b) => b.won - a.won || b.score - a.score || a.id - b.id);
   gameStatsView = {turns: stats.turns, rows};
   const layout = gameStatsLayout(rows.length);
   const key = GAME_STATS_SERIES.map(series =>
-    `<span><i style="--c:${series.color}"></i>${series.label}</span>`).join("") +
-    `<span><i class="gs-strip" style="--c:${GAME_STATS_CITIES}"></i>Cities</span>`;
+    `<span title="${escapeAttr(`${series.label} per turn over the course of the game`)}"><i style="--c:${series.color}"></i>${series.label}</span>`).join("") +
+    `<span title="Total cities owned over the course of the game"><i class="gs-strip" style="--c:${GAME_STATS_CITIES}"></i>Cities</span>`;
   const charts = gameStatsCharts(gameStatsView, gameStatsLogScale(), GAME_STATS_UNMEASURED.w, GAME_STATS_UNMEASURED.h);
   gameStatsDrawn = "";
   // The card's markup is in the page by the time this runs, and can be measured.
@@ -752,7 +758,7 @@ function gameStatsMarkup(st) {
     <div class="game-stats-head">
       <span class="game-stats-title">Game stats <small>per turn</small></span>
       <span class="game-stats-key" aria-label="Key">${key}</span>
-      <label class="game-stats-log"><input type="checkbox" id="game-stats-log"
+      <label class="game-stats-log" title="Switch vertical yield axes to a logarithmic scale so early-game and late-game growth are both easy to read"><input type="checkbox" id="game-stats-log"
         ${gameStatsLogScale() ? "checked" : ""} onchange="setGameStatsLogScale(this.checked)">Log scale</label>
     </div>
     <div class="game-stats-grid" style="--gs-cols:${layout.cols};--gs-rows:${layout.rows}">${rows.map((row, i) =>
@@ -773,6 +779,11 @@ function gameStatsMarkup(st) {
 function gameStatsMount() {
   const grid = document.querySelector("#winner .game-stats-grid");
   if (!grid || !gameStatsView) return;
+  const byId = new Map(gameStatsView.rows.map(row => [String(row.id), row]));
+  for (const el of grid.querySelectorAll(".gs-by")) {
+    const row = byId.get(el.closest("[data-player]")?.dataset.player);
+    el.title = row?.byTitle || el.textContent;
+  }
   if (typeof ResizeObserver !== "function") { gameStatsFit(); return; }
   if (!gameStatsObserver) gameStatsObserver = new ResizeObserver(gameStatsFit);
   gameStatsObserver.disconnect();
@@ -826,7 +837,10 @@ function gameStatsBox(w, h, widest, widestRight = 3) {
   const font = w >= 620 && h >= 340 ? 12 : w >= 430 && h >= 220 ? 11 : 10;
   const left = Math.max(22, Math.ceil(widest * font * 0.6) + 8);
   const right = w - Math.max(Math.ceil(font * 3.2), Math.ceil(widestRight * font * 0.62) + 8);
-  const axis = font + 6, strip = Math.round(Math.min(48, Math.max(18, h * 0.14))), gap = font + 8;
+  const compact = h < 105;
+  const axis = font + (compact ? 3 : 6);
+  const strip = Math.round(Math.min(48, Math.max(compact ? 12 : 18, h * 0.14)));
+  const gap = font + (compact ? 4 : 8);
   const top = Math.ceil(font / 2) + 2, stripTop = h - axis - strip;
   return {w, h, font, left, right, top, bottom: stripTop - gap, stripTop, stripBottom: stripTop + strip};
 }
@@ -965,10 +979,11 @@ function gameStatsEnds(turns, row, scale) {
   };
   const ends = GAME_STATS_SERIES.map(series => end(row[series.key], series.color, series.label, scale.y))
     .filter(Boolean).sort((a, b) => a.y - b.y);
-  for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + room);
   const floor = box.bottom + 2;
+  const step = ends.length > 1 ? Math.min(room, Math.max(0, (floor - box.top) / (ends.length - 1))) : room;
+  for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + step);
   for (let i = ends.length - 1; i >= 0; i--)
-    ends[i].y = Math.min(ends[i].y, i === ends.length - 1 ? floor : ends[i + 1].y - room);
+    ends[i].y = Math.min(ends[i].y, i === ends.length - 1 ? floor : ends[i + 1].y - step);
   const cities = end(row.cities, GAME_STATS_CITIES, "Cities", scale.cy);
   return cities ? [...ends, cities] : ends;
 }

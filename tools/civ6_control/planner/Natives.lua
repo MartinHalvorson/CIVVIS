@@ -155,10 +155,21 @@ do
     -- memcmp returns the signed difference of the first unequal bytes,
     -- low byte first. The lower bytes cancel in each wider subtraction.
     local shift = {256,65536,16777216}
+    -- Most inputs start on a word boundary. Only look up a shift
+    -- for a pointer that starts partway through a word.
     function X.memcmp(m,a,b,n)
         local ra,rb = a%4,b%4
-        a,b = (a-ra)/4,(b-rb)/4
-        local sa,sb = shift[ra],shift[rb]
+        local sa,sb
+        if ra~=0 then
+            a = a-ra
+            sa = shift[ra]
+        end
+        if rb~=0 then
+            b = b-rb
+            sb = shift[rb]
+        end
+        a = a/4
+        b = b/4
         while n>0 do
             local x,y = m[a],m[b]
             if sa then
@@ -178,7 +189,9 @@ do
                 if d~=0 or n==3 then return (d/65536)%4294967296 end
                 return ((x-y)/16777216)%4294967296
             end
-            a,b,n = a+1,b+1,n-4
+            a=a+1
+            b=b+1
+            n=n-4
         end
         return 0
     end

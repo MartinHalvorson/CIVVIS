@@ -44,9 +44,10 @@ fn params() -> Params {
     }
 }
 
-/// The players of a frame without who is said to be playing them. A mirrored
-/// frame names its seats for the Civilization VI game it repaints, which is
-/// the one thing it does not share with the board it was rebuilt from.
+/// The players of a frame without who is said to be playing them, or how well.
+/// A mirrored frame names its seats for the Civilization VI game it repaints, and has
+/// its odds from recorded games of that and not from games played here. That is all it
+/// does not share with the board it was rebuilt from.
 fn without_seat_names(players: &Value) -> Value {
     let mut players = players.clone();
     for player in players.as_array_mut().unwrap() {
@@ -57,6 +58,10 @@ fn without_seat_names(players: &Value) -> Value {
             "ai_username",
             "ai_strat_label",
             "ai_controller",
+            "game_elo",
+            "odds_now",
+            "odds_standing_elo",
+            "odds_start",
         ] {
             player.remove(key);
         }
@@ -84,7 +89,7 @@ fn mirror_load_never_publishes_an_unseated_frame() {
             .as_array()
             .unwrap()
             .iter()
-            .all(|p| p.get("ai_controller").is_none()));
+            .all(|p| p.get("ai_controller").is_none() && p.get("game_elo").is_none()));
         assert_eq!(
             without_seat_names(&frame["players"]),
             without_seat_names(&expected["players"])
@@ -92,6 +97,20 @@ fn mirror_load_never_publishes_an_unseated_frame() {
         assert_eq!(frame["map"], expected["map"]);
         assert_eq!(frame["visible"], expected["visible"]);
     }
+}
+
+/// Handing a game to an agent changes who plays on, not what has been built, so the
+/// reading stays where it was (#12467).
+#[test]
+fn a_seat_handed_to_an_agent_keeps_its_game_elo() {
+    let mut session = Session::new(params());
+    session.game.turn = 60;
+    let before = session.state()["players"][0]["game_elo"].clone();
+    assert_eq!(before["rated"], false, "a person has no rating");
+    session.seat_strategy_at(0, "swing").unwrap();
+    session.params.spectate = true;
+    let after = session.state();
+    assert_eq!(after["players"][0]["game_elo"], before);
 }
 
 /// A mirrored game is Civilization VI's table, not ours. The live mirror was
@@ -136,6 +155,13 @@ fn a_mirrored_table_names_civilization_vis_ai_and_the_lane_we_play() {
     .unwrap();
     let seats = majors(&session.state());
     assert_eq!(seats.len(), 4);
+    // Nothing on this board says how anybody is doing, so the odds are still the ones
+    // our agent's record at Deity gives it.
+    let (start, now) = (&seats[0]["odds_start"], &seats[0]["odds_now"]);
+    assert!(start
+        .as_f64()
+        .is_some_and(|odds| (0.05..0.25).contains(&odds)));
+    assert_eq!(start, now);
     for seat in &seats {
         if seat["id"] == json!(0) {
             assert_eq!(seat["ai_player"], json!("Lv 4 (Prince) CIVVIS SwingVote"));
@@ -491,9 +517,8 @@ fn mirror_standings_survive_the_followers_save_load_without_revealing_the_map() 
         assert_eq!(row["avg_housing_surplus"], 1.5);
         assert_eq!(row["met"], before["players"][1]["met"]);
         assert_eq!(frame["start_era"], "ancient");
-        assert!(row["odds_handicap_elo"].is_number());
         if row["met"] == false {
-            assert!(before["players"][1]["odds_handicap_elo"].is_null());
+            assert!(row["odds_handicap_elo"].is_null() && row["game_elo"].is_null());
             assert!(row["odds_now"].is_null() && row["odds_prior_elo"].is_null());
         }
         assert!(row["units"].is_null());

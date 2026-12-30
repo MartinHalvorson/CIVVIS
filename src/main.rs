@@ -2353,7 +2353,7 @@ fn usage() -> &'static str {
               [--start-position balanced|standard|legendary] [--world-age new|standard|old] \
               [--difficulty settler|chieftain|warlord|prince|king|emperor|immortal|deity] \
               [--barbarian-difficulty <the same ladder; the barbarian seat's own rung, emperor by default>] \
-              [--speed online|quick|standard|epic|marathon] \
+              [--speed online|quick|standard|epic|marathon|ultramarathon|super_ultramarathon] \
               [--disasters 0|1|2|3|4] [--barbarians on|off] \
               [--chaos N (play: natural disasters N times as often as shipped, 1 by default)] \
               [--frequencies 1,10,30,100,300,1000 (chaos-monkey: every seed is played at each)] \

@@ -28,6 +28,8 @@ from pathlib import Path
 
 from civ6_control import install
 
+from . import build_id
+
 RULESETS = {"RULESET_STANDARD": "Base", "RULESET_EXPANSION_1": "Expansion1", "RULESET_EXPANSION_2": "Expansion2"}
 PLAYERS = {"RULESET_STANDARD": "Players:StandardPlayers", "RULESET_EXPANSION_1": "Players:Expansion1_Players",
            "RULESET_EXPANSION_2": "Players:Expansion2_Players"}
@@ -529,6 +531,7 @@ def play(content: Path, assets: Path | None = None, before: Path | None = None, 
     if before:
         if not total["restored"]:
             raise ValueError("no rival read a strategy from the older build")
-        report.update(older_saves=sum(job["before"] is not None for job in jobs),
+        report.update(older_build=build_id({path.name: path.read_bytes().decode() for path in before.iterdir()}),
+                      older_saves=sum(job["before"] is not None for job in jobs),
                       restored_strategies=total["restored"])
     return report
