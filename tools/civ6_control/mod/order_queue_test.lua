@@ -1069,6 +1069,25 @@ do
 	check("a stuck Inquisitor cannot hold the Guru", queue.pending[42], nil)
 	check("a timeout grants no heal", ops(42), "")
 
+	-- `CivvisQueue.carriedOut`: an early look at the queue sends what is ready
+	-- and counts for none of the waiting times.
+	local function early() queue.early = true; queue.drain(player, PID, 7) end
+	party()
+	orders()
+	for _ = 1, 65 do early() end
+	check("early looks run out no waiting time", queue.pendingCount(), 2)
+	check("an early look is not a tick of the walk", queue.pending[41].wait, 0)
+	check("nor of the Guru", queue.pending[42].wait, 0)
+	check("an early look is used up", queue.early, nil)
+	queue.drain(player, PID, 7)
+	check("the next tick counts as ever", queue.pending[42].wait, 1)
+	host.arrive(41)
+	host.refuse[42] = nil
+	early()
+	early()
+	check("the Guru heals on an early look once the walk is over", ops(42), "UNITOPERATION_RELIGIOUS_HEAL")
+	check("and once only", queue.pendingCount(), 0)
+
 	-- T117: an adjacent Inquisitor was still at full HP when we
 	-- requested its attack. The next board showed 22 damage.
 	local function skirmish(case)
