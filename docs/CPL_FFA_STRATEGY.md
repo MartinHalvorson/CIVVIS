@@ -1,7 +1,8 @@
 # Play the FFA practice seat
 
 Use `ffa` in a [private simulator comparison](CPL_FFA.md). This controller
-starts from Moonshot. To isolate the added decisions, play the same seat
+opens with Moonshot's Science plan and can change its victory target as
+the game develops. To isolate the added decisions, play the same seat
 as `moonshot` on the other side. For a comparison against the general
 player, use `jack`. Rotate the measured seat as well as the map.
 
@@ -113,9 +114,47 @@ may need several clicks for one order.
 | An age transition | Price the next reachable threshold in the final two turns. Try a useful Envoy or earned Great Person first. Spend only when it crosses the line in the current view and leaves a reserve. Recompute the benefit of each remaining Heroic choice. |
 | A pact ending | Reassess nearby forces and victory progress. Cover an empty border city from a reserve. Renew a useful flank, or turn down a lock that would prevent a needed defense. A pause on a repeated swap does not block peace. |
 | Combat | Use critical shots and retreats first. Look for a recently lost home city that is visible and recoverable. Price reachable objectives against setbacks, time since progress and stronger outsiders. Offer a plain exit when it is available and the campaign has stalled. |
-| A change of victory plan | At turn 75, keep the industrial plan for Science if there are fewer than two Theater Squares and Culture is below 120% of Science. Leave the regular choice open during war, a counterattack, a promising finish of our own or a rival's imminent win. |
+| A change of victory plan | Check the player's economy, public standings and visible routes to victory. Compare the first production, research and spending decisions after a change with the same opening under the previous player. |
 | A closing race | Track the gap between foreign tourists and their moving target. Buy a cultural defense only within ten turns of the leading domestic pool at our present rate. Consider denying access, starting a serial launch and sending a Spy to a known Spaceport while there is time to act. Leave parallel lasers and Power to the regular planner. Preserve the regular response to a religious threat. |
 | A crowded turn | Conserve inputs by joining steps only along an identical visible, unoccupied route. In peace, move founding, idle research, Builder jobs and empty city queues ahead of routine movement. Give priority to ready Traders and Great People completing a job. Keep transfers with their planned route. Replay the whole plan on the player's copy and use the original if the new order fails. |
+
+### Choose a victory
+
+The extra review runs every five turns from turn 40, and every turn
+near an imminent win or the turn limit. It leaves a counterattack
+against a particular rival alone. It uses the acting player's view.
+The postgame field records are for analysis only.
+
+* **Invest early.** Until turn 85, a peaceful player with enough
+  Production and at least three contacts can leave Science before
+  tourists or converts accumulate. Look for a rival who is at least
+  level on technologies and earns over 15% more Science. Strong Faith
+  needs a credible way to found or spread a religion. From turn 55,
+  a strong Culture economy close to the largest domestic tourist pool
+  can justify Theater Squares. A leader in domestic tourists earning
+  at least 25% more Culture than Science can invest even while
+  competitive in research.
+* **Keep a productive fallback.** At turn 75 the industrial plan can
+  still protect a Science opening with fewer than two Theater Squares
+  and Culture below 120% of Science. Later reviews can change course.
+* **Compare finishes.** Consider the next 65 turns. Check research,
+  launch production and remaining flight against a shrinking tourist
+  gap. For Religion, check actual majorities, charges, purchases and
+  travel. For Domination, check captured capitals, known targets and
+  an army able to take them. Allow a third more time for these two
+  campaigns. Within six diplomatic points, budget two per regular
+  Congress session. In the final ten turns, consider Score only with
+  a strict lead over a fully met field.
+* **Avoid costly reversals.** Usually require a lead of more than six
+  turns over a credible current plan and confirmation five turns
+  later. Act sooner for a finish within ten turns or when time is
+  short and only the new route beats a visible rival's flight or
+  tourism projection.
+
+These are planning estimates. Count first places across all victory
+types on matched starts. Track changes in orders and the eventual
+victory type separately. A more varied set of wins alone does not
+establish stronger play.
 
 ### Check a last-turn defense
 
