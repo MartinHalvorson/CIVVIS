@@ -108,6 +108,41 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		DeselectAllUnits = function() end, DeselectAll = function() end,
 		PlaySound = function() end,
 	});
+	-- The agent puts every unit that can still act on hold, again on each update until
+	-- the turn is over, and an order waits its turn in the game's queue: about a hundred a
+	-- second went through on an M5 Max. In nine turns of Playtest 12 they came faster than
+	-- that. Seat 6 sent 5,373 repeats on turn 142, and its turn took 46 s to end. So the
+	-- same hold for the same unit goes out again after 2 s, then 4, then 8, or once the
+	-- unit has had another order. A slow computer's queue empties too.
+	CivvisSolo.shipped.UnitManager, CivvisSolo.held = UnitManager, {};
+	function CivvisSolo.repeated(unit, operation)
+		local id = unit:GetID();
+		if CivvisSolo.holds == nil then
+			CivvisSolo.holds = {};
+			for _, name in ipairs({ "SKIP_TURN", "FORTIFY", "ALERT", "SLEEP" }) do
+				local row = GameInfo.UnitOperations["UNITOPERATION_" .. name];
+				if row then CivvisSolo.holds[row.Hash] = true; end
+			end
+		end
+		if not CivvisSolo.holds[operation] then CivvisSolo.held[id] = nil; return false; end
+		local now = CivvisSolo.shipped.UI.GetElapsedTime();
+		local sent = CivvisSolo.held[id] or {};
+		local last = sent[operation];
+		if last and now >= last.at and now - last.at < last.wait then return true; end
+		CivvisSolo.held[id], sent[operation] = sent, { at = now, wait = last and 2 * last.wait or 2 };
+		return false;
+	end
+	UnitManager = CivvisSolo.over(UnitManager, {
+		RequestOperation = function(unit, operation, ...)
+			local known, again = pcall(CivvisSolo.repeated, unit, operation);
+			if known and again then return; end
+			return CivvisSolo.shipped.UnitManager.RequestOperation(unit, operation, ...);
+		end,
+		RequestCommand = function(unit, ...)
+			pcall(CivvisSolo.repeated, unit);
+			return CivvisSolo.shipped.UnitManager.RequestCommand(unit, ...);
+		end,
+	});
 	-- Diplomacy. The game tells only the person's interface about a session
 	-- (`DiplomacyStatement`), so this seat never heard its own open: none of 52 offers
 	-- between rivals was ever sent (single-dev1, single-dev2). And a session opened in
@@ -574,7 +609,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			if ok and lane then CivvisControlConfig.VictoryLane = lane; end
 			CivvisSolo.congress(ok and lane and GameConfiguration.GetValue("CIVVIS_LIVE_RULES"));
 		end
-		CivvisSolo.played = true;
+		CivvisSolo.played, CivvisSolo.held = true, {};
 		-- Once the person accepts an alliance, clear any prior refusal backoff so
 		-- renewal after the alliance expires starts fresh.
 		pcall(function()
