@@ -32680,7 +32680,7 @@ function geneChipHtml(gene) {
       (typeof gene.p_helps === "number" ? ` · ${gene.p_helps}% likely to help` : "") +
       (typeof gene.rank === "number" ? ` · ranked #${gene.rank}` : ""));
   }
-  if (gene.armed) facts.push("off by default; we turned it on for games of the real Civilization VI");
+  if (gene.armed) facts.push("off by default; CIVVIS turns it on for games of the real Civilization VI");
   const helps = typeof gene.p_helps === "number" ? gene.p_helps >= 90 : gene.verdict === "helps";
   const cls = gene.armed ? " armed" : helps ? " helps" : gene.verdict === "hurts" ? " hurts" : "";
   const figure = effect === null ? "" : `<small>${signed(effect)}</small>`;
@@ -32737,7 +32737,7 @@ function drawGeneProgram() {
   sum.title = `${inForce.length} ${inForce.length === 1 ? "gene is" : "genes are"} steering ` + (live ? "this player" : "every major civilization in this game") + ".";
   const story = live && armed.length
     ? `Each gene is one named rule. ${base.length} are the default set, most chosen by ` +
-      `Prince self-play results. We turned on ${armed.length} more for real Civ VI games.`
+      `Prince self-play results. CIVVIS turns on ${armed.length} more for real Civ VI games.`
     : `Each gene is one named rule. ${base.length} are playing here, most chosen by Prince self-play results.`;
   const unit = `Win-rate points: how much more often players with the gene on won` +
     (seats ? `, over ${seats.toLocaleString("en-US")} players in self-play games at Prince (six CIVVIS players a game, no Firaxis AI)` : "") +

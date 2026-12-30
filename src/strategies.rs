@@ -203,7 +203,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         id: "jack",
         handle: "JackOfAllTrades",
         tilt: "Balanced",
-        blurb: "Our standard AI. Reads the table and takes whichever victory is open.",
+        blurb: "The standard CIVVIS AI. Reads the table and takes whichever victory is open.",
         chassis: Chassis::Deployment,
         target: None,
         industry_first: false,
@@ -269,14 +269,14 @@ pub const ROSTER: &[PlayerStrategy] = &[
     // for a Score seat that the gene screen kept (`score-seat-*`).
     PlayerStrategy {
         id: "tally",
-        handle: "ScoreToSettle",
+        handle: "RunUpTheScore",
         tilt: "Score",
         blurb: "Settles wide, piles up points and leads the count when time runs out.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Score),
         industry_first: false,
         genes: &[],
-        aliases: &[],
+        aliases: &["ScoreToSettle"],
     },
     // Since 2026-12-05 every deployment agent carries `no-city-limit`
     // (`DEPLOYMENT_CHASSIS_GENES`), so this row now plays as `jack` does. It is
@@ -309,7 +309,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         id: "stock",
         handle: "ByTheBook",
         tilt: "Balanced · lighter",
-        blurb: "Our AI with none of its tested improvements. Our stand-in for Civilization VI's own AI.",
+        blurb: "The CIVVIS AI with none of its tested improvements. Stands in for Civilization VI's own AI.",
         chassis: Chassis::Stock,
         target: None,
         industry_first: false,
@@ -320,7 +320,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         id: "oldguard",
         handle: "OldGuard",
         tilt: "Classic",
-        blurb: "An early version of our AI, kept exactly as it was.",
+        blurb: "An early version of the CIVVIS AI, kept exactly as it was.",
         chassis: Chassis::Legacy,
         target: None,
         industry_first: false,
@@ -1503,11 +1503,11 @@ mod tests {
         assert!(!held.contains("forward"));
     }
 
-    /// ScoreToSettle plays for Score with the deployment genome as it is, and
+    /// RunUpTheScore plays for Score with the deployment genome as it is, and
     /// no watched table deals it, rated or not.
     #[test]
     fn an_agent_by_name_only_is_found_and_never_dealt() {
-        let row = find("ScoreToSettle").unwrap();
+        let row = find("RunUpTheScore").unwrap();
         assert_eq!((row.id, row.target), ("tally", Some(VictoryTarget::Score)));
         assert_eq!(genes_on("tally").unwrap().1, genes_on("jack").unwrap().1);
         for id in BY_NAME_ONLY {
@@ -1528,6 +1528,7 @@ mod tests {
             ("holy", "HolyRoller", "LeapOfFaith"),
             ("foundry", "ProdMaxxer", "HammerTime"),
             ("tourist", "TouristTrap", "CultureShock"),
+            ("tally", "ScoreToSettle", "RunUpTheScore"),
         ] {
             let seat = seat_json(find(id).unwrap());
             assert_eq!(seat["ai_agent"], json!(id));
@@ -1592,7 +1593,7 @@ mod tests {
             ("religious", "CIVVIS LeapOfFaith"),
             ("diplomatic", "CIVVIS SwingVote"),
             ("domination", "CIVVIS SiegeTheDay"),
-            ("score", "CIVVIS ScoreToSettle"),
+            ("score", "CIVVIS RunUpTheScore"),
             ("civvis", "CIVVIS JackOfAllTrades"),
         ] {
             let lane = LiveLane::from_id(id).unwrap_or_else(|| panic!("{id} is a lane"));

@@ -104,30 +104,30 @@ The game's own defaults, apart from what the first table says.
 
 ## The lobby of Series 4 and 5
 
-The free-for-all preset of Multiplayer Helper, plus the values marked *ours*. The
+The free-for-all preset of Multiplayer Helper, plus the values marked *CIVVIS*. The
 mod only offers its presets in network games, so in Hot Seat each value has to be
 set.
 
 | Setting | Value | Configuration key |
 |---|---|---|
 | Ruleset, start era | Gathering Storm, Ancient | `GAME_START_ERA` |
-| City-states | 15 (ours) | `CITY_STATE_COUNT` |
-| Disaster intensity | 1 (ours, the game's default is 2) | `GAME_REALISM` |
+| City-states | 15 (CIVVIS) | `CITY_STATE_COUNT` |
+| Disaster intensity | 1 (CIVVIS, the game's default is 2) | `GAME_REALISM` |
 | Resources | Abundant | `resources` = 3 |
 | Strategic resources | Abundant | `BBSStratRes` = 1 |
 | World age | New | `world_age` = 1 |
 | Ridges | Classic | `BBSRidge` = 1 |
-| Start position | Balanced (ours) | `start` = 1 |
+| Start position | Balanced (CIVVIS) | `start` = 1 |
 | Temperature, rainfall, sea level, natural wonders | Standard | |
 | Break Mountain Clumps | on | `BBMBreakClumps` |
 | Maximum floodplains, minimum BBM attempts | 8, 5 | |
 | City Center yields (BCY) | Capitals Only, Maximum | `BBCC_SETTING` = 1, `BBCC_SETTING_YIELD` = 2 |
 | Barbarians | none | `GAME_NO_BARBARIANS` = 1, `BARBS_SETTING` = -1 |
 | Game modes | all off | |
-| Victory requirements | Custom (ours) | `BBGVictorySpeedSlider` = 3 |
+| Victory requirements | Custom (CIVVIS) | `BBGVictorySpeedSlider` = 3 |
 | Culture | Earliest: a quarter less Tourism needed, Great Works give more | `VictoryCulturalSetting` = 2 |
 | Science, Religious, Conquest, Score | Standard | 0 each |
-| Diplomatic | Off (ours) | `VictoryDiploSetting` = 3, `VICTORY_DIPLOMATIC` = 0 |
+| Diplomatic | Off (CIVVIS) | `VictoryDiploSetting` = 3, `VICTORY_DIPLOMATIC` = 0 |
 | Territorial | Off | `VictoryDominationSetting` = 3 |
 | Settler capture | Capture | |
 | Not to be traded | Gold, Diplomatic Favor, strategic resources, cities, spies | `NO_TRADING_…` = 1 |

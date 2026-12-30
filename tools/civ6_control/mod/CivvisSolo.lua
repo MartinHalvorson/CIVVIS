@@ -309,8 +309,15 @@ GameEvents.OnCombatOccurred.Add(function(attacker, unit, defender, target, _, de
 	if not ours(attacker) then return; end
 	local fights = X.CivvisSoloFights;
 	if type(fights) ~= "table" then fights = {}; X.CivvisSoloFights = fights; end
-	fights[#fights + 1] = { player = attacker, unit = unit, victim = defender, target = target,
+	local fight = { player = attacker, unit = unit, victim = defender, target = target,
 		turn = Game.GetCurrentGameTurn(), district = defenderDistrict };
+	fights[#fights + 1] = fight;
+	-- The interface learns of a death later. PiratesScenario_StartScript.lua:1260 knows it
+	-- here: `(pDefendingUnit:IsDead() or pDefendingUnit:IsDelayedDeath())`.
+	pcall(function()
+		local victim = UnitManager.GetUnit(defender, target);
+		fight.killed = victim:IsDead() or victim:IsDelayedDeath();
+	end);
 end);
 
 -- What changes the game itself is done on the game core's own thread. This script is the

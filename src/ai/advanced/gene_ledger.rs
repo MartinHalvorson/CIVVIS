@@ -307,12 +307,14 @@ pub fn screenable(tag: &str) -> bool {
 /// a gene the screen cannot price (the Firaxis-only flags), which the bundle
 /// leaves as it set it.
 pub fn ledger_default_on(tag: &str) -> Option<bool> {
+    default_on(super::gene(tag)?)
+}
+
+/// [`ledger_default_on`] of a gene in hand.
+fn default_on(gene: &super::Gene) -> Option<bool> {
     // A host-only flag is never governed by a screen row; the bundle retains
     // control of its live defaults.
-    if !screenable(tag) {
-        return None;
-    }
-    Some(deployment_default_on(tag))
+    (gene.screenable()).then(|| deployment_default_on(gene.tag))
 }
 
 /// Whether a live treatment is normally present in the universe but held out
@@ -320,7 +322,11 @@ pub fn ledger_default_on(tag: &str) -> Option<bool> {
 /// verification arm may force on: host-only rows already ship as the universe
 /// set them, while production opt-ins are not part of that universe at all.
 pub fn ledger_held_live_treatment(tag: &str) -> bool {
-    ledger_default_on(tag) == Some(false) && super::gene(tag).is_some_and(|gene| gene.live())
+    super::gene(tag).is_some_and(held_live)
+}
+
+fn held_live(gene: &super::Gene) -> bool {
+    gene.live() && default_on(gene) == Some(false)
 }
 
 /// Every live treatment an explicit ledger-override arm may restore, in
@@ -338,7 +344,11 @@ pub fn ledger_held_live_treatment(tag: &str) -> bool {
 /// describes: an opt-in was never in the live universe, so forcing one puts
 /// a behaviour on the board that no default would.
 pub fn ledger_held_opt_in(tag: &str) -> bool {
-    ledger_default_on(tag) != Some(true) && super::gene(tag).is_some_and(|gene| gene.opt_in())
+    super::gene(tag).is_some_and(held_opt_in)
+}
+
+fn held_opt_in(gene: &super::Gene) -> bool {
+    gene.opt_in() && default_on(gene) != Some(true)
 }
 
 /// Every opt-in a live `--with` arm may seat, in registry order.
@@ -606,19 +616,22 @@ impl AdvancedAi {
             .iter()
             .filter(|gene| gene.live() || gene.production())
         {
+            if default_on(gene) != Some(false) {
+                continue;
+            }
             let tag = gene.tag;
-            if requested(tag) && ledger_held_live_treatment(tag) {
+            if gene.live() && requested(tag) {
                 applied.forced.push(tag);
-            } else if ledger_default_on(tag) == Some(false) {
+            } else {
                 edit(gene.disable);
                 applied.withheld.push(tag);
             }
         }
         for gene in super::GENES.iter().filter(|gene| gene.opt_in()) {
-            if ledger_default_on(gene.tag) == Some(true) {
+            if default_on(gene) == Some(true) {
                 edit(gene.enable);
                 applied.enabled.push(gene.tag);
-            } else if requested(gene.tag) && ledger_held_opt_in(gene.tag) {
+            } else if requested(gene.tag) {
                 // The one route an arena-priced gene has to the live board
                 // before the whole-game screen answers. See
                 // `ledger_held_opt_in`.
@@ -639,10 +652,8 @@ impl AdvancedAi {
         // the loops above so a direct library caller cannot force a host-only
         // or unknown tag around the ledger.
         for &tag in forced_on {
-            if !(ledger_held_live_treatment(tag) || ledger_held_opt_in(tag)) {
-                continue;
-            }
-            if let Some(gene) = super::gene(tag) {
+            let held = |gene: &&super::Gene| held_live(gene) || held_opt_in(gene);
+            if let Some(gene) = super::gene(tag).filter(held) {
                 edit(gene.enable);
             }
         }
@@ -690,6 +701,8 @@ mod tests {
     #[test]
     fn the_indexed_lookups_answer_as_a_scan_of_the_lists_does() {
         let pool = super::super::GENES;
+        let tags: std::collections::BTreeSet<_> = pool.iter().map(|gene| gene.tag).collect();
+        assert_eq!(tags.len(), pool.len(), "a tag names one gene");
         for tag in pool.iter().map(|gene| gene.tag).chain(["no-such-gene", ""]) {
             let scanned = pool.iter().find(|gene| gene.tag == tag);
             let indexed = super::super::gene(tag);
@@ -1272,6 +1285,34 @@ mod tests {
                 "{tag}: deployed exactly unless the ledger holds it off"
             );
         }
+    }
+
+    /// A rule that is asked for is reported as forced and stays on; asking for one that ships,
+    /// or for a production rule that is held off, changes nothing.
+    #[test]
+    fn what_is_asked_for_is_forced_only_where_it_may_be() {
+        let pool = super::super::GENES;
+        let off = |gene: &&super::super::Gene| ledger_default_on(gene.tag) == Some(false);
+        let held = pool.iter().filter(|gene| gene.live()).find(off).unwrap();
+        let production = pool.iter().filter(|gene| gene.production()).find(off);
+        let ships = pool
+            .iter()
+            .find(|gene| gene.opt_in() && ledger_default_on(gene.tag) == Some(true))
+            .unwrap();
+        let mut asked = vec![held.tag, ships.tag];
+        asked.extend(production.map(|gene| gene.tag));
+        let plain = AdvancedAi::new().apply_gene_ledger();
+        let applied = AdvancedAi::new().apply_gene_ledger_with_forced_live(&asked);
+        assert_eq!(applied.forced, [held.tag]);
+        let without = |tags: &[&'static str]| -> Vec<_> {
+            tags.iter()
+                .copied()
+                .filter(|tag| *tag != held.tag)
+                .collect()
+        };
+        assert!(plain.withheld.contains(&held.tag));
+        assert_eq!(applied.withheld, without(&plain.withheld));
+        assert_eq!(applied.enabled, plain.enabled);
     }
 
     /// ★ EVERY HOST-ONLY GENE SHIPS ON. `enable_live_bridge_universe` turns on

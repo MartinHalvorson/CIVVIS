@@ -180,11 +180,11 @@ FIRAXIS_CROWDED_DIFFICULTIES = {
     FIRAXIS_PRINCE: "DIFFICULTY_PRINCE",
 }
 DEFAULT_TOP_AGENTS = ("holy", "tourist", "jack", "siege", "moonshot", "swing")
-#: What a quick game is, said before Play: our single-player game, not Civ
+#: What a quick game is, said before Play: CIVVIS's single-player game, not Civ
 #: VI's own Hot Seat defaults (`civ6_hotseat.QUICK_TABLE`; its words,
 #: `QUICK_TABLE_WORDS`, are held here by `test_the_quick_game_says_what_game_it_is`).
-QUICK_NOTE = ("A quick game has the settings of our single-player games: 6 players on a "
-              "Small Continents map at Online speed, Deity difficulty, no game modes, with a "
+QUICK_NOTE = ("A quick game has the settings of CIVVIS's single-player games: 6 players on "
+              "a Small Continents map at Online speed, Deity difficulty, no game modes, with a "
               "random leader for you. CIVVIS seats play fairly whatever the difficulty, with "
               "no AI cheats or difficulty bonuses.")
 #: How long after the game opened its setup page a quick game may take to say
