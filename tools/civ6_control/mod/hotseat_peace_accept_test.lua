@@ -796,8 +796,8 @@ for _, case in ipairs({
 	{ "our Gold is missing", function(item) if item.kind == DealItemTypes.GOLD and item.from == 2 then return false end end },
 	{ "we pay less", function(item) if item.kind == DealItemTypes.GOLD and item.from == 2 then return 28 end end },
 	{ "we would get more", function(item) if item.kind == DealItemTypes.GOLD and item.from == 4 then return 3 end end },
-	{ "their peace is missing", function(item)
-		if item.kind == DealItemTypes.AGREEMENTS and item.from == 4 then return false end end },
+	{ "no peace is left in it", function(item)
+		if item.kind == DealItemTypes.AGREEMENTS then return false end end },
 }) do
 	short(paid, case[2])
 	check("not when " .. case[1], logged("send:ACCEPTED"), 0)
@@ -809,6 +809,47 @@ short(paid, silkless)
 check("switched off, a copy one gift short is not accepted", logged("send:ACCEPTED"), 0)
 check("but still written down", last("peace_ai_offer"):find("mirror_lacks", 1, true) ~= nil, true)
 CivvisControlConfig.HotseatAiPeaceShortGifts = nil
+
+-- A peace binds both sides whichever lists it.
+short(paid, function(item) if item.kind == DealItemTypes.AGREEMENTS and item.from == 4 then return false end end)
+check("a copy with our peace item alone is accepted", field(last("peace_ai_offer"), "phase"), "accepted")
+
+-- ★★ An AI's peace that lists its own side only. rhai5-ffa-20261230T124207Z:
+-- the Cree's peace for nothing stood from turn 76, three turns after our own
+-- last ask, and priced as no peace.
+local function onesided(extra, since)
+	trade.aiPeaceQueued, trade.aiPeaceAccepted, trade.aiPeaceAcceptMissed = nil, nil, nil
+	turn = turn + 5
+	package(extra, true)
+	table.remove(working.outgoing[4][2], 2)
+	trade.aiPeaceTried = { [4] = since and turn - since or nil }
+	return order("peace", 4)
+end
+onesided()
+check("their one-sided peace is accepted", field(last("peace_ai_offer"), "phase"), "accepted")
+check("ACCEPTED sent once", logged("send:ACCEPTED:2>4"), 1)
+check("nothing refused or withdrawn", logged("send:REJECTED") + logged("send:CLOSED"), 0)
+sent = items("outgoing", 2, 4)
+check("with their peace item alone", #sent == 1 and sent[1].from, 4)
+onesided(nil, 3)
+check("also inside our own retry window", logged("send:ACCEPTED:2>4"), 1)
+onesided({ paid[1] }, 3)
+check("but not one that costs us Gold", logged("send:"), 0)
+onesided({ paid[1] })
+check("which waits for the window", logged("send:ACCEPTED:2>4"), 1)
+-- Our copy cannot be sent: the window stands and nothing is refused.
+opts.lose = function() return false end
+onesided(nil, 3)
+opts.lose = nil
+check("inside the window a failed accept refuses nothing", logged("send:"), 0)
+check("and leaves the window as it was", trade.aiPeaceTried[4], turn - 3)
+CivvisControlConfig.HotseatOneSidedPeace = false
+onesided()
+check("switched off, it is no peace", logged("send:"), 0)
+CivvisControlConfig.HotseatOneSidedPeace = nil
+offer(1, {})
+table.remove(working.outgoing[1][2], 2)
+check("a CIVVIS seat's one-sided peace is not taken", order("peace", 1) ~= "peace_accepted", true)
 
 -- Turns 48 to 63: peace for 3 Gold and 1 a turn of ours, inside the budget.
 trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted = {}, nil, nil
