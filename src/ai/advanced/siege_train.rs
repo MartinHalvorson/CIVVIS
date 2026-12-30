@@ -1440,9 +1440,17 @@ pub(super) fn dry_march_step(g: &Game, uid: u32, to: Pos, range: i32) -> Option<
         .min(64);
     // A dry road no longer than the ordinary route means the ordinary route
     // keeps to land already: keep its step and its tie-breaking.
-    g.route_step_dry(uid, to, range, limit)
-        .filter(|(_, steps)| *steps > ordinary_len)
-        .map(|(step, _)| step)
+    let longer = || {
+        g.route_step_dry(uid, to, range, limit)
+            .filter(|(_, steps)| *steps > ordinary_len)
+            .map(|(step, _)| step)
+    };
+    // Where the ordinary route is itself a dry road, the shortest one is no longer.
+    if g.dry_steps_of_last_road(uid, to, range) == Some(ordinary_len) {
+        debug_assert_eq!(longer(), None);
+        return None;
+    }
+    longer()
 }
 
 fn siege_route_step(g: &Game, pid: usize, uid: u32, goal: Pos, city: Pos) -> Option<Pos> {

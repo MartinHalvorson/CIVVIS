@@ -808,6 +808,7 @@ pub(crate) fn forget_boards() {
     UNREACHABLE_COMPONENT_CACHE.with_borrow_mut(|parts| *parts = Vec::new());
     JOINED_ZONES.with_borrow_mut(|kept| *kept = Vec::new());
     BOARD_OWNER_CITY_TILES_CACHE.with_borrow_mut(|boards| *boards = Vec::new());
+    ROADS.with_borrow_mut(|roads| roads.prices = Vec::new());
 }
 
 /// Flood output that preserves dense tile indices directly for `keep_stops_indexed`,
@@ -2035,15 +2036,26 @@ impl Game {
         }
     }
 
+    /// The landmass each tile belongs to, for a unit that does not embark.
+    fn dry_zones(&self) -> Arc<Vec<u32>> {
+        self.routing_zones(TraversalClass {
+            sea: false,
+            embark: false,
+            ocean: false,
+        })
+    }
+
+    /// Whether the landmass `start` is on comes within `range` of `to`. If it does not, no
+    /// road over dry land does. If it does, a border, a city or a cliff may still be in the way.
+    pub(super) fn landmass_reaches(&self, start: Pos, to: Pos, range: i32) -> bool {
+        self.zone_connected_in(start, &self.dry_zones(), to, range)
+    }
+
     /// Whether `from` and `to` lie on the same dry landmass (connected by
     /// passable land tiles without embarking onto water). Uses the cached
     /// dry-land [`Self::routing_zones`] table in O(1) after the first lookup.
     pub(crate) fn same_dry_landmass(&self, from: Pos, to: Pos) -> bool {
-        let zones = self.routing_zones(TraversalClass {
-            sea: false,
-            embark: false,
-            ocean: false,
-        });
+        let zones = self.dry_zones();
         let Some(a) = self
             .map
             .tiles

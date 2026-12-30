@@ -1,5 +1,7 @@
 """The parts of tools/recording/series_video.py that decide what a series video shows."""
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -60,6 +62,33 @@ class Cut(unittest.TestCase):
         made = video.pieces([(115.0, 135.0)], [(90.0, 200.0, Path("01.mp4"))], panels)
         self.assertEqual([(p["from"], p["to"]) for p in made], [(25.0, 45.0)])
         self.assertEqual(made[0]["panels"], [[20.0, "b"], [40.0, "c"]])
+
+    def test_only_orders_already_seen_in_a_camera_gap_are_shown(self):
+        actions = [(n, {"pid": 0, "turn": 12, "text": str(n)}) for n in range(1, 30)]
+        changes = video.camera_changes([(4, 11), (12, 20), (31, 60)], actions)
+        self.assertEqual([e["text"] for e in changes[4]], ["4"])
+        self.assertEqual([e["text"] for e in changes[12]], ["7", "8", "9", "10", "11", "12"])
+        self.assertEqual(changes[19][-1]["text"], "19")
+        self.assertIsNone(changes[20])
+        self.assertEqual(set(changes), set(range(4, 21)))
+
+    def test_a_quiet_picture_without_orders_needs_no_caption(self):
+        move = {"pid": 1, "turn": 1, "text": "Builder moves 1 tile"}
+        self.assertEqual(video.camera_changes([(1, 11)], [(11, move)]), {})
+        changes = video.camera_changes([(1, 11), (50, 60)], [(6, move), (55, move)])
+        self.assertEqual(changes[1], [])
+        self.assertEqual(changes[50], [])
+        self.assertEqual(len(changes[55]), 1)
+        self.assertIsNone(changes[60])
+
+    def test_cut_inside_a_camera_gap_uses_the_last_picture_and_then_returns_to_full_size(self):
+        panels = [{"wall": 106., "picture": "journal", "orders": True}, {"wall": 165., "picture": "board"}]
+        made = video.pieces([(140., 145.), (160., 170.), (180., 190.)], [(100., 200., Path("film.mp4"))], panels, [(105., 165.)])
+        self.assertAlmostEqual(made[0]["seek"], 5 - 1 / video.FPS)
+        self.assertEqual(made[0]["panels"], [[6., "journal", True]])
+        self.assertEqual(made[1]["panels"], [[6., "journal", True], [65., "board"]])
+        self.assertNotIn("seek", made[2])
+        self.assertEqual(made[2]["panels"], [[65., "board"]])
 
     def test_a_span_over_two_films_is_two_pieces_and_what_was_not_filmed_is_left_out(self):
         films = [(0.0, 50.0, Path("01.mp4")), (60.0, 100.0, Path("02.mp4"))]
@@ -126,6 +155,53 @@ class News(unittest.TestCase):
         self.board.take(0, state(40, [], [rival(1, religion="RELIGION_BUDDHISM")], religions=[{"founder": 0, "type": "RELIGION_BUDDHISM"}]))
         self.assertEqual(self.said(), ["Zulu founds Buddhism"])
         self.assertIsNone(self.board.row(1)["faiths"])
+
+
+@unittest.skipUnless(shutil.which("node"), "needs Node to exercise the series map")
+class MapLabels(unittest.TestCase):
+    def check_map(self, check):
+        script = (video.HERE / "series_board.html").read_text().split("<script>", 1)[1].split("</script>", 1)[0]
+        run = subprocess.run(["node", "-"], input=script + """
+const assert = require('node:assert/strict');
+const g = {canvas: {width: 1280, height: 732}, measureText: text => ({width: text.length * 17})};
+const civ = (id, name) => ({id, name, met: true, gone: false});
+const labels = (rows, cities) => civLabels({rows, cities}, (x, y) => [x, y], g);
+""" + check, text=True, capture_output=True, timeout=15)
+        self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_civs_follow_known_homes_and_exit_on_defeat(self):
+        self.check_map("""
+const a = civ(0, 'Zulu'), b = civ(1, 'Germany');
+const town = {o: 0, x: 110, y: 120}, capital = {o: 0, cap: true, x: 260, y: 320};
+const sites = cities => labels([a, b], cities).map(l => [l.row.name, l.x, l.y]).sort();
+assert.deepEqual(sites([town, capital]), [['Zulu', 260, 320]]);
+capital.o = 1;
+assert.deepEqual(sites([town, capital]), [['Germany', 260, 320], ['Zulu', 110, 120]]);
+plots.set('260,320', {o: 0, x: 260, y: 320});  // old border under the captured city
+assert.deepEqual(sites([capital]), [['Germany', 260, 320]]);
+plots.set('40,100', {o: 0, x: 40, y: 100});
+assert.deepEqual(sites([capital]), [['Germany', 260, 320], ['Zulu', 40, 100]]);
+a.gone = true; b.met = false;
+assert.deepEqual(sites([town, capital]), []);
+""")
+
+    def test_labels_fit_the_edges_and_stay_put_as_ranks_change(self):
+        self.check_map("""
+const rows = ['Gran Colombia', 'Inca', 'Ottomans', 'Ottomans', 'Māori', 'Japan'].map((name, i) => civ(i, name));
+const cities = [[25, 20], [110, 80], [600, 370], [650, 382], [1210, 670], [1250, 710]]
+  .map(([x, y], o) => ({x, y, o, cap: true}));
+const pins = labels(rows, cities);
+assert.equal(pins.length, rows.length);
+assert.deepEqual(labels(rows.reverse(), cities), pins);
+for (const pin of pins) {
+  const [x, y, w, h] = pin.box;
+  assert(x >= 0 && y >= 0 && x + w <= g.canvas.width && y + h <= g.canvas.height);
+  assert(!pins.some(p => p !== pin && overlaps(p.box, pin.box)));
+  assert(!pins.some(p => overlaps([p.x, p.y, 0, 0], pin.box)));
+}
+assert.equal(labelInk('#ffce00'), '#000');
+assert.equal(labelInk('#012a6c'), '#fff');
+""")
 
 
 if __name__ == "__main__":

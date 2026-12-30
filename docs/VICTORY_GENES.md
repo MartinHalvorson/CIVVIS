@@ -1779,6 +1779,33 @@ That is within chance. It stays because the rule set before the last games were 
 stay if it did at least as well: a Science seat then plays its own race, and one more
 strategy plays Science. Tables of other sizes were not played again and keep leaving.
 
+### Among ten or more a race given up goes to Science, not Culture (2026-12-30)
+
+Both rules that give a race up for Culture on level terms were measured with three to
+eight players. At a table of ten nearly nine in ten Science seats left on turn 75, and
+few won: Culture's leader must out-draw the best of nine others there. So from ten
+players on a Science seat stays on Science, and a stalled conquest goes to Science.
+Prince, Online, the same maps under both rules, games won by the seats concerned:
+
+| Table | Seat | Maps | Before | Now | z |
+|---|---|---:|---:|---:|---:|
+| League rules | assigned Science | 200 | 36 of 281 (12.8%) | **59 (21.0%)** | 3.3 |
+| League rules | assigned Domination | 200 | 6 of 251 (2.4%) | **25 (10.0%)** | 4.0 |
+| League rules, new maps | assigned Science | 200 | 46 of 252 (18.3%) | **61 (24.2%)** | 2.2 |
+| League rules, new maps | assigned Domination | 200 | 5 of 237 (2.1%) | **21 (8.9%)** | 3.4 |
+| Standard board | MoonshotMaxxer | 200 | 16 of 233 (6.9%) | **45 (19.3%)** | 5.1 |
+| Standard board | SiegeTower | 200 | 0 of 260 (0.0%) | **30 (11.5%)** | 6.3 |
+
+The league rows are `gene_screen --table-mix cpl:100` with the goals dealt evenly; the
+standard rows `clock_export` with named players, every victory open. The last four rows
+carry other rules under test for other seats: free seats built first in all four, and in
+the last two seats that build first named Science at turn 75.
+
+Seats that build first pay for it. They used to win Science when the others left it: at
+the league table they fell from 25.9% to 10.5%. Culture seats gain, with fewer beside them
+(6.3% to 16.8%). Seven to nine players were not played and keep the old rules, as do
+live boards, teams and every level above Prince.
+
 ### In a duel without Religion both always play for Culture (2026-12-26)
 
 The rules above and below this section kept an assigned Science or Diplomacy seat on its
@@ -2425,6 +2452,22 @@ those 750 games where it decided 358.
 On maps used before, waiting with the war until half of the race, or refusing pacts alone,
 held the Culture seat to 109 of 400 games; both together held it to 29, and neither to 165.
 Live seats, the Workshop's rivals, teams and duels play as before.
+
+**With Diplomacy closed that free seat plays for Science** (2026-12-30). The games above had
+every victory open. Without a World Congress the free seat stayed on Culture and was fought
+for it. Games it won in mixed tables at Prince, on the same maps, not used before:
+
+| Closed | Players | Maps | Before the war rule | On Culture with it | On Science with it |
+|---|---:|---:|---:|---:|---:|
+| Diplomacy | 4 | 300 | 60 | 46 | 88 |
+| Diplomacy | 6 | 150 | 22 | 16 | 48 |
+| Diplomacy and Religion | 4 | 300 | 66 | 55 | 89 |
+| Diplomacy and Religion | 6 | 150 | 27 | 18 | 46 |
+
+Culture seats won 184 of those 900 games before and 84 now, and games end 7 turns later than
+before the war rule. Tables of three and eight were only probed, with a trial build on 120
+and 60 maps for each lobby: with the war rule the free seat won 39 of 240 and 20 of 120 games
+on Culture, 58 and 45 on Science.
 
 ### The leader of the World Congress outbids, and a table stops only a runaway one (2026-12-26)
 

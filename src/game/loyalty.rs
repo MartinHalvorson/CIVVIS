@@ -15,6 +15,7 @@ mod captured_and_governed;
 mod claims;
 pub mod rebels;
 
+use super::notes::{NoNotes, Paid, PaidBy, Tally};
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::sync::OnceLock;
@@ -640,14 +641,30 @@ impl Game {
         cid: u32,
         city: &City,
         cpos: Pos,
+        delta: f64,
+        ctx: Option<&LoyaltyEmpireCtx>,
+    ) -> f64 {
+        self.loyalty_post_starvation_terms_noted(pid, cid, city, cpos, delta, ctx, &mut NoNotes)
+    }
+
+    /// The same, telling `tally` what each term adds.
+    #[allow(clippy::too_many_arguments)]
+    fn loyalty_post_starvation_terms_noted<T: Tally>(
+        &self,
+        pid: usize,
+        cid: u32,
+        city: &City,
+        cpos: Pos,
         mut delta: f64,
         ctx: Option<&LoyaltyEmpireCtx>,
+        tally: &mut T,
     ) -> f64 {
         let names = loyalty_names();
         let tf_table = super::player_view::TerrainFlagsTable::get(&self.rules);
         let player = &self.players[pid];
         if city.keepsakes.loyalty != 0 {
             delta += f64::from(city.keepsakes.loyalty);
+            tally.reach(PaidBy::GreatPeople, delta);
         }
         let trace_policy_reads = ctx
             .map(|c| c.trace_policy_reads)
@@ -718,6 +735,7 @@ impl Game {
         } else {
             self.governor_loyalty_at_home(pid).for_each(apply);
         }
+        tally.reach(PaidBy::Governors, delta);
         let occupier = city
             .occupied_from
             .filter(|former| self.players.get(*former).is_some_and(|player| player.alive));
@@ -753,18 +771,22 @@ impl Game {
                 ctx.map(|c| c.garrison_loyalty_civ)
                     .unwrap_or_else(|| self.civ_effect(pid, names.garrison_loyalty))
             };
+            tally.reach(PaidBy::Garrison, delta);
         }
         // What a garrison buys in a conquest is
         // `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8 (+5 for a person at Emperor
         // and above, `extra_martial_law`).
         if occupier.is_some() && garrisoned {
             delta += 8.0 + self.extra_martial_law(pid);
+            tally.reach(PaidBy::Garrison, delta);
         }
         delta -= self.founder_grievance_loyalty(pid, city.original_owner);
+        tally.reach(PaidBy::Occupation, delta);
         delta += match ctx {
             Some(c) => self.court_loyalty(&c.courts, cpos),
             None => self.court_loyalty(&self.courts_against(pid), cpos),
         };
+        tally.reach(PaidBy::Other, delta);
         if let Some(founded_religion) = player.religion.as_deref() {
             if let Some(city_religion) = self.city_religion(city) {
                 delta += if city_religion == founded_religion {
@@ -774,6 +796,7 @@ impl Game {
                 };
             }
         }
+        tally.reach(PaidBy::Beliefs, delta);
         // Amani's Emissary pressure applies to every city in range that is
         // not owned by her civilization, including from a city-state post.
         if let Some(c) = ctx {
@@ -811,9 +834,12 @@ impl Game {
             Some(c) => self.toqui_loyalty(&c.toqui, cpos, Some(city)),
             None => self.toqui_loyalty(&self.toqui_reaches(pid), cpos, Some(city)),
         };
+        tally.reach(PaidBy::Governors, delta);
         delta += self.captured_city_loyalty(pid, city);
+        tally.reach(PaidBy::Occupation, delta);
         delta += self.radio_oranje_loyalty(pid, cid);
         delta += self.lincolns_loyalty(pid, city);
+        tally.reach(PaidBy::Civilization, delta);
         if !city.districts.is_empty() {
             delta += city
                 .districts
@@ -835,6 +861,7 @@ impl Game {
                     Some(base + foreign_bonus)
                 })
                 .sum::<f64>();
+            tally.reach(PaidBy::Districts, delta);
         }
         if !city.buildings.is_empty() {
             let has_pillaged = !city.pillaged_buildings.is_empty();
@@ -855,6 +882,7 @@ impl Game {
                 })
                 .sum::<f64>();
         }
+        tally.reach(PaidBy::Buildings, delta);
         // In BBG this includes a new city with no buildings.
         let league = self.base_ruleset.uses_bbg();
         let has_preslav = (league || !city.buildings.is_empty())
@@ -873,6 +901,7 @@ impl Game {
                 + usize::from(self.city_has_active_building_family(city, names.military_academy));
             delta += 2.0 * held as f64;
         }
+        tally.reach(PaidBy::Suzerain, delta);
         // Improvement loyalty is city-scoped even when the tile is not being
         // worked: Sweden's Open-Air Museum stabilizes its host city, and a
         // Spanish Mission beside an overseas City Center anchors that colony.
@@ -921,6 +950,7 @@ impl Game {
                 }
             }
         }
+        tally.reach(PaidBy::Improvement(names.mission), delta);
         if has_policy_effects {
             let colonial = if let Some(c) = ctx.filter(|_| !trace_policy_reads) {
                 c.foreign_continent_city_loyalty_policy
@@ -938,6 +968,7 @@ impl Game {
             } else {
                 self.policy_effect(pid, names.city_loyalty)
             };
+            tally.reach(PaidBy::Policies, delta);
         }
         if let Some(c) = ctx {
             if !c.regional_wonders.is_empty() {
@@ -972,6 +1003,7 @@ impl Game {
                     .sum::<f64>()
             });
         }
+        tally.reach(PaidBy::FarWonders, delta);
         if let Some(c) = ctx {
             delta += c.congress_delta;
         } else if !self.active_congress_effects.is_empty() {
@@ -983,6 +1015,7 @@ impl Game {
                 delta += 5.0;
             }
         }
+        tally.reach(PaidBy::Congress, delta);
         let check_emergencies = ctx.map(|c| c.has_active_emergency).unwrap_or(true);
         if check_emergencies
             && (self.players[pid]
@@ -998,6 +1031,7 @@ impl Game {
         {
             delta += 20.0;
         }
+        tally.reach(PaidBy::Emergencies, delta);
         delta
     }
 
@@ -1069,12 +1103,45 @@ impl Game {
         need_foreign_pressure: bool,
         ctx: Option<&LoyaltyEmpireCtx>,
     ) -> LoyaltyChange {
+        self.loyalty_change_noted(
+            pid,
+            cid,
+            population_pressure,
+            need_foreign_pressure,
+            ctx,
+            &mut NoNotes,
+        )
+    }
+
+    /// Where `city`'s Loyalty per turn comes from, in the terms of
+    /// [`Self::city_loyalty_per_turn`], which their sum is.
+    pub(super) fn city_loyalty_sources(&self, city: &City) -> Vec<(PaidBy, f64)> {
+        let mut paid = Paid::default();
+        let modeled = self
+            .loyalty_change_noted(city.owner, city.id, None, false, None, &mut paid)
+            .delta;
+        // The Loyalty that stands is the host's own on a live board.
+        let left = self.city_loyalty_per_turn(city) - modeled;
+        paid.part(PaidBy::Host, left);
+        paid.lines
+    }
+
+    fn loyalty_change_noted<T: Tally>(
+        &self,
+        pid: usize,
+        cid: u32,
+        population_pressure: Option<f64>,
+        need_foreign_pressure: bool,
+        ctx: Option<&LoyaltyEmpireCtx>,
+        tally: &mut T,
+    ) -> LoyaltyChange {
         let city = &self.cities[&cid];
         let cpos = city.pos;
         if self.loyalty_is_wonder_protected(pid, cpos, ctx)
             || self.never_revolts(pid, city.original_owner, cpos)
             || self.players[pid].is_city_state()
         {
+            tally.part(PaidBy::Base, 100.0 - city.loyalty);
             return LoyaltyChange {
                 delta: 100.0 - city.loyalty,
                 locked: true,
@@ -1095,6 +1162,7 @@ impl Game {
                     .unwrap_or(pressure_balance(domestic_pressure, foreign_pressure));
                 (pop_delta, pressure_by_civ)
             };
+        tally.reach(PaidBy::Population, delta);
         // `IDENTITY_PER_TURN_FROM_FREE_CITIES`: a Free City's desire for
         // independence. Neither its Amenities nor hunger move it (library
         // `2cfb38`, `2cfbd0`).
@@ -1102,12 +1170,14 @@ impl Game {
             delta += 10.0;
         } else {
             delta += self.happiness_loyalty_delta(self.city_amenity_surplus(city));
+            tally.reach(PaidBy::Happiness, delta);
             let cannot_starve = city.pop <= 1 && self.a_lone_citizen_is_fed(pid, cpos);
             if !cannot_starve && self.city_yields(cid).food + f64::EPSILON < 2.0 * city.pop as f64 {
                 delta -= 4.0;
+                tally.reach(PaidBy::Starvation, delta);
             }
         }
-        delta = self.loyalty_post_starvation_terms(pid, cid, city, cpos, delta, ctx);
+        delta = self.loyalty_post_starvation_terms_noted(pid, cid, city, cpos, delta, ctx, tally);
 
         LoyaltyChange {
             delta,

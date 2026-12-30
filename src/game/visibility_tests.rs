@@ -2479,9 +2479,10 @@ fn compare_kept_rays(
 /// Rays are cast over rugged ground, one tile's Hills are toggled, and the
 /// same rays are asked for again. Every answer must equal a fresh cast; a ray
 /// cast beyond reach of the changed tile (with the margin) must be the very
-/// ray kept, and one whose reach covers it must have been cast again. Then a
-/// city is founded, a change to the cities' part of the stamp, and the same
-/// holds around it. On a cylinder and on a globe. A change to the rest of
+/// ray kept, and one whose reach covers it must have been cast again. The same
+/// holds around a tile cleared for a city. The city itself, a change to the
+/// cities' part of the stamp alone, keeps every ray but those of a viewer who
+/// stands higher in it. On a cylinder and on a globe. A change to the rest of
 /// the stamp (fog here) still drops every ray.
 #[test]
 fn a_sight_geometry_change_keeps_only_the_rays_it_cannot_reach() {
@@ -2537,22 +2538,43 @@ fn a_sight_geometry_change_keeps_only_the_rays_it_cannot_reach() {
             "globe {globe}: the fixture must keep some rays and cast some again \
              (kept {kept}, cast again {recast})"
         );
-        // A city founded changes the cities' part of the stamp; it too reaches
-        // only the rays near where it stands.
-        let founded = origins[31];
+        let rugged = |at: &&Pos| {
+            let tile = &game.map.tiles[*at];
+            tile.hills || tile.feature.is_some() || tile.terrain == crate::name!("mountain")
+        };
+        let founded = *origins[31..].iter().find(rugged).unwrap();
         {
             let tile = game.map.tiles.get_mut(&founded).unwrap();
             tile.terrain = crate::name!("plains");
             tile.feature = None;
+            tile.hills = false;
         }
-        game.found_city_for(0, founded, Some("Sight Spot".to_string()));
-        let settled = cast(&game);
-        let (kept, recast) = compare_kept_rays(&game, &after, &settled, founded, globe);
+        let cleared = cast(&game);
+        let (kept, recast) = compare_kept_rays(&game, &after, &cleared, founded, globe);
         assert!(
             kept >= 60 && recast >= 2,
-            "globe {globe}: a city founded must keep the rays far from it \
+            "globe {globe}: a tile cleared must keep the rays far from it \
              (kept {kept}, cast again {recast})"
         );
+        let (ground, whole) = (
+            game.map_vision_geometry_stamp(),
+            game.vision_geometry_stamp(),
+        );
+        game.found_city_for(0, founded, Some("Sight Spot".to_string()));
+        assert_eq!(ground, game.map_vision_geometry_stamp());
+        assert_ne!(whole, game.vision_geometry_stamp());
+        let settled = cast(&game);
+        for ((origin, radius, was), (_, _, now)) in cleared.iter().zip(&settled) {
+            assert_eq!(
+                Arc::ptr_eq(was, now),
+                *origin != founded,
+                "globe {globe}: the ray from {origin:?} at {radius}, the city at {founded:?}"
+            );
+            let (mut heights, height) = (game.height_field(), game.see_from_level(*origin));
+            let fresh =
+                game.visible_tiles_from(&mut heights, *origin, *radius, height, false, false);
+            assert!(**now == fresh, "globe {globe}: {origin:?} at {radius}");
+        }
         let after = settled;
         game.tactics.fog = !game.tactics.fog;
         let fogged = cast(&game);
@@ -2761,5 +2783,75 @@ fn a_sentry_sees_past_every_feature() {
             !game.unit_visible_tiles(sentry).contains(&target),
             "{feature} on a Hill"
         );
+    }
+}
+
+/// The heights that rays read are the ground's: a city leaves them where they are, and new Hills
+/// do not.
+#[test]
+fn a_city_keeps_the_heights_and_new_hills_do_not() {
+    let (mut game, center) = controlled_game(51_301);
+    let far = along(&game, center, 6);
+    let known = |game: &Game, cast: bool| -> BTreeSet<usize> {
+        game.with_tls_height_field(None, |heights| {
+            if cast {
+                game.visible_tiles_from(heights, center, 3, 1, false, false);
+            }
+            let slots = heights.wooded.iter().enumerate();
+            let known = slots.filter(|(_, &slot)| slot != HeightField::UNKNOWN);
+            known.map(|(index, _)| index).collect()
+        })
+    };
+    let before = known(&game, true);
+    assert!(!before.is_empty());
+    game.place_city(1, far, None);
+    assert!(before.is_subset(&known(&game, false)));
+    let beside = along(&game, center, 1);
+    game.map.tiles.get_mut(&beside).unwrap().hills = true;
+    assert!(known(&game, false).is_empty());
+}
+
+/// Folding only the cities that joined or changed comes to what folding all of them does, in
+/// whatever order they join and whoever takes them.
+#[test]
+fn cities_that_join_one_by_one_fold_to_the_same_sight_stamps() {
+    let (mut game, center) = controlled_game(51_302);
+    let mut cities = Vec::new();
+    for (steps, owner) in [(0, 0), (3, 1), (6, 0), (9, 1)] {
+        let at = along(&game, center, steps);
+        let id = game.place_city(owner, at, None);
+        cities.push(game.cities[&id].clone());
+    }
+    let folded = |roster: &Cities| {
+        let stamps = roster.vision_stamps();
+        let owned = [0, 1, 2].map(|owner| stamps.owned(owner));
+        (stamps.geometry, stamps.input, owned)
+    };
+    for order in [[0, 1, 2, 3], [3, 1, 0, 2], [2, 3, 1, 0]] {
+        let mut asked = Cities::default();
+        for (joined, &next) in order.iter().enumerate() {
+            let mut afresh = Cities::default();
+            for &city in &order[..=joined] {
+                afresh.insert(cities[city].id, cities[city].clone());
+            }
+            asked.insert(cities[next].id, cities[next].clone());
+            assert_eq!(folded(&asked), folded(&afresh), "{order:?} after {joined}");
+        }
+        // Two join and one changes hands before anybody asks.
+        let (first, taken) = (cities[order[0]].id, cities[order[3]].id);
+        asked.remove(&first);
+        folded(&asked);
+        asked.insert(first, cities[order[0]].clone());
+        asked.get_mut(&taken).unwrap().owner = 2;
+        let mut afresh = Cities::default();
+        for &city in &order {
+            afresh.insert(cities[city].id, cities[city].clone());
+        }
+        afresh.values_mut().for_each(|city| {
+            if city.id == taken {
+                city.owner = 2;
+            }
+        });
+        assert_eq!(folded(&asked), folded(&afresh), "{order:?}");
     }
 }

@@ -101,6 +101,9 @@ pub(super) fn world(viewer: &Viewer) -> Value {
             .filter(|spy| omniscient || spy.owner == pid || spy.captured_by == Some(pid))
             .collect::<Vec<_>>(),
         "quick_deals": if omniscient { Vec::new() } else { g.quick_deals(pid) },
+        // Everything the rivals would sell the person who plays from this, each at
+        // its owner's lowest price. Null where nobody plays.
+        "asking_prices": asking_prices(viewer),
         "active_trade_deals": g.active_trade_deals.iter()
             .filter(|deal| deal.from == pid || deal.to == pid)
             .collect::<Vec<_>>(),
@@ -248,4 +251,51 @@ fn barbarian_alerts(viewer: &Viewer) -> Vec<Value> {
             })
         })
         .collect()
+}
+
+fn asking_prices(viewer: &Viewer) -> Value {
+    let (g, pid) = (viewer.g, viewer.pid);
+    if viewer.omniscient || !g.is_human_seat(pid) {
+        return Value::Null;
+    }
+    let known = units_and_cities::known_city_owners(viewer);
+    let prices = g.asking_prices(pid, |city, owner| known.get(&city) == Some(&owner));
+    prices.iter().map(asking_price).collect()
+}
+
+/// One row, with neither the terms a deal does not have nor what does not apply.
+fn asking_price(row: &AskingPrice) -> Value {
+    let mut fields = json!({
+        "partner": row.partner,
+        "category": row.category,
+        "item": row.item,
+        "asking": row.asking,
+        "worth": row.worth.round(),
+        "request": terms(&row.request),
+    });
+    if let Some(price) = row.price {
+        fields["price"] = json!(price);
+        fields["offer"] = terms(&row.offer);
+    }
+    if row.short > 0.0 {
+        fields["short"] = json!(row.short);
+    }
+    if let Some(why) = row.why {
+        fields["why"] = json!(why);
+    }
+    fields
+}
+
+fn terms(items: &DealItems) -> Value {
+    let mut terms = json!(items);
+    if let Some(terms) = terms.as_object_mut() {
+        terms.retain(|_, term| {
+            let nothing = term.as_f64() == Some(0.0)
+                || term == &json!(false)
+                || term.as_array().is_some_and(Vec::is_empty)
+                || term.as_object().is_some_and(|goods| goods.is_empty());
+            !nothing
+        });
+    }
+    terms
 }

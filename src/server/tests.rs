@@ -7036,7 +7036,7 @@ fn browser_standings_city_count_opens_that_empires_cities_under_its_row() {
     assert!(EMBEDDED_INDEX
         .contains("if (key === \"population\") return playerHudCityFigure(city.pop);"));
     assert!(EMBEDDED_INDEX.contains(
-        "if (PLAYER_HUD_CITY_YIELD_KEYS.has(key)) return playerHudCityFigure(city.yields?.[key]);"
+        "if (PLAYER_HUD_CITY_YIELD_KEYS.has(key)) return playerHudCityYield(city, key);"
     ));
     assert!(
         EMBEDDED_INDEX.contains(
@@ -12609,19 +12609,19 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
         EMBEDDED_INDEX.contains("class=\"primary winner-again\" onclick=\"startNewSimulation()\"")
     );
     assert!(EMBEDDED_INDEX.contains("id=\"respawn\" role=\"timer\""));
-    // A simulation victory has its count over the table and its menu in one
-    // row under it (operator 2026-12-24: "one more turn, charts, new game,
-    // pause, between game countdown dropdown"), while a person at the
-    // keyboard retains the fuller three-way continuation. A draw has no
-    // victor/result to play on past and offers the next battle.
+    // A simulation victory has its count over the table, with Pause and the
+    // wait to its right, and its menu in one row under it (operator 2026-12-30:
+    // "View Map, Charts, Play On, Next Game"), while a person at the keyboard
+    // retains the fuller three-way continuation. A draw has no victor/result
+    // to play on past and offers the next battle.
     assert!(EMBEDDED_INDEX.contains("const winnerActions = SPEC"));
     assert!(EMBEDDED_INDEX.contains("winner-actions-sim"));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-one-more-turn\""));
-    // Last civ standing says under itself that the game goes on (operator
-    // 2026-12-23), and the title that it does until one civ owns every city
-    // (operator 2026-12-26: "not just all capitals").
+    // Play On says under itself until when (operator 2026-12-30: "Play On: Last
+    // Civ Standing", on two lines), and the title that that is until one civ
+    // owns every city (operator 2026-12-26: "not just all capitals").
     assert!(EMBEDDED_INDEX.contains(
-        "onclick=\"playOnPastVictory('last_civ_standing', false)\"\n      title=\"Keep this world playing until one civilization owns every city.\">Last civ standing<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>"
+        "onclick=\"playOnPastVictory('last_civ_standing', false)\"\n      title=\"Keep this world playing until one civilization owns every city.\">Play On:<small>Last Civ Standing</small></button>${alwaysPlayOnMarkup()}</span>"
     ));
     assert!(!EMBEDDED_INDEX.contains("winner-again-note"));
     assert!(!EMBEDDED_INDEX.contains("(play until only one Civ remains)"));
@@ -12629,13 +12629,13 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
     assert!(EMBEDDED_INDEX.contains("const oneMoreTurn = st.last_civ_standing === null"));
     // Pause is the simulation's own pause, which already holds a result and
     // its countdown. It is always gold (operator 2026-12-24: "pause can always
-    // be gold as that is always an option for us"), beside whichever of New
-    // game and Last civ standing comes next if nobody chooses.
+    // be gold as that is always an option for us"), whichever of Next Game
+    // and Play On comes next if nobody chooses.
     assert!(EMBEDDED_INDEX.contains(
         "class=\"primary winner-again\" id=\"finale-pause\" onclick=\"toggleSpecPause()\"\n      title=\"Keep this result on screen. Nothing happens next until you unpause.\">Pause</button>"
     ));
     assert!(
-        EMBEDDED_INDEX.contains("? watchedResultMenu(st, `${oneMoreTurn}${gameStatsButton(st)}`)")
+        EMBEDDED_INDEX.contains("? watchedResultMenu(st, `${gameStatsButton(st)}${oneMoreTurn}`)")
     );
     assert!(EMBEDDED_INDEX.contains(
         "<button class=\"winner-again${playsOnByItself(st) ? \"\" : \" primary\"}\" id=\"finale-new-game\" onclick=\"startNewSimulation()\""

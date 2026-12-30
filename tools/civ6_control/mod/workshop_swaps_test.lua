@@ -1,4 +1,5 @@
--- What a rival offers another rival for a luxury (Swaps.lua), and that a person is never asked.
+-- What a rival offers another rival for a luxury (Swaps.lua), and that a person is never asked. No price of the rivals' own is
+-- loaded here, as for a rival that Civ VI plays: workshop_fair_swaps_test.lua has the ones CIVVIS plays.
 -- Run from the repository root under Lua 5.1.
 local here = arg and arg[0]:match("(.*)/[^/]*$") or "tools/civ6_control/mod"
 local file = assert(io.open(here .. "/workshop_rivals_test.lua"))
@@ -6,7 +7,7 @@ local setup = assert(file:read("*a"):match("^(.-)\nlocal h = world%(%)"), "expec
 file:close()
 local script, report = assert(loadstring(setup .. "\nreturn script, report"))()
 local reads = assert(report:match("(local function read%(.-\nend\n)"))
-local swaps = assert(report:match("(local swapLuxuries\ndo\n.-\nfunction swapLuxuries%(id%).-\nend\nend\n)"))
+local swaps = assert(report:match("(local swapLuxuries, fairTerms\ndo\n.-\nfunction swapLuxuries%(id%).-\nend\nend\n)"))
 local function constant(value) return function() return value end end
 local SILK, DYES, WINE, IRON = 1, 2, 3, 4
 local RESOURCES, GOLD = "resources", "gold"

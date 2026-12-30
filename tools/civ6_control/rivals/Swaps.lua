@@ -1,4 +1,4 @@
-local swapLuxuries
+local swapLuxuries, fairTerms
 do
 -- Spare luxuries for luxuries, or for a little Gold. A second copy of a luxury pleases nobody, and the first copy of another kind pleases four
 -- cities. Two people at one table swap them at once. Civ VI's own AI does so once in several games: in 148 recorded games
@@ -7,6 +7,11 @@ do
 -- The offer is that of the trade screen (DiplomacyDealView.lua:1316-1345 and 1712-1722 in Gathering Storm): one of ours, of
 -- which we have two or more, or some Gold a turn, for one of theirs, of which they show two or more. Civ VI's AI answers for
 -- the other rival and takes it or leaves it. A person is never asked. No talk is opened: an offer needs none, and an open one holds the turn.
+--
+-- Two rivals that CIVVIS plays deal at a price fair to both (`fairTerms`, in Deals.lua): halfway between the least the one would
+-- sell for and the most the other would pay, each by its own need. So a rival whose cities want for Amenities pays more than one
+-- that has plenty, and one with no use for the luxury does not buy. A swap that gives one of them more is evened out with Gold a
+-- turn. A rival that Civ VI plays names no price: it is offered two Gold a turn first, and more when it refuses.
 local offered = {}
 -- What a player could trade away, as the screen lists it for the other side.
 local function goods(from, to)
@@ -77,25 +82,38 @@ function swapLuxuries(id)
             for index, amount in pairs(gone) do ours[index] = ours[index] and ours[index] - amount end
             local give = spare(ours, function(index) return not theirs[index] end)
             local take = spare(theirs, function(index) return not coming[index] and read(stock, "GetResourceAmount", 1, index) == 0 end)
+            local kin = fairTerms and eligible(partner)
             -- One offer to a rival a turn. What it refused is not asked again for ten turns.
             local sent = false
             for _, mine in ipairs(give) do
                 for _, wish in ipairs(take) do
                     local key = table.concat({id, other, mine, wish}, ":")
                     if not sent and (offered[key] or -10) <= turn - 10 then
-                        offered[key] = turn
-                        sent = offerDeal(id, other, {{id, DealItemTypes.RESOURCES, mine, 1}, {other, DealItemTypes.RESOURCES, wish, 1}})
-                        if sent then gone[mine], coming[wish] = (gone[mine] or 0) + 1, true end
+                        local even = 0
+                        if kin then even = fairTerms(id, other, wish, mine) end
+                        local extra = even and (cash and even * 30 or even)
+                        if even and (even == 0 or income >= 20 + even and (not cash or budget >= extra)) then
+                            offered[key] = turn
+                            local terms = {{id, DealItemTypes.RESOURCES, mine, 1}, {other, DealItemTypes.RESOURCES, wish, 1}}
+                            if even > 0 then terms[3] = {id, DealItemTypes.GOLD, nil, extra, cash and 0 or 30} end
+                            sent = offerDeal(id, other, terms)
+                            if sent then
+                                gone[mine], coming[wish], income = (gone[mine] or 0) + 1, true, income - even
+                                if cash then budget = budget - extra end
+                            end
+                        end
                     end
                 end
             end
-            -- Nothing to swap: Gold a turn. Two is enough for most, and a refusal raises the next offer by two.
+            -- Nothing to swap: Gold a turn, and a refusal raises the next offer by two.
             for _, wish in ipairs(take) do
                 local key = table.concat({id, other, wish}, ":")
                 local last = offered[key]
-                local price = last and last.turn > turn - 12 and last.price + 2 or 2
-                local total = cash and price * 30 or price
-                if not sent and price <= 8 and income >= 20 + price and (not cash or budget >= total) then
+                local price, most = 2, 8
+                if kin and not sent then price, most = fairTerms(id, other, wish) end
+                if price and last and last.turn > turn - 12 then price = last.price + 2 end
+                local total = price and (cash and price * 30 or price)
+                if not sent and price and price > 0 and price <= most and income >= 20 + price and (not cash or budget >= total) then
                     offered[key] = {turn = turn, price = price}
                     sent = offerDeal(id, other, {{id, DealItemTypes.GOLD, nil, total, cash and 0 or 30},
                         {other, DealItemTypes.RESOURCES, wish, 1}})

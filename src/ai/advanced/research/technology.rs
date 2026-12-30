@@ -792,6 +792,32 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         goals: &TechnologyGoals,
     ) -> Option<&'static str> {
+        // Once Moon Landing is queued or complete, the remaining Space Race
+        // milestones (Nanotechnology, Smart Materials, Offworld Mission) are
+        // the direct victory clock and outrank offensive decisive-window or
+        // air-surge detours (such as Stealth Technology for Jet Bombers).
+        let post_moon_endgame_preempts = self.plays_planning_rules()
+            && goals.endgame_preempts_war
+            && (g.players[pid]
+                .science_projects
+                .contains("launch_moon_landing")
+                || Self::science_project_is_queued(g, pid, "launch_moon_landing"))
+            && goals
+                .endgame
+                .is_some_and(|goal| g.rules.space_race_techs()[2..].contains(&goal));
+        if post_moon_endgame_preempts {
+            let air = goals.air.get_or_init(|| {
+                let surge = self.air_surge_research_goal(g, pid);
+                let ground = self.native_duel_ground_recovery_goal(g, pid, plan, surge);
+                AirResearch {
+                    ground,
+                    goal: ground.map(Name::as_str).or(surge),
+                }
+            });
+            if air.ground.is_none() {
+                return goals.endgame;
+            }
+        }
         // `decisive-window`, ahead of the air surge: a package whose
         // assault and breaker already beat the target needs no
         // research and yields the slot, and once the target reaches

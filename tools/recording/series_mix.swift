@@ -3,6 +3,7 @@
 // PLAN is {"out", "fps", "mbps", "pieces"}. A piece plays `film` from second `from` to second `to`,
 // or holds the picture `still` for `to - from` seconds. The game goes into the upper left 2560x1440;
 // the rest is the piece's newest panel: `panels` lists [second, picture] on the film's own clock.
+// A third value of true makes room for the order log. An optional seek reads an earlier held image.
 // The film has a frame only where the screen changed, so a tick with nothing new is left out too.
 //
 // Built and run by series_video.py: swiftc -swift-version 5 -O series_mix.swift -o series-mix
@@ -11,18 +12,48 @@ import CoreImage
 import Metal
 import VideoToolbox
 
-struct Piece: Decodable { let film: String?; let still: String?; let from: Double; let to: Double; let panels: [Panel] }
+struct Piece: Decodable { let film: String?; let still: String?; let from: Double; let to: Double; let seek: Double?; let panels: [Panel] }
 struct Panel: Decodable {
     let at: Double, picture: String
+    let orders: Bool
     init(from decoder: Decoder) throws {
         var row = try decoder.unkeyedContainer()
         at = try row.decode(Double.self); picture = try row.decode(String.self)
+        orders = row.isAtEnd ? false : try row.decode(Bool.self)
     }
 }
 struct Plan: Decodable { let out: String; let fps: Int32; let mbps: Double; let pieces: [Piece] }
 
 setbuf(stdout, nil)
 func fail(_ s: String) -> Never { FileHandle.standardError.write((s + "\n").data(using: .utf8)!); exit(1) }
+// A healthy file can have minutes of play with only a handful of pictures. Read the
+// presentation timestamps without decoding the movie, before the panels are drawn.
+if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--gaps", let until = Double(CommandLine.arguments[3]) {
+    let asset = AVURLAsset(url: URL(fileURLWithPath: CommandLine.arguments[2]))
+    Task {
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first,
+              let cursor = track.makeSampleCursor(presentationTimeStamp: .zero) else { fail("cannot read the film's timestamps") }
+        var gaps = [[Double]]()
+        // A four-second step cannot skip a five-second hole. If it lands inside a held
+        // picture the cursor can stay put, so then advance by exactly one sample.
+        while cursor.presentationTimeStamp.seconds < until {
+            let last = cursor.presentationTimeStamp.seconds
+            if cursor.step(byPresentationTime: CMTime(value: 4, timescale: 1), wasPinned: nil).seconds <= 0,
+               cursor.stepInPresentationOrder(byCount: 1) != 1 { break }
+            let now = cursor.presentationTimeStamp.seconds
+            if now - last >= 5 {
+                let previous = cursor.copy() as! AVSampleCursor
+                guard previous.stepInPresentationOrder(byCount: -1) == -1 else { fail("cannot find the preceding frame") }
+                let before = previous.presentationTimeStamp.seconds
+                if now - before >= 5 { gaps.append([before, now]) }
+            }
+        }
+        guard let result = try? JSONEncoder().encode(gaps) else { fail("invalid presentation time") }
+        FileHandle.standardOutput.write(result)
+        exit(0)
+    }
+    dispatchMain()
+}
 guard CommandLine.arguments.count == 2, let text = FileManager.default.contents(atPath: CommandLine.arguments[1]) else { fail("usage: series-mix PLAN.json") }
 let plan: Plan
 do { plan = try JSONDecoder().decode(Plan.self, from: text) } catch { fail("the plan does not read: \(error)") }
@@ -90,7 +121,7 @@ writer.startSession(atSourceTime: .zero)
 
 let inflight = DispatchSemaphore(value: 6), order = DispatchQueue(label: "append"), began = Date()
 var frames = 0
-func submit(_ game: CVPixelBuffer, _ back: CVPixelBuffer, _ tick: Int64) {
+func submit(_ game: CVPixelBuffer, _ back: CVPixelBuffer, _ tick: Int64, orders: Bool) {
     inflight.wait()
     var made: CVPixelBuffer?
     while adaptor.pixelBufferPool == nil { usleep(1000) }
@@ -103,7 +134,9 @@ func submit(_ game: CVPixelBuffer, _ back: CVPixelBuffer, _ tick: Int64) {
         let textures = [plane(game, i), plane(back, i), plane(canvas, i)]
         held += textures as [Any]
         for (n, texture) in textures.enumerated() { pass.setTexture(CVMetalTextureGetTexture(texture)!, index: n) }
-        var hole = SIMD2<Float>(Float(HOLE.width >> i), Float(HOLE.height >> i))
+        // During a gap, the page keeps the upper left 640 × 360 points for the last camera image.
+        let shift = i + (orders ? 1 : 0)
+        var hole = SIMD2<Float>(Float(HOLE.width >> shift), Float(HOLE.height >> shift))
         pass.setBytes(&hole, length: 8, index: 0)
         let w = mix.threadExecutionWidth, h = mix.maxTotalThreadsPerThreadgroup / w
         pass.dispatchThreadgroups(MTLSize(width: (W >> i) / w + 1, height: (H >> i) / h + 1, depth: 1), threadsPerThreadgroup: MTLSize(width: w, height: h, depth: 1))
@@ -125,10 +158,16 @@ func submit(_ game: CVPixelBuffer, _ back: CVPixelBuffer, _ tick: Int64) {
     if frames % 600 == 0 { CVMetalTextureCacheFlush(cache, 0) }
 }
 
-/// A film's frames from a moment on, one at a time.
+/// A film's frames from a moment on, one at a time. Hours into a film the decoder can stop ("Cannot Decode", 2026-12-30): the film
+/// is opened again just behind the last frame, and a second that will not play is stepped over with the picture before it held.
 final class Frames {
-    let reader: AVAssetReader, output: AVAssetReaderTrackOutput
+    let path: String, to: Double
+    var reader: AVAssetReader!, output: AVAssetReaderTrackOutput!, last: Double, start: Double
     init(_ path: String, from: Double, to: Double) {
+        self.path = path; self.to = to; last = -1; start = max(0, from)
+        open()
+    }
+    func open() {
         let asset = AVURLAsset(url: URL(fileURLWithPath: path), options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let ready = DispatchSemaphore(value: 0)
         var found: AVAssetTrack?
@@ -139,17 +178,28 @@ final class Frames {
         output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: format, kCVPixelBufferMetalCompatibilityKey as String: true])
         output.alwaysCopiesSampleData = false
         reader.add(output)
-        reader.timeRange = CMTimeRange(start: CMTime(seconds: max(0, from), preferredTimescale: 60000), end: CMTime(seconds: to, preferredTimescale: 60000))
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 60000), end: CMTime(seconds: to, preferredTimescale: 60000))
         guard reader.startReading() else { fail("cannot read \(path): \(String(describing: reader.error))") }
     }
     func next() -> (Double, CVPixelBuffer)? {
-        while let sample = output.copyNextSampleBuffer() {
-            if let image = CMSampleBufferGetImageBuffer(sample) { return (CMSampleBufferGetPresentationTimeStamp(sample).seconds, image) }
+        while true {
+            while let sample = output.copyNextSampleBuffer() {
+                let at = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                if at > last, let image = CMSampleBufferGetImageBuffer(sample) { last = at; return (at, image) }
+            }
+            if reader.status == .completed { return nil }
+            let again = last > start ? last : start + 1              // no frame since it was opened here: step over a second
+            FileHandle.standardError.write(String(format: "%@ stopped at %.2f s, opened again at %.2f s: %@\n", path, max(last, start), again,
+                                                  String(describing: reader.error)).data(using: .utf8)!)
+            reopened += 1
+            guard reopened <= 60 else { fail("the film breaks too often") }
+            if again >= to { return nil }
+            start = again
+            open()
         }
-        guard reader.status == .completed else { fail("reader: \(String(describing: reader.error))") }
-        return nil
     }
 }
+var reopened = 0
 
 let fps = Double(plan.fps), LEAD = 5.0, REPEAT = Int64(plan.fps) / 2
 var base: Int64 = 0
@@ -159,7 +209,7 @@ for (number, piece) in plan.pieces.enumerated() {
     var game: CVPixelBuffer?, frames: Frames?, ahead: (Double, CVPixelBuffer)?
     if let still = piece.still { game = picture(still) } else {
         // The picture on show at `from` may be older than it.
-        frames = Frames(piece.film!, from: piece.from - LEAD, to: piece.to)
+        frames = Frames(piece.film!, from: piece.seek ?? (piece.from - LEAD), to: piece.to)
         ahead = frames!.next()
         game = ahead?.1
     }
@@ -174,7 +224,7 @@ for (number, piece) in plan.pieces.enumerated() {
             if k != shown { back = picture(piece.panels[k].picture); shown = k; fresh = true }
             guard fresh || tick - last >= REPEAT else { return }
             guard let image = game else { fail("piece \(number) has no picture") }
-            submit(image, back!, base + tick)
+            submit(image, back!, base + tick, orders: piece.panels[k].orders)
             last = tick
         }
     }

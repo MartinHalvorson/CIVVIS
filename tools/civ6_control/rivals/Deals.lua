@@ -90,6 +90,34 @@ local function positionOf(player, id)
     return seen
 end
 
+-- Each rival's position is read once a turn, by the first that deals with it.
+local places, placed = {}, nil
+local function placeOf(id)
+    local turn = Game.GetCurrentGameTurn()
+    if placed ~= turn then places, placed = {}, turn end
+    places[id] = places[id] or Price.position(positionOf(Players[id], id))
+    return places[id]
+end
+
+-- What rival `id` pays rival `other` for one copy of the luxury `wish`, in Gold a turn, and the most it should: halfway, and three
+-- quarters of the way, from the least the one would sell for to the most the other would pay, each by its own price. With `mine`
+-- it gives a copy of that as well, and pays what evens the two gains out. Nil when there is too little in it for either.
+function fairTerms(id, other, wish, mine)
+    local function copy(index)
+        return {{type = "RESOURCE", class = "luxury", name = GameInfo.Resources[index].ResourceType, amount = 1, duration = 30}}
+    end
+    local ours, theirs = placeOf(id), placeOf(other)
+    local want, give = copy(wish), mine and copy(mine) or {}
+    local worth, cost = Price.net(ours, give, want, theirs), -Price.net(theirs, want, give, ours)
+    local gain, turnly = worth - cost, Price.net(ours, {}, {{type = "GOLD", amount = 1, duration = 30}}, theirs)
+    -- Each side should come away with 5 Gold, the least a deal has to bring (`Price.margin`).
+    if not (gain >= 10 and gain < math.huge) then return nil end
+    local price = math.max(math.floor((worth + cost) / 2 / turnly + 0.5), 0)
+    -- A swap that leaves us less than a quarter of the gain, and the other has nothing to pay with, is not fair either.
+    if worth - price * turnly < gain / 4 then return nil end
+    return price, math.floor((cost + gain * 3 / 4) / turnly)
+end
+
 -- One item of the screen, as Price.lua takes it (DiplomacyDealView.lua:2244-2290 and :2495).
 local function itemOf(item)
     local kind, found = item:GetType(), {id = item:GetID(), amount = item:GetAmount() or 0, duration = item:GetDuration() or 0, type = "OTHER"}
@@ -312,6 +340,29 @@ local function validWorking(deal)
     return true
 end
 
+-- The least Gold the rival `from` sells what it has on the table for, to the last coin, and how the person can pay it: `lump`
+-- now and `turnly` a turn. `short` when they cannot. Nil for what has no price of the rival's own, as a city.
+local function leastFor(from, to, deal)
+    local p, other = contextOf(from, to)
+    if not p or not deal then return nil end
+    local give, get = sides(deal, from)
+    local ours, unpriced = Price.priced(give)
+    if #ours == 0 or unpriced > 0 or #get > 0 then return nil end
+    local cost = -Price.net(p, ours, {}, other)
+    if cost ~= cost or cost == math.huge then return nil end
+    -- The margin is 5 Gold or a twentieth of what changes hands. Nothing below this start can be enough.
+    local price = math.max(1, math.floor(math.max(cost + 5, cost / 0.95)))
+    while not Price.fair(p, ours, withAmounts({}, price, 0), other) do price = price + 1 end
+    local purse, income = goldCaps(deal, to)
+    if price <= purse then return {price = price, lump = price, turnly = 0} end
+    local factor = math.max(Price.net(p, {}, {{type = "GOLD", amount = 1, duration = 30}}, other), 1)
+    local first = math.max(1, math.floor((price - purse) / factor))
+    for turnly = first, math.min(first + 2, income) do
+        if Price.fair(p, ours, withAmounts({}, purse, turnly), other) then return {price = price, lump = purse, turnly = turnly} end
+    end
+    return {price = price, short = true}
+end
+
 local function quoteQuickDeal(from, to, deal, mode, opts)
     local p, other = contextOf(from, to)
     if not p or not deal then return false, false end
@@ -498,6 +549,7 @@ function quickDeal(op, from, to, deal, mode, opts)
         return evaluate(p, give, get, other) == true
     end
     if op == "quote" then return quoteQuickDeal(from, to, deal, mode, opts) end
+    if op == "least" then return leastFor(from, to, deal) end
     -- The most it lends this person, nil without a limit.
     if op == "credit" then
         local p = contextOf(from, to)

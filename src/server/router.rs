@@ -129,6 +129,7 @@ fn answer(sh: &Shared, method: &str, target: &str, body: &mut Value) -> Option<V
         ("GET", "/map-search-buildings") => {
             ask(sh, |session| routes::map_search_buildings(session))
         }
+        ("GET", "/stat-sources") => ask(sh, |session| routes::stat_sources(session, target)),
         ("GET", "/reasoning") => ask(sh, |session| routes::reasoning(session, target)),
         // What one unit affords, asked one unit at a time because the
         // observation cannot afford to carry it for all of them. The viewer

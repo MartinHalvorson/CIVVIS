@@ -1404,39 +1404,44 @@ const st = {turn:187, players:[
   {id:4, civ:"Geneva", score:999, is_minor:true}, {id:5, civ:"Barbarians", score:999, is_barbarian:true},
 ], cities:[capital(0, 0), capital(1, 1), capital(0, 2), capital(2, 3), {is_capital:false, owner:2, original_owner:2}]};
 
-// Two lines: the turn, bar, time; then which civilization, how, played by whom.
+// Three lines: the turn, bar, time; then which civilization, how, "won by"; then the player.
 const line = watchedResultHeadline(st, [0], "Science victory");
 const said = line.replace(/<[^>]+>/g, "");
-check(said === "Turn 187 | 9.86s Rome - Science played by Agent0", `the headline reads ${said}`);
+check(said === "Turn 187 | 9.86s Rome - Science won by Agent0", `the headline reads ${said}`);
 check(line.startsWith('<strong class="winner-title"><span class="winner-turn"><span>Turn 187</span> <span class="winner-bar" aria-hidden="true">|</span> <span>9.86s</span></span> '),
   "the turn, the bar and the time are the first line, each its own part");
-check(line.endsWith('<span class="winner-who">Rome -</span> <span class="winner-kind">Science</span> <span class="winner-by"><small>played by</small> Agent0</span></strong>'), "who won it and how are the line under it");
+check(line.endsWith('<span class="winner-who">Rome -</span> <span class="winner-kind">Science</span> <small class="winner-by">won by</small> <span class="winner-names" style="--name-length:6"><span class="winner-name">Agent0</span></span></strong>'),
+  "who won it and how are the line under it, ending in won by, and the player is the next");
 check(!line.includes("✦"), "with a dash and no star");
 took = null;
 check(watchedResultHeadline(st, [0], "Science victory").includes('<span class="winner-turn">Turn 187</span> <span class="winner-who">'),
   "a game this page did not time says its turn, with no bar after it");
-check(watchedResultHeadline(st, [0, 1], "Science victory").replace(/<[^>]+>/g, "") === "Turn 187 Rome + Korea - Science played by Agent0 + Agent1", "a team is its civs, how, and its players in the same order");
+check(watchedResultHeadline(st, [0, 1], "Science victory").replace(/<[^>]+>/g, "") === "Turn 187 Rome + Korea - Science won by Agent0 + Agent1", "a team is its civs, how, and its players in the same order");
 const unnamed = {turn:9, players:[{id:0, civ:"<Rome>"}]};
 check(watchedResultHeadline(unnamed, [0], "Mercy Rule - Science").replace(/<[^>]+>/g, "") === "Turn 9 &lt;Rome&gt; - Mercy Rule - Science",
   "a table that names nobody says the civ, escaped, and a notation is kept whole");
 
-// The line under the title is the count alone; the menu under the table is what
-// can be done about it, in the operator's order.
-check(watchedResultCount() === '<span class="winner-countdown" id="respawn" role="timer"></span>', "the count stands alone");
+// The line under the title is the count, then Pause and the wait to its right;
+// the menu under the table is where to go from here, in the operator's order.
+const inOrder = (markup, parts) => parts.map(part => markup.indexOf(part)).every((at, i, all) => at > (i ? all[i - 1] : -1));
+const count = watchedResultCount();
+check(inOrder(count, ['<span class="winner-countdown" id="respawn" role="timer"></span>', 'class="primary winner-again" id="finale-pause" onclick="toggleSpecPause()"', ">Pause</button>", "[between games]"]),
+  `the line reads count, pause, wait: ${count}`);
 const won = {winner:0, last_civ_standing:null};
-const menu = watchedResultMenu(won, oneMoreTurnMarkup(won) + "[charts]");
-const parts = ['id="play-on-one-more-turn"', 'id="always-one-more-turn"', "[charts]", 'id="finale-new-game" onclick="startNewSimulation()"',
-  'id="finale-pause" onclick="toggleSpecPause()"', "[between games]"].map(part => menu.indexOf(part));
-check(parts.every((at, i) => at > (i ? parts[i - 1] : 0)), `the menu reads last civ standing, charts, new game, pause, wait: ${parts}`);
-// Always on is in Last civ standing's box, and in no button.
-check(/<span class="winner-playon-box[^>]*>\s*<button [^>]*>Last civ standing<small>\(continue playing\)<\/small><\/button><label class="winner-always"[^>]*><input [^>]*>Always on<\/label><\/span>/.test(menu), menu);
-// Gold: what happens next, and Pause.
+const menu = watchedResultMenu(won, "[charts]" + oneMoreTurnMarkup(won));
+check(inOrder(menu, ['id="finale-map" onclick="viewResultMap(true)"', ">View Map</button>", "[charts]", 'id="play-on-one-more-turn"', 'id="always-one-more-turn"',
+  'id="finale-new-game" onclick="startNewSimulation()"', ">Next Game</button></span>", 'id="finale-back" onclick="viewResultMap(false)"']),
+  `the menu reads view map, charts, play on, next game: ${menu}`);
+check(!menu.includes("finale-pause") && !menu.includes("[between games]"), "with no pause and no wait of its own");
+// Always on is in Play On's box, and in no button.
+check(/<span class="winner-playon-box[^>]*>\s*<button [^>]*>Play On:<small>Last Civ Standing<\/small><\/button><label class="winner-always"[^>]*><input [^>]*><span>Always on<\/span><\/label><\/span>/.test(menu), menu);
+// Gold: what happens next. Pause, over the table, is gold whichever that is.
 const golden = markup => [...markup.matchAll(/<(?:button|span) class="([^"]*)" id="([^"]*)"/g)].filter(([, names]) => names.split(" ").includes("primary")).map(([, , id]) => id).join();
-check(golden(menu) === "finale-new-game,finale-pause", `a new game is next: ${golden(menu)}`);
+check(golden(menu) === "finale-new-game" && golden(count) === "finale-pause", `the next game is next: ${golden(menu)}`);
 alwaysPlayOn = true;
-check(golden(watchedResultMenu(won, oneMoreTurnMarkup(won))) === "play-on-box,finale-pause", "left Always on, last civ standing is next");
+check(golden(watchedResultMenu(won, oneMoreTurnMarkup(won))) === "play-on-box", "left Always on, playing on is next");
 for (const end of [{winner:0, last_civ_standing:0}, {winner:null}])
-  check(golden(watchedResultMenu(end)) === "finale-new-game,finale-pause", "a last civilization and a draw have no further turn, so a new game is next");
+  check(golden(watchedResultMenu(end)) === "finale-new-game", "a last civilization and a draw have no further turn, so the next game is next");
 alwaysPlayOn = false;
 
 // The table.
@@ -1502,8 +1507,8 @@ console.log("final standings checks passed");
 """
 
 
-class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
-    """A watched game's result card: two lines, the count and its Pause, the standings.
+class AWatchedResultReadsThreeLinesThenTheFinalStandings(unittest.TestCase):
+    """A watched game's result card: three lines, the count and its Pause, the standings.
 
     Operator 2026-11-26: "on the final civvis game screen, at top is turn.
     remove the word "victory". lets just go civ <star symbol> "Science" or
@@ -1525,8 +1530,14 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
     more turn box", "make the table text a tad larger and more readable", and
     of the second line "victory type - Civ (small text: played by) Player".
     Operator 2026-12-26: "swap win screen order to civ - victory type (rather
-    than the reverse)". A played game's card keeps its Victory or Defeat, its
-    "wins" and its verdict.
+    than the reverse)". Operator 2026-12-30: "move the end game pause button up
+    to the right of the time countdown", the time select "to the right" of it,
+    "change new game to next game", "change last civ standing to: Play On: /n
+    Last Civ Standing", "shorten the width of the always on check box", "have
+    the bottom button be: View Map, Charts, Play On, Next Game", "have the
+    player name all on one line too. "played by" will be the last words of the
+    previous line", "can change wording to "won by" actually". A played game's
+    card keeps its Victory or Defeat, its "wins" and its verdict.
     """
 
     def setUp(self):
@@ -1549,10 +1560,10 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
         result = self.app[self.app.index("      const headline = SPEC ? "):self.app.index("      recordSimulationResult(st, signature, winnerIds);")]
         self.assertNotIn('id="respawn"', result)
         self.assertEqual(final_standings_block().count('id="respawn"'), 1)
-        # Under the table the menu: Last civ standing, Charts, then what every
+        # Under the table the menu: Charts and Play On between what every
         # watched result has (watchedResultMenu, checked in node above).
-        self.assertIn("? watchedResultMenu(st, `${oneMoreTurn}${gameStatsButton(st)}`)\n", self.app)
-        # The wait between games is in the watched card's menu, so only a
+        self.assertIn("? watchedResultMenu(st, `${gameStatsButton(st)}${oneMoreTurn}`)\n", self.app)
+        # The wait between games is beside the watched card's count, so only a
         # played card has it at the foot.
         self.assertIn('        ${SPEC ? "" : finaleCountdownChoiceMarkup()}\n', result)
         self.assertIn("        ${winnerActions}\n", result)
@@ -1592,14 +1603,14 @@ const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({a
 (async () => {
   let p = page();
   check(!p.on() && !p.playsOnByItself(won), "it starts off");
-  check(p.alwaysPlayOnMarkup().includes(">Always on</label>") && !p.alwaysPlayOnMarkup().includes(" checked"), "and its box is empty");
+  check(p.alwaysPlayOnMarkup().includes("><span>Always on</span></label>") && !p.alwaysPlayOnMarkup().includes(" checked"), "and its box is empty");
   p.syncAlwaysPlayOn(says(false));
   check(sent.length === 0, "a visitor who never ticked it says nothing");
   // Ticked: kept in this browser, told to the server, and the count's words change at once.
   let told; answer = () => new Promise(done => { told = done; });
   const telling = p.chooseAlwaysPlayOn(true);
   check(p.playsOnByItself(won) && painted === 1 && kept.get("civvis-always-one-more-turn") === "1", "ticked");
-  check(next() === "play-on-box", "the gold is on Last civ standing at once");
+  check(next() === "play-on-box", "the gold is on Play On at once");
   check(held.has("nukes") && hudDrawn === 1, "and NUK is on the standings at once");
   check(JSON.stringify(sent) === '[["/pace",{"always_play_on":true}]]', JSON.stringify(sent));
   p.syncAlwaysPlayOn(says(false));
@@ -1616,7 +1627,7 @@ const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({a
   box = {checked: true}; await new Promise(done => setTimeout(done));
   p.syncAlwaysPlayOn(says(false));
   check(!p.on() && box.checked === false && sent.length === 1, "the server's setting is the one shown");
-  check(next() === "finale-new-game", "and the gold goes back to New game");
+  check(next() === "finale-new-game", "and the gold goes back to Next Game");
   check(!held.has("nukes") && hudDrawn === 2, "and NUK gives way for room again");
   p.syncAlwaysPlayOn({server_instance: 1});
   check(!p.on(), "a state that does not say changes nothing");
@@ -1692,23 +1703,64 @@ console.log(JSON.stringify(out));
         band = "  #winner:has(.game-stats) .winner-turn:has(.winner-bar) { grid-template-columns: auto auto minmax(0, 1fr); }\n"
         for rule in (centred, band):
             self.assertEqual(self.page.count(rule), 1, rule)
-        self.assertIn("  .winner-by small { color: #cbd3ce; font-size: .58em; white-space: nowrap; }\n", self.page)
-        # The count keeps its height when it reads Game paused, and Pause its
-        # width when it reads Unpause, so nothing moves under the pointer.
+        self.assertIn("  .winner-title .winner-by { color: #cbd3ce; font-size: .58em; white-space: nowrap; }\n", self.page)
+        # The player's name is a line of its own and never broken: a long one
+        # is set smaller, on the arena's card by that card's own width.
+        names = self.page[self.page.index("  .winner-title .winner-names {"):]
+        self.assertIn("display: block;", names[:names.index("}")])
+        self.assertIn("/ var(--name-length, 1) /", names[:names.index("}")])
+        self.assertIn("  .winner-name { white-space: nowrap; }\n", self.page)
+        self.assertIn("    --name-room: calc(var(--card-width) - 54px);\n    width: var(--card-width);\n", self.page)
+        # The count keeps its height when it reads Game paused, Pause its width
+        # when it reads Unpause, and its place whatever the count reads (the
+        # two sides share the rest evenly), so nothing moves under the pointer.
         # Gold is a colour alone: the words are one size with it or without.
-        for rule in ("  .winner-content > .winner-countdown { min-height: 30px; margin-top: 12px; }\n",
-                     "  .winner-actions-sim > #finale-pause { min-width: 112px; }\n",
+        for rule in ("  .winner-next > .winner-countdown { min-height: 30px; }\n",
+                     "  .winner-next > :is(.winner-countdown, .winner-countdown-choice) { flex: 1 0 0; min-width: max-content; }\n",
+                     "  .winner-next > .winner-again { min-width: 112px; min-height: 38px; padding-block: 5px; }\n",
+                     # A word to a line, so the tick box's end is narrow.
+                     "  .winner-always span { width: min-content; }\n",
                      "    font-size: var(--type-control); font-weight: 750; letter-spacing: .03em; text-transform: none;\n"):
             self.assertEqual(self.page.count(rule), 1, rule)
         # With the charts open the verdict folds into a band: the title and
-        # the count, the menu on a line of its own until there is room for all
-        # three on one; and the standings give way to the charts.
+        # the count, the menu on a line of its own until there is room for it
+        # under the count; and the standings give way to the charts.
         two = '      "title   count"\n      "actions actions"\n      "stats   stats";\n'
-        one = '        "title count actions"\n        "stats stats stats";\n'
+        one = '        "title count"\n        "title actions"\n        "stats stats";\n'
         self.assertLess(self.page.index(two), self.page.index(one))
-        self.assertIn("  @container winner-stats (min-width: 1500px) {\n", self.page)
+        self.assertIn("  @container winner-stats (min-width: 1300px) {\n", self.page)
         self.assertIn("  #winner:has(.game-stats) .winner-content > .final-standings { display: none; }\n", self.page)
         self.assertNotIn('"kicker mark   title  verdict count actions"', self.page)
+
+    def test_view_map_puts_the_card_away_and_holds_the_result(self):
+        """Operator, 2026-12-30: "have the bottom button be: View Map, ...". The
+        count is held while the map is looked over, as it is for the charts, and
+        only a hold View Map made is let go on the way back."""
+        standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        block = standings[standings.index("let resultMapHeld = false;"):standings.index("// Play On, with its Always on inside the same box.")]
+        script = r"""
+const names = new Set(), focused = [];
+let content = {classList: {contains: name => names.has(name), toggle: (name, on) => { on ? names.add(name) : names.delete(name); }}};
+const document = {querySelector: () => content, getElementById: id => ({focus: () => focused.push(id)})};
+let SPEC = true, specPaused = false, presses = 0;
+const toggleSpecPause = () => { specPaused = !specPaused; presses++; };
+""" + block + r"""
+const at = () => [names.has("viewing-map"), specPaused, presses];
+const out = [];
+viewResultMap(true); out.push(at()); viewResultMap(true); out.push(at());
+viewResultMap(false); out.push(at()); viewResultMap(false); out.push(at());
+specPaused = true; viewResultMap(true); viewResultMap(false); out.push(at());   // paused by hand
+content = null; viewResultMap(true); out.push(at());
+console.log(JSON.stringify([out, focused]));
+"""
+        run = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(json.loads(run.stdout), [
+            [[True, True, 1], [True, True, 1], [False, False, 2], [False, False, 2], [False, True, 2], [False, True, 2]],
+            ["finale-back", "finale-map", "finale-back", "finale-map"]])
+        # All of the card gives way to the one button that brings it back.
+        self.assertIn("  #winner .viewing-map > :not(#finale-back) { display: none; }\n", self.page)
+        self.assertIn("  #finale-back { display: none; }\n", self.page)
 
     def test_the_card_is_as_wide_as_the_standings_need(self):
         wide = self.page.index("  #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {\n")
@@ -2966,9 +3018,32 @@ class ThePlayScreenSaysWhatIsSo(unittest.TestCase):
     def test_a_deal_says_what_its_numbers_are(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         deals = app[app.index("function drawQuickDeals()"):]
+        card = deals[deals.index("function quickDealCard("):]
+        card = card[:card.index("\n}\n")]
         deals = deals[:deals.index("\n}\n")]
-        self.assertIn("gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}", deals)
+        self.assertIn("gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}", card)
         self.assertEqual(deals.count("the best for you first"), 1)
+
+    def test_quick_deals_shows_all_the_rivals_would_sell(self):
+        """What both gain by, what is dearer than that, what is out of reach, and what has no price."""
+        app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        moments = (ASSETS / "app_moments.js").read_text(encoding="utf-8")
+
+        def function(source, name):
+            block = source[source.index(f"function {name}("):]
+            return block[:block.index("\n}\n") + 3]
+
+        parts = moments[moments.index("const DEAL_PARTS = ["):]
+        block = parts[:parts.index("\n];\n") + 4]
+        for name in ("workKindWords", "dealsByPart", "dealCityName", "askedGoods", "askingPriceCard",
+                     "pricelessLines", "listInWords"):
+            block += function(moments, name)
+        for name in ("tradeItemIcon", "dealTerms", "drawQuickDeals", "quickDealCard"):
+            block += function(app, name)
+        done = subprocess.run([NODE, "-e", QUICK_DEAL_SCENARIOS.replace("__BLOCK__", block)],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("quick deals checks passed", done.stdout)
 
     def test_the_words(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
@@ -2986,6 +3061,63 @@ class ThePlayScreenSaysWhatIsSo(unittest.TestCase):
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr.strip())
         self.assertIn("play screen checks passed", done.stdout)
+
+
+QUICK_DEAL_SCENARIOS = r"""
+const assert = require("node:assert/strict");
+const RESOURCE_PICTOGRAM = {}, tradeBusy = false;
+let tradeFilter = "all", state = null;
+const titleCase = text => String(text).replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase());
+const compactStat = String, exactStat = value => Math.round(value).toLocaleString("en-US");
+const nodes = {};
+const document = {
+  getElementById: id => nodes[id] ||= {innerHTML: "", textContent: "", classList: {contains: () => true}},
+  querySelectorAll: () => [],
+};
+__BLOCK__
+const market = [
+  {partner: 1, category: "luxury", item: "silk", direction: "sell", my_value: 60, partner_value: 60,
+    offer: {resources: {silk: 1}}, request: {gold: 84}},
+  {partner: 1, category: "luxury", item: "wine", direction: "buy", my_value: 40, partner_value: 40,
+    offer: {gold: 90}, request: {resources: {wine: 1}}},
+];
+const ask = (category, item, asking, price, worth, request, more = {}) =>
+  ({partner: 1, category, item, asking, worth, request, ...(price ? {price, offer: {gold: price}} : {}), ...more});
+const prices = [
+  ask("luxury", "wine", "open", 25, 145, {resources: {wine: 1}}),
+  ask("strategic", "iron", "open", 201, 24, {resources: {iron: 10}}),
+  ask("city", "7", "short", 2345, 1900, {cities: [7]}, {short: 1845}),
+  ask("great_work", "music", "waits", 150, 170, {great_works: {music: 1}}, {why: "You have no free slot for it"}),
+  ask("city", "6", "never", 0, 3000, {cities: [6]}, {why: "A capital changes hands in no trade"}),
+];
+state = {quick_deals: market, asking_prices: prices, me: {gold: 500}, players: [{civ: "Rome"}, {civ: "France"}],
+  cities: [{id: 6, name: "Paris"}, {id: 7, name: "Lyon"}]};
+const items = part => part.map(row => row.deal.item);
+let parts = dealsByPart();
+// The market's own price for the Wine makes room for the lower one.
+assert.deepEqual(items(parts.fair), ["wine", "silk"]);
+assert.equal(parts.fair[0].list, "asking_prices");
+assert.deepEqual([items(parts.dear), items(parts.later), items(parts.never)], [["iron"], ["music", "7"], ["6"]]);
+assert.deepEqual(Object.values(dealsByPart("sell")).map(part => part.length), [1, 0, 0, 0]);
+assert.deepEqual(Object.values(dealsByPart("buy")).map(part => part.length), [1, 1, 2, 1]);
+assert.deepEqual(Object.values(dealsByPart("city")).map(part => part.length), [0, 0, 1, 1]);
+drawQuickDeals();
+const list = nodes.tradelist.innerHTML, at = words => { assert.ok(list.includes(words), words); return list.indexOf(words); };
+assert.ok(at("Buy Wine") < at("Sell Silk") && at("Sell Silk") < at("Also for sale") && at("Also for sale") < at("Buy 10 Iron"));
+assert.ok(at("Out of reach for now") < at("Buy Lyon") && at("Buy Lyon") < at("Not for sale at any price"));
+at("asks 2,345 Gold"); at("You are 1,845 Gold short"); at("You have no free slot for it"); at("🏙 Lyon");
+at("<b>Paris</b> · France · A capital changes hands in no trade");
+assert.equal(list.split("<button").length - 1, 3, "only what can be signed has a button");
+at("acceptQuickDeal(1, 'asking_prices')"); at("acceptQuickDeal(0)");
+assert.equal(nodes.tradecount.textContent, "2 good for both, the best for you first · 3 more at their price");
+// A server from before the prices, and a table where no Gold changes hands.
+state.asking_prices = undefined;
+assert.deepEqual(items(dealsByPart().fair), ["silk", "wine"]);
+state.asking_prices = []; state.quick_deals = [];
+drawQuickDeals();
+assert.match(nodes.tradelist.innerHTML, /No deal that both sides would gain by right now/);
+console.log("quick deals checks passed");
+"""
 
 
 EVENT_LOG_SCENARIOS = r"""

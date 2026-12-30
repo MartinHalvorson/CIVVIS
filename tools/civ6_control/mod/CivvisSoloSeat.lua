@@ -634,10 +634,16 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				first, struck = ticket, shot;
 			end
 		end
-		if struck == nil then return; end
-		CivvisFrames.finishStrike(first);
-		if struck.city_blow_at == nil and fight.target ~= nil and UnitManager.GetUnit(fight.victim, fight.target) == nil then
-			CivvisFrames.releaseKilledTarget(struck.turn, struck.x, struck.y);
+		if struck ~= nil then CivvisFrames.finishStrike(first); end
+		if fight.target == nil or (struck ~= nil and struck.city_blow_at ~= nil) then return; end
+		-- Nobody else's shot at the plot of a killed unit is fired any more. Two Archers at
+		-- one barbarian held their rival for 4 s (Windows, 2026-12-30, turn 109): the core
+		-- knew it was dead, but here it still stood with 21 health. A melee unit has no
+		-- shot of its own, so for its kill the plot is the one where the body still stands.
+		local body = UnitManager.GetUnit(fight.victim, fight.target);
+		if body == nil or fight.killed == true then
+			local at = struck or (body ~= nil and { x = body:GetX(), y = body:GetY() });
+			if at then CivvisFrames.releaseKilledTarget(turn, at.x, at.y); end
 		end
 	end
 end
