@@ -59,6 +59,14 @@
         },
         {
           "@type": "Question",
+          "name": "What difficulty should I pick for my first game against CIVVIS?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Because CIVVIS executes coordinated victory plans instead of relying on huge handicaps, start with Lv 4 (Prince) - No bonuses under Advanced Setup → CIVVIS bonuses for a true zero-cheat first match (even if you usually beat stock Emperor–Deity), then step up through King, Emperor, Immortal, Deity, or Deity+2 as desired."
+          }
+        },
+        {
+          "@type": "Question",
           "name": "Which Civilization VI rulesets, expansions, and platforms work?",
           "acceptedAnswer": {
             "@type": "Answer",
@@ -71,6 +79,22 @@
           "acceptedAnswer": {
             "@type": "Answer",
             "text": "UI mods such as Quick Deals, Detailed Map Tacks, and Extended Policy Cards work alongside CIVVIS. Avoid stacking two major AI overhauls at once (disable RomanHoliday’s AI Rework / RHAI, Real Strategy, or AI+)."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What do CIVVIS ready, CIVVIS active, CIVVIS partial, and CIVVIS stopped mean in Reports?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Under Reports → Global, CIVVIS ready appears on turn 1 before the first computer turn finishes; CIVVIS active confirms the built-in engine is issuing orders; CIVVIS partial means one opponent briefly fell back for a turn while others keep running CIVVIS; and if CIVVIS stopped appears, reload your save to restart the built-in engine."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Turns feel slow late game or HUD flashes between turns — what should I change?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Version 17+ ends opponent turns without map flicker or opponent unit sounds and spreads late-game scans to avoid freezes. On large maps, enable Faster CIVVIS turns and/or Hide HUD between turns in Advanced Setup, or use the optional desktop app in Gathering Storm."
           }
         },
         {
@@ -1350,12 +1374,12 @@
           <table class="bt-bonus-tbl">
             <thead>
               <tr>
-                <th scope="col">CIVVIS bonuses option</th>
-                <th scope="col" class="is-num">Sci / Cul / Faith</th>
-                <th scope="col" class="is-num">Prod / Gold</th>
-                <th scope="col" class="is-num">Unit XP</th>
-                <th scope="col" class="is-num">Combat</th>
-                <th scope="col">Extra starting units &amp; notes</th>
+                <th scope="col" title="Choice under Single Player → Advanced Setup → CIVVIS bonuses">CIVVIS bonuses option</th>
+                <th scope="col" class="is-num" title="Bonus percentage applied to AI Science, Culture, and Faith yields">Sci / Cul / Faith</th>
+                <th scope="col" class="is-num" title="Bonus percentage applied to AI Production and Gold yields">Prod / Gold</th>
+                <th scope="col" class="is-num" title="Bonus combat experience percentage gained by AI units">Unit XP</th>
+                <th scope="col" class="is-num" title="Flat Combat Strength bonus granted to AI units in battle">Combat</th>
+                <th scope="col" title="Bonus starting Warriors, Builders, and Settlers granted to AI civilizations on turn 1">Extra starting units &amp; notes</th>
               </tr>
             </thead>
             <tbody>
@@ -1427,12 +1451,14 @@
           </table>
         </div>
         <p class="bt-bonus-note">Lv 1 (Settler) &#8211; Lv 3 (Warlord) also give 0% AI bonuses. In Standard Rules, tiers from stock Prince up also include tech and civic boosts.</p>
+        <p class="bt-bonus-note"><b>Which difficulty should I pick first?</b> Because CIVVIS commits to real victory paths instead of relying purely on huge handicaps, try <b>Lv 4 (Prince) - No bonuses</b> first (even if you normally beat Emperor&#8211;Deity), then step up toward King, Deity, or Deity+2.</p>
       </details>
       <details class="bt-ai-help" id="faq">
-        <summary title="Expand answers on LLM/offline myths, fair play, rulesets, mod compatibility, and Reports statuses">Quick troubleshooting &amp; FAQ</summary>
+        <summary title="Expand answers on LLM/offline myths, fair play, first-game difficulty, rulesets, mod compatibility, and Reports statuses">Quick troubleshooting &amp; FAQ</summary>
         <ul class="bt-list">
           <li><b>Is this an LLM (like ChatGPT)? Does it need internet?</b> No — CIVVIS is a fast, deterministic game-strategy engine built directly into the mod. It needs no API keys, no cloud calls, no internet connection, and no account, and never alters base game files.</li>
           <li><b>Do CIVVIS AI opponents cheat or get extra bonuses?</b> No — every CIVVIS opponent obeys full fog of war and normal Civ VI rules with zero undocumented cheats. By default, <b>CIVVIS bonuses</b> matches your game difficulty; to remove even Civ VI&#8217;s built-in Prince AI yields (+8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP), pick <b>Lv 4 (Prince) - No bonuses</b> under <b>Advanced Setup → CIVVIS bonuses</b> (see the <a href="#bonus-levels">bonus table above</a>).</li>
+          <li><b>What difficulty should I pick for my first game?</b> Because CIVVIS executes coordinated victory plans instead of relying on huge handicaps, start with <b>Lv 4 (Prince) - No bonuses</b> under <b>Advanced Setup → CIVVIS bonuses</b> for a true zero-cheat first match (even if you usually beat stock Emperor&#8211;Deity), then step up through King&#8211;Deity+2 as desired.</li>
           <li><b>Which rulesets, expansions &amp; game modes work?</b> The Steam Workshop mod runs inside Civ VI on <b>Windows, macOS, and Linux / Steam Deck</b> with <b>Standard Rules</b>, <b>Rise and Fall</b>, and <b>Gathering Storm</b> (no expansion required — only the optional desktop app below requires Apple silicon Mac or 64-bit Windows with Gathering Storm). Official game modes such as Barbarian Clans, Secret Societies, Heroes &amp; Legends, and Monopolies work alongside CIVVIS; scenarios and the tutorial keep stock AI.</li>
           <li><b>Missing Choose AI menu?</b> Open <b>Additional Content → Mods</b> from Civ VI&#8217;s main menu, confirm <b>CIVVIS AI fix</b> is enabled, and start a standard ruleset game (scenarios and the tutorial keep stock AI).</li>
           <li><b>Existing saves &amp; switching back:</b> Start a new game to play with CIVVIS AI fix and keep the mod enabled when reloading that save — Workshop updates are tested so existing CIVVIS saves keep loading cleanly. To play a regular Firaxis game later without unsubscribing, pick <b>Firaxis (original AI)</b> under <b>Choose AI</b>.</li>
@@ -1476,10 +1502,10 @@
         <table class="bt-cmp">
           <thead>
             <tr>
-              <th scope="col">Feature</th>
-              <th scope="col">Stock Firaxis AI</th>
-              <th scope="col">Weight-tweak AI mods (RomanHoliday&#8217;s AI Rework / RHAI, Real Strategy, AI+)</th>
-              <th scope="col" class="is-civvis">CIVVIS AI fix</th>
+              <th scope="col" title="Aspect of Civilization VI AI gameplay and player experience compared">Feature</th>
+              <th scope="col" title="Civilization VI&#8217;s unmodded built-in computer opponent AI">Stock Firaxis AI</th>
+              <th scope="col" title="Traditional AI mods that tune Firaxis&#8217;s built-in database priority weights without replacing the turn planner">Weight-tweak AI mods (RomanHoliday&#8217;s AI Rework / RHAI, Real Strategy, AI+)</th>
+              <th scope="col" class="is-civvis" title="CIVVIS&#8217;s own deterministic custom AI engine compiled offline into the free Steam Workshop mod">CIVVIS AI fix</th>
             </tr>
           </thead>
           <tbody>

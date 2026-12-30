@@ -235,6 +235,8 @@ class RivalsBuild(unittest.TestCase):
             "TouristTrap",
             "ProdMaxxer",
             "without map flicker or opponent unit sounds",
+            "First-game tip:",
+            "step up toward King–Deity+2",
         ):
             self.assertIn(essential, options)
         modinfo = (rivals.SOURCE / rivals.MANIFEST).read_text(encoding="utf-8")
