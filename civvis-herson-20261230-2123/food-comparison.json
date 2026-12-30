@@ -1,0 +1,342 @@
+{
+ "summary": {
+  "games": 43,
+  "frames": 9495,
+  "original_orders": 285,
+  "alternative_orders": 285,
+  "diff": 4,
+  "changed": 4,
+  "first_route": 4,
+  "route_frame": 4
+ },
+ "records": [
+  {
+   "tag": "civvis-20261223T093630Z",
+   "lane": "religious",
+   "idx": 183,
+   "t": 76,
+   "f": 0,
+   "baseline": {
+    "uid": 1703955,
+    "x": 18,
+    "y": 39,
+    "at": [
+     21,
+     37
+    ],
+    "city": "St. Petersburg",
+    "home": true,
+    "to": "Novgorod",
+    "pop": 6,
+    "housing": 9,
+    "war": true,
+    "pay": {
+     "culture": 0,
+     "faith": 0,
+     "food": 3,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "actual": true,
+    "verified": true,
+    "gone": 0
+   },
+   "candidate": {
+    "uid": 1703955,
+    "x": 9,
+    "y": 15,
+    "at": [
+     21,
+     37
+    ],
+    "city": "St. Petersburg",
+    "home": false,
+    "to": null,
+    "pop": 6,
+    "housing": 9,
+    "war": true,
+    "pay": {
+     "culture": 4,
+     "faith": 1,
+     "food": 0,
+     "gold": 4,
+     "production": 0,
+     "science": 2
+    },
+    "actual": false,
+    "verified": null,
+    "gone": null
+   }
+  },
+  {
+   "tag": "civvis-t12-20261224T203545Z",
+   "lane": "science",
+   "idx": 185,
+   "t": 85,
+   "f": 0,
+   "baseline": {
+    "uid": 1441803,
+    "x": 57,
+    "y": 13,
+    "at": [
+     57,
+     17
+    ],
+    "city": "Liverpool",
+    "home": true,
+    "to": "London",
+    "pop": 6,
+    "housing": 8,
+    "war": false,
+    "pay": {
+     "culture": 0,
+     "faith": 0,
+     "food": 4,
+     "gold": 0,
+     "production": 2,
+     "science": 0
+    },
+    "actual": true,
+    "verified": true,
+    "gone": 0
+   },
+   "candidate": {
+    "uid": 1441803,
+    "x": 54,
+    "y": 15,
+    "at": [
+     57,
+     17
+    ],
+    "city": "Liverpool",
+    "home": true,
+    "to": "Bristol",
+    "pop": 6,
+    "housing": 8,
+    "war": false,
+    "pay": {
+     "culture": 0,
+     "faith": 0,
+     "food": 2,
+     "gold": 0,
+     "production": 3,
+     "science": 0
+    },
+    "actual": false,
+    "verified": null,
+    "gone": null
+   }
+  },
+  {
+   "tag": "civvis-t12-20261228T052321Z",
+   "lane": "diplomatic",
+   "idx": 206,
+   "t": 94,
+   "f": 0,
+   "baseline": {
+    "uid": 983049,
+    "x": 62,
+    "y": 18,
+    "at": [
+     61,
+     37
+    ],
+    "city": "Ottawa",
+    "home": false,
+    "to": null,
+    "pop": 6,
+    "housing": 10,
+    "war": false,
+    "pay": {
+     "culture": 1,
+     "faith": 0,
+     "food": 1,
+     "gold": 3,
+     "production": 0,
+     "science": 2
+    },
+    "actual": true,
+    "verified": true,
+    "gone": 0
+   },
+   "candidate": {
+    "uid": 983049,
+    "x": 65,
+    "y": 20,
+    "at": [
+     61,
+     37
+    ],
+    "city": "Ottawa",
+    "home": false,
+    "to": null,
+    "pop": 6,
+    "housing": 10,
+    "war": false,
+    "pay": {
+     "culture": 1,
+     "faith": 0,
+     "food": 0,
+     "gold": 6,
+     "production": 1,
+     "science": 2
+    },
+    "actual": false,
+    "verified": null,
+    "gone": null
+   }
+  },
+  {
+   "tag": "civvis-t12-20261228T195514Z",
+   "lane": "diplomatic",
+   "idx": 202,
+   "t": 96,
+   "f": 0,
+   "baseline": {
+    "uid": 1245192,
+    "x": 64,
+    "y": 39,
+    "at": [
+     52,
+     34
+    ],
+    "city": "Moscow",
+    "home": false,
+    "to": null,
+    "pop": 6,
+    "housing": 10,
+    "war": true,
+    "pay": {
+     "culture": 4,
+     "faith": 0,
+     "food": 1,
+     "gold": 8,
+     "production": 1,
+     "science": 5
+    },
+    "actual": false,
+    "verified": null,
+    "gone": null
+   },
+   "candidate": {
+    "uid": 1245192,
+    "x": 62,
+    "y": 36,
+    "at": [
+     52,
+     34
+    ],
+    "city": "Moscow",
+    "home": false,
+    "to": null,
+    "pop": 6,
+    "housing": 10,
+    "war": true,
+    "pay": {
+     "culture": 3,
+     "faith": 1,
+     "food": 0,
+     "gold": 8,
+     "production": 2,
+     "science": 5
+    },
+    "actual": true,
+    "verified": true,
+    "gone": 0
+   }
+  }
+ ],
+ "changed": [
+  [
+   "civvis-20261223T093630Z",
+   183,
+   76,
+   0,
+   [
+    [
+     1703955,
+     18,
+     39
+    ]
+   ],
+   [
+    [
+     1703955,
+     9,
+     15
+    ]
+   ]
+  ],
+  [
+   "civvis-t12-20261224T203545Z",
+   185,
+   85,
+   0,
+   [
+    [
+     1441803,
+     57,
+     13
+    ]
+   ],
+   [
+    [
+     1441803,
+     54,
+     15
+    ]
+   ]
+  ],
+  [
+   "civvis-t12-20261228T052321Z",
+   206,
+   94,
+   0,
+   [
+    [
+     983049,
+     62,
+     18
+    ],
+    [
+     3145742,
+     62,
+     33
+    ]
+   ],
+   [
+    [
+     983049,
+     65,
+     20
+    ],
+    [
+     3145742,
+     62,
+     33
+    ]
+   ]
+  ],
+  [
+   "civvis-t12-20261228T195514Z",
+   202,
+   96,
+   0,
+   [
+    [
+     1245192,
+     64,
+     39
+    ]
+   ],
+   [
+    [
+     1245192,
+     62,
+     36
+    ]
+   ]
+  ]
+ ]
+}

@@ -1,7 +1,7 @@
 import collections as C,statistics as S
 from replay import *
 from read import hs
-names={'guarded':None,'gold':'early-route-feeds-production','food':'trade-growth-to-district'}
+names={'guarded':None,'decision':None,'gold':'early-route-feeds-production','food':'trade-growth-to-district'}
 def verify(log):
  with open(log)as f:
   r=next(json.loads(l)for l in f if l.startswith('{') and '"genome"'in l)
@@ -21,13 +21,13 @@ def departure(route,state):
 def match(label,partial=False):
  stats=C.Counter()
  records=[];changed=[];examples=[]
- selected=cases if label=='guarded' else [q for q in cases if q['label']in ('study','later','latest')]
+ selected=cases if label in ('guarded','decision') else [q for q in cases if q['label']in ('study','later','latest')]
  for q in selected:
   tag=q['tag']
   if partial and not (Path(label)/(tag+'.jsonl.gz')).exists():continue
   a,b=load('plain',q),load(label,q)
   x=verify(Path('plain')/(tag+'.log'));y=verify(Path(label)/(tag+'.log'))
-  assert (x==y if label=='guarded'else x==y|{names[label]} and names[label]not in y)
+  assert (x==y if label in ('guarded','decision')else x==y|{names[label]} and names[label]not in y)
   assert len(a)==len(b)
   indices={}
   stats['games']+=1;stats['frames']+=len(a)
@@ -65,7 +65,7 @@ def match(label,partial=False):
   assert not indices
  print(label,dict(stats),len(records))
  print(C.Counter((bool(r['baseline']),bool(r['candidate']))for r in records))
- if label=='guarded':
+ if label in ('guarded','decision'):
   for r in records[:25]:
    def show(z):return (z['city'],z['to'] or (z['x'],z['y']),z['gone'],(z['pay']['food'],z['pay']['production'])if z['pay']else None)if z else '-'
    print(r['tag'][-15:],r['t'],r['f'],show(r['baseline']),show(r['candidate']))
