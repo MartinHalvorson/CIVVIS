@@ -930,6 +930,9 @@ local function press(open, waking)
 	if open.asked ~= nil or open.prepared ~= nil or leaving(open) then return; end
 	if not waking then
 		if X.CivvisSoloHandoff and X.CivvisSoloHandoff ~= open then return; end
+		if not open.presses then
+			open.revealed = PlayerTypes ~= nil and Game.GetLocalObserver ~= nil and Game.GetLocalObserver() == PlayerTypes.OBSERVER;
+		end
 		-- A turn may still be active after a successful round trip.
 		-- Retry once without muting, only if this UI saw the return and
 		-- the person has both the map and control again. A lost change
@@ -1726,8 +1729,8 @@ local since, seat, peeked, pulsed, drawn = nil, nil, 0, 0, 0;
 -- Civ VI's End Turn button names every *person* it is waiting for, and a rival CIVVIS
 -- plays is marked as one for its turn: WAITING FOR JOHN CURTIN, met or not
 -- (ActionPanel.lua:777, `SetEndTurnWaiting`). With no other person in the game the
--- button says PLEASE WAIT, so it says that here. The panel has no wildcard include and
--- a Mod can replace it, so its words are put right and its file is left alone.
+-- button says PLEASE WAIT, so it says that here. A Mod can replace the panel, so its words
+-- are put right and its file is left alone.
 local function quietButton(open)
 	if GameConfiguration.IsAnyMultiplayer() then return; end
 	local me = type(open) == "table" and open.person or home();
@@ -1751,6 +1754,10 @@ local function quietButton(open)
 			button:SetToolTipString(message);
 		end
 	end
+end
+-- The panel calls this as soon as it has named somebody (ToolTipLoader_CivvisProduction.lua).
+X.CivvisSoloWaiting = function()
+	if X.CivvisSoloMark == thisMark then quietButton(X.CivvisSoloOpen); end
 end
 ContextPtr:SetUpdate(function(dt)
 	-- Load Game can replace the shared turn before this context shuts down.

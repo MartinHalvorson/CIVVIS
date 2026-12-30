@@ -45,6 +45,24 @@ if (panel == "CityPanel" or panel == "UnitPanel") and not CivvisSelectionListeni
 	end);
 end
 
+-- ActionPanel.lua:778 names the rival whose turn it is, met or not, and
+-- CivvisSoloMark.lua puts the words right on its next update. Civ VI
+-- Access reads the button out as soon as the panel has refreshed
+-- (ActionPanel_CAI.lua:481), so put them right before that.
+if panel == "ActionPanel" and not CivvisWaitListening then
+	CivvisWaitListening = true;
+	local shipped;
+	LuaEvents.CivvisSoloPlaying.Add(function()
+		if shipped or type(SetEndTurnWaiting) ~= "function" then return; end
+		shipped = SetEndTurnWaiting;
+		function SetEndTurnWaiting(...)
+			shipped(...);
+			local quiet = ExposedMembers.CivvisSoloWaiting;
+			if quiet then pcall(quiet); end
+		end
+	end);
+end
+
 -- ProductionPanel.lua:1568,1829 refreshes on each player change. With
 -- no city selected, even a hidden panel plays Production_Panel_Closed
 -- and starts a dismissal animation (Close, line 573). ToolTipHelper.lua

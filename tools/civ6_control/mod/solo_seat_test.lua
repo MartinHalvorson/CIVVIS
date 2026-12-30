@@ -1117,6 +1117,59 @@ for _, embedded in ipairs({true, false}) do
 	end
 end
 
+-- A cheat menu's Reveal All, or a spectator: the person watches as the observer. The switch gives them that view back, and
+-- nobody else's. Without one the observer is never set by itself: that made Civ VI publish the map twice.
+for _, case in ipairs({{watch=0}, {watch=1000}, {watch=3}, {watch=1000, covered=true}, {watch=0, covered=true}}) do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	h.shared.PlayerTypes = {OBSERVER=1000}
+	fire(h.hooks.loaded); h.toFirst()
+	local open, back = h.X.CivvisSoloOpen, case.watch == 1000 and 1000 or 0
+	h.observer = case.watch
+	h.agent.UI.RequestAction("end")
+	for _ = 1, 15 do h.frame(.05); if open.prepared then break end end
+	assert(open.paired and h.localPlayer == 0 and h.observer == back, "observer " .. h.observer .. " after watching as " .. case.watch)
+	assert((h.pins or 0) == (back == 1000 and 1 or 0))
+	if case.covered then
+		h.observer, h.localPlayer, open.borrowed = 1, 1, true
+		h.X.CivvisSoloRelease(open)
+		assert(h.localPlayer == 0 and h.observer == back)
+	end
+end
+
+-- The End Turn button never says whose turn it is, not even between two frames: a screen reader speaks it at once.
+do
+	local h = game(0, {embedded=true, lineup="site", changes=true})
+	local function control()
+		local c = {}
+		function c:SetText(text) self.text = text end
+		function c:GetText() return self.text end
+		function c:SetToolTipString(text) self.tip = text end
+		function c:GetToolTipString() return self.tip end
+		return c
+	end
+	local text, button, playing, named = control(), control(), {}, 0
+	h.hudControls = {["/InGame/ActionPanel/EndTurnText"]=text, ["/InGame/ActionPanel/EndTurnButton"]=button}
+	local env = setmetatable({ContextPtr={GetID=function() return "ActionPanel" end}, ExposedMembers=h.X,
+		LuaEvents={CivvisSoloPlaying=event(playing)}}, {__index=_G})
+	local name = "ToolTipLoader_CivvisProduction.lua"
+	run(name, env); run(name, env)
+	function env.SetEndTurnWaiting()
+		named = named + 1
+		text:SetText("WAITING FOR JOHN CURTIN"); button:SetToolTipString("(John Curtin)")
+	end
+	fire(h.hooks.loaded); fire(playing); fire(playing)
+	h.toFirst()
+	assert(h.X.CivvisSoloOpen)
+	env.SetEndTurnWaiting()
+	assert(named == 1 and text.text == "LOC_ACTION_PANEL_PLEASE_WAIT" and button.tip == "LOC_ACTION_PANEL_PLEASE_WAIT_TOOLTIP")
+	-- In a game this script no longer runs the panel's words stand.
+	local mark = h.X.CivvisSoloMark
+	h.X.CivvisSoloMark = function() end
+	env.SetEndTurnWaiting()
+	assert(button.tip == "(John Curtin)")
+	h.X.CivvisSoloMark = mark
+end
+
 -- The slot table can be a network message ahead of the game core.
 -- The restored seat stays human until deactivation. Its release needs
 -- to reach gameplay by the next turn, when the close is recorded.
