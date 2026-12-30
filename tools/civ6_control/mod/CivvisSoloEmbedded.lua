@@ -251,6 +251,47 @@ do
 		local budget, deadline, decisionBudget, wallDeadline;
 		local wallTarget, lastFrame, scrolling;
 		local nextProbe, longWait;
+		-- With vertical sync a frame lasts until the screen's next refresh. At
+		-- 60 Hz an 18 ms batch and a 5 ms draw filled 23 of 33 ms, and planning
+		-- ran 54% of the time. No clock shows that gap. So lengthen the batch in
+		-- steps while the frames stay as long as they were, and step back when
+		-- they do not. A frame that waits for nothing gets longer with the first
+		-- step and keeps its usual batch.
+		local room = { extra = 0, step = 0.004, hold = 0, fails = 0, late = 0, seen = 0 };
+		local function fill(dt, full)
+			local prior = room.prior;
+			room.prior = full and room.on and dt or nil;
+			if not prior or not room.prior then room.seen = 1; return; end
+			local pair = (dt + prior) / 2;
+			if not room.base then
+				-- The quickest of four pairs: a pause is no measure.
+				room.low, room.count = math.min(room.low or pair, pair), (room.count or 0) + 1;
+				if room.count < 4 then return; end
+				room.base, room.batch, room.low, room.count = room.low, room.window, nil, nil;
+				room.seen, room.late = 2, 0;
+			end
+			-- The first frame after a step still belongs to the batch before it.
+			room.seen = room.seen + 1;
+			if room.seen < 3 then return; end
+			room.seen = 1;
+			if pair > room.base + 0.0015 then
+				room.late = room.late + 1;
+				if room.trying then
+					room.extra = math.max(0, room.extra - room.step - 0.001);
+					room.step, room.fails = 0.002, math.min(room.fails + 1, 5);
+					room.hold, room.trying, room.late = 10 * 2 ^ room.fails, nil, 0;
+				elseif room.late >= 2 then
+					-- Drawing itself takes longer now, or the usual batch would.
+					if room.extra == 0 then room.base, room.batch = nil, nil; end
+					room.extra = math.max(0, room.extra - 0.002);
+					room.hold, room.late = math.max(room.hold, 20), 0;
+				end
+				return;
+			end
+			room.late, room.hold = math.max(0, room.late - 0.25), room.hold - 1;
+			room.trying = room.hold <= 0 and room.batch + room.extra + room.step <= 0.036;
+			if room.trying then room.extra = room.extra + room.step; end
+		end
 		local function checkpoint()
 			budget = budget - 1;
 			if budget <= 0 or (budget % 4 == 0 and clock() >= deadline) then
@@ -350,6 +391,7 @@ do
 				-- Pair consecutive updates. The host can report a short
 				-- draw and then account for both callbacks in the next one.
 				local cost, target, faster = charged, wallTarget or slice, false;
+				fill(dt, wallTarget and dt > charged and charged > wallTarget * 0.85);
 				if charged == 0 then
 					-- Confirm a slow idle draw against the first pair with
 					-- work. Rendering may have recovered as the turn opened.
@@ -474,7 +516,7 @@ do
 			-- Sampling is part of the same time and frame allowance.
 			if sampling > 0 then return true; end
 			local begin = clock();
-			budget, deadline = limit, begin + slice * scale;
+			budget = limit;
 			-- Use unscaled seconds. On slow displays allow a quiet draw
 			-- or half a busy frame, normally up to 36 ms. A single late update
 			-- cannot extend the next batch. Restart after a clock jump.
@@ -487,6 +529,14 @@ do
 			-- 45 ms. Keep the UI clock deadline and the whole turn limit.
 			longWait = wall and not moving and working > 24 and working > frames / 4 and busyFrame > 6 * 0.036;
 			if longWait then window = math.min(0.045, busyFrame / 6); end
+			deadline = begin + slice * scale;
+			-- A map that moves keeps its short frames.
+			room.on = wall and not moving and not longWait and window < slowSlice;
+			if room.on then
+				room.window = window;
+				window = (room.batch or window) + room.extra;
+				deadline = begin + math.max(slice, window) * scale;
+			end
 			nextProbe = limit - 32;
 			-- Give a moving map more frequent draws on a responsive
 			-- display. A long drag on a large board can otherwise use
