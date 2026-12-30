@@ -702,10 +702,9 @@ impl AdvancedAi {
         }
 
         // Search 1-unit, then 2-unit, then 3-unit disjoint ring-sealing assignments minimizing total danger.
-        let mut best_plan: Option<(usize, f64, Vec<(u32, Pos)>)> = None;
-        let consider = |plan_vec: Vec<(u32, Pos)>,
-                        cost: f64,
-                        best: &mut Option<(usize, f64, Vec<(u32, Pos)>)>| {
+        type RingSealPlan = (usize, f64, Vec<(u32, Pos)>);
+        let mut best_plan: Option<RingSealPlan> = None;
+        let consider = |plan_vec: Vec<(u32, Pos)>, cost: f64, best: &mut Option<RingSealPlan>| {
             let len = plan_vec.len();
             let replace = match best {
                 None => true,
