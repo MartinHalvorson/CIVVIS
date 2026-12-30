@@ -98,3 +98,11 @@ fn beside_named_players_it_builds_first_and_leaves_religion_its_one_seat() {
     let ai = opened_beside(&six, "jack,siege,jack,moonshot,tourist,jack", 0);
     assert!(!ai.plays_industry_first);
 }
+
+#[test]
+fn beside_a_person_it_leaves_the_prophets_to_the_religion_seat() {
+    let mut g = table(10, ALL);
+    g.human_seats = [1].into();
+    let ai = opened(&g, 0);
+    assert!(ai.plays_industry_first && ai.leaves_the_prophets(&g, 0));
+}

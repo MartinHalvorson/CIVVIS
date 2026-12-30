@@ -198,6 +198,7 @@ impl AdvancedAi {
         let Some(target) = target else {
             return;
         };
+        self.table_has_one_faith |= Self::a_computer_plays_for_religion(g, pid);
         if self.builds_first_at_a_big_table(g, pid, target) {
             return;
         }
@@ -207,7 +208,6 @@ impl AdvancedAi {
         self.retarget(target);
         // It plays the race a named player would have, and stays in it as one does.
         self.chose_its_lane = !from_the_line_up;
-        self.table_has_one_faith |= Self::a_computer_plays_for_religion(g, pid);
     }
 
     /// Whether the space race is the one race this lobby leaves open. Every
