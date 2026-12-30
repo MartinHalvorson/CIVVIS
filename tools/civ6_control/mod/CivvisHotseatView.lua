@@ -401,6 +401,7 @@ end
 CivvisView = { name = NAME, reload = nil };
 if NAME == "UnitFlagManager" then
 	pcall(function() include("UnitFlagManager_BuilderCharges"); end);
+	if not loaded() then pcall(function() include("unitflagmanager_CQUI"); end); end
 	if not loaded() and modeOn("GAMEMODE_BARBARIAN_CLANS") then
 		pcall(function() include("UnitFlagManager_BarbarianClansMode"); end);
 	end
@@ -412,8 +413,12 @@ elseif NAME == "CityBannerManager" then
 	-- (CityBannerManager.lua:3836), so that name loads twice and its
 	-- CityBanner.Initialize calls itself without end at the first city.
 	pcall(function() include("CivvisSuk_CityBannerManager"); end);
+elseif NAME == "WorldViewIconsManager" then
+	pcall(function() include("DL_WorldViewIconsManager"); end);
+	if not loaded() then pcall(function() include("WorldViewIconsManager_CQUI"); end); end
 elseif NAME == "MapPinManager" then
 	pcall(function() include("mappinmanager_dmt"); end);
+	if not loaded() then pcall(function() include("MapPinManager_CQUI"); end); end
 end
 if not loaded() then pcall(function() include(NAME); end); end
 

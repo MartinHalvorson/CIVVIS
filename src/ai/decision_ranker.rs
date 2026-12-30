@@ -64,6 +64,9 @@ pub const EARLY_PROD_RANKER_SCHEMA: &str = "civvis-early-prod-ranker-v2";
 /// Canonical mid/late production queue ranker schema shared with `tools/train_decision_ranker.py`.
 pub const MID_LATE_PROD_RANKER_SCHEMA: &str = "civvis-mid-late-prod-ranker-v2";
 
+/// Canonical active-war peace-timing ranker schema shared with `tools/train_decision_ranker.py`.
+pub const PEACE_TIMING_RANKER_SCHEMA: &str = "civvis-peace-timing-ranker-v2";
+
 /// Inclusive upper raw turn bound for the early production queue domain (`1..=60`).
 pub const EARLY_PROD_MAX_TURN: u32 = 60;
 
@@ -1129,6 +1132,10 @@ pub enum WarDecisionOverride {
     StayAtPeace,
     /// Open war on the specified major rival player ID on this turn.
     Declare(usize),
+    /// Keep fighting an active war with the specified major rival on this turn.
+    ContinueWar(usize),
+    /// Accept or propose peace to settle an active war with the specified major rival on this turn.
+    MakePeace(usize),
 }
 
 /// Extracted fog-honest features for one war-decision candidate action
@@ -1159,11 +1166,50 @@ pub struct WarDecisionRanker {
     /// Listwise softmax probability margin threshold `P_softmax(best) - P_softmax(expert)`
     /// strictly in `(0.0, 1.0)`.
     pub min_margin: f64,
+    /// Optional active-war peace-timing ranker attached alongside or in place
+    /// of war-declaration ranking.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peace_timing: Option<PeaceTimingRanker>,
+    /// When `true`, war-declaration ranking is bypassed and only `peace_timing`
+    /// runs at active-war checkpoints.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub peace_only: bool,
 }
 
 impl WarDecisionRanker {
+    /// Wrap a standalone [`PeaceTimingRanker`] so it can be attached through
+    /// `AdvancedAi::set_war_decision_ranker` without enabling war-declaration overrides.
+    pub fn from_peace_timing(peace: PeaceTimingRanker) -> Result<Self, String> {
+        peace.validate()?;
+        Ok(Self {
+            schema: WAR_DECISION_RANKER_SCHEMA.to_string(),
+            feature_names: WAR_FEATURE_NAMES.iter().map(|s| s.to_string()).collect(),
+            feature_means: vec![0.0; WAR_FEATURE_COUNT],
+            feature_stds: vec![1.0; WAR_FEATURE_COUNT],
+            weights: vec![0.0; WAR_FEATURE_COUNT],
+            bias: 0.0,
+            temperature: 1.0,
+            min_margin: 0.50,
+            peace_timing: Some(peace),
+            peace_only: true,
+        })
+    }
+
+    /// Attach a [`PeaceTimingRanker`] alongside an existing war-declaration ranker.
+    pub fn with_peace_timing(mut self, peace: PeaceTimingRanker) -> Result<Self, String> {
+        peace.validate()?;
+        self.peace_timing = Some(peace);
+        Ok(self)
+    }
+
     /// Validate every schema, dimension, feature-name, and finiteness invariant.
     pub fn validate(&self) -> Result<(), String> {
+        if self.peace_only && self.peace_timing.is_none() {
+            return Err("peace_only WarDecisionRanker requires peace_timing".into());
+        }
+        if let Some(ref peace) = self.peace_timing {
+            peace.validate()?;
+        }
         if self.schema != WAR_DECISION_RANKER_SCHEMA {
             return Err(format!(
                 "unsupported war ranker schema {:?}; expected {:?}",
@@ -2958,6 +3004,429 @@ impl MidLateProdRanker {
     }
 }
 
+/// Number of strictly fog-honest features for active-war peace-timing decisions
+/// (`ContinueWar` vs `MakePeace`).
+pub const PEACE_TIMING_FEATURE_COUNT: usize = 20;
+
+/// Canonical feature names in exact vector order for [`PeaceTimingRanker`].
+pub const PEACE_TIMING_FEATURE_NAMES: [&str; PEACE_TIMING_FEATURE_COUNT] = [
+    "is_peace_action",
+    "is_scripted_choice",
+    "ln_power_ratio",
+    "ln_visible_front_ratio",
+    "war_duration_norm",
+    "net_cities_captured_norm",
+    "own_threatened_city_share",
+    "target_damaged_city_prox",
+    "own_siege_on_front",
+    "own_amenity_strain",
+    "own_other_major_wars",
+    "own_cities_norm",
+    "tech_lead",
+    "score_ratio_ln",
+    "is_peaceful_victory_lane",
+    "is_domination_lane",
+    "has_incoming_peace_offer",
+    "incoming_net_gold_norm",
+    "ix_peaceful_lane_x_stall",
+    "ix_outgunned_or_multifront",
+];
+
+/// Extracted fog-honest features for one active-war peace-timing candidate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PeaceTimingFeatures {
+    pub values: [f64; PEACE_TIMING_FEATURE_COUNT],
+}
+
+impl PeaceTimingFeatures {
+    #[inline]
+    pub fn as_slice(&self) -> &[f64] {
+        &self.values
+    }
+}
+
+/// Schema-validated, listwise softmax-margin linear ranker over [`PeaceTimingFeatures`].
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct PeaceTimingRanker {
+    pub schema: String,
+    pub feature_names: Vec<String>,
+    pub feature_means: Vec<f64>,
+    pub feature_stds: Vec<f64>,
+    pub weights: Vec<f64>,
+    #[serde(default)]
+    pub bias: f64,
+    pub temperature: f64,
+    pub min_margin: f64,
+}
+
+impl PeaceTimingRanker {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.schema != PEACE_TIMING_RANKER_SCHEMA {
+            return Err(format!(
+                "unsupported peace-timing ranker schema {:?}; expected {:?}",
+                self.schema, PEACE_TIMING_RANKER_SCHEMA
+            ));
+        }
+        if self.feature_names.len() != PEACE_TIMING_FEATURE_COUNT
+            || self.feature_means.len() != PEACE_TIMING_FEATURE_COUNT
+            || self.feature_stds.len() != PEACE_TIMING_FEATURE_COUNT
+            || self.weights.len() != PEACE_TIMING_FEATURE_COUNT
+        {
+            return Err(format!(
+                "peace-timing ranker feature dimensions must all equal {PEACE_TIMING_FEATURE_COUNT}"
+            ));
+        }
+        for (idx, expected) in PEACE_TIMING_FEATURE_NAMES.iter().enumerate() {
+            if self.feature_names[idx] != *expected {
+                return Err(format!(
+                    "peace-timing feature name mismatch at index {idx}: got {:?}, expected {:?}",
+                    self.feature_names[idx], expected
+                ));
+            }
+        }
+        if !self.feature_means.iter().all(|v| v.is_finite()) {
+            return Err("non-finite peace-timing feature mean".into());
+        }
+        if !self.feature_stds.iter().all(|v| v.is_finite() && *v > 0.0) {
+            return Err("peace-timing feature stds must be strictly positive and finite".into());
+        }
+        if !self.weights.iter().all(|v| v.is_finite()) || !self.bias.is_finite() {
+            return Err("non-finite peace-timing weight or bias".into());
+        }
+        if !self.temperature.is_finite() || self.temperature <= 0.0 {
+            return Err("peace-timing temperature must be strictly positive and finite".into());
+        }
+        if !self.min_margin.is_finite() || self.min_margin <= 0.0 || self.min_margin >= 1.0 {
+            return Err("peace-timing min_margin must be finite and strictly in (0.0, 1.0)".into());
+        }
+        Ok(())
+    }
+
+    pub fn from_json(raw: &str) -> Result<Self, String> {
+        let parsed: Self = serde_json::from_str(raw)
+            .map_err(|err| format!("invalid peace-timing ranker JSON: {err}"))?;
+        parsed.validate()?;
+        Ok(parsed)
+    }
+
+    pub fn load_path(path: &Path) -> Result<Self, String> {
+        let raw = fs::read_to_string(path)
+            .map_err(|err| format!("failed to read {}: {err}", path.display()))?;
+        Self::from_json(&raw)
+    }
+
+    #[inline]
+    pub fn score_features(&self, features: &[f64; PEACE_TIMING_FEATURE_COUNT]) -> Option<f64> {
+        let mut acc = self.bias;
+        for (i, &x) in features.iter().enumerate() {
+            if !x.is_finite() {
+                return None;
+            }
+            let z = (x - self.feature_means[i]) / self.feature_stds[i];
+            acc += self.weights[i] * z;
+        }
+        acc.is_finite().then_some(acc)
+    }
+
+    pub fn rank_candidates(
+        &self,
+        candidates: &[PeaceTimingFeatures],
+        expert_index: usize,
+    ) -> Option<RankDecision> {
+        if candidates.is_empty() || expert_index >= candidates.len() {
+            return None;
+        }
+        if candidates.len() <= STACK_POOL_CAP {
+            let mut scores = [0.0; STACK_POOL_CAP];
+            let n = candidates.len();
+            for i in 0..n {
+                scores[i] = self.score_features(&candidates[i].values)?;
+            }
+            rank_scores(
+                &scores[..n],
+                expert_index,
+                self.temperature,
+                Some(self.min_margin),
+                0.5,
+            )
+        } else {
+            let mut scores = Vec::with_capacity(candidates.len());
+            for c in candidates {
+                scores.push(self.score_features(&c.values)?);
+            }
+            rank_scores(
+                &scores,
+                expert_index,
+                self.temperature,
+                Some(self.min_margin),
+                0.5,
+            )
+        }
+    }
+}
+
+/// Fog-honest feature vector for the baseline `"continue_war"` action.
+pub fn extract_continue_war_features(is_scripted_choice: bool) -> PeaceTimingFeatures {
+    let mut values = [0.0; PEACE_TIMING_FEATURE_COUNT];
+    values[1] = if is_scripted_choice { 1.0 } else { 0.0 };
+    PeaceTimingFeatures { values }
+}
+
+/// Extract the 20 strictly fog-honest active-war peace-timing features for
+/// settling an active war with major rival `rival`.
+#[allow(clippy::too_many_arguments)]
+pub fn extract_make_peace_features_with_visibility(
+    g: &Game,
+    pid: usize,
+    rival: usize,
+    is_scripted_choice: bool,
+    is_peaceful_victory_lane: bool,
+    is_domination_lane: bool,
+    has_incoming_offer: bool,
+    incoming_net_gold: f64,
+    is_visible: impl Fn(Pos) -> bool,
+) -> PeaceTimingFeatures {
+    let player = &g.players[pid];
+    let rival_player = &g.players[rival];
+    let explored = &player.explored;
+
+    let own_power = public_hud_military_power(g, pid, pid, &is_visible);
+    let rival_power = public_hud_military_power(g, pid, rival, &is_visible);
+    let ln_power_ratio = libm::log((own_power + 10.0) / (rival_power + 10.0)).clamp(-2.5, 2.5);
+
+    let own_score = g.score(pid).max(0) as f64;
+    let rival_score = if g.has_met(pid, rival) {
+        g.score(rival).max(0) as f64
+    } else {
+        0.0
+    };
+    let score_ratio_ln = libm::log((own_score + 20.0) / (rival_score + 20.0)).clamp(-2.0, 2.0);
+
+    let war_key = (pid.min(rival), pid.max(rival));
+    let war_duration_norm = g
+        .wars
+        .get(&war_key)
+        .map(|w| g.turn.saturating_sub(w.started) as f64 / 30.0)
+        .unwrap_or(0.5)
+        .clamp(0.0, 2.0);
+
+    let own_city_ids = g.player_city_ids(pid);
+    let own_cities = own_city_ids.len();
+    let mut own_city_positions = Vec::with_capacity(own_cities);
+    let mut captured_from_rival = 0i32;
+    let mut damaged_own_cities = 0usize;
+    let mut negative_amenity_cities = 0usize;
+    for &cid in &own_city_ids {
+        let city = &g.cities[&cid];
+        own_city_positions.push(city.pos);
+        if city.original_owner == rival {
+            captured_from_rival += 1;
+        }
+        if city.hp < 185 {
+            damaged_own_cities += 1;
+        }
+        if g.city_amenity_surplus(city) < 0 {
+            negative_amenity_cities += 1;
+        }
+    }
+
+    let mut lost_to_rival = 0i32;
+    let mut explored_rival_positions: Vec<Pos> = Vec::new();
+    let mut target_damaged_city_prox = 0.0_f64;
+    for city in g.cities.values() {
+        if city.owner != rival || !explored.contains(&city.pos) {
+            continue;
+        }
+        explored_rival_positions.push(city.pos);
+        if city.original_owner == pid {
+            lost_to_rival += 1;
+        }
+        let observed_hp = if is_visible(city.pos) {
+            city.hp
+        } else {
+            player
+                .remembered_cities
+                .get(&city.id)
+                .map(|m| m.hp)
+                .unwrap_or(200)
+        };
+        if observed_hp < 200 {
+            let dmg_frac = ((200 - observed_hp.clamp(0, 200)) as f64 / 200.0).clamp(0.0, 1.0);
+            let min_d = own_city_positions
+                .iter()
+                .map(|&op| g.wdist(op, city.pos))
+                .min()
+                .unwrap_or(20);
+            let prox = (1.0 - min_d as f64 / 16.0).clamp(0.15, 1.0);
+            target_damaged_city_prox = target_damaged_city_prox.max(dmg_frac * prox);
+        }
+    }
+
+    let net_cities_captured_norm =
+        ((captured_from_rival - lost_to_rival) as f64 / 2.0).clamp(-2.0, 2.0);
+
+    let mut own_front_mil = 0.0_f64;
+    let mut own_siege_score = 0.0_f64;
+    let mut visible_rival_front = 0.0_f64;
+    let mut visible_hostiles_near_own_cities = 0usize;
+
+    for unit in g.units.values() {
+        if unit.owner == pid {
+            let spec = &g.rules.units[unit.kind];
+            let is_breaker = spec.siege
+                || spec.promotion_class == "air_bomber"
+                || matches!(unit.kind.as_str(), "battering_ram" | "siege_tower");
+            if spec.class != "military" && !is_breaker {
+                continue;
+            }
+            let base_str = spec
+                .strength
+                .max(spec.ranged_strength)
+                .max(spec.bombard_strength);
+            let eff =
+                effective_strength(g.unit_strength(unit, false).max(base_str), unit.hp).max(1.0);
+            let near_rival = explored_rival_positions
+                .iter()
+                .any(|&rp| g.wdist_capped(unit.pos, rp, 8) <= 7);
+            let near_own = own_city_positions
+                .iter()
+                .any(|&op| g.wdist_capped(unit.pos, op, 6) <= 5);
+            if spec.class == "military" && (near_rival || near_own) {
+                own_front_mil += eff;
+            }
+            if is_breaker && near_rival {
+                own_siege_score += 1.0;
+            }
+        } else if unit.owner == rival && is_visible(unit.pos) && g.unit_visible_to(unit.id, pid) {
+            let spec = &g.rules.units[unit.kind];
+            if spec.class != "military" {
+                continue;
+            }
+            let eff = effective_strength(g.unit_strength(unit, false), unit.hp).max(1.0);
+            let near_rival = explored_rival_positions
+                .iter()
+                .any(|&rp| g.wdist_capped(unit.pos, rp, 8) <= 7);
+            let near_own_close = own_city_positions
+                .iter()
+                .any(|&op| g.wdist_capped(unit.pos, op, 4) <= 3);
+            let near_own = near_own_close
+                || own_city_positions
+                    .iter()
+                    .any(|&op| g.wdist_capped(unit.pos, op, 8) <= 7);
+            if near_own_close {
+                visible_hostiles_near_own_cities += 1;
+            }
+            if near_rival || near_own {
+                visible_rival_front += eff;
+            }
+        }
+    }
+
+    let ln_visible_front_ratio =
+        libm::log((own_front_mil + 15.0) / (visible_rival_front + 15.0)).clamp(-2.5, 2.5);
+    let own_siege_on_front = (own_siege_score / 3.0).clamp(0.0, 1.5);
+    let own_threatened_city_share = if own_cities > 0 {
+        ((damaged_own_cities + visible_hostiles_near_own_cities.min(own_cities)) as f64
+            / own_cities as f64)
+            .clamp(0.0, 1.5)
+    } else {
+        0.0
+    };
+    let own_amenity_strain = if own_cities > 0 {
+        (negative_amenity_cities as f64 / own_cities as f64).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+
+    let other_wars = g
+        .players
+        .iter()
+        .filter(|other| {
+            other.id != pid
+                && other.id != rival
+                && other.alive
+                && other.is_major()
+                && g.is_at_war(pid, other.id)
+        })
+        .count();
+    let own_other_major_wars = (other_wars as f64 / 2.0).clamp(0.0, 2.0);
+    let own_cities_norm = (own_cities as f64 / 8.0).clamp(0.0, 2.0);
+
+    let own_techs = player.techs.len() as f64;
+    let rival_techs = g
+        .observed_public_empire_stats
+        .get(&rival)
+        .and_then(|s| s.techs)
+        .unwrap_or_else(|| {
+            if g.has_met(pid, rival) {
+                rival_player.techs.len()
+            } else {
+                0
+            }
+        }) as f64;
+    let tech_lead = ((own_techs - rival_techs) / 15.0).clamp(-2.0, 2.0);
+
+    let peaceful_lane = if is_peaceful_victory_lane { 1.0 } else { 0.0 };
+    let dom_lane = if is_domination_lane { 1.0 } else { 0.0 };
+    let incoming_flag = if has_incoming_offer { 1.0 } else { 0.0 };
+    let incoming_net_gold_norm = (incoming_net_gold / 300.0).clamp(-2.0, 2.0);
+    let ix_peaceful_lane_x_stall =
+        peaceful_lane * war_duration_norm * (1.0 - target_damaged_city_prox);
+    let ix_outgunned_or_multifront =
+        (-ln_power_ratio).max(0.0) + own_other_major_wars + own_threatened_city_share;
+
+    PeaceTimingFeatures {
+        values: [
+            1.0,
+            if is_scripted_choice { 1.0 } else { 0.0 },
+            ln_power_ratio,
+            ln_visible_front_ratio,
+            war_duration_norm,
+            net_cities_captured_norm,
+            own_threatened_city_share,
+            target_damaged_city_prox,
+            own_siege_on_front,
+            own_amenity_strain,
+            own_other_major_wars,
+            own_cities_norm,
+            tech_lead,
+            score_ratio_ln,
+            peaceful_lane,
+            dom_lane,
+            incoming_flag,
+            incoming_net_gold_norm,
+            ix_peaceful_lane_x_stall,
+            ix_outgunned_or_multifront,
+        ],
+    }
+}
+
+/// Convenience wrapper computing `g.player_visibility(pid)` once for `extract_make_peace_features_with_visibility`.
+#[allow(clippy::too_many_arguments)]
+pub fn extract_make_peace_features(
+    g: &Game,
+    pid: usize,
+    rival: usize,
+    is_scripted_choice: bool,
+    is_peaceful_victory_lane: bool,
+    is_domination_lane: bool,
+    has_incoming_offer: bool,
+    incoming_net_gold: f64,
+) -> PeaceTimingFeatures {
+    let vis = g.player_visibility(pid);
+    extract_make_peace_features_with_visibility(
+        g,
+        pid,
+        rival,
+        is_scripted_choice,
+        is_peaceful_victory_lane,
+        is_domination_lane,
+        has_incoming_offer,
+        incoming_net_gold,
+        |pos| vis.contains(&pos),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3011,6 +3480,8 @@ mod tests {
             bias: 0.0,
             temperature: 1.0,
             min_margin,
+            peace_timing: None,
+            peace_only: false,
         }
     }
 
@@ -4013,6 +4484,87 @@ mod tests {
         assert_eq!(
             baseline, after,
             "hidden rival tiles, cities/walls, units, or treasuries leaked into mid-late-prod features"
+        );
+    }
+
+    #[test]
+    fn peace_timing_ranker_validates_and_extractor_is_strictly_fog_honest() {
+        let mut weights = vec![0.0; PEACE_TIMING_FEATURE_COUNT];
+        weights[18] = 1.6; // ix_peaceful_lane_x_stall
+        weights[19] = 1.2; // ix_outgunned_or_multifront
+        let peace_ranker = PeaceTimingRanker {
+            schema: PEACE_TIMING_RANKER_SCHEMA.to_string(),
+            feature_names: PEACE_TIMING_FEATURE_NAMES
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+            feature_means: vec![0.0; PEACE_TIMING_FEATURE_COUNT],
+            feature_stds: vec![1.0; PEACE_TIMING_FEATURE_COUNT],
+            weights,
+            bias: 0.0,
+            temperature: 1.0,
+            min_margin: 0.20,
+        };
+        assert!(peace_ranker.validate().is_ok());
+        let carrier = WarDecisionRanker::from_peace_timing(peace_ranker.clone()).unwrap();
+        assert!(carrier.peace_only);
+        assert!(carrier.validate().is_ok());
+
+        let cont = extract_continue_war_features(true);
+        let mut peace = PeaceTimingFeatures {
+            values: [0.0; PEACE_TIMING_FEATURE_COUNT],
+        };
+        peace.values[0] = 1.0;
+        peace.values[18] = 1.0;
+        let dec = peace_ranker
+            .rank_candidates(&[cont, peace], 0)
+            .expect("peace decision");
+        assert_eq!(dec.override_index, Some(1));
+
+        // Strict fog-honesty test on an active war board.
+        let mut g = Game::new(3, 36, 22, 173, 160, 2);
+        for pid in [0usize, 1] {
+            g.current = pid;
+            let settler = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|uid| g.units[uid].kind.as_str() == "settler")
+                .unwrap();
+            g.apply(pid, &crate::game::Action::FoundCity { unit: settler })
+                .unwrap();
+        }
+        g.current = 0;
+        g.turn = 55;
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
+        let _ = g.apply(0, &crate::game::Action::DeclareWar { player: 1 });
+        let p1_city_id = g.player_city_ids(1)[0];
+        let p1_city_pos = g.cities[&p1_city_id].pos;
+        g.players[0].explored.insert(p1_city_pos);
+
+        let view_before = g.player_decision_view(0);
+        let vis = view_before.player_visibility(0);
+        let baseline =
+            extract_make_peace_features(&view_before, 0, 1, false, true, false, false, 0.0);
+        assert!(baseline.values.iter().all(|v| v.is_finite()));
+
+        let mut mutated = view_before.clone();
+        if !vis.contains(&p1_city_pos) {
+            if let Some(city) = mutated.cities.get_mut(&p1_city_id) {
+                city.hp = 40;
+                city.pop = 20;
+            }
+        }
+        for unit in mutated.units.values_mut() {
+            if unit.owner != 0 && !vis.contains(&unit.pos) {
+                unit.hp = 5;
+            }
+        }
+        mutated.players[1].gold = 75_000.0;
+        let after = extract_make_peace_features(&mutated, 0, 1, false, true, false, false, 0.0);
+        assert_eq!(
+            baseline.values, after.values,
+            "hidden fogged city HP, hidden units, or rival gold leaked into peace-timing features"
         );
     }
 }

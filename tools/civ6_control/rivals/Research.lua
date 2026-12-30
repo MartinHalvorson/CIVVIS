@@ -195,11 +195,12 @@ local activeLane, activeFounding, activeFull
 -- Keep these facts only until coming returns. The next call surveys anew.
 local function survey(id)
     local land, seen = {}, {}
+    local range = math.max(3, tonumber(GlobalParameters and GlobalParameters.CITY_MAX_BUY_PLOT_RANGE) or 3)
     for _, city in Players[id]:GetCities():Members() do
         local x, y = city:GetX(), city:GetY()
-        for dx = -3, 3 do
-            for dy = -3, 3 do
-                local plot = Map.GetPlotXYWithRangeCheck(x, y, dx, dy, 3)
+        for dx = -range, range do
+            for dy = -range, range do
+                local plot = Map.GetPlotXYWithRangeCheck(x, y, dx, dy, range)
                 if plot and plot:GetOwner() == id then
                     local index = plot:GetIndex()
                     if not seen[index] and plot:GetImprovementType() < 0 and plot:GetDistrictType() < 0 then

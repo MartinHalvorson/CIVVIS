@@ -832,7 +832,10 @@ impl Game {
             return;
         }
         // What a Free City trained itself outlives it, but holds no world open.
-        if self.players[pid].is_free_city
+        // The host can also show raiders with camps disabled. Losing one
+        // unit cannot clear the surviving raiders off the planning board.
+        if (self.players[pid].is_free_city
+            || (self.barb_pid.is_none() && self.players[pid].is_barbarian))
             && !self.plays_to_the_last_civ()
             && self.units.values().any(|u| u.owner == pid)
         {

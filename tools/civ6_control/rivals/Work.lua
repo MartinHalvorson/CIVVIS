@@ -122,10 +122,11 @@ local function foundPantheon(player, lane)
         works[row.ResourceType][row.ImprovementType] = true
     end
     local function add(what) count[what] = (count[what] or 0) + 1 end
+    local range = math.max(3, tonumber(GlobalParameters and GlobalParameters.CITY_MAX_BUY_PLOT_RANGE) or 3)
     for _, city in player:GetCities():Members() do
-        for dx = -3, 3 do
-            for dy = -3, 3 do
-                local plot = Map.GetPlotXYWithRangeCheck(city:GetX(), city:GetY(), dx, dy, 3)
+        for dx = -range, range do
+            for dy = -range, range do
+                local plot = Map.GetPlotXYWithRangeCheck(city:GetX(), city:GetY(), dx, dy, range)
                 if plot and not seen[plot:GetIndex()] and (plot:GetOwner() == id or plot:GetOwner() == -1) then
                     seen[plot:GetIndex()] = true
                     local feature, terrain = GameInfo.Features[plot:GetFeatureType()], GameInfo.Terrains[plot:GetTerrainType()]
