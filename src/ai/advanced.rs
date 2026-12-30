@@ -10743,6 +10743,9 @@ mod outgunned_seat_opens_armed;
 mod passed_person_needs_a_taker;
 mod queue_production_cards;
 pub use passed_person_needs_a_taker::UnwantedPerson;
+/// `claimed-holy-site-keeps-its-queue`: see
+/// `advanced/claimed_holy_site_keeps_its_queue.rs`.
+mod claimed_holy_site_keeps_its_queue;
 mod peacetime_republic;
 /// `research-parks-at-boost-line`: see
 /// `advanced/research_parks_at_boost_line.rs`.
@@ -10844,9 +10847,6 @@ mod sweden_builds_open_air_museums;
 /// `temple-claim-outranks-builders`: see
 /// `advanced/temple_claim_outranks_builders.rs`.
 mod temple_claim_outranks_builders;
-/// `claimed-holy-site-keeps-its-queue`: see
-/// `advanced/claimed_holy_site_keeps_its_queue.rs`.
-mod claimed_holy_site_keeps_its_queue;
 /// `trade-district-follows-the-campus`: see
 /// `advanced/trade_district_follows_the_campus.rs`.
 mod trade_district_follows_the_campus;
@@ -20480,10 +20480,7 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|player| {
-                player.id != pid
-                    && player.alive
-                    && player.is_major()
-                    && g.is_at_war(pid, player.id)
+                player.id != pid && player.alive && player.is_major() && g.is_at_war(pid, player.id)
             })
             .peekable();
         if foes.peek().is_none() {
