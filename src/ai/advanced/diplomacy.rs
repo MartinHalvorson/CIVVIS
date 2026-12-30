@@ -940,16 +940,17 @@ impl AdvancedAi {
                         // Nor a stronger rival tourists have begun to visit. See
                         // `advanced/culture_leader_war.rs`.
                         && !self.culture_leader_bars_pact(g, pid, other.id)
-                        // On large No-Barbarians BBG boards, non-Culture seats
-                        // avoid locking secondary alliances (which automatically
-                        // grant +25% Open Borders Tourism) with an emerging
-                        // Tourism rival.
+                        // On large No-Barbarians BBG boards from Renaissance+,
+                        // non-Culture seats avoid locking secondary alliances
+                        // (which automatically grant +25% Open Borders Tourism)
+                        // with an emerging Tourism rival.
                         && !(large_nobarb
                             && g.base_ruleset.uses_bbg()
                             && !seeking_culture
                             && require_friend
-                            && g.foreign_tourists(other.id) >= 4
-                            && g.tourism_per_turn(other.id) >= 35.0)
+                            && g.world_era >= 3
+                            && g.foreign_tourists(other.id) >= 6
+                            && g.tourism_per_turn(other.id) >= 45.0)
                 })
                 .max_by(|left, right| {
                     let score = |other: usize| {

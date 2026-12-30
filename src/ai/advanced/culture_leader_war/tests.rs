@@ -464,7 +464,7 @@ fn large_nobarb_keeps_unchosen_war_with_culture_runaway_unless_actively_sieged()
 }
 
 #[test]
-fn large_nobarb_bbg_bars_pacts_and_open_borders_with_early_medieval_culture_snowball() {
+fn large_nobarb_bbg_bars_pacts_and_open_borders_with_early_renaissance_culture_snowball() {
     let mut g = Game::new_full(8, 84, 54, 731_202, 250, 0, false);
     g.base_ruleset = crate::setup::BaseRuleset::Bbg;
     for pid in 0..8 {
@@ -476,18 +476,18 @@ fn large_nobarb_bbg_bars_pacts_and_open_borders_with_early_medieval_culture_snow
         }
     }
     g.turn = 88;
-    g.world_era = 2;
-    // Medieval BBG Culture snowball at 8/44 (18%).
+    g.world_era = 3;
+    // Matches Series 5 Game 4 t88 Mapuche (8/44 = 18%, below old 12-tourist / 20% bar).
     tourists(&mut g, 8, 44);
 
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.set_keeps_its_assignment();
     assert!(
         ai.culture_leader_bars_pact(&g, 0, 1),
-        "large No-Barbarians BBG seat bars pacts at Medieval 8/44 (18%)"
+        "large No-Barbarians BBG seat bars pacts at Renaissance 8/44 (18%)"
     );
 
-    // Incoming Open Borders from that Medieval Culture snowball is also rejected.
+    // Incoming Open Borders from that Renaissance Culture snowball is also rejected.
     let plan = StrategicPlan {
         strategy: GrandStrategy::Science,
         target_player: None,
@@ -516,15 +516,15 @@ fn large_nobarb_bbg_bars_pacts_and_open_borders_with_early_medieval_culture_snow
     };
     assert!(
         ai.incoming_deal_value(&g, 0, &ob_offer, &plan) < 0.0,
-        "non-Culture BBG seat rejects incoming Open Borders from early Medieval Culture snowball"
+        "non-Culture BBG seat rejects incoming Open Borders from early Renaissance Culture snowball"
     );
 
-    // Earlier era (Classical) or tiny tourist count still allows protective friendships.
+    // Earlier era (Medieval) or tiny tourist count still allows protective friendships.
     let mut early = g.clone();
-    early.world_era = 1;
+    early.world_era = 2;
     assert!(
         !ai.culture_leader_bars_pact(&early, 0, 1),
-        "Classical era still allows protective friendships"
+        "Medieval era still allows protective friendships and Research Alliances"
     );
     let mut tiny = g.clone();
     tourists(&mut tiny, 4, 44);

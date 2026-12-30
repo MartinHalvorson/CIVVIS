@@ -15909,12 +15909,6 @@ impl AdvancedAi {
                 && self.victory_target.is_none()
                 && !adaptive_science_driver
                 && self.victory_focus(g, pid).strategy == GrandStrategy::Religion);
-        let large_nobarb = self.large_no_barbarians_planning_game(g);
-        let founded_overflow = large_nobarb
-            && !religion_campaign_seat
-            && !culture_seat
-            && g.players[pid].religion.is_some()
-            && g.players[pid].faith >= 1_500.0;
         let science_faith_patronage = self.plays_planning_rules()
             && science_seat
             && g.players[pid].faith >= 600.0
@@ -15926,29 +15920,25 @@ impl AdvancedAi {
                 || Self::science_spaceport_commitments(g, pid) > 0
                 || g.players[pid].techs.contains(&crate::name!("rocketry")));
         // Non-Religious, non-Culture planning seats (`civvis`, `science`,
-        // `domination`) sitting on unspent Faith convert that surplus into
-        // Scientists, Engineers, and Merchants instead of ending the game
-        // with thousands of idle Faith. On large No-Barbarians boards this
-        // unlocks earlier (1,200; 1,500 if founded under Religious Victory)
-        // alongside auto-armed `idle-faith-patronage`.
-        let deep_surplus_floor = if large_nobarb { 1_200.0 } else { 2_200.0 };
-        let deep_surplus_founded_floor = if large_nobarb { 1_500.0 } else { 3_000.0 };
+        // `domination`) sitting on massive unspent Faith (>= 2,200; >= 3,000
+        // if they founded a religion under Religious Victory) convert that
+        // surplus into Scientists, Engineers, and Merchants instead of
+        // ending the game with thousands of idle Faith.
         let deep_surplus_faith_patronage = self.plays_planning_rules()
             && !religion_campaign_seat
             && !culture_seat
-            && g.players[pid].faith >= deep_surplus_floor
+            && g.players[pid].faith >= 2_200.0
             && (g.players[pid].religion.is_none()
                 || extinct_founder
                 || !g.victory_conditions.religious
-                || g.players[pid].faith >= deep_surplus_founded_floor);
-        let idle_faith = (self.idle_faith_patronage || large_nobarb)
+                || g.players[pid].faith >= 3_000.0);
+        let idle_faith = self.idle_faith_patronage
             && g.players[pid].faith >= 600.0
             && (g.players[pid].religion.is_none()
                 || extinct_founder
                 || (self.active_victory_target(g) == Some(VictoryTarget::Science)
                     && !g.victory_conditions.religious)
-                || science_founded_overflow
-                || founded_overflow);
+                || science_founded_overflow);
         let age_deadline = self.age_closing_deadline(g, pid);
         let culture_faith_reserve = self.plays_planning_rules()
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
@@ -15963,9 +15953,7 @@ impl AdvancedAi {
             }
             _ if culture_faith_reserve => g.game_speed.scale(1_400.0).max(500.0),
             _ => 100.0,
-        } + if (science_founded_overflow || founded_overflow)
-            && g.victory_conditions.religious
-        {
+        } + if science_founded_overflow && g.victory_conditions.religious {
             500.0
         } else {
             0.0
@@ -16193,17 +16181,14 @@ impl AdvancedAi {
                 {
                     continue;
                 }
-                let science_overflow_floor = if large_nobarb { 1_500.0 } else { 2_500.0 };
-                let science_overflow_founded_floor = if large_nobarb { 2_000.0 } else { 3_000.0 };
-                let science_overflow_reserve = if large_nobarb { 600.0 } else { 1_000.0 };
                 let science_overflow_spend = self.plays_planning_rules()
                     && science_seat
                     && currency == "faith"
                     && (g.players[pid].religion.is_none()
                         || extinct_founder
                         || !g.victory_conditions.religious
-                        || g.players[pid].faith >= science_overflow_founded_floor)
-                    && g.players[pid].faith >= science_overflow_floor
+                        || g.players[pid].faith >= 3_000.0)
+                    && g.players[pid].faith >= 2_500.0
                     && (kind == "merchant"
                         || work.is_some_and(|work| {
                             g.players[pid]
@@ -16218,24 +16203,13 @@ impl AdvancedAi {
                                     },
                                 )
                         }));
-                // On large No-Barbarians boards, a Culture seat sitting on a
-                // deep Faith surplus (>= 3,000, preserving >= 1,500 for Rock
-                // Bands and Naturalists) converts overflow into Scientists,
-                // Engineers, and Merchants instead of letting thousands of
-                // Faith sit idle once Great Work slots fill.
-                let culture_overflow_spend = large_nobarb
-                    && culture_seat
-                    && currency == "faith"
-                    && g.players[pid].faith >= 3_000.0
-                    && matches!(kind, "scientist" | "engineer" | "merchant");
                 let ordinary_limit = if (currency == "faith"
                     && (idle_faith
                         || (science_faith_patronage && matches!(kind, "scientist" | "engineer"))
                         || (!science_seat
                             && deep_surplus_faith_patronage
                             && matches!(kind, "scientist" | "engineer" | "merchant"))
-                        || science_overflow_spend
-                        || culture_overflow_spend))
+                        || science_overflow_spend))
                     || (self.plays_planning_rules()
                         && ((science_seat && is_space_gp) || is_bbg_culture_gp))
                 {
@@ -16262,10 +16236,8 @@ impl AdvancedAi {
                     kind: kind.to_string(),
                     currency: currency.to_string(),
                 };
-                let effective_reserve = if culture_overflow_spend {
-                    reserve.max(1_500.0)
-                } else if science_overflow_spend {
-                    reserve.max(science_overflow_reserve)
+                let effective_reserve = if science_overflow_spend {
+                    reserve.max(1_000.0)
                 } else {
                     reserve
                 };
@@ -16274,26 +16246,12 @@ impl AdvancedAi {
                 }
                 let closes_age =
                     age_deadline.is_some() && Self::purchase_reaches_normal_age(g, pid, &action);
-                // On large No-Barbarians boards where `idle-faith-patronage`
-                // auto-arms, keep peaceful non-Domination seats from spending
-                // moderate Faith (< 2,500) on off-lane Generals or Admirals.
-                if large_nobarb
-                    && !self.idle_faith_patronage
-                    && currency == "faith"
-                    && !closes_age
-                    && !matches!(strategy, GrandStrategy::Conquest | GrandStrategy::Recovery)
-                    && self.active_victory_target(g) != Some(VictoryTarget::Domination)
-                    && matches!(kind, "general" | "admiral")
-                    && !bbg_science_gp
-                    && g.players[pid].faith < 2_500.0
-                {
-                    continue;
-                }
                 // On a Science seat, keep Faith for Great Scientists, Engineers,
                 // and Merchants instead of spending idle Faith on off-lane
                 // Writers, Artists, Musicians, Generals, or Admirals — unless
-                // surplus Faith can fund a houseable Cultural creator to
-                // accelerate late civics and domestic Culture defense.
+                // massive surplus Faith (>= 2,500, preserving >= 1,000 reserve)
+                // can fund a houseable Cultural creator to accelerate late
+                // civics (Communism, Globalization, Royal Society).
                 if self.plays_planning_rules()
                     && science_seat
                     && currency == "faith"
@@ -16314,8 +16272,7 @@ impl AdvancedAi {
                 // Parks, Rock Bands, and Cultural creators (Writers, Artists,
                 // Musicians) rather than burning it on Merchants/Engineers/
                 // Scientists — except BBG's +50 Tourism Merchants (Jamsetji
-                // Tata, Masaru Ibuka) or deep overflow Faith (>= 3,000,
-                // preserving >= 1,500 for Rock Bands and Naturalists).
+                // Tata, Masaru Ibuka).
                 let culture_midgame_non_creator = self.active_victory_target(g)
                     == Some(VictoryTarget::Culture)
                     && (g.players[pid]
@@ -16323,8 +16280,7 @@ impl AdvancedAi {
                         .contains(&crate::name!("conservation"))
                         || g.world_era >= 4)
                     && !matches!(kind, "writer" | "artist" | "musician")
-                    && !is_bbg_culture_gp
-                    && !culture_overflow_spend;
+                    && !is_bbg_culture_gp;
                 if self.plays_planning_rules()
                     && culture_seat
                     && currency == "faith"
