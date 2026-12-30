@@ -563,9 +563,17 @@ impl AdvancedAi {
                 GrandStrategy::Religion => &[
                     "moksha", "magnus", "pingala", "amani", "liang", "victor", "reyna",
                 ],
-                GrandStrategy::Diplomacy => &[
-                    "amani", "moksha", "pingala", "reyna", "magnus", "liang", "victor",
-                ],
+                GrandStrategy::Diplomacy => {
+                    if g.players.iter().any(|p| p.alive && p.is_city_state()) {
+                        &[
+                            "amani", "moksha", "pingala", "reyna", "magnus", "liang", "victor",
+                        ]
+                    } else {
+                        &[
+                            "moksha", "pingala", "reyna", "magnus", "liang", "victor", "amani",
+                        ]
+                    }
+                }
                 GrandStrategy::Conquest => &[
                     "victor", "magnus", "pingala", "liang", "reyna", "moksha", "amani",
                 ],
@@ -587,9 +595,17 @@ impl AdvancedAi {
             GrandStrategy::Religion => &[
                 "moksha", "pingala", "magnus", "amani", "liang", "victor", "reyna",
             ],
-            GrandStrategy::Diplomacy => &[
-                "amani", "pingala", "reyna", "magnus", "liang", "victor", "moksha",
-            ],
+            GrandStrategy::Diplomacy => {
+                if g.players.iter().any(|p| p.alive && p.is_city_state()) {
+                    &[
+                        "amani", "pingala", "reyna", "magnus", "liang", "victor", "moksha",
+                    ]
+                } else {
+                    &[
+                        "pingala", "reyna", "magnus", "liang", "victor", "moksha", "amani",
+                    ]
+                }
+            }
             GrandStrategy::Conquest => &[
                 "victor", "magnus", "pingala", "liang", "reyna", "moksha", "amani",
             ],

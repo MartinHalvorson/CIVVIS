@@ -302,7 +302,7 @@ impl AdvancedAi {
         members.iter().copied().find(holds).or_else(|| {
             members
                 .into_iter()
-                .find(|&id| g.players[id].civ != "Kongo" && !Self::religion_race_lost(g, id))
+                .find(|&id| !g.seats_mvemba(id) && !Self::religion_race_lost(g, id))
         })
     }
 
@@ -473,7 +473,7 @@ impl AdvancedAi {
         // leader identity for Kongo, so do not presume its leader can found
         // without evidence of our own Prophet.
         (Self::race_after_religion(g, majors).is_some() || Self::only_religion_wins(g, pid))
-            && us.civ != "Kongo"
+            && !g.seats_mvemba(pid)
             && !Self::religion_race_lost(g, pid)
     }
 

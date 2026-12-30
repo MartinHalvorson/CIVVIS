@@ -1756,7 +1756,7 @@
         <p class="perf-speed-lede" id="perf-speed-lede"></p>
         <div class="perf-tiles perf-speed-tiles" id="perf-speed-tiles"></div>
         <details class="res-kind res-fold" id="perf-games">
-          <summary><h3 class="res-kind-title">One game at a time</h3> <span class="res-fold-say" id="perf-games-say"></span></summary>
+          <summary title="Expand single-game latency comparison across human play, automated Civ VI, and the CIVVIS simulator"><h3 class="res-kind-title">One game at a time</h3> <span class="res-fold-say" id="perf-games-say"></span></summary>
           <div class="res-scroll perf-sum-scroll">
             <table class="rank-table perf-sum-table" id="perf-games-table">
               <thead>
@@ -1771,7 +1771,7 @@
           </div>
         </details>
         <details class="res-kind res-fold" id="perf-throughput" hidden>
-          <summary><h3 class="res-kind-title">One machine, every core: experimental and theoretical throughput</h3> <span class="res-fold-say" id="perf-throughput-say"></span></summary>
+          <summary title="Expand single-machine all-core throughput benchmarks (measured runs vs. theoretical scaling)"><h3 class="res-kind-title">One machine, every core: experimental and theoretical throughput</h3> <span class="res-fold-say" id="perf-throughput-say"></span></summary>
           <p class="rank-sub">Experimental is a run. Theoretical is a calculation, not a run.</p>
           <div class="res-scroll perf-sum-scroll">
             <table class="rank-table perf-sum-table" id="perf-throughput-table">
@@ -1798,7 +1798,7 @@
              of playing, and the age is counted on the day the page is
              read. -->
         <details class="res-kind res-fold" id="perf-processors" hidden>
-          <summary><h3 class="res-kind-title">Processor by processor: the benchmarks, measured and worked out</h3> <span class="res-fold-say" id="perf-processors-say"></span></summary>
+          <summary title="Expand per-CPU single-core and all-core simulator throughput benchmarks and estimates"><h3 class="res-kind-title">Processor by processor: the benchmarks, measured and worked out</h3> <span class="res-fold-say" id="perf-processors-say"></span></summary>
           <p class="rank-sub" id="perf-processors-sub">
             Experimental is the processor the benchmarks were run on.
             Theoretical is a calculation from two scores, not a run.
@@ -1829,7 +1829,7 @@
              The words over the table are written with them, so that they
              name whose estimate it is. -->
         <details class="res-kind res-fold" id="perf-cloud" hidden>
-          <summary><h3 class="res-kind-title">The rest of the way, rented: an estimate of the cloud cost</h3> <span class="res-fold-say" id="perf-cloud-say"></span></summary>
+          <summary title="Expand estimated cloud server counts and hourly/annual costs to scale simulator throughput"><h3 class="res-kind-title">The rest of the way, rented: an estimate of the cloud cost</h3> <span class="res-fold-say" id="perf-cloud-say"></span></summary>
           <p class="rank-sub perf-cloud-sub" id="perf-cloud-sub"></p>
           <div class="res-scroll perf-sum-scroll">
             <table class="rank-table perf-sum-table" id="perf-cloud-table">
@@ -2259,7 +2259,23 @@
         // one-core way of playing, the two scores, and the age.
         const played = (Array.isArray(chips[0].games) ? chips[0].games : []).filter((game) => game && game.key).map((game) => game.key);
         const head = el("tr");
-        const column = (words) => { const th = el("th", "", words); th.scope = "col"; head.append(th); };
+        const PROC_TIPS = {
+          "Processor": "CPU model, core/thread count, and whether its speed was measured directly or projected from benchmarks",
+          "Faster than by hand": "Combined all-core simulator speedup relative to one human playing a 5-hour Civilization VI game",
+          "Games a minute, every core": "Full self-play games finished per minute running across every CPU core",
+          "Single thread score": "Published single-thread CPU benchmark score (linked to source) used to project single-core game time",
+          "Multithread score": "Published all-core CPU benchmark score (linked to source) used to project multi-core throughput",
+          "Benchmark age": "How long ago the linked external CPU benchmark score was recorded",
+        };
+        const column = (words) => {
+          const th = el("th", "", words);
+          th.scope = "col";
+          const tip = PROC_TIPS[words] || (words.endsWith(", one core")
+            ? "Measured or projected wall-clock time for one " + words.slice(0, -", one core".length) + " game on a single CPU core"
+            : "");
+          if (tip) th.title = tip;
+          head.append(th);
+        };
         ["Processor", "Faster than by hand", "Games a minute, every core"].forEach(column);
         for (const key of played) column(way(key) + ", one core");
         ["Single thread score", "Multithread score", "Benchmark age"].forEach(column);

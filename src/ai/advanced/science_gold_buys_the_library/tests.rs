@@ -170,6 +170,52 @@ fn a_library_its_city_finishes_in_two_turns_is_left_to_the_city() {
     assert!(!ai.science_library_purchase(&mut g, 0, &plan));
 }
 
+fn quote_library(g: &mut Game, cid: u32, turns: f64) {
+    let library = Item::Building {
+        building: crate::name!("library"),
+    };
+    Arc::make_mut(&mut g.host_buildable)
+        .entry(cid)
+        .or_default()
+        .insert(
+            Game::production_block_key(&library),
+            crate::game::HostMenuEntry {
+                cost: None,
+                turns: Some(turns),
+            },
+        );
+}
+
+#[test]
+fn a_two_turn_host_quote_keeps_the_gold_even_in_a_slow_city() {
+    let (mut g, ranked, ai, plan) = board();
+    g.players[0].gold = 1_000.0;
+    assert!(ai.science_library_purchase_pick(&g, 0, &plan).is_some());
+    for &cid in &ranked {
+        quote_library(&mut g, cid, 2.0);
+    }
+    assert!(!ai.science_library_purchase(&mut g, 0, &plan));
+    assert_eq!(g.players[0].gold, 1_000.0);
+
+    // The most productive city now has the longest wait on the live menu.
+    quote_library(&mut g, ranked[0], 5.0);
+    quote_library(&mut g, ranked[1], 3.0);
+    assert!(ai.science_library_purchase(&mut g, 0, &plan));
+    assert!(has(&g, ranked[0], "library"));
+}
+
+#[test]
+fn an_unusable_quote_keeps_the_local_build_estimate() {
+    let (mut g, ranked, ai, plan) = board();
+    g.players[0].gold = 1_000.0;
+    let pick = ai.science_library_purchase_pick(&g, 0, &plan).unwrap();
+    assert_eq!(pick.0, *ranked.last().unwrap());
+    for turns in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        quote_library(&mut g, pick.0, turns);
+        assert_eq!(ai.science_library_purchase_pick(&g, 0, &plan), Some(pick));
+    }
+}
+
 #[test]
 fn the_library_comes_before_the_university() {
     let (mut g, ranked, ai, plan) = board();

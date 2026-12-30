@@ -250,12 +250,11 @@ pub(super) fn write_plots(
         tile.assumed_traversable = false;
         tile.assumed_navigable = false;
         let (terrain, hills) = ground.terrain.unwrap_or((unknown, false));
-        tile.terrain =
-            if plot.w && plot.lk == Some(true) && matches!(terrain.as_str(), "coast" | "ocean") {
-                crate::name!("lake")
-            } else {
-                terrain
-            };
+        tile.terrain = if plot.w && plot.lk == Some(true) {
+            crate::name!("lake")
+        } else {
+            terrain
+        };
         tile.hills = hills;
         // Preserve impassability on Apocalypse Mode comet craters (`FEATURE_COMET_LAKE`)
         // and unknown/modded features (e.g. Terra Mirabilis impassable Natural Wonders)

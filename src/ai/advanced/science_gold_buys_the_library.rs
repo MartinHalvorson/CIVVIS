@@ -161,9 +161,16 @@ impl AdvancedAi {
             if !price.is_finite() || price <= 0.0 || price > budget + 1e-9 {
                 continue;
             }
-            let remaining =
-                g.item_cost_for_city(pid, cid, &item) - g.item_invested_production(cid, &item);
-            let turns = remaining.max(0.0) / g.city_yields(cid).production.max(0.5);
+            // Telavi's University showed two turns on the menu while its
+            // production rate implied 2.1. The difference cost 500 Gold.
+            let turns = g
+                .host_production_turns(cid, &item)
+                .filter(|turns| turns.is_finite() && *turns > 0.0)
+                .unwrap_or_else(|| {
+                    let remaining = g.item_cost_for_city(pid, cid, &item)
+                        - g.item_invested_production(cid, &item);
+                    remaining.max(0.0) / g.city_yields(cid).production.max(0.5)
+                });
             if turns <= SCIENCE_LIBRARY_MIN_TURNS {
                 continue;
             }

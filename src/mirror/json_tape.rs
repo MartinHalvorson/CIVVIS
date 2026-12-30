@@ -725,8 +725,9 @@ impl<'t> de::Deserializer<'t> for Place {
     }
 }
 
-/// How many names a table has room for. A whole game has some 540.
-const NAMES: usize = 768;
+/// How many names a table has room for. A stock game has some 540; overhaul
+/// modpacks with dozens of custom resources, civics, and moments exceed 768.
+const NAMES: usize = 2048;
 /// More than twice the structs that are read from a tape.
 const STRUCTS: usize = 128;
 
