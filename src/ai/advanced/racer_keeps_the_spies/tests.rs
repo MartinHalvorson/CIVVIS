@@ -291,6 +291,61 @@ fn a_seen_pad_outranks_the_capital() {
 }
 
 #[test]
+fn visible_construction_breaks_the_population_guess_before_the_first_project() {
+    let (mut g, capital, second, rival) = board();
+    let third = third_city(&mut g, capital);
+    g.cities.get_mut(&third).unwrap().pop = 15;
+    let spy = idle_spy(&mut g, rival);
+    let post = |g: &Game, mut ai: AdvancedAi| {
+        let mut board = g.clone();
+        ai.advanced_spies(&mut board, 0, &conquest_on(2));
+        assert_eq!(mission(&board, spy), None);
+        board.spies[&spy].city
+    };
+    Arc::make_mut(&mut g.host_visible_spaceport_foundations).insert(second);
+    assert_eq!(post(&g, searches()), Some(capital), "capital still first");
+    Arc::make_mut(&mut g.host_inbound_spy_posts).insert(capital);
+    assert_eq!(post(&g, keeps()), Some(third), "search off");
+    assert_eq!(post(&g, searches()), Some(second));
+    land(&mut g, 1, 1);
+    assert_eq!(
+        post(&g, searches()),
+        Some(third),
+        "look for the finished pad"
+    );
+}
+
+#[test]
+fn construction_never_displaces_a_known_pad_or_doubles_up_a_post() {
+    let (mut g, capital, second, rival) = board();
+    let third = third_city(&mut g, capital);
+    let _first = idle_spy(&mut g, capital);
+    Arc::make_mut(&mut g.host_visible_spaceport_foundations).insert(second);
+    let spy = idle_spy(&mut g, rival);
+    let post = |g: &Game, ai: AdvancedAi| {
+        AdvancedAi::racer_spy_post(
+            g,
+            spy,
+            Some(rival),
+            Some(1),
+            &BTreeSet::from([1]),
+            &g.legal_spy_actions(0, spy),
+            ai.racer_spy_search(),
+            &BTreeSet::new(),
+        )
+    };
+    assert_eq!(post(&g, searches()), Some(second));
+    let mut found = searches();
+    found.racer_spy_found_pads.insert(third);
+    assert_eq!(post(&g, found), Some(third));
+    Arc::make_mut(&mut g.host_inbound_spy_posts).insert(second);
+    assert_eq!(post(&g, searches()), Some(third));
+    Arc::make_mut(&mut g.host_inbound_spy_posts).clear();
+    give_pad(&mut g, third);
+    assert_eq!(post(&g, searches()), Some(third));
+}
+
+#[test]
 fn a_second_spy_takes_the_racers_next_city() {
     let (mut g, capital, second, rival) = board();
     let first = idle_spy(&mut g, rival);
