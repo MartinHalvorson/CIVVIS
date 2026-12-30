@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 76c47b4d7f52b572b148e697e3c0b7eea9163421
+          ref: cff68cb76aab4c5a46df20ae4abc04aaeea1f77d
           fetch-depth: 60
       - uses: dtolnay/rust-toolchain@stable
         with:
