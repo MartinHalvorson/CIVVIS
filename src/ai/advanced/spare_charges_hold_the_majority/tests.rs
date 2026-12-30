@@ -227,3 +227,66 @@ fn an_errand_follows_its_spreader_to_a_new_number() {
     ai.remap_unit_memory(&BTreeMap::from([(first, first)]));
     assert_eq!(errand(&ai, &g, second), None);
 }
+
+#[test]
+fn large_no_barbarians_board_arms_spare_charges_hold_the_majority_with_parity() {
+    let mut g = Game::new_full(6, 74, 46, 917_061, 250, 0, false);
+    g.barb_pid = None;
+    g.units.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    g.current = 0;
+    g.at_war.clear();
+    g.victory_conditions.religious = true;
+    let home = g.place_city(0, (4, 8), None);
+    g.players[0].religion = Some(FAITH.into());
+    g.players[0].religion_beliefs = ["choral_music", "pilgrimage", "holy_order", "mosque"]
+        .map(crate::name::Name::new)
+        .into_iter()
+        .collect();
+    g.cities
+        .get_mut(&home)
+        .unwrap()
+        .pressure
+        .insert(FAITH.into(), 500.0);
+    g.players[0].explored.extend(g.map.tiles.keys().copied());
+    for (id, religion) in [(0, FAITH), (1, FAITH), (2, "Shinto")] {
+        Arc::make_mut(&mut g.observed_majority_religion).insert(id, religion.into());
+    }
+    for (owner, pos, faith) in [
+        (1, WON, "Shinto"),
+        (1, (12, 10), FAITH),
+        (1, (12, 15), FAITH),
+        (2, OWED, "Shinto"),
+    ] {
+        g.record_contact(0, owner);
+        let cid = g.place_city(owner, pos, None);
+        Arc::make_mut(&mut g.host_observed).insert(pos);
+        Arc::make_mut(&mut g.observed_city_religion_markers).insert(cid);
+        press(&mut g, cid, faith, 240.0);
+    }
+
+    let near = spreader(&mut g, (22, 12), 3);
+    let far = spreader(&mut g, (15, 6), 3);
+
+    // Planning Religion seat with `spare-charges-hold-the-majority` OFF still
+    // hands out persistent errands on a large No-Barbarians board.
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.enable_religion_seat_counts_the_pressure();
+    ai.enable_religion_finishes_majorities();
+    assert!(!ai.spare_charges_hold_the_majority);
+    assert_eq!(errand(&ai, &g, near), Some(OWED));
+    assert_eq!(errand(&ai, &g, far), Some(WON));
+
+    // Parity: frozen rivals and barbarian-on boards stay inert when off.
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(errand(&frozen, &g, near), None);
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(5);
+    assert_eq!(errand(&ai, &with_barbs, near), None);
+}

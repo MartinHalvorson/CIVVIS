@@ -11,8 +11,8 @@
 //! - **Suleiman**: a Janissary costs the city that trains it a citizen.
 //! - **Kupe**: Sailing and Shipbuilding from the start, and a unit on a Pā
 //!   heals after acting.
-//! - **Trajan**, not Rome, has the free Monument; **Pericles**, not Greece,
-//!   the Culture of his city-states.
+//! - **Trajan** grants founded cities a free building. In BBG the grant
+//!   starts at Early Empire. **Pericles** gains Culture from city-states.
 //! - **Qin Shi Huang**, not China, has Builders with one more charge, and a
 //!   charge pays 15% of an Ancient or Classical Wonder.
 //!
@@ -20,6 +20,8 @@
 //! games each was read from.
 
 use super::*;
+
+mod trajan;
 
 /// `UNIQUE_LEADER_CULTURE_KILLS`. Tamar's is in `data/abilities.json`.
 const CULTURE_KILL_PCT: f64 = 50.0;
@@ -169,15 +171,6 @@ impl Game {
         tile.is_some_and(|tile| {
             !tile.pillaged && tile.improvement == Some(crate::name!("maori_pa"))
         }) && self.has_ability(unit.owner, "mana")
-    }
-
-    /// `TRAJANS_COLUMN_TRAIT`: a city `pid` founds has a Monument.
-    pub(super) fn founds_with_a_monument(&self, pid: usize) -> bool {
-        self.has_ability(pid, "trajans_column")
-            && self
-                .observed_leader_types
-                .get(&pid)
-                .is_none_or(|leader| leader == "LEADER_TRAJAN")
     }
 
     /// First Emperor is Qin's: China's other leaders have traits of their own.

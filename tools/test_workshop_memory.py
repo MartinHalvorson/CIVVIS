@@ -8,6 +8,8 @@ from pathlib import Path
 import workshop_live_replay as live
 import workshop_memory as memory
 
+LUA = shutil.which("lua5.1")
+
 
 def packet(seat, *plots, turn=1):
     event = dict(kind="tiles", run=f"embedded-p{seat}", turn=turn, plots=list(plots))
@@ -41,6 +43,11 @@ class MemoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "seat"):
             memory.verify({1: [packet(2, PLOT)]}, strict=True)
 
+    def test_filter_precedes_the_acknowledgment_assignment(self):
+        for prefix in ("local sent=", "local accepted = "):
+            with self.subTest(prefix=prefix):
+                self.assertTrue(memory.instrument(prefix + CALL).endswith(prefix + CALL))
+
     def test_refuse_unchecked_or_ambiguous_insertions(self):
         for body in ("", CALL + CALL, CALL.replace("en5(pa2", "en5(other")):
             with self.assertRaisesRegex(ValueError, "tile memory"):
@@ -48,7 +55,7 @@ class MemoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "sight"):
             live.instrument(Path(), Path(), Path(), last_seen=True)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    @unittest.skipUnless(LUA, "requires Lua 5.1")
     def test_body_hook_masks_before_encoding_and_keeps_cache_isolated(self):
         program = """
 CivvisK = {}
@@ -85,5 +92,5 @@ assert(send(1,b).im=="farm" and not send(2,b).im)
 emit("state",{unit=7})
 assert(sent.unit==7)
 """
-        result = subprocess.run(["lua5.1", "-"], input=program, text=True, capture_output=True)
+        result = subprocess.run([LUA, "-"], input=program, encoding="utf-8", capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)

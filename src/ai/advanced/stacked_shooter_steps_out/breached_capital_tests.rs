@@ -239,3 +239,58 @@ fn multiplayer_near_breach_keeps_stronger_garrison_and_preserves_parity() {
     );
     assert_eq!(legacy_g.units[&archer].pos, HOME);
 }
+
+#[test]
+fn the_positions_plan_and_the_garrison_agree_before_the_defender_steps_out() {
+    for (health, walls, max, hold) in [
+        (115, 38, 100, true), // Lixus
+        (96, 32, 100, true),  // Ziz
+        (150, 50, 200, true),
+        (151, 38, 100, false),
+        (115, 41, 100, false),
+    ] {
+        let (mut g, mut ai, city, guard, archer) = multiplayer_breach();
+        ai.enable_battle_planner_3();
+        Arc::make_mut(&mut g.observed_city_max_wall_hp).insert(city, max);
+        let centre = g.cities.get_mut(&city).unwrap();
+        centre.hp = health;
+        centre.wall_hp = walls;
+        let before = g.city_strength(city);
+        let (moved, held) = ai.unstack_city_centres(&mut g, 0);
+        assert_eq!(moved, 1);
+        assert_eq!(held.contains(&guard), hold, "{health} HP, {walls}/{max}");
+        assert_eq!(g.units[&guard].pos == HOME, hold);
+        assert_eq!(g.units[&archer].pos != HOME, hold);
+        if hold {
+            assert_eq!(g.city_strength(city), before);
+        }
+    }
+}
+
+#[test]
+fn the_extra_breach_check_needs_the_live_plan_and_a_visible_taker() {
+    for case in ["plan off", "hidden", "ranged", "frozen", "simulation"] {
+        let (mut g, mut ai, city, guard, archer) = multiplayer_breach();
+        ai.enable_battle_planner_3();
+        let centre = g.cities.get_mut(&city).unwrap();
+        centre.hp = 115;
+        centre.wall_hp = 38;
+        match case {
+            "plan off" => ai.disable_battle_planner_3(),
+            "hidden" => {
+                Arc::make_mut(&mut g.host_observed).remove(&TAKER);
+            }
+            "ranged" => {
+                let uid = g.unit_ids_at(TAKER)[0];
+                g.remove_unit(uid);
+                g.spawn_test_unit("archer", 3, TAKER);
+            }
+            "frozen" => ai.set_rival_rules_frozen(),
+            "simulation" => g.host_observed = Arc::default(),
+            _ => unreachable!(),
+        }
+        let (_, held) = ai.unstack_city_centres(&mut g, 0);
+        assert!(!held.contains(&guard), "{case}");
+        assert_eq!(g.units[&archer].pos, HOME, "{case}");
+    }
+}

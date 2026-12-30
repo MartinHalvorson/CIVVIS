@@ -240,8 +240,11 @@ impl AdvancedAi {
                 || self.active_victory_target(g) == Some(VictoryTarget::Culture);
             let rival_leads_culture =
                 g.base_ruleset.uses_bbg() && g.foreign_tourists(partner) > g.foreign_tourists(pid);
+            let bbg_early_pact_bar = g.base_ruleset.uses_bbg()
+                && self.large_no_barbarians_planning_game(g)
+                && self.culture_leader_bars_pact(g, pid, partner);
             if (!seeking_culture || rival_leads_culture)
-                && self.is_culture_open_borders_threat(g, pid, partner)
+                && (self.is_culture_open_borders_threat(g, pid, partner) || bbg_early_pact_bar)
             {
                 return -1_000.0;
             }
@@ -465,7 +468,27 @@ impl AdvancedAi {
             return;
         }
         let culture_threats = self.culture_trade_threats(g, pid);
-        let culture_ob_threats = self.culture_open_borders_threats(g, pid);
+        let mut culture_ob_threats = self.culture_open_borders_threats(g, pid);
+        if g.base_ruleset.uses_bbg() && self.large_no_barbarians_planning_game(g) {
+            let seeking_culture = objective == GrandStrategy::Culture
+                || self.active_victory_target(g) == Some(VictoryTarget::Culture);
+            for rival in 0..g.players.len() {
+                if rival == pid
+                    || !g.players[rival].alive
+                    || !g.players[rival].is_major()
+                    || g.same_team(pid, rival)
+                    || !g.has_met(pid, rival)
+                {
+                    continue;
+                }
+                let rival_leads_culture = g.foreign_tourists(rival) > g.foreign_tourists(pid);
+                if (!seeking_culture || rival_leads_culture)
+                    && self.culture_leader_bars_pact(g, pid, rival)
+                {
+                    culture_ob_threats.insert(rival);
+                }
+            }
+        }
         // `science-threat-denial`: passage and Great Works are the two
         // sales that pay a rival's space race. Empty when the gene is off.
         // See `advanced/science_threat_denial.rs`.
@@ -717,6 +740,76 @@ impl AdvancedAi {
         }
     }
 
+    fn strategic_alliance_candidates(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        research_first: bool,
+    ) -> Vec<(&'static str, bool)> {
+        let primary = if research_first {
+            research_alliance::ALLY_RESEARCH_KIND
+        } else {
+            match plan.strategy {
+                GrandStrategy::Science => "research",
+                GrandStrategy::Culture => "cultural",
+                GrandStrategy::Religion => "religious",
+                GrandStrategy::Conquest | GrandStrategy::Recovery => "military",
+                GrandStrategy::Expansion | GrandStrategy::Diplomacy => "economic",
+            }
+        };
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        // Under CPL FFA (`ALLIANCE_MILITARY=0`) and on large No-Barbarians
+        // planning boards, avoid Military Alliances; fall back to Research (or
+        // Economic if Research is already held) instead of returning empty-
+        // handed on Conquest/Recovery turns.
+        let primary = if primary == "military"
+            && (large_nobarb
+                || (self.plays_planning_rules()
+                    && g.duel_trades == Some(crate::game::DuelTrades::CplFfa)))
+        {
+            let has_research = g.players[pid]
+                .alliances
+                .values()
+                .any(|alliance| alliance.ends > g.turn && alliance.kind == "research");
+            if has_research {
+                "economic"
+            } else {
+                "research"
+            }
+        } else {
+            primary
+        };
+        let mut candidates = vec![(primary, false)];
+        if !large_nobarb {
+            return candidates;
+        }
+        // On 10-player No-Barbarians boards, peaceful lanes fill their
+        // remaining legal non-Military alliance slots (Research, Economic,
+        // Cultural, Religious) with existing Declared Friends to compound
+        // yields and deter late-game multi-front dogpiles.
+        let non_conquest_domination = self.active_victory_target(g)
+            == Some(VictoryTarget::Domination)
+            && (self.science_drive.is_some_and(|drive| drive.answering)
+                || plan.strategy == GrandStrategy::Recovery);
+        let multi_alliance_open = plan.strategy != GrandStrategy::Conquest
+            && (self.active_victory_target(g) != Some(VictoryTarget::Domination)
+                || non_conquest_domination);
+        if multi_alliance_open {
+            let order: [&'static str; 4] = match plan.strategy {
+                GrandStrategy::Culture => ["cultural", "research", "economic", "religious"],
+                GrandStrategy::Religion => ["religious", "research", "economic", "cultural"],
+                _ => ["research", "economic", "cultural", "religious"],
+            };
+            for extra in order {
+                if candidates.iter().all(|(held, _)| *held != extra) {
+                    candidates.push((extra, true));
+                }
+            }
+        }
+        candidates
+    }
+
     pub(super) fn propose_strategic_alliance(
         &mut self,
         g: &mut Game,
@@ -724,7 +817,11 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         denied_partner: Option<usize>,
     ) {
-        if self.conquest_bars_pacts(g, pid) {
+        if self.conquest_bars_pacts(g, pid)
+            || !g.players[pid]
+                .civics
+                .contains(&crate::name!("civil_service"))
+        {
             return;
         }
         // A level-one alliance generates one Favor on the next turn.  Nobel
@@ -740,188 +837,229 @@ impl AdvancedAi {
         // `Stock`. See `advanced/research_alliance.rs`.
         let research_first = self.research_alliance_lane(g, pid)
             == research_alliance::ResearchAllianceLane::Research;
-        if (!nobel_peace_alliance_pays && !research_first && g.turn % 12 != pid as u32 % 12)
-            || !g.players[pid]
-                .civics
-                .contains(&crate::name!("civil_service"))
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        let candidates = self.strategic_alliance_candidates(g, pid, plan, research_first);
+        let friend_alliance_ready = large_nobarb
+            && candidates.iter().any(|(kind, _)| {
+                !g.players[pid]
+                    .alliances
+                    .values()
+                    .any(|alliance| alliance.ends > g.turn && alliance.kind == *kind)
+            })
+            && g.players.iter().any(|other| {
+                other.id != pid
+                    && other.alive
+                    && other.is_major()
+                    && g.are_friends(pid, other.id)
+                    && g.can_ally(pid, other.id)
+                    && g.alliance_with(pid, other.id).is_none()
+            });
+        if !nobel_peace_alliance_pays
+            && !research_first
+            && !friend_alliance_ready
+            && g.turn % 12 != pid as u32 % 12
         {
             return;
         }
-        let kind = if research_first {
-            research_alliance::ALLY_RESEARCH_KIND
-        } else {
-            match plan.strategy {
-                GrandStrategy::Science => "research",
-                GrandStrategy::Culture => "cultural",
-                GrandStrategy::Religion => "religious",
-                GrandStrategy::Conquest | GrandStrategy::Recovery => "military",
-                GrandStrategy::Expansion | GrandStrategy::Diplomacy => "economic",
-            }
-        };
         // Empty when `science-threat-denial` is off, so the partner filter
         // below is unchanged.
         let science_threats = self.science_threat_seats(g, pid);
-        if g.players[pid]
-            .alliances
-            .values()
-            .any(|alliance| alliance.ends > g.turn && alliance.kind == kind)
-        {
-            return;
-        }
-        let pending_with = |partner: usize| {
+        let seeking_culture = plan.strategy == GrandStrategy::Culture
+            || self.active_victory_target(g) == Some(VictoryTarget::Culture);
+        let pending_with = |g: &Game, partner: usize| {
             g.pending_deals.iter().any(|deal| {
                 deal.expires >= g.turn
                     && ((deal.from == pid && deal.to == partner)
                         || (deal.from == partner && deal.to == pid))
             })
         };
-        let partner = g
-            .players
-            .iter()
-            .filter(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.has_met(pid, other.id)
-                    && Some(other.id) != denied_partner
-                    && !g.is_at_war(pid, other.id)
-                    && g.can_ally(pid, other.id)
-                    && g.alliance_with(pid, other.id).is_none()
-                    && !pending_with(other.id)
-                    && !g.alliance_kind_taken(pid, other.id, kind)
-                    && g.players[pid]
-                        .grievances
-                        .get(&other.id)
-                        .copied()
-                        .unwrap_or(0.0)
-                        < 75.0
-                    && self.rival_victory_pressure(g, other.id).progress < 82
-                    // A rival whose clock the Domination army answers is no
-                    // ally: the friendship bundled here makes the denial war
-                    // illegal for its term. Live King
-                    // civvis-20261001T022028Z asked Brazil for a Research
-                    // Alliance at turns 125 and 135 while its Catholicism held
-                    // two of four majors, and Brazil won at 147. Nor is a
-                    // rival still holding the capital Domination needs that
-                    // we outgun twice over (`domination_capital_prey`).
-                    && !self.domination_counter_target(g, pid, other.id)
-                    && !self.domination_capital_prey(g, pid, other.id)
-                    // `denial-nearest-finish`: nor a rival whose culture race
-                    // is projected to finish within the horizon.
-                    && self.nearest_finish_culture_clock(g, other.id).is_none()
-                    // `science-threat-denial`: a research agreement hands a
-                    // science threat the yield it is winning with, and any
-                    // alliance makes the denial war illegal for its whole
-                    // term. See `advanced/science_threat_denial.rs`.
-                    && !self.science_denial_refuses_alliance(&science_threats, other.id)
-                    // `research-alliance-first`: a culture threat, or a
-                    // partner inside the cool-down on our last ask. Never off.
-                    && !self.research_alliance_barred(g, pid, other.id)
-                    // `culture-seat-allies`: nor the science racer, nor the
-                    // rival that sets our culture bar. Never off.
-                    && !self.culture_seat_ally_barred(g, pid, other.id)
-                    // `alliance-remembers-the-refusal`: nor a partner asked
-                    // within thirty turns that did not ally. Never off.
-                    && !self.alliance_refusal_barred(g, pid, other.id)
-                    && !self.only_opposing_team(g, pid, other.id)
-                    // `faith-war-at-match-point-2`: nor a founder whose faith
-                    // threatens our religious veto. Never off.
-                    && !self.faith_war_v2_bars_pact(g, pid, other.id)
-                    // Nor a stronger rival tourists have begun to visit. See
-                    // `advanced/culture_leader_war.rs`.
-                    && !self.culture_leader_bars_pact(g, pid, other.id)
-            })
-            .max_by(|left, right| {
-                let score = |other: usize| {
-                    let friendship = if g.are_friends(pid, other) {
-                        180.0
-                    } else {
-                        0.0
-                    };
-                    // `research-alliance-first`: the partner's science as a
-                    // share of ours, the number level 3 pays 10 percent of.
-                    // Zero off.
-                    let science = self.research_alliance_science_term(g, pid, other, kind);
-                    let connected = if g.routes.iter().any(|route| {
-                        route.ends > g.turn
-                            && ((route.owner == pid
-                                && g.cities
-                                    .get(&route.dest)
-                                    .is_some_and(|destination| destination.owner == other))
-                                || (route.owner == other
-                                    && g.cities
-                                        .get(&route.dest)
-                                        .is_some_and(|destination| destination.owner == pid)))
-                    }) {
-                        70.0
-                    } else {
-                        0.0
-                    };
-                    let complement = match kind {
-                        "research" => {
-                            g.players[other]
-                                .techs
-                                .difference(&g.players[pid].techs)
-                                .count() as f64
-                                * 4.0
-                        }
-                        "cultural" => g.tourism_per_turn(other).min(300.0) * 0.15,
-                        "economic" => {
-                            g.players
-                                .iter()
-                                .filter(|minor| minor.alive && minor.is_minor)
-                                .filter(|minor| g.suzerain_of(minor.id) == Some(other))
-                                .count() as f64
-                                * 35.0
-                        }
-                        "military" => g.military_power(other).min(250.0) * 0.25,
-                        "religious" => g.players[other].religion.is_some() as usize as f64 * 45.0,
-                        _ => 0.0,
-                    };
-                    // `culture-seat-allies`: the nearest partner first. Zero off.
-                    let near = self.culture_seat_ally_nearness(g, pid, other);
-                    friendship + connected + complement + science + near
-                        - g.players[pid]
+        for (kind, require_friend) in candidates {
+            if g.players[pid]
+                .alliances
+                .values()
+                .any(|alliance| alliance.ends > g.turn && alliance.kind == kind)
+            {
+                continue;
+            }
+            let partner = g
+                .players
+                .iter()
+                .filter(|other| {
+                    other.id != pid
+                        && other.alive
+                        && !other.is_minor
+                        && !other.is_barbarian
+                        && g.has_met(pid, other.id)
+                        && Some(other.id) != denied_partner
+                        && !g.is_at_war(pid, other.id)
+                        && g.can_ally(pid, other.id)
+                        && g.alliance_with(pid, other.id).is_none()
+                        && (!require_friend
+                            || (g.are_friends(pid, other.id)
+                                && !self.campaign_bars_pact(g, pid, other.id)))
+                        && !pending_with(g, other.id)
+                        && !g.alliance_kind_taken(pid, other.id, kind)
+                        && g.players[pid]
                             .grievances
-                            .get(&other)
+                            .get(&other.id)
                             .copied()
                             .unwrap_or(0.0)
-                };
-                score(left.id)
-                    .partial_cmp(&score(right.id))
-                    .unwrap()
-                    .then_with(|| right.id.cmp(&left.id))
-            })
-            .map(|other| other.id);
-        if let Some(partner) = partner {
-            let proposed = g
-                .apply(
-                    pid,
-                    &Action::ProposeDeal {
-                        player: partner,
-                        give_gold: 0.0,
-                        give_gpt: 0.0,
-                        request_gold: 0.0,
-                        request_gpt: 0.0,
-                        // `no_free_passage`: passage is sold, not bundled.
-                        open_borders: g.players[pid]
-                            .civics
-                            .contains(&crate::name!("early_empire")),
-                        friendship: true,
-                        peace: false,
-                        alliance: Some(kind.to_string()),
-                    },
-                )
-                .is_ok();
-            if proposed {
-                self.research_alliance_note_asked(g, pid, partner, kind);
-                self.alliance_note_asked(g, pid, partner);
-                if research_first {
-                    think!(self.journal(), Diplomacy, Decision,
-                           "Proposing a Research Alliance to {}", g.players[partner].civ;
-                           "their science is worth allying for, and the handicap does not \
-                            touch a shared tech boost or the level-three science share");
+                            < 75.0
+                        && self.rival_victory_pressure(g, other.id).progress < 82
+                        // A rival whose clock the Domination army answers is no
+                        // ally: the friendship bundled here makes the denial war
+                        // illegal for its term. Live King
+                        // civvis-20261001T022028Z asked Brazil for a Research
+                        // Alliance at turns 125 and 135 while its Catholicism held
+                        // two of four majors, and Brazil won at 147. Nor is a
+                        // rival still holding the capital Domination needs that
+                        // we outgun twice over (`domination_capital_prey`).
+                        && !self.domination_counter_target(g, pid, other.id)
+                        && !self.domination_capital_prey(g, pid, other.id)
+                        // `denial-nearest-finish`: nor a rival whose culture race
+                        // is projected to finish within the horizon.
+                        && self.nearest_finish_culture_clock(g, other.id).is_none()
+                        // `science-threat-denial`: a research agreement hands a
+                        // science threat the yield it is winning with, and any
+                        // alliance makes the denial war illegal for its whole
+                        // term. See `advanced/science_threat_denial.rs`.
+                        && !self.science_denial_refuses_alliance(&science_threats, other.id)
+                        // `research-alliance-first`: a culture threat, or a
+                        // partner inside the cool-down on our last ask. Never off.
+                        && !self.research_alliance_barred(g, pid, other.id)
+                        // `culture-seat-allies`: nor the science racer, nor the
+                        // rival that sets our culture bar. Never off.
+                        && !self.culture_seat_ally_barred(g, pid, other.id)
+                        // `alliance-remembers-the-refusal`: nor a partner asked
+                        // within thirty turns that did not ally. Never off.
+                        && !self.alliance_refusal_barred(g, pid, other.id)
+                        && !self.only_opposing_team(g, pid, other.id)
+                        // `faith-war-at-match-point-2`: nor a founder whose faith
+                        // threatens our religious veto. Never off.
+                        && !self.faith_war_v2_bars_pact(g, pid, other.id)
+                        // Nor a stronger rival tourists have begun to visit. See
+                        // `advanced/culture_leader_war.rs`.
+                        && !self.culture_leader_bars_pact(g, pid, other.id)
+                        // On large No-Barbarians BBG boards from Renaissance+,
+                        // non-Culture seats avoid locking secondary alliances
+                        // (which automatically grant +25% Open Borders Tourism)
+                        // with an emerging Tourism rival.
+                        && !(large_nobarb
+                            && g.base_ruleset.uses_bbg()
+                            && !seeking_culture
+                            && require_friend
+                            && g.world_era >= 3
+                            && g.foreign_tourists(other.id) >= 6
+                            && g.tourism_per_turn(other.id) >= 45.0)
+                })
+                .max_by(|left, right| {
+                    let score = |other: usize| {
+                        let friendship = if g.are_friends(pid, other) {
+                            180.0
+                        } else {
+                            0.0
+                        };
+                        // `research-alliance-first`: the partner's science as a
+                        // share of ours, the number level 3 pays 10 percent of.
+                        // Zero off.
+                        let science = self.research_alliance_science_term(g, pid, other, kind);
+                        let connected = if g.routes.iter().any(|route| {
+                            route.ends > g.turn
+                                && ((route.owner == pid
+                                    && g.cities
+                                        .get(&route.dest)
+                                        .is_some_and(|destination| destination.owner == other))
+                                    || (route.owner == other
+                                        && g.cities
+                                            .get(&route.dest)
+                                            .is_some_and(|destination| destination.owner == pid)))
+                        }) {
+                            70.0
+                        } else {
+                            0.0
+                        };
+                        let complement = match kind {
+                            "research" => {
+                                g.players[other]
+                                    .techs
+                                    .difference(&g.players[pid].techs)
+                                    .count() as f64
+                                    * 4.0
+                            }
+                            "cultural" => {
+                                if large_nobarb && !seeking_culture {
+                                    // Non-Culture seats taking a secondary Cultural
+                                    // Alliance prefer low-Tourism friends so they do
+                                    // not grant automatic +25% Open Borders Tourism
+                                    // to a Culture contender.
+                                    -g.tourism_per_turn(other).min(300.0) * 0.35
+                                } else {
+                                    g.tourism_per_turn(other).min(300.0) * 0.15
+                                }
+                            }
+                            "economic" => {
+                                g.players
+                                    .iter()
+                                    .filter(|minor| minor.alive && minor.is_minor)
+                                    .filter(|minor| g.suzerain_of(minor.id) == Some(other))
+                                    .count() as f64
+                                    * 35.0
+                            }
+                            "military" => g.military_power(other).min(250.0) * 0.25,
+                            "religious" => {
+                                g.players[other].religion.is_some() as usize as f64 * 45.0
+                            }
+                            _ => 0.0,
+                        };
+                        // `culture-seat-allies`: the nearest partner first. Zero off.
+                        let near = self.culture_seat_ally_nearness(g, pid, other);
+                        friendship + connected + complement + science + near
+                            - g.players[pid]
+                                .grievances
+                                .get(&other)
+                                .copied()
+                                .unwrap_or(0.0)
+                    };
+                    score(left.id)
+                        .partial_cmp(&score(right.id))
+                        .unwrap()
+                        .then_with(|| right.id.cmp(&left.id))
+                })
+                .map(|other| other.id);
+            if let Some(partner) = partner {
+                let proposed = g
+                    .apply(
+                        pid,
+                        &Action::ProposeDeal {
+                            player: partner,
+                            give_gold: 0.0,
+                            give_gpt: 0.0,
+                            request_gold: 0.0,
+                            request_gpt: 0.0,
+                            // `no_free_passage`: passage is sold, not bundled.
+                            open_borders: g.players[pid]
+                                .civics
+                                .contains(&crate::name!("early_empire")),
+                            friendship: true,
+                            peace: false,
+                            alliance: Some(kind.to_string()),
+                        },
+                    )
+                    .is_ok();
+                if proposed {
+                    self.research_alliance_note_asked(g, pid, partner, kind);
+                    self.alliance_note_asked(g, pid, partner);
+                    if research_first && kind == research_alliance::ALLY_RESEARCH_KIND {
+                        think!(self.journal(), Diplomacy, Decision,
+                               "Proposing a Research Alliance to {}", g.players[partner].civ;
+                               "their science is worth allying for, and the handicap does not \
+                                touch a shared tech boost or the level-three science share");
+                    } else if require_friend {
+                        think!(self.journal(), Diplomacy, Decision,
+                               "Proposing a {} Alliance to Declared Friend {}", kind, g.players[partner].civ;
+                               "large-table multi-alliance shield fills remaining peaceful alliance slots");
+                    }
+                    return;
                 }
             }
         }
@@ -2329,7 +2467,7 @@ impl AdvancedAi {
         // The host's report outranks the blind mirror's window: a Spy idle
         // on a later turn than its order has finished or lost that order.
         // See `advanced/spy_patience_reads_the_host.rs`.
-        self.release_spent_spy_patience(g);
+        self.release_spent_spy_patience(g, pid);
         let patience_before = self.spy_orders_until.clone();
         // `science-threat-denial`: the threat model walks every rival's
         // cities, so it is read once for the whole pass rather than per
@@ -2441,7 +2579,30 @@ impl AdvancedAi {
                     .is_some_and(|city| Self::holds_a_spaceport(g, city));
                 (!pad, *spy)
             });
-        // No Spy of ours at our own Spaceport: one goes. See
+        // Multi-Spaceport large No-Barbarians empires with 3+ Spies keep up to
+        // two distinct Spaceport cities on active Counterspy duty.
+        let mut home_defenders: BTreeSet<u32> = home_defender.into_iter().collect();
+        if self.large_no_barbarians_planning_game(g) && g.spy_agents(pid) >= 3 {
+            let mut guarded_pads: BTreeSet<u32> = home_defender
+                .and_then(|spy| g.spies[&spy].city)
+                .filter(|city| Self::holds_a_spaceport(g, *city))
+                .into_iter()
+                .collect();
+            for &spy in &ids {
+                if guarded_pads.len() >= 2 {
+                    break;
+                }
+                if let Some(city) = g.spies[&spy].city {
+                    if g.cities.get(&city).is_some_and(|home| home.owner == pid)
+                        && Self::holds_a_spaceport(g, city)
+                        && guarded_pads.insert(city)
+                    {
+                        home_defenders.insert(spy);
+                    }
+                }
+            }
+        }
+        // Uncovered Spaceport(s): send an idle Spy home. See
         // `advanced/home_counterspy.rs`.
         let guard_post = self.spaceport_guard_post(g, pid, plan, &racer_spy_racers);
         for spy_id in ids {
@@ -2566,11 +2727,12 @@ impl AdvancedAi {
                 continue;
             }
             let current_city = g.spies.get(&spy_id).and_then(|spy| spy.city);
-            if Some(spy_id) == home_defender
-                && matches!(
+            if home_defenders.contains(&spy_id)
+                && (matches!(
                     plan.strategy,
                     GrandStrategy::Science | GrandStrategy::Recovery
-                )
+                ) || (self.large_no_barbarians_planning_game(g)
+                    && self.science_endgame_lane_committed(g, pid)))
                 && current_city.is_some_and(|city| g.cities[&city].owner == pid)
             {
                 let spaceport = current_city.and_then(|city| {
@@ -3395,5 +3557,76 @@ impl AdvancedAi {
         } else {
             (0.0, 0.0)
         }
+    }
+}
+
+#[cfg(test)]
+mod cpl_alliance_tests {
+    use super::*;
+
+    #[test]
+    fn cpl_ffa_recovery_falls_back_from_forbidden_military_to_research_or_economic_alliance() {
+        let mut g = Game::new(3, 24, 16, 420_002, 250, 0);
+        g.duel_trades = Some(crate::game::DuelTrades::CplFfa);
+        g.turn = 12; // matches pid 0 cadence (`turn % 12 == 0`)
+        g.record_contact(0, 1);
+        g.record_contact(0, 2);
+        for p in 0..3 {
+            g.players[p].civics.insert(crate::name!("civil_service"));
+        }
+        g.players[0].friends_until.insert(1, 50);
+        g.players[1].friends_until.insert(0, 50);
+        g.players[0].friends_until.insert(2, 50);
+        g.players[2].friends_until.insert(0, 50);
+
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Recovery,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 4,
+            assessed_turn: g.turn,
+        };
+
+        // Frozen legacy asks for military and gets rejected by `alliance_kind_taken`.
+        let mut g_legacy = g.clone();
+        let mut legacy = AdvancedAi::legacy();
+        legacy.propose_strategic_alliance(&mut g_legacy, 0, &plan, None);
+        assert!(g_legacy.pending_deals.is_empty());
+
+        // Planning controller falls back to Research under CPL FFA.
+        let mut g_plan = g.clone();
+        let mut planning = AdvancedAi::new();
+        planning.propose_strategic_alliance(&mut g_plan, 0, &plan, None);
+        assert_eq!(
+            g_plan
+                .pending_deals
+                .last()
+                .and_then(|d| d.alliance.as_deref()),
+            Some("research"),
+            "CPL FFA Recovery seat should fall back to Research alliance"
+        );
+
+        // Once Research is already held, falls back to Economic.
+        let mut g_econ = g;
+        g_econ.players[0].alliances.insert(
+            1,
+            crate::game::AllianceState {
+                kind: "research".into(),
+                points: 1.0,
+                level: 1,
+                ends: 50,
+            },
+        );
+        let mut planning2 = AdvancedAi::new();
+        planning2.propose_strategic_alliance(&mut g_econ, 0, &plan, None);
+        assert_eq!(
+            g_econ
+                .pending_deals
+                .last()
+                .and_then(|d| d.alliance.as_deref()),
+            Some("economic"),
+            "CPL FFA Recovery seat holding Research should fall back to Economic alliance"
+        );
     }
 }

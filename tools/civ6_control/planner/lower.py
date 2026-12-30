@@ -811,6 +811,15 @@ class Function:
             q = "x"
         self.emit(f"z={q}%4")
         self.emit(f"x=({q}-z)/4")
+        if bits == 16 and self.here.depth and simple(v.lo):
+            # An aligned half word starts in byte 0 or 2. Preserve the other
+            # half with one remainder. Limit the extra code to loops.
+            self.emit("y=m[x]")
+            if value == "0":
+                self.emit("m[x]=z==0 and y-y%65536 or y%65536")
+            else:
+                self.emit(f"if z==0 then m[x]=y-y%65536+{value} else m[x]=y%65536+{value}*65536 end")
+            return
         self.emit("z=W[z]")
         self.emit("y=m[x]")
         self.emit(f"m[x]=y-y%(z*{size})" + ("" if value == "0" else f"+{value}*z") + "+y%z")
@@ -1653,10 +1662,14 @@ class Function:
                 if op == 0xfc0a:
                     r.check(r.leb(), 0)
                 if self.here:
-                    args = ",".join(self.norm(v).lo for v in self.stack[-3:])
+                    dest, value, size = (self.norm(v).lo for v in self.stack[-3:])
                     del self.stack[-3:]
                     self.settle()
-                    self.emit(f"M.copy(m,{args})" if op == 0xfc0a else f"M.fill(m,{args})")
+                    if op == 0xfc0a and size in ("48", "72", "120"):
+                        self.emit(f"M.copy{size}(m,{dest},{value})")
+                    else:
+                        operation = "copy" if op == 0xfc0a else "fill"
+                        self.emit(f"M.{operation}(m,{dest},{value},{size})")
             else:
                 raise ValueError(f"unsupported opcode {op:#x} at byte {r.pos}")
         if self.here:

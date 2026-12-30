@@ -100,11 +100,17 @@ impl AdvancedAi {
     /// that release exists for the defence, and the Great Person pass buys
     /// none. Equal to [`culture_band_bank`](Self::culture_band_bank) off.
     pub(super) fn culture_band_bank_for_people(&self, g: &Game, pid: usize) -> f64 {
-        self.culture_band_bank_held(g, pid, self.band_bank_bars_people_under_fire)
+        self.culture_band_bank_held(
+            g,
+            pid,
+            self.band_bank_bars_people_under_fire || self.large_no_barbarians_planning_game(g),
+        )
     }
 
     fn culture_band_bank_held(&self, g: &Game, pid: usize, through_fire: bool) -> f64 {
-        if !(self.culture_banks_for_the_bands || self.culture_bank_opens_at_nationalism)
+        let banks_for_bands =
+            self.culture_banks_for_the_bands || self.large_no_barbarians_planning_game(g);
+        if !(banks_for_bands || self.culture_bank_opens_at_nationalism)
             || self.lane_lost
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
         {
@@ -116,7 +122,7 @@ impl AdvancedAi {
             return 0.0;
         }
         let nearing = if Self::rock_bands_unlock_at_cold_war(g) {
-            (self.culture_banks_for_the_bands
+            (banks_for_bands
                 && (player.civics.contains(&crate::name!("ideology"))
                     || matches!(player.civic.as_deref(), Some("ideology" | "cold_war"))))
                 || (self.culture_bank_opens_at_nationalism

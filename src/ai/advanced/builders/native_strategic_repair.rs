@@ -7,6 +7,27 @@ const WALK_STEPS: usize = 4;
 const WALK_TURNS: u32 = 1;
 
 impl AdvancedAi {
+    /// Both repair delegates have already checked the route for danger. When
+    /// the Builder cannot pay for the next step today, keep its assignment
+    /// and stop the movement loop. Otherwise a lower priority errand can
+    /// walk it back out of reach on the same turn. Recheck safety tomorrow.
+    fn advance_repair_job(&mut self, g: &mut Game, pid: usize, uid: u32, pos: Pos) -> Option<()> {
+        if g.units.get(&uid)?.pos == pos {
+            g.apply(pid, &Action::RepairImprovement { unit: uid })
+                .ok()?;
+            self.builder_targets.remove(&uid);
+        } else {
+            let step = g.route_step(uid, pos, 0)?;
+            if !self.base.waits_for_tomorrow(g, uid, step)
+                && !self.base.path_move(g, pid, uid, step)
+            {
+                return None;
+            }
+            self.builder_targets.insert(uid, pos);
+        }
+        Some(())
+    }
+
     fn native_war_has_low_army_supply(g: &Game, pid: usize, resource: Name) -> bool {
         let Some(stock) = g.players[pid].strategic_resources.get(&resource).copied() else {
             return false;
@@ -195,24 +216,11 @@ impl AdvancedAi {
                 (nearest == uid).then_some((turns, steps, pos, resource))
             })
             .min()?;
-        let acted = if current == pos {
-            g.apply(pid, &Action::RepairImprovement { unit: uid })
-                .is_ok()
-        } else {
-            g.route_step(uid, pos, 0)
-                .is_some_and(|step| self.base.path_move(g, pid, uid, step))
-        };
-        if acted {
-            if current == pos {
-                self.builder_targets.remove(&uid);
-            } else {
-                self.builder_targets.insert(uid, pos);
-            }
-            crate::think!(self.journal(), Expansion, Decision,
-                "Builder takes the army's {resource} repair job";
-                "the native income is zero, the remaining stock buys at most one quoted replacement and the damaged improvement is safely reachable"; pos);
-        }
-        acted.then_some(true)
+        self.advance_repair_job(g, pid, uid, pos)?;
+        crate::think!(self.journal(), Expansion, Decision,
+            "Builder takes the army's {resource} repair job";
+            "the native income is zero, the remaining stock buys at most one quoted replacement and the damaged improvement is safely reachable"; pos);
+        Some(true)
     }
 
     /// Nearest safe Builder within `PLANNING_REPAIR_DISTANCE` tiles and
@@ -339,24 +347,21 @@ impl AdvancedAi {
                 (nearest == uid).then_some((priority, turns, steps, pos, resource))
             })
             .min()?;
-        let acted = if current == pos {
-            g.apply(pid, &Action::RepairImprovement { unit: uid })
-                .is_ok()
-        } else {
-            g.route_step(uid, pos, 0)
-                .is_some_and(|step| self.base.path_move(g, pid, uid, step))
-        };
-        if acted {
-            if current == pos {
-                self.builder_targets.remove(&uid);
-            } else {
-                self.builder_targets.insert(uid, pos);
-            }
+        self.advance_repair_job(g, pid, uid, pos)?;
+        if current == pos {
             crate::think!(self.journal(), Expansion, Decision,
                 "Builder repairs pillaged {resource} improvement at zero charge cost";
                 "planning-strategic-repair: restores strategic or needed luxury supply before spending Builder charges elsewhere"; pos);
+        } else if self.base.is_waiting(g, uid) {
+            crate::think!(self.journal(), Expansion, Decision,
+                "Builder waits to continue the {resource} repair";
+                "the next step costs more Movement than the Builder has left"; pos);
+        } else {
+            crate::think!(self.journal(), Expansion, Decision,
+                "Builder moves toward the pillaged {resource} improvement";
+                "the Builder can restore the supply without spending a charge"; pos);
         }
-        acted.then_some(true)
+        Some(true)
     }
 }
 

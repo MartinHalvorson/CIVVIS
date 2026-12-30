@@ -188,6 +188,28 @@ METRICS: dict[str, MetricSpec] = {
         precision=1,
         description="Share of games ending with our original capital still held.",
     ),
+    "finish_pp": MetricSpec(
+        key="finish_pp",
+        label="Finish Δ",
+        unit="pp",
+        higher_is_better=True,
+        precision=1,
+        description=(
+            "Share of rivals we finished ahead of: all of them for a win, else by how close "
+            "to winning each was at the end."
+        ),
+    ),
+    "game_elo": MetricSpec(
+        key="game_elo",
+        label="Game Elo Δ",
+        unit="",
+        higher_is_better=True,
+        precision=0,
+        description=(
+            "Points the game adds to our rating: 220 for the win and 160 for the share of rivals "
+            "finished ahead of (docs/ELO.md)."
+        ),
+    ),
 }
 
 ALL_METRIC_KEYS: tuple[str, ...] = (
@@ -203,7 +225,12 @@ ALL_METRIC_KEYS: tuple[str, ...] = (
     "t100_production",
     "kd_ratio",
     "capital_held_pp",
+    "finish_pp",
+    "game_elo",
 )
+
+#: What Game Elo gives for a win and for finishing ahead of every rival.
+GAME_ELO = json.loads((ROOT / "data" / "game_elo.json").read_text(encoding="utf-8"))
 
 
 @dataclass(frozen=True)
@@ -237,6 +264,38 @@ RHAI_WHOLE_GAME_MARKS = {
     **RHAI_LIVE_MARKS,
     "rival_science_turn": LiveMark("turn of a rival's Science win", 165.7, 16.0, 10),
 }
+
+#: The roadmap's Deity target: the 32 live games against the stock AI with the
+#: Diplomatic victory alone switched off (2026-12-06 to 12-28, 6P Continents,
+#: Online). Our own seat's growth is here beside the rivals' clock: a rule for
+#: the first hundred turns is priced wrong on a seat that grows unlike the live one.
+#: The marks of turn 100 are of the 29 games whose log reads that turn.
+STOCK_NO_DIPLO_MARKS = {
+    "alive_100": LiveMark("alive at t100", 0.94, 0.25, 32),
+    "met_100": LiveMark("rivals met by t100", 3.03, 1.09, 29),
+    "cities_100": LiveMark("our cities at t100", 6.83, 2.74, 29),
+    "population_100": LiveMark("our population at t100", 42.4, 18.3, 29),
+    "science_100": LiveMark("our Science a turn at t100", 62.3, 39.3, 29),
+    "production_100": LiveMark("our Production a turn at t100", 91.7, 45.3, 29),
+    "techs_100": LiveMark("our techs at t100", 25.1, 5.7, 30),
+    "rival_science_turn": LiveMark("turn of a rival's Science win", 188.0, 9.4, 17),
+}
+
+#: Five stock rivals on real yields, whose launches come when live ones do.
+STOCK_RIVAL_ARGS = (
+    "--difficulty", "deity",
+    "--rivals", "firaxis-faithful",
+    "--handicap", "rivals",
+    "--rival-chairs", "5",
+    "--rival-rung", "-2",
+    "--rival-pace",
+    "--rival-live-yields",
+    "--rival-space-floor", "57",
+    "--rival-victory-pace", "700",
+    "--rival-lanes", "science:100",
+    "--rival-host-tactics",
+    "--rival-war-pace", "100",
+)
 
 RHAI_LIVE_ARGS = (
     "--difficulty", "deity",
@@ -353,6 +412,33 @@ PROFILES: dict[str, Profile] = {
             "so no rule could be told from another by wins (docs/DEITY_GENE_SCREEN.md)."
         ),
     ),
+    "deity-no-diplo": Profile(
+        name="deity-no-diplo",
+        description=(
+            "Deity 6P Continents with the Diplomatic victory alone off vs calibrated Firaxis rivals: the "
+            "roadmap's 40% target, our seat without bonuses in the Religious or the Science lane."
+        ),
+        gene_screen_args=(
+            *STOCK_RIVAL_ARGS,
+            "--victories", "domination,science,culture,religious,score",
+            "--target-mix", "religion,science",
+            "--assigned-lanes-stay",
+            "--turns", "250",
+            "--trace",
+        ),
+        primary_metrics=(
+            "win_pp",
+            "turn_margin",
+            "score_ratio",
+            "t100_production",
+        ),
+        default_turns=250,
+        reference_note=(
+            "The rivals of deity-no-diplo-religion with the Religious victory open, held to the 32 live games "
+            "of 2026-12-06 to 12-28 in this shape (docs/DEITY_GENE_SCREEN.md)."
+        ),
+        live_reference=STOCK_NO_DIPLO_MARKS,
+    ),
     "deity-no-diplo-religion": Profile(
         name="deity-no-diplo-religion",
         description=(
@@ -360,18 +446,7 @@ PROFILES: dict[str, Profile] = {
             "Firaxis rivals (wins, turn margin, score ratio, captures, t100 production)."
         ),
         gene_screen_args=(
-            "--difficulty", "deity",
-            "--rivals", "firaxis-faithful",
-            "--handicap", "rivals",
-            "--rival-chairs", "5",
-            "--rival-rung", "-2",
-            "--rival-pace",
-            "--rival-live-yields",
-            "--rival-space-floor", "57",
-            "--rival-victory-pace", "700",
-            "--rival-lanes", "science:100",
-            "--rival-host-tactics",
-            "--rival-war-pace", "100",
+            *STOCK_RIVAL_ARGS,
             "--victories", "domination,science,culture,score",
             "--target-mix", "science,culture,domination,civvis",
             "--turns", "250",
@@ -827,6 +902,19 @@ def _t100_production(row: dict[str, Any]) -> float:
     return 0.0
 
 
+def _finish(row: dict[str, Any], others: Sequence[dict[str, Any]]) -> float:
+    """The share of the other majors this seat finished ahead of. Rows written before
+    2026-12-29 do not say how close each came to winning: the final Score stands in."""
+    if row.get("finish") is not None:
+        return float(row["finish"])
+    if row.get("win"):
+        return 1.0
+    score = float(row.get("score", 0.0))
+    behind = [0.0 if r.get("win") else 0.5 * (float(r.get("score", 0.0)) <= score) + 0.5 * (float(r.get("score", 0.0)) < score)
+              for r in others]
+    return math.fsum(behind) / len(behind) if behind else 0.0
+
+
 def _field_marks(row: dict[str, Any], recorded: set[str], rival_science_turn: int | None = None
                  ) -> dict[str, float]:
     """What the field did to the measured seat, for `field_check`. A game with
@@ -835,6 +923,9 @@ def _field_marks(row: dict[str, Any], recorded: set[str], rival_science_turn: in
     marks = {"alive_100": 1.0 if _alive_at_turn(row, 100) else 0.0}
     if rival_science_turn is not None:
         marks["rival_science_turn"] = float(rival_science_turn)
+    ours = next((s for s in row.get("trace") or [] if s.get("turn") == 100 and s.get("alive")), {})
+    marks.update({f"{key}_100": float(ours[key]) for key in ("cities", "population", "science", "production", "techs")
+                  if key in ours})
     if "war_starts" in recorded:
         wars = row.get("war_starts") or []
         marks["wars_100"] = float(sum(1 for turn in wars if turn <= 100))
@@ -931,6 +1022,7 @@ def extract_game_records(path: Path) -> tuple[dict[str, Any], list[GameRecord]]:
                 effective_turn = rival_win_turn if rival_win_turn is not None else turn
                 turn_margin = -float(turn_limit - min(effective_turn, turn_limit))
 
+            finish = _finish(m, others)
             metric_values = {
                 "win_pp": 100.0 if win else 0.0,
                 "alive_t80_pp": 100.0 if _alive_at_turn(m, 80) else 0.0,
@@ -944,6 +1036,8 @@ def extract_game_records(path: Path) -> tuple[dict[str, Any], list[GameRecord]]:
                 "t100_production": _t100_production(m),
                 "kd_ratio": kd_ratio,
                 "capital_held_pp": 100.0 if m.get("capital_held") else 0.0,
+                "finish_pp": 100.0 * finish,
+                "game_elo": GAME_ELO["win_gain"] * win + GAME_ELO["place_gain"] * finish,
             }
             records.append(
                 GameRecord(
@@ -2209,18 +2303,20 @@ def render_markdown(report: dict[str, Any]) -> str:
 
     # Primary comparison table
     primary = list(profile.primary_metrics)
+    # The finish and Game Elo stand beside the verdict's own metrics and count toward none.
+    shown = [*primary, *(k for k in ("finish_pp", "game_elo") if k not in primary)]
     has_blocks = any(item.get("block_confirmation") for item in report["results"])
     header_cols = [
         "Deity Rank",
         "Gene",
         "Prince Rank / Default / Diff",
-        *(METRICS[k].label for k in primary),
+        *(METRICS[k].label for k in shown),
         "Comp z",
         *(("Block Comp z", "Blocks") if has_blocks else ()),
         "Prince vs Deity",
     ]
     lines.append("| " + " | ".join(header_cols) + " |")
-    align_cols = ["---:", "---", "---", *("---:" for _ in primary), "---:"]
+    align_cols = ["---:", "---", "---", *("---:" for _ in shown), "---:"]
     if has_blocks:
         align_cols.extend(["---", "---"])
     align_cols.append("---")
@@ -2242,7 +2338,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             str(v.get("deity_rank", "—")),
             tag_cell,
             p_cell,
-            *(_fmt_short_delta(item["metrics"][k]) for k in primary),
+            *(_fmt_short_delta(item["metrics"][k]) for k in shown),
             f"{v['composite_z']:+.2f}",
         ]
         if has_blocks:
@@ -2270,7 +2366,8 @@ def render_markdown(report: dict[str, Any]) -> str:
     detail_metrics = list(
         dict.fromkeys(
             list(primary)
-            + ["win_pp", "alive_t80_pp", "alive_t100_pp", "cities_lost_100", "score_ratio", "turn_margin", "cities_taken", "t100_production", "kd_ratio"]
+            + ["win_pp", "alive_t80_pp", "alive_t100_pp", "cities_lost_100", "score_ratio", "turn_margin", "cities_taken", "t100_production", "kd_ratio",
+               "finish_pp", "game_elo"]
         )
     )
     for item in report["results"]:

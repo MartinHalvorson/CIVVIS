@@ -209,3 +209,44 @@ fn a_mars_landed_racer_is_the_domination_counter_until_it_launches() {
     g.players[1].science_projects.remove("launch_mars_colony");
     assert_eq!(armed().mars_racer_counter(&g, 0), None, "short of Mars");
 }
+
+#[test]
+fn large_no_barbarians_board_arms_every_pad_and_suppression_pads_with_parity() {
+    let mut g = Game::new_full(6, 74, 46, 811_203, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    g.record_contact(0, 1);
+    g.players[1]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+    g.players[1]
+        .science_projects
+        .insert("launch_moon_landing".into());
+    let rival_city = g.found_city_for(1, (20, 20), None);
+    let pad = (21, 20);
+    g.map.tiles.get_mut(&pad).unwrap().district = Some(crate::name!("spaceport"));
+    g.cities
+        .get_mut(&rival_city)
+        .unwrap()
+        .districts
+        .insert(crate::name!("spaceport"), pad);
+    g.found_city_for(0, (10, 20), None);
+    g.players[0].explored.insert((20, 20));
+    g.players[0].explored.insert(pad);
+    g.at_war.insert((0, 1));
+
+    let ai = AdvancedAi::new();
+    assert!(!ai.science_denial_every_pad);
+    assert!(!ai.science_suppression_hits_the_pads);
+    assert!(ai.every_pad_threats(&g, 0).contains(&1));
+    assert_eq!(ai.suppression_pad_city(&g, 0, 1), Some(rival_city));
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(frozen.every_pad_threats(&g, 0).is_empty());
+    assert_eq!(frozen.suppression_pad_city(&g, 0, 1), None);
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(ai.every_pad_threats(&with_barbs, 0).is_empty());
+    assert_eq!(ai.suppression_pad_city(&with_barbs, 0, 1), None);
+}

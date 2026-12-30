@@ -32,6 +32,18 @@
 //! an Unfriendly rival answers is unknown; both sold us theirs (5 of 5 and 42
 //! of 46). The deal goes through a session (`TRIBUTE_BORDERS` in the mod): the
 //! host answered no agreement sent without one.
+//!
+//! **A gift we cannot pay at once is paid by the turn** ([`instalments`], under
+//! the same gene). In 37 hotseat games of 2026-12-22 to 12-29 our seats met 343
+//! RHAI rivals while Neutral and read them again a turn later. Of the 168 that
+//! ended the meeting at -6 to 0, 87 were Unfriendly or worse by then; of the 27
+//! above 0, none. And at the ten-player table, of the 182 wars RHAI opened on
+//! our seats nine were opened by a friend, an ally or a Friendly rival. The
+//! median seat had 19 Gold at a meeting before turn 60, so the 110 Gold for
+//! three points was hardly ever there. It did have 7 to 12 Gold a turn, and the
+//! deal screen sells by the turn too.
+//! The Delegation (+3) was missed in 92 of the 324 meetings from turn 15 on, so
+//! until every rival is met the plan leaves [`MEETING_GOLD`] in hand.
 
 use super::Order;
 use civvis::mirror::{StateRival, StateSnapshot};
@@ -51,15 +63,47 @@ const GIFT_MARGIN: f64 = 8.0 / 7.0;
 /// (`Leaders.xml`: `STANDARD_DIPLOMATIC_OPEN_BORDERS`, `InitialValue` 3). It
 /// read +3 the same turn on all 33 grants of 2026-12-20 to 22.
 const BORDERS_OPINION: f64 = 3.0;
+/// Gold a turn is counted at this many turns of the thirty a deal runs: a
+/// payment by the turn is worth less to the host than the same Gold today.
+const INSTALMENT_TURNS: f64 = 20.0;
+/// Of our income, the part a gift by the turn may take.
+const INSTALMENT_SHARE: f64 = 0.5;
 /// Gold beside a grant that needs none. RHAI values our borders at 0 from
 /// Neutral and -5 from Unfriendly (`RH_Diplomacy.xml`, `Worth`).
 const BORDERS_GOLD: i64 = 10;
+
+/// A Delegation and the token beside our borders.
+const MEETING_GOLD: i64 = 35;
+/// Raw turns on which it is kept. Before them a first Builder or Settler is
+/// worth more; after them the treasury holds as much anyway.
+const MEETING_TURNS: std::ops::RangeInclusive<u32> = 15..=100;
+
+/// The Gold the plan leaves in hand for the rival we may meet this turn. None
+/// at war or in deficit, and none beside a Neutral rival: that is the meeting
+/// the Gold was kept for.
+pub(super) fn kept_for_a_meeting(state: &StateSnapshot, unmet: bool) -> i64 {
+    let spends = state.rivals.iter().any(|rival| {
+        rival.at_war || rival.diplomatic_state.as_deref() == Some("DIPLO_STATE_NEUTRAL")
+    });
+    let kept = unmet
+        && !spends
+        && state.attitude_rules.is_some()
+        && state.gold_per_turn.is_some_and(|income| income >= 0.0)
+        && MEETING_TURNS.contains(&state.turn);
+    if kept {
+        MEETING_GOLD.min(state.gold.max(0))
+    } else {
+        0
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Gift {
     /// The host's player number.
     pub player: usize,
     pub gold: i64,
+    /// Gold a turn for thirty turns, when `gold` cannot be paid at once.
+    pub per_turn: i64,
     pub neutral: bool,
     /// Our Open Borders go with the Gold.
     pub borders: bool,
@@ -68,6 +112,14 @@ pub(super) struct Gift {
 fn whole_gift(points: f64, gold_per_point: f64) -> i64 {
     ((points.ceil() * gold_per_point * GIFT_MARGIN / 10.0).ceil() as i64 * 10)
         .max(super::TRIBUTE_MIN_GOLD)
+}
+
+/// The Gold a turn that buys `points`, or `None` when it is more than our income
+/// can carry.
+fn instalments(points: f64, gold_per_point: f64, income: f64) -> Option<i64> {
+    let gold = points.ceil() * gold_per_point * GIFT_MARGIN;
+    let per_turn = (gold / INSTALMENT_TURNS).ceil();
+    (per_turn <= income * INSTALMENT_SHARE).then_some(per_turn as i64)
 }
 
 /// Whether `rival` is a Firaxis AI seat whose DiplomaticAI actually scores
@@ -142,18 +194,35 @@ pub(super) fn choose(
             } else {
                 short
             };
+            if short <= 0.0 || points > points_max {
+                return None;
+            }
             let gold = if points <= 0.0 {
                 BORDERS_GOLD.min(state.gold)
             } else {
                 whole_gift(points, price)
             };
             let affordable = gold > 0 && gold <= state.gold && (points <= 0.0 || !deficit);
-            (short > 0.0 && points <= points_max && affordable).then_some(Gift {
+            let gift = Gift {
                 player: rival.player,
                 gold,
+                per_turn: 0,
                 neutral,
                 borders,
-            })
+            };
+            if affordable {
+                return Some(gift);
+            }
+            // A Neutral rival's reading is gone next turn; the Gold is not.
+            let income = state.gold_per_turn.unwrap_or(0.0);
+            (neutral && borders && points > 0.0)
+                .then(|| instalments(points, price, income))
+                .flatten()
+                .map(|per_turn| Gift {
+                    gold: 0,
+                    per_turn,
+                    ..gift
+                })
         })
     };
     state
@@ -225,7 +294,7 @@ pub(super) fn append(gift: Gift, orders: &mut Vec<Order>) -> Result<(), &'static
                 }
                 .to_string(),
             ),
-            pos: Some((gift.gold as i32, 0)),
+            pos: Some((gift.gold as i32, gift.per_turn as i32)),
         },
     );
     Ok(())
@@ -307,7 +376,8 @@ mod tests {
             sent_with_borders(&board(20, "UNFRIENDLY", 7.0)),
             Ok((10, true))
         );
-        // The Gold for +1 is not there: the borders alone reach -5.
+        // The Gold for +1 is not there, and six Gold a turn carry no more than
+        // three of it: the borders alone reach -5.
         assert_eq!(
             sent_with_borders(&board(50, "NEUTRAL", -8.0)),
             Ok((10, true))
@@ -316,6 +386,67 @@ mod tests {
         assert!(sent_with_borders(&board(50, "NEUTRAL", -5.0)).is_err());
         assert!(sent_with_borders(&board(300, "NEUTRAL", -12.0)).is_err());
         assert!(sent_with_borders(&board(300, "NEUTRAL", 1.0)).is_err());
+    }
+
+    #[test]
+    fn a_gift_beyond_our_gold_is_paid_by_the_turn() {
+        let gift = |gold: i64, income: f64, mood: &str, opinion: f64| {
+            let mut state = borders_open_to_grant(gold, mood, opinion);
+            state.gold_per_turn = Some(income);
+            choose(&state, true, |_| false).map(|gift| (gift.gold, gift.per_turn, gift.borders))
+        };
+        // From -3 the borders leave one point: two Gold a turn, of six.
+        assert_eq!(gift(20, 6.0, "NEUTRAL", -3.0), Ok((0, 2, true)));
+        assert_eq!(gift(20, 12.0, "NEUTRAL", -5.0), Ok((0, 6, true)));
+        // The Gold is there: it is paid at once.
+        assert_eq!(gift(110, 12.0, "NEUTRAL", -5.0), Ok((110, 0, true)));
+        // More than half of what we make, or a deficit.
+        assert!(gift(20, 11.0, "NEUTRAL", -5.0).is_err());
+        assert!(gift(20, -1.0, "NEUTRAL", -3.0).is_err());
+        // The borders alone are a gift already.
+        assert_eq!(gift(20, 12.0, "NEUTRAL", -2.0), Ok((10, 0, true)));
+        // An Unfriendly rival is as cold next turn: that gift waits for its Gold.
+        assert!(gift(20, 30.0, "UNFRIENDLY", 5.0).is_err());
+        // Without our borders in it the gift is Gold at once, as it was.
+        let mut state = borders_open_to_grant(20, "NEUTRAL", -2.0);
+        state.gold_per_turn = Some(30.0);
+        assert!(choose(&state, false, |_| false).is_err());
+        let orders = &mut Vec::new();
+        let monthly = Gift {
+            player: 2,
+            gold: 0,
+            per_turn: 6,
+            neutral: true,
+            borders: true,
+        };
+        assert!(append(monthly, orders).is_ok());
+        assert_eq!(orders[0].pos, Some((0, 6)));
+    }
+
+    #[test]
+    fn the_meeting_gold_is_kept_until_the_last_rival_is_met() {
+        let mut state = rhai(60, vec![rival(1, "UNFRIENDLY", -6.0)]);
+        state.turn = 30;
+        assert_eq!(kept_for_a_meeting(&state, true), 35);
+        assert_eq!(kept_for_a_meeting(&state, false), 0);
+        for turn in [14, 101] {
+            let other = StateSnapshot {
+                turn,
+                ..state.clone()
+            };
+            assert_eq!(kept_for_a_meeting(&other, true), 0, "turn {turn}");
+        }
+        let mut poor = state.clone();
+        poor.gold = 12;
+        assert_eq!(kept_for_a_meeting(&poor, true), 12);
+        poor.gold_per_turn = Some(-1.0);
+        assert_eq!(kept_for_a_meeting(&poor, true), 0);
+        // The meeting itself, and a war, spend it.
+        let mut met = state.clone();
+        met.rivals.push(rival(2, "NEUTRAL", -8.0));
+        assert_eq!(kept_for_a_meeting(&met, true), 0);
+        state.rivals[0].at_war = true;
+        assert_eq!(kept_for_a_meeting(&state, true), 0);
     }
 
     #[test]
@@ -428,6 +559,7 @@ mod tests {
         let gift = |neutral| Gift {
             player: 2,
             gold: 80,
+            per_turn: 0,
             neutral,
             borders: false,
         };

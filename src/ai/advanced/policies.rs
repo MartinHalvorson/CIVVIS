@@ -695,6 +695,21 @@ impl AdvancedAi {
                 "industrialist",
                 "vertical_integration",
             ],
+            // Under BBG, Culture seats benefit strongly from City Parks
+            // (`+3 Sci, +2 Cul, +1 Amenity, +2 Housing, +2 adj Appeal` for
+            // National Parks & Resorts) while still reaching Tier-3
+            // `water_works` in three titles via `parks_and_recreation`.
+            "liang"
+                if g.base_ruleset.uses_bbg() && planning && strategy == GrandStrategy::Culture =>
+            {
+                &[
+                    "reinforced_materials",
+                    "parks_and_recreation",
+                    "water_works",
+                    "agriculture",
+                    "zoning_commissioner",
+                ]
+            }
             // Under BBG, `water_works` (+1 Amenity & +1 Housing per District)
             // requires `zoning_commissioner` OR `parks_and_recreation`. Taking
             // `agriculture -> zoning_commissioner -> water_works` reaches
@@ -1032,7 +1047,20 @@ impl AdvancedAi {
 
     pub(super) fn strategic_governors(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let strategy = self.governor_title_strategy(g, pid, plan.strategy);
-        let mut priority = std::borrow::Cow::Borrowed(Self::governor_priority(g, strategy));
+        let large_nobarb_bbg =
+            g.base_ruleset.uses_bbg() && self.large_no_barbarians_planning_game(g);
+        let base_priority = if large_nobarb_bbg && strategy == GrandStrategy::Conquest {
+            // Under BBG, keep Pingala -> Magnus -> Moksha on Science so
+            // Magnus's early chops and Surplus Logistics are not delayed, while
+            // moving Moksha up to 4th on Conquest and letting Connoisseur alone
+            // complete Moksha's foundation below.
+            &[
+                "victor", "magnus", "pingala", "moksha", "liang", "reyna", "amani",
+            ][..]
+        } else {
+            Self::governor_priority(g, strategy)
+        };
+        let mut priority = std::borrow::Cow::Borrowed(base_priority);
         if g.base_ruleset.uses_bbg() && g.may_have_governor(pid, crate::name!("ibrahim")) {
             // Suleiman can combine Pasha's military production with
             // Serasker and Capou Agha in the first three titles.
@@ -1058,8 +1086,16 @@ impl AdvancedAi {
                 .iter()
                 // `domination-seat-appoints-pingala-first`: Researcher
                 // completes Pingala's foundation on a Domination seat.
+                // Under BBG on large No-Barbarians boards, Connoisseur alone
+                // completes Moksha's foundation for non-Culture/non-Religion
+                // seats so Magnus still arrives immediately as the 3rd anchor.
                 .filter(|(name, state)| {
+                    let bbg_moksha_connoisseur_done = large_nobarb_bbg
+                        && name.as_str() == "moksha"
+                        && !matches!(strategy, GrandStrategy::Culture | GrandStrategy::Religion)
+                        && state.promotions.contains("connoisseur");
                     state.promotions.len() < 2
+                        && !bbg_moksha_connoisseur_done
                         && !self.domination_pingala_founded(g, pid, name.as_str(), plan.strategy)
                 })
                 .min_by_key(|(name, state)| (state.assigned_turn, name.as_str()))
@@ -1087,7 +1123,14 @@ impl AdvancedAi {
                 .get(primary)
                 .map(|state| state.promotions.len())
                 .unwrap_or(0);
-            if primary_promotions < 2 {
+            let moksha_foundation_done = large_nobarb_bbg
+                && primary == "moksha"
+                && !matches!(strategy, GrandStrategy::Culture | GrandStrategy::Religion)
+                && g.players[pid]
+                    .governor_roster
+                    .get("moksha")
+                    .is_some_and(|state| state.promotions.contains("connoisseur"));
+            if primary_promotions < 2 && !moksha_foundation_done {
                 if let Some(promotion) =
                     self.governor_promotion_for_board(g, pid, strategy, primary)
                 {

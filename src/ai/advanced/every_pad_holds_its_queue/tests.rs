@@ -312,3 +312,92 @@ fn another_lane_holds_nothing_and_the_spy_trainer_skips_a_held_city() {
         "a standing pad has nothing to hold"
     );
 }
+
+#[test]
+fn large_no_barbarians_board_holds_later_pads_with_parity() {
+    let mut game = Game::new_full(6, 74, 46, 5_414, 250, 0, false);
+    game.barb_pid = None;
+    game.victory_conditions = crate::game::VictoryConditions::parse("science").unwrap();
+    let mut cities = Vec::new();
+    for pid in 0..2 {
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .expect("starting settler");
+        game.current = pid;
+        game.apply(pid, &Action::FoundCity { unit: settler })
+            .expect("found city");
+        cities.push(game.player_city_ids(pid)[0]);
+    }
+    let (placing, standing) = (cities[0], cities[1]);
+    game.cities.get_mut(&standing).unwrap().owner = 0;
+    game.players[0].techs = game.rules.techs.keys().cloned().collect();
+    game.players[0]
+        .science_projects
+        .insert("launch_earth_satellite".into());
+    game.max_turns = 100_000;
+    game.turn = game.max_turns / 2;
+    game.current = 0;
+    let center = game.cities[&standing].pos;
+    let ground = game.cities[&standing]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|pos| *pos != center)
+        .expect("the city owns a tile");
+    game.map.tiles.get_mut(&ground).unwrap().district = Some(crate::name!("spaceport"));
+    game.cities
+        .get_mut(&standing)
+        .unwrap()
+        .districts
+        .insert(crate::name!("spaceport"), ground);
+
+    install_test_district(&mut game, placing, "industrial_zone");
+    game.cities.get_mut(&placing).unwrap().pop = 14;
+    let site = *game
+        .district_sites(placing, crate::name!("spaceport"))
+        .first()
+        .expect("the city can place a Spaceport");
+    let pad = Item::District {
+        district: crate::name!("spaceport"),
+        pos: site,
+    };
+    game.map.tiles.get_mut(&site).unwrap().district_foundation = Some(DistrictFoundation {
+        district: crate::name!("spaceport"),
+        cost: 900.0,
+    });
+    let builder = Item::Unit {
+        unit: crate::name!("builder"),
+    };
+    game.cities.get_mut(&placing).unwrap().queue.clear();
+    game.apply(
+        0,
+        &Action::Produce {
+            city: placing,
+            item: builder.clone(),
+        },
+    )
+    .expect("the Builder borrows the queue");
+    production(&mut game, placing, 5_000.0);
+
+    // Planning seat with `every-pad-holds-its-queue` OFF still holds the 2nd pad
+    // on a large No-Barbarians board.
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(!ai.every_pad_holds_its_queue);
+    assert!(ai.launch_pad_holds_city(&game, 0, placing));
+    assert_eq!(ai.every_pad_holds(&game, 0), vec![(placing, pad.clone())]);
+
+    // Parity: frozen rivals and barbarian-on boards stay inert when the gene is off.
+    let mut frozen = ai.clone();
+    frozen.victory_planning = false;
+    assert!(frozen.every_pad_holds(&game, 0).is_empty());
+    assert!(!frozen.launch_pad_holds_city(&game, 0, placing));
+
+    let mut with_barbs = game.clone();
+    with_barbs.barb_pid = Some(9);
+    assert!(ai.every_pad_holds(&with_barbs, 0).is_empty());
+
+    ai.claim_every_pad_holds_its_queue(&mut game, 0, &plan());
+    assert_eq!(game.cities[&placing].queue.first(), Some(&pad));
+}

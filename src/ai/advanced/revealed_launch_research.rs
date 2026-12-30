@@ -10,7 +10,8 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<(&'static str, Name)> {
-        if !self.revealed_launch_tech_takes_the_slot {
+        if !(self.revealed_launch_tech_takes_the_slot || self.large_no_barbarians_planning_game(g))
+        {
             return None;
         }
         let current = g.players[pid].research.as_deref()?;

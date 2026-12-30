@@ -972,3 +972,41 @@ fn large_no_diplo_bonus_table_opens_on_science_instead_of_religion() {
     frozen.choose_early_victory(&g, 0);
     assert_eq!(frozen.victory_target(), Some(VictoryTarget::Religion));
 }
+
+#[test]
+fn a_seat_with_a_bonus_of_its_own_races_to_space_with_diplomacy_closed() {
+    let table = |victories: &str, bonus: Option<usize>| {
+        let mut g = opening(6);
+        lobby(&mut g, victories);
+        g.difficulty = "deity".to_string();
+        g.host_observed = Arc::new([(0, 0)].into());
+        g.seat_cheat_levels = bonus.map(|level| (0, level)).into_iter().collect();
+        g
+    };
+    let no_diplomacy = "science,culture,religious,domination,score";
+    for (bonus, race) in [
+        (None, VictoryTarget::Religion),
+        (Some(0), VictoryTarget::Religion),
+        (Some(1), VictoryTarget::Religion),
+        (Some(2), VictoryTarget::Science),
+        (Some(4), VictoryTarget::Science),
+    ] {
+        assert_eq!(choice(&table(no_diplomacy, bonus)), Some(race), "{bonus:?}");
+    }
+    // With Diplomacy open every race is won about as often, and without Science
+    // there is no launch.
+    let every = "science,culture,religious,diplomatic,domination,score";
+    assert_eq!(
+        choice(&table(every, Some(2))),
+        Some(VictoryTarget::Religion)
+    );
+    let no_launch = "culture,religious,domination,score";
+    assert_eq!(
+        choice(&table(no_launch, Some(2))),
+        Some(VictoryTarget::Religion)
+    );
+    // A rival's bonus is not ours.
+    let mut theirs = table(no_diplomacy, None);
+    theirs.seat_cheat_levels.insert(1, 4);
+    assert_eq!(choice(&theirs), Some(VictoryTarget::Religion));
+}

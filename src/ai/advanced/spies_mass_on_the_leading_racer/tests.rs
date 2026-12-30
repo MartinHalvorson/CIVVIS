@@ -166,3 +166,102 @@ fn a_spy_in_the_leaders_city_or_a_bystanders_stays() {
         "already the leader's"
     );
 }
+
+#[test]
+fn large_nobarb_planning_auto_arms_massing_on_the_leading_racer() {
+    let mut g = Game::new_full(8, 84, 54, 79_215, 250, 0, false);
+    g.barb_pid = None;
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    for pid in 0..8 {
+        for uid in g.player_unit_ids(pid) {
+            g.remove_unit(uid);
+        }
+    }
+    g.found_city_for(0, (8, 22), None);
+    let pad_city = g.found_city_for(1, (16, 22), None);
+    let racer_city = g.found_city_for(2, (24, 22), None);
+    for pid in 3..8 {
+        g.found_city_for(pid, (24 + ((pid - 2) as i32) * 7, 22), None);
+    }
+    g.current = 0;
+    g.turn = 150;
+    g.at_war.clear();
+    g.record_contact(0, 1);
+    g.record_contact(0, 2);
+    let site = g.cities[&pad_city].pos;
+    let pad = g
+        .wdisk(site, 1)
+        .into_iter()
+        .find(|pos| {
+            *pos != site
+                && g.map
+                    .get(*pos)
+                    .is_some_and(|tile| tile.district.is_none() && !g.rules.is_water(tile))
+        })
+        .expect("land tile for spaceport");
+    {
+        let tile = g.map.tiles.get_mut(&pad).unwrap();
+        tile.owner_city = Some(pad_city);
+        tile.district = Some(crate::name!("spaceport"));
+        tile.pillaged = false;
+        tile.improvement = None;
+    }
+    g.cities
+        .get_mut(&pad_city)
+        .unwrap()
+        .districts
+        .insert(crate::name!("spaceport"), pad);
+    g.players[0].explored.insert(pad);
+    g.players[1]
+        .science_projects
+        .insert("launch_earth_satellite".to_string());
+    let spy = g.next_id;
+    g.next_id += 1;
+    g.spies.insert(
+        spy,
+        crate::game::Spy {
+            id: spy,
+            owner: 0,
+            level: 0,
+            promotions: BTreeSet::new(),
+            city: Some(racer_city),
+            ready_turn: g.turn,
+            mission: None,
+            sources_city: Some(racer_city),
+            sources_until: g.turn + 20,
+            captured_by: None,
+        },
+    );
+    let legal = [Action::AssignSpy {
+        spy,
+        city: pad_city,
+    }];
+
+    let planning = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(!planning.spies_mass_on_the_leading_racer);
+    assert_eq!(
+        post(&planning, &g, spy, racer_city, &legal),
+        Some(pad_city),
+        "large No-Barbarians planning seat masses Spies onto the leading racer's free pad"
+    );
+
+    let mut barb = g.clone();
+    barb.barb_pid = Some(8);
+    assert_eq!(
+        post(&planning, &barb, spy, racer_city, &legal),
+        None,
+        "Barbarian-active boards stay unchanged without opt-in"
+    );
+
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Science);
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        post(&frozen, &g, spy, racer_city, &legal),
+        None,
+        "frozen controllers stay unchanged"
+    );
+}

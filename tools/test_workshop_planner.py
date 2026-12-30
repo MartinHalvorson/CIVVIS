@@ -641,6 +641,17 @@ def reference() -> subprocess.Popen[str]:
     return subprocess.Popen(["node", "-e", REFERENCE], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
 
+def small_pages(size: int = 50_000):
+    """Force page breaks in the translated code and data, leaving the loader its real limit."""
+    pages = planner._pages
+
+    def split(module):
+        with patch.object(planner, "MAX_SOURCE", size):
+            yield from pages(module)
+
+    return patch.object(planner, "_pages", split)
+
+
 def compare(binary: bytes, requests: list[tuple[int, bytes]], *, page: int = 0,
             node: subprocess.Popen[str] | None = None) -> list[str]:
     """Both languages' answers to the same requests, which have to agree."""
@@ -661,7 +672,7 @@ def compare_pages(binary: bytes, requests: list[tuple[int, bytes]], *, page: int
         if isinstance(want, dict):
             raise ValueError(want["error"])
     # Node just validated these exact bytes to compute the expected answers.
-    with patch.object(planner, "MAX_SOURCE", page or planner.MAX_SOURCE):
+    with small_pages(page) if page else nullcontext():
         payload = planner._render_validated(binary)
     with tempfile.TemporaryDirectory() as root:
         path = Path(root)
@@ -842,7 +853,7 @@ class Differential(unittest.TestCase):
         # Even a page of constants has to register. An include that failed
         # quietly used to leave every function present.
         module = Builder(bytes(range(256)) * 235)
-        with patch.object(planner, "MAX_SOURCE", 50_000):
+        with small_pages():
             payload = planner.render(finish(module))
         self.assertNotIn("F[0]=", payload["CivvisPlanner0000.lua"])
         with tempfile.TemporaryDirectory() as root:

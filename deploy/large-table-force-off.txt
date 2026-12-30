@@ -1,0 +1,77 @@
+# Live genes the seats of a large free-for-all (8 or more players) leave off.
+# Read only by tools/civ6_hotseat.py (`withheld_treatments`), after
+# deploy/live-force-on.txt and deploy/hotseat-force-on.txt; the ladder and every
+# smaller table keep the whole list. One tag a line; `#` starts a note.
+#
+# These are all the listed genes that change a game at the filmed table of ten
+# (Large Pangaea, Online speed, Prince against Emperor, no Barbarians), one
+# apart: gold-unit-buys-read-the-host-quote answers a fault of the real game.
+# The listed genes that change nothing in a simulated game stay on: most of them
+# answer the real game too. Numbers: docs/eval/2026-12-29-large-table-rules.md.
+# To put one back, show that it helps with the rest of this list off.
+
+# War and sieges
+anvil
+army-target-weighs-enemy
+band-plays-at-level-three
+bombers-open-the-siege-walls
+invest-keeps-its-cavalry
+lane-takes-the-weak-neighbour
+ranged-hp-reserve
+recorded-tactical-step
+siege-commitment
+siege-needs-a-breaker
+siege-train
+staging-gun-remembers-hostiles
+strategic-deposit-prey
+war-economy
+war-learns-the-castle
+war-policy-via-board
+
+# Science
+breaker-research-first
+campus-building-claims-the-queue
+capital-campus-before-the-plaza
+science-seat-campus-before-the-settler
+science-seat-writes-first
+science-threat-denial
+
+# Settlers and Builders
+builders-cover-the-worked-backlog
+coastal-city-sites-2
+good-land-lifts-the-city-target
+opening-escort-stays-with-the-settler
+pressed-site-sends-the-governor
+stranded-settler-leaves-the-corridor
+
+# Districts and the queue
+commercial-hub-and-traders
+commercial-hub-in-the-strategic-queue
+district-planning-3
+endgame-army-takes-the-queue
+first-district-first
+
+# Envoys, trade and diplomacy
+colonization-earns-its-slot-2
+four-faces-bars-the-surprise
+merchant-confederation-earns-its-slot-2
+quest-trade-route
+saved-envoys-work-the-takeover
+science-seat-allies
+
+# Religion
+disrupt-before-the-sources
+faith-strike-at-a-quiet-parity
+faith-strike-wipes-the-spreaders
+faith-war-at-match-point-2
+founder-spreads-only-its-faith
+guru-walks-to-the-wounded
+last-charge-joins-the-army
+missionary-last-charge-explores
+religion-founder-heads-for-the-ocean
+
+# Defence at home
+outgunned-seat-opens-armed
+retainers-garrison-the-short-cities
+shared-danger
+wall-sortie-skips-the-encampment

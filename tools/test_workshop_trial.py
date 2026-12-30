@@ -20,6 +20,14 @@ class TrialTests(unittest.TestCase):
         self.enterContext(patch.object(w.lab, "LAB", self.root))
         self.trial = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 1)
 
+    def test_the_scripted_player_cannot_play_past_defeat(self):
+        self.trial.logs = self.root
+        (self.root / "Automation.log").write_text(
+            'CIVVISJSON {"ctx":"agent","defeat":0,"kind":"defeat","local_player":0,'
+            '"ours":true,"player":0,"run":"civ6-lab","turn":192}\n')
+        with patch.object(w.gamelock, "operator_halt_description", return_value=None):
+            self.assertEqual(self.trial.result(191), "defeated on turn 192")
+
     def test_cpu_clock_and_unavailable_samples(self):
         with patch.object(w.subprocess, "run", return_value=SimpleNamespace(stdout=" 01:20.45\n")) as ps:
             self.assertEqual(w.process_cpu(71), 80.45)
@@ -221,6 +229,26 @@ class TrialTests(unittest.TestCase):
                 w.check_memory_setting(log)
         log.write_text("CIVVISLAB memory true\nCIVVISLAB memory true\n")
         w.check_memory_setting(log)
+
+    def test_private_human_never_polls_an_app_orders_database(self):
+        stage = self.root / "stage"
+        stage.mkdir()
+        for first in (1, 2):
+            game = w.Trial(stage, "MAPSIZE_DUEL", "site", w.RULESETS[0], 3,
+                           first=first, opening=b"saved" if first > 1 else None)
+
+            def home(*_, **__):
+                for folder in ("Mods", "Saves/Single"):
+                    (game.root / w.lab.DOCUMENTS / folder).mkdir(parents=True)
+
+            with (patch.object(w, "available"), patch.object(w.lab, "make_home", home),
+                  patch.object(w.lab, "install_mods") as install, patch.object(w, "gate_human"),
+                  patch.object(w, "tested_files")):
+                game.prepare()
+            _, _, config, front = install.call_args.args
+            self.assertIsNone(config["OrdersDb"])
+            self.assertNotIn("OrdersDb", front)
+            w.shutil.rmtree(game.root)
 
     def test_the_hosted_game_gets_every_requested_mode(self):
         modes = ["GAMEMODE_HEROES", "GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
@@ -510,7 +538,11 @@ class TrialTests(unittest.TestCase):
             log.write_text(good + "CIVVISLAB frame playback changed\n")
             w.handoff_report(log, [1], True, trace=True)
         self.assertEqual(trace["frame_ms"], dict(p95=103, p99=103, maximum=103, over_100=1))
-        for bad in (away + home, away + frame + home, good.replace(frame, "CIVVISLAB frame 2 9.000\n"),
+        alone = "CIVVIS_SOLO close human=false seat=1 turn=8 why=agent presses=0 quiet\n"
+        log.write_text(playback + frame + alone)
+        self.assertEqual(w.handoff_report(log, [1], True, trace=True)["checked_frames"], 1)
+        for bad in (away + home, away + frame + home, playback + alone,
+                    good.replace(frame, "CIVVISLAB frame 2 9.000\n"),
                     good + "CIVVISLAB frame error\n", good + "CIVVISLAB frame interrupted\n",
                     good + "CIVVISLAB production closed\n",
                     good + "CIVVISLAB mixer Sound SFX Volume 0 0 0 nil\n",
@@ -533,12 +565,23 @@ class TrialTests(unittest.TestCase):
         for enabled in (True, False):
             log.write_text(good if enabled else good.replace("true", "false"))
             self.assertEqual(w.handoff_report(log, [1, 2], enabled),
-                             dict(seats=[1, 2], restored=2, same_frame=True, yields=enabled))
+                             dict(seats=[1, 2], restored=2, without_switch=0, same_frame=True, yields=enabled))
         log.write_text(good * 2)
         self.assertEqual(w.handoff_report(log, [1, 2], True, rounds=2)["restored"], 4)
         log.write_text(good * 2 + away + home)
         with self.assertRaisesRegex(ValueError, "coverage.*seat 1.*expected 2.*observed 3"):
             w.handoff_report(log, [1, 2], True, rounds=2)
+        # A turn that ended by itself has no switch to observe, and one with both is a fault.
+        alone = "CIVVIS_SOLO close human=false seat=2 turn=8 why=agent presses=0 quiet\n"
+        log.write_text(good + away + home + alone)
+        report = w.handoff_report(log, [1, 2], True, rounds=2)
+        self.assertEqual((report["restored"], report["without_switch"]), (3, 1))
+        log.write_text(alone + alone.replace("seat=2", "seat=1"))
+        self.assertEqual(w.handoff_report(log, [1, 2], True)["restored"], 0)
+        for bad in (good + alone, alone, alone + away + home + alone, away + home + alone.replace(" quiet", "")):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "coverage"):
+                log.write_text(bad)
+                w.handoff_report(log, [1, 2], True)
         for missing in (good, good + away + home, good + (away + home) * 2):
             log.write_text(missing)
             with self.assertRaisesRegex(ValueError, "coverage"):
@@ -680,6 +723,51 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(w.lab.SEAT, key)
         self.assertTrue(self.root.is_dir())
 
+    def test_a_profile_inside_a_trial_keeps_the_seat_the_trial_holds(self):
+        with patch.object(w.gamelock, "LOCK", self.root / "seat"), \
+                patch.object(w.gamelock, "operator_halt", return_value=None), \
+                patch.object(w.gamelock, "foreign_run", return_value=None):
+            with w.profile():
+                self.assertIsNone(w.lab.hold_seat())
+                outer = w.lab.LAB
+                with w.profile():
+                    self.assertNotEqual(w.lab.LAB, outer)
+                    self.assertIsNone(w.lab.hold_seat())
+                self.assertEqual(w.lab.LAB, outer)
+                self.assertTrue(w.gamelock.LOCK.exists(), "the trial still has the seat")
+            self.assertFalse(w.gamelock.LOCK.exists())
+
+    def test_lineup_observer_handles_no_property_before_the_first_save(self):
+        self.write_controller_manifest()
+        target = self.root / "Agent.lua"
+        target.write_bytes((w.install.MOD_SOURCE / "CivvisControlAgent.lua").read_bytes())
+        w.gate_human(self.root, 3)
+        script = target.read_text(encoding="utf-8")
+        lua = self.lua51()
+        lua.execute("""
+            Events = {LocalPlayerTurnBegin={Add=function(fn) observe=fn end}}
+            Game = {GetLocalPlayer=function() return 0 end, GetCurrentGameTurn=function() return turn end,
+                    GetProperty=function(_, key)
+                        assert(key == "CivvisRivalsSite1")
+                        if turn == 2 then return "1=holy" end
+                    end}
+            GameConfiguration = {GetStartEra=function() return 0 end, GetStartTurn=function() return 1 end,
+                                 GetValue=function() end}
+            GameInfo = {Eras={[0]={EraType="ERA_ANCIENT"}}}
+            Map = {IsWrapX=function() return true end}
+            ExposedMembers = {CivvisRivalsSite=function() return "1=holy" end}
+            log = ""
+            Automation = {Log=function(line) log=log..line end}
+        """)
+        lua.execute(script[script.rindex("Events.LocalPlayerTurnBegin.Add(function()"):])
+        lua.execute("for n=1,3 do turn=n observe() end")
+        log = self.root / "Automation.log"
+        log.write_text(lua.globals().log)
+        self.assertIn("CIVVISLAB draw 1 1=holy nil\n", lua.globals().log)
+        self.assertEqual(w.draw(log, 1, 2, [1]), "1=holy")
+        with self.assertRaisesRegex(ValueError, "disagrees"):
+            w.draw(log, 1, 3, [1])
+
     def test_assigned_observer_checks_the_saved_lane_across_a_gap_in_the_seats(self):
         self.write_controller_manifest()
         target = self.root / "Agent.lua"
@@ -709,8 +797,8 @@ Players[3]=plan("swing")
 turn=4
 observe()
 """
-        if w.shutil.which("lua5.1"):
-            lines = w.subprocess.check_output(["lua5.1", "-"], input=observe, text=True)
+        if lua_path := w.shutil.which("lua5.1"):
+            lines = w.subprocess.check_output([lua_path, "-"], input=observe, text=True)
         else:
             lua = self.lua51()
             output = []

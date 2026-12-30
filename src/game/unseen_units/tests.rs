@@ -93,3 +93,43 @@ fn the_page_offers_the_same_tiles_whether_or_not_the_enemy_is_there() {
     let end = serde_json::json!([road[4].0, road[4].1]);
     assert!(with.0.as_array().unwrap().contains(&end));
 }
+
+/// The board without the unseen units is the one that removing them one at a time leaves,
+/// carriers with their aircraft and linked pairs included.
+#[test]
+fn leaving_out_the_unseen_units_is_removing_each_of_them() {
+    let (mut g, walker, enemy, road) = ambush();
+    let sea = (g.map.tiles.keys().copied())
+        .filter(|pos| g.wdist(road[0], *pos) > 6 && g.unit_ids_at(*pos).is_empty())
+        .step_by(7)
+        .take(3)
+        .collect::<Vec<_>>();
+    g.map.tiles.get_mut(&sea[0]).unwrap().terrain = crate::name!("ocean");
+    let carrier = g.spawn_test_unit("aircraft_carrier", 1, sea[0]);
+    let aboard = g.spawn_test_unit("fighter", 1, sea[0]);
+    let settler = g.spawn_test_unit("settler", 1, sea[1]);
+    let escort = g.spawn_test_unit("warrior", 1, sea[1]);
+    g.units.get_mut(&settler).unwrap().linked_to = Some(escort);
+    g.units.get_mut(&escort).unwrap().linked_to = Some(settler);
+    // Its patrol is seen, and it goes down with its ship all the same.
+    g.units.get_mut(&aboard).unwrap().air_patrol_pos = Some(road[1]);
+    g.spawn_test_unit("submarine", 1, sea[2]);
+    g.board_written();
+    assert!(g.unit_currently_visible_to(aboard, 0));
+
+    let mut one_by_one = g.clone();
+    for unit in g.units.values() {
+        if unit.owner != 0 && !g.unit_currently_visible_to(unit.id, 0) {
+            one_by_one.remove_unit(unit.id);
+        }
+    }
+    let at_once = g.without_unseen_units(0);
+    for uid in [enemy, carrier, aboard, settler, escort] {
+        assert!(!at_once.units.contains_key(&uid));
+    }
+    assert!(at_once.units.iter().eq(one_by_one.units.iter()));
+    for pos in g.map.tiles.keys() {
+        assert_eq!(at_once.unit_ids_at(*pos), one_by_one.unit_ids_at(*pos));
+    }
+    assert_eq!(at_once.reachable(walker), one_by_one.reachable(walker));
+}

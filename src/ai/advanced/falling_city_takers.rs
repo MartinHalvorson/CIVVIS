@@ -63,6 +63,12 @@ pub(super) const TAKER_CALL_CITIES: usize = 2;
 pub(super) const TAKER_CALL_MIN_HP: i32 = super::battle_planner::ROTATE_HP;
 
 impl AdvancedAi {
+    /// Whether `falling-city-calls-the-takers` is active on `g`: explicitly
+    /// armed, or auto-armed on large No-Barbarians planning boards.
+    pub(super) fn falling_city_calls_the_takers_on(&self, g: &Game) -> bool {
+        self.falling_city_calls_the_takers || self.large_no_barbarians_planning_game(g)
+    }
+
     /// The falling cities this turn: the city whose capture wins first, then
     /// the plan target and capitals, then the weakest. Empty with both genes
     /// off.
@@ -72,7 +78,8 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> Vec<u32> {
-        if !self.falling_city_calls_the_takers {
+        let on = self.falling_city_calls_the_takers_on(g);
+        if !on {
             return Vec::new();
         }
         let mut falling: Vec<u32> = g
@@ -82,7 +89,7 @@ impl AdvancedAi {
                 city.owner != pid
                     && g.is_at_war(pid, city.owner)
                     && city.wall_hp <= 0
-                    && (self.falling_city_calls_the_takers && city.hp <= TAKER_CALL_CITY_HP)
+                    && (on && city.hp <= TAKER_CALL_CITY_HP)
                     && self.air_assault_target_visible(g, pid, city.pos)
             })
             .map(|city| city.id)
@@ -204,7 +211,7 @@ impl AdvancedAi {
                 }
             }
             let (reach, call_turns, per_city) =
-                if self.falling_city_calls_the_takers && health <= TAKER_CALL_CITY_HP {
+                if self.falling_city_calls_the_takers_on(g) && health <= TAKER_CALL_CITY_HP {
                     (TAKER_CALL_REACH, TAKER_CALL_TURNS, TAKER_CALL_PER_CITY)
                 } else {
                     continue;

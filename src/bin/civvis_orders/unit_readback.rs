@@ -70,12 +70,7 @@ impl<'a> UnitReadback<'a> {
                 Some(want) => self.walked_to(want),
                 None => Verdict::failed("no_destination"),
             },
-            "FOUND_CITY" => {
-                let site = order.pos.or(self.was.map(hex));
-                let founded = site.is_some_and(|site| self.new_city_at(site))
-                    || (self.now.is_none() && after.cities.len() > before.cities.len());
-                Verdict::of(founded, "no_city")
-            }
+            "FOUND_CITY" => self.founded(),
 
             "ATTACK" | "RANGE_ATTACK" | "AIR_ATTACK" | "PRIORITY_TARGET" => self.strike(),
             "PARADROP" | "MOVE_JUMP" => match order.pos {
@@ -254,6 +249,47 @@ impl<'a> UnitReadback<'a> {
 
     fn new_city_at(&self, site: Hex) -> bool {
         own_city_at(self.all.after, site).is_some() && own_city_at(self.all.before, site).is_none()
+    }
+
+    fn founded(&self) -> Verdict {
+        let all = self.all;
+        let Some(site) = all.order.pos.or_else(|| self.was.map(hex)) else {
+            return Verdict::Unverifiable;
+        };
+        // The host checks the requested plot even if the walk ends one tile
+        // short. A city elsewhere could be a conquest or another Settler's.
+        if !self.new_city_at(site) {
+            // Older rows omit the destination. The Settler could have
+            // walked before founding, so its starting tile is only a hint.
+            if all.order.pos.is_none()
+                && self.now.is_none()
+                && all.after.cities.len() > all.before.cities.len()
+            {
+                return Verdict::Unverifiable;
+            }
+            return Verdict::failed("no_city");
+        }
+        // A second look can predate the new city. Without a receipt naming
+        // the issuing frame we cannot tell which request founded it.
+        let mut possible = all
+            .later
+            .frames
+            .iter()
+            .filter(|frame| own_city_at(&frame.before, site).is_none())
+            .flat_map(|frame| {
+                frame.orders.iter().filter(move |order| {
+                    order.kind == "unit"
+                        && order.verb == all.order.verb
+                        && order.subject.is_some_and(|id| {
+                            order.pos.or_else(|| own_unit(&frame.before, id).map(hex)) == Some(site)
+                        })
+                })
+            });
+        if possible.nth(1).is_some() {
+            Verdict::Unverifiable
+        } else {
+            Verdict::Verified
+        }
     }
 
     fn improved(&self, site: Hex) -> bool {

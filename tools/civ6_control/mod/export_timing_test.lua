@@ -332,8 +332,8 @@ local cityBody = body:sub(body:find('mark("prelude")', 1, true), body:find('mark
 at = 0
 for _, needle in ipairs({ "eachCity(player, function(city)", "lap(nil)", 'lap("trade")',
 		'lap("buildings")', 'lap("districts")', 'lap("plots")', 'lap("yields")',
-		"cities[#cities + 1] = {", 'lap("record")', "CivvisMenus.buildable(city)", 'lap("buildable")',
-		"CivvisMenus.purchasable(city)", 'lap("purchasable")', "CivvisMenus.queue(city)",
+		"cities[#cities + 1] = {", 'lap("record")', 'CivvisMenus.read(city, "buildable")', 'lap("buildable")',
+		'CivvisMenus.read(city, "purchasable")', 'lap("purchasable")', "CivvisMenus.queue(city)",
 		'lap("queue")', 'lap("record");\n\tend);' }) do
 	local i = cityBody:find(needle, at + 1, true)
 	check("cities: " .. needle .. " in order", i ~= nil, true)

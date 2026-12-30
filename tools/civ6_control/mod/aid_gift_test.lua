@@ -60,8 +60,13 @@ local function fixture(opts)
 	end
 	function gift:SetAmount(value)
 		state.amount = value
+		state.onTable = opts.clamped or value
 		call("amount")
 	end
+	function gift:GetAmount() return state.onTable end
+	function gift:GetFromPlayerID() return state.itemOwner end
+	function gift:GetDuration() return state.duration end
+	function gift:GetType() return state.itemKind end
 	function gift:IsValid()
 		return opts.goldValid ~= false
 	end
@@ -70,6 +75,12 @@ local function fixture(opts)
 	end
 
 	local deal = {}
+	function deal:Items()
+		local remaining = opts.removed and 0 or opts.duplicate and 2 or 1
+		return function()
+			if remaining > 0 then remaining = remaining - 1; return gift end
+		end
+	end
 	function deal:AddItemOfType(kind, owner)
 		state.itemKind, state.itemOwner = kind, owner
 		call("item")
@@ -79,6 +90,11 @@ local function fixture(opts)
 	function deal:Validate()
 		state.validationCount = (state.validationCount or 0) + 1
 		call("validate")
+		if opts.newPending then state.newPending = opts.newPending end
+		if opts.throwValidate then error("validation interrupted") end
+		if opts.perTurn then state.duration = 30 end
+		if opts.reverse then state.itemOwner = 0 end
+		if opts.adjusted then state.onTable = opts.adjusted end
 	end
 	function deal:IsValid()
 		call("valid")
@@ -103,10 +119,12 @@ local function fixture(opts)
 		HasPendingDeal = function(pid, subject)
 			state.pendingArgs = { pid, subject }
 			call("pending")
+			if state.newPending == pid then return true end
 			return opts.pending or false
 		end,
 		ClearWorkingDeal = function(direction, pid, subject)
 			state.clearArgs = { direction, pid, subject }
+			state.clears, state.onTable = (state.clears or 0) + 1, 0
 			call("clear")
 		end,
 		GetWorkingDeal = function(direction, pid, subject)
@@ -118,6 +136,7 @@ local function fixture(opts)
 		SendWorkingDeal = function(action, pid, subject)
 			state.sendArgs = { action, pid, subject }
 			call("send")
+			if opts.throwSend then error("after sending") end
 		end,
 	}
 	DiplomacyManager = {
@@ -181,6 +200,38 @@ check("gift checks final validity", callAt(happy, "valid") ~= nil, true)
 check("gift uses direct proposal", happy.sendArgs[1], "proposed")
 check("gift proposal keeps players", happy.sendArgs[2] .. ":" .. happy.sendArgs[3], "7:11")
 check("gift opens no UI session", happy.openedSession, nil)
+check("the submitted amount stays on the table", happy.onTable, 151)
+
+-- A rejected offer can leave its Gold on the table before the game
+-- ever opens a negotiation. The next conversation would show a gift.
+for n, trial in ipairs({
+	{ name = "refused tribute", opts = { dealValid = false }, reason = "invalid_deal" },
+	{ name = "interrupted tribute", opts = { throwValidate = true }, reason = "throw" },
+	{ name = "smaller amount", opts = { clamped = 20 }, reason = "gold_invalid" },
+	{ name = "zero amount", opts = { clamped = 0 }, reason = "gold_invalid" },
+	{ name = "invalid aid", opts = { dealValid = false }, reason = "invalid_deal", aid = true },
+	{ name = "removed item", opts = { removed = true }, reason = "gold_invalid" },
+	{ name = "changed duration", opts = { perTurn = true }, reason = "gold_invalid" },
+	{ name = "changed payer", opts = { reverse = true }, reason = "gold_invalid" },
+	{ name = "duplicate Gold", opts = { duplicate = true }, reason = "gold_invalid" },
+	{ name = "changed after validation", opts = { adjusted = 25 }, reason = "gold_invalid" },
+}) do
+	local s, p = fixture(trial.opts)
+	local ok, why = aidOrder(7, 60 + n, p, 137, 40, trial.aid and "EMERGENCY_SEND_AID" or "TRIBUTE")
+	check(trial.name .. " is refused", ok, false)
+	check(trial.name .. " keeps the reason", why, trial.reason)
+	check(trial.name .. " is never sent", s.sendArgs, nil)
+	check(trial.name .. " leaves no Gold", s.onTable, 0)
+	check(trial.name .. " clears only the outgoing pair",
+		table.concat(s.clearArgs, ":"), "outgoing:7:" .. (60 + n))
+end
+for n, opts in ipairs({
+	{ throwSend = true }, { dealValid = false, newPending = 7 }, { dealValid = false, newPending = 73 },
+}) do
+	local s, p = fixture(opts)
+	aidOrder(7, 70 + n, p, 137, 40, "TRIBUTE")
+	check("do not clear after dispatch or a pending offer " .. n, s.clears, 1)
+end
 
 -- Exact means exact: if the host's item cap or treasury cannot make the lead,
 -- remove the half-built item and leave score at zero rather than sending a
@@ -280,13 +331,13 @@ local aidAt = assert(src:find('if kind == "aid_gift" then', 1, true))
 local sellAt = assert(src:find('if kind == "sell" then', aidAt, true))
 local aidArm = src:sub(aidAt, sellAt - 1)
 check("aid arm calls exact submitter", aidArm:find(
-	"pcall(submitAidGift, subject, amount, borders)", 1, true) ~= nil, true)
+	"pcall(submitAidGift, subject, amount, borders, perTurn)", 1, true) ~= nil, true)
 check("aid arm opens no UI session",
 	aidArm:find("DiplomacyManager.RequestSession", 1, true) == nil, true)
 check("aid arm does not negotiate a price",
 	aidArm:find("DealProposalAction.EQUALIZE", 1, true) == nil, true)
 check("gift helper uses normal proposal",
-	src:find("local function submitAidGift(subject, asked, borders)", 1, true) ~= nil
+	src:find("local function submitAidGift(subject, asked, borders, perTurn)", 1, true) ~= nil
 		and src:find("DealManager.SendWorkingDeal(DealProposalAction.PROPOSED, pid, subject);", 1, true) ~= nil,
 	true)
 check("test reaches actual order handler",

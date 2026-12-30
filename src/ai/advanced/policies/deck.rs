@@ -12,6 +12,8 @@
 use super::*;
 use crate::ai::advanced::policy_swap_keeps_the_army_paid::ArmyPay;
 
+mod spy_time;
+
 /// What the empire looks like to its policy cards, read once before any is chosen.
 pub(super) struct Outlook {
     pub(super) pid: usize,
@@ -73,7 +75,7 @@ pub(super) struct Deck {
     pub(super) liberalism_repairs: bool,
     /// God-King is what stands between the empire and its pantheon.
     pub(super) pantheon: bool,
-    /// The race for a Great Prophet: Revelation.
+    /// Revelation in the Prophet race or Machiavellianism in a space race.
     pub(super) race: Option<&'static str>,
     /// A wonder worth Diplomatic Victory points: Skyscrapers.
     pub(super) wonder: Option<&'static str>,
@@ -692,6 +694,74 @@ impl AdvancedAi {
             }
         }
 
+        // On large No-Barbarians planning boards, when defending the Domestic
+        // Tourist bar against an advanced threat (`culture_defense_urgency >=
+        // 0.50` in stock GS, `>= 0.35` in faster BBG 7.5.1), slot
+        // high-multiplier Culture cards into spare Diplomatic/Economic/Wildcard
+        // slots strictly behind core Science multipliers and high-value
+        // Economic cards (`ecommerce`, `market_economy`, `new_deal`,
+        // `medina_quarter`, `economic_union`, `cryptography`), displacing only
+        // routine tail filler.
+        let culture_defense_floor = if g.base_ruleset.uses_bbg() {
+            0.35
+        } else {
+            0.50
+        };
+        if self.large_no_barbarians_planning_game(g)
+            && self.culture_defense_urgency(g, now.pid) >= culture_defense_floor
+        {
+            let suzerains = g
+                .players
+                .iter()
+                .filter(|other| {
+                    other.alive && other.is_city_state() && g.suzerain_of(other.id) == Some(now.pid)
+                })
+                .count();
+            if suzerains >= 1 && offered("collective_activism") {
+                core_power.push("collective_activism");
+            }
+            let theater_cities = now
+                .cities
+                .iter()
+                .filter(|cid| {
+                    g.city_has_district_family(&g.cities[cid], crate::name!("theater_square"))
+                })
+                .count();
+            let min_theaters = if g.base_ruleset.uses_bbg() { 1 } else { 2 };
+            let mut defense_econ = Vec::new();
+            if theater_cities >= min_theaters && offered("grand_opera") {
+                defense_econ.push("grand_opera");
+            }
+            if theater_cities >= min_theaters {
+                if offered("sports_media") {
+                    defense_econ.push("sports_media");
+                } else if offered("aesthetics") {
+                    defense_econ.push("aesthetics");
+                }
+            }
+            defense_econ.retain(|card| !deck.wants(card) && !deck.without_yield.contains(*card));
+            if !defense_econ.is_empty() {
+                let at = deck
+                    .cards
+                    .iter()
+                    .position(|card| {
+                        matches!(
+                            *card,
+                            "triangular_trade"
+                                | "caravansaries"
+                                | "urban_planning"
+                                | "gunboat_diplomacy"
+                                | "communications_office"
+                                | "wars_of_religion"
+                                | "logistics"
+                                | "military_research"
+                        )
+                    })
+                    .unwrap_or(deck.cards.len());
+                deck.cards.splice(at..at, defense_econ);
+            }
+        }
+
         core_power.retain(|card| !deck.wants(card) && !deck.without_yield.contains(*card));
         if core_power.is_empty() {
             return;
@@ -861,6 +931,40 @@ impl AdvancedAi {
             deck.cards.retain(|card| !core.contains(card));
             let at = if expansion_active { 2 } else { 0 };
             timed.splice(at..at, core);
+        } else if self.plays_planning_rules()
+            && now.objective == GrandStrategy::Religion
+            && g.players[now.pid].religion.is_some()
+        {
+            // Keep a founded Religion seat's Faith multipliers (`simultaneum`,
+            // `scripture`) ahead of routine queued Builder / Urban Planning
+            // cards so queuing a Builder never pushes +200% BBG Simultaneum
+            // behind Religious Orders or generic Science/Builder filler
+            // (`builder_window_card` still claims rank 0 when a Builder
+            // finishes within 3 turns, and active Settler cards stay ahead).
+            let usable = |card: &str| {
+                let card = Name::new(card);
+                g.players[now.pid].policies.contains(&card) || g.policy_available(now.pid, card)
+            };
+            let has_holy_site = city_ids
+                .iter()
+                .any(|cid| g.city_has_district_family(&g.cities[cid], crate::name!("holy_site")));
+            let has_holy_site_building = city_ids.iter().any(|cid| {
+                g.cities[cid].buildings.iter().any(|b| {
+                    g.rules.buildings[b]
+                        .district
+                        .is_some_and(|d| g.district_family(d) == "holy_site")
+                })
+            });
+            let mut core = Vec::new();
+            if deck.wants("simultaneum") && usable("simultaneum") && has_holy_site_building {
+                core.push("simultaneum");
+            }
+            if deck.wants("scripture") && usable("scripture") && has_holy_site {
+                core.push("scripture");
+            }
+            deck.cards.retain(|card| !core.contains(card));
+            let at = if expansion_active { 2 } else { 0 };
+            timed.splice(at..at, core);
         }
         deck.cards.splice(0..0, timed);
     }
@@ -970,6 +1074,14 @@ impl AdvancedAi {
                     .retain(|card| !RESEARCH_MULTIPLIERS.contains(card));
                 let at = deck.cards.len().min(RESEARCH_DECK_INSERT);
                 deck.cards.splice(at..at, RESEARCH_MULTIPLIERS);
+                let wants_five_year = self.plays_planning_rules()
+                    && (now.objective == GrandStrategy::Religion
+                        || (now.objective == GrandStrategy::Culture
+                            && !self.culture_releases_science_claims(g, now.pid)));
+                if wants_five_year && !deck.wants("five_year_plan") {
+                    let after = (at + RESEARCH_MULTIPLIERS.len()).min(deck.cards.len());
+                    deck.cards.insert(after, "five_year_plan");
+                }
             }
         }
     }
@@ -1025,8 +1137,14 @@ impl AdvancedAi {
         // the demotion above cannot unslot it on a Culture target. See
         // `advanced/culture_aesthetics.rs`.
         if self.culture_aesthetics_leads(g, &now.cities) {
-            deck.leave_out("empirical_method");
-            deck.leave_out("natural_philosophy");
+            let slots = g.gov_slots(now.pid);
+            let spare_science_slot = self.plays_planning_rules()
+                && slots.economic + slots.wildcard >= 3
+                && !self.culture_releases_science_claims(g, now.pid);
+            if !spare_science_slot {
+                deck.leave_out("empirical_method");
+                deck.leave_out("natural_philosophy");
+            }
             deck.lead_with("aesthetics");
         }
     }
@@ -1053,7 +1171,11 @@ impl AdvancedAi {
         };
         let mut timely = Vec::new();
         match now.objective {
-            GrandStrategy::Science if offered("monasticism") => {
+            GrandStrategy::Science
+                if offered("monasticism")
+                    && !(self.large_no_barbarians_planning_game(g)
+                        && self.culture_defense_urgency(g, now.pid) > 0.0) =>
+            {
                 let holy_site_cities = now
                     .cities
                     .iter()
@@ -1084,15 +1206,9 @@ impl AdvancedAi {
                             && u.charges > 0
                             && u.religion.as_deref() == own
                     });
-                    let has_home_defender = g.units.values().any(|u| {
-                        u.owner == now.pid
-                            && u.charges > 0
-                            && u.religion.as_deref() == own
-                            && g.rules.units[u.kind].religious_spread > 0.0
-                    });
-                    has_own_city
-                        && ((!launched && has_apostle)
-                            || (has_home_defender && self.rival_faith_at_home(g, now.pid)))
+                    // A quarter of all Science is the price of one launch
+                    // that keeps its Apostle, and only a threat calls for it.
+                    has_own_city && !launched && has_apostle && self.rival_faith_at_home(g, now.pid)
                 } else {
                     true
                 };
@@ -1160,7 +1276,8 @@ impl AdvancedAi {
         // race is won or closed it leaves the list and the slot goes back.
         deck.race = self
             .race_wants_revelation(g, now.pid)
-            .then_some("revelation");
+            .then_some("revelation")
+            .or_else(|| self.spy_time_card(g, now));
         if let Some(card) = deck.race {
             deck.lead_with(card);
         }
@@ -1754,6 +1871,55 @@ mod yield_protection_tests {
         assert!(
             !frozen_deck.wants("resource_management"),
             "frozen rival preserves legacy policy deck"
+        );
+    }
+
+    #[test]
+    fn culture_aesthetics_keeps_science_multipliers_when_government_has_spare_slots() {
+        let mut options = crate::game::GameOptions::new(2, 24, 16, 903_101, 250, 0);
+        options.base_ruleset = crate::setup::BaseRuleset::Bbg;
+        options.barbarians = false;
+        let mut g = Game::new_with(options);
+        for i in 0..3 {
+            let cid = g.found_city_for(0, (4 + i * 5, 6), None);
+            let pos = g.cities[&cid].pos;
+            let nbrs = g.nbrs(pos);
+            g.cities
+                .get_mut(&cid)
+                .unwrap()
+                .districts
+                .insert(crate::name!("theater_square"), nbrs[0]);
+            g.cities
+                .get_mut(&cid)
+                .unwrap()
+                .districts
+                .insert(crate::name!("campus"), nbrs[1]);
+        }
+        for civic in [
+            "recorded_history",
+            "medieval_faires",
+            "civil_engineering",
+            "ideology",
+        ] {
+            g.players[0].civics.insert(Name::new(civic));
+        }
+        g.players[0].government = Some("democracy".into());
+        g.board_written();
+
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+        ai.enable_culture_keeps_its_aesthetics();
+        let now = ai.policy_outlook(&g, 0, GrandStrategy::Culture);
+        let deck = ai.wanted_cards(&g, &now);
+        assert_eq!(deck.cards.first(), Some(&"aesthetics"));
+        assert!(
+            deck.wants("empirical_method") || deck.wants("natural_philosophy"),
+            "Tier-3 Culture government with spare slots must retain Campus adjacency card beside Aesthetics: {:?}",
+            deck.cards
+        );
+        assert!(
+            deck.wants("five_year_plan"),
+            "planning Culture deck before Computers should include five_year_plan when offered: {:?}",
+            deck.cards
         );
     }
 }

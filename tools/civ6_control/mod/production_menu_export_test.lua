@@ -227,6 +227,58 @@ check("a Corps row crosses when the results say so", find(buildable, "UNIT_WARRI
 check("…with the corps cost", (find(buildable, "UNIT_WARRIOR", 1) or {}).c, 101)
 check("…and the tier's turns", (find(buildable, "UNIT_WARRIOR", 1) or {}).p, 9)
 check("no Army row when the tier cannot start", find(buildable, "UNIT_WARRIOR", 2), nil)
+
+-- ProductionPanel changes the formation and asks again. Read the
+-- arguments as the host sees them, including the next standard unit.
+do
+	local seen, calls, count = {}, {}, 0
+	local function record()
+		local queue = fakeQueue()
+		local normal = queue.CanProduce
+		function queue:CanProduce(arg, exclusion, results)
+			if type(arg) == "table" then
+				if not seen[arg] then seen[arg], count = true, count + 1 end
+				calls[#calls + 1] = arg.UnitType .. "/" .. arg.MilitaryFormationType .. (exclusion and "?" or "!")
+			end
+			return normal(self, arg, exclusion, results)
+		end
+		return menus.buildable(fakeCity(queue))
+	end
+	record()
+	check("each unit and formation query in order", table.concat(calls, " "),
+		"301/0? 301/0! 301/1! 301/2! 302/0? 302/0! 303/0? 303/0!")
+	check("one unit query table per menu", count, 1)
+	record()
+	check("another city gets a fresh query table", count, 2)
+	local tiers = MilitaryFormationTypes
+	MilitaryFormationTypes = {}
+	local plain = record()
+	MilitaryFormationTypes = tiers
+	check("without tiers the host still gets plain hashes", count, 2)
+	check("the plain Warrior remains available", find(plain, "UNIT_WARRIOR") ~= nil, true)
+	check("no Corps without tiers", find(plain, "UNIT_WARRIOR", 1), nil)
+	for _, failure in ipairs({"listed", "standard", "corps", "army"}) do
+		local queue = fakeQueue()
+		local normal = queue.CanProduce
+		function queue:CanProduce(arg, exclusion, results)
+			if type(arg) == "table" then
+				local stage = exclusion and "listed" or ({"standard", "corps", "army"})[arg.MilitaryFormationType + 1]
+				if arg.UnitType == 301 and stage == failure then
+					arg.damaged = true
+					error("bad formation query")
+				end
+				if arg.damaged then return false end
+				if arg.MilitaryFormationType == 2 then return true end
+			end
+			return normal(self, arg, exclusion, results)
+		end
+		local list = menus.buildable(fakeCity(queue))
+		check("the next unit survives a bad " .. failure .. " query", find(list, "UNIT_MISSIONARY") ~= nil, true)
+		if failure == "corps" then
+			check("the failed Corps query does not spoil the Army", find(list, "UNIT_WARRIOR", 2) ~= nil, true)
+		end
+	end
+end
 local campus = find(buildable, "DISTRICT_CAMPUS") or {}
 check("a district crosses", campus.t, "DISTRICT_CAMPUS")
 check("…with the plot count", campus.n, 2)
@@ -269,6 +321,44 @@ check("…and its Faith price", missionary.f, 303)
 check("a refused purchase does not cross", findType(purchasable, "UNIT_SPEARMAN"), nil)
 check("an excluded one does not either", findType(purchasable, "BUILDING_WALLS"), nil)
 check("a refused district does not", findType(purchasable, "DISTRICT_CAMPUS"), nil)
+
+do
+	local normal = CityManager.CanStartCommand
+	local seen, allocations, malformed = {}, 0, false
+	CityManager.CanStartCommand = function(city, command, exclusion, params, wantResults)
+		local key = params.PARAM_UNIT_TYPE and "unit"
+			or params.PARAM_BUILDING_TYPE and "building"
+			or params.PARAM_DISTRICT_TYPE and "district"
+		local keys = 0
+		for _ in pairs(params) do keys = keys + 1 end
+		local first = seen[params]
+		if not first then
+			allocations = allocations + 1
+			seen[params] = { city = city, key = key }
+		end
+		if not key or not params.PARAM_YIELD_TYPE or keys ~= 2 or
+			(first and (city ~= first.city or key ~= first.key)) then malformed = true end
+		return normal(city, command, exclusion, params, wantResults)
+	end
+	for _ = 1, 2 do menus.purchasable(fakeCity(fakeQueue())) end
+	check("one purchase query table per city and type", allocations, 6)
+	check("only the currency and the current type cross", malformed, false)
+
+	for _, failedStage in ipairs({ true, false }) do
+		CityManager.CanStartCommand = function(city, command, exclusion, params, wantResults)
+			if params.PARAM_UNIT_TYPE == 301 and exclusion == failedStage then
+				params.damaged = true
+				error("bad purchase query")
+			end
+			if params.damaged then return false end
+			return normal(city, command, exclusion, params, wantResults)
+		end
+		local rows = menus.purchasable(fakeCity(fakeQueue()))
+		check("an unreadable price is omitted", findType(rows, "UNIT_WARRIOR"), nil)
+		check("the next quote recovers after a failed query", (findType(rows, "UNIT_MISSIONARY") or {}).f, 303)
+	end
+	CityManager.CanStartCommand = normal
+end
 
 -- ------------------------------------------------------------------- queue
 local queued = menus.queue(fakeCity(fakeQueue()))

@@ -69,10 +69,12 @@ mod observed;
 pub use observed::{
     step_observed_cycle, step_observed_cycle_with_limit, step_observed_cycle_with_receipts,
 };
+mod policies;
+mod provisional;
 mod receipts;
 pub use receipts::{OrderOutcome, OrderReceipt};
 mod settlements;
-pub use settlements::remember_refused_settlements;
+pub use settlements::{remember_refused_settlements, remember_refused_settlements_on_schedule};
 
 /// What became of every action the seats planned, over a whole game.
 ///
@@ -146,10 +148,29 @@ impl SimultaneousCensus {
         receipts: &mut [OrderReceipt],
     ) {
         let mut failed = BTreeSet::new();
-        for (index, action) in actions.iter_mut().enumerate() {
+        let one_hand = policies::one_confirmation(g, seat);
+        let mut confirmed = false;
+        let mut next = 0;
+        for index in 0..actions.len() {
+            if index < next {
+                continue;
+            }
             if g.winner.is_some() {
                 break;
             }
+            if one_hand && policies::edit(&actions[index]) {
+                // Card edits have no piece ids or creations. Keep their
+                // individual indices, including in a rejected request.
+                next = index
+                    + actions[index..]
+                        .iter()
+                        .take_while(|a| policies::edit(a))
+                        .count();
+                let rows = receipts.get_mut(index..next).unwrap_or_default();
+                confirmed = self.confirm_policies(g, seat, &actions[index..next], rows, confirmed);
+                continue;
+            }
+            let action = &mut actions[index];
             // The order has been attempted. Any early refusal leaves it
             // dropped. Only a complete binding can supply a bound action.
             let mut receipt = receipts.get_mut(index);
@@ -325,19 +346,14 @@ struct PlannedSeat {
 }
 
 impl PlannedSeat {
-    fn record(world: Game, seat: usize, ai: &mut impl Ai) -> Self {
+    fn record(mut world: Game, seat: usize, ai: &mut impl Ai) -> Self {
         let unit_snapshot = world.units.snapshot();
-        Self::record_with_snapshot(world, seat, ai, unit_snapshot)
-    }
-
-    fn record_with_snapshot(
-        mut world: Game,
-        seat: usize,
-        ai: &mut impl Ai,
-        unit_snapshot: UnitSnapshot,
-    ) -> Self {
         let mark = world.log.len();
         ai.take_turn(&mut world, seat);
+        Self::finish(world, seat, mark, unit_snapshot)
+    }
+
+    fn finish(world: Game, seat: usize, mark: usize, unit_snapshot: UnitSnapshot) -> Self {
         let actions = world
             .log
             .since(mark)
@@ -953,11 +969,30 @@ fn step_cycle_pipelined(
 fn step_cycle_with_planner<F>(
     g: &mut Game,
     census: &mut SimultaneousCensus,
-    mut receipts: Option<&mut Vec<OrderReceipt>>,
+    receipts: Option<&mut Vec<OrderReceipt>>,
     plan: F,
 ) -> bool
 where
     F: FnOnce(Vec<(usize, Game)>) -> Vec<(usize, PlannedSeat)>,
+{
+    checked_cycle(
+        g,
+        census,
+        receipts,
+        provisional::Slots::default(),
+        |prepared| Some(plan(prepared)),
+    )
+}
+
+fn checked_cycle<F>(
+    g: &mut Game,
+    census: &mut SimultaneousCensus,
+    mut receipts: Option<&mut Vec<OrderReceipt>>,
+    slots: provisional::Slots,
+    plan: F,
+) -> bool
+where
+    F: FnOnce(Vec<(usize, Game)>) -> Option<Vec<(usize, PlannedSeat)>>,
 {
     let opened = (g.turn, g.current);
     let cycle_start = g.next_id;
@@ -1001,7 +1036,13 @@ where
             world.set_planning_role(PlanningRole::Seat);
             world.rng = planning_stream(g.seed, cycle_turn, seat);
             prepared.push((seat, world));
-            if !close_seat_turn(&mut rolling, seat, &mut forwarded) {
+            let allowance = slots.upkeep(&mut rolling, seat);
+            let closed = close_seat_turn(&mut rolling, seat, &mut forwarded);
+            if !allowance.contains(&rolling.next_id) {
+                census.aborted = true;
+                return false;
+            }
+            if !closed {
                 break;
             }
         }
@@ -1010,7 +1051,10 @@ where
     // The planner may use the caller thread or the scoped persistent fleet,
     // but both return the prepared order. The authoritative world only sees
     // these results below, in turn-cursor order.
-    let planned = plan(prepared);
+    let Some(planned) = plan(prepared) else {
+        census.aborted = true;
+        return false;
+    };
     let mut plans = BTreeMap::new();
     for (seat, plan) in planned {
         census.planned += plan.actions.len() as u64;

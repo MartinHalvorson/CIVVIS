@@ -121,3 +121,29 @@ fn only_the_culture_lane_moves() {
     let off = AdvancedAi::targeting(VictoryTarget::Culture);
     assert!(!off.culture_core_ends_expansion_for(Some(VictoryTarget::Culture), 9));
 }
+
+#[test]
+fn large_nobarb_culture_core_raises_expansion_floor_to_seven_with_parity() {
+    let g = Game::new_full(6, 74, 46, 79_302, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    ai.enable_culture_core_ends_expansion();
+    assert!(!ai.culture_core_ends_expansion_on(&g, Some(VictoryTarget::Culture), 4));
+    assert!(!ai.culture_core_ends_expansion_on(&g, Some(VictoryTarget::Culture), 6));
+    assert!(ai.culture_core_ends_expansion_on(&g, Some(VictoryTarget::Culture), 7));
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.culture_core_ends_expansion_on(&g, Some(VictoryTarget::Culture), 4),
+        "frozen rival preserves legacy 4-city core"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        ai.culture_core_ends_expansion_on(&with_barbs, Some(VictoryTarget::Culture), 4),
+        "Barbarian-active board preserves legacy 4-city core"
+    );
+}

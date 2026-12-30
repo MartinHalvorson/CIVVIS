@@ -617,6 +617,81 @@ fn a_settler_consumed_by_its_own_founding_verifies_both_orders() {
 }
 
 #[test]
+fn a_city_elsewhere_does_not_prove_the_settler_founded_on_the_ordered_site() {
+    // The replay asked for (16, 27) on turn 76. The host added (17, 28).
+    let mut before = frame(76);
+    before.units.push(unit(3997726, "UNIT_SETTLER", 17, 28));
+    let mut after = frame(77);
+    after.cities.push(city(65_536, 17, 28, None));
+    let request = order("unit", Some(3997726), Some("FOUND_CITY"), Some((16, 27)));
+    assert_eq!(check(&request, &before, &after, &[]), failed("no_city"));
+    // A loss elsewhere can offset the new city in the count.
+    before.cities.push(city(65_537, 20, 30, None));
+    after.cities = vec![city(65_536, 16, 27, None)];
+    assert_eq!(check(&request, &before, &after, &[]), Verdict::Verified);
+    before.cities = after.cities.clone();
+    after.cities.push(city(65_538, 21, 30, None));
+    assert_eq!(check(&request, &before, &after, &[]), failed("no_city"));
+}
+
+#[test]
+fn a_legacy_founding_with_no_known_site_does_not_get_credit_for_city_growth() {
+    let mut before = frame(30);
+    let mut after = frame(31);
+    after.cities.push(city(65_536, 12, 19, None));
+    let legacy = order("unit", Some(7), Some("FOUND_CITY"), None);
+    assert_eq!(check(&legacy, &before, &after, &[]), Verdict::Unverifiable);
+    before.units.push(unit(7, "UNIT_SETTLER", 13, 19));
+    assert_eq!(check(&legacy, &before, &after, &[]), Verdict::Unverifiable);
+}
+
+#[test]
+fn a_single_new_city_cannot_verify_two_pending_founding_orders() {
+    let request = order("unit", Some(7), Some("FOUND_CITY"), Some((12, 19)));
+    let mut frames = [0, 1].map(|look| PendingOrders {
+        turn: 30,
+        frame: look,
+        before: StateSnapshot {
+            turn: 30,
+            frame: look,
+            units: vec![unit(7, "UNIT_SETTLER", 12, 19)],
+            ..Default::default()
+        },
+        orders: vec![request.clone()],
+    });
+    let mut after = frame(31);
+    after.cities.push(city(65_536, 12, 19, None));
+    let judge = |frames: &[PendingOrders]| {
+        let answer = HostAnswer {
+            after: &after,
+            tiles: &no_tiles(),
+            evidence: &[],
+            states: &[],
+            arrivals: &host_move_postconditions::ArrivalLog::default(),
+        };
+        judge_turn(frames, &answer)
+            .into_iter()
+            .flatten()
+            .map(|check| check.verdict)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        judge(&frames),
+        [Verdict::Unverifiable, Verdict::Unverifiable]
+    );
+    frames[1].orders[0].pos = None;
+    assert_eq!(
+        judge(&frames),
+        [Verdict::Unverifiable, Verdict::Unverifiable]
+    );
+    frames[1].orders[0].pos = Some((13, 19));
+    assert_eq!(judge(&frames), [Verdict::Verified, failed("no_city")]);
+    frames[1].orders[0] = request;
+    frames[1].before.cities = after.cities.clone();
+    assert_eq!(judge(&frames), [Verdict::Verified, failed("no_city")]);
+}
+
+#[test]
 fn an_attack_requires_its_own_targeted_combat_record() {
     let mut before = frame(50);
     before.units = vec![unit(7, "UNIT_ARCHER", 10, 10)];

@@ -32,9 +32,10 @@ pub(super) const WALL_THREAT_REACH: i32 = 2;
 
 impl AdvancedAi {
     /// Whether `uid` holds the walls of a threatened city of ours: see the
-    /// module. Always false with the gene off.
+    /// module. Auto-armed on large No-Barbarians planning boards; otherwise
+    /// always false with the gene off.
     pub(super) fn holds_the_walls(&self, g: &Game, pid: usize, uid: u32) -> bool {
-        if !self.defenders_hold_the_walls {
+        if !(self.defenders_hold_the_walls || self.large_no_barbarians_planning_game(g)) {
             return false;
         }
         let Some(unit) = g.units.get(&uid) else {
@@ -55,7 +56,7 @@ impl AdvancedAi {
         })
     }
 
-    /// Whether a hostile land soldier at war with us stands within
+    /// Whether a visible hostile land soldier at war with us stands within
     /// [`WALL_THREAT_REACH`] of `at`.
     fn walls_threatened(g: &Game, pid: usize, at: Pos) -> bool {
         g.wdisk(at, WALL_THREAT_REACH).into_iter().any(|tile| {
@@ -64,6 +65,7 @@ impl AdvancedAi {
                     let spec = &g.rules.units[enemy.kind];
                     enemy.owner != pid
                         && g.is_at_war(pid, enemy.owner)
+                        && g.unit_visible_to(*id, pid)
                         && spec.class == "military"
                         && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
                 })

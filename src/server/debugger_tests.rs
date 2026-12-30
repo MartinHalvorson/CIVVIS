@@ -796,8 +796,9 @@ fn a_future_played_a_turn_at_a_time_is_the_one_played_in_one_go() {
 /// came, and the game went on to turn 166.
 #[test]
 fn a_game_played_ahead_to_its_end_comes_to_that_end() {
-    // The first of these games to end inside a round, whoever ends it.
-    let (mut half, run) = (0..16)
+    // The first of these games to end inside a round, whoever ends it. Which
+    // one that is, and when, is up to the default rules, so there are many.
+    let (mut half, run) = (0..64)
         .find_map(|seed| {
             let mut params = stock_opening_params(20_261_300 + seed);
             params.spectate = false;
@@ -811,7 +812,7 @@ fn a_game_played_ahead_to_its_end_comes_to_that_end() {
             let mut session = Session::new(params);
             step_as(&mut session, "holy");
             let mut run = session.fork();
-            while run.game.turn < 100 && run.debug_step() {}
+            while run.game.turn < 150 && run.debug_step() {}
             let over = run.game.is_finished() && !run.debugger_turn_stands();
             over.then(|| (session.fork(), run))
         })
@@ -1377,9 +1378,27 @@ fn a_black_swan_strikes_the_open_turn_and_lets_go_of_the_turns_ahead() {
 /// between by the agents that were going to play them and the future played
 /// ahead after each, as the page plays it: none of it may leave a world the
 /// rules, the agents or the page's state document cannot go on from.
+///
+/// Which world lasts long enough for a nuclear war is up to the default
+/// rules, and every published batch changes those. So games are played until
+/// two have had five swans, the war among them, and each game is looked over.
 #[test]
 fn a_game_is_played_on_through_every_black_swan() {
-    for seed in [20_261_119_u64, 20_261_124] {
+    let mut fates: Vec<(u64, Vec<String>)> = Vec::new();
+    let mut told = 0;
+    for seed in [
+        20_261_119_u64,
+        20_261_124,
+        20_261_120,
+        20_261_121,
+        20_261_122,
+        20_261_123,
+        20_261_125,
+        20_261_126,
+    ] {
+        if told == 2 {
+            break;
+        }
         let mut params = stock_opening_params(seed);
         params.spectate = false;
         params.num_players = 3;
@@ -1429,11 +1448,6 @@ fn a_game_is_played_on_through_every_black_swan() {
                 }
             }
         }
-        assert!(
-            struck.len() >= 5,
-            "seed {seed} was struck by {struck:?} only"
-        );
-        assert!(struck.contains(&"nuclear_war".to_string()), "{struck:?}");
         assert_eq!(session.game.black_swans.len(), struck.len());
         // The world is whole: everything in it belongs to a seat there is,
         // it saves, and the page is given its state.
@@ -1456,7 +1470,10 @@ fn a_game_is_played_on_through_every_black_swan() {
             state["debug"]["swans"].as_array().map(Vec::len),
             Some(struck.len())
         );
+        told += usize::from(struck.len() >= 5 && struck.iter().any(|kind| kind == "nuclear_war"));
+        fates.push((seed, struck));
     }
+    assert_eq!(told, 2, "too few games had every swan: {fates:?}");
 }
 
 /// `play` is a run of steps asked for once: the same turns, the same marks to

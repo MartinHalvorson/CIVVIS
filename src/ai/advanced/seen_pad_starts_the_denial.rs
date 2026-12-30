@@ -132,9 +132,12 @@ impl AdvancedAi {
     }
 
     /// The racers this gene answers, best first; see the module header. Empty
-    /// with the gene off or the Science Victory off.
+    /// with the gene off (outside large No-Barbarians planning boards) or the
+    /// Science Victory off.
     pub(crate) fn seen_pad_racers(&self, g: &Game, pid: usize) -> Vec<SeenPadRacer> {
-        if !self.seen_pad_starts_the_denial || !g.victory_conditions.science {
+        let auto_large_nobarb = self.large_no_barbarians_planning_game(g);
+        if !(self.seen_pad_starts_the_denial || auto_large_nobarb) || !g.victory_conditions.science
+        {
             return Vec::new();
         }
         let pads_of = |racer: usize| {
@@ -142,6 +145,11 @@ impl AdvancedAi {
             pads.retain(|cid| !self.science_denial_refused_pads.contains_key(cid));
             pads
         };
+        let our_has_pad = g
+            .player_city_ids(pid)
+            .into_iter()
+            .any(|cid| g.city_has_district_family(&g.cities[&cid], crate::name!("spaceport")));
+        let our_techs = g.players[pid].techs.len();
         let racers: Vec<usize> = g
             .players
             .iter()
@@ -180,9 +188,31 @@ impl AdvancedAi {
                 landed
             }
         };
+        // On a large No-Barbarians planning board, equal landed space stages
+        // does not mean we lead a Spaceport-holding rival when we hold no
+        // Spaceport yet or they already lead in public World Rankings techs.
+        let we_clearly_lead = |racer: usize| {
+            if !Self::seen_pad_we_lead(g, pid, racer) {
+                return false;
+            }
+            if auto_large_nobarb
+                && (Self::racer_space_progress(g, pid) - Self::racer_space_progress(g, racer)).abs()
+                    <= 1e-9
+            {
+                let their_techs = g
+                    .observed_public_empire_stats
+                    .get(&racer)
+                    .and_then(|stats| stats.techs)
+                    .unwrap_or(g.players[racer].techs.len());
+                if (!our_has_pad && !pads_of(racer).is_empty()) || their_techs > our_techs {
+                    return false;
+                }
+            }
+            true
+        };
         let mut ranked: Vec<(usize, usize, f64)> = racers
             .into_iter()
-            .filter(|racer| stages(*racer) + 1 >= top && !Self::seen_pad_we_lead(g, pid, *racer))
+            .filter(|racer| stages(*racer) + 1 >= top && !we_clearly_lead(*racer))
             .map(|racer| (racer, level(racer), science(racer)))
             .collect();
         ranked.sort_by_shared(|left, right| {
