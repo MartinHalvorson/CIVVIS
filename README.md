@@ -26,6 +26,8 @@ The Civilization Players League (CPL) is CIVVIS's source of truth for competitiv
 
 7/21/26 - Day 1, First commit
 
+[Settings for each series](docs/SERIES.md)
+
 My intent is for live ratings, benchmark rates, and milestones to be updated continuously on [ELO Rankings](https://civvis.ai/charts/elo-rankings/), [Win Analytics](https://civvis.ai/charts/win-analytics/), and [Project Chronology](https://civvis.ai/charts/project-chronology/), though this does oftentimes have mistakes.
 
 <a id="play-against-civvis-in-your-own-civ-6"></a>
