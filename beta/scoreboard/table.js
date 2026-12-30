@@ -119,6 +119,7 @@
       jack: "Reads the map and pivots toward whichever victory path is most open.",
       forward: "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost.",
       foundry: "Builds an Industrial Zone core first, then channels high Production into an open victory (formerly ProdMaxxer).",
+      tally: "Settles wide and adds districts, wonders and people for the highest score at the turn limit (ScoreToSettle).",
     };
     const playbookOf = (r) => r.kind === "agent" && PLAYBOOKS[r.id] ? "\nPlaybook: " + PLAYBOOKS[r.id] : "";
     const ORDER = ["agent", "centaur", "person", "mod", "level"];
