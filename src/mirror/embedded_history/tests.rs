@@ -529,10 +529,27 @@ fn look(turn: u32, frame: u32) -> String {
 /// its rows in [`look`].
 #[test]
 fn the_cut_log_tells_a_board_what_the_whole_log_tells_it() {
-    use crate::mirror::{snapshot_from_events_at, state_from_events};
+    tell_every_board(false);
+}
+
+/// The same when the boards of a turn are cut down while it is still played, and
+/// its orders settled from the decoded ones. So it goes inside the game.
+#[test]
+fn a_log_cut_within_the_turn_tells_a_board_the_same() {
+    tell_every_board(true);
+}
+
+/// The newest row that is a board.
+fn newest_board(raw: &str) -> (usize, usize) {
+    *line_ranges_containing(raw, "\"state\"").last().unwrap()
+}
+
+fn tell_every_board(decoded: bool) {
+    use crate::mirror::{line_hits, snapshot_from_events_at, state_from_events, state_from_json};
     use std::io::Write;
     let seat = Path::new("/seat/events.jsonl");
-    let folder = std::env::temp_dir().join(format!("civvis-cut-log-{}", std::process::id()));
+    let folder =
+        std::env::temp_dir().join(format!("civvis-cut-log-{decoded}-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let whole = folder.join("events.jsonl");
     let mut file = std::fs::File::create(&whole).unwrap();
@@ -551,11 +568,20 @@ fn the_cut_log_tells_a_board_what_the_whole_log_tells_it() {
     let mut cards = Vec::new();
     let mut activity = Vec::new();
     let mut last = None;
+    let mut unsettled = Vec::new();
     for turn in 1..=40u32 {
         for frame in 0..1 + turn % 3 {
             let rows = look(turn, frame);
             append_embedded_events(seat, &rows, turn == 1 && frame == 0);
             file.write_all(rows.as_bytes()).unwrap();
+            if decoded {
+                let raw = log();
+                let (start, end) = newest_board(&raw);
+                let board = state_from_json(&raw[start..end]).unwrap();
+                remember(&raw, (start, end), &board);
+                let record = serde_json::from_str::<Record>(&raw[start..end]).unwrap();
+                unsettled.push((record.receipt(), format!("{board:?}")));
+            }
             let (short, state) = told(seat, turn);
             // One log is kept on a thread, so the whole one is read on its own.
             let long = std::thread::scope(|scope| {
@@ -569,12 +595,41 @@ fn the_cut_log_tells_a_board_what_the_whole_log_tells_it() {
             // The orders of a look are settled on the next one.
             let kept = log();
             let settled = line_ranges_containing(&kept, "\"state\"");
-            for &(start, end) in settled.iter().rev().take(2).rev() {
-                let event = serde_json::from_str(&kept[start..end]).unwrap();
-                embedded_ledger_state(&kept, start, end, event).unwrap();
+            if !decoded {
+                for &(start, end) in settled.iter().rev().take(2).rev() {
+                    let event = serde_json::from_str(&kept[start..end]).unwrap();
+                    embedded_ledger_state(&kept, start, end, event).unwrap();
+                }
+            } else if frame == 0 && turn > 1 {
+                // The orders of a whole turn are settled on the next one's first look.
+                let found: Vec<_> = settled
+                    .iter()
+                    .filter_map(|&(start, end)| embedded_cached_state(&kept, start, end))
+                    .map(|(receipt, board)| (receipt, format!("{board:?}")))
+                    .collect();
+                assert_eq!(found, unsettled, "turn {turn}");
+                unsettled.drain(..unsettled.len() - 1);
             }
             drop(kept);
             compact_embedded_history(turn, &mut []);
+            EVENTS_READ.with_borrow(|slot| {
+                let read = slot.as_ref().unwrap();
+                for (needle, hit) in &read.hits {
+                    let mut fresh = Vec::new();
+                    line_hits(&read.text[..hit.scanned], 0, needle, &mut fresh);
+                    assert_eq!(*hit.lines, fresh, "{needle:?} on turn {turn}, look {frame}");
+                }
+            });
+            // One board stands whole. The other is needed for the city it lost.
+            if decoded {
+                let whole = log().matches("\"padding\"").count();
+                let captured = (turn, frame) == (25, 1);
+                assert_eq!(
+                    whole,
+                    1 + usize::from(captured),
+                    "turn {turn}, look {frame}"
+                );
+            }
             // How the orders of this turn went is still to be read, and only that.
             let moves = log().matches("\"host_move\"").count();
             assert_eq!(moves, frame as usize + 1, "turn {turn}, look {frame}");
