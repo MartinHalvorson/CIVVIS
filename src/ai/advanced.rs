@@ -10239,6 +10239,8 @@ mod chop_feeds_the_long_build;
 /// one. See `advanced/chop_for_expansion.rs`.
 mod chop_for_expansion;
 
+/// RunUpTheScore's own plan: see `advanced/runs_up_the_score.rs`.
+mod runs_up_the_score;
 /// `safe-capital-yields-the-falling-city`: see
 /// `advanced/safe_capital_yields_the_falling_city.rs`.
 mod safe_capital_yields_the_falling_city;
@@ -10261,8 +10263,6 @@ mod score_seat_founds_early;
 /// `score-seat-holds-its-faith-strikes`: see
 /// `advanced/score_seat_holds_its_faith_strikes.rs`.
 mod score_seat_holds_its_faith_strikes;
-/// RunUpTheScore's own plan: see `advanced/runs_up_the_score.rs`.
-mod runs_up_the_score;
 /// `score-seat-sprints-to-the-tally`: see
 /// `advanced/score_sprints_to_the_tally.rs`.
 mod score_sprints_to_the_tally;
