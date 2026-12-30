@@ -138,3 +138,54 @@ fn at_the_cap_the_bank_is_saved_and_a_converted_neighbour_draws_nobody() {
     ai.buy_spreaders_beside_the_work(&game, 0, FAITH, &mut cities);
     assert_eq!(cities, [far, near]);
 }
+
+/// Seven rival cities are in sight, so four Missionaries are the corps. The
+/// public totals say 63 more stand out of sight, and the corps grows until a
+/// Temple stands.
+#[test]
+fn the_missionary_cap_counts_the_cities_out_of_sight() {
+    let (mut game, far, near) = board();
+    for city in [far, near] {
+        let city = game.cities.get_mut(&city).unwrap();
+        city.buildings = vec![crate::name!("shrine")];
+    }
+    for x in 0..4 {
+        let uid = game.spawn_unit("missionary", 0, (10 + 2 * x, 14));
+        game.units.get_mut(&uid).unwrap().religion = Some(FAITH.to_string());
+    }
+    game.players[0].faith = 600.0;
+    game.board_written();
+    let mut told = game.clone();
+    for pid in 1..8 {
+        std::sync::Arc::make_mut(&mut told.observed_public_empire_stats).insert(
+            pid,
+            crate::game::ObservedPublicEmpireStats {
+                city_count: Some(10),
+                ..Default::default()
+            },
+        );
+    }
+    let mut elsewhere = with_barbarians(&told);
+    let ai = seat();
+    assert_eq!(ai.cities_owed_out_of_sight(&told, 0), 70);
+    let mut sells_apostles = told.clone();
+    let city = sells_apostles.cities.get_mut(&near).unwrap();
+    city.buildings.push(crate::name!("temple"));
+    sells_apostles.board_written();
+    assert_eq!(ai.cities_owed_out_of_sight(&sells_apostles, 0), 0);
+
+    seat().religious_spending(&mut game, 0, true);
+    assert_eq!(
+        bought(&game, "missionary").len(),
+        4,
+        "every city is in sight"
+    );
+    seat().religious_spending(&mut told, 0, true);
+    assert_eq!(bought(&told, "missionary").len(), 5);
+    seat().religious_spending(&mut elsewhere, 0, true);
+    assert_eq!(
+        bought(&elsewhere, "missionary").len(),
+        4,
+        "another board counts what it sees"
+    );
+}

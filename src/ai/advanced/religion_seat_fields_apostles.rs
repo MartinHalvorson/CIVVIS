@@ -116,7 +116,7 @@ impl AdvancedAi {
     /// Estimate the major-power cities that may still need this seat's faith.
     /// Public totals include cities whose locations and religions are unknown;
     /// they size the corps without inventing targets or religious pressure.
-    fn unconverted_major_cities(g: &Game, pid: usize) -> usize {
+    pub(super) fn unconverted_major_cities(g: &Game, pid: usize) -> usize {
         let Some(religion) = g.players[pid].religion.as_deref() else {
             return 0;
         };

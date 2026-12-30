@@ -17,7 +17,15 @@
 //!   Apostle. Both carry three charges and a Missionary costs about 105 Faith to
 //!   an Apostle's 280 (Online, turn 60);
 //! - a spreader is bought in the city nearest a rival's city that does not
-//!   follow us yet, where the order was the Holy City first or by number.
+//!   follow us yet, where the order was the Holy City first or by number;
+//! - until the first Temple stands, the Missionary cap grows with the cities
+//!   still owed and reads the public city totals for the ones we have not seen,
+//!   as the Apostle cap does. The Religion seat of Series 5 Game 7
+//!   (`rhai5-ffa-20261230T043713Z`) saw 13 of about 95 rival cities at turn 60,
+//!   so its cap stood at 4 or 5: it held 4 Missionaries from turn 58 to 63 and
+//!   bought none while its bank grew from 311 Faith to 603, with a Missionary
+//!   near 105 and no Temple to buy an Apostle. With a Temple the same Faith is
+//!   worth more in Apostles.
 //!
 //! Over 320 paired games of that table the seat won 23.1% against 18.4%
 //! (z 2.0) and our five seats together 38.1% against 33.1% (z 1.9).
@@ -40,6 +48,23 @@ impl AdvancedAi {
         cap: usize,
     ) -> bool {
         missionaries < cap && self.large_no_barbarians_planning_game(g)
+    }
+
+    /// How many cities of other majors do not follow our faith yet, the unseen
+    /// ones by the public totals. None where these rules are not played, or once
+    /// a Temple of ours can sell Apostles.
+    pub(super) fn cities_owed_out_of_sight(&self, g: &Game, pid: usize) -> usize {
+        if self.active_victory_target(g) == Some(VictoryTarget::Religion)
+            && self.large_no_barbarians_planning_game(g)
+            && !g
+                .player_city_ids(pid)
+                .iter()
+                .any(|cid| Self::city_holds_family(g, &g.cities[cid], "temple"))
+        {
+            Self::unconverted_major_cities(g, pid)
+        } else {
+            0
+        }
     }
 
     /// Order the purchase `cities` by their distance to the nearest city of
