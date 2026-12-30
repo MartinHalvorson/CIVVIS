@@ -1351,7 +1351,7 @@ async function refreshSaves() {
         `<div class="save-entry"><div><b>${escapeAttr(save.name)}</b><br>` +
         `<span>Turn ${save.turn}${save.civ ? ` · ${escapeAttr(save.civ)}` : ""}` +
         `${save.difficulty ? ` · ${titleCase(save.difficulty)}` : ""}</span></div>` +
-        `<button onclick='loadSave(${JSON.stringify(save.name)})'>Load</button></div>`).join("")
+        `<button title="${escapeAttr(`Load saved game ${save.name} (Turn ${save.turn})`)}" onclick='loadSave(${JSON.stringify(save.name)})'>Load</button></div>`).join("")
     : `<div class="empty-state">No saves yet. In a game you play, each turn you end is saved here by itself.</div>`;
 }
 async function loadSave(name) {
