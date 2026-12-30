@@ -33,6 +33,7 @@ import civ6_civvis_climb as climb  # noqa: E402
 import civ6_lab as lab  # noqa: E402
 import civ6_lab_seat as seat  # noqa: E402
 import civ6_play as play  # noqa: E402
+import live_screen  # noqa: E402
 from _common import sha256_file  # noqa: E402
 from civ6_lab_wins import sign_test  # noqa: E402
 from live_status import wilson  # noqa: E402
@@ -47,24 +48,54 @@ def folder(name: str) -> Path:
     return lab.LAB / "out" / "series" / name
 
 
-def arm(text: str) -> tuple[str, Path]:
-    label, equals, path = text.partition("=")
-    if not equals or not Path(path).is_file():
+def arm(text: str) -> tuple[str, Path, list[str], list[str]]:
+    label, equals, rest = text.partition("=")
+    if not equals:
+        raise argparse.ArgumentTypeError(f"{text!r} is not LABEL=FILE[:+gene,-gene]")
+    path_text, sep, spec = rest.rpartition(":")
+    if sep and spec[:1] in ("+", "-"):
+        with_genes: list[str] = []
+        without_genes: list[str] = []
+        for token in (part.strip() for part in spec.split(",") if part.strip()):
+            if token[:1] not in ("+", "-") or len(token) < 2:
+                raise argparse.ArgumentTypeError(f"{token!r} in {text!r} must start with + or -")
+            parsed = seat.gene_tags(token[1:])
+            target = with_genes if token[0] == "+" else without_genes
+            for tag in parsed:
+                if tag not in target:
+                    target.append(tag)
+        if overlap := sorted(set(with_genes) & set(without_genes)):
+            raise argparse.ArgumentTypeError(f"{text!r} both forces and withholds {', '.join(overlap)}")
+    else:
+        path_text, with_genes, without_genes = rest, [], []
+    if not Path(path_text).is_file():
         raise argparse.ArgumentTypeError(f"{text!r} is not LABEL=FILE")
-    return seat.name(label), Path(path)
+    return seat.name(label), Path(path_text), with_genes, without_genes
 
 
 def make_plan(args: argparse.Namespace) -> dict:
     """Fix everything a game depends on, the executables included: a rebuilt target must not change an arm."""
-    arms = {label: sha256_file(binary) for label, binary in args.arm}
-    if len(set(arms.values())) != len(args.arm):
-        raise ValueError("every arm needs a label and a build of its own")
+    parsed_arms = [
+        (label, binary, list(item[2]) if len(item) > 2 else [], list(item[3]) if len(item) > 3 else [])
+        for item in args.arm
+        for label, binary in [(item[0], item[1])]
+    ]
+    arms = {label: sha256_file(binary) for label, binary, _, _ in parsed_arms}
+    signatures = {(arms[label], tuple(w), tuple(wo)) for label, _, w, wo in parsed_arms}
+    if len(arms) != len(parsed_arms) or len(signatures) != len(parsed_arms):
+        raise ValueError("every arm needs a label and a build of its own (or distinct +/-gene treatments)")
     root = folder(args.name)
     (root / "bin").mkdir(parents=True)
-    for label, binary in args.arm:
+    for label, binary, _, _ in parsed_arms:
         shutil.copy2(binary, root / "bin" / label)
     plan = dict(name=args.name, games=args.games, arms=arms, leaders=args.leaders, victory=args.victory,
                 victories_off=args.victories_off, checkout=brain.local_revision(lab.HERE.parent))
+    arm_genes = {label: {"with": w, "without": wo} for label, _, w, wo in parsed_arms if w or wo}
+    if arm_genes:
+        plan["arm_genes"] = arm_genes
+    rival_mods = list(getattr(args, "rival_mods", None) or [])
+    if rival_mods:
+        plan["rival_mods"] = rival_mods
     (root / "plan.json").write_text(json.dumps(plan, indent=1))
     return plan
 
@@ -100,14 +131,31 @@ def result(plan: dict, game: dict) -> dict | None:
     asked = dict(start=game["start"], label=game["label"], leader=game["leader"], victory=plan["victory"],
                  victories_off=plan["victories_off"], until=250, binary_sha256=plan["arms"][game["label"]],
                  checkout=plan["checkout"])
-    if other := [key for key, value in asked.items() if report.get(key) != value]:
+    other = [key for key, value in asked.items() if report.get(key) != value]
+    arm_cfg = (plan.get("arm_genes") or {}).get(game["label"]) or {}
+    if (report.get("with_genes") or []) != (arm_cfg.get("with") or []):
+        other.append("with_genes")
+    if (report.get("without_genes") or []) != (arm_cfg.get("without") or []):
+        other.append("without_genes")
+    if (report.get("rival_mods") or []) != (plan.get("rival_mods") or []):
+        other.append("rival_mods")
+    if other:
         return dict(why=f"not this plan's game ({', '.join(other)})")
     end = report["outcome"]
     if not report["valid"] or not end:
         return dict(why=report.get("error") or "no result")
     won = end["kind"] == "victory" and end["won"] is True
     how = end["victory_type"].removeprefix("VICTORY_").capitalize() if end["kind"] == "victory" else "eliminated"
-    return dict(won=won, how=how, turn=end["turn"])
+    row = dict(won=won, how=how, turn=end["turn"])
+    marks = report.get("economy_marks") if isinstance(report.get("economy_marks"), dict) else None
+    if marks is not None:
+        graded = live_screen.grade(won, end["turn"], marks)
+        if graded is not None:
+            row["grade"] = graded
+        t100 = (marks.get("100") or {}).get("production") if isinstance(marks.get("100"), dict) else None
+        if isinstance(t100, (int, float)) and not isinstance(t100, bool):
+            row["t100_production"] = float(t100)
+    return row
 
 
 def broken(game: dict) -> int:
@@ -138,6 +186,13 @@ def play_series(plan: dict, parallel: int, first: int) -> int:
                        "--victory", plan["victory"], "--home", str(home)]
             if plan["victories_off"]:
                 command += ["--victories-off", ",".join(plan["victories_off"])]
+            arm_cfg = (plan.get("arm_genes") or {}).get(game["label"]) or {}
+            if arm_cfg.get("with"):
+                command += ["--with", ",".join(arm_cfg["with"])]
+            if arm_cfg.get("without"):
+                command += ["--without", ",".join(arm_cfg["without"])]
+            if plan.get("rival_mods"):
+                command += ["--rival-mods", ",".join(plan["rival_mods"])]
             while not stopped.is_set():
                 if played := result(plan, game):
                     why = played.get("why")
@@ -186,6 +241,10 @@ def report(plan: dict) -> dict:
                            won_by=Counter(row["how"] for row in wins),
                            lost_to=Counter(row["how"] for row in rows if not row["won"]),
                            won_turn=statistics.median(row["turn"] for row in wins) if wins else None)
+        if grades := [row["grade"] for row in rows if "grade" in row]:
+            arms[label]["mean_grade"] = statistics.mean(grades)
+        if t100s := [row["t100_production"] for row in rows if "t100_production" in row]:
+            arms[label]["median_t100_production"] = statistics.median(t100s)
     base, *others = plan["arms"]
     pairs = {}
     for label in others:
@@ -193,6 +252,13 @@ def report(plan: dict) -> dict:
                 if (start, base) in done and (start, label) in done]
         gains, losses = both.count((False, True)), both.count((True, False))
         pairs[label] = dict(starts=len(both), gains=gains, losses=losses, p=sign_test(gains, losses))
+        graded_deltas = [done[start, label]["grade"] - done[start, base]["grade"]
+                         for start in sorted({key[0] for key in done})
+                         if (start, base) in done and (start, label) in done
+                         and "grade" in done[start, base] and "grade" in done[start, label]]
+        if graded_deltas:
+            pairs[label]["graded_starts"] = len(graded_deltas)
+            pairs[label]["grade_delta"] = statistics.mean(graded_deltas)
     return dict(plan=plan, arms=arms, pairs=pairs, left_out=left_out, missing=len(played) - len(done) - len(left_out))
 
 
@@ -201,14 +267,23 @@ def show(found: dict) -> str:
     off = ", ".join(plan["victories_off"]) or "none"
     lines = [f"{plan['name']}: {plan['games']} starts, lane {plan['victory']}, victories off: {off}",
              "arm                 games   wins   rate   95%          median win   won by / lost to"]
+    if plan.get("rival_mods"):
+        lines[0] += f", rivals: {', '.join(plan['rival_mods'])}"
     for label, row in found["arms"].items():
         rate = f"{row['wins'] / row['games']:6.0%}   {row['interval'][0]:.0%} to {row['interval'][1]:.0%}" if row["games"] else "     -   -"
         ways = " / ".join(", ".join(f"{how} {n}" for how, n in row[side].most_common()) or "-" for side in ("won_by", "lost_to"))
         turn = f"turn {row['won_turn']:g}" if row["wins"] else "-"
         lines.append(f"{label:18s}{row['games']:7d}{row['wins']:7d} {rate:22s}{turn:>10s}   {ways}")
+        extras = [*( [f"grade {row['mean_grade']:.3f}"] if "mean_grade" in row else [] ),
+                  *( [f"t100 prod {row['median_t100_production']:.0f}"] if "median_t100_production" in row else [] )]
+        if extras:
+            lines[-1] += f"  [{', '.join(extras)}]"
     base = next(iter(plan["arms"]))
     lines.extend(f"{label} against {base} on {row['starts']} starts both finished: won {row['gains']} that {base} lost, "
                  f"lost {row['losses']} that it won (paired p {row['p']:.3g})" for label, row in found["pairs"].items())
+    for idx, (label, row) in enumerate(found["pairs"].items(), start=len(lines) - len(found["pairs"])):
+        if "grade_delta" in row:
+            lines[idx] = lines[idx][:-1] + f", mean grade {row['grade_delta']:+.3f} ({row['graded_starts']} graded))"
     lines.extend(f"left out: {game}: {why}" for game, why in found["left_out"].items())
     if found["missing"]:
         lines.append(f"{found['missing']} games not played yet")
@@ -225,6 +300,8 @@ def main(argv: list[str] | None = None) -> int:
     go.add_argument("--leaders", type=lambda text: text.split(","), default=[play.ROMAN_LEADER], help="dealt to the starts in turn")
     go.add_argument("--victory", choices=play.VICTORY_LANES, default="civvis")
     go.add_argument("--victories-off", type=seat.victories_off, default=[], metavar="VICTORY_A,VICTORY_B")
+    go.add_argument("--rival-mods", type=seat.rival_mod_names, default=[], metavar="MOD_A,MOD_B",
+                    help="fetched rival AI mods for every start in the series (e.g. rhai-5)")
     go.add_argument("--parallel", type=int, default=1)
     go.add_argument("--first", type=int, default=1, help="the number of the first home (another run takes others)")
     see = sub.add_parser("read", help="count the games that were played")

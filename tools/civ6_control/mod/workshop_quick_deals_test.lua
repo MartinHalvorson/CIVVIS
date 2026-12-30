@@ -348,7 +348,8 @@ local function harness()
     h.dealScreenAccepts = dealScreenAccepts
 
     -- Build a faithful Quick Deals context loader using the real QuickDeals.lua wrapper.
-    local function loadQDContext(ctxName, upstream)
+    -- `foreign`: another mod has put its own file in this window's place, which includes Quick Deals' and not ours.
+    local function loadQDContext(ctxName, upstream, foreign)
         local env = setmetatable({}, {__index = function(_, k) return common[k] ~= nil and common[k] or _G[k] end})
         env.ContextPtr = {
             GetID = constant(ctxName),
@@ -359,11 +360,17 @@ local function harness()
             assert(path == ctxName .. ".lua")
             upstream(env)
         end
-        setfenv(assert(loadstring(qdSrc, "=QuickDeals.lua")), env)()
+        if foreign then upstream(env) else setfenv(assert(loadstring(qdSrc, "=QuickDeals.lua")), env)() end
         return env
     end
 
-    local function installQuickDeals()
+    local function installQuickDeals(foreign)
+        -- qd_dealpopup.lua:202, the first window Quick Deals creates: it closes, then asks for the trade screen.
+        luaEvents.QD_RequestDealScreen = callbacks()
+        luaEvents.QD_RequestDealScreen.Add(function(other)
+            luaEvents.QDDealPopup_CloseRequest()
+            h.detailsOpened[#h.detailsOpened + 1] = other
+        end)
         local auto = loadQDContext("qd_offerautomator", function(qd)
             -- Step for step as qd_offerautomator.lua goes: one talk with each rival, and a word from Civ VI's AI at each step.
             local me, running, waiting, pending, offers = -1, nil, nil, nil, {}
@@ -655,8 +662,7 @@ local function harness()
                     end
                 end
                 function qd.OnShowDealDetails(other)
-                    h.detailsOpened[#h.detailsOpened + 1] = other
-                    luaEvents.QDDealPopup_CloseRequest()
+                    luaEvents.QD_RequestDealScreen(other)
                 end
                 function qd.OnAcceptDeal(other)
                     luaEvents.QD_StartAIOfferAccept(ME, other)
@@ -689,7 +695,7 @@ local function harness()
                 luaEvents.QD_EndMultiTurnGoldUpdate.Add(qd.OnEndMultiTurnGoldUpdate)
                 function qd.OnShowTab() end
                 luaEvents.QD_PopupShowTab.Add(qd.OnShowTab)
-            end)
+            end, foreign)
         end
 
         local sale = makeTab("qd_popuptab_sale", false)
@@ -1112,6 +1118,68 @@ do
     h.turn = h.turn + 1
     h.answers()
     assert(#buy.rows == 0, "terms of the last turn are not shown")
+end
+
+-- =========================================================================
+-- 6. Another mod's panels in place of Quick Deals' three, as the accessibility mod Civ VI Access brings them. Ours are not
+--    loaded then, and every row, arrow and button still goes by what the rival has agreed to.
+-- =========================================================================
+do
+    local h = harness()
+    local auto, sale, buy, exch = h.installQuickDeals(true)
+    local agreed = h.shared.CivvisRivalsQDState.hasAgreed
+    local function draft(other) return h.drafts[ME .. ":" .. other] end
+    buy.hidden = false
+    h.fetch({STOCK, RIVAL, RIVAL2}, {}, "favor")
+    local map = byPlayer(buy.rows)
+    assert(map[STOCK].Total == 1 and map[RIVAL].Total == 120 and map[RIVAL2].Total == 235, "each rival's own price is listed")
+
+    -- An arrow: the row shows the new terms, which are those on the table.
+    h.fetch({RIVAL}, {}, "wine")
+    local before = buy.rows[1]
+    h.arrow(RIVAL, 1, buy.controls[RIVAL], true, false)
+    local now = buy.lastMtgOffer
+    assert(now and now.PlayerId == RIVAL and now.MultiTurnGold == before.MultiTurnGold + 1 and now.OneTimeGold < before.OneTimeGold,
+        "the row follows the arrow")
+    local gold = auto.GetPlayerGoldInDeal(draft(RIVAL), ME)
+    assert(gold.MultiTurnGold == now.MultiTurnGold and gold.OneTimeGold == now.OneTimeGold, "the row shows what is on the table")
+
+    -- "View deal": the trade screen opens with these terms, on which both have agreed, and no other draft is left behind.
+    h.fetch({STOCK, RIVAL, RIVAL2}, {}, "wine")
+    buy.OnShowDealDetails(RIVAL)
+    assert(#h.detailsOpened == 1 and draft(RIVAL):GetItemCount() == 2, "the agreed terms are on the trade screen")
+    assert(draft(RIVAL2):GetItemCount() == 0, "the draft of the rival that was not chosen is cleared")
+    h.incoming[ME .. ":" .. RIVAL] = draft(RIVAL)
+    assert(agreed(ME, RIVAL) and not agreed(ME, RIVAL2))
+    h.turn = h.turn + 1
+    assert(not agreed(ME, RIVAL), "not on another turn")
+    h.turn = h.turn - 1
+
+    -- Accept, in the panel itself: once, and only what the rival has agreed to.
+    h.fetch({RIVAL}, {}, "wine")
+    buy.OnAcceptDeal(RIVAL)
+    assert(#h.nativeAccepts == 1 and h.nativeAccepts[1][2] == RIVAL)
+    buy.OnAcceptDeal(RIVAL)
+    assert(#h.nativeAccepts == 1, "a second press settles nothing")
+
+    -- The window is closed and nothing chosen: a trade screen opened later starts empty.
+    h.fetch({RIVAL, RIVAL2}, {}, "wine")
+    h.luaEvents.QDDealPopup_CloseRequest()
+    h.events.LocalPlayerTurnEnd()
+    assert(draft(RIVAL):GetItemCount() == 0 and draft(RIVAL2):GetItemCount() == 0)
+
+    -- Gold for Gold: neither side agrees to more, so the row is told its old terms, which can still be accepted.
+    buy.hidden, exch.hidden = true, false
+    h.exchange({RIVAL}, false)
+    local loan = exch.rows[1]
+    h.civTakes = constant(false)
+    h.arrow(RIVAL, 1, exch.controls[RIVAL], true, true)
+    local kept = exch.lastMtgOffer
+    assert(kept and kept.MultiTurnGold == loan.MultiTurnGold and kept.OfferedItems[1].Amount == loan.OfferedItems[1].Amount, "the row keeps its terms")
+    assert(not auto.HasJobRunning())
+    h.civTakes = constant(true)
+    exch.OnAcceptDeal(RIVAL)
+    assert(#h.nativeAccepts == 2)
 end
 
 print("workshop_quick_deals_test: ok")

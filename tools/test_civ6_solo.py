@@ -498,7 +498,7 @@ class InPlace(unittest.TestCase):
         (item / extra).write_bytes(b"-- future rules")
         ET.SubElement(info.find("Files"), "File").text = extra
         info.write(manifest, encoding="utf-8")
-        for name in (rivals.DEAL_SCREEN, rivals.QUICK_DEALS_SCREEN, extra):
+        for name in (rivals.DEAL_SCREEN, rivals.DEAL_LOADER, rivals.QUICK_DEALS_SCREEN, extra):
             with self.subTest(name=name):
                 path = item / name
                 original = path.read_bytes()

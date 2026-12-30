@@ -1824,6 +1824,19 @@ impl Ai for StrategicAi {
     fn attach_journal(&mut self, journal: crate::reasoning::Journal) {
         self.inner.attach_journal(journal);
     }
+
+    fn save_memory(&self) -> Option<crate::ai::SavedAiMemory> {
+        let mut saved = self.inner.save_memory().unwrap_or_default();
+        saved.strategic_next_review = Some(self.next_review);
+        (!saved.is_empty()).then_some(saved)
+    }
+
+    fn restore_memory(&mut self, mut memory: crate::ai::SavedAiMemory) {
+        if let Some(next_review) = memory.strategic_next_review.take() {
+            self.next_review = next_review;
+        }
+        self.inner.restore_memory(memory);
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

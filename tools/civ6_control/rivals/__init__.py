@@ -177,6 +177,7 @@ BONUS_ACTIONS = """    <UpdateDatabase id="CivvisBonusesModifiers" criteria="Civ
 
 #: Civ VI's trade screen loads every script whose name begins with its own. This one asks a CIVVIS rival (Deals.lua).
 DEAL_SCREEN = "DiplomacyDealView_CivvisRivals.lua"
+DEAL_LOADER = "ToolTipLoader_CivvisRivalsDeals.lua"
 QUICK_DEALS_SCREEN = "CivvisRivalsQuickDeals.lua"
 QUICK_DEALS_CONTEXTS = ("qd_offerautomator", "qd_popuptab_sale", "qd_popuptab_purchase", "qd_popuptab_exchange")
 QUICK_DEALS_CRITERIA = (
@@ -185,7 +186,7 @@ QUICK_DEALS_CRITERIA = (
     '    </Criteria>\n'
 )
 DEAL_ACTIONS = (
-    f'    <ImportFiles id="CivvisRivalsDeals">\n      <File>{DEAL_SCREEN}</File>\n    </ImportFiles>\n'
+    f'    <ImportFiles id="CivvisRivalsDeals">\n      <File>{DEAL_SCREEN}</File>\n      <File>{DEAL_LOADER}</File>\n    </ImportFiles>\n'
     f'    <ImportFiles id="CivvisRivalsQuickDealsFiles" criteria="CivvisQuickDealsActive">\n'
     f'      <File>{QUICK_DEALS_SCREEN}</File>\n    </ImportFiles>\n'
     + "".join(
@@ -221,6 +222,7 @@ def version_date() -> str:
 def files(pages: dict[str, str] | None = None) -> dict[str, str]:
     """The benchmark can exercise the fallback scripts alone. Steam always supplies the pages."""
     extra = {**bonuses(), DEAL_SCREEN: (SOURCE / "DealScreen.lua").read_text(encoding="utf-8"),
+             DEAL_LOADER: (SOURCE / "DealLoader.lua").read_text(encoding="utf-8"),
              QUICK_DEALS_SCREEN: (SOURCE / "QuickDeals.lua").read_text(encoding="utf-8")}
     seats = solo.payload(embedded=pages is not None)
     # Only stamp the subscriber build. Benchmark identities depend on content alone.

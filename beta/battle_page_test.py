@@ -188,10 +188,11 @@ class SetupPage(unittest.TestCase):
             "Built-in victory threat alerts",
             "Germany Needs One More Launch",
             "Portrait hover & offline Your Elo",
-            "Lv 4 (Prince) CIVVIS MoonshotMaven",
+            "Lv 4 (Prince, no bonuses) CIVVIS MoonshotMaven",
             "Your Elo · 1580",
         ):
             self.assertIn(note, visible)
+        self.assertIn(".bt-workshop .bt-sep { display: none; }", PAGE)
         source = (ROOT / "src" / "strategies.rs").read_text(encoding="utf-8")
         deployed = [re.search(r'handle: "(\w+)"', row).group(1)
                     for row in re.findall(r"PlayerStrategy \{([^{}]*)\}", source)
@@ -246,6 +247,10 @@ class SetupPage(unittest.TestCase):
         self.assertIn("Which difficulty should I pick first?", said(card))
         self.assertIn("What difficulty should I pick for my first game?", said(card))
         self.assertIn("First match? Try zero-bonus Prince first (see bonus tiers).", visible)
+        self.assertIn("Better Balanced Game (BBG)", said(card))
+        self.assertIn("Tech and Civic Shuffle", said(card))
+        self.assertIn("CQUI", said(card))
+        self.assertIn("first 11 CIVVIS opponents", said(card))
         self.assertIn("online multiplayer without their consent.", said(PAGE))
         for col in ("CIVVIS bonuses option", "Sci / Cul / Faith", "Prod / Gold", "Unit XP", "Combat", "Extra starting units &amp; notes"):
             self.assertRegex(card, rf'<th scope="col"[^>]*title="[^"]+">{re.escape(col)}</th>')
@@ -286,7 +291,7 @@ class SetupPage(unittest.TestCase):
         faq = by_type["FAQPage"]["mainEntity"]
         self.assertGreaterEqual(len(faq), 8)
         joined = " ".join(q["name"] + " " + q["acceptedAnswer"]["text"] for q in faq)
-        for fact in ("deterministic", "fog of war", "first game", "Standard Rules", "Quick Deals", "RomanHoliday", "CIVVIS partial", "Faster CIVVIS turns", "optional desktop app"):
+        for fact in ("deterministic", "fog of war", "first game", "Standard Rules", "Quick Deals", "Better Balanced Game (BBG)", "Tech and Civic Shuffle", "CQUI", "first 11 CIVVIS opponents", "RomanHoliday", "CIVVIS partial", "Faster CIVVIS turns", "optional desktop app"):
             self.assertIn(fact, joined)
 
     def test_windows_and_mac_are_tabs_at_the_top(self):

@@ -64,4 +64,19 @@ spent = 2
 defender.GovernorType = "GOVERNOR_THE_EDUCATOR"
 assert(exported() == nil)
 assert(queries == 4)
-print("Victor's promotion offer checks passed")
+-- Harmony in Diversity makes Provision the ability Magnus starts with. The planner drops only the
+-- shipped one by name, so what he holds is told in full, whatever the row calls it.
+defender.GovernorType = "GOVERNOR_THE_RESOURCE_MANAGER"
+local rows, sets = {}, {}
+for name, base in pairs({ GROUNDBREAKER = 0, EXPEDITION = 1, SURPLUS_LOGISTICS = true, INDUSTRIALIST = 0 }) do
+	rows[name] = { GovernorPromotionType = name, Hash = name, BaseAbility = base }
+	sets[#sets + 1] = { GovernorType = defender.GovernorType, GovernorPromotion = name }
+end
+env.GameInfo.GovernorPromotions = rows
+env.GameInfo.GovernorPromotionSets = function()
+	local i = 0
+	return function() i = i + 1; return sets[i] end
+end
+governor.HasPromotion = function(_, hash) return hash ~= "INDUSTRIALIST" end
+assert(table.concat(read()[1].promotions, " ") == "EXPEDITION GROUNDBREAKER SURPLUS_LOGISTICS")
+print("Governor promotion checks passed")

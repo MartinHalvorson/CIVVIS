@@ -39,10 +39,10 @@ local productionPanel = set("OnLocalPlayerChanged")
 local mapSearch = set("UIManager")
 -- MapLabelManager.lua:521,643 draws Gathering Storm labels for a revealed plot.
 -- UnitFlagManager.lua:560 handles changes in fog for the same overlay.
--- Simple UI Adjustments (PlotInfo_Citizens) and CQUI (CityBannerManager_CQUI)
--- share this extension. Their optional handlers must exist before a preview can be restored.
+-- Simple UI Adjustments uses the same extension in PlotInfo_Citizens.lua.
+-- Its two optional handlers must exist before a preview can be restored.
 local mapLabels = set([[OnPlotVisibilityChanged UnitFlag RevealedState
-    ShowCitizens HideCitizens CQUI_OnBannerMouseEnter CQUI_OnBannerMouseExit InterfaceModeTypes UILens]])
+    ShowCitizens HideCitizens InterfaceModeTypes UILens]])
 
 -- The names a compiled chunk reads and those it defines: the instructions GETGLOBAL (5) and SETGLOBAL (7) of Lua 5.1.
 local function names(source, label)

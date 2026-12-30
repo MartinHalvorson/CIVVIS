@@ -229,7 +229,8 @@ impl AdvancedAi {
         // `refused-friendship-waits`: a major that refused our last ask is
         // not asked again for ten turns. `false` with the gene off. See
         // `advanced/refused_friendship_waits.rs`.
-        if self.refused_friendship_waits_for(g, other) {
+        // `friendship-asks-the-embattled` keeps its own, shorter clock.
+        if self.refused_friendship_waits_for(g, other) && !self.asks_past_a_refusal(g, pid, other) {
             return Some("refused-friendship-waits: they refused our last friendship ask under ten turns ago");
         }
         if denounced(pid, other) {
@@ -378,6 +379,7 @@ impl AdvancedAi {
     /// us that is not already a friend, is not denounced either way, and has
     /// no deal pending with us. Exact no-op with the gene off.
     pub(super) fn propose_protective_friendship(&self, g: &mut Game, pid: usize) {
+        self.note_wars_for_friendship(g, pid);
         // `friendship-keeps-the-peace`: the friendships that lapsed in the
         // last few turns, read before the cadence so the renewal is not
         // missed. Empty with the gene off or on the Domination lane.
@@ -424,6 +426,12 @@ impl AdvancedAi {
                 lapsed
                     .contains(&a.id)
                     .cmp(&lapsed.contains(&b.id))
+                    // `friendship-asks-the-embattled`: then the rival whose
+                    // war with us just ended. Equal (so unchanged) off.
+                    .then_with(|| {
+                        self.peace_is_new(g, pid, a.id)
+                            .cmp(&self.peace_is_new(g, pid, b.id))
+                    })
                     // `friendship-asks-the-neutral`: then a Neutral rival, who
                     // may be Unfriendly next turn. Equal (so unchanged) off.
                     .then_with(|| {
@@ -458,6 +466,24 @@ impl AdvancedAi {
                     think!(self.journal(), Diplomacy, Decision,
                         "Not renewing the friendship with {civ}";
                         "friendship-keeps-the-peace: {reason}");
+                }
+            }
+        }
+        // `friendship-asks-the-embattled`: name the gate that holds back a
+        // rival whose war with us just ended. None off the gene.
+        if self.journal().wants(crate::reasoning::Level::Detail) {
+            for other in g
+                .players
+                .iter()
+                .filter(|other| Some(other.id) != partner && self.peace_is_new(g, pid, other.id))
+            {
+                if let Some(reason) =
+                    self.friendship_block(g, pid, other.id, keeps_the_peace, &lapsed)
+                {
+                    let civ = &other.civ;
+                    think!(self.journal(), Diplomacy, Detail,
+                        "No friendship asked of {civ} at the peace";
+                        "friendship-asks-the-embattled: {reason}");
                 }
             }
         }
@@ -511,7 +537,17 @@ impl AdvancedAi {
         }
         if offered && self.journal().wants(crate::reasoning::Level::Decision) {
             let civ = g.players[partner].civ.clone();
-            if neutral {
+            if neutral && self.peace_is_new(g, pid, partner) {
+                think!(self.journal(), Diplomacy, Decision,
+                    "Offering friendship to {civ}";
+                    "friendship-asks-the-embattled: our war with them has just ended, and by their \
+                     next turn most rivals denounce us or attack again; a friend may do neither");
+            } else if neutral && self.fights_another_person(g, pid, partner) {
+                think!(self.journal(), Diplomacy, Decision,
+                    "Offering friendship to {civ}";
+                    "friendship-asks-the-embattled: they are at war with another player, and \
+                     RHAI then wants everybody else as a friend; a friend may not declare war on us");
+            } else if neutral {
                 think!(self.journal(), Diplomacy, Decision,
                     "Offering friendship to {civ}";
                     "friendship-asks-the-neutral: they read Neutral, and most rivals turn \

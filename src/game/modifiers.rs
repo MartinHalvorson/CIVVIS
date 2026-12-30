@@ -50,6 +50,104 @@ impl<const N: usize> CardEffects<'_, N> {
     }
 }
 
+/// Whether a bundle's requirements hold for one kind of unit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BundleHolds {
+    Never,
+    Always,
+    /// It takes a look at the unit, or at its player.
+    Depends,
+}
+
+/// A bundle that says how far a player's units see, and which kinds it speaks of.
+pub(super) struct SightBundle {
+    /// Its place in the rules' `modifiers`.
+    at: usize,
+    sight: f64,
+    /// By the id of the kind's name.
+    kinds: Vec<BundleHolds>,
+}
+
+impl SightBundle {
+    /// Every such bundle of `rules`.
+    pub(super) fn all(rules: &Rules) -> Vec<Self> {
+        let ids = rules.units.keys().map(|name| name.id() as usize + 1);
+        let ids = ids.max().unwrap_or(0);
+        rules
+            .modifiers
+            .values()
+            .enumerate()
+            .filter(|(_, spec)| spec.collection == ModifierCollection::PlayerUnits)
+            .filter_map(|(at, spec)| {
+                let sight = *spec.effects.get("sight")?;
+                let mut kinds = vec![BundleHolds::Depends; ids];
+                if spec.requirements.ask_only_of_the_unit() {
+                    for (&kind, unit) in &rules.units {
+                        kinds[kind.id() as usize] = Self::holds(spec, kind, unit);
+                    }
+                }
+                Some(Self { at, sight, kinds })
+            })
+            .collect()
+    }
+
+    fn holds(
+        spec: &crate::rules::ModifierSpec,
+        kind: Name,
+        unit: &crate::rules::UnitSpec,
+    ) -> BundleHolds {
+        let context = Game::unit_kind_context(kind, Some(unit), ModifierContext::default());
+        let held = [(false, false), (false, true), (true, false), (true, true)]
+            .into_iter()
+            .filter(|&(embarked, wounded)| {
+                spec.requirements.matches(&ModifierContext {
+                    unit_embarked: Some(embarked),
+                    unit_wounded: Some(wounded),
+                    ..context
+                })
+            })
+            .count();
+        match held {
+            0 => BundleHolds::Never,
+            4 => BundleHolds::Always,
+            _ => BundleHolds::Depends,
+        }
+    }
+
+    #[inline]
+    fn holds_for(&self, kind: Name) -> BundleHolds {
+        self.kinds
+            .get(kind.id() as usize)
+            .copied()
+            .unwrap_or(BundleHolds::Depends)
+    }
+}
+
+/// See [`Game::seat_sight`].
+pub(super) struct SeatSight<'a> {
+    bundles: Vec<&'a SightBundle>,
+    /// What a policy card gives a Recon unit, and Leif Erikson a ship.
+    recon: i32,
+    at_sea: i32,
+}
+
+impl SeatSight<'_> {
+    /// Whether some bundle has a word in it: what the cards and Leif Erikson
+    /// give is in [`Game::kept_sight_epoch`].
+    #[inline]
+    pub(super) fn has_bundles(&self) -> bool {
+        !self.bundles.is_empty()
+    }
+
+    /// Whether how far a unit of `kind` sees stays the same while it stands.
+    #[inline]
+    pub(super) fn is_settled_for(&self, kind: Name) -> bool {
+        self.bundles
+            .iter()
+            .all(|bundle| bundle.holds_for(kind) != BundleHolds::Depends)
+    }
+}
+
 impl Game {
     pub fn gov_effects(&self, pid: usize) -> crate::rules::GovEffects {
         let mut effects = self
@@ -249,11 +347,11 @@ impl Game {
         }
     }
 
-    fn unit_modifier_tag<'a>(
-        unit: &'a Unit,
-        spec: Option<&'a crate::rules::UnitSpec>,
-    ) -> Option<&'a str> {
-        match unit.kind.as_str() {
+    fn unit_modifier_tag(
+        kind: Name,
+        spec: Option<&crate::rules::UnitSpec>,
+    ) -> Option<&'static str> {
+        match kind.as_str() {
             "settler" => Some("class_settler"),
             "builder" => Some("class_builder"),
             "trader" => Some("class_trader"),
@@ -290,18 +388,32 @@ impl Game {
     }
 
     pub(super) fn unit_modifier_context<'a>(&'a self, unit: &'a Unit) -> ModifierContext<'a> {
-        let spec = self.rules.units.get(unit.kind);
         ModifierContext {
             unit_embarked: Some(self.is_embarked(unit)),
             unit_wounded: Some(unit.hp < 100),
-            unit_kind: Some(unit.kind.as_str()),
+            ..Self::unit_kind_context(
+                unit.kind,
+                self.rules.units.get(unit.kind),
+                self.modifier_context(unit.owner),
+            )
+        }
+    }
+
+    /// `context` with what a unit's kind alone tells of it.
+    fn unit_kind_context<'a>(
+        kind: Name,
+        spec: Option<&'a crate::rules::UnitSpec>,
+        context: ModifierContext<'a>,
+    ) -> ModifierContext<'a> {
+        ModifierContext {
+            unit_kind: Some(kind.as_str()),
             unit_class: spec.map(|s| s.class.as_str()),
-            unit_tag: Self::unit_modifier_tag(unit, spec),
+            unit_tag: Self::unit_modifier_tag(kind, spec),
             unit_promotion_class: spec
                 .map(|s| s.promotion_class.as_str())
                 .filter(|s| !s.is_empty()),
             unit_domain: spec.map(|s| s.domain.as_deref().unwrap_or("land")),
-            ..self.modifier_context(unit.owner)
+            ..context
         }
     }
 
@@ -456,20 +568,88 @@ impl Game {
 
     #[inline]
     pub(super) fn unit_conditional_sight(&self, unit: &Unit) -> i32 {
-        if !self.player_has_unit_sight_modifiers(unit.owner) {
-            return 0;
+        self.seat_sight(unit.owner)
+            .map_or(0, |seat| self.unit_sight_from_seat(&seat, unit))
+    }
+
+    /// What lets `pid`'s units see further than their kind and promotions do,
+    /// to be asked of each of them ([`Self::unit_sight_from_seat`]). `None`:
+    /// nothing does.
+    ///
+    /// Every look over a seat's units used to work this out again for each of
+    /// them. A sixth to a quarter of the time a Phoenician rival of the
+    /// Workshop mod thought went there (2026-12-30), and Portugal's units all
+    /// carry such a bundle.
+    pub(super) fn seat_sight(&self, pid: usize) -> Option<SeatSight<'_>> {
+        if !self.player_has_unit_sight_modifiers(pid) {
+            return None;
         }
-        let mut modifiers = self.unit_modifier_effect(unit, "sight") as i32;
-        if self.rules.units[unit.kind].promotion_class == "recon" {
-            modifiers += self.card_recon_sight(unit.owner);
-        }
+        let player = &self.players[pid];
+        let civ_bundles = if self.uses_civ6_content(pid) {
+            self.rules
+                .civs
+                .get(player.civ.as_str())
+                .map_or(&[][..], |civ| civ.contextual_modifiers.as_slice())
+        } else {
+            &[][..]
+        };
+        let table = &UnitVisionTable::get(&self.rules).bundles;
+        let bundles = civ_bundles
+            .iter()
+            .filter(|name| self.civ_unit_bundle_applies(pid, name))
+            .filter_map(|name| self.rules.modifiers.position_str(name))
+            .chain(
+                player
+                    .attached_modifiers
+                    .iter()
+                    .filter_map(|&name| self.rules.modifiers.position_of(name)),
+            )
+            .filter_map(|at| table.iter().find(|bundle| bundle.at == at))
+            .collect();
         // Leif Erikson, `ABILITY_ERIKSON_NAVAL_SIGHT`.
-        let at_sea = self.rules.units[unit.kind].domain.as_deref() == Some("sea");
-        if at_sea && self.players[unit.owner].counters.has_seafarer_rules() {
-            return modifiers
-                + self.great_person_bonus(unit.owner, "great_person:naval_sight") as i32;
+        let at_sea = if player.counters.has_seafarer_rules() {
+            self.great_person_bonus(pid, "great_person:naval_sight") as i32
+        } else {
+            0
+        };
+        Some(SeatSight {
+            bundles,
+            recon: self.card_recon_sight(pid),
+            at_sea,
+        })
+    }
+
+    /// How much further `unit`, one of the seat's, sees for `seat`.
+    pub(super) fn unit_sight_from_seat(&self, seat: &SeatSight<'_>, unit: &Unit) -> i32 {
+        let mut context = None;
+        let mut bonus = 0.0;
+        for bundle in &seat.bundles {
+            let holds = match bundle.holds_for(unit.kind) {
+                BundleHolds::Always => true,
+                BundleHolds::Never => false,
+                BundleHolds::Depends => {
+                    self.rules
+                        .modifiers
+                        .value_at(bundle.at)
+                        .is_some_and(|spec| {
+                            let context =
+                                context.get_or_insert_with(|| self.unit_modifier_context(unit));
+                            spec.requirements.matches(context)
+                        })
+                }
+            };
+            if holds {
+                bonus += bundle.sight;
+            }
         }
-        modifiers
+        let mut bonus = bonus as i32;
+        if seat.recon != 0 && self.rules.units[unit.kind].promotion_class == "recon" {
+            bonus += seat.recon;
+        }
+        if seat.at_sea != 0 && self.rules.units[unit.kind].domain.as_deref() == Some("sea") {
+            bonus += seat.at_sea;
+        }
+        bonus
     }
 
     #[inline]
@@ -695,6 +875,14 @@ impl Game {
             if let Some(stamp) = slot.1.get_mut(pid) {
                 *stamp = 0;
             }
+        }
+        if let Some(settled) = self
+            .vision_frames
+            .settled_sight_epochs
+            .borrow_mut()
+            .get_mut(pid)
+        {
+            *settled = None;
         }
         *self.vision_frames.input_stamps.borrow_mut() = None;
     }

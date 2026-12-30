@@ -36,12 +36,32 @@ from civ6_control import watch
 
 #: Why a sound game was given up: somebody else came first. civ6_lab_series.py plays it again.
 HALTED, SEAT_NEEDED = "operator halt", "another game needs the seat"
+_GENE_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
 def name(text: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,48}", text):
         raise argparse.ArgumentTypeError("use letters, digits, underscores and hyphens, starting with a letter or digit")
     return text
+
+
+def gene_tags(text: str) -> list[str]:
+    tags = [part.strip() for part in text.split(",") if part.strip()]
+    if not tags or any(not _GENE_RE.fullmatch(tag) for tag in tags):
+        raise argparse.ArgumentTypeError("expected comma-separated lowercase gene tags")
+    return list(dict.fromkeys(tags))
+
+
+def rival_mod_names(text: str) -> list[str]:
+    from civ6_control import rival_mods
+
+    try:
+        names = rival_mods.parse_opponents(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+    if not names:
+        raise argparse.ArgumentTypeError("name at least one rival AI mod")
+    return names
 
 
 def victories_off(text: str) -> list[str]:
@@ -125,13 +145,25 @@ class Seat(lab.Game):
             *policy_flags(),
         ])
         player_profile = getattr(args, "player_profile", False)
+        with_genes = list(getattr(args, "with_genes", None) or [])
+        without_genes = list(getattr(args, "without_genes", None) or [])
+        rivals_list = list(getattr(args, "rival_mods", None) or [])
+        if overlap := sorted(set(with_genes) & set(without_genes)):
+            raise ValueError(f"cannot both force and withhold {', '.join(overlap)}")
         if player_profile:
             # The person-facing lane also includes deploy/hotseat-force-on.txt.
             # Resolve it exactly as the packaged planner's native comparator does.
             from workshop_lab_match import player_tags
-            self.args.civvis_with = player_tags(binary, args.victory)
+            base_with = player_tags(binary, args.victory)
         else:
-            self.args.civvis_with = lane_force.live_genome([], args.victory)
+            base_with = lane_force.live_genome([], args.victory)
+        withheld_set = set(without_genes)
+        self.args.civvis_without = without_genes
+        self.args.rival_mods = rivals_list
+        self.args.civvis_with = list(dict.fromkeys([
+            *(tag for tag in base_with if tag not in withheld_set),
+            *with_genes,
+        ]))
         # The menu skips the size picker. Its handler sets this explicitly
         # (Base/Assets/UI/FrontEnd/GameSetupLogic.lua:791-815).
         self.majors, self.minors = play.MAP_SIZE_DEFAULTS[self.args.map_size]
@@ -143,13 +175,26 @@ class Seat(lab.Game):
                            victories_off=off, until=args.until, checkout=brain.local_revision(lab.HERE.parent), binary_sha256=sha256_file(binary),
                            forced=self.args.civvis_with, setup=self.setup, seat=None, outcome=None, turns=0, applied=0,
                            verified=0, failed=0, verified_by_kind={}, failed_by_kind={}, policy_loaded=None, valid=False)
+        if with_genes:
+            self.report["with_genes"] = with_genes
+        if without_genes:
+            self.report["without_genes"] = without_genes
+        if rivals_list:
+            self.report["rival_mods"] = rivals_list
         if player_profile:
             self.report["player_profile"] = True
         self.fault = None
 
     def prepare(self) -> None:
         super().prepare()
-        if not self.report.get("player_profile") or lab.BROKEN_OFF.is_set():
+        if lab.BROKEN_OFF.is_set():
+            return
+        if self.args.rival_mods:
+            from civ6_control import rival_mods
+
+            rival_mods.sync(self.root / lab.DOCUMENTS / "Mods", self.args.rival_mods)
+            (self.root / lab.OPTIONS / "Mods.sqlite").unlink(missing_ok=True)
+        if not self.report.get("player_profile"):
             return
         # A first meeting on an AI turn can park the Mac UI in the lab's
         # interface-only mode. Keep normal rendering in this home only.
@@ -181,13 +226,17 @@ class Seat(lab.Game):
             self.report["seat"] = event
             # The normal ladder can record an unexpected Workshop opponent.
             # A paired stock game needs affirmative confirmation of no rivals.
-            wanted = dict(local_player=0, is_human=True, players=self.majors, city_states=self.minors, rival_mods=[],
+            wanted = dict(local_player=0, is_human=True, players=self.majors, city_states=self.minors,
                           leader=self.args.leader, max_turns=self.args.max_turns, order_queue=True,
                           victories={v.removeprefix("VICTORY_").lower(): v not in self.args.victories_off
                                      for v in play.VICTORY_TYPES},
                           map_seed=self.setup["MapSeed"], game_seed=self.setup["GameSeed"])
+            if not self.args.rival_mods:
+                wanted["rival_mods"] = []
             drift = [f"{key}={event.get(key)} (asked for {value})" for key, value in wanted.items()
                      if event.get(key) != value]
+            if self.args.rival_mods:
+                drift.extend(play.rival_mods_drift(event, self.args))
             if drift or play.seat_matches_requested(event, self.args) != (True, True, True):
                 self.fault = "wrong seat, check seat.json" + (f": {', '.join(drift)}" if drift else "")
         elif kind == "turn":
@@ -301,7 +350,7 @@ class Seat(lab.Game):
 
     def run(self) -> None:
         genes = self.args.civvis_with
-        accepted, notes = lane_force.armed(self.binary, [], [], genes)
+        accepted, notes = lane_force.armed(self.binary, [], self.args.civvis_without, genes)
         if accepted != genes:
             raise RuntimeError(f"the binary cannot play this checkout's genes: {' '.join(notes)}")
         self.out.mkdir(parents=True)
@@ -311,6 +360,13 @@ class Seat(lab.Game):
             ending = self.play()
             self.report["ending"] = ending
             self.verify(ending)
+            events_file = self.out / "events.jsonl"
+            if events_file.is_file():
+                import civ6_ladder
+
+                marks = civ6_ladder.economy_marks(events_file)
+                if marks:
+                    self.report["economy_marks"] = marks
             self.report["valid"] = True
         except (Exception, KeyboardInterrupt) as error:
             self.report["error"] = str(error) or type(error).__name__
@@ -336,11 +392,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--victory", choices=play.VICTORY_LANES, default="civvis")
     ap.add_argument("--victories-off", type=victories_off, default=[], metavar="VICTORY_A,VICTORY_B",
                     help="victories nobody can win in this game (default: all six stay on)")
+    ap.add_argument("--with", dest="with_genes", type=gene_tags, default=[], metavar="GENE_A,GENE_B",
+                    help="additional treatments to force on for this arm")
+    ap.add_argument("--without", dest="without_genes", type=gene_tags, default=[], metavar="GENE_A,GENE_B",
+                    help="treatments to withhold for this arm")
+    ap.add_argument("--rival-mods", type=rival_mod_names, default=[], metavar="MOD_A,MOD_B",
+                    help="fetched rival AI mods to enable in the private lab home (e.g. rhai-5)")
     ap.add_argument("--player-profile", action="store_true",
                     help="use the player game's lane for a packaged comparison (default: live lab policy)")
     ap.add_argument("--until", type=int, default=250)
     ap.add_argument("--home", type=int, default=1)
     args = ap.parse_args(argv)
+    if overlap := sorted(set(args.with_genes) & set(args.without_genes)):
+        ap.error(f"cannot both force and withhold {', '.join(overlap)}")
     if sys.platform != "darwin":
         ap.error("the lab starts the macOS build of the game")
     if args.home < 1 or not 1 <= args.until <= 250:

@@ -833,6 +833,11 @@
   @media (max-width: 979px) {
     .speed-aim { flex: 1 0 100%; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 2px 0 0; }
   }
+  @media (max-width: 559px) {
+    .speed-aim { align-items: center; gap: 6px 8px; }
+    .speed-aim a:not(.is-quiet) { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: rgba(32, 43, 59, 0.72); }
+    .speed-aim a:not(.is-quiet):hover, .speed-aim a:not(.is-quiet):focus-visible { border-color: var(--accent); background: var(--panel-raised); text-decoration: none; }
+  }
   .speed-axis, .speed-scale { display: none; }
   /* The rows (2026-11-27): in the narrow layout each is its name over its
      list; the lines, bars and rules are drawn only where the line is. */
@@ -1461,9 +1466,9 @@
               </p>
             </div>
             <p class="speed-aim">
-              <a href="../../battle-civvis-ai-in-civ-6/">Play the AI in Civ VI &#8594;</a>
-              <a href="../../">Watch simulator live &#8594;</a>
-              <a class="is-quiet" href="https://civvis.ai/github/blob/main/docs/SPEEDUP_TIMELINE.md" target="_blank" rel="noreferrer">How it is measured</a>
+              <a href="../../battle-civvis-ai-in-civ-6/" title="Install the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player">Play the AI in Civ VI &#8594;</a>
+              <a href="../../" title="Open the live CIVVIS browser simulator and watch AI civilizations play in real time">Watch simulator live &#8594;</a>
+              <a class="is-quiet" href="https://civvis.ai/github/blob/main/docs/SPEEDUP_TIMELINE.md" target="_blank" rel="noreferrer" title="Read how each simulator and Civilization VI speedup measurement is timed">How it is measured</a>
             </p>
           </div>
           <div class="speed-scale is-top" data-scale="game" aria-label="Time a game at each tenfold"></div>

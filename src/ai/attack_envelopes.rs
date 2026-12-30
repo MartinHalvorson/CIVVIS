@@ -839,12 +839,7 @@ impl BasicAi {
                 // now. The per-enemy audit never sees these.
                 if Self::envelope_audit_enabled() {
                     for (uid, reach) in cache.envelopes.iter() {
-                        let fresh = EnvelopeReach::from_tiles(g.attack_reach(*uid));
-                        if fresh != **reach {
-                            if let Some(unit) = g.units.get(uid) {
-                                Self::report_stale_envelope(g, unit, reach, &fresh);
-                            }
-                        }
+                        Self::audit_envelope(g, *uid, reach);
                     }
                 }
                 return std::sync::Arc::clone(&cache.envelopes);
@@ -1238,6 +1233,25 @@ impl BasicAi {
         *ENABLED.get_or_init(|| std::env::var_os("CIVVIS_ENVELOPE_AUDIT").is_some())
     }
 
+    /// ⚠ DIAGNOSTIC ONLY. Under the audit, flood `uid` again and report `kept` if it
+    /// reads otherwise. A number above 1 in the switch checks one read in that many:
+    /// ten seats at war read three million envelopes by turn 103.
+    fn audit_envelope(g: &Game, uid: u32, kept: &EnvelopeReach) {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static EVERY: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+        static READS: AtomicU64 = AtomicU64::new(0);
+        let every = *EVERY.get_or_init(|| Game::self_check_one_in("CIVVIS_ENVELOPE_AUDIT").max(1));
+        if !READS.fetch_add(1, Ordering::Relaxed).is_multiple_of(every) {
+            return;
+        }
+        let fresh = EnvelopeReach::from_tiles(g.attack_reach(uid));
+        if fresh != *kept {
+            if let Some(unit) = g.units.get(&uid) {
+                Self::report_stale_envelope(g, unit, kept, &fresh);
+            }
+        }
+    }
+
     /// ⚠ DIAGNOSTIC ONLY. Describes one envelope that was reused when it should
     /// not have been, with everything needed to name the input nobody tracked.
     fn report_stale_envelope(
@@ -1351,11 +1365,15 @@ impl BasicAi {
     /// civilians, religious or support units exactly as they read an empty
     /// one: `entry_at_neighbor` answers `Stop` for both when the mover is at
     /// war with the occupant, which every envelope's subject is. So a Builder,
-    /// a Settler or a Missionary of the asker's walking about cannot change
+    /// a Settler or a Missionary of the asker's walking about on land cannot change
     /// any envelope this seat is told, and each such step used to re-flood
     /// every enemy whose movement field it crossed. Only a change of place,
     /// formation or lock is left out this way: a unit that changed owner or
     /// kind, started a patrol, or left the board is reported as before.
+    ///
+    /// ⚠ ON LAND ONLY. An embarked soldier takes nobody (`Game::takes_civilians_on`),
+    /// so at sea the asker's Settler or Supply Convoy stops its strike reach like a
+    /// ship would ([`Self::is_inert_step`]).
     ///
     /// ⚠ That argument holds for the asker only. A third seat's Builder can
     /// turn a `Stop` into a `Pass` for a mover at peace with it, so the board
@@ -1420,13 +1438,7 @@ impl BasicAi {
             Self::envelope_knowledge_fold(g),
         );
         let map_chain = g.map.tiles.write_chain();
-        let inert = |unit: &crate::game::Unit| {
-            asker == Some(unit.owner)
-                && with_envelope_unit_flags(&g.rules, |table| {
-                    (table.unit_flags(unit.kind) & ENV_U_MILITARY) == 0
-                })
-                && !g.exerts_zoc(unit)
-        };
+        let inert = |unit: &crate::game::Unit, was: Pos| Self::is_inert_step(g, asker, unit, was);
         let written = previous
             .as_ref()
             .filter(|prior| {
@@ -1487,7 +1499,7 @@ impl BasicAi {
                             && was.kind == now.kind
                             && was.patrol.is_none()
                             && now.patrol.is_none()
-                            && inert(unit)
+                            && inert(unit, was.pos)
                         {
                             skipped_for = asker;
                         } else {
@@ -1520,7 +1532,7 @@ impl BasicAi {
                                         && was.kind == now.kind
                                         && was.patrol.is_none()
                                         && now.patrol.is_none()
-                                        && inert(unit)
+                                        && inert(unit, was.pos)
                                     {
                                         skipped_for = asker;
                                     } else {
@@ -1533,7 +1545,7 @@ impl BasicAi {
                                 before.next();
                             }
                             _ => {
-                                if now.patrol.is_none() && inert(unit) {
+                                if now.patrol.is_none() && inert(unit, now.pos) {
                                     skipped_for = asker;
                                 } else {
                                     touched.push(now.pos);
@@ -1570,7 +1582,7 @@ impl BasicAi {
                                     && was.kind == now.kind
                                     && was.patrol.is_none()
                                     && now.patrol.is_none()
-                                    && inert(unit)
+                                    && inert(unit, was.pos)
                                 {
                                     skipped_for = asker;
                                 } else {
@@ -1583,7 +1595,7 @@ impl BasicAi {
                             before.next();
                         }
                         _ => {
-                            if now.patrol.is_none() && inert(unit) {
+                            if now.patrol.is_none() && inert(unit, now.pos) {
                                 skipped_for = asker;
                             } else {
                                 touched.push(now.pos);
@@ -1683,13 +1695,7 @@ impl BasicAi {
             written.sort_unstable();
             written.dedup();
         }
-        let inert = |unit: &crate::game::Unit| {
-            asker == Some(unit.owner)
-                && with_envelope_unit_flags(&g.rules, |table| {
-                    (table.unit_flags(unit.kind) & ENV_U_MILITARY) == 0
-                })
-                && !g.exerts_zoc(unit)
-        };
+        let inert = |unit: &crate::game::Unit, was: Pos| Self::is_inert_step(g, asker, unit, was);
         let mut touched = Vec::new();
         let mut removed = false;
         let mut before = prior.units.iter().peekable();
@@ -1708,7 +1714,7 @@ impl BasicAi {
                             && was.kind == now.kind
                             && was.patrol.is_none()
                             && now.patrol.is_none()
-                            && inert(unit))
+                            && inert(unit, was.pos))
                     {
                         touched.push(was.pos);
                         touched.push(now.pos);
@@ -1718,7 +1724,7 @@ impl BasicAi {
                     before.next();
                 }
                 _ => {
-                    if !(now.patrol.is_none() && inert(unit)) {
+                    if !(now.patrol.is_none() && inert(unit, now.pos)) {
                         touched.push(now.pos);
                         touched.extend(now.patrol);
                     }
@@ -1741,6 +1747,22 @@ impl BasicAi {
             written,
             removed,
         }
+    }
+
+    /// Whether `unit` of the seat that asks, which stood on `was`, is one that no
+    /// envelope told to that seat reads. See [`Self::envelope_board_change`].
+    fn is_inert_step(g: &Game, asker: Option<usize>, unit: &crate::game::Unit, was: Pos) -> bool {
+        let on_land = |pos: &Pos| {
+            let tile = g.map.tiles.get(pos);
+            tile.is_some_and(|tile| !g.rules.is_water(tile))
+        };
+        asker == Some(unit.owner)
+            && with_envelope_unit_flags(&g.rules, |table| {
+                (table.unit_flags(unit.kind) & ENV_U_MILITARY) == 0
+            })
+            && !g.exerts_zoc(unit)
+            && on_land(&was)
+            && on_land(&unit.pos)
     }
 
     /// Who is at war with whom, as `attack_reach` sees it.
@@ -2171,10 +2193,7 @@ impl BasicAi {
         if has_delta {
             if let Some(entry) = store.get(&unit.id).filter(|entry| entry.air == air) {
                 if Self::envelope_audit_enabled() {
-                    let fresh = EnvelopeReach::from_tiles(g.attack_reach(unit.id));
-                    if fresh != *entry.reach {
-                        Self::report_stale_envelope(g, unit, &entry.reach, &fresh);
-                    }
+                    Self::audit_envelope(g, unit.id, &entry.reach);
                 }
                 return std::sync::Arc::clone(&entry.reach);
             }
@@ -2441,12 +2460,7 @@ impl BasicAi {
             if cache.key == key {
                 if Self::envelope_audit_enabled() {
                     for (uid, reach) in cache.envelopes.iter() {
-                        let fresh = EnvelopeReach::from_tiles(g.attack_reach(*uid));
-                        if fresh != **reach {
-                            if let Some(unit) = g.units.get(uid) {
-                                Self::report_stale_envelope(g, unit, reach, &fresh);
-                            }
-                        }
+                        Self::audit_envelope(g, *uid, reach);
                     }
                 }
                 return (std::sync::Arc::clone(&cache.envelopes), true);
@@ -2679,12 +2693,7 @@ impl BasicAi {
                     if cache.key.2 == full_fingerprint {
                         if Self::envelope_audit_enabled() {
                             for (uid, reach) in cache.envelopes.iter() {
-                                let fresh = EnvelopeReach::from_tiles(g.attack_reach(*uid));
-                                if fresh != **reach {
-                                    if let Some(unit) = g.units.get(uid) {
-                                        Self::report_stale_envelope(g, unit, reach, &fresh);
-                                    }
-                                }
+                                Self::audit_envelope(g, *uid, reach);
                             }
                         }
                         return std::sync::Arc::clone(&cache.envelopes);
@@ -2813,12 +2822,7 @@ impl BasicAi {
             if cache.key == key {
                 if Self::envelope_audit_enabled() {
                     for (uid, reach) in cache.envelopes.iter() {
-                        let fresh = EnvelopeReach::from_tiles(g.attack_reach(*uid));
-                        if fresh != **reach {
-                            if let Some(unit) = g.units.get(uid) {
-                                Self::report_stale_envelope(g, unit, reach, &fresh);
-                            }
-                        }
+                        Self::audit_envelope(g, *uid, reach);
                     }
                 }
                 return std::sync::Arc::clone(&cache.envelopes);
@@ -3125,12 +3129,7 @@ impl BasicAi {
             let reach = match cached {
                 Some(reach) => {
                     if Self::envelope_audit_enabled() {
-                        let fresh = EnvelopeReach::from_tiles(g.attack_reach(uid));
-                        if fresh != *reach {
-                            if let Some(unit) = g.units.get(&uid) {
-                                Self::report_stale_envelope(g, unit, &reach, &fresh);
-                            }
-                        }
+                        Self::audit_envelope(g, uid, &reach);
                     }
                     reach
                 }
@@ -3218,12 +3217,7 @@ impl BasicAi {
         if Self::envelope_audit_enabled() {
             for (&uid, cached) in hostile_ids.iter().zip(resolved.iter()) {
                 if let Some(reach) = cached {
-                    let fresh = EnvelopeReach::from_tiles(g.attack_reach(uid));
-                    if fresh != **reach {
-                        if let Some(unit) = g.units.get(&uid) {
-                            Self::report_stale_envelope(g, unit, reach, &fresh);
-                        }
-                    }
+                    Self::audit_envelope(g, uid, reach);
                 }
             }
         }

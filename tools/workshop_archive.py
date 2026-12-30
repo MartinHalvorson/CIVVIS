@@ -171,7 +171,7 @@ def deployment_inputs() -> dict[str, bytes]:
     if not lanes:
         raise ValueError("missing checkout deployment lanes")
     files = [hotseat.LIVE_FORCE_FILE, hotseat.HOTSEAT_FORCE_FILE, hotseat.LARGE_TABLE_OFF_FILE,
-             hotseat.MOD_ARMS_FILE, *lanes.values()]
+             hotseat.LARGE_TABLE_FORCE_FILE, hotseat.MOD_ARMS_FILE, *lanes.values()]
     return {p.relative_to(hotseat.DEPLOY_DIR).as_posix(): p.read_bytes().replace(b"\r\n", b"\n") for p in files}
 
 

@@ -2251,6 +2251,49 @@ impl ModifierRequirement {
             && self.plot_is_hills.is_none()
     }
 
+    /// See [`ModifierRequirements::ask_only_of_the_unit`]. Every field is
+    /// named, so that a new one has to be placed here before this compiles.
+    fn asks_only_of_the_unit(&self) -> bool {
+        let Self {
+            player_type,
+            civilization,
+            government,
+            religion,
+            pantheon,
+            secret_society,
+            age,
+            policy,
+            technology,
+            civic,
+            unit_embarked: _,
+            unit_wounded: _,
+            unit_kind: _,
+            unit_tag: _,
+            unit_promotion_class: _,
+            unit_domain: _,
+            unit_ability,
+            plot_adjacent_feature,
+            plot_is_hills,
+        } = self;
+        [
+            player_type,
+            civilization,
+            government,
+            religion,
+            pantheon,
+            secret_society,
+            age,
+            policy,
+            technology,
+            civic,
+            unit_ability,
+            plot_adjacent_feature,
+        ]
+        .into_iter()
+        .all(Option::is_none)
+            && plot_is_hills.is_none()
+    }
+
     fn validate(&self, modifier: &str, group: &str, index: usize) -> Result<(), String> {
         if self.is_empty() {
             return Err(format!(
@@ -2419,6 +2462,16 @@ impl ModifierRequirements {
             }
         }
         Ok(())
+    }
+
+    /// Whether these ask nothing but what kind of unit it is, whether it is
+    /// embarked and whether it is wounded: nothing of its player or its plot.
+    pub fn ask_only_of_the_unit(&self) -> bool {
+        self.all
+            .iter()
+            .chain(&self.any)
+            .chain(&self.none)
+            .all(ModifierRequirement::asks_only_of_the_unit)
     }
 
     #[inline]

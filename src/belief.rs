@@ -13,6 +13,8 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::game::Game;
 use crate::world::TileBits;
 use crate::Pos;
@@ -21,7 +23,7 @@ thread_local! {
     static SEEN_NOW_SCRATCH: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Sighting {
     pub pos: Pos,
     pub turn: u32,
@@ -37,7 +39,7 @@ pub struct Sighting {
 /// all change behind fog.  Retaining the values seen at the City Center gives
 /// a controller a useful campaign memory without letting a hidden heal,
 /// bombardment, or garrison rewrite its plan.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CitySighting {
     pub pos: Pos,
     pub turn: u32,
@@ -49,20 +51,27 @@ pub struct CitySighting {
     pub strength: f64,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct BeliefState {
     /// Last confirmed sighting per enemy unit id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub units: BTreeMap<u32, Sighting>,
     /// Last confirmed combat state per foreign city id. Cities do not move,
     /// but they change hands and heal under fog, and a stale report is exactly
     /// the kind of mistake a fog-honest agent should be able to make.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub cities: BTreeMap<u32, CitySighting>,
+    #[serde(default)]
     pub updated_turn: u32,
 }
 
 impl BeliefState {
     pub fn new() -> BeliefState {
         BeliefState::default()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.units.is_empty() && self.cities.is_empty() && self.updated_turn == 0
     }
 
     /// Fold this turn's observations into memory. Units seen now are

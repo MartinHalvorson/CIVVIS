@@ -4,6 +4,7 @@ pub mod decision_ranker;
 pub mod ffa_tactics;
 pub mod finishing;
 pub mod player;
+pub mod saved_memory;
 use crate::fast_map::{FastMap, FastSet};
 use crate::game::pathfinding::route_lengths::RouteLengths;
 use crate::game::{
@@ -17,6 +18,7 @@ use crate::rng::Rng;
 use crate::shared_sort::SharedSort;
 use crate::think;
 use crate::Pos;
+pub use saved_memory::SavedAiMemory;
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -738,6 +740,15 @@ pub trait Ai {
     fn kept_yields_mode(&self) -> player::ViewYields {
         player::ViewYields::Kept
     }
+
+    /// Snapshot cross-turn planning memory so saving and reloading a match
+    /// preserves campaigns, Settler/Builder targets, livelock history and fog sightings.
+    fn save_memory(&self) -> Option<SavedAiMemory> {
+        None
+    }
+
+    /// Restore cross-turn planning memory captured by [`Ai::save_memory`].
+    fn restore_memory(&mut self, _memory: SavedAiMemory) {}
 }
 
 impl<T: Ai + ?Sized> Ai for Box<T> {
@@ -786,6 +797,14 @@ impl<T: Ai + ?Sized> Ai for Box<T> {
 
     fn kept_yields_mode(&self) -> player::ViewYields {
         (**self).kept_yields_mode()
+    }
+
+    fn save_memory(&self) -> Option<SavedAiMemory> {
+        (**self).save_memory()
+    }
+
+    fn restore_memory(&mut self, memory: SavedAiMemory) {
+        (**self).restore_memory(memory);
     }
 }
 
@@ -4433,6 +4452,15 @@ impl Ai for BasicAi {
         SiteShortcuts {
             envelopes_across_own_moves: self.envelope_cache_across_own_moves,
         }
+    }
+
+    fn save_memory(&self) -> Option<SavedAiMemory> {
+        let saved = self.save_basic_memory();
+        (!saved.is_empty()).then_some(saved)
+    }
+
+    fn restore_memory(&mut self, memory: SavedAiMemory) {
+        self.restore_basic_memory(&memory);
     }
 }
 

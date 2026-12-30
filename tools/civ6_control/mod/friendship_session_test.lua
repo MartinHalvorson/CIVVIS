@@ -150,6 +150,20 @@ asked, reason = ask(coldPlayer, 16, 50)
 check("the key does not ask an unfriendly rival", reason, "friendship_not_friendly")
 check("the unfriendly rival opens no session", #cold.sessions, 0)
 
+-- `friendship-asks-the-embattled`: its key lets the planner's ask of an
+-- Unfriendly rival through, on the cold clock and under its own reason.
+CivvisControlConfig.FriendshipAsksEmbattled = true
+local fighting, fightingPlayer = fixture({ stateIndex = 2 })
+asked, reason = ask(fightingPlayer, 17, 50)
+check("its key asks an unfriendly rival", asked, true)
+check("the unfriendly ask has its own reason", reason, "friendship_asked_unfriendly")
+check("the unfriendly ask opens one session", #fighting.sessions, 1)
+asked, reason = ask(fightingPlayer, 17, 54)
+check("a repeat unfriendly ask is held", reason, "friendship_cooldown")
+asked, reason = ask(fightingPlayer, 17, 55)
+check("and asked again after the window", asked, true)
+CivvisControlConfig.FriendshipAsksEmbattled = nil
+
 -- The friendship waits for our mission's answer, so a mission to a Neutral
 -- rival asks for one more frame this turn; no other mission does.
 local frames = rawget(_G, "CivvisFrames")

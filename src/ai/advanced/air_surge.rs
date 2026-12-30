@@ -1289,9 +1289,7 @@ impl AdvancedAi {
                 if !coverage
                     .get_or_insert_with(|| AirSurgeCoverage::planning(g, pid))
                     .reaches(g, city.pos)
-                    || self
-                        .war_staging_route(g, pid, target.id, city.pos)
-                        .is_none()
+                    || !self.army_reaches_staging(g, pid, target.id, city.pos)
                 {
                     continue;
                 }
@@ -2137,9 +2135,7 @@ impl AdvancedAi {
             || self.capture_opportunity_city(g, pid, next.objective_city, plan.strategy)
                 != Some(city.id)
             || !Self::air_surge_in_range(g, pid, city.pos)
-            || self
-                .war_staging_route(g, pid, city.owner, city.pos)
-                .is_none()
+            || !self.army_reaches_staging(g, pid, city.owner, city.pos)
         {
             return;
         }
@@ -2316,9 +2312,7 @@ impl AdvancedAi {
             || (fought && city.owner != surge.target_player)
             || (!g.is_at_war(pid, city.owner) && !self.campaign_target_legal(g, pid, city.owner))
             || !Self::air_surge_in_range(g, pid, city.pos)
-            || self
-                .war_staging_route(g, pid, city.owner, city.pos)
-                .is_none()
+            || !self.army_reaches_staging(g, pid, city.owner, city.pos)
         {
             return;
         }

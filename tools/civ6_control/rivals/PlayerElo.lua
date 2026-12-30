@@ -278,18 +278,22 @@ local nativeLevels = {DIFFICULTY_SETTLER=1, DIFFICULTY_CHIEFTAIN=2, DIFFICULTY_W
     DIFFICULTY_PRINCE=4, DIFFICULTY_KING=5, DIFFICULTY_EMPEROR=6, DIFFICULTY_IMMORTAL=7, DIFFICULTY_DEITY=8}
 function opponentLevel(player)
     -- Applied bonuses survive reloads and supersede the original lobby row.
+    -- Also report whether Lv 4 uses the no-bonuses override (`fair4`, where
+    -- CivvisHandicapDifficulty is 4 and CivvisHandicapLevel is nil).
     local n = tonumber((read(player, "GetProperty", nil, "CivvisHandicapDifficulty")))
-    if n then return n end
+    if n then
+        return n, n == 4 and tonumber((read(player, "GetProperty", nil, "CivvisHandicapLevel"))) == nil
+    end
     for _, key in ipairs({"CivvisHandicapLevel", "CivvisHandicapStockLevel"}) do
         local steps = tonumber((read(player, "GetProperty", nil, key)))
-        if steps then return steps + 4 end
+        if steps then return steps + 4, false end
     end
     local picked = GameConfiguration.GetValue("CIVVIS_BONUSES")
     if type(picked) == "string" and (picked:match("^ai%d+$") or picked:match("^lv%d+$") or picked == "fair4")
         and civvisSeat(player:GetID()) then return end
     local hash = read(PlayerConfigurations[player:GetID()], "GetHandicapTypeID")
     local row = hash and GameInfo.Difficulties and GameInfo.Difficulties[hash]
-    return row and nativeLevels[row.DifficultyType]
+    return row and nativeLevels[row.DifficultyType], false
 end
 
 -- The companion can temporarily mark a computer as human and make it
@@ -368,7 +372,7 @@ function elo.page(id, winner, defeated)
         page.you = {score, math.max(0, science), math.max(0, culture)}
         page.prince, page.deity = referenceAt(math.max(age, first))
         if age >= first or finished then told = figures(player, true) end
-        page.tip = "How strongly you are playing this game. It starts from the empire you built, then moves with your chance of winning and how many rivals you are ahead of."
+        page.tip = "How strongly you are playing this game. It starts from the empire you built, then moves with your chance of winning and how many opponents you are ahead of."
             .. "[NEWLINE]A win ends above where you started and a loss does not. Beating stronger opponents is worth more."
             .. "[NEWLINE]Fitted to recorded games of CIVVIS against Firaxis AI. Early readings can be hundreds of points off. Stays offline and is never uploaded."
         page.caption = games .. " recorded games    /    Prince 1000    /    Deity 1944"
@@ -377,7 +381,7 @@ function elo.page(id, winner, defeated)
     local seats, scale, met = seated(player, winner, told)
     if finished then
         local won = winner ~= nil and winner == side(player)
-        page.tip = "Opponent difficulty uses the Firaxis scale. Levels outside Prince to Deity use the nearest benchmark."
+        page.tip = "Opponent difficulty uses the Firaxis scale. Levels outside Prince to Deity use the nearest benchmark.[NEWLINE]Stays offline and is never uploaded."
         if seats then
             local count = #seats - 1
             page.final = rounded((reading(seats, age, won)))
