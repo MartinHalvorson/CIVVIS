@@ -15,6 +15,11 @@ Automation = { Log = function() end }
 local say = print
 print = function() end
 assert(loadfile(here .. '/CivvisControlAgent.lua'))()
+-- The seat's part of it, as it stands in CivvisSoloSeat.lua.
+CivvisSolo = {}
+local part = assert(io.open(here .. '/CivvisSoloSeat.lua', 'r'))
+assert(loadstring(assert(part:read('*a'):match('%-%- BEGIN only for the built%-in engine[^\n]*\n(.-)\n\t%-%- ★ THE FIRST LOOK'))))()
+part:close()
 YieldTypes = { FOOD = 0, PRODUCTION = 1, GOLD = 2, SCIENCE = 3, CULTURE = 4, FAITH = 5 }
 
 -- A world of players and cities whose answers depend on the pair alone.
@@ -234,7 +239,7 @@ do
         end
         return asked, text(answer, cities)
     end
-    CivvisK.keptSurvey = {}
+    CivvisSolo.survey = nil
     local first, told = look()
     assert(first > 0, 'the first look asks')
     for later = 0, 2 do

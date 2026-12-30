@@ -1346,6 +1346,19 @@ def solo_modinfo(text: str, seats: list[int]) -> str:
             .replace("\t</InGameActions>", _solo_private(actions) + "\t</InGameActions>", 1))
 
 
+#: What `CivvisSoloSeat.lua` holds for the planner inside the game alone. It would put a
+#: desktop seat's script, which is one file with the agent, above LUA_SIZE_KNOWN_GOOD.
+_BUILT_IN = re.compile(r"^-- BEGIN only for the built-in engine.*?^-- END only for the built-in engine\n", re.M | re.S)
+
+
+def desktop_seat() -> str:
+    """The seat adapter for a rival that the desktop app plays."""
+    source, cut = _BUILT_IN.subn("", (MOD_SOURCE / f"{SOLO_SEAT}.lua").read_text())
+    if cut != 1:
+        raise ValueError(f"{SOLO_SEAT}.lua marks its built-in engine's part {cut} times")
+    return source
+
+
 def _write_solo(target: Path, config: dict, agent_config: dict, agent: str, settings: dict) -> None:
     """Everything a `SoloSeats` game adds; nothing at all without it."""
     seats = solo_seats(config)
@@ -1354,7 +1367,7 @@ def _write_solo(target: Path, config: dict, agent_config: dict, agent: str, sett
     if config.get("Hotseat"):
         raise SystemExit("SoloSeats is a Single Player game's; a Hot Seat game has HotseatSeats")
     context = (MOD_SOURCE / f"{SOLO_MARK}.xml").read_text()
-    adapter = _solo_private(installed_lua((MOD_SOURCE / f"{SOLO_SEAT}.lua").read_text()))
+    adapter = _solo_private(installed_lua(desktop_seat()))
     for seat in seats:
         name = _solo_private(SOLO_AGENT.format(seat=seat))
         _write_script(target / f"{name}.lua",

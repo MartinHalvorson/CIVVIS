@@ -564,6 +564,90 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end
 		end
 	end
+-- BEGIN only for the built-in engine: the desktop app's scripts go without (install.py)
+	-- What the agent's readers ask of a seat that the planner inside the game plays.
+	do
+		-- A board read ahead of its turn (`look`, below) can stop after every `rest` units or
+		-- cities. One that is gone by the time its turn comes is left out.
+		function CivvisSolo.eachSlowly(player, list, fn, rest)
+			local ids = {};
+			CivvisK.guard(function()
+				for _, thing in player[list](player):Members() do ids[#ids + 1] = thing:GetID(); end
+			end);
+			for i, id in ipairs(ids) do
+				CivvisK.guard(function()
+					local thing = player[list](player):FindID(id);
+					if thing ~= nil then fn(thing); end
+				end);
+				if i % rest == 0 then CivvisK.breathe(); end
+			end
+		end
+		-- How many units and cities this seat has that its last board did not. `note` writes
+		-- them down as a board goes out.
+		local roster = {};
+		function CivvisSolo.newcomers(player, note)
+			local now, more = {}, 0;
+			for _, list in ipairs({ "GetUnits", "GetCities" }) do
+				pcall(function()
+					for _, thing in player[list](player):Members() do
+						local ok, id = pcall(thing.GetID, thing);
+						if ok then
+							now[list .. id] = true;
+							if not roster[list .. id] then more = more + 1; end
+						end
+					end
+				end);
+			end
+			if note then roster = now; end
+			return more;
+		end
+		-- Only a Trader that can leave needs the route offers of this very moment.
+		-- Without one they only help to decide what to build, and those of a look up to two
+		-- turns old (`survey`) serve as well: in 14 recorded games not one of 5,337 answers
+		-- changed. A city of ours more or less asks again. Every one of the `active` routes
+		-- has its Trader on the map: one more stands idle.
+		function CivvisSolo.offers(player, turn, cities, active)
+			local kept = CivvisSolo.survey;
+			local age = kept and turn and turn - kept.turn;
+			if not age or age < 0 or age > 2 or kept.cities ~= cities then return; end
+			local traders = 0;
+			local ok = pcall(function()
+				for _, unit in player:GetUnits():Members() do
+					local row = GameInfo.Units[unit:GetType()];
+					if row.MakeTradeRoute == true or row.MakeTradeRoute == 1 then traders = traders + 1; end
+				end
+			end);
+			if ok and traders <= active then return kept.survey; end
+		end
+		-- ★★ NINE RIVALS READ THE SAME GROUND. Each of them asked Civ VI some fifteen
+		-- things about every plot it has explored, on every board: about 7,000 plots at
+		-- turn 88 of a Large game. All but its own sight is the same for everybody. So
+		-- the first rival to come by a plot in a round reads it for all of them. A rival
+		-- with that plot in the fog, then as now, asks for its sight alone, and goes on
+		-- when nobody has seen a change since its own last board.
+		--
+		-- What a rival sees, what it owns and what counts down in the fog is read in
+		-- full as before. What changes in the fog later in the round reaches it in the
+		-- next one: a person would not know of it at all.
+		--
+		-- `stamp` is the round a plot was last read in, `ver` goes up when what was
+		-- read differs from `sig`. Single Player only: a round there is one game turn.
+		-- Every agent copy starts it afresh as it loads, before anybody's first turn.
+		function CivvisSolo.sharedGround(width, height)
+			if CivvisControlConfig.SharedGround == false or type(ExposedMembers) ~= "table" then return nil; end
+			local ok, round = pcall(function() return CivvisSolo.shipped.Game.GetCurrentGameTurn(); end);
+			if not ok or type(round) ~= "number" then return nil; end
+			local ground = ExposedMembers.CivvisSoloGround;
+			-- An earlier turn is an earlier save.
+			if type(ground) ~= "table" or ground.width ~= width or ground.height ~= height or round < ground.round then
+				ground = { width = width, height = height, round = round, stamp = {}, ver = {}, sig = {} };
+				ExposedMembers.CivvisSoloGround = ground;
+			end
+			ground.round = round;
+			return ground;
+		end
+		if type(ExposedMembers) == "table" then ExposedMembers.CivvisSoloGround = nil; end
+	end
 	-- ★ THE FIRST LOOK OF ITS NEXT TURN, WHILE THE PERSON STILL PLAYS. The engine side
 	-- and why: `foresight` in CivvisSoloEmbedded.lua. This is what the seat itself does
 	-- for it: it reads its coming board a few milliseconds a draw (`look`), and when its
@@ -872,7 +956,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 					end
 				end
 				-- What waits is no newcomer to the look that follows the orders either.
-				if calm and CivvisSolo.news == nil then pcall(CivvisFrames.newcomers, player, true); end
+				if calm and CivvisSolo.news == nil then pcall(CivvisSolo.newcomers, player, true); end
 				if early.finishing.research ~= nil and now.research == tostring(early.finishing.research) then
 					CivvisSolo.unfinished.research, CivvisSolo.news = true, "unfinished";
 				end
@@ -891,6 +975,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			return false;
 		end
 	end
+-- END only for the built-in engine
 	-- The turn's beginning and end, as this seat sees them.
 	CivvisSolo.begin, CivvisSolo.done = {}, {};
 	function CivvisSolo.hook(list) return { Add = function(f) list[#list + 1] = f; end, Remove = function() end }; end

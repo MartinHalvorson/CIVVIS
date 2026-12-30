@@ -295,7 +295,7 @@ host.units[5].moves = 2
 -- and every other reason stay, and so does the app's planner.
 do
 	local cfg, long, asked = CivvisControlConfig, true, {}
-	CivvisSolo = { channel = {
+	CivvisSolo = { newcomers = function() return 1 end, channel = {
 		emit = function(_, _, line) LOG[#LOG + 1] = line end,
 		costly = function(turn) asked[#asked + 1] = turn; return long end,
 	} }
@@ -325,6 +325,8 @@ do
 	check("a new turn starts afresh", frames.costly, false)
 	cfg.SoloEmbedded, CivvisSolo = nil, nil
 end
+-- Below, a seat of the built-in engine has nothing new and reads its own ground.
+CivvisSolo = setmetatable({ newcomers = function() return 0 end, sharedGround = function() end }, { __index = CivvisSolo })
 
 -- 5. A strike still opens a combat frame under ReplanFrames alone.
 frames.reset()
@@ -1103,11 +1105,15 @@ do
 	CivvisSolo = { channel = { costly = function() return false end, whole = function() return false end,
 			emit = function(kind, payload) told[kind] = payload.plots end },
 		shipped = { Game = { GetCurrentGameTurn = function() return 12 end } } }
+	-- The seat's part of it, as it stands in CivvisSoloSeat.lua.
+	local part = assert(io.open(here .. "/CivvisSoloSeat.lua", "r"))
+	assert(loadstring(assert(part:read("*a"):match("%-%- BEGIN only for the built%-in engine[^\n]*\n(.-)\n\t%-%- ★ THE FIRST LOOK"))))()
+	part:close()
 	for k in pairs(revealed) do revealed[k] = nil end
 	tiles.known[PID], tiles.settled[PID] = nil, nil
 	revealed[key(0, 0)], revealed[key(1, 0)] = true, true
 	visible[key(1, 0)] = false
-	frames.newcomers(player, true)
+	CivvisSolo.newcomers(player, true)
 	frames.observe(player, PID, 12)
 	check("embedded: new ground counts", frames.revealed, 2)
 	check("embedded: new ground opens a look", frames.why(), "revealed")
@@ -1122,7 +1128,7 @@ do
 	host.units[2] = { id = 2, x = 1, y = 0, moves = 2, attacks = 1, kind = "UNIT_WARRIOR" }
 	frames.observe(player, PID, 12)
 	check("embedded: a unit the last board did not have", frames.revealed, 1)
-	frames.newcomers(player, true)
+	CivvisSolo.newcomers(player, true)
 	frames.observe(player, PID, 12)
 	check("embedded: the next board has it", frames.revealed, 0)
 	host.units[1].moves, host.units[2].moves = 0, 0
@@ -1142,7 +1148,7 @@ do
 	frames.observe(player, PID, late, true)
 	check("embedded: late, a new unit still opens a look", frames.why(), "revealed")
 	check("embedded: late, with the ground on its board", told.tiles_delta, 1)
-	frames.newcomers(player, true)
+	CivvisSolo.newcomers(player, true)
 	frames.revealed, frames.strikes = 0, 1
 	revealed[key(1, 1)] = true
 	frames.observe(player, PID, late, true)

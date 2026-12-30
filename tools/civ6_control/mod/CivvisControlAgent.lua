@@ -1073,8 +1073,7 @@ local function emit(kind, payload)
 		-- queued requests. Keep the counter out of the worker's journal.
 		local queued = kind == "orders" and CivvisQueue.stats.queued or nil;
 		-- The state goes out of `exportState` itself. Others can go out inside a pcall.
-		local line = encode(payload, memo, kind == "state" and CivvisK.breathe or nil);
-		local accepted = CivvisSolo.channel.emit(kind, payload, line, queued);
+		local accepted = CivvisSolo.channel.emit(kind, payload, encode(payload, memo, kind == "state" and CivvisK.breathe or nil), queued);
 		if accepted and remember then remember(); end
 		return;
 	end
@@ -3219,26 +3218,9 @@ function CivvisK.breathe(...)
 	if read and read.pause then read.pause(); end
 	return ...;
 end
--- `rest`: such a read can stop after every so many of them. One that is gone by the
--- time its turn comes is left out.
-function CivvisK.eachSlowly(player, list, fn, rest)
-	local ids = {};
-	CivvisK.guard(function()
-		for _, thing in player[list](player):Members() do ids[#ids + 1] = thing:GetID(); end
-	end);
-	for i, id in ipairs(ids) do
-		CivvisK.guard(function()
-			local thing = player[list](player):FindID(id);
-			if thing ~= nil then fn(thing); end
-		end);
-		if i % rest == 0 then CivvisK.breathe(); end
-	end
-end
+-- `rest`: such a read can stop after every so many of them (`CivvisSolo.eachSlowly`).
 local function eachUnit(player, fn, rest)
-	if rest and CivvisTiles.reading and CivvisTiles.reading.pause then
-		CivvisK.eachSlowly(player, "GetUnits", fn, rest);
-		return;
-	end
+	if rest and CivvisTiles.reading and CivvisTiles.reading.pause then return CivvisSolo.eachSlowly(player, "GetUnits", fn, rest); end
 	CivvisK.guard(function()
 		for _, unit in player:GetUnits():Members() do
 			CivvisK.guard(function() fn(unit); end);
@@ -3247,10 +3229,7 @@ local function eachUnit(player, fn, rest)
 end
 
 local function eachCity(player, fn, rest)
-	if rest and CivvisTiles.reading and CivvisTiles.reading.pause then
-		CivvisK.eachSlowly(player, "GetCities", fn, rest);
-		return;
-	end
+	if rest and CivvisTiles.reading and CivvisTiles.reading.pause then return CivvisSolo.eachSlowly(player, "GetCities", fn, rest); end
 	CivvisK.guard(function()
 		for _, city in player:GetCities():Members() do
 			CivvisK.guard(function() fn(city); end);
@@ -11204,25 +11183,15 @@ end
 -- Across intra-turn replan frames of the same `read.open` turn session, reuse
 -- `routeSurvey` and per-city `buildable`/`purchasable` menus whenever their
 -- host legality and price inputs have not changed since the earlier look.
-CivvisK.keptSurvey = {};
 function CivvisK.readAhead(player)
 	local read = CivvisTiles.reading;
 	if read == nil then return; end
-	local cities, active, idle = {}, 0, true;
+	local cities, active = {}, 0;
 	local listed = pcall(function()
 		for _, city in player:GetCities():Members() do
 			cities[#cities + 1] = city:GetID();
 			active = active + #(city:GetTrade():GetOutgoingRoutes() or {});
 		end
-	end);
-	-- Every running route has its Trader on the map: one more stands idle.
-	pcall(function()
-		local traders = 0;
-		for _, unit in player:GetUnits():Members() do
-			local row = GameInfo.Units[unit:GetType()];
-			if row.MakeTradeRoute == true or row.MakeTradeRoute == 1 then traders = traders + 1; end
-		end
-		idle = traders > active;
 	end);
 	if not listed then return; end
 	local open = type(read.open) == "table" and read.open or nil;
@@ -11248,24 +11217,19 @@ function CivvisK.readAhead(player)
 		asked = 0;
 	end
 	if try(function() return player:GetTrade():GetOutgoingRouteCapacity() > active; end, false) then
-		-- Only a Trader that can leave needs the offers of this very moment.
-		-- Without one they only help to decide what to build, and those of a
-		-- look up to two turns old serve as well: in 14 recorded games not one
-		-- of 5,337 answers changed. A city of ours more or less asks again.
 		local seat, turn = read.open.seat, read.open.turn;
 		local own = table.concat(cities, ",");
-		local kept = CivvisK.keptSurvey[seat];
-		local age = kept and turn and turn - kept.turn;
+		local known = CivvisSolo.offers and CivvisSolo.offers(player, turn, own, active);
 		local rStamp = cache and CivvisK.routeStamp(player, open.seat, active, routeBase) or nil;
-		if not idle and age and age >= 0 and age <= 2 and kept.cities == own then
-			read.routes = kept.survey;
+		if known then
+			read.routes = known;
 		elseif cache and rStamp ~= nil and cache.routeStamp == rStamp and cache.routes ~= nil then
 			read.routes = cache.routes;
 		else
 			local survey, clean = CivvisK.routeSurvey(player, seat, pause);
 			read.routes = survey;
 			asked = 0;
-			CivvisK.keptSurvey[seat] = turn and { turn = turn, cities = own, survey = survey } or nil;
+			CivvisSolo.survey = turn and { turn = turn, cities = own, survey = survey } or nil;
 			if cache and rStamp ~= nil and clean and survey ~= nil then
 				cache.routeStamp, cache.routes = rStamp, survey;
 			end
@@ -12323,9 +12287,7 @@ end
 -- END CivvisGoneCityStates
 
 local function exportState(player, pid, turn, frame, eventKind)
-	if eventKind == nil and cfg.SoloEmbedded == true and CivvisFrames ~= nil then
-		pcall(CivvisFrames.newcomers, player, true);
-	end
+	if eventKind == nil and cfg.SoloEmbedded == true then pcall(CivvisSolo.newcomers, player, true); end
 	-- Victory uses a marked state export rather than a separate event type.
 	local terminalSnapshot = eventKind == "terminal_snapshot";
 	if terminalSnapshot then eventKind = nil; end
@@ -16482,35 +16444,6 @@ function CivvisTiles.pollBoard()
 	return true;
 end
 
--- ★★ NINE RIVALS READ THE SAME GROUND. Each of them asked Civ VI some fifteen
--- things about every plot it has explored, on every board: about 7,000 plots at
--- turn 88 of a Large game. All but its own sight is the same for everybody. So
--- the first rival to come by a plot in a round reads it for all of them. A rival
--- with that plot in the fog, then as now, asks for its sight alone, and goes on
--- when nobody has seen a change since its own last board.
---
--- What a rival sees, what it owns and what counts down in the fog is read in
--- full as before. What changes in the fog later in the round reaches it in the
--- next one: a person would not know of it at all.
---
--- `stamp` is the round a plot was last read in, `ver` goes up when what was
--- read differs from `sig`. Single Player only: a round there is one game turn.
--- Every agent copy starts it afresh as it loads, before anybody's first turn.
-function CivvisTiles.sharedGround(width, height)
-	if cfg.SoloEmbedded ~= true or cfg.SharedGround == false or type(ExposedMembers) ~= "table" then return nil; end
-	local round = try(function() return CivvisSolo.shipped.Game.GetCurrentGameTurn(); end, nil);
-	if type(round) ~= "number" then return nil; end
-	local ground = ExposedMembers.CivvisSoloGround;
-	-- An earlier turn is an earlier save.
-	if type(ground) ~= "table" or ground.width ~= width or ground.height ~= height or round < ground.round then
-		ground = { width = width, height = height, round = round, stamp = {}, ver = {}, sig = {} };
-		ExposedMembers.CivvisSoloGround = ground;
-	end
-	ground.round = round;
-	return ground;
-end
-if type(ExposedMembers) == "table" then ExposedMembers.CivvisSoloGround = nil; end
-
 local function exportTiles(player, pid, turn, frame, deltaOnly)
 	if cfg.ExportState ~= true then return; end
 	local every = cfg.TileExportEvery or 25;
@@ -16621,9 +16554,9 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	-- so Lua can keep those keys in the array part of the table.
 	if not known[pid] then known[pid] = {}; end
 	known = known[pid];
-	-- The version of each foggy plot this seat has sent (`sharedGround`).
+	-- The version of each foggy plot this seat has sent (`CivvisSolo.sharedGround`).
 	-- A new ground counts its versions from the start again.
-	local ground = CivvisTiles.sharedGround(width, height);
+	local ground = cfg.SoloEmbedded == true and CivvisSolo.sharedGround and CivvisSolo.sharedGround(width, height) or nil;
 	local settled = CivvisTiles.settled[pid];
 	if not settled or settled.ground ~= ground then settled = { ground = ground }; end
 	CivvisTiles.settled[pid] = settled;
@@ -38643,23 +38576,6 @@ end;
 -- seat revealed since the last board went out (sent as a `tiles` delta in the
 -- same breath, so the frame's re-plan has them), and how many units could
 -- still act on them. Pure bookkeeping when frames are off.
--- Our units and cities on the last board. `note` writes them down as it goes out.
-CivvisFrames.roster = {};
-CivvisFrames.newcomers = function(player, note)
-	local now, more = {}, 0;
-	local function count(kind)
-		return function(thing)
-			local id = try(function() return kind .. thing:GetID(); end, nil);
-			if id == nil then return; end
-			now[id] = true;
-			if not CivvisFrames.roster[id] then more = more + 1; end
-		end;
-	end
-	eachUnit(player, count("u"));
-	eachCity(player, count("c"));
-	if note then CivvisFrames.roster = now; end
-	return more;
-end;
 -- From this turn on new ground alone opens no look in the built-in engine. In
 -- 800 simulated tables of six where every other seat played so, those seats
 -- scored 1.6 +/- 1.0% more and won 0.8 +/- 1.2 points more often. In recorded
@@ -38682,13 +38598,13 @@ CivvisFrames.observe = function(player, pid, turn, asking)
 		-- something of our own that this turn's last board did not have.
 		local late = turn >= CivvisFrames.GROUND_LOOKS_TO;
 		if late and asking and CivvisFrames.delta == nil and CivvisFrames.why() == nil
-				and CivvisTiles.reading == nil and CivvisFrames.newcomers(player) == 0 then
+				and CivvisTiles.reading == nil and CivvisSolo.newcomers(player) == 0 then
 			CivvisFrames.revealed, CivvisFrames.movers = 0, 0;
 			return true;
 		end
 		if CivvisFrames.delta == nil and not CivvisTiles.openBoard(function()
 			local changed, uncovered = CivvisTiles.sweep(player, pid, turn, CivvisFrames.current + 1);
-			CivvisFrames.delta = (late and 0 or uncovered or changed or 0) + CivvisFrames.newcomers(player);
+			CivvisFrames.delta = (late and 0 or uncovered or changed or 0) + CivvisSolo.newcomers(player);
 		end, player, pid, turn) then return false; end
 		CivvisFrames.revealed, CivvisFrames.delta = CivvisFrames.delta, nil;
 	else

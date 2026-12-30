@@ -28,6 +28,11 @@ GameInfo = setmetatable({}, { __index = function()
 	return setmetatable({}, { __call = function() return function() end end })
 end })
 CivvisSolo = { mine = function() return true end, open = function() return true end, channel = setmetatable({ costly = function() return false end }, { __index = function() return function() end end }) }
+-- The seat's part of it, as it stands in CivvisSoloSeat.lua.
+local part = assert(io.open(here .. "/CivvisSoloSeat.lua", "r"))
+local helpers = assert(part:read("*a"):match("%-%- BEGIN only for the built%-in engine[^\n]*\n(.-)\n\t%-%- ★ THE FIRST LOOK"))
+part:close()
+assert(loadstring(helpers))()
 local printed = print
 print = function() end
 assert(loadfile(here .. "/CivvisControlAgent.lua"))()

@@ -321,7 +321,7 @@ do
 	local seat = g.seats[1].env
 	local noted
 	seat.CivvisFrames.GROUND_LOOKS_TO = g.turn - 20
-	seat.CivvisFrames.newcomers = function(player, note) noted = player:GetID() .. tostring(note) end
+	seat.CivvisSolo.newcomers = function(player, note) noted = player:GetID() .. tostring(note) end
 	stands("late, a new unit", function() noted = nil; g.unit(1, 15, 1, 5, 5) end)
 	check("is written down", noted, "1true")
 	stands("late, an Envoy", function() g.envoys = 1 end)

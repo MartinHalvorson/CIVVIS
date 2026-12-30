@@ -593,7 +593,7 @@ CivvisControlConfig.GameSpeed, CivvisControlConfig.RunTag = "GAMESPEED_STANDARD"
 CivvisControlConfig.Hotseat, CivvisControlConfig.HotseatFastTurns = true, true
 CivvisControlConfig.SoloEmbedded, CivvisControlConfig.SoloSeat = true, true
 CivvisControlConfig.ReplanFrames = 2
-CivvisSolo = { seat = PID, open = function() return world.active end,
+CivvisSolo = { seat = PID, open = function() return world.active end, newcomers = function() return 0 end,
 	person = function() return 1 end, channel = {
 		closing = function(turn) return endsAsked(turn) > 0 end,
 		costly = function() return world.quick end,

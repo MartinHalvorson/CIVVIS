@@ -13,7 +13,7 @@ local function complete(actor, partner, tier)
 end
 local env = setmetatable({
     cfg = cfg,
-    CivvisSolo = { channel = { costly = function() return false end } },
+    CivvisSolo = { newcomers = function() return 0 end, channel = { costly = function() return false end } },
     CivvisK = {
         guard = function(fn) fn() end,
         attempt = function(fn) return (pcall(fn)) end,

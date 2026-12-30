@@ -1,11 +1,16 @@
 -- Nine rivals share what they all read alike about a plot in the fog
--- (`CivvisTiles.sharedGround`). Play random worlds twice, with and without
+-- (`CivvisSolo.sharedGround`). Play random worlds twice, with and without
 -- it, and compare what each rival's planner has been told.
 --   lua5.1 shared_plot_reads_test.lua
 local here = arg[0]:match("(.*)/[^/]*$") or "."
 local file = assert(io.open(here .. "/CivvisControlAgent.lua", "r"))
 local source = file:read("*a"); file:close()
 local code = assert(source:match("(CivvisTiles = .-)\n%-%- ★★★★★ CHANNEL PROBE"))
+
+-- The seat's part of it, as it stands in CivvisSoloSeat.lua.
+local part = assert(io.open(here .. "/CivvisSoloSeat.lua", "r"))
+local helpers = assert(part:read("*a"):match("%-%- BEGIN only for the built%-in engine[^\n]*\n(.-)\n\t%-%- ★ THE FIRST LOOK"))
+part:close()
 
 local W, H, SEATS = 13, 9, 6
 local GETTERS = { GetOwner = "owner", GetFeatureType = "feature", IsLake = "lake", IsWater = "water",
@@ -79,7 +84,8 @@ local function play(w, shared)
 	end
 	for seat = 0, SEATS - 1 do
 		local env = setmetatable({
-			cfg = { ExportState = true, TileYields = false, SoloEmbedded = true, SharedGround = shared },
+			cfg = { ExportState = true, TileYields = false, SoloEmbedded = true },
+			CivvisControlConfig = { SharedGround = shared },
 			ExposedMembers = exposed,
 			CivvisSolo = { channel = { whole = function() return false end },
 				shipped = { Game = { GetCurrentGameTurn = function() return w.turn end } } },
@@ -113,6 +119,7 @@ local function play(w, shared)
 				end
 			end,
 		}, { __index = _G })
+		local own = assert(loadstring(helpers)); setfenv(own, env); own()
 		local chunk = assert(loadstring(code .. "\nreturn exportTiles\n")); setfenv(chunk, env)
 		local full = chunk()
 		p.sweeps[seat] = function(whole)
