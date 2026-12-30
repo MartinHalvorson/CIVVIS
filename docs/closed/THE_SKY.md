@@ -464,7 +464,7 @@ convenience and out here is the difference between a control and an ornament.
 
 `web/index.html`, in the block between `the sky beyond` and `the flat board's
 sky`. The camera, its stops and what a drag means are unchanged from the
-[globe rules](../web/index.html); what changed is that `skyBodyPos` now reads a
+[globe rules](../../web/index.html); what changed is that `skyBodyPos` now reads a
 real arrangement and `planetMinScale` frames the outermost thing the current
 rung knows about rather than a bounding box over three bodies.
 
