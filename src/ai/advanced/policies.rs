@@ -1049,21 +1049,14 @@ impl AdvancedAi {
         let strategy = self.governor_title_strategy(g, pid, plan.strategy);
         let large_nobarb_bbg =
             g.base_ruleset.uses_bbg() && self.large_no_barbarians_planning_game(g);
-        let base_priority = if large_nobarb_bbg {
-            match strategy {
-                // Under BBG, Moksha owns +15% Culture and Connoisseur (+1
-                // Culture/pop) while Pingala is Science-only. Bringing Moksha
-                // in second on Science (and fourth on Conquest) puts
-                // Connoisseur online 35-40 turns earlier while keeping
-                // Pingala's opening and Magnus's 3rd-anchor slot intact.
-                GrandStrategy::Science => &[
-                    "pingala", "moksha", "magnus", "reyna", "liang", "victor", "amani",
-                ][..],
-                GrandStrategy::Conquest => &[
-                    "victor", "magnus", "pingala", "moksha", "liang", "reyna", "amani",
-                ][..],
-                _ => Self::governor_priority(g, strategy),
-            }
+        let base_priority = if large_nobarb_bbg && strategy == GrandStrategy::Conquest {
+            // Under BBG, keep Pingala -> Magnus -> Moksha on Science so
+            // Magnus's early chops and Surplus Logistics are not delayed, while
+            // moving Moksha up to 4th on Conquest and letting Connoisseur alone
+            // complete Moksha's foundation below.
+            &[
+                "victor", "magnus", "pingala", "moksha", "liang", "reyna", "amani",
+            ][..]
         } else {
             Self::governor_priority(g, strategy)
         };
