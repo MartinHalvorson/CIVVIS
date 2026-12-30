@@ -156,6 +156,16 @@ types on matched starts. Track changes in orders and the eventual
 victory type separately. A more varied set of wins alone does not
 establish stronger play.
 
+Check that the player can spend its inputs on the selected victory.
+On an overflowing peaceful turn, a player pursuing Religion moves a
+planned spread of its own religion ahead of routine walks. A player
+pursuing Culture does the same for a concert. Keep the unit's approach
+in order. Founding, idle research and civic choices, dedications and
+Congress votes still come first. The full plan must replay legally on
+the player's copy and fit the normal policy rules. Compare
+`planned_by_kind` with `committed_by_kind` in `planning` to see which
+orders survived the allowance and simultaneous resolution.
+
 ### Check a last-turn defense
 
 After mandatory moves, the player can spend up to four inputs on
