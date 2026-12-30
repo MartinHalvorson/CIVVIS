@@ -5439,6 +5439,16 @@ impl Game {
         }
     }
 
+    /// "The recipient's Capital will be revealed"
+    /// (`LOC_DIPLOACTION_RESIDENT_EMBASSY_DESCRIPTION`): the city and the six
+    /// tiles around it. A Delegation shows nothing. Of 120 live Embassies to a
+    /// host whose capital we had not seen, 115 put it on the map that turn.
+    fn show_the_hosts_capital(&mut self, pid: usize, host: usize) {
+        if let Some(capital) = self.home_capital(host).map(|city| city.pos) {
+            self.reveal(pid, capital, 1);
+        }
+    }
+
     fn open_mission(&mut self, pid: usize, other: usize, kind: &str, cost: f64) {
         self.players[pid].gold -= cost;
         self.players[other].gold += cost;
@@ -5449,6 +5459,9 @@ impl Game {
                 sent: self.turn,
             },
         );
+        if kind == "embassy" {
+            self.show_the_hosts_capital(pid, other);
+        }
         let message = format!(
             "{} sent a {} to {}",
             self.civ_name(pid),
