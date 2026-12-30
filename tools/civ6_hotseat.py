@@ -1839,6 +1839,27 @@ def _norm(text: str) -> str:
 LAST_WINDOW: dict = {"bounds": None}
 
 
+#: Whether the setup screens are read a quarter at a time. The reader drops small
+#: text from a whole laptop screen: "Hot Seat" stood in the open menu for eight
+#: looks and was never seen, and was in every reading by quarters (2026-12-29).
+READ_QUARTERS = {"on": False}
+
+
+def quarters(bounds: tuple) -> list[tuple[tuple, tuple]]:
+    """The window in four: each quarter, and the larger area to read for it, so
+    that a line on the edge between two is whole in both."""
+    x, y, w, h = bounds
+    out = []
+    for top in (0, 1):
+        for left in (0, 1):
+            own = (x + left * w / 2, y + top * h / 2, w / 2, h / 2)
+            x0, y0 = max(x, int(own[0] - 0.06 * w)), max(y, int(own[1] - 0.06 * h))
+            x1 = min(x + w, int(own[0] + own[2] + 0.06 * w))
+            y1 = min(y + h, int(own[1] + own[3] + 0.06 * h))
+            out.append((own, (x0, y0, x1 - x0, y1 - y0)))
+    return out
+
+
 def read_screen(run_dir: Path, name: str,
                 fallback: tuple | None = None) -> tuple[tuple | None, list[dict]]:
     """The game window and every text line in it, in screen points. `fallback`
@@ -1863,14 +1884,18 @@ def read_screen(run_dir: Path, name: str,
     if screen is None:
         return bounds, []
     rows = []
-    for observation in play.recognize_once(shot, bounds):
-        point = play._observation_point(observation)
-        if point is None:
-            continue
-        x, y = int(point[0] * screen[0]), int(point[1] * screen[1])
-        if bounds[0] <= x <= bounds[0] + bounds[2] and bounds[1] <= y <= bounds[1] + bounds[3]:
-            rows.append({"text": str(observation.get("text", "")), "x": x, "y": y,
-                         "norm": _norm(observation.get("text", ""))})
+    for own, area in quarters(bounds) if READ_QUARTERS["on"] else [(bounds, bounds)]:
+        for observation in play.recognize_once(shot, area):
+            point = play._observation_point(observation)
+            if point is None:
+                continue
+            x, y = int(point[0] * screen[0]), int(point[1] * screen[1])
+            if not (own[0] <= x <= own[0] + own[2] and own[1] <= y <= own[1] + own[3]):
+                continue  # another quarter's line, or another window's
+            norm = _norm(observation.get("text", ""))
+            if any(r["norm"] == norm and abs(r["x"] - x) <= 8 and abs(r["y"] - y) <= 5 for r in rows):
+                continue  # on the edge itself, read by both
+            rows.append({"text": str(observation.get("text", "")), "x": x, "y": y, "norm": norm})
     return bounds, rows
 
 
@@ -6434,6 +6459,7 @@ class ScriptedTable(HotseatRun):
         # keeps the seat's layout.
         # The league mods put forty more options on the setup page: at half a
         # laptop's screen its text is too small to read (live 2026-12-29).
+        READ_QUARTERS["on"] = bool(self.args.league)
         if self.nobody_there and not self.args.league:
             play.place_game(play.GAME_SIDE, play.GAME_FRACTION, play.GAME_VFRACTION)
         else:
