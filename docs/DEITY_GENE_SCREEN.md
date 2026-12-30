@@ -195,6 +195,11 @@ What it does not get right:
   150; now 4 of 68 do, live none of five. Six other changes of that night lie between
   the two rows, so the 18 points of wins between them are not all this one's. Do not
   pool Diplomatic wins from before and after.
+- **World Games** (2026-12-29): a chair stays out of 45% of them at Immortal and Deity
+  and of 83% below. Of 42 real ones against RHAI v5 the best rival had 100 points or
+  less in 8 of 18 and in 20 of 24; every chair trained in every one, to a median 2,812
+  points. On 200 Deity maps our seat's first places went from 1 to 17 of 104, its wins
+  from 106 to 108 (3 gained, 1 lost).
 
 Read a win effect here as a comparison of two seats on the same maps, never as a
 forecast of the live rate.
