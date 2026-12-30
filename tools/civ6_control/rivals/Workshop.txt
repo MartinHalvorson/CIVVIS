@@ -50,7 +50,7 @@ In Single Player and Hot Seat, hover over the portrait of a CIVVIS leader you’
 [/list]
 
 [h2]What changed in version 19[/h2]
-Works better with other mods. Opponents use the policy slots and governments that mods add, and keep judging trades by their real price when a mod replaces the trade windows (such as Better Deal Window). A city no longer loses its work on a project that can be done only once. In games that start in a late era, opponents flicker far less in the first rounds. Existing saves keep their opponents and settings.
+Fixed: a number error inside Civ VI could stop opponents from founding new cities. Works better with other mods: opponents use the policy slots and governments that mods add, and keep their own price check when a mod replaces the trade windows (such as Better Deal Window). Cities keep their work on one-time projects. Games that start in a late era flicker far less in the first rounds. Existing saves keep their opponents and settings.
 
 [url=https://civvis.ai/battle-civvis-ai-in-civ-6/]Setup guide and optional app[/url]  •  [url=https://civvis.ai/battle-civvis-ai-in-civ-6/#faq]FAQ[/url]  •  [url=https://civvis.ai/]Watch CIVVIS play[/url]  •  [url=https://civvis.ai/charts/elo-rankings/]Live Elo leaderboard[/url]  •  [url=https://civvis.ai/charts/win-analytics/]AI win rates[/url]
 

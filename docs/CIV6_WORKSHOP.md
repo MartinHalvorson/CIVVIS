@@ -45,6 +45,11 @@ Steam Workshop subscription, with no external app required.
 
 ### Version 19 in Single Player
 
+* Rivals decide in Civ VI what the same planner decides everywhere else. The
+  game's own Lua gets comparisons with a NaN wrong, so a tile that was not
+  valued yet counted as worth nothing, and rivals could stop building
+  Settlers. In one real game played on from the same turn 40 save, five rivals
+  had 14 cities at turn 65, against 9 with version 18.
 * Rivals count the policy slots Civ VI shows for their government. When a mod
   gives a known government other slots, they fill those and no others.
 * Rivals use their policy cards under a government that a mod added.
@@ -734,7 +739,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 19. Works better with other mods: policy slots and governments that mods add, and fair prices when a mod replaces the trade windows. Cities keep their work on one-time projects. Less map flicker in late starts. Saves carry over."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 19. Fixed: a number error inside Civ VI could stop opponents from founding new cities. Works better with other mods: policy slots, governments and trade windows. Less map flicker in late starts. Saves carry over."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
