@@ -324,7 +324,7 @@ impl AdvancedAi {
         self.meets_the_converter_early(g, pid, rival)
             || (self.converter_gets_no_pact && Self::faith_is_on_the_march(g, pid, rival, faith))
             || (self.converter_gets_no_pact_2 && Self::faith_holds_fifths(g, rival, faith, 2))
-            || (self.converter_gets_no_pact_3 && Self::faith_holds_fifths(g, rival, faith, 3))
+            || (self.converter_gets_no_pact_3 && Self::faith_holds_a_third(g, rival, faith))
             || Self::we_are_the_last_holdout(g, pid, rival)
             || self.faith_at_match_point(g, rival)
             || self.local_conversion_wave(g, pid, rival, faith).is_some()
@@ -345,6 +345,20 @@ impl AdvancedAi {
                     && other.id != rival
                     && g.civ_follows_religion(other.id, faith)
             })
+    }
+
+    /// Whether `faith` holds at least a third of the living majors other than
+    /// its founder, ourselves among them: one of three, two of five, three of
+    /// nine.
+    fn faith_holds_a_third(g: &Game, founder: usize, faith: &str) -> bool {
+        let (mut others, mut holds) = (0, 0);
+        for other in &g.players {
+            if other.alive && other.is_major() && other.id != founder {
+                others += 1;
+                holds += usize::from(g.civ_follows_religion(other.id, faith));
+            }
+        }
+        holds > 0 && holds * 3 >= others
     }
 
     /// Whether `faith` holds at least `fifths` fifths of the living majors
