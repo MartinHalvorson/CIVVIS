@@ -71,6 +71,8 @@ do
         local size = m.size
         if size+12>first then first = size+12 end      -- for the seats to come
         if not m.room or m.room>=(size+8)*page then return m end
+        -- The new table comes in one go as well (`M.grow`).
+        if tick then tick(true) end
         local t = M.exact((size+24)*page)
         if not t then return m end
         t.size, t.limit, t.fuel, t.yield = size, m.limit, 1024, tick
@@ -126,9 +128,10 @@ do
         local old = m.size
         if n > maximum-old then return 4294967295 end
         if n==0 then return old end
-        -- Beyond 256 pages the table is counted or moved as a whole on the next
-        -- writes: 5 to 45 ms in one go. A scheduler can choose its moment.
-        if m.yield and old+n>256 then m.yield(true) end
+        -- Beyond its room, or 256 pages, Lua counts or moves the table as a whole
+        -- on the next writes: 5 to 45 ms in one go. A scheduler can choose its
+        -- moment.
+        if m.yield and (old+n)*page>(m.room or 256*page) then m.yield(true) end
         -- Later pages stay absent, so writes have room before Lua doubles
         -- the array at 256 pages. A table made to measure has its zeros.
         if not m.room and old+n<=192 then

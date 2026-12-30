@@ -85,8 +85,8 @@ class Memory(unittest.TestCase):
         function M.step(m,n) assert(m.yield) steps=steps+n end
         -- Standard Lua cannot return so many values at once.
         assert(M.exact(20000)==nil)
-        local ticks=0
-        local function tick() ticks=ticks+1 end
+        local ticks,large=0,0
+        local function tick(big) ticks=ticks+1 if big then large=large+1 end end
         M.init(131000,"abcdef")
         local plain=M.new(tick)
         assert(plain.room==nil and M.fit(plain,tick)==plain)
@@ -101,12 +101,23 @@ class Memory(unittest.TestCase):
         assert(ticks>0 and #made==1 and a.room==74*page and a.size==2 and a.limit==2*65536)
         assert(M.read(a,130998,10)=="\\0\\0abcdef\\0\\0" and a.yield==nil and a[0]==0)
         a.g0,a.g1=77,1.5
+        a.yield=tick
         assert(M.fit(a,tick)==a and M.grow(a,64)==2 and M.fit(a,tick)==a and #made==1)
+        a.yield=nil
+        assert(large==0)
         M.store32(a,66*65536-4,4242)
         assert(M.grow(a,1)==66)
         steps=0
         local b=M.fit(a,tick)
         assert(b~=a and #made==2 and b.room==91*page and steps==67*page)
+        -- A scheduler hears of the move first, and of growth beyond the room.
+        assert(large==1)
+        b.yield=tick
+        M.grow(b,24)
+        assert(large==1 and b.size==91)
+        M.grow(b,1)
+        assert(large==2)
+        b.size,b.limit,b.yield=67,67*65536,nil
         assert(b.size==67 and b.limit==67*65536 and b.g0==77 and b.g1==1.5 and b.g2==nil)
         assert(b.yield==nil and b.fuel==1024 and M.fit(b,tick)==b)
         assert(M.read(b,130998,10)=="\\0\\0abcdef\\0\\0" and M.load32(b,66*65536-4)==4242)
