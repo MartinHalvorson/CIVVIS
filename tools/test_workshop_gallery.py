@@ -84,7 +84,9 @@ class WorkshopGalleryTest(unittest.TestCase):
             "CIVVIS ready",
             "CIVVIS active",
             "Additional Content → Mods",
-            "RHAI, Real Strategy, AI+",
+            "RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+",
+            "Victory threat alerts",
+            "grid-template-columns: repeat(2, minmax(0, 1fr))",
         ):
             self.assertIn(phrase, setup)
 
@@ -101,6 +103,8 @@ class WorkshopGalleryTest(unittest.TestCase):
         self.assertIn("founding new cities wherever another city pays back its cost", roster)
         self.assertNotIn("aggressive Settlers", roster)
         self.assertIn("Science, Culture, Religion, Diplomacy, and Domination", roster)
+        for former in ("(was ProdMaxxer)", "(was TouristTrap)", "(was HolyRoller)"):
+            self.assertIn(former, roster)
 
         # Card 4: connects real Civ VI verification with live browser simulator.
         proof = cards["04-real-civ6-and-simulator.jpg"]
