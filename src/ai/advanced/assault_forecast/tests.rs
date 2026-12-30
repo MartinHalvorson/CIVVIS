@@ -875,6 +875,61 @@ fn the_corps_is_the_smallest_set_that_reaches() {
 }
 
 #[test]
+fn a_city_sure_to_stand_is_never_taken() {
+    let kinds = [
+        "warrior",
+        "archer",
+        "catapult",
+        "swordsman",
+        "battering_ram",
+        "siege_tower",
+        "trebuchet",
+        "knight",
+        "musketman",
+        "bombard",
+    ];
+    let (mut sure, mut open) = (0, 0);
+    for case in 0..160_u64 {
+        let pick = |salt: u64, n: usize| (mix(case * 64 + salt) % n as u64) as usize;
+        let walls = [0, 100, 200, 300][pick(1, 4)];
+        let (mut g, cid) = front(walls, 15.0 + 5.0 * pick(2, 11) as f64);
+        if pick(3, 2) == 0 {
+            g.spawn_test_unit("spearman", 1, TARGET);
+        }
+        let mut force = Vec::new();
+        for k in 0..1 + pick(4, 9) as u64 {
+            let kind = kinds[pick(8 + 2 * k, kinds.len())];
+            force.extend(army(&mut g, &[kind], 1 + pick(9 + 2 * k, 4) as i32));
+        }
+        let hostiles = g.player_unit_ids(1);
+        let Some(posed) = pose(&g, 0, cid, &force, &hostiles, &[], &BTreeMap::new()) else {
+            continue;
+        };
+        let bombers = [AirVolley {
+            walls: 20,
+            health: 15,
+        }; HORIZON];
+        let air = &bombers[..[0, HORIZON][pick(5, 2)]];
+        // `play_out` reads every round and never asks the bound.
+        let full = play_out(&posed, None, case, 48, air);
+        for rounds in [2, 6, HORIZON] {
+            let captures = full.captured[rounds - 1];
+            if city_is_sure_to_stand(&posed, &posed.enter, air, rounds as u8) {
+                assert_eq!(captures, 0, "case {case}: taken within {rounds}");
+                sure += 1;
+            } else if captures > 0 {
+                open += 1;
+            }
+            let quick = play_out_inner(&posed, None, case, 48, air, rounds, true, 0);
+            assert_eq!(quick.captured[HORIZON - 1], captures, "case {case}");
+            assert_eq!(quick.runs, 48);
+        }
+    }
+    assert!(sure >= 60, "the bound settles many of the sieges: {sure}");
+    assert!(open >= 60, "and many are taken: {open}");
+}
+
+#[test]
 fn the_calibrated_reading_discounts_high_and_passes_low() {
     let at = |p: f32| AssaultForecast {
         by_turn: [p; HORIZON],
