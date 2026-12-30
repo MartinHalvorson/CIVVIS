@@ -81,7 +81,7 @@ pub(super) fn play_game_with_target(
         .zip(thread_cpu_seconds())
         .map(|(from, to)| to - from);
     let closed = table.closed_victories();
-    let finish = finishes(&world);
+    let finish = civvis::game_elo::finishes(&world);
     let mut rows = Vec::new();
     for (index, &seat) in seating.majors.iter().enumerate() {
         if table.pinned_lane(index).is_some() {
@@ -109,20 +109,6 @@ pub(super) fn play_game_with_target(
         rows.push(row);
     }
     rows
-}
-
-/// [`Row::finish`] of every major, to three decimals.
-fn finishes(world: &Game) -> BTreeMap<usize, f64> {
-    let clocks = |pid: usize| {
-        let roads = AdvancedAi::victory_clocks(world, pid);
-        let named = roads
-            .iter()
-            .filter_map(|road| Some((road.target.as_str(), road.finish_turn?)));
-        named.collect()
-    };
-    let shares = civvis::game_elo::finish(world, clocks).unwrap_or_default();
-    let short = |(pid, share): (usize, f64)| (pid, (share * 1000.0).round() / 1000.0);
-    shares.into_iter().map(short).collect()
 }
 
 /// What one game is played on and by whom. All of it follows from the profile,

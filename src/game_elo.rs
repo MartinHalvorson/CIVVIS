@@ -37,6 +37,7 @@
 
 pub mod civ6;
 
+use crate::ai::AdvancedAi;
 use crate::game::Game;
 use crate::odds;
 use serde::Deserialize;
@@ -429,6 +430,21 @@ pub fn finish(game: &Game, clocks: impl Fn(usize) -> Vec<Clock>) -> Option<BTree
     let ahead = |at: usize| ahead_of(&seats, at, |other| placed_ahead(order[at] - order[other]));
     let pids = seats.iter().map(|seat| seat.pid);
     Some(pids.zip((0..seats.len()).map(ahead)).collect())
+}
+
+/// [`finish`] by the published victory clocks, to three decimals: what a log of self-play
+/// keeps of a game beside its winner. Empty where [`finish`] has nothing to say.
+pub fn finishes(game: &Game) -> BTreeMap<usize, f64> {
+    let clocks = |pid: usize| {
+        let roads = AdvancedAi::victory_clocks(game, pid);
+        let named = roads
+            .iter()
+            .filter_map(|road| Some((road.target.as_str(), road.finish_turn?)));
+        named.collect()
+    };
+    let short = |(pid, share): (usize, f64)| (pid, (share * 1000.0).round() / 1000.0);
+    let shares = finish(game, clocks).unwrap_or_default();
+    shares.into_iter().map(short).collect()
 }
 
 /// The majors at the table with what they are rated and what they hold.

@@ -115,6 +115,7 @@
 use civvis::ai::{Ai, BasicAi};
 use civvis::game::VictoryConditions;
 use civvis::game::{Action, Game, GameOptions};
+use civvis::game_elo;
 use civvis::parallel;
 use civvis::setup::{MapScript, MapSize};
 use civvis::strategies::{
@@ -672,6 +673,7 @@ fn play(options: &Options, plan: &Plan) -> Value {
             (best, "score-at-cap".to_string())
         }
     };
+    let finish = game_elo::finishes(&game);
     json!({
         "kind": plan.kind,
         "rung": plan.rung,
@@ -691,6 +693,9 @@ fn play(options: &Options, plan: &Plan) -> Value {
         "victory": victory,
         "end_turn": game.turn,
         "scores": scores,
+        // How many of the others each seat finished ahead of, as a share: a table has one
+        // winner, and this says something of everybody (`tools/game_elo/form.py`).
+        "finish": majors.iter().map(|pid| finish.get(pid)).collect::<Vec<_>>(),
     })
 }
 
