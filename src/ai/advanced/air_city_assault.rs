@@ -630,12 +630,49 @@ impl AdvancedAi {
             return reserved;
         }
         let takers = self.air_assault_takers(&board, pid, target);
-        let taker = self
+        let mut taker = self
             .air_assault_best_capture(&board, pid, cid, &takers)
+            .filter(|(taker, _)| {
+                !self.plays_planning_rules() || self.capture_holdable(&board, pid, cid, *taker)
+            })
             .map(|(taker, capture)| {
                 actions.extend(capture);
                 taker
             });
+        let breached_after_sorties = board
+            .cities
+            .get(&cid)
+            .is_some_and(|city| city.owner != pid && city.wall_hp <= 0);
+        if self.plays_planning_rules() && taker.is_none() && breached_after_sorties {
+            if let Some((cleared, _, clear_actions)) =
+                self.air_assault_clear_approach(&mut board, pid, plan, cid, target)
+            {
+                actions.extend(clear_actions);
+                sorties.extend(cleared);
+                let refreshed = self.air_assault_takers(&board, pid, target);
+                if let Some((other, capture)) = self
+                    .air_assault_best_capture(&board, pid, cid, &refreshed)
+                    .filter(|(other, _)| self.capture_holdable(&board, pid, cid, *other))
+                {
+                    actions.extend(capture);
+                    taker = Some(other);
+                }
+            }
+            if taker.is_none() {
+                let refreshed = self.air_assault_takers(&board, pid, target);
+                if let Some(&nearest) = refreshed
+                    .iter()
+                    .min_by_key(|uid| (board.wdist(board.units[*uid].pos, target), **uid))
+                {
+                    if let Some(step) =
+                        self.air_assault_advance(&mut board, pid, nearest, target, false)
+                    {
+                        actions.push(step);
+                        taker = Some(nearest);
+                    }
+                }
+            }
+        }
         // `phantom-capture-keeps-the-siege`: see `batch_capture_is_contingent`.
         let contingent = self.batch_capture_is_contingent(g, cid, &actions);
         for action in &actions {

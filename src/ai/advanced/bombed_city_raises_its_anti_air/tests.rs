@@ -336,3 +336,48 @@ fn large_no_barbarians_planning_auto_arms_anti_air() {
     g.barb_pid = Some(6);
     assert_eq!(auto.bombed_city_covered(&g, 0, capital), None);
 }
+
+#[test]
+fn active_spaceport_city_raises_anti_air_when_war_enemy_fields_bombers() {
+    let (mut g, capital, far, _, plan) = board();
+    // Cover the capital already so the claim inspects `far`.
+    g.spawn_test_unit("mobile_sam", 0, HOME);
+    let pad = g
+        .wdisk(FAR, 1)
+        .into_iter()
+        .find(|pos| *pos != FAR && g.map.get(*pos).is_some_and(|t| t.district.is_none()))
+        .expect("free land tile beside far city");
+    g.map.tiles.get_mut(&pad).unwrap().district = Some(name!("spaceport"));
+    g.map.tiles.get_mut(&pad).unwrap().owner_city = Some(far);
+    g.cities
+        .get_mut(&far)
+        .unwrap()
+        .districts
+        .insert(name!("spaceport"), pad);
+
+    let on = ai(true);
+    assert!(!AdvancedAi::hostile_bomber_reaches(&g, 0, FAR));
+    assert_eq!(
+        on.bombed_city_covered(&g, 0, far),
+        Some(false),
+        "active Spaceport city is covered when war enemy fields a detected Bomber"
+    );
+
+    let mut frozen = ai(true);
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.bombed_city_covered(&g, 0, far),
+        None,
+        "frozen rival preserves pre-fix non-capital parity"
+    );
+
+    on.claim_bombed_city_anti_air(&mut g, 0, &plan);
+    assert_eq!(g.cities[&far].queue.first(), Some(&sam()));
+
+    // Once the enemy has no detected bombers on the board, non-air wars leave
+    // the out-of-range Spaceport city untouched.
+    let b = bomber(&g);
+    g.remove_unit(b);
+    assert_eq!(on.bombed_city_covered(&g, 0, far), None);
+    let _ = capital;
+}
