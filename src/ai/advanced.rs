@@ -5898,6 +5898,11 @@ pub struct AdvancedAi {
     charge_spent_at_the_gate: bool,
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
+    /// `converter-gets-no-pact`: no friendship or alliance with a founder
+    /// whose faith holds a third of the other majors. A seat that guards its
+    /// faith at a table plays it without the gene. See
+    /// `advanced/faith_war_at_match_point_2.rs`. Off by default.
+    converter_gets_no_pact: bool,
     // ---- append: e-f ------------------------------------------------
     /// `friendship-asks-the-embattled`: a cold rival at war with another
     /// person is asked for a friendship every few turns. See
@@ -7008,11 +7013,6 @@ pub struct AdvancedAi {
     /// Religion at 98. See `advanced/match_point_last_holdout.rs`. Off by
     /// default.
     match_point_interception_ignores_power: bool,
-    /// `converter-gets-no-pact`: no friendship or alliance with a founder
-    /// whose faith holds a third of the other majors. A seat that guards its
-    /// faith at a table plays it without the gene. See
-    /// `advanced/faith_war_at_match_point_2.rs`. Off by default.
-    converter_gets_no_pact: bool,
     /// `luxury-buy-asks`: the live bridge asks peaceful rivals for a luxury
     /// copy (`append_luxury_buy_order` in `civvis_orders`), as many of them
     /// as the Amenity shortage wants.
