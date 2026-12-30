@@ -9935,6 +9935,9 @@ mod last_civ_standing;
 mod last_orders;
 /// `launched-racer-yields-the-capital`: see `advanced/launched_racer.rs`.
 mod launched_racer;
+/// Under the league's rules the first real government is Autocracy. See
+/// `advanced/league_autocracy.rs`.
+mod league_autocracy;
 /// Nobody stays on contaminated ground who can walk off it. See
 /// `advanced/leave_the_fallout.rs`.
 mod leave_the_fallout;
@@ -13732,7 +13735,7 @@ impl AdvancedAi {
         .filter(|focus| Self::victory_strategy_enabled(g, focus.strategy))
         .max_by_key(|focus| focus.progress)
         .unwrap_or(VictoryFocus {
-            strategy: GrandStrategy::Recovery,
+            strategy: GrandStrategy::Expansion,
             progress: 0,
         })
     }
@@ -15707,6 +15710,9 @@ impl AdvancedAi {
         // `outgunned-seat-opens-armed`: at Deity the Republic becomes Oligarchy.
         // See `advanced/outgunned_seat_opens_armed.rs`.
         let choice = self.armed_government_choice(g, pid, choice);
+        // The league's Autocracy pays every Monument. See
+        // `advanced/league_autocracy.rs`.
+        let choice = self.league_autocracy_choice(g, pid, objective, choice);
         if let Some(government) = choice
             .filter(|government| g.players[pid].government.as_deref() != Some(government.as_str()))
         {
@@ -15738,6 +15744,13 @@ impl AdvancedAi {
             let (current_capacity, choice_capacity) = match host_slots {
                 Some(slots) => (
                     total(slots),
+                    total(g.gov_slots_under(pid, Some(&government))),
+                ),
+                None if g.players[pid].host_slot_shift.is_some() => (
+                    g.players[pid]
+                        .government
+                        .as_deref()
+                        .map_or(0, |gov| total(g.gov_slots_under(pid, Some(gov)))),
                     total(g.gov_slots_under(pid, Some(&government))),
                 ),
                 None => (
@@ -21898,7 +21911,14 @@ impl AdvancedAi {
                 "aluminum" if conquest_or_war => 85.0,
                 "aluminum" => 25.0,
                 "oil" | "uranium" if conquest_or_war => 75.0,
-                "oil" if g.players[pid].techs.contains(&crate::name!("refining")) && rate < 2.0 => {
+                "oil"
+                    if g.rules
+                        .resources
+                        .get("oil")
+                        .and_then(|r| r.tech.as_deref())
+                        .is_none_or(|tech| g.players[pid].techs.contains(&Name::new(tech)))
+                        && rate < 2.0 =>
+                {
                     40.0
                 }
                 "uranium"

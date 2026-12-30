@@ -206,7 +206,7 @@ impl BeliefState {
             }
             return;
         }
-        const MAX_SEATS: usize = 32;
+        const MAX_SEATS: usize = 64;
         let seat_cap = g.players.len().min(MAX_SEATS);
         let mut accounted = [0.0_f64; MAX_SEATS];
         for sighting in self.units.values() {

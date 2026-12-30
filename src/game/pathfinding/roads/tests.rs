@@ -55,6 +55,50 @@ fn ground_without_a_road_is_searched_once() {
     assert!(g.route_step(one, to, 0).is_some());
 }
 
+/// The same with a tunnel on the board: a trip through the mountains is a way on too, until
+/// a border closes its far end, and once that opens it is again.
+#[test]
+fn ground_without_a_road_is_searched_once_beside_a_tunnel() {
+    let (mut g, _) = plains();
+    g.players[1].civics.insert(crate::name!("early_empire"));
+    // A wall two thick all the way round, and a hole on each face of it.
+    let (south, north) = ((3, 7), (8, 6));
+    for (pos, tile) in &mut g.map.tiles {
+        if pos.1 == 6 || pos.1 == 7 {
+            tile.terrain = crate::name!("mountain");
+        }
+        if pos == south || pos == north {
+            tile.improvement = Some(crate::name!("mountain_tunnel"));
+        }
+    }
+    let city = g.found_city_for(1, (18, 2), None);
+    let row = |g: &Game, hole: Pos, row: i32| -> Vec<Pos> {
+        let beside = g.nbrs(hole).into_iter();
+        beside.filter(|pos| pos.1 == row).collect()
+    };
+    let (here, ends) = (row(&g, south, 8), row(&g, north, 5));
+    let to = (ends[0].0, 3);
+    let far = g.spawn_test_unit("warrior", 0, (here[0].0, 11));
+    let near = g.spawn_test_unit("warrior", 0, here[0]);
+    assert!(g.route_step(far, to, 0).is_some());
+    for end in &ends {
+        g.map.tiles.get_mut(end).unwrap().owner_city = Some(city);
+    }
+    forget_boards();
+    let known = || UNREACHABLE_COMPONENT_CACHE.with(|kept| kept.borrow().len());
+    for uid in [far, near, far] {
+        assert_eq!(g.route_step(uid, to, 0), None);
+        assert_eq!(known(), 1, "what was found is kept, for {uid}");
+    }
+    // Land elsewhere changes hands, and the regions are still the same ones.
+    g.map.tiles.get_mut(&(18, 3)).unwrap().owner_city = Some(city);
+    assert_eq!(g.route_step(near, to, 0), None);
+    assert_eq!(known(), 1);
+    g.map.tiles.get_mut(&ends[0]).unwrap().owner_city = None;
+    assert_eq!(g.route_step(near, to, 0), Some(ends[0]));
+    assert!(g.route_step(far, to, 0).is_some());
+}
+
 /// `uid` with all of its movement.
 fn rest(g: &mut Game, uid: u32) {
     let whole = g.unit_max_moves(uid);

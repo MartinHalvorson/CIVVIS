@@ -655,6 +655,10 @@ fn hash_traversable(bytes: &[u8]) -> u64 {
 
 const UNREACHABLE_COMPONENT_CACHE_CAP: usize = 16;
 
+type JoinedZones = (Arc<Vec<u32>>, Arc<movement::Tunnels>, Arc<Vec<u32>>);
+const JOINED_ZONES_KEPT: usize = 4;
+
+/// Where there are tunnels `zones_ptr` tells them apart too: see `joined_zones`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct UnreachableComponentKey {
     rules_ptr: usize,
@@ -755,6 +759,8 @@ thread_local! {
     static ROUTING_TRAV_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static UNREACHABLE_COMPONENT_CACHE: RefCell<Vec<UnreachableComponentEntry>> =
         const { RefCell::new(Vec::new()) };
+    /// Zones, tunnels, and those zones as the tunnels join them, last asked first.
+    static JOINED_ZONES: RefCell<Vec<JoinedZones>> = const { RefCell::new(Vec::new()) };
     static FLOOD_REGION_SCRATCH: RefCell<FloodRegionScratch> =
         const { RefCell::new(FloodRegionScratch::new()) };
     static REACHED_SCRATCH: RefCell<Vec<(usize, Pos)>> = const { RefCell::new(Vec::new()) };
@@ -777,6 +783,21 @@ thread_local! {
         RefCell::new(TlsMovementScratch::default());
 }
 
+/// `zones` as `tunnels` join them, the same `Arc` for as long as both are.
+fn joined_zones(zones: Arc<Vec<u32>>, tunnels: Arc<movement::Tunnels>) -> Arc<Vec<u32>> {
+    JOINED_ZONES.with_borrow_mut(|kept| {
+        let same = |(of, by, _): &(_, _, _)| Arc::ptr_eq(of, &zones) && Arc::ptr_eq(by, &tunnels);
+        let at = kept.iter().position(same).unwrap_or_else(|| {
+            kept.truncate(JOINED_ZONES_KEPT - 1);
+            let joined = Arc::new(tunnels.join(&zones));
+            kept.push((zones, tunnels, joined));
+            kept.len() - 1
+        });
+        kept[..=at].rotate_right(1);
+        Arc::clone(&kept[0].2)
+    })
+}
+
 /// Free the regions and city ground of the boards seen so far. For a caller
 /// whose next board is a new one, as in the Workshop mod: 64 boards' regions
 /// took a rival in a long game up to 1.7 MB of memory.
@@ -785,6 +806,7 @@ pub(crate) fn forget_boards() {
     ZONE_CACHE.with_borrow_mut(|sets| sets.fill_with(|| ZoneCacheSet::EMPTY));
     BOARD_ZONES_CACHE.with_borrow_mut(|boards| *boards = Vec::new());
     UNREACHABLE_COMPONENT_CACHE.with_borrow_mut(|parts| *parts = Vec::new());
+    JOINED_ZONES.with_borrow_mut(|kept| *kept = Vec::new());
     BOARD_OWNER_CITY_TILES_CACHE.with_borrow_mut(|boards| *boards = Vec::new());
     ROADS.with_borrow_mut(Roads::forget_prices);
 }
@@ -1163,6 +1185,14 @@ impl Game {
                 hit
             };
             if !target_in_component {
+                // A trip into the mountains can be the first step out as well.
+                let trip_outside = self.tunnels().is_some_and(|tunnels| {
+                    let ends = self.ways_through(&tunnels, unit, start_index);
+                    ends.into_iter().any(|end| {
+                        !entry.bits.contains(end)
+                            && self.can_enter_neighbor(uid, start, map_tiles[end].pos)
+                    })
+                });
                 let mut outside = [0u32; 6];
                 let mut outside_len = 0usize;
                 for &ni in start_neighbors {
@@ -1173,12 +1203,12 @@ impl Game {
                 }
                 let bits =
                     (range == 0 && reachable_component.is_some()).then(|| entry.bits.clone());
-                Some((outside, outside_len, bits))
+                Some((outside, outside_len, bits, trip_outside))
             } else {
                 None
             }
         });
-        if let Some((outside, outside_len, bits_opt)) = disproved {
+        if let Some((outside, outside_len, bits_opt, trip_outside)) = disproved {
             let can_step_outside = outside[..outside_len].iter().any(|&ni| {
                 let idx = ni as usize;
                 self.entry_at_neighbor_resolved(
@@ -1191,7 +1221,7 @@ impl Game {
                     false,
                 ) == Entry::Stop
             });
-            if !can_step_outside {
+            if !can_step_outside && !trip_outside {
                 if let (Some(slot), Some(bits)) = (reachable_component, bits_opt) {
                     *slot = Some(bits);
                 }
@@ -1212,7 +1242,6 @@ impl Game {
         let mut roads = ROADS.with(RefCell::take);
         let road = self.quickest_road(unit, start_index, to, range, &ground, &mut roads);
         if road.is_none() {
-            let neg_key = self.tunnels().is_none().then_some(neg_key);
             self.record_unreachable_component(
                 uid,
                 start_index,
@@ -1251,20 +1280,26 @@ impl Game {
         ground: &RoadGround<'_>,
         roads: &Roads,
         traversal_zones: &Arc<Vec<u32>>,
-        neg_key: Option<UnreachableComponentKey>,
+        neg_key: UnreachableComponentKey,
         reachable_component: Option<&mut Option<TileBits>>,
     ) {
+        let tunnels = self.tunnels();
+        let trips_from = |index: usize| {
+            let ways = |tunnels| self.ways_through(tunnels, &self.units[&uid], index);
+            tunnels.as_deref().map_or_else(Vec::new, ways)
+        };
         // A first step that someone stood on says nothing of the ground, unless the search came
         // to its tile another way.
-        let can_cache_component = neg_key.is_some()
-            && !roads.first_step_off_ground
+        let told = |next: usize| roads.came_to(next) || !ground.open(self, next);
+        let can_cache_component = !roads.first_step_off_ground
             && ground.open(self, start_index)
             && self
                 .map
                 .neighbor_indices(start_index)
                 .as_slice()
                 .iter()
-                .all(|&next| roads.came_to(next as usize) || !ground.open(self, next as usize));
+                .all(|&next| told(next as usize))
+            && trips_from(start_index).into_iter().all(told);
         let want_caller_bits = range == 0 && reachable_component.is_some();
         if !can_cache_component && !want_caller_bits {
             return;
@@ -1275,7 +1310,7 @@ impl Game {
         for index in roads.tiles() {
             bits.insert(index);
         }
-        if let (true, Some(neg_key)) = (can_cache_component, neg_key) {
+        if can_cache_component {
             if want_caller_bits {
                 if let Some(slot) = reachable_component {
                     *slot = Some(bits.clone());
@@ -1302,6 +1337,13 @@ impl Game {
                     }
                     if self.cliff_ends_road(uid, &map_tiles[index], &map_tiles[n_idx]) {
                         cliff_blockers.push((index as u32, ni));
+                    }
+                }
+                // No cliff stops a trip through the mountains, but a border does.
+                for end in trips_from(index) {
+                    let owner_city = map_tiles[end].owner_city;
+                    if !bits.contains(end) && ground.zones[end] != 0 && owner_city.is_some() {
+                        border_blockers.push((end as u32, owner_city));
                     }
                 }
             }
@@ -4689,7 +4731,7 @@ impl Game {
         // Built outside the borrow: the flood only reads map and rules.
         let mut zones = self.kept_routing_zones(class);
         if let Some(tunnels) = self.tunnels().filter(|_| !class.sea) {
-            zones = Arc::new(tunnels.join(&zones));
+            zones = joined_zones(zones, tunnels);
         }
         let mut cache = self.routing.borrow_mut();
         if cache.stamp == stamp && !cache.zones.iter().any(|(c, _)| *c == class) {

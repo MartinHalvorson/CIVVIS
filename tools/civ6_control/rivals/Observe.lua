@@ -384,7 +384,8 @@ local function homeFront(s, player)
         for dir = 0, 5 do
             local path = rings[dir]
             if path then
-                inspect(path[1], path[2])
+                -- On the edge of a flat map the nearer tile can be missing.
+                if path[1] then inspect(path[1], path[2]) end
                 local cx, cy = path[3], path[4]
                 if cx then inspect(cx, cy) end
                 if path[5] then inspect(path[5], path[6]) end

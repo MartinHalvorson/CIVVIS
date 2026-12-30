@@ -8311,6 +8311,40 @@ fn wonder_sites(snapshot: &Snapshot) -> impl Iterator<Item = crate::Pos> + '_ {
         .map(|plot| crate::hex::offset_to_axial(plot.x, plot.y))
 }
 
+/// Plots occupied by modded districts (e.g. City Lights boroughs, JNR custom
+/// districts) or modded/mode improvements (e.g. Industries, Corporations,
+/// Vampire Castles, custom improvements) outside the vanilla rules tables.
+/// Blocking Builder improvements there prevents repeated refused orders while
+/// leaving tribal villages, barbarian camps, and ruins clearable.
+fn foreign_structure_sites<'a>(
+    snapshot: &'a Snapshot,
+    rules: &'a crate::rules::Rules,
+) -> impl Iterator<Item = crate::Pos> + 'a {
+    snapshot
+        .revealed
+        .values()
+        .filter(|plot| {
+            let unmapped_district = plot.d.as_deref().is_some_and(|d| {
+                !matches!(d, "DISTRICT_CITY_CENTER" | "DISTRICT_WONDER")
+                    && civvis_node(&rules.districts, d, "DISTRICT_").is_none()
+            });
+            let unmapped_improvement = plot.im.as_deref().is_some_and(|im| {
+                !matches!(
+                    im,
+                    "IMPROVEMENT_GOODY_HUT"
+                        | "IMPROVEMENT_BARBARIAN_CAMP"
+                        | "IMPROVEMENT_METEOR_GOODY"
+                        | "IMPROVEMENT_CITY_RUINS"
+                ) && {
+                    let short = civvis_improvement_name(im);
+                    !rules.improvements.contains_key(short.as_str())
+                }
+            });
+            unmapped_district || unmapped_improvement
+        })
+        .map(|plot| crate::hex::offset_to_axial(plot.x, plot.y))
+}
+
 fn step_refused_site_blocks(ctx: &mut HostStepCtx<'_>) {
     // Sites the host engine has already rejected, so the planner stops re-deriving
     // them. See `refused_sites_of_kind_through`.
@@ -8321,6 +8355,7 @@ fn step_refused_site_blocks(ctx: &mut HostStepCtx<'_>) {
             .iter()
             .copied()
             .chain(wonder_sites(ctx.snapshot))
+            .chain(foreign_structure_sites(ctx.snapshot, &ctx.game.rules))
             .collect(),
     );
     ctx.game.blocked_improvements = Arc::new(ctx.state.refused_improvement_names.clone());

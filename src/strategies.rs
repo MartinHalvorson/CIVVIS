@@ -265,6 +265,19 @@ pub const ROSTER: &[PlayerStrategy] = &[
         genes: &[],
         aliases: &[],
     },
+    // It names no genes: the deployment genome already carries the rules written
+    // for a Score seat that the gene screen kept (`score-seat-*`).
+    PlayerStrategy {
+        id: "tally",
+        handle: "ScoreToSettle",
+        tilt: "Score",
+        blurb: "Settles wide, piles up points and leads the count when time runs out.",
+        chassis: Chassis::Deployment,
+        target: Some(VictoryTarget::Score),
+        industry_first: false,
+        genes: &[],
+        aliases: &[],
+    },
     // Since 2026-12-05 every deployment agent carries `no-city-limit`
     // (`DEPLOYMENT_CHASSIS_GENES`), so this row now plays as `jack` does. It is
     // kept, frozen, so its recorded games and rating still resolve.
@@ -327,7 +340,23 @@ pub const ROSTER: &[PlayerStrategy] = &[
     },
 ];
 
+/// The deployment agents that play only where they are asked for by name: a
+/// person's pick on the website, a rating table, a search. The Steam mod does
+/// not offer them, and the watched table does not deal them, because the mod's
+/// civvis.ai lineup has to seat the players the website seats.
+///
+/// `tally` waits here for a reason to go to players. With every victory open
+/// almost no game is settled on score: 4 of 3,000 of the standard tables of the
+/// batch of 2026-12-30, where a Score seat won 4.7% and the average seat 16.7%
+/// (`docs/gene_screens/2026-12-30-*.json`, `by_table`).
+pub const BY_NAME_ONLY: &[&str] = &["tally"];
+
 impl PlayerStrategy {
+    /// Whether it is one of [`BY_NAME_ONLY`].
+    pub fn by_name_only(&self) -> bool {
+        BY_NAME_ONLY.contains(&self.id)
+    }
+
     /// What the others at the table know of this player's plan.
     fn seat_plan(&self) -> SeatPlan {
         match self.target {
@@ -650,12 +679,13 @@ fn same_player(one: &PlayerStrategy, other: &PlayerStrategy) -> bool {
         && matches!((genes(one), genes(other)), (Ok(a), Ok(b)) if a == b)
 }
 
-/// [`ranked`] with each player in it once, under its first name in the roster.
+/// [`ranked`] with each player in it once, under its first name in the roster,
+/// and without the ones that are [`BY_NAME_ONLY`].
 fn distinct() -> &'static [&'static PlayerStrategy] {
     static DISTINCT: std::sync::OnceLock<Vec<&'static PlayerStrategy>> = std::sync::OnceLock::new();
     DISTINCT.get_or_init(|| {
         let mut players: Vec<&'static PlayerStrategy> = Vec::new();
-        for row in ROSTER {
+        for row in ROSTER.iter().filter(|row| !row.by_name_only()) {
             if !players.iter().any(|held| same_player(held, row)) {
                 players.push(row);
             }
@@ -855,8 +885,8 @@ pub fn civ6_ai_seat_json(difficulty: &str, mod_label: Option<&str>) -> Value {
 /// The roster agent the live decider is on `lane`: the deployment agent
 /// contracted to that victory, or `jack` with no contract. Hot Seat
 /// (`tools/hotseat_options.py` `AGENT_LANES`) and the ELO tables
-/// (`beta/elo_page.py` `TWINS`) pair them the same way. `None` for Score, which
-/// no roster agent plays for.
+/// (`beta/elo_page.py` `TWINS`) pair them the same way, but for Score: Hot Seat
+/// does not offer `tally`, and the tables rate a live Score seat as `jack`.
 fn live_agent(lane: LiveLane) -> Option<&'static PlayerStrategy> {
     let target = match lane {
         LiveLane::Adaptive => None,
@@ -972,6 +1002,7 @@ pub fn roster_json() -> Value {
                 "label": format!("{} — {}", row.tilt, row.blurb),
                 "tilt": row.tilt,
                 "blurb": row.blurb,
+                "by_name_only": row.by_name_only(),
                 "elo": rating.map(|r| r.elo.round()),
                 "elo_sd": rating.map(|r| r.sd.round()),
                 "bound": rating.map(|r| r.bound.as_str()),
@@ -1472,6 +1503,25 @@ mod tests {
         assert!(!held.contains("forward"));
     }
 
+    /// ScoreToSettle plays for Score with the deployment genome as it is, and
+    /// no watched table deals it, rated or not.
+    #[test]
+    fn an_agent_by_name_only_is_found_and_never_dealt() {
+        let row = find("ScoreToSettle").unwrap();
+        assert_eq!((row.id, row.target), ("tally", Some(VictoryTarget::Score)));
+        assert_eq!(genes_on("tally").unwrap().1, genes_on("jack").unwrap().1);
+        for id in BY_NAME_ONLY {
+            let row = find(id).expect("a roster row");
+            assert_eq!(row.chassis, Chassis::Deployment);
+            assert!(distinct().iter().all(|held| held.id != row.id));
+            assert!(roster_json()
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|told| told["name"] == json!(id) && told["by_name_only"] == json!(true)));
+        }
+    }
+
     #[test]
     fn renamed_agents_keep_their_seats_and_ratings() {
         for (id, old, current) in [
@@ -1535,15 +1585,14 @@ mod tests {
 
     #[test]
     fn our_mirrored_seat_names_the_agent_it_plays() {
-        // Every id the live decider accepts names the roster agent it plays;
-        // no agent plays for Score.
+        // Every id the live decider accepts names the roster agent it plays.
         for (id, handle) in [
             ("science", "CIVVIS MoonshotMaven"),
             ("culture", "CIVVIS CultureShock"),
             ("religious", "CIVVIS LeapOfFaith"),
             ("diplomatic", "CIVVIS SwingVote"),
             ("domination", "CIVVIS SiegeTheDay"),
-            ("score", "CIVVIS Score"),
+            ("score", "CIVVIS ScoreToSettle"),
             ("civvis", "CIVVIS JackOfAllTrades"),
         ] {
             let lane = LiveLane::from_id(id).unwrap_or_else(|| panic!("{id} is a lane"));

@@ -2355,15 +2355,7 @@ impl MidLateProdBucket {
 }
 
 fn is_space_race_project_name(name: &str) -> bool {
-    matches!(
-        name,
-        "launch_earth_satellite"
-            | "launch_moon_landing"
-            | "launch_mars_colony"
-            | "exoplanet_expedition"
-            | "terrestrial_laser_station"
-            | "lagrange_laser_station"
-    )
+    Game::is_space_race_project(name)
 }
 
 /// Classify any legal production [`Item`] into its strategic mid/late-game bucket.

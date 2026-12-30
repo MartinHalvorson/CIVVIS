@@ -1513,6 +1513,28 @@ one dealt Religion, which open alike, end differently on 35 of the 150 maps.
 Religion and Diplomacy do on 24. What separates two victories on one map is
 no larger than what separates two plays of the same one.
 
+### Below Deity Religion is still the best opening (2026-12-30)
+
+Our seat dealt each victory on the same maps, six players, no bonus of its own
+(`ffd5c827e5`). With Diplomacy closed, 150 maps a cell (seeds from 961000000):
+
+| Difficulty | Firaxis rivals, Religion and Science | RHAI rivals, Religion and Science |
+|---|---:|---:|
+| King | **146** and 135 | **93** and 67 |
+| Emperor | **129** and 81 | **26** and 17 |
+| Immortal | **96** and 30 | **11** and 3 |
+
+With every victory open, 100 maps a cell (seeds from 962000000):
+
+| Difficulty | Firaxis rivals: Religion, Diplomacy, Science | RHAI rivals: the same |
+|---|---:|---:|
+| King | 100, 100, 100 | 92, 86, 92 |
+| Emperor | 99, 99, 99 | 69, 68, 64 |
+| Immortal | 92, 95, 95 | **53**, 41, 38 |
+
+So a live seat keeps opening on Religion in both lobbies. The Science opening
+below is for the lobby with Religion closed as well.
+
 ### With Religion and Diplomacy closed a live seat above Prince opens on Science (2026-12-30)
 
 This replaces the Culture opening of 2026-12-24, below. A free seat without a
