@@ -114,11 +114,47 @@ impl AdvancedAi {
         (works >= 3).then_some("cultural_heritage")
     }
 
+    /// Whether `civic` carries a positive `effect` bonus in the active
+    /// ruleset's compiled `tree_effects` (for example `opera_ballet`
+    /// `+100%` Writing Tourism and `cultural_hegemony` `+25%` empire Tourism
+    /// under `BaseRuleset::CplPractice` / BBG Default victory settings).
+    fn civic_grants_tree_effect(g: &Game, civic: &str, effect: &str) -> bool {
+        g.rules
+            .tree_effects
+            .get(effect)
+            .is_some_and(|sources| sources.civics.iter().any(|(c, v)| *c == civic && *v > 0.0))
+    }
+
     /// `culture-cold-war-window` changes only the order of the Culture civic
     /// milestones. Cold War is otherwise reached through the later Space Race
     /// goal. It does not bypass government, survival, or Great Person goals in
     /// the caller, and the unchanged purchase pass still pays for every band.
     pub(super) fn culture_civic_goal(&self, g: &Game, pid: usize) -> Option<&'static str> {
+        if !Self::rock_bands_unlock_at_cold_war(g) && g.victory_conditions.culture {
+            // Under BBG Default / CPL victory rules (`BaseRuleset::CplPractice`),
+            // `opera_ballet` is an optional leaf civic granting +100% Writing
+            // Tourism (`mods/cpl-practice/tree_effects.json`). Grab it right
+            // after `humanism` whenever the empire already houses at least two
+            // Great Works of Writing.
+            if Self::civic_grants_tree_effect(g, "opera_ballet", "writing_tourism_pct")
+                && g.players[pid].civics.contains(&crate::name!("humanism"))
+                && !g.players[pid]
+                    .civics
+                    .contains(&crate::name!("opera_ballet"))
+            {
+                let writings: usize = g
+                    .housed_great_works(pid)
+                    .values()
+                    .map(|housed| housed.get("writing").copied().unwrap_or(0))
+                    .sum();
+                if writings >= 2 {
+                    return Some("opera_ballet");
+                }
+            }
+        }
+        let cpl_hegemony = !Self::rock_bands_unlock_at_cold_war(g)
+            && g.victory_conditions.culture
+            && Self::civic_grants_tree_effect(g, "cultural_hegemony", "tourism_pct");
         let goals: &[&str] =
             if !Self::rock_bands_unlock_at_cold_war(g) && g.victory_conditions.culture {
                 // Under BBG 7.5.1 Rock Bands move to Space Race, so Conservation,
@@ -127,8 +163,9 @@ impl AdvancedAi {
                 // Once a planning BBG Culture empire already holds a Neighborhood
                 // (40 Prod in BBG), prioritize Capitalism for the +10 Tourism
                 // Shopping Mall right after Conservation, and route Social Media
-                // (+50% Trade Route Tourism via Online Communities) ahead of
-                // Professional Sports.
+                // (+50% Trade Route Tourism via Online Communities) — plus
+                // Cultural Hegemony (+25% empire Tourism under CPL victory
+                // rules) — ahead of Cold War / Professional Sports.
                 let has_neighborhood = self.plays_planning_rules()
                     && g.player_city_ids(pid).into_iter().any(|cid| {
                         g.cities[&cid]
@@ -137,28 +174,70 @@ impl AdvancedAi {
                             .any(|d| g.district_family(*d) == "neighborhood")
                     });
                 if has_neighborhood {
-                    &[
-                        "humanism",
-                        "conservation",
-                        "capitalism",
-                        "cultural_heritage",
-                        "environmentalism",
-                        "space_race",
-                        "social_media",
-                        "cold_war",
-                        "professional_sports",
-                    ]
+                    if cpl_hegemony {
+                        &[
+                            "humanism",
+                            "conservation",
+                            "capitalism",
+                            "cultural_heritage",
+                            "environmentalism",
+                            "space_race",
+                            "social_media",
+                            "cultural_hegemony",
+                            "cold_war",
+                            "professional_sports",
+                        ]
+                    } else {
+                        &[
+                            "humanism",
+                            "conservation",
+                            "capitalism",
+                            "cultural_heritage",
+                            "environmentalism",
+                            "space_race",
+                            "social_media",
+                            "cold_war",
+                            "professional_sports",
+                        ]
+                    }
                 } else if self.plays_planning_rules() {
+                    if cpl_hegemony {
+                        &[
+                            "humanism",
+                            "conservation",
+                            "cultural_heritage",
+                            "environmentalism",
+                            "space_race",
+                            "social_media",
+                            "cultural_hegemony",
+                            "capitalism",
+                            "cold_war",
+                            "professional_sports",
+                        ]
+                    } else {
+                        &[
+                            "humanism",
+                            "conservation",
+                            "cultural_heritage",
+                            "environmentalism",
+                            "space_race",
+                            "social_media",
+                            "capitalism",
+                            "cold_war",
+                            "professional_sports",
+                        ]
+                    }
+                } else if cpl_hegemony {
                     &[
                         "humanism",
                         "conservation",
                         "cultural_heritage",
                         "environmentalism",
                         "space_race",
-                        "social_media",
-                        "capitalism",
+                        "cultural_hegemony",
                         "cold_war",
                         "professional_sports",
+                        "social_media",
                     ]
                 } else {
                     &[
@@ -245,15 +324,26 @@ impl AdvancedAi {
             return None;
         }
         if self.plays_planning_rules() && !Self::rock_bands_unlock_at_cold_war(g) {
-            [
-                "cultural_heritage",
-                "environmentalism",
-                "space_race",
-                "social_media",
-                "capitalism",
-            ]
-            .into_iter()
-            .find(|civic| {
+            let milestones: &[&str] =
+                if Self::civic_grants_tree_effect(g, "cultural_hegemony", "tourism_pct") {
+                    &[
+                        "cultural_heritage",
+                        "environmentalism",
+                        "space_race",
+                        "social_media",
+                        "cultural_hegemony",
+                        "capitalism",
+                    ]
+                } else {
+                    &[
+                        "cultural_heritage",
+                        "environmentalism",
+                        "space_race",
+                        "social_media",
+                        "capitalism",
+                    ]
+                };
+            milestones.iter().copied().find(|civic| {
                 g.rules.civics.contains_key(*civic) && !player.civics.contains(&Name::new(civic))
             })
         } else {
@@ -336,7 +426,17 @@ impl AdvancedAi {
     /// to 45% (`world_era >= 4`, 20 foreign tourists) so trade denial, heist
     /// spies, and domestic Culture defense engage before the 50% mark without
     /// triggering Renaissance false alarms on Science/adaptive empires.
+    /// Whether the active ruleset uses an accelerated visitor threshold below
+    /// Gathering Storm's 200 Tourism per starting major (for example 150 under
+    /// `BaseRuleset::CplPractice` / BBG Default `"Earliest Culture"`).
+    fn accelerated_tourism_victory_rules(&self, g: &Game) -> bool {
+        self.plays_planning_rules() && g.rules.parameters.tourism_tourism_to_move_citizen < 200.0
+    }
+
     pub(super) fn culture_trade_threat_thresholds(&self, g: &Game) -> (usize, i64, i32) {
+        if self.accelerated_tourism_victory_rules(g) {
+            return (3, 15, 38);
+        }
         if !self.large_no_barbarians_planning_game(g) {
             return (4, CULTURE_THREAT_MIN_TOURISTS, CULTURE_THREAT_PRESSURE);
         }
@@ -344,7 +444,8 @@ impl AdvancedAi {
     }
 
     fn is_early_large_nobarb_culture_threat(&self, g: &Game, rival: usize, pressure: i32) -> bool {
-        if !self.large_no_barbarians_planning_game(g) {
+        if !self.large_no_barbarians_planning_game(g) && !self.accelerated_tourism_victory_rules(g)
+        {
             return false;
         }
         let (min_era, min_tourists, min_pressure) = self.culture_trade_threat_thresholds(g);
@@ -361,7 +462,7 @@ impl AdvancedAi {
     /// `>= 30%` pressure; `culture_defense_urgency` still restricts activation
     /// strictly to seats already within 75% of the global domestic tourist bar.
     fn is_early_large_nobarb_bbg_bar_defense(&self, g: &Game, rival: usize, pressure: i32) -> bool {
-        self.large_no_barbarians_planning_game(g)
+        (self.large_no_barbarians_planning_game(g) || self.accelerated_tourism_victory_rules(g))
             && g.base_ruleset.uses_bbg()
             && g.world_era >= 3
             && g.foreign_tourists(rival) >= 12
@@ -373,10 +474,11 @@ impl AdvancedAi {
     /// staycationer count. Halfway is a preparation threshold, not a forecast
     /// that the rival will win in a particular number of turns.
     pub(super) fn culture_trade_threats(&self, g: &Game, pid: usize) -> BTreeSet<usize> {
-        if !self.large_no_barbarians_planning_game(g) {
+        if !self.large_no_barbarians_planning_game(g) && !self.accelerated_tourism_victory_rules(g)
+        {
             return self.culture_threats_at(g, pid, CULTURE_THREAT_PRESSURE);
         }
-        if !g.victory_conditions.culture {
+        if !self.victory_planning || !g.victory_conditions.culture {
             return BTreeSet::new();
         }
         self.rival_culture_pressures(g)
@@ -543,18 +645,19 @@ impl AdvancedAi {
             .max()
             .unwrap_or(0);
         // On a live board or native `player_decision_view`, foreign civics
-        // (`cold_war`) are hidden, and a 4-move Rock Band can cross from fog
-        // and play its concert on the same turn before a sighting lands on a
-        // free policy window. Once we have unlocked `space_race` in the
-        // Atomic/Information era (`world_era >= 6`), slot `music_censorship`
-        // (`DLC/Expansion2/Data/Expansion2_Policies.xml:188,296-301,574-580`)
-        // proactively against an imminent (`>= 60%`) rival Culture threat, or
-        // at `>= 50%` when it will not evict `international_space_agency` and
-        // fewer than two cities are short on Amenities.
-        let atomic_censorship = g.world_era >= 6
-            && g.players[pid].civics.contains(&crate::name!("space_race"))
-            && (max_threat_pressure >= CULTURE_ATOMIC_CENSORSHIP_PRESSURE
-                || (max_threat_pressure >= CULTURE_THREAT_PRESSURE
+        // (`cold_war` / BBG `space_race`) are hidden, and a 4-move Rock Band
+        // can cross from fog and play its concert on the same turn before a
+        // sighting lands on a free policy window. Once we have unlocked
+        // `space_race` in Industrial+ (`world_era >= 4`, covering BBG 150-Tourism
+        // midgame races that finish in Modern before global Atomic era), slot
+        // `music_censorship` proactively against an imminent (`>= 60%`) rival
+        // Culture threat, or in Atomic+ (`world_era >= 6`) at `>= 50%` when it
+        // will not evict `international_space_agency` and fewer than two cities
+        // are short on Amenities.
+        let atomic_censorship = g.players[pid].civics.contains(&crate::name!("space_race"))
+            && ((g.world_era >= 4 && max_threat_pressure >= CULTURE_ATOMIC_CENSORSHIP_PRESSURE)
+                || (g.world_era >= 6
+                    && max_threat_pressure >= CULTURE_THREAT_PRESSURE
                     && !g.players[pid]
                         .policies
                         .contains(&crate::name!("international_space_agency"))
