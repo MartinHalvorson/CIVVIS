@@ -167,9 +167,11 @@ can take longer to play. You can look around your empire while a rival plans.
 While you pan or zoom, the built-in planner can pause more often so the
 map updates sooner. It resumes its usual pace when the camera stops or
 the game is running slowly.
-The interface and sound normally stay steady as each rival ends its turn.
-If the game refuses to end a turn, you may see a brief pause while CIVVIS
-retries and keeps the rival's information private. For faster planning in
+
+Most rivals can end their turn while you keep control of the map. A rival
+who can spend a Governor title or place an idle Governor may still need a
+brief switch. You can also see a pause after a denouncement or if the game
+refuses to advance. For faster planning in
 Gathering Storm, the [optional desktop app](#the-full-engine-in-single-player) runs the same
 deployment strategies natively. Start a new game to change your lineup.
 
@@ -264,6 +266,11 @@ save that uses it. What to expect:
 * **Giant maps.** The first eleven opponents get the built-in planner, the others the
   mod's simpler scripts. Turns take longer on a larger map.
 * **Better Balanced Game** needs Gathering Storm.
+
+For a comparison with RomanHoliday's AI Rework 5, see the
+[Series 2 games](https://www.youtube.com/watch?v=RYNqz1fOMP4&list=PLFgHzFIVy5gw&index=17).
+These were Hot Seat games with desktop CIVVIS in fixed seats and RHAI
+5.222 Beta. The series did not test Single Player Workshop turn times.
 
 If a game with other mods goes wrong, switch the others off under **Additional
 Content → Mods**, add them back a few at a time, and tell us on the Workshop page
@@ -965,8 +972,10 @@ python3 tools/workshop_trial.py ~/AI-fix-stage/content --map-size MAPSIZE_HUGE -
 
 The simulated human samples the HUD, both yield layers, three saved sound
 levels and the UI clock at each local player change and during event
-processing. Every completed rival turn must have one protected switch
-and a return in the same frame with the full HUD and original yield setting.
+processing. Count exactly one ending per rival per round. Check both
+`without_switch` and `restored`. A rival can finish without a local player
+change. If a switch is necessary, it must return in the same frame with
+the full HUD and original yield setting.
 Two games use unmodified files, with yields on at first and off after
 reload. The lab enables the mixer with master output muted in the disposable
 profile. With audio disabled the game reports 100 for all three levels.
@@ -1002,14 +1011,20 @@ keeps the protective cover. The release trial still flags extra switches.
 Watch the End Turn button too. While a rival plays, a marked seat counts as a
 person, and Civ VI's own panel would say **WAITING FOR** and that rival's name,
 even for a rival the player has not met. The mod puts back **PLEASE WAIT** and
-its tooltip. In Hot Seat and network games the panel keeps its names.
+the usual tooltip. Hover over both the label and the button after a long
+name is truncated and after the panel redraws. Neither tooltip should name
+a rival. In Hot Seat and network games the panel keeps its names.
 
 Judge stutter late in a game, not only in its opening. Reading a board cost
 7 ms at turn 8 of a Large game and 135 ms at turn 88, up to three times a
 rival's turn, in one update. Two reads made up nearly all of it: every
 possible trade route (up to 1,356 pairs of cities, each a search for a path)
-and what each city can build and buy. The mod reads both ahead of the board,
-about 16 ms a draw. Before adding a read to the board, time it on a late save.
+and what each city can build and buy. The mod spreads those reads and
+the terrain scan across draws, including scans after orders that change
+few or no tiles. Check a stationary map and repeat while dragging it.
+The target per draw is 16 ms, or 8 ms during a pan or zoom above 30 fps.
+After 0.8 seconds a slow read gets 32 ms per draw to catch up. These are
+targets checked between batches. A single host call can take longer.
 Continue the same save with the original Firaxis AI for comparison: that
 stopped for 45 ms or more two or three times a round.
 
@@ -1024,8 +1039,13 @@ growth at the end of each rival's turn and can pause for a full collection.
 
 Also listen during normal play with the current subscription's save.
 On a Huge map with 11 opponents, check effects, music and speech across
-several rounds, including a rival exploring outside your sight. Inspect
-a city while a rival plays. Close it and pan the map, then open Options.
+several rounds. Have a rival meet a city-state and find a tribal village
+outside your sight. Listen for either discovery sound and watch resource
+icons near the fog boundary for flicker. No yields should appear on
+unexplored ground. Repeat with **Hide HUD between turns** enabled in a new
+game. Check that the interface hides once across all rivals and returns
+once, with the original yield setting. Inspect a city while a rival plays.
+Close it and pan the map, then open Options.
 Check that the city stays closed and your notifications, camera, volumes
 and map controls stay as you left them.
 
