@@ -158,7 +158,7 @@ impl AdvancedAi {
             return false;
         }
         // The arrival's own choice of verdict: see `advanced_settler_step`.
-        let science_targeted = self.active_victory_target(g) == Some(VictoryTarget::Science);
+        let science_targeted = self.science_judges_loyalty(g);
         let relaxed =
             self.settler_never_idles && self.settler_relaxed_targets.get(&uid) == Some(&target);
         let verdict = if relaxed && !science_targeted {

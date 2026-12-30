@@ -72,6 +72,11 @@ use crate::rules::BuildingSpec;
 /// major's. 0.7 puts the measured 0.30–0.50 King ratios at a shortfall of
 /// 0.29–0.57 and a seat at parity at zero.
 pub(crate) const CULTURE_FLOOR_RATIO: f64 = 0.7;
+/// On large No-Barbarians planning boards (e.g. 10p FFA), handicapped rivals
+/// snowball Culture fast enough to win Culture victories by 4-7 tourists and
+/// outpace Tier 3/4 Governments; raise the target share to 0.85 so Amphitheaters
+/// and Theater Squares compete before the Culture gap widens.
+pub(crate) const LARGE_NOBARB_CULTURE_FLOOR_RATIO: f64 = 0.85;
 /// A Theatre Square's bonus at a full shortfall. What it has to beat is not
 /// a lane row but the Campus's `RESEARCH_CAMPUS_COVERAGE` (300 × the research
 /// horizon) and an Industrial Zone's adjacency yields (≈260 for +2 under
@@ -96,13 +101,21 @@ pub(crate) struct YieldFloorFrame {
     turn: Option<u32>,
     pid: usize,
     cities: usize,
-    culture: f64,
+    /// The strongest rival's culture, which is most of the walk.
+    best: f64,
+    /// `None` where only the rivals were read: see
+    /// `AdvancedAi::keep_the_rivals_culture`.
+    culture: Option<f64>,
 }
 
 /// `1 − ours / (ratio × best)`, clamped to `0..=1`; zero when nobody sets a
 /// bar.
 pub(crate) fn culture_shortfall_from(ours: f64, best: f64) -> f64 {
-    let floor = best * CULTURE_FLOOR_RATIO;
+    culture_shortfall_from_ratio(ours, best, CULTURE_FLOOR_RATIO)
+}
+
+fn culture_shortfall_from_ratio(ours: f64, best: f64, ratio: f64) -> f64 {
+    let floor = best * ratio;
     if floor <= 0.0 {
         return 0.0;
     }
@@ -117,10 +130,14 @@ impl AdvancedAi {
             return 0.0;
         }
         let cities = g.player_city_ids(pid).len();
+        let mut known = None;
         {
             let frame = self.yield_floor_frame.borrow();
             if frame.turn == Some(g.turn) && frame.pid == pid && frame.cities == cities {
-                return frame.culture;
+                if let Some(culture) = frame.culture {
+                    return culture;
+                }
+                known = Some(frame.best);
             }
         }
         // A seat's culture a turn is what its cities make plus the host's
@@ -138,20 +155,47 @@ impl AdvancedAi {
                     .get(&seat)
                     .map_or(0.0, |adjustment| adjustment.culture)
         };
-        let best = g
-            .players
-            .iter()
-            .filter(|player| player.id != pid && player.alive && player.is_major())
-            .map(|player| culture_per_turn(player.id))
-            .fold(0.0_f64, f64::max);
-        let culture = culture_shortfall_from(culture_per_turn(pid), best);
+        let best = known.unwrap_or_else(|| {
+            g.players
+                .iter()
+                .filter(|player| player.id != pid && player.alive && player.is_major())
+                .map(|player| culture_per_turn(player.id))
+                .fold(0.0_f64, f64::max)
+        });
+        let culture = if self.large_no_barbarians_planning_game(g) {
+            culture_shortfall_from_ratio(
+                culture_per_turn(pid),
+                best,
+                LARGE_NOBARB_CULTURE_FLOOR_RATIO,
+            )
+        } else {
+            culture_shortfall_from(culture_per_turn(pid), best)
+        };
         *self.yield_floor_frame.borrow_mut() = YieldFloorFrame {
             turn: Some(g.turn),
             pid,
             cities,
-            culture,
+            best,
+            culture: Some(culture),
         };
         culture
+    }
+
+    /// Take over what a production preview read of the rivals. The next
+    /// build of each city that finishes one is asked of a controller of its
+    /// own, and in a late war each walked every city in the world again: 264
+    /// of the 870 yields of a decision (2026-12-29). Our own culture is left
+    /// for each to read, for each clears another queue.
+    pub(super) fn keep_the_rivals_culture(&self, preview: &Self) {
+        let read = preview.yield_floor_frame.borrow();
+        let mut frame = self.yield_floor_frame.borrow_mut();
+        let place = |frame: &YieldFloorFrame| (frame.turn, frame.pid, frame.cities);
+        if read.turn.is_some() && place(&read) != place(&frame) {
+            *frame = YieldFloorFrame {
+                culture: None,
+                ..read.clone()
+            };
+        }
     }
 
     /// How far the empire's culture is under the floor, `0..=1`; zero while
@@ -276,6 +320,46 @@ mod tests {
     }
 
     #[test]
+    fn a_preview_leaves_the_next_one_the_rivals_and_not_our_own_culture() {
+        let mut g = board();
+        let culture = |g: &mut Game, seat: usize, culture: f64| {
+            let yields = crate::rules::Yields {
+                culture,
+                ..crate::rules::Yields::default()
+            };
+            std::sync::Arc::make_mut(&mut g.observed_yield_adjustments).insert(seat, yields);
+            g.board_written();
+        };
+        culture(&mut g, 1, 100.0);
+        let mut seat = AdvancedAi::new();
+        seat.enable_culture_floor();
+        let asked = |seat: &AdvancedAi, g: &Game| {
+            let preview = seat.clone();
+            let shortfall = preview.culture_floor_shortfall(g, 0);
+            seat.keep_the_rivals_culture(&preview);
+            shortfall
+        };
+        assert_eq!(asked(&seat, &g), 1.0);
+        let best = seat.yield_floor_frame.borrow().best;
+        assert!(best >= 100.0);
+
+        // Ours is read again, theirs once a turn.
+        culture(&mut g, 0, 35.0);
+        culture(&mut g, 1, 1_000.0);
+        assert_eq!(asked(&seat, &g), culture_shortfall_from(35.0, best));
+        assert_eq!(
+            seat.culture_floor_shortfall(&g, 0),
+            culture_shortfall_from(35.0, best)
+        );
+        g.turn += 1;
+        assert!(asked(&seat, &g) > culture_shortfall_from(35.0, best));
+        // What the seat itself read this turn stands.
+        let own = seat.culture_floor_shortfall(&g, 0);
+        culture(&mut g, 0, 70.0);
+        assert_eq!(asked(&seat, &g), own);
+    }
+
+    #[test]
     fn a_seat_with_no_culture_against_a_rival_is_at_the_full_shortfall() {
         let g = board();
         let mut ai = AdvancedAi::new();
@@ -339,6 +423,55 @@ mod tests {
         assert!(
             ai.culture_floor_shortfall(&g, 1) > 0.99,
             "and sets the bar for the rival"
+        );
+    }
+
+    #[test]
+    fn large_nobarb_culture_floor_uses_higher_ratio_with_barbarian_and_frozen_parity() {
+        let mut g = Game::new_full(6, 74, 46, 71_042, 250, 0, false);
+        g.barb_pid = None;
+        let adj = std::sync::Arc::make_mut(&mut g.observed_yield_adjustments);
+        adj.insert(
+            0,
+            crate::rules::Yields {
+                culture: 72.0,
+                ..Default::default()
+            },
+        );
+        adj.insert(
+            1,
+            crate::rules::Yields {
+                culture: 100.0,
+                ..Default::default()
+            },
+        );
+        g.board_written();
+
+        let mut ai = AdvancedAi::new();
+        ai.enable_culture_floor();
+        // At 72 vs 100, legacy 0.70 floor reads 0.0 while 0.85 floor reads > 0.15.
+        assert!(
+            ai.culture_floor_shortfall(&g, 0) > 0.15,
+            "large No-Barbarians floor reacts at 72% of leader Culture"
+        );
+
+        let mut barb_g = g.clone();
+        barb_g.barb_pid = Some(99);
+        let barb_ai = ai.clone();
+        barb_ai.yield_floor_frame.borrow_mut().turn = None;
+        assert_eq!(
+            barb_ai.culture_floor_shortfall(&barb_g, 0),
+            0.0,
+            "Barbarian board keeps legacy 0.70 floor"
+        );
+
+        let mut frozen = ai;
+        frozen.yield_floor_frame.borrow_mut().turn = None;
+        frozen.set_rival_rules_frozen();
+        assert_eq!(
+            frozen.culture_floor_shortfall(&g, 0),
+            0.0,
+            "frozen rival keeps legacy 0.70 floor"
         );
     }
 }

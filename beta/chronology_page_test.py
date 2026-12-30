@@ -543,8 +543,8 @@ class ThePage(unittest.TestCase):
         filters = main[main.index('<div class="chr-filters">'):main.index('<section class="chr-card"')]
         self.assertEqual(filters.count('class="chr-seg"'), 1)
         listed = main[main.index('id="chr-list-title"'):main.index('id="chr-months"')]
-        self.assertIn('<button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>', listed)
-        self.assertIn('<button type="button" data-order="newest" aria-pressed="false">Newest first</button>', listed)
+        self.assertIn('<button type="button" data-order="oldest" aria-pressed="true" title="List milestones chronologically from project start to today">Oldest first</button>', listed)
+        self.assertIn('<button type="button" data-order="newest" aria-pressed="false" title="List the most recent milestones first">Newest first</button>', listed)
 
     def test_the_slot_is_data_and_never_markup(self):
         code = script()

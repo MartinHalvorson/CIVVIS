@@ -35,6 +35,14 @@
 //! space program is a stage ahead. This is a short denial window, not a new
 //! map-coverage objective for Science seats. The existing chart limits and
 //! defense priorities still apply.
+//!
+//! A Diplomacy or Religion seat charts no racer, but pays for the passage like
+//! the others ([`AdvancedAi::passage_racer`]). In 22 live Deity games on the
+//! Diplomacy lane a Scout stood at the closed border of the leading Science
+//! rival, with Gold in hand and cities of its unseen, on 67 of the turns that
+//! buy passage in 16 of them, and one ask went out: the book prices passage at
+//! 28 Gold, under the 30 of the smallest ask. Of 59 quotes from rivals that had
+//! not denounced us, none was over 135.
 
 use super::*;
 
@@ -123,6 +131,26 @@ impl AdvancedAi {
         }
         // Preserve the ordinary early Culture/Domination charting when there
         // is no actionable uncovered competitor, and on the modeled board.
+        self.unseen_leader(g, pid)
+    }
+
+    /// The racer whose border is worth paying for: the one this seat charts,
+    /// or on a Diplomacy or Religion seat the leader. Those lanes send nobody
+    /// after it, but a Spy is posted only to a city we have seen, and a Scout
+    /// at the border walks in by itself.
+    pub(super) fn passage_racer(&self, g: &Game, pid: usize) -> Option<usize> {
+        if !self.denial_charts_the_racer || !g.victory_conditions.science {
+            return None;
+        }
+        match self.active_victory_target(g) {
+            Some(VictoryTarget::Diplomacy | VictoryTarget::Religion) => self.unseen_leader(g, pid),
+            _ => self.denial_racer(g, pid),
+        }
+    }
+
+    /// The leading Science rival once it is on the Science clock or the time
+    /// for charting has come, while we know fewer of its cities than it has.
+    fn unseen_leader(&self, g: &Game, pid: usize) -> Option<usize> {
         let (racer, pressure) = self.charting_racer_where(g, pid, |_| true)?;
         ((pressure > 0 || g.turn >= g.standard_duration(RACER_CHARTING_FROM_STANDARD))
             && Self::racer_under_seen(g, pid, racer))

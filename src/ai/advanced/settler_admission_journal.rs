@@ -111,10 +111,7 @@ impl AdvancedAi {
         desired: usize,
         on_menu: bool,
     ) -> String {
-        if self.plan_city_target
-            && plan.strategy == GrandStrategy::Recovery
-            && plan.threatened_city.is_some()
-        {
+        if self.recovery_holds_settlers(g, plan) {
             return "the recovery plan holds Settlers while a city is threatened".to_string();
         }
         let allowed = self.settler_pipeline_width(g, pid, desired, city_count, counts.settlers);

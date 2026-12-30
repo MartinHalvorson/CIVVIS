@@ -1191,12 +1191,22 @@ pub(super) fn declined_peace_is_paced_elsewhere(order: &Order, reason: &str) -> 
 /// This is deliberately below translation, so native `MakePeace`, negotiated
 /// peace deals, and the report-only mirrored peace path all obey the same host
 /// contract. Other diplomacy stays untouched.
+///
+/// Offers beside each other go out longest unheard first. They wait for one
+/// leader screen, and when the turn ends before all were put, the same enemy
+/// was last again the next turn (`CivvisTrade.OPENING_HOLD_SECONDS`).
 pub(super) fn defer_host_peace_retries(
-    orders: Vec<Order>,
+    mut orders: Vec<Order>,
     state: &civvis::mirror::StateSnapshot,
     retries: &mut HostPeaceRetries,
 ) -> (Vec<Order>, Vec<i64>) {
     retries.observe(state);
+    for offers in orders.chunk_by_mut(|a, b| a.kind == "peace" && b.kind == "peace") {
+        offers.sort_by_key(|offer| {
+            let target = offer.subject.unwrap_or_default();
+            retries.last_request.get(&target).copied()
+        });
+    }
     let mut allowed = Vec::with_capacity(orders.len());
     let mut deferred = Vec::new();
     for order in orders {

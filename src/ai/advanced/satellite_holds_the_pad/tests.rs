@@ -111,3 +111,86 @@ fn a_landed_satellite_or_a_threat_releases_the_hold() {
         Some(&satellite())
     );
 }
+
+#[test]
+fn large_nobarb_planning_auto_arms_satellite_hold_while_preserving_barb_and_frozen_parity() {
+    let mut g = Game::new_full(8, 84, 54, 52_341, 250, 0, false);
+    g.barb_pid = None;
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    for pid in 0..8 {
+        for uid in g.player_unit_ids(pid) {
+            g.remove_unit(uid);
+        }
+    }
+    let capital = g.found_city_for(0, (12, 22), None);
+    for pid in 1..8 {
+        g.found_city_for(pid, (12 + (pid as i32) * 7, 22), None);
+    }
+    g.players[0].techs.insert(crate::name!("rocketry"));
+    let center = g.cities[&capital].pos;
+    let site = g
+        .wdisk(center, 1)
+        .into_iter()
+        .find(|pos| {
+            *pos != center
+                && g.map
+                    .get(*pos)
+                    .is_some_and(|tile| !g.rules.is_water(tile) && g.rules.is_passable(tile))
+        })
+        .expect("land tile for spaceport");
+    let pad = crate::name!("spaceport");
+    {
+        let tile = g.map.tiles.get_mut(&site).unwrap();
+        tile.owner_city = Some(capital);
+        tile.district = Some(pad);
+        tile.improvement = None;
+    }
+    let city = g.cities.get_mut(&capital).unwrap();
+    city.districts.insert(pad, site);
+    city.pop = 10;
+    city.queue.clear();
+    city.queue.push(Item::Unit {
+        unit: crate::name!("builder"),
+    });
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 10,
+        assessed_turn: g.turn,
+    };
+
+    let planning = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(!planning.satellite_holds_the_pad);
+    let mut on = g.clone();
+    planning.claim_satellite_holds_the_pad(&mut on, 0, &plan);
+    assert_eq!(
+        on.cities[&capital].queue.first(),
+        Some(&satellite()),
+        "large No-Barbarians planning seat auto-arms satellite hold"
+    );
+
+    let mut barb = g.clone();
+    barb.barb_pid = Some(8);
+    planning.claim_satellite_holds_the_pad(&mut barb, 0, &plan);
+    assert_ne!(
+        barb.cities[&capital].queue.first(),
+        Some(&satellite()),
+        "Barbarian-active boards stay unchanged without opt-in"
+    );
+
+    let mut frozen_ai = AdvancedAi::targeting(VictoryTarget::Science);
+    frozen_ai.set_rival_rules_frozen();
+    let mut frozen = g.clone();
+    frozen_ai.claim_satellite_holds_the_pad(&mut frozen, 0, &plan);
+    assert_ne!(
+        frozen.cities[&capital].queue.first(),
+        Some(&satellite()),
+        "frozen controllers stay unchanged"
+    );
+}

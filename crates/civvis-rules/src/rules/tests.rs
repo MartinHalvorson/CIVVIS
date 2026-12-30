@@ -763,9 +763,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-28: neither does Recommission Reactor.
     // 2026-12-28: Amsterdam is a trade city-state and Seoul a scientific one, and
     // Toronto joins the roster: the Standard Rules seat all three.
+    // 2026-12-29: two speeds of our own, Ultramarathon and Super Ultramarathon.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:34a3a03ab0289365"
+        "fnv1a64:fb142a70e1bc5c9d"
     );
 }
 

@@ -205,4 +205,38 @@ mod tests {
         std::sync::Arc::make_mut(&mut game.observed_tourism_per_turn).insert(0, 2.);
         assert_eq!(game.tourism_per_turn(0), 2.);
     }
+
+    /// `GameOptions::ai_leaves_the_statue` (`gene_screen`'s calibrated rival chairs): such
+    /// a seat trains no athletes in part of the World Games, and its own view has no
+    /// contest to plan for then. The measured seat and an ordinary game keep them all.
+    #[test]
+    fn a_calibrated_rival_seat_leaves_part_of_the_world_games() {
+        let mut game = contest(&[0.0, 0.0, 0.0]);
+        game.competition.as_mut().unwrap().ends = game.turn + 20;
+        game.handicap_exempt.insert(0);
+        let trains = |game: &Game, pid: usize| {
+            (0..600u64)
+                .filter(|seed| {
+                    let mut one = game.clone();
+                    one.seed = *seed;
+                    let takes_part = one.host_competition(pid, "EMERGENCY_WORLD_GAMES").is_some();
+                    assert_eq!(
+                        one.competition_shown_to(pid).is_some(),
+                        takes_part,
+                        "{seed}"
+                    );
+                    takes_part
+                })
+                .count() as f64
+                / 6.0
+        };
+        game.difficulty = "deity".into();
+        assert_eq!(trains(&game, 1), 100.0, "an ordinary game changes nothing");
+
+        game.ai_leaves_the_statue = true;
+        assert!((trains(&game, 1) - 55.0).abs() < 7.0);
+        assert_eq!(trains(&game, 0), 100.0, "the measured seat");
+        game.difficulty = "king".into();
+        assert!((trains(&game, 1) - 17.0).abs() < 6.0);
+    }
 }

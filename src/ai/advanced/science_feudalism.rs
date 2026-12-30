@@ -16,9 +16,13 @@ use super::{AdvancedAi, Game, GrandStrategy, Name, StrategicPlan, VictoryTarget}
 
 impl AdvancedAi {
     fn science_builder_window(&self, g: &Game, pid: usize) -> bool {
-        if !self.science_feudalism_for_builders
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        let target = self.active_victory_target(g);
+        let eligible_lane =
+            target == Some(VictoryTarget::Science) || (large_nobarb && target.is_none());
+        if !(self.science_feudalism_for_builders || large_nobarb)
             || self.lane_lost
-            || self.active_victory_target(g) != Some(VictoryTarget::Science)
+            || !eligible_lane
         {
             return false;
         }

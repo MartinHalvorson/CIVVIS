@@ -82,11 +82,22 @@ pub(super) const SCIENCE_ROAD_LANDING_MARGIN: f64 = 1.0;
 pub(super) const SCIENCE_ROAD_IMPROVEMENTS_SHORT: i64 = 2;
 
 impl AdvancedAi {
-    /// On, an active Science target, the lane still open, Rocketry unknown.
+    /// On, an active Science target (or adaptive Science seat on large
+    /// No-Barbarians planning boards), the lane still open, Rocketry unknown.
     pub(super) fn science_road_active(&self, g: &Game, pid: usize) -> bool {
-        self.science_road_earns_its_eurekas
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        let target = self.active_victory_target(g);
+        let eligible_lane = target == Some(VictoryTarget::Science)
+            || (large_nobarb
+                && target.is_none()
+                && (self.science_drive_active()
+                    || self
+                        .plan
+                        .as_ref()
+                        .is_some_and(|plan| plan.strategy == GrandStrategy::Science)));
+        (self.science_road_earns_its_eurekas || large_nobarb)
             && !self.lane_lost
-            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && eligible_lane
             && !g.players[pid].techs.contains(&crate::name!("rocketry"))
     }
 

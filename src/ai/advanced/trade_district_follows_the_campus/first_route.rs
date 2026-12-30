@@ -31,7 +31,12 @@ impl AdvancedAi {
             return false;
         }
         let cities = g.player_city_ids(pid);
-        cities.len() >= TRADE_FLOOR_CITIES_PER_DISTRICT
+        let min_cities = if self.large_no_barbarians_planning_game(g) {
+            5
+        } else {
+            TRADE_FLOOR_CITIES_PER_DISTRICT
+        };
+        cities.len() >= min_cities
             && cities
                 .iter()
                 .any(|c| g.cities[c].buildings.contains(&crate::name!("library")))

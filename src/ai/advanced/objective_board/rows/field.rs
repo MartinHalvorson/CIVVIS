@@ -1,11 +1,5 @@
 //! Destroy and ClearCamp: hostile forces in the field, and their nests.
 
-use super::super::super::camps_close_the_age::{
-    CAMP_AGE_BODIES, CAMP_AGE_MARGIN, CAMP_AGE_PREMIUM, CAMP_AGE_SHOOTERS,
-};
-use super::super::super::raiders_holding_a_settler::{
-    holds_a_settler, settler_hostage_value, SETTLER_HOLD_RADIUS,
-};
 use super::*;
 
 impl AdvancedAi {
@@ -19,23 +13,19 @@ impl AdvancedAi {
         stood_down: &[Pos],
     ) -> Vec<Objective> {
         let &Survey { g, pid, .. } = survey;
-        // `raiders-holding-a-settler-are-hunted`: our Settlers in the field;
-        // empty with the gene off. See `advanced/raiders_holding_a_settler.rs`.
-        let field_settlers = self.settlers_in_the_field(g, pid);
         let mut destroy = Vec::new();
-        for force in self.hostile_forces(survey, &field_settlers) {
+        for force in self.hostile_forces(survey) {
             let tiles: Vec<Pos> = force.iter().map(|uid| g.units[uid].pos).collect();
             let Some(at) = medoid(g, &tiles) else {
                 continue;
             };
-            let hostage = settler_hostage_value(g, &force, &field_settlers);
             // `taken-settler-is-retaken`: the civilians taken from us that a
             // body of the force stands on. Zero with the gene off. See
             // `advanced/taken_settler_is_retaken.rs`.
             let taken = self.taken_civilian_value_in(g, pid, &force);
             // A Defend force holds its city; it does not walk out to free a
             // Settler, so a nearby Defend row does not cover these raiders.
-            let holds_ours = hostage > 0.0 || taken > 0.0;
+            let holds_ours = taken > 0.0;
             let near = |pos: Pos| g.wdist(pos, at) <= THREAT_RELIEF_RADIUS;
             let covered = stood_down.iter().any(|pos| near(*pos))
                 || rows.iter().any(|row| match row.kind {
@@ -46,13 +36,6 @@ impl AdvancedAi {
             if covered {
                 continue;
             }
-            if hostage > 0.0 {
-                think!(self.journal(), Military, Detail,
-                    "Raiders holding a settler are hunted";
-                    "raiders-holding-a-settler-are-hunted: {} hostile(s) within {} tiles of a Settler \
-                     of ours in the field; the Destroy row carries the Settler's {:.0}",
-                    force.len(), SETTLER_HOLD_RADIUS, hostage; at);
-            }
             if taken > 0.0 {
                 think!(self.journal(), Military, Detail,
                     "The captor of our civilian is hunted";
@@ -60,7 +43,7 @@ impl AdvancedAi {
                      the Destroy row carries its {:.0}",
                     force.len(), taken; at);
             }
-            destroy.push(destroy_row(survey, &force, at, hostage, taken));
+            destroy.push(destroy_row(survey, &force, at, taken));
         }
         destroy
     }
@@ -68,7 +51,7 @@ impl AdvancedAi {
     /// Visible hostile military units clustered into forces: single linkage
     /// at [`FORCE_LINK`]. Barbarians count within [`THREAT_RELIEF_RADIUS`]
     /// of one of our cities; on an arena everything hostile counts.
-    fn hostile_forces(&self, survey: &Survey, field_settlers: &[Pos]) -> Vec<Vec<u32>> {
+    fn hostile_forces(&self, survey: &Survey) -> Vec<Vec<u32>> {
         let &Survey {
             g, pid, visible, ..
         } = survey;
@@ -88,10 +71,6 @@ impl AdvancedAi {
                 }
                 !BasicAi::is_barbarian_scout(g, unit.id)
                     && (survey.near_a_city(unit.pos, THREAT_RELIEF_RADIUS)
-                        // `raiders-holding-a-settler-are-hunted`: a raider
-                        // beside a Settler of ours in the field counts
-                        // wherever our cities are. Empty with the gene off.
-                        || holds_a_settler(g, unit.pos, field_settlers)
                         // `taken-settler-is-retaken`: a barbarian standing on
                         // a civilian it took from us counts wherever it
                         // stands. False with the gene off.
@@ -108,13 +87,6 @@ impl AdvancedAi {
         if g.turn >= g.standard_duration(CAMP_TURN_LIMIT) {
             return Vec::new();
         }
-        // `camps-close-the-age-3`: a seat a camp or two short of a Normal
-        // Age raises every ClearCamp row, asks two bodies and a shooter of
-        // each at a wider margin, and dates them to the era's end. A near
-        // camp is raised and armed so in any era, while its guard is small.
-        // See `advanced/camps_close_the_age.rs`.
-        let age_short = self.camp_age_short(g, survey.pid).is_some();
-        let deadline = age_short.then(|| self.camp_age_deadline(g)).flatten();
         let mut rows = Vec::new();
         for camp in g.barb_camps.keys().copied() {
             // `camp-stall-goes-home`: a party that stood beside this camp
@@ -124,37 +96,24 @@ impl AdvancedAi {
                 continue;
             }
             let near = survey.near_a_city(camp, CAMP_NEAR_RADIUS);
-            let pressed = age_short || (self.camps_close_the_age_3 && near);
             let (guard_strength, guard_cost) = camp_guard(g, camp).unwrap_or(if near {
                 (CAMP_UNSEEN_GUARD_STRENGTH, 0.0)
             } else {
                 (0.0, 0.0)
             });
-            let bodies = if near { CAMP_NEAR_BODIES } else { 0 };
-            let (premium, margin, ranged, bodies) = if pressed {
-                (
-                    CAMP_AGE_PREMIUM,
-                    CAMP_AGE_MARGIN,
-                    CAMP_AGE_SHOOTERS,
-                    bodies.max(CAMP_AGE_BODIES),
-                )
-            } else {
-                (0.0, 1.0, 0, bodies)
-            };
             rows.push(Objective {
                 requirement: ForceNeed {
-                    strength: guard_strength * CAMP_MARGIN * margin,
+                    strength: guard_strength * CAMP_MARGIN,
                     melee: 1,
-                    ranged,
+                    ranged: 0,
                     siege: 0,
-                    bodies,
+                    bodies: if near { CAMP_NEAR_BODIES } else { 0 },
                 },
-                deadline,
                 ..Objective::new(
                     ObjectiveKind::ClearCamp,
                     ObjectiveKey::Camp(camp),
                     camp,
-                    CAMP_VALUE + guard_cost + premium,
+                    CAMP_VALUE + guard_cost,
                     format!("camp at {camp:?}"),
                 )
             });
@@ -165,10 +124,10 @@ impl AdvancedAi {
 
 /// The Destroy row of one hostile force, worth its units and the civilians
 /// it holds.
-fn destroy_row(survey: &Survey, force: &[u32], at: Pos, hostage: f64, taken: f64) -> Objective {
+fn destroy_row(survey: &Survey, force: &[u32], at: Pos, taken: f64) -> Objective {
     let g = survey.g;
     let strength: f64 = force.iter().map(|uid| defending_strength(g, *uid)).sum();
-    let value = force.iter().map(|uid| unit_value(g, *uid)).sum::<f64>() + hostage + taken;
+    let value = force.iter().map(|uid| unit_value(g, *uid)).sum::<f64>() + taken;
     let naval = force.iter().any(|uid| BasicAi::waterborne(g, *uid));
     let land = force.iter().any(|uid| !BasicAi::waterborne(g, *uid));
     // A body in the field falls due when the nearest unit of ours can

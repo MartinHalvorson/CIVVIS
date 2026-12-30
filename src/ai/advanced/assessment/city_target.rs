@@ -61,13 +61,12 @@ impl AdvancedAi {
             // reads its shipped constant.
             let cap = wide_city_target.map_or(cap, |wide| cap.max(wide));
             // On large No-Barbarians boards (e.g. 10p Large Pangaea), adaptive
-            // Science seats expand to ~10 cities and out-research assigned
-            // Science seats clamped at 7-8 by +50 to +115 Science/turn. Raise
-            // the specialized Science cap floor to 10 on large No-Barbarians
-            // planning boards while keeping Barbarian-active and frozen boards
-            // unchanged.
+            // seats expand past 10 cities while handicapped rivals reach 14-18.
+            // Raise the specialized Science cap floor to 13 on large
+            // No-Barbarians planning boards while keeping Barbarian-active and
+            // frozen boards unchanged.
             let cap = if self.large_no_barbarians_planning_game(g) {
-                cap.max(10)
+                cap.max(13)
             } else {
                 cap
             };
@@ -127,19 +126,25 @@ impl AdvancedAi {
         // is founded (~t40–70, before the settling window closes); from that
         // moment the conversion race is live and the narrow target stands.
         // A war-lane game keeps the full +19 by construction.)
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
         let conversion_race_live = g.victory_conditions.religious
             && g.players.iter().any(|player| {
                 player.id != pid && player.alive && player.is_major() && player.religion.is_some()
             });
-        let wide_map = self.wide_map_capacity && !conversion_race_live;
+        // On large No-Barbarians planning boards (e.g. 10p Large Pangaea),
+        // rival religions are founded by turn 35 while games are decided by
+        // Science/Culture scale against 14-18 city rivals. Keep the wide map
+        // horizon open up to 14 cities instead of collapsing to 9->10.
+        let wide_map = self.wide_map_capacity && (!conversion_race_live || large_nobarb);
         let board = LandCount::of(g);
         let map_capacity = if wide_map {
             // Live-bridge pricing: one city per 45 passable tiles, ceiling
-            // twelve. A fresh live mirror knows the world's dimensions but
-            // deliberately carries only revealed terrain, so its counted
-            // passable land is smallest precisely when expansion must begin.
-            // Treat fog as unknown capacity, not proof of a three-city map.
-            // Practical-site checks still stop production when sites run out.
+            // twelve (fourteen on large No-Barbarians planning boards). A fresh
+            // live mirror knows the world's dimensions but deliberately carries
+            // only revealed terrain, so its counted passable land is smallest
+            // precisely when expansion must begin. Treat fog as unknown
+            // capacity, not proof of a three-city map. Practical-site checks
+            // still stop production when sites run out.
             //
             // The floor answers the opening; the fogged MIDDLE game is what
             // `fog_land_capacity` answers, by reading the land share of what
@@ -149,8 +154,9 @@ impl AdvancedAi {
             } else {
                 board.land
             };
+            let wide_cap = if large_nobarb { 14 } else { 12 };
             (2 + land / 45)
-                .clamp(3, 12)
+                .clamp(3, wide_cap)
                 .max(PRODUCTION_CITY_TARGET_FLOOR)
         } else {
             (2 + board.land / 55).clamp(3, 9)
@@ -163,7 +169,13 @@ impl AdvancedAi {
         // See `era_paced_expansion`: an era of the Settler game is forty
         // Online turns, not sixty.
         let city_cadence = g
-            .standard_duration(if self.era_paced_expansion { 60 } else { 90 })
+            .standard_duration(if large_nobarb && wide_map {
+                40
+            } else if self.era_paced_expansion {
+                60
+            } else {
+                90
+            })
             .max(1) as usize;
         // Historical controls keep the old six-city planning ceiling. The
         // production delegation flag is also the compatibility boundary that
@@ -176,9 +188,18 @@ impl AdvancedAi {
         // The deployed wide treatment formerly changed only the late ceiling,
         // leaving the current live opening bound at three cities. Start that
         // plan at the measured six-city floor; ordinary Advanced and the
-        // frozen anchor retain three.
+        // frozen anchor retain three. On large No-Barbarians planning boards,
+        // pair the 14-city ceiling with an 8-city base and 40-standard-turn
+        // cadence so desired cities climbs past 10 from turn 60 Online (11 at
+        // t60, 12 at t80, 13 at t100, 14 at t120) instead of remaining stuck at
+        // 10 until turn 150.
         let city_floor = if wide_map {
-            self.city_target_floor.max(PRODUCTION_CITY_TARGET_FLOOR)
+            let floor = if large_nobarb {
+                PRODUCTION_CITY_TARGET_FLOOR + 2
+            } else {
+                PRODUCTION_CITY_TARGET_FLOOR
+            };
+            self.city_target_floor.max(floor)
         } else {
             self.city_target_floor
         };

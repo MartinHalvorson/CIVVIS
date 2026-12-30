@@ -252,3 +252,71 @@ fn a_science_seat_asks_for_a_research_alliance_at_civil_service() {
     assert_eq!(kind.as_deref(), Some("research"));
     assert_ne!(partner, 1, "never the Science racer");
 }
+
+#[test]
+fn large_no_barbarians_board_prefers_declared_friend_and_frontier_science_loyalty_with_parity() {
+    let mut g = Game::new_full(6, 74, 46, 731_005, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.resource = None;
+    }
+    g.found_city_for(0, (10, 10), None);
+    g.found_city_for(1, (16, 10), None); // Near non-friend (6 tiles)
+    g.found_city_for(2, (34, 10), None); // Far Declared Friend (24 tiles)
+    for pid in 3..6 {
+        g.found_city_for(pid, (10 + ((pid - 3) as i32) * 10, 20), None);
+    }
+    for pid in 0..6 {
+        g.players[pid].gold = 1_000.0;
+        g.players[pid].civics.insert(crate::name!("early_empire"));
+        g.players[pid].civics.insert(crate::name!("civil_service"));
+    }
+    g.current = 0;
+    g.turn = 60;
+    g.at_war.clear();
+    for other in 1..6 {
+        g.record_contact(0, other);
+    }
+    // Keep seat 3 as strongest science so seats 1 and 2 are both eligible.
+    science(&mut g, 3, 200.0);
+    g.players[0].friends_until.insert(2, g.turn + 20);
+    g.players[2].friends_until.insert(0, g.turn + 20);
+
+    let mut ai = science_allies();
+    let plan = science_plan(g.turn);
+    // 1. Declared Friend (seat 2) outranks closer non-friend (seat 1).
+    assert!(
+        ai.culture_seat_ally_nearness(&g, 0, 1) < 180.0,
+        "large No-Barbarians nearness must stay below +180 friendship bonus"
+    );
+    let mut ask_g = g.clone();
+    ai.propose_strategic_alliance(&mut ask_g, 0, &plan, None);
+    assert_eq!(
+        proposed(&ask_g, 0).map(|(to, _)| to),
+        Some(2),
+        "Science seat allies its Declared Friend ahead of a closer non-friend"
+    );
+    // 2. Science settling relaxes strict 40-turn loyalty to Adaptive frontier
+    //    rules on large No-Barbarians planning boards, keeping exact parity
+    //    when frozen or when Barbarians are active.
+    assert!(
+        !ai.science_judges_loyalty(&g),
+        "large No-Barbarians Science seat matches Adaptive frontier loyalty rules"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(frozen.culture_seat_ally_nearness(&g, 0, 1) > 180.0);
+    assert!(frozen.science_judges_loyalty(&g));
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(ai.culture_seat_ally_nearness(&with_barbs, 0, 1) > 180.0);
+    assert!(ai.science_judges_loyalty(&with_barbs));
+}

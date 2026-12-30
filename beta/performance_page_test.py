@@ -1127,7 +1127,7 @@ class ThePage(unittest.TestCase):
         self.assertIn('"https://www.youtube-nocookie.com/embed/" + record.id + "?autoplay=1&rel=0&playsinline=1&loop=1&playlist=" + record.id;', press)
         # A press that asks for a new tab is the link it is.
         self.assertIn("if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button) return;", press)
-        self.assertIn('<a class="perf-poster" id="perf-poster" target="_blank" rel="noreferrer">', PAGE)
+        self.assertIn('<a class="perf-poster" id="perf-poster" aria-label="Play the fastest game on video" target="_blank" rel="noreferrer">', PAGE)
         self.assertIn("poster.href = watch(record);", PAGE)
 
     def test_the_video_then_the_times_with_one_control_over_them(self):
@@ -1141,7 +1141,7 @@ class ThePage(unittest.TestCase):
         for gone in ('id="perf-path-steps"', 'id="perf-spans-plot"', 'id="perf-spans-table"', 'id="perf-batches"', "drawSpans", "drawBatches"):
             self.assertNotIn(gone, PAGE)
         # The page opens on the newest benchmark hour, then the batches.
-        buttons = re.findall(r'<button type="button" data-window="(\w+)" aria-pressed="(\w+)">([^<]+)</button>', PAGE)
+        buttons = re.findall(r'<button type="button" data-window="(\w+)" aria-pressed="(\w+)" title="[^"]+">([^<]+)</button>', PAGE)
         self.assertEqual(buttons, [("hour", "true", "Newest hour"), ("latest", "false", "Newest batch"), ("7", "false", "7 days of batches"),
                                    ("all", "false", "Every batch")])
         self.assertEqual([key for key, _, _ in buttons], ["hour", *performance_page.WINDOWS])
@@ -1336,6 +1336,32 @@ class TheSiteList(unittest.TestCase):
         verify = (BETA / "verify.py").read_text(encoding="utf-8")
         self.assertIn("""    "charts/civvis-performance": b'id="performance-data"',\n""", verify)
         self.assertIn("""    "performance": "charts/civvis-performance",\n""", verify)
+
+    def test_meta_description_and_table_header_tooltips_are_accurate(self):
+        desc = re.search(r'<meta name="description" content="([^"]+)">', PAGE).group(1)
+        self.assertLessEqual(len(desc), 155)
+        self.assertIn("build and test", desc)
+        self.assertNotIn("train", desc)
+        for col in (
+            "Other seats",
+            "Orders",
+            "Deciding",
+            "One in ten faster than",
+            "A walk as one step",
+            "Instructions for the path alone",
+            "Faster than by hand",
+            "Games an hour",
+            "Simulator and throughput",
+            "Games a minute",
+            "The run reaches",
+            "Rented",
+            "Speedup it adds",
+            "Machines",
+            "An hour, list price",
+            "An hour, spot price",
+            "A year, list price",
+        ):
+            self.assertRegex(PAGE, rf'<th scope="col" title="[^"]+">{re.escape(col)}</th>')
 
 
 if __name__ == "__main__":

@@ -23,6 +23,14 @@ def seat(who=1, turn=7, first=True, follow=False):
 
 
 class Receipts(unittest.TestCase):
+    def test_a_turn_may_end_by_itself_only_when_the_mod_let_the_seat_go(self):
+        quiet = seat().replace("presses=1", "presses=0 quiet")
+        self.assertEqual(game.inspect((START + quiet).splitlines(), MODULE, [1], 1)["without_switch"], 1)
+        self.assertEqual(game.inspect((START + seat()).splitlines(), MODULE, [1], 1)["without_switch"], 0)
+        for close in ("presses=0", "presses=1 quiet"):
+            with self.subTest(close=close), self.assertRaises(ValueError):
+                game.inspect((START + seat().replace("presses=1", close)).splitlines(), MODULE, [1], 1)
+
     def test_tactics_come_from_the_loaded_planner(self):
         for choice in ("standard", "experimental"):
             mode = "CIVVIS_SOLO tactics " + choice + "\n"
@@ -35,7 +43,7 @@ class Receipts(unittest.TestCase):
 
     def test_trial_is_isolated_from_a_subscribed_copy(self):
         rounds = START + seat(follow=True) + seat(3, first=False) + seat(1, 8, False) + seat(3, 8, False)
-        expected = dict(module=MODULE, seats=[1, 3], first=7, last=8, turns=4, decisions=5,
+        expected = dict(module=MODULE, seats=[1, 3], first=7, last=8, turns=4, without_switch=0, decisions=5,
                         replans=1, seen=15, reported_applied=10, refused=5,
                         queued=0, queue_applied=0, queue_refused=0, queue_released=0, pace=[])
         with tempfile.TemporaryDirectory() as folder:

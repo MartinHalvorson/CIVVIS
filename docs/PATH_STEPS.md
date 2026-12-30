@@ -4,7 +4,7 @@
 > of individual turns and unit/city decisions. This document explains how
 > [CIVVIS Performance](https://civvis.ai/charts/civvis-performance/#perf-path)
 > tracks the total computational steps and memory footprint of a complete
-> simulated match so AI training runs stay fast.
+> simulated match so AI self-play testing stays fast.
 
 How many steps one game of CIVVIS is, how big that is, and how few steps it
 could be.
