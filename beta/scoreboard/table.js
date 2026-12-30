@@ -235,13 +235,16 @@
     };
     const total = board.columns.reduce((sum, c) => sum + (c.rated || 0), 0);
     const fitted = [...new Map(board.columns.filter((c) => c.self && c.self.fit).map((c) => [c.self.fit, c.self])).values()];
-    const tables = fitted.reduce((sum, f) => sum + (f.tables || 0), 0);
+    // The strategies at Lv 5 and up are rated from games of their own
+    // (`strategy_elo --add-bonus-games`), counted while those levels are listed.
+    const simulated = () => fitted.reduce((sum, f) => sum + (f.tables || 0)
+      + (state.cheat && [...state.levels].some((level) => level > 4) ? f.boosted || 0 : 0), 0);
     // The mods' games are among the ones that rate it, so it says so: until
     // 2026-12-22 it said "against the Firaxis AI alone", of 2,128 games with
     // some 800 against the mods.
     const modded = board.rows.some((r) => r.kind === "mod" && columns.some((key) => ratedIn("firaxis", r, key)));
     const sub = () => (state.play === "self" ? "The stand-in for the Firaxis AI" : "The Firaxis AI") + " at Lv 4 (Prince) is set at 1000. " + (state.play === "self"
-      ? "Across " + count(tables) + (tables === 1 ? " simulated game" : " simulated games") + ", CIVVIS uses each difficulty’s bonuses to model the Firaxis AI. "
+      ? "Across " + count(simulated()) + (simulated() === 1 ? " simulated game" : " simulated games") + ", CIVVIS uses each difficulty’s bonuses to model the Firaxis AI. "
         + "Only the strategies Civilization VI can test are listed."
         + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
           .map((c) => " " + nameOf(c.key) + " uses ratings from the closest setup tested, " + (FITS[c.self.fit] || c.self.fit) + ".").join("")
