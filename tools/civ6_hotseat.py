@@ -1220,6 +1220,10 @@ LARGE_TABLE_PLAYERS = 8
 #: file here (`science.txt` for `moonshot`) plays its genes on top of the rest.
 LANE_FORCE_DIR = DEPLOY_DIR / "lane-force-on"
 LOCAL_FORCE_FILE = Path.home() / ".civvis-live-force-on"
+#: What a package of the planner arms, as `args.environ` of `live_genome`: the checkout's
+#: own lists, which `src/bin/civvis_orders/embedded.rs` compiles in, whatever this host
+#: arms or turns off for its own games.
+PACKAGED_LISTS = {"CIVVIS_WITH_FILE": str(LIVE_FORCE_FILE), lane_force.SWITCH: "1"}
 #: The ladder's mod arms (`civ6_play.TREE_MOD_ARMS_FILE`, the same file from a checkout).
 MOD_ARMS_FILE = DEPLOY_DIR / "live-mod-arms.txt" if FROZEN else play.TREE_MOD_ARMS_FILE
 #: In the run directory: what the seats were armed with, for `--attach`.
@@ -1498,13 +1502,15 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
     log and kept in the run directory (`GENOME_RECORD`); `args.treatments` is
     then the `--with` list for every seat's worker and the mod's keys."""
     cached: dict | None = None
+    # A check of the packaged planner names its lists here (`PACKAGED_LISTS`).
+    environ = getattr(args, "environ", None)
     cache_path = run_dir.parent / GENOME_PROBE_CACHE
     cache_key: str | None = None
     if getattr(args, "genome", "live") == "stock":
         record = {"genome": "stock", "source": "--genome stock", "listed": 0, "hotseat": [],
                   "with": [], "without": [], "forced": [], "dropped": [], "note": ""}
     else:
-        wanted, source = live_treatments()
+        wanted, source = live_treatments(environ)
         if roster:
             wanted = list(dict.fromkeys([*wanted, *roster]))
             source += " + Single Player roster"
@@ -1523,7 +1529,7 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
             wanted = [tag for tag in wanted if tag not in withheld]
             extra = [tag for tag in extra if tag not in withheld]
             source = f"{source} - deploy/large-table-force-off.txt ({len(withheld)})"
-        cache_key = _genome_probe_key(binary, wanted, without)
+        cache_key = _genome_probe_key(binary, wanted, without, environ=environ)
         if cache_key is not None:
             cached = _read_genome_cache(cache_path, cache_key)
         if cached is not None:
@@ -1569,7 +1575,7 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
             lane_logs.append(line)
             log(line)
 
-        record["lane_forced"] = lane_genome(binary, record["with"], record_lane_log)
+        record["lane_forced"] = lane_genome(binary, record["with"], record_lane_log, environ=environ)
         if cache_key is not None and not record["note"]:
             _write_genome_cache(cache_path, cache_key, {
                 "with": record["with"],
