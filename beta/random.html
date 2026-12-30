@@ -9,6 +9,22 @@
 <title>Unreviewed Gen AI Charts · CIVVIS.ai</title>
 <meta name="description" content="Explore preliminary, AI-generated charts of CIVVIS game results, strategy and simulator performance. These charts still need review.">
 <link rel="canonical" href="https://civvis.ai/charts/unreviewed-gen-ai-charts/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Dataset",
+  "name": "CIVVIS Unreviewed Gen AI Charts",
+  "url": "https://civvis.ai/charts/unreviewed-gen-ai-charts/",
+  "description": "Preliminary, AI-generated exploratory charts of CIVVIS Civilization VI game results, early Steam mod tests, and simulator performance awaiting developer review.",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "creator": {
+    "@type": "Organization",
+    "name": "CIVVIS.ai",
+    "url": "https://civvis.ai/home/"
+  }
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
   .reading .intro:not(.read) ~ *, .reading main:not(.read) ~ * { opacity: 0; }
@@ -62,6 +78,7 @@
   }
 
   * { box-sizing: border-box; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   html { background: var(--bg); scrollbar-gutter: stable; }
   body {
     min-width: 0;
@@ -378,6 +395,7 @@
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
     display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    overscroll-behavior: contain;
     border: 1px solid var(--border-strong); border-radius: 8px;
     background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -407,6 +425,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
@@ -426,6 +451,7 @@
   .rnd-from { margin: 0 0 -6px; color: var(--gold); font-size: 11.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
   .rnd-from a { color: inherit; text-decoration: none; border-bottom: 1px solid rgba(215, 182, 106, 0.45); }
   .rnd-from a:hover, .rnd-from a:focus-visible { color: #fff; border-bottom-color: #fff; }
+  .rnd-from a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   /* A table wider than its box, on a phone first of all, is laid out down
      instead of across: a row takes a line, and its figures stand under it,
      each below its column's name (`data-label`). The script that measures
@@ -491,8 +517,12 @@
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
-    .fine > summary, .res-details summary { padding: 7px 0; }
-    .rnd-civs .scr-all { min-height: 36px; }
+    .fine > summary, .res-details summary { padding: 9px 0; }
+    .rnd-from:has(a) { margin: -8px 0 -14px; }
+    .rnd-from a { display: inline-flex; align-items: center; min-height: 36px; border-bottom: 0; text-decoration: underline; text-decoration-color: rgba(215, 182, 106, 0.45); text-underline-offset: 3px; }
+    .rnd-from a:hover, .rnd-from a:focus-visible { text-decoration-color: #fff; }
+    .rnd-toc a { display: flex; align-items: center; min-height: 36px; }
+    .rnd-civs .scr-all, .foot-link { min-height: 36px; }
   }
 
   /* From AI Insights. */
@@ -548,6 +578,9 @@
   @media (max-width: 479px) {
     .rnd-insights .ins-levels button { grid-template-columns: 96px minmax(0, 1fr); padding: 4px 6px; }
     .rnd-insights .ins-level-games { display: none; }
+  }
+  @media (pointer: coarse) {
+    .rnd-insights .ins-play, .rnd-insights .ins-levels button { min-height: 36px; }
   }
   @media (prefers-reduced-motion: reduce) { .rnd-insights .ins-level-bar { transition: none; } }
 
@@ -760,6 +793,7 @@
   .rnd-civs .road-part { align-self: center; color: var(--text); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
   .rnd-civs .is-head .road-part { color: var(--gold); font-size: 11.5px; font-weight: 600; }
   @media (max-width: 520px) { .rnd-civs .road-row { grid-template-columns: 52px repeat(11, minmax(0, 1fr)) 36px; gap: 2px; } .rnd-civs .road-row.is-head { font-size: 10px; } .rnd-civs .road-cell { font-size: 10.5px; } .rnd-civs .road-name small { font-size: 10px; letter-spacing: -0.01em; white-space: nowrap; } .rnd-civs .road-part { font-size: 13px; } .rnd-civs .road-row .is-nine::before { left: -2px; } }
+  @media (max-width: 360px) { .rnd-civs .road-row { grid-template-columns: 48px repeat(10, minmax(0, 1fr)) minmax(18px, 1.3fr) 33px; gap: 1px; } .rnd-civs .road-row.is-head { font-size: 9px; } .rnd-civs .is-head .road-part { font-size: 10px; } .rnd-civs .road-cell { font-size: 9.5px; } .rnd-civs .road-name { font-size: 11.5px; } .rnd-civs .road-name small { font-size: 8.5px; } .rnd-civs .road-part { font-size: 11.5px; } .rnd-civs .road-row .is-nine::before { left: -1px; } }
   .rnd-civs .car-row.is-better, .rnd-civs .sci-row .is-better { --ink: #7fb8f5; }
   .rnd-civs .car-row.is-worse, .rnd-civs .sci-row .is-worse { --ink: #e8906a; }
   .rnd-civs .sci-row { display: grid; grid-template-columns: minmax(130px, 170px) minmax(0, 1fr) 40px minmax(0, 1fr) 40px; gap: 4px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
@@ -778,7 +812,8 @@
   .rnd-civs .wide-top { padding-top: 16px; color: var(--muted); font-size: 11.5px; }
   .rnd-civs .wide-top b { color: var(--text); font-size: 13px; }
   .rnd-civs .wide-top span { grid-column: 2 / -1; }
-  @media (max-width: 520px) { .rnd-civs .wide-top b, .rnd-civs .wide-top span { grid-column: 1 / -1; } .rnd-civs #civ-adding.is-one .sci-row { grid-template-columns: minmax(0, 1fr) 34px; } }
+  @media (max-width: 520px) { .rnd-civs .wide-bar span { min-width: max-content; padding: 0 3px; font-size: 11.5px; box-sizing: border-box; } .rnd-civs .wide-top b, .rnd-civs .wide-top span { grid-column: 1 / -1; } .rnd-civs #civ-adding.is-one .sci-row { grid-template-columns: minmax(0, 1fr) 34px; } }
+  @media (max-width: 360px) { .rnd-civs .wide-bar span { padding: 0 2px; font-size: 10.5px; } }
   .rnd-civs .mod-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 22px 32px; }
   .rnd-civs .mod-name { margin: 0 0 6px; color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.3; }
   .rnd-civs .mod-name small { color: var(--muted); font-size: 11.5px; font-weight: 400; }
@@ -960,7 +995,7 @@
   }
   @media (max-width: 359px) { .rnd-research #res-window-self_play button, .rnd-research #res-window-ai button { padding: 0 4px; font-size: 11.5px; } }
   .rnd-research .res-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  @media (pointer: coarse) { .rnd-research .res-seg button { min-height: 36px; } }
+  @media (pointer: coarse) { .rnd-research .res-seg button { min-height: 36px; min-width: 36px; box-sizing: border-box; } }
   /* The level of Civilization VI's AI: a slider, Lv 4 Prince to Lv 8 Deity
      (operator, 2026-11-22: "should have a lv 1 to lv 8 slider at the top.
      defaults to 8"; 2026-11-23: "ai level in charts can go from lv 4 to lv
@@ -986,6 +1021,7 @@
   .rnd-research #res-level:hover::-webkit-slider-thumb { background: var(--action-hover); }
   .rnd-research #res-level:hover::-moz-range-thumb { background: var(--action-hover); }
   .rnd-research #res-level:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (pointer: coarse) { .rnd-research #res-level { height: 36px; } .rnd-research .res-level > label { line-height: 36px; } }
   .rnd-research .res-level-stops { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .rnd-research .res-level-stops span { display: grid; justify-items: center; color: var(--muted); font-size: 11.5px; line-height: 1.25; cursor: pointer; white-space: nowrap; }
   .rnd-research .res-level-stops span::before { content: ""; width: 1px; height: 4px; margin-bottom: 2px; background: var(--border-strong); }
@@ -1043,6 +1079,7 @@
   .rnd-research .rank-table .is-zero { color: var(--faint); }
   .rnd-research .res-details { margin-top: 10px; }
   .rnd-research .res-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .rnd-research .res-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .rnd-research .res-details .rank-table td:first-child { font-weight: 500; }
   /* The table of spans is a group of six columns per column chart, wider
      than the page: its first column, the turns, stays in view as it scrolls. */
@@ -1196,6 +1233,7 @@
   .rnd-perf .rank-table tr.is-counted td:first-child { box-shadow: inset 2px 0 0 var(--series); padding-left: 8px; }
   .rnd-perf .res-details { margin-top: 10px; }
   .rnd-perf .res-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .rnd-perf .res-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .rnd-perf .res-details .rank-table td:first-child { font-weight: 500; }
   .rnd-perf .perf-says { display: block; color: var(--text); font-weight: 600; }
   .rnd-perf .perf-says:empty { display: none; }
@@ -1271,12 +1309,20 @@
         const fit = () => {
           const menu = folder.lastElementChild;
           menu.style.left = "";
+          menu.style.maxHeight = "";
+          menu.style.overflowY = "";
           const past = menu.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
           const room = folder.getBoundingClientRect().left - 8;
           if (past > 0) menu.style.left = `${-Math.ceil(Math.min(past, Math.max(room, 0)))}px`;
+          const below = window.innerHeight - menu.getBoundingClientRect().top - 10;
+          if (below > 120 && menu.scrollHeight > below) {
+            menu.style.maxHeight = `${Math.floor(below)}px`;
+            menu.style.overflowY = "auto";
+          }
         };
         folder.addEventListener("pointerenter", fit);
         folder.addEventListener("focusin", fit);
+        window.addEventListener("resize", () => { if (folder.classList.contains("is-open")) fit(); });
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
           event.preventDefault();
@@ -1285,6 +1331,11 @@
         });
         document.addEventListener("click", (event) => {
           if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !folder.classList.contains("is-open")) return;
+          folder.classList.remove("is-open");
+          if (folder.contains(document.activeElement)) document.activeElement.blur();
         });
         folder.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;
@@ -1317,7 +1368,7 @@
       </div>
       <!-- The home page's own form, opened by its name: it needs no GitHub
            account, and this page needs no script for it. -->
-      <a class="utility-link" href="../../home/#report">
+      <a class="utility-link" href="../../home/#report" title="File a feature idea or bug report directly — no GitHub account required">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
       </a>
@@ -1360,13 +1411,13 @@
       <div class="ins-insight" id="ins-speed" data-index="When games end, and by which victory">
         <div class="ins-rows-head">
           <h3 class="ins-rows-title" id="ins-speed-rows-title">Half the games are over by turn</h3>
-          <button type="button" class="ins-play" id="ins-speed-play" aria-pressed="false" hidden>Play Lv 5 to Lv 8</button>
+          <button type="button" class="ins-play" id="ins-speed-play" aria-pressed="false" title="Animate the game-length histogram from Lv 5 King through Lv 8 Deity" hidden>Play Lv 5 to Lv 8</button>
         </div>
         <div class="ins-levels" id="ins-speed-levels" role="group" aria-labelledby="ins-speed-rows-title">
-          <button type="button" data-level="5" data-rung="King" aria-pressed="true"><span class="ins-level-name"><b>Lv 5</b>King</span><span class="ins-level-track"><span class="ins-level-bar" data-bar></span><span class="ins-level-turn" data-turn></span></span><span class="ins-level-games" data-games></span></button>
-          <button type="button" data-level="6" data-rung="Emperor" aria-pressed="false"><span class="ins-level-name"><b>Lv 6</b>Emperor</span><span class="ins-level-track"><span class="ins-level-bar" data-bar></span><span class="ins-level-turn" data-turn></span></span><span class="ins-level-games" data-games></span></button>
-          <button type="button" data-level="7" data-rung="Immortal" aria-pressed="false"><span class="ins-level-name"><b>Lv 7</b>Immortal</span><span class="ins-level-track"><span class="ins-level-bar" data-bar></span><span class="ins-level-turn" data-turn></span></span><span class="ins-level-games" data-games></span></button>
-          <button type="button" data-level="8" data-rung="Deity" aria-pressed="false"><span class="ins-level-name"><b>Lv 8</b>Deity</span><span class="ins-level-track"><span class="ins-level-bar" data-bar></span><span class="ins-level-turn" data-turn></span></span><span class="ins-level-games" data-games></span></button>
+          <button type="button" data-level="5" data-rung="King" aria-pressed="true" title="Zero-bonus CIVVIS vs. Lv 5 King Firaxis AI (+16% Sci/Cul/Faith, +40% Prod/Gold, +1 Combat, +20% XP)"><span class="ins-level-name"><b>Lv 5</b>King</span><span class="ins-level-track"><span class="ins-level-bar" data-bar></span><span class="ins-level-turn" data-turn></span></span><span class="ins-level-games" data-games></span></button>
+          <button type="button" data-level="6" data-rung="Emperor" aria-pressed="false" title="Zero-bonus CIVVIS vs. Lv 6 Emperor Firaxis AI (+24% Sci/Cul/Faith, +60% Prod/Gold, +2 Combat, +30% XP, +1 Settler)"><span class="ins-level-name"><b>Lv 6</b>Emperor</span><span class="ins-level-track"><span class="ins-level-bar" data-bar></span><span class="ins-level-turn" data-turn></span></span><span class="ins-level-games" data-games></span></button>
+          <button type="button" data-level="7" data-rung="Immortal" aria-pressed="false" title="Zero-bonus CIVVIS vs. Lv 7 Immortal Firaxis AI (+32% Sci/Cul/Faith, +80% Prod/Gold, +3 Combat, +40% XP, +1 Settler)"><span class="ins-level-name"><b>Lv 7</b>Immortal</span><span class="ins-level-track"><span class="ins-level-bar" data-bar></span><span class="ins-level-turn" data-turn></span></span><span class="ins-level-games" data-games></span></button>
+          <button type="button" data-level="8" data-rung="Deity" aria-pressed="false" title="Zero-bonus CIVVIS vs. Lv 8 Deity Firaxis AI (+40% Sci/Cul/Faith, +100% Prod/Gold, +4 Combat, +50% XP, +2 Settlers)"><span class="ins-level-name"><b>Lv 8</b>Deity</span><span class="ins-level-track"><span class="ins-level-bar" data-bar></span><span class="ins-level-turn" data-turn></span></span><span class="ins-level-games" data-games></span></button>
         </div>
 
         <div class="ins-chart">
@@ -1378,7 +1429,7 @@
               <h3 class="ins-chart-title" id="ins-speed-chart-title" data-say="CIVVIS vs {level} AI">CIVVIS vs Lv 5 King AI</h3>
               <p class="ins-chart-kind">Turn Length and Victory Type Histogram of All Games</p>
             </div>
-            <p class="ins-counted" id="ins-speed-counted"></p>
+            <p class="ins-counted" id="ins-speed-counted" aria-live="polite"></p>
           </header>
           <ul class="ins-legend" id="ins-speed-legend" aria-label="Victory types"></ul>
           <div class="ins-plot" id="ins-speed-plot"></div>
@@ -1496,7 +1547,7 @@
             <summary>How it is counted</summary>
             <p class="rank-note">
               The same games as the chart above. A dot is a leader CIVVIS met in <span id="civ-leaders-fewest"></span> games or more. It attacked us if it did so on our own land within 20 turns of any of the five readings, and was a friend if it was a declared friend or an ally at one of them.
-              A name or a colour is given to a leader clear of the average with every leader here compared at once; the rest may differ by luck. Leaders who attacked or befriended us often before November 20, 2026 did so after it too.
+              A name or a color is given to a leader clear of the average with every leader here compared at once; the rest may differ by luck. Leaders who attacked or befriended us often before November 20, 2026 did so after it too.
               Canada&#8217;s own ability allows it no surprise war.
             </p>
             <div class="civ-gap-wide" id="civ-leaders-figures"></div>
@@ -1548,7 +1599,7 @@
              above the filters. -->
         <section class="res-section" id="civ-mods" aria-labelledby="civ-mods-title" hidden>
           <h3 class="rank-title" id="civ-mods-title">What makes each AI mod hard to beat?</h3>
-          <p class="rank-sub"><b class="civ-gap-says" id="civ-mods-says"></b> 0 is Civilization VI&#8217;s own AI. Orange: harder for CIVVIS. Blue: easier. Bar: 95% range.</p>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-mods-says"></b> 0 is Civ VI&#8217;s AI (standard RomanHoliday&#8217;s AI Rework / RHAI builds add AI bonuses; Fair removes them; CIVVIS here is pre-v13). Orange: harder. Blue: easier. Bar: 95% range.</p>
           <div class="mod-levels" id="civ-mods-levels" hidden>
             <h4 class="mod-name">Effective difficulty of each AI mod (Lv 4&#8211;8) vs. Civilization VI&#8217;s own AI <small>difficulty levels harder, 95% range</small></h4>
             <div id="civ-mods-ladder"></div>
@@ -1557,8 +1608,11 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              Mods written by players, and CIVVIS AI fix, our own, playing all five rivals at Lv 4 to Lv 8. <span id="civ-mods-over"></span> Each is set beside games against Civilization VI&#8217;s own AI at the same level, with the same victories allowed and the same one aimed for.
+              <b>Games &amp; matching.</b> Mods written by players, and CIVVIS AI fix, our own, playing all five rivals at Lv 4 to Lv 8. <span id="civ-mods-over"></span> Each is set beside games against Civilization VI&#8217;s own AI at the same level, with the same victories allowed and the same one aimed for.
               Rivals are those CIVVIS had met. CIVVIS changed over these weeks, and the mods were not all played in the same ones. A mod&#8217;s equivalent level shift is fit across all games &#8212; showing how many Firaxis difficulty levels harder (or easier) that mod plays for CIVVIS.
+            </p>
+            <p class="rank-note">
+              <b>AI-only bonuses &amp; pre-v13 mod builds.</b> Standard RomanHoliday&#8217;s AI Rework (RHAI) builds (v3.2.8 and v5.222 Beta) add extra AI-only bonuses on top of Civ VI&#8217;s difficulty (extra stars on <a href="../elo-rankings/">ELO Rankings</a>); <b>Fair</b> variants remove them. The <b>CIVVIS AI fix</b> row here tested early priority-only builds (before v13+ embedded the full CIVVIS engine); see <a href="../elo-rankings/">ELO Rankings</a> and <a href="../../battle-civvis-ai-in-civ-6/">Battle CIVVIS AI in Civ 6</a> for full-engine ratings.
             </p>
           </details>
         </section>
@@ -1612,13 +1666,13 @@
            the Diplomatic victory either way, every day. The script shows the
            block once the slot holds figures. -->
       <div class="civ-part" id="rnd-civ-part" hidden>
-        <p class="res-counted" id="rnd-civ-counted"></p>
+        <p class="res-counted" id="rnd-civ-counted" aria-live="polite"></p>
         <div class="civ-filters">
           <div class="civ-filter" role="group" aria-labelledby="rnd-civ-f-rivals-name" id="rnd-civ-rivals" hidden>
             <span class="civ-filter-name" id="rnd-civ-f-rivals-name">Opponents</span>
             <div class="civ-seg" id="rnd-civ-f-rivals">
-              <button type="button" data-value="own" aria-pressed="true">Civilization VI&#8217;s AI</button>
-              <button type="button" data-value="mods" aria-pressed="false">AI mods</button>
+              <button type="button" data-value="own" aria-pressed="true" title="Zero-bonus CIVVIS games against Civilization VI’s built-in Firaxis AI">Civilization VI&#8217;s AI</button>
+              <button type="button" data-value="mods" aria-pressed="false" title="Games against AI mods rated on ELO Rankings — standard RomanHoliday&#8217;s AI Rework (RHAI) builds add +1&#9733; extra AI-only bonuses; Fair variants remove them">AI mods</button>
             </div>
           </div>
           <div class="civ-filter" role="group" aria-labelledby="rnd-civ-f-games-name">
@@ -1628,18 +1682,18 @@
           <div class="civ-filter" role="group" aria-labelledby="rnd-civ-f-diplo-name">
             <span class="civ-filter-name" id="rnd-civ-f-diplo-name">Victories allowed</span>
             <div class="civ-seg" id="rnd-civ-f-diplo">
-              <button type="button" data-value="any" aria-pressed="true">All games</button>
-              <button type="button" data-value="on" aria-pressed="false">Every victory</button>
-              <button type="button" data-value="off" aria-pressed="false">Diplomatic off</button>
-              <button type="button" data-value="religion_off" aria-pressed="false">Diplomatic and Religious off</button>
+              <button type="button" data-value="any" aria-pressed="true" title="Include games across all victory rule sets">All games</button>
+              <button type="button" data-value="on" aria-pressed="false" title="Games with all six victory types enabled">Every victory</button>
+              <button type="button" data-value="off" aria-pressed="false" title="Games with Diplomatic victory disabled">Diplomatic off</button>
+              <button type="button" data-value="religion_off" aria-pressed="false" title="Games with Diplomatic and Religious victories disabled">Diplomatic and Religious off</button>
             </div>
           </div>
           <div class="civ-filter" role="group" aria-labelledby="rnd-civ-f-days-name">
             <span class="civ-filter-name" id="rnd-civ-f-days-name">Days</span>
             <div class="civ-seg" id="rnd-civ-f-days">
-              <button type="button" data-value="7" aria-pressed="false">Last 7</button>
-              <button type="button" data-value="30" aria-pressed="false">Last 30</button>
-              <button type="button" data-value="all" aria-pressed="true">All</button>
+              <button type="button" data-value="7" aria-pressed="false" title="Games finished in the last 7 days">Last 7</button>
+              <button type="button" data-value="30" aria-pressed="false" title="Games finished in the last 30 days">Last 30</button>
+              <button type="button" data-value="all" aria-pressed="true" title="All recorded games matching the filters above">All</button>
             </div>
           </div>
         </div>
@@ -1664,7 +1718,7 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note"><b>A row.</b> It cuts the games in two where that parts them most evenly, and is the win rate of the better half less that of the rest, in points. Games are set only against those begun the same week with the same victories on and the same one aimed for, and the differences are averaged by their games. A game that ended before the turn, or has no such figure on record, is not in the row.</p>
-            <p class="rank-note"><b>The ring.</b> The same, set only against games in the same band of cities at turn 100 as well: under 6, 6&#8211;7, 8&#8211;9, 10 or more. It is grey where it could be luck.</p>
+            <p class="rank-note"><b>The ring.</b> The same, set only against games in the same band of cities at turn 100 as well: under 6, 6&#8211;7, 8&#8211;9, 10 or more. It is gray where it could be luck.</p>
             <p class="rank-note"><b>The answer.</b> It names the first row once that stands clear of luck with every row compared at once, and up to three more too close to tell from it. A ring is held to the same.</p>
             <p class="rank-note"><b>What it cannot say.</b> This is not an experiment. A game going well has more of everything, and a figure read later in the game knows more of how it ends. The Days switch does not change this chart.</p>
           </details>
@@ -1735,13 +1789,13 @@
              the games were 2+ behind. -->
         <section class="res-section" id="civ-gap" aria-labelledby="civ-gap-title">
           <h3 class="rank-title" id="civ-gap-title">The early gap, week by week</h3>
-          <p class="rank-sub" id="civ-gap-sub"><b class="civ-gap-says" id="civ-gap-says">Is CIVVIS closing on the best rival?</b> By the Monday each week began. Beside a name, its first and last point; grey could be luck, or other kinds of games. Thin bar: 95% range.</p>
+          <p class="rank-sub" id="civ-gap-sub"><b class="civ-gap-says" id="civ-gap-says">Is CIVVIS closing on the best rival?</b> By the Monday each week began. Beside a name, its first and last point; gray could be luck, or other kinds of games. Thin bar: 95% range.</p>
           <div class="civ-gap-grid" id="civ-gap-grid"></div>
           <p class="civ-none" id="civ-gap-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note"><b>A week</b> of under ten games joins the week before it on a line, and still under ten is a faint dot off it; the table has every week apart. The Days switch does not change this chart.</p>
-            <p class="rank-note"><b>A change</b> is grey inside its 95% margin, or when games with the same victories allowed and the same one aimed for do not show it. Of the rest, expect about one in twenty lines by luck alone. A count, or a share pooled over the week, has no range and is in plain type.</p>
+            <p class="rank-note"><b>A change</b> is gray inside its 95% margin, or when games with the same victories allowed and the same one aimed for do not show it. Of the rest, expect about one in twenty lines by luck alone. A count, or a share pooled over the week, has no range and is in plain type.</p>
             <p class="rank-note"><b>Cities and science.</b> Read at the start of the turn, against the best of any rival we had met. Science is shown apart for the games aiming for a Science victory.</p>
             <p class="rank-note"><b>Invaded.</b> The first turn another civilization&#8217;s unit attacks a city or district of ours, or a unit of ours with either of them on our land. Barbarians and city-states do not count.</p>
             <p class="rank-note"><b>Housing-capped or short of Amenities.</b> The share of our cities at turn 100 whose growth Housing slows, or with fewer Amenities than they need.</p>
@@ -1876,7 +1930,7 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              A game counts in the week it began, under the Victories allowed switch, as a day&#8217;s share of the week&#8217;s days on record (the newest week is still being played). A victory gets a panel once a game aimed for it in the last two weeks. Only six-player games under the Rivals switch count. A week of fewer than ten games in all is a faint dot off the line. The Days switch does not change this chart.
+              A game counts in the week it began, under the Victories allowed switch, as a day&#8217;s share of the week&#8217;s days on record (the newest week is still being played). A victory gets a panel once a game aimed for it in the last two weeks. Only six-player games under the Opponents switch count. A week of fewer than ten games in all is a faint dot off the line. The Days switch does not change this chart.
               Testing one AI rule takes about a hundred games with it on and a hundred with it off: at five a day, forty days.
             </p>
             <div class="civ-gap-wide" id="civ-volume-figures"></div>
@@ -1906,7 +1960,7 @@
             <summary>How it is counted</summary>
             <p class="rank-note">
               Our cities are those held at turn 100; a game with no record there is left out. The bars pool every week, and one over fewer than ten games is faint.
-              Citizens a city stay near six at every count (Deity, November 16 to December 4), so it is the cities that grow the economy.
+              Citizens per city stay near six at every count (Deity, November 16 to December 4), so it is the cities that grow the economy.
               A week of under ten games joins the week before it on a line; the table has every week apart. The Days switch does not change this chart.
             </p>
             <div class="civ-gap-wide" id="civ-cities-figures"></div>
@@ -1958,7 +2012,7 @@
             <p class="rank-note"><b>On minus off.</b> Computed within each matching setup (target victory and allowed victories), then averaged weighted by game count. A rule built for one victory is evaluated on games aiming for that victory alone. Each row requires at least ten comparable games on each side.</p>
             <p class="rank-note"><b>Invaded</b> by another civilization before turn 100. At Deity such a game is won about a third as often (4% against 12% over 1,781 games to December 22, 2026), so a rule that deters invasions shows up here long before it can in games won.</p>
             <p class="rank-note"><b>The verdict</b> flags a rule as winning more or less (or invaded more or less) once its 95% range clears zero. A test can stop once the rule can no longer be worth +8 percentage points of win rate; until then it estimates how many more games each side needs to rule that out.</p>
-            <p class="rank-note"><b>The table.</b> Each pair is off / on, whatever victory the games aimed for. The Rivals, level and Victories allowed switches change it; Days does not.</p>
+            <p class="rank-note"><b>The table.</b> Each pair is off / on, whatever victory the games aimed for. The Opponents, level and Victories allowed switches change it; Days does not.</p>
             <div class="civ-gap-wide" id="civ-screens-figures"></div>
           </details>
         </section>
@@ -2005,26 +2059,26 @@
           <div class="res-control" role="group" aria-label="Games against the AI counted">
             <span>Games vs AI</span>
             <div class="res-seg" id="res-window-ai">
-              <button type="button" data-window="7" aria-pressed="false">Last 7 days</button>
-              <button type="button" data-window="30" aria-pressed="true">Last 30 days</button>
-              <button type="button" data-window="all" aria-pressed="false">Every game</button>
+              <button type="button" title="Civilization VI games against this AI level from the last 7 days" data-window="7" aria-pressed="false">Last 7 days</button>
+              <button type="button" title="Civilization VI games against this AI level from the last 30 days" data-window="30" aria-pressed="true">Last 30 days</button>
+              <button type="button" title="All recorded Civilization VI games against this AI level" data-window="all" aria-pressed="false">Every game</button>
             </div>
           </div>
           <div class="res-control" role="group" aria-label="Self-play games counted">
             <span>Self-play games</span>
             <div class="res-seg" id="res-window-self_play">
-              <button type="button" data-window="1" aria-pressed="false"><span class="res-wide">Last </span>1 day</button>
-              <button type="button" data-window="3" aria-pressed="false"><span class="res-wide">Last </span>3 days</button>
-              <button type="button" data-window="7" aria-pressed="true"><span class="res-wide">Last </span>7 days</button>
-              <button type="button" data-window="30" aria-pressed="false"><span class="res-wide">Last </span>30 days</button>
-              <button type="button" data-window="all" aria-pressed="false">All</button>
+              <button type="button" title="Self-play games from the last 24 hours" data-window="1" aria-pressed="false"><span class="res-wide">Last </span>1 day</button>
+              <button type="button" title="Self-play games from the last 3 days" data-window="3" aria-pressed="false"><span class="res-wide">Last </span>3 days</button>
+              <button type="button" title="Self-play games from the last 7 days" data-window="7" aria-pressed="true"><span class="res-wide">Last </span>7 days</button>
+              <button type="button" title="Self-play games from the last 30 days" data-window="30" aria-pressed="false"><span class="res-wide">Last </span>30 days</button>
+              <button type="button" title="All recorded self-play games" data-window="all" aria-pressed="false">All</button>
             </div>
           </div>
           <div class="res-control" role="group" aria-label="Turns per span">
             <span>Span</span>
             <div class="res-seg" id="res-span">
-              <button type="button" data-span="5" aria-pressed="true">5 turns</button>
-              <button type="button" data-span="10" aria-pressed="false">10 turns</button>
+              <button type="button" title="Group game finish turns into 5-turn bars" data-span="5" aria-pressed="true">5 turns</button>
+              <button type="button" title="Group game finish turns into 10-turn bars" data-span="10" aria-pressed="false">10 turns</button>
             </div>
           </div>
         </header>
@@ -2039,7 +2093,7 @@
           <ul class="res-legend">
             <li><span class="res-linekey" style="background: var(--text)"></span>CIVVIS won</li>
             <li><span class="res-linekey is-dashed"></span><span data-say="{level} AI won">Lv 8 Deity AI won</span></li>
-            <li><span class="res-linekey is-wash" style="border-color: var(--muted); background: rgba(147, 163, 181, 0.16)"></span>CIVVIS self-play (in the victory&#8217;s colour)</li>
+            <li><span class="res-linekey is-wash" style="border-color: var(--muted); background: rgba(147, 163, 181, 0.16)"></span>CIVVIS self-play (in the victory&#8217;s color)</li>
           </ul>
           <div class="res-timing" id="res-timing"></div>
         </section>
@@ -2049,11 +2103,11 @@
           <div class="res-scroll">
             <table class="rank-table" id="res-summary">
               <thead>
-                <tr><th></th><th class="is-group" colspan="6" data-say="CIVVIS vs {level} AI">CIVVIS vs Lv 8 Deity AI</th><th class="is-group" colspan="4">CIVVIS self-play</th></tr>
+                <tr><th scope="col"></th><th class="is-group" colspan="6" scope="colgroup" data-say="CIVVIS vs {level} AI" title="Real Civilization VI games pitting zero-bonus CIVVIS against Firaxis AI at the selected difficulty">CIVVIS vs Lv 8 Deity AI</th><th class="is-group" colspan="4" scope="colgroup" title="Fast simulator games where CIVVIS strategies play against one another with zero bonuses">CIVVIS self-play</th></tr>
                 <tr>
-                  <th scope="col">Victory</th>
-                  <th scope="col">Games</th><th scope="col">Share</th><th scope="col" data-say="{rung} AI won">Deity AI won</th><th scope="col">Median turn</th><th scope="col">CIVVIS won</th><th scope="col">Median turn</th>
-                  <th scope="col">Games</th><th scope="col">Share</th><th scope="col">Median turn</th><th scope="col">Busiest span</th>
+                  <th scope="col" title="Victory condition that ended the game">Victory</th>
+                  <th scope="col" title="Total real Civ VI games ending in this victory">Games</th><th scope="col" title="Percentage of real Civ VI games ending in this victory">Share</th><th scope="col" data-say="{rung} AI won" title="Games won by the Firaxis AI opponent via this victory">Deity AI won</th><th scope="col" title="Median turn when Firaxis AI achieved this victory">Median turn</th><th scope="col" title="Games won by zero-bonus CIVVIS via this victory">CIVVIS won</th><th scope="col" title="Median turn when CIVVIS achieved this victory">Median turn</th>
+                  <th scope="col" title="Total simulator self-play games ending in this victory">Games</th><th scope="col" title="Percentage of simulator self-play games ending in this victory">Share</th><th scope="col" title="Median turn when self-play games ended via this victory">Median turn</th><th scope="col" title="Turn range where most self-play finishes for this victory occurred">Busiest span</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -2100,8 +2154,8 @@
           <div class="res-scroll">
             <table class="rank-table" id="elo-levels-table" aria-labelledby="elo-levels-title">
               <thead>
-                <tr><th scope="col" rowspan="2">Level</th><th scope="col" rowspan="2">Strategy</th><th scope="colgroup" colspan="2" class="is-group">Every victory allowed</th><th scope="colgroup" colspan="2" class="is-group">Diplomatic victory off</th></tr>
-                <tr><th scope="col">Real</th><th scope="col">Simulated</th><th scope="col">Real</th><th scope="col">Simulated</th></tr>
+                <tr><th scope="col" rowspan="2" title="Opponent difficulty level and AI bonuses tested">Level</th><th scope="col" rowspan="2" title="CIVVIS strategy or opponent evaluated">Strategy</th><th scope="colgroup" colspan="2" title="Matches with every Civilization VI victory condition enabled" class="is-group">Every victory allowed</th><th scope="colgroup" colspan="2" title="Matches with Diplomatic Victory turned off" class="is-group">Diplomatic victory off</th></tr>
+                <tr><th scope="col" title="Win rate measured in real Civilization VI games">Real</th><th scope="col" title="Win rate predicted or measured in the CIVVIS simulator">Simulated</th><th scope="col" title="Win rate measured in real Civilization VI games without Diplomatic Victory">Real</th><th scope="col" title="Win rate predicted or measured in the simulator without Diplomatic Victory">Simulated</th></tr>
               </thead>
               <tbody></tbody>
             </table>
@@ -2187,21 +2241,21 @@
           <div class="res-control" role="group" aria-label="Games counted">
             <span>Games</span>
             <div class="res-seg" id="rnd-perf-window">
-              <button type="button" data-window="hour" aria-pressed="true">Newest hour</button>
-              <button type="button" data-window="latest" aria-pressed="false">Newest batch</button>
-              <button type="button" data-window="7" aria-pressed="false">7 days of batches</button>
-              <button type="button" data-window="all" aria-pressed="false">Every batch</button>
+              <button type="button" title="Games from the latest 1-hour self-play speed benchmark on the newest build" data-window="hour" aria-pressed="true">Newest hour</button>
+              <button type="button" title="Games from the most recent completed tournament batch" data-window="latest" aria-pressed="false">Newest batch</button>
+              <button type="button" title="Self-play tournament batches completed across the last 7 days" data-window="7" aria-pressed="false">7 days of batches</button>
+              <button type="button" title="Every recorded self-play tournament batch" data-window="all" aria-pressed="false">Every batch</button>
             </div>
           </div>
         </div>
-        <p class="res-counted" id="rnd-perf-counted"></p>
+        <p class="res-counted" id="rnd-perf-counted" aria-live="polite"></p>
         <div class="res-plot" id="perf-spans-plot"></div>
         <p class="perf-tail" id="perf-tail" hidden></p>
         <details class="res-details">
           <summary>Every span of time as a table</summary>
           <div class="res-scroll">
             <table class="rank-table" id="perf-spans-table">
-              <thead><tr><th scope="col">Game time</th><th scope="col">Games</th><th scope="col">Share</th><th scope="col">Share so far</th></tr></thead>
+              <thead><tr><th scope="col" title="Wall-clock duration bucket for one simulated game">Game time</th><th scope="col" title="Number of games that finished inside this duration bucket">Games</th><th scope="col" title="Percentage of all measured games in this bucket">Share</th><th scope="col" title="Cumulative percentage of games finishing at or faster than this bucket">Share so far</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -2211,7 +2265,7 @@
           <div class="rank-note">
             <p>
               A time is one game&#8217;s wall-clock seconds, start to victory, in the simulator with nothing drawn.
-              Games are played side by side on one MacBook Pro (M5 Max), seven at once in a batch and one to a worker in an hour, so a time moves with the machine&#8217;s load as well as with the code.
+              Games run concurrently on one MacBook Pro (M5 Max) &#8212; seven at a time in a tournament batch and one per core worker during a benchmark hour &#8212; so wall-clock times reflect both code speed and machine load.
             </p>
             <p id="rnd-spans-note"></p>
           </div>
@@ -2236,9 +2290,9 @@
           <table class="rank-table" id="perf-batches-table">
             <thead>
               <tr>
-                <th scope="col">Began</th><th scope="col">Build</th><th scope="col">Games</th>
-                <th scope="col">p1</th><th scope="col">p10</th><th scope="col">p50</th><th scope="col">p90</th><th scope="col">p99</th>
-                <th scope="col">Fastest</th><th scope="col">Median</th><th scope="col">A turn</th>
+                <th scope="col" title="UTC date and time this self-play batch began">Began</th><th scope="col" title="Git commit revision benchmarked">Build</th><th scope="col" title="Total simulated games completed in this batch">Games</th>
+                <th scope="col" title="1st percentile: fastest 1% of games finished within this time">p1</th><th scope="col" title="10th percentile: fastest 10% of games finished within this time">p10</th><th scope="col" title="50th percentile (median): half of all games finished faster than this">p50</th><th scope="col" title="90th percentile: 90% of games finished within this time">p90</th><th scope="col" title="99th percentile: 99% of games finished within this time (slowest tail)">p99</th>
+                <th scope="col" title="Fastest single game duration recorded in the batch">Fastest</th><th scope="col" title="Median turn count to victory in the batch">Median</th><th scope="col" title="Median wall-clock time per simulated turn">A turn</th>
               </tr>
             </thead>
             <tbody></tbody>
@@ -2249,7 +2303,7 @@
           <div class="rank-note">
             <p>
               A time is one game&#8217;s wall-clock seconds, start to victory, in the simulator with nothing drawn.
-              Games are played side by side on one MacBook Pro (M5 Max), seven at once in a batch and one to a worker in an hour, so a time moves with the machine&#8217;s load as well as with the code.
+              Games run concurrently on one MacBook Pro (M5 Max) &#8212; seven at a time in a tournament batch and one per core worker during a benchmark hour &#8212; so wall-clock times reflect both code speed and machine load.
               In the chart of batches the darker band holds eight games in ten, and the lighter band all but the fastest and the slowest one in a hundred.
               Its scale goes by multiples, so the same drop anywhere on it is the same share of the time saved.
               After the last batch a point is one full benchmark hour, the middle one of its day. An hour keeps three percentiles, and its time a turn is its median time over its median length.
@@ -2394,7 +2448,19 @@
         box.classList.add("is-stacked");
       }
     };
-    const resized = new ResizeObserver((entries) => fit(entries.filter(({ target, contentRect }) => widths.get(target) !== contentRect.width && widths.set(target, contentRect.width)).map((one) => one.target)));
+    const queued = new Set();
+    let frame = 0;
+    const defer = (boxes) => {
+      for (const box of boxes) if (box) queued.add(box);
+      if (!queued.size || frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const batch = [...queued];
+        queued.clear();
+        fit(batch);
+      });
+    };
+    const resized = new ResizeObserver((entries) => defer(entries.filter(({ target, contentRect }) => widths.get(target) !== contentRect.width && widths.set(target, contentRect.width)).map((one) => one.target)));
     const refilled = new MutationObserver((records) => fit(records.map((one) => one.target.closest(".rnd-fit"))));
     document.addEventListener("toggle", () => fit([...waiting].filter((box) => !shut(box))), true);
     for (const box of document.querySelectorAll(".civ-gap-wide, .res-scroll")) {
@@ -3075,6 +3141,7 @@
         const button = el("button", "", thing(one)[0].toUpperCase() + thing(one).slice(1));
         button.type = "button";
         button.dataset.value = one.name;
+        button.title = "Show the AI rules that add the most " + thing(one) + " and how each affects win rate";
         button.addEventListener("click", () => open(one));
         return button;
       }));
@@ -3116,11 +3183,19 @@
     const ALLOWED = { on: "every victory allowed", off: "Diplomatic victory off", religion_off: "Diplomatic and Religious victories off" };
     const allowed = (r) => pick.diplo === "any" || (bothOff(r) ? "religion_off" : r[DIPLO] === 1 ? "on" : r[DIPLO] === 0 ? "off" : "") === pick.diplo;
     // The game picker: Deity first, down to Prince, then self-play.
+    const LEVEL_TIPS = {
+      8: "Lv 8 Deity \u2014 Civ VI AI gets +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers (CIVVIS plays with zero AI bonuses)",
+      7: "Lv 7 Immortal \u2014 Civ VI AI gets +32% Science/Culture/Faith, +80% Production/Gold, +3 Combat Strength, +40% unit XP, +3 Warriors, +2 Builders, +1 Settler (CIVVIS plays with zero AI bonuses)",
+      6: "Lv 6 Emperor \u2014 Civ VI AI gets +24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +30% unit XP, +2 Warriors, +1 Builder, +1 Settler (CIVVIS plays with zero AI bonuses)",
+      5: "Lv 5 King \u2014 Civ VI AI gets +16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +20% unit XP, +1 Warrior, +1 Builder (CIVVIS plays with zero AI bonuses)",
+      4: "Lv 4 Prince \u2014 base Civ VI Prince rules (built-in AI gets +8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP; CIVVIS adds none)",
+    };
     const gamesBox = document.getElementById("rnd-civ-f-games");
     for (const lv of levels) {
       const b = el("button", "", "Lv " + lv + (lv === 8 ? " Deity" : ""));
       b.type = "button";
       b.dataset.value = String(lv);
+      if (LEVEL_TIPS[lv]) b.title = LEVEL_TIPS[lv];
       gamesBox.append(b);
     }
     const isoDay = (iso) => Date.UTC(...String(iso).split("-").map((v, i) => Number(v) - (i === 1 ? 1 : 0))) / 864e5;
@@ -6784,18 +6859,25 @@
       const head = table.querySelector("thead"), rows = table.querySelector("tbody");
       head.replaceChildren(); rows.replaceChildren();
       const group = el("tr");
-      group.append(el("th"));
+      const blankTh = el("th");
+      blankTh.scope = "col";
+      group.append(blankTh);
       const cols = el("tr");
-      cols.append(el("th", "", "Turns"));
+      const turnsTh = el("th", "", "Turns");
+      turnsTh.scope = "col";
+      cols.append(turnsTh);
       const bins = {};
       for (const chart of CHARTS) {
         const th = el("th", "is-group", worded(chart.label));
+        th.scope = "colgroup";
         th.colSpan = VICTORIES.length;
         group.append(th);
         const w = win(chart.kind);
         bins[chart.id] = {};
         for (const v of VICTORIES) {
-          cols.append(el("th", "", NAMES[v]));
+          const vTh = el("th", "", NAMES[v]);
+          vTh.scope = "col";
+          cols.append(vTh);
           bins[chart.id][v] = binned(sided(w && w.victories ? w.victories[v] : null, chart.side), state.span);
         }
       }

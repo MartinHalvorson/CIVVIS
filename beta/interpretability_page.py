@@ -19,7 +19,7 @@ can be read, and the page reads it from both ends:
 
 - **top down, one turn in order**: every step `AdvancedAi::take_turn_inner`
   calls, in source order, as `tools/codemap.py --turn` reads them off
-  `src/ai/advanced.rs`, each sorted by what its name says it does (`KINDS`).
+  `src/ai/advanced/empire_turn.rs`, each sorted by what its name says it does (`KINDS`).
   With it the size of the code: the shipping Rust under `src/ai`, tests left
   out.
 - **the plan through a game**: what the seats of the newest finished
@@ -593,7 +593,9 @@ def batch_plans(directory: pathlib.Path) -> dict | None:
                             build = {}
                     commit = commit or str((build if isinstance(build, dict) else {}).get("commit") or "")
                     continue
-                if row.get("kind") != "game" or (row.get("seed"), row.get("seat")) in seen:
+                # A row that names its table sat at the ten-seat CPL one, where a
+                # seat's chance is not the one in six these pages speak of.
+                if row.get("kind") != "game" or row.get("table") or (row.get("seed"), row.get("seat")) in seen:
                     continue
                 spans = seat_spans(row)
                 if spans is None:

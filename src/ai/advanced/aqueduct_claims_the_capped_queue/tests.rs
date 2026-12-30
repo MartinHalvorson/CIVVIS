@@ -635,3 +635,87 @@ fn capped_aqueduct_skips_near_done_head_and_keeps_frozen_parity() {
         "frozen rival chair preserves pre-fix Aqueduct selection"
     );
 }
+
+#[test]
+fn large_no_barbarians_board_arms_capped_aqueduct_with_parity() {
+    let mut g = Game::new_full(6, 74, 46, 936_229, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    let mut city_opt = None;
+    let mut sites: Vec<Pos> = g
+        .map
+        .tiles
+        .iter()
+        .filter(|(_, tile)| !g.rules.is_water(tile))
+        .map(|(pos, _)| *pos)
+        .collect();
+    sites.sort();
+    for tech in [
+        "pottery",
+        "the_wheel",
+        "engineering",
+        "masonry",
+        "bronze_working",
+    ] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    let aqueduct = BasicAi::civ_district(&g, 0, "aqueduct");
+    for site in sites {
+        let mut trial = g.clone();
+        let cid = trial.place_city(0, site, None);
+        if let Some(pos) = trial.district_sites(cid, aqueduct).into_iter().find(|pos| {
+            trial.can_produce(
+                0,
+                cid,
+                &Item::District {
+                    district: aqueduct,
+                    pos: *pos,
+                },
+            )
+        }) {
+            let item = Item::District {
+                district: aqueduct,
+                pos,
+            };
+            let city = trial.cities.get_mut(&cid).unwrap();
+            city.buildings.push(crate::name!("granary"));
+            city.queue.clear();
+            city.production_progress
+                .insert(Game::item_progress_key(&item), 40.0);
+            let housing = trial.city_housing(&trial.cities[&cid]);
+            trial.cities.get_mut(&cid).unwrap().pop =
+                (housing.ceil() as i32).max(CAPPED_AQUEDUCT_MIN_POP);
+            trial.turn = trial.standard_duration(60);
+            city_opt = Some((trial, cid));
+            break;
+        }
+    }
+    let (board, cid) = city_opt.expect("fixture: large No-Barbarians capped Aqueduct site");
+    let planning = AdvancedAi::new();
+    assert!(!planning.aqueduct_claims_the_capped_queue);
+    let plan = planning.assess(&board, 0);
+    assert!(
+        planning
+            .capped_aqueduct_item(&board, 0, cid, &plan)
+            .is_some(),
+        "large No-Barbarians planning seat auto-arms capped Aqueduct claim"
+    );
+
+    let mut frozen = planning.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.capped_aqueduct_item(&board, 0, cid, &plan).is_none(),
+        "frozen rival keeps explicit opt-in parity"
+    );
+
+    let mut with_barbs = board.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        planning
+            .capped_aqueduct_item(&with_barbs, 0, cid, &plan)
+            .is_none(),
+        "Barbarian-active board keeps explicit opt-in parity"
+    );
+}

@@ -839,12 +839,18 @@ const DIRS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
 const ERA_NAMES = ["ancient", "classical", "medieval", "renaissance",
                    "industrial", "modern", "atomic", "information", "future"];
 const VICTORY_TRACKS = [
-  { id:"science", label:"Science", icon:"🔬", color:"#76cde4" },
-  { id:"culture", label:"Culture", icon:"🎭", color:"#c49be8" },
-  { id:"religious", label:"Religion", icon:"✦", color:"#eee7cf" },
-  { id:"diplomatic", label:"Diplomacy", icon:"⚜", color:"#8dd6b1" },
-  { id:"domination", label:"Domination", icon:"⚔", color:"#f2a09b" },
-  { id:"score", label:"Score", icon:"♛", color:"#f0d28c" },
+  { id:"science", label:"Science", icon:"🔬", color:"#76cde4",
+    tip:"Science Victory: complete Earth Satellite, Moon Landing, Mars Colony, and the Exoplanet Expedition space race projects" },
+  { id:"culture", label:"Culture", icon:"🎭", color:"#c49be8",
+    tip:"Culture Victory: attract more visiting foreign tourists than every other civilization’s domestic tourists" },
+  { id:"religious", label:"Religion", icon:"✦", color:"#eee7cf",
+    tip:"Religious Victory: convert over half of the cities in every living civilization to your founded religion" },
+  { id:"diplomatic", label:"Diplomacy", icon:"⚜", color:"#8dd6b1",
+    tip:"Diplomatic Victory: reach 20 Diplomatic Victory points through World Congress votes, competitions, and diplomatic wonders" },
+  { id:"domination", label:"Domination", icon:"⚔", color:"#f2a09b",
+    tip:"Domination Victory: control the original capital of every civilization in the game" },
+  { id:"score", label:"Score", icon:"♛", color:"#f0d28c",
+    tip:"Score Victory: highest empire score if nobody achieves another victory before the turn limit" },
 ];
 // ---------------------------------------------------------------- state
 let state = null, sel = null, selCity = null, RULES = null;
@@ -1885,6 +1891,24 @@ function clampMapAreaInsets(insets, width, height) {
   }
   return out;
 }
+// The ground a result card may stand on: the map, less the standings and the
+// tracker where a map area set by hand runs under them. A phone's, or a window
+// so short that they leave less than a card can be read in, is all of it.
+const RESULT_ROOM_MIN = 320;
+function syncResultRoom(insets, width, height) {
+  const card = document.getElementById("winner");
+  if (!card) return;
+  const open = MAP_AREA.auto ? null : uncoveredMapBox(area.getBoundingClientRect(), width, height);
+  let left = Math.max(insets.left, open ? open.left : 0), top = Math.max(insets.top, open ? open.top : 0);
+  let right = width - Math.max(insets.right, open ? width - open.right : 0);
+  let bottom = height - Math.max(insets.bottom, open ? height - open.bottom : 0);
+  if (right - left < Math.min(RESULT_ROOM_MIN, width) || bottom - top < Math.min(RESULT_ROOM_MIN, height))
+    [left, top, right, bottom] = [0, 0, width, height];
+  setCssProp(card.style, "--result-x", `${Math.round((left + right) / 2)}px`);
+  setCssProp(card.style, "--result-y", `${Math.round((top + bottom) / 2)}px`);
+  setCssProp(card.style, "--result-width", `${Math.floor(right - left)}px`);
+  setCssProp(card.style, "--result-height", `${Math.floor(bottom - top)}px`);
+}
 // Put the canvas where the map area says and republish its geometry for the
 // renderers. Returns true when the viewport actually moved or changed size.
 function syncMapViewport() {
@@ -1903,6 +1927,7 @@ function syncMapViewport() {
   setCssProp(style, "--map-area-left", `${left}px`); setCssProp(style, "--map-area-top", `${top}px`);
   setCssProp(style, "--map-area-right", `${right}px`); setCssProp(style, "--map-area-bottom", `${bottom}px`);
   setCssProp(style, "--map-area-width", `${viewWidth}px`); setCssProp(style, "--map-area-height", `${viewHeight}px`);
+  syncResultRoom(insets, width, height);
   const insetOn = left > 0 || top > 0 || right > 0 || bottom > 0;
   if (document.body.classList.contains("map-area-inset") !== insetOn) document.body.classList.toggle("map-area-inset", insetOn);
   // The backing store belongs to the viewport rather than to the container
@@ -2322,6 +2347,7 @@ const HUD_SORT_STORAGE_KEY = "civvis-player-hud-sort-v1";
 const HUD_COLUMN_LAYOUT_STORAGE_KEY = "civvis-hud-column-layout-v1";
 const playerHudColumnWidths = new Map(PLAYER_HUD_COLUMNS.map(c => [c.key, c.width]));
 let playerHudColumnOrder = PLAYER_HUD_COLUMNS.map(column => column.key);
+let playerHudPerformanceOnly = false;
 // The columns a fresh viewer starts without: the live Elo delta is a second
 // reading of the odds beside it, the AI's plan gives way to the closest victory
 // beside it, and the cities' loyalty, housing, food and both happiness readings
@@ -2358,6 +2384,7 @@ try {
 } catch (_) {}
 try {
   const saved = JSON.parse(localStorage.getItem(HUD_COLUMN_LAYOUT_STORAGE_KEY) || "{}");
+  playerHudPerformanceOnly = saved.performanceOnly === true;
   // A layout saved before Closest victory existed takes that change of
   // default with it — the new column right after Plan, and Plan checked out —
   // rather than keeping Plan and gaining the column at the far end.
@@ -2459,6 +2486,7 @@ function savePlayerHudColumnLayout() {
   try {
     localStorage.setItem(HUD_COLUMN_LAYOUT_STORAGE_KEY, JSON.stringify({
       order: playerHudColumnOrder,
+      performanceOnly: playerHudPerformanceOnly,
       hidden: [...playerHudHiddenColumns],
       min: Object.fromEntries(playerHudColumnMinPx),
       age_after_closest: true, wellbeing_off: true,
@@ -3326,6 +3354,8 @@ function resetPlayerHudColumns(persist = true) {
   for (const column of PLAYER_HUD_COLUMNS)
     playerHudColumnWidths.set(column.key, column.width);
   playerHudColumnOrder = PLAYER_HUD_COLUMNS.map(column => column.key);
+  playerHudPerformanceOnly = false;
+  gameEloSeats.clear();
   playerHudHiddenColumns = new Set(PLAYER_HUD_DEFAULT_HIDDEN_COLUMNS);
   playerHudColumnMinPx.clear();
   syncPlayerHudColumns();
@@ -3521,6 +3551,9 @@ function setPlayerHudColumnVisible(key, visible) {
 }
 
 function renderHudColumnList() {
+  const source = playerHudPerformanceOnly ? "performance" : "forecast";
+  const radio = document.querySelector(`#game-elo-source input[value="${source}"]`);
+  if (radio) radio.checked = true;
   const list = document.getElementById("hud-column-list");
   if (!list) return;
   list.innerHTML = playerHudColumnOrder.map(key => {
@@ -9231,16 +9264,18 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
   if (newWorld) void adoptWorldRules(st);
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
-  // Watch as hands over the same position. Keep the averages only if
-  // the new view can see everything the old one could. Newly visible
-  // seats get their own first reading in updateGameElo.
-  const watchSameBoard = !newWorld && viewChanging && st.spectate &&
-    st.turn === state.turn && (!viewChanged || st.view_player === null);
-  // In global view the side panel's player follows the acting major.
-  // That can change several times in one turn without changing our view.
-  updateGameElo(st, newWorld || st.game_speed !== state.game_speed ||
-    (!watchSameBoard && (viewChanged || st.spectate !== state.spectate)) ||
-    (!st.spectate && st.player !== state.player));
+  // Once requested, keep this game's averages while comparing the two
+  // readings. A viewer who stays on Forecast pays no sampling cost.
+  if (!playerHudPerformanceOnly && newWorld) gameEloSeats.clear();
+  if (playerHudPerformanceOnly || gameEloSeats.size) {
+    // A Watch action on the same turn can keep the history of seats
+    // already visible when staying in this view or opening the whole map.
+    const keep = !newWorld && viewChanging && st.spectate &&
+      st.turn === state.turn && (!viewChanged || st.view_player === null);
+    updatePerformanceElo(st, newWorld || st.game_speed !== state.game_speed ||
+      (!keep && (viewChanged || st.spectate !== state.spectate)) ||
+      (!st.spectate && st.player !== state.player));
+  }
   if (newWorld || viewChanged) {
     watchedEmpireAutoFrame = Number.isInteger(st.view_player);
     pangaeaOverviewAutoFrame = isPangaeaOverview(st);
@@ -9583,7 +9618,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         <span class="winner-verdict">${verdict}</span>${howItWasWon(st, winnerIds)}`;
       w.innerHTML = `<div class="winner-content">
         ${headline}
-        ${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}
+        ${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}${playedGameElo(st)}</span>`}
         ${reignSummary(st)}
         ${winnerActions}
         ${SPEC ? "" : finaleCountdownChoiceMarkup()}
@@ -27529,7 +27564,7 @@ function playerHudOverview() {
           || b.score - a.score || a.id - b.id;
       });
     return `<section class="victory-track" data-key="${track.id}" style="--track:${track.color}" aria-label="${track.label} victory leaders">` +
-      `<div class="victory-heading"><b>${trackLabel(track, focusPlayer || ranked[0])}</b>` +
+      `<div class="victory-heading"${track.tip ? ` title="${escapeAttr(track.tip)}"` : ""}><b>${trackLabel(track, focusPlayer || ranked[0])}</b>` +
       `<div class="victory-subheading${track.id === "score" ? " score" : ""}">${victoryTrackerSubheading(track.id)}</div></div>` +
       `<div class="victory-body">` +
       `<div class="victory-list">` + ranked.map((player, index) => {
@@ -27789,7 +27824,7 @@ function playerHudStats(player, rank) {
   const y = player.yields || {};
   const goldPerTurn = Number.isFinite(+player.gold_per_turn) ? +player.gold_per_turn : +(y.gold || 0);
   return [
-    gameEloRow(player),
+    gameEloRow(player, playerHudPerformanceOnly),
     ["cities", "CITY", player.cities, `Cities controlled: ${exactStat(player.cities)}`],
     averageRow("loyalty", "LOY", player.avg_loyalty_per_turn, "Average loyalty per turn"),
     ["population", "POP", player.population, `Total population: ${exactStat(player.population)}`],
@@ -28110,13 +28145,15 @@ function drawPlayerHud() {
       // what it is rated and what that was worth when the table sat down.
       const isPerson = Boolean(p.player_username);
       const playerEloDelta = signedEloDelta(playerHudEloDeltaValue(p));
+      const strategyBlurb = seatStrategyBlurb(p);
       const leagueTitle = isPerson
         ? `You · ${playerName} · no rating changes in this game`
         : p.ai_controller ? playerTitle
         : p.ai_username
         ? `${playerName} · ${p.ai_strat_label || p.ai_username}` +
           `${playerHudEloValue(p) === null ? "" : ` · Elo ${playerEloLabel(p)}`}` +
-          `${startPct === null ? "" : ` · ${startPct}% to win when this game began`}`
+          `${startPct === null ? "" : ` · ${startPct}% to win when this game began`}` +
+          `${strategyBlurb ? ` — ${strategyBlurb}` : ""}`
         : `${playerName}` +
           ` · ${strategy ? `${titleCase(strategy)} active strategy` : "no active strategy"}`;
       const stateClass = `${atWar ? "at-war" : ""} ${p.alive ? "" : "dead"}`;
@@ -28921,13 +28958,18 @@ function civDossier(p, rank, relation) {
           ? noVictoryPath
             ? "No victory condition is enabled, so this game cannot produce a winner"
             : "Out of the game: an empire with no cities and no settler to found one cannot win"
-          : "The odds at the start, corrected by how the game stands: Score, military " +
-            "strength, cities held and how close this player is to its nearest " +
-            "victory, with its tech lead counting toward Science. The correction " +
-            "counts for more as the turn limit nears" +
+          : (p.game_elo
+              ? `How often a player stood like this in ${state.players.some(seat => seat.game_elo?.level)
+                  ? "recorded games of Civ VI" : "CIVVIS’s own games"} and won: its Score, cities, ` +
+                "output, research, army and nearest victory against its rivals’, and the ratings"
+              : "The odds at the start, corrected by how the game stands: Score, military " +
+                "strength, cities held and how close this player is to its nearest " +
+                "victory, with its tech lead counting toward Science. The correction " +
+                "counts for more as the turn limit nears") +
             (Number.isFinite(dossierStanding) && dossierStanding !== 0
               ? `. This position is worth ${dossierStanding > 0 ? "+" : ""}${dossierStanding} Elo against its rivals`
-              : "") + teamOdds);
+              : "") + teamOdds) +
+    (p.game_elo ? row("Game Elo", p.game_elo.elo, escapeAttr(gameEloNote(p))) : "");
   const leagueRows = isPerson
     ? row("Player", `${seatPlayerName(p)} (you)`,
         "A handle for this game only: nothing is being rated, so it goes no further") +
@@ -30108,7 +30150,7 @@ function empireGovernment() {
 }
 
 // `Game::pantheon_faith_cost`: 25, at the game speed's price.
-const pantheonFaith = () => Math.floor(25 * ({online: 50, quick: 67, epic: 150, marathon: 300}[state.game_speed] || 100) / 100);
+const pantheonFaith = () => Math.floor(25 * gameSpeedPercent() / 100);
 function empireReligion() {
   const me = state.me;
   const beliefs = RULES.beliefs || {};
@@ -34251,7 +34293,7 @@ function drawPedia() {
   pediaListTo(list);
   const entry = (PEDIA || []).find(e => e.key === pediaKey) || best;
   const detail = document.getElementById("pediadetail");
-  if (!entry) { detail.innerHTML = `<div class="empty-state">Nothing matches.</div>`; return; }
+  if (!entry) { detail.innerHTML = `<div class="empty-state">Try another term — a unit, district, wonder, tech, or civic.</div>`; return; }
   const byKey = new Map((PEDIA || []).map(e => [e.key, e]));
   // The boost in the tree's words: the entry carries the engine's trigger.
   const study = RULES && (entry.category === "techs" ? RULES.techs : entry.category === "civics" ? RULES.civics : null);
@@ -35837,9 +35879,17 @@ function clampCameraY(y, scale = cam.scale) {
 // East and west had no bound at all on a flat board that does not wrap: the
 // camera walked off into the background and kept going. Under the veil there
 // is now something to hold it, at a distance that is not the world's own edge.
+// Portals is held as `cameraYBounds` holds the rows, so that its zones close on
+// the middle of the frame from every side as the camera pulls back.
 function clampCameraX(x) {
-  const bounds = mapVeilPanBounds()?.x;
+  const bounds = state?.map?.zones ? zoneSheetXBounds(cam.scale) : mapVeilPanBounds()?.x;
   return bounds ? Math.max(bounds.min, Math.min(bounds.max, x)) : x;
+}
+function zoneSheetXBounds(scale) {
+  if (Math.abs(SINR) > .001) return null;
+  const focus = mapFocusBounds(), left = -S * SQ3, right = S * SQ3 * state.map.width;
+  const min = left + (MAPW / 2 - focus.left) / scale, max = right - (focus.right - MAPW / 2) / scale;
+  return min < max ? {min, max} : {min:(min + max) / 2, max:(min + max) / 2};
 }
 // How the soft bound behaves when it is pushed. A drag past it is resisted and
 // resisted harder the further it goes, so the chart can be pulled a little way
@@ -36089,8 +36139,7 @@ function cameraTargetFor(pos, scale = cam.scale) {
   return cameraCenterForWorld(x, y, scale);
 }
 function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
-  cam.scale = planetMap() ? planetScaleClamp(scale)
-                          : Math.max(.25, Math.min(3.2, scale));
+  cam.scale = planetMap() ? planetScaleClamp(scale) : flatScaleClamp(scale);
   if (mobiusMainIsStrip()) return;
   const vx = (sx - MAPW / 2) / cam.scale;
   const vy = (sy - MAPH / 2) / cam.scale / mapProjectionY();
@@ -36110,7 +36159,7 @@ function flyCameraTo(pos, scale = cam.scale) {
     cam.x = x; cam.y = clampCameraY(y, scale); cam.scale = scale;
     cameraFlight = null; repaintMap(); return;
   }
-  cameraFlight = {x, y:clampCameraY(y, scale), scale:Math.max(.25, Math.min(3.2, scale))};
+  cameraFlight = {x, y:clampCameraY(y, scale), scale:flatScaleClamp(scale)};
   // On a globe the flight walks the great circle to the cell; x and y stay as
   // the arrival reading for whoever compares a pending flight to a new goal.
   const cell = planetReady() && PLANET.cells.get(key(pos));
@@ -36206,13 +36255,31 @@ function zoomAt(f, sx, sy, skyAnchor = null) {
   }
   if (sx === undefined) { sx = MAPW / 2; sy = MAPH / 2; }
   const [wx, wy] = screenToWorld(sx, sy);
-  const base = cameraZoom?.scale || cam.scale;
+  const base = cameraZoom?.scale || (cameraFlight?.everyZone ? cameraFlight.scale : cam.scale);
+  if (zoomsOutToEveryZone(base * f)) { draw(); drawMini(); return; }
   cameraFlight = null; clearCameraInertia();
-  cameraZoom = {wx, wy, sx, sy, scale:Math.max(.25, Math.min(3.2, base * f))};
+  cameraZoom = {wx, wy, sx, sy, scale:flatScaleClamp(base * f)};
   if (REDUCED_MOTION_QUERY.matches) {
     applyCameraAnchor(wx, wy, sx, sy, cameraZoom.scale);
     cameraZoom = null; draw(); drawMini();
   }
+}
+// How far a flat board zooms. Portals goes out to the shot it opens on, every
+// zone in the frame: six of them need a scale of about .18.
+function flatScaleClamp(scale) {
+  const floor = state?.map?.zones ? wholeBoardShot().scale : .25;
+  return Math.max(floor, Math.min(3.2, scale));
+}
+// The last step out on Portals lands on that shot wherever the pointer was, or
+// the far zones could be left outside the frame. Says whether this was it.
+function zoomsOutToEveryZone(scale) {
+  if (!state?.map?.zones) return false;
+  const shot = wholeBoardShot();
+  if (scale > shot.scale) return false;
+  cameraFlight = null; cameraZoom = null; clearCameraInertia();
+  if (REDUCED_MOTION_QUERY.matches) Object.assign(cam, shot);
+  else cameraFlight = {...shot, everyZone:true};
+  return true;
 }
 // Whether the last step moved the camera only because the world turns by itself.
 let worldTurnsAlone = false;
@@ -36800,9 +36867,9 @@ cv.addEventListener("pointermove", ev => {
         // the edge of everything. Everything past the inner system was unreachable by
         // pinch, which is to say by touch at all.
         zoomAt(want / Math.max(1e-30, base), mx, my, touchGesture.skyAnchor);
-      } else {
-        applyCameraAnchor(touchGesture.wx, touchGesture.wy, mx, my,
-                          Math.max(.25, Math.min(3.2, want)));
+      } else if (!zoomsOutToEveryZone(want)) {
+        cameraFlight = null;
+        applyCameraAnchor(touchGesture.wx, touchGesture.wy, mx, my, want);
       }
       draw(); drawMini();
     }
@@ -39477,6 +39544,12 @@ for (const button of document.querySelectorAll("[data-hud-widget-reset]")) {
     playerHudColumnOrder = [...new Set([...order, ...playerHudColumnOrder])];
     savePlayerHudColumnLayout();
     syncPlayerHudColumns();
+    if (state) drawPlayerHud();
+  });
+  document.getElementById("game-elo-source")?.addEventListener("change", event => {
+    playerHudPerformanceOnly = event.target.value === "performance";
+    savePlayerHudColumnLayout();
+    if (state && playerHudPerformanceOnly) updatePerformanceElo(state, false);
     if (state) drawPlayerHud();
   });
   document.getElementById("reset-hud-columns")

@@ -43,7 +43,10 @@ impl Game {
     /// The lines of the score (`ScoringLineItems`), highest `TieBreakerPriority`
     /// first: buildings 1030, foreign cities of its religion 1020, Era Score
     /// 1010, civics 100, cities 90, districts 80, Population 70, Great People 60,
-    /// beliefs 50, technologies 40, wonders 30.
+    /// beliefs 50, technologies 40, wonders 30. BBG 7.5.1 changes eight
+    /// multipliers and leaves that order intact (sql/Base/base.sql:28–38,
+    /// sql/XP1/Other_XP1_or_XP2.sql:300). Its zero affects only the score
+    /// line. The player still banks Era Score for age thresholds.
     pub(crate) fn score_lines(&self, pid: usize) -> [i64; 11] {
         if self.is_arena() {
             // On an arena a side's standing *is* its army. Keep a health-
@@ -90,7 +93,7 @@ impl Game {
                 // `LINE_ITEM_RELIGION`: 5 for every belief of the religion. In
                 // 92 live turns that added one the host's score rose a median
                 // 6, against 1 in 12,608 turns that did not.
-                (5 * self.religion_belief_count(pid) as i64, 2 * followers)
+                (5 * self.religion_belief_count(pid) as i64, followers)
             }
             None => (0, 0),
         };
@@ -101,18 +104,25 @@ impl Game {
                 .get(&format!("tree_completions:{node}"))
                 .map_or(0, |&completions| (completions - 1).max(0))
         };
+        let weight = |stock: i64, bbg: i64| {
+            if self.base_ruleset.uses_bbg() {
+                bbg
+            } else {
+                stock
+            }
+        };
         [
             buildings,
-            followers,
-            p.era_score,
-            3 * (p.civics.len() as i64 + repeats("future_civic")),
-            5 * city_count,
+            weight(2, 1) * followers,
+            weight(1, 0) * p.era_score,
+            weight(3, 4) * (p.civics.len() as i64 + repeats("future_civic")),
+            weight(5, 2) * city_count,
             districts,
-            pop,
-            5 * p.great_people.len() as i64,
+            weight(1, 2) * pop,
+            weight(5, 3) * p.great_people.len() as i64,
             beliefs,
-            2 * (p.techs.len() as i64 + repeats("future_tech")),
-            15 * wonders,
+            weight(2, 3) * (p.techs.len() as i64 + repeats("future_tech")),
+            weight(15, 4) * wonders,
         ]
     }
 

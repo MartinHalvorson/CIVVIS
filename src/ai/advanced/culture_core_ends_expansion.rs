@@ -34,9 +34,16 @@ use super::*;
 /// reviewed games reached at t34-t62 and then sat on in Expansion.
 pub(super) const CULTURE_CORE_CITIES: usize = 4;
 
+/// Larger core floor on large multiplayer No-Barbarians planning boards
+/// (`>= 74`-wide, `>= 6` majors), where stopping Expansion at 4 cities cuts
+/// turn-60 city count, turn-150 districts, and production against 10+ city
+/// rivals.
+pub(super) const LARGE_NOBARB_CULTURE_CORE_CITIES: usize = 7;
+
 impl AdvancedAi {
     /// See the module: an assigned Culture lane holding its core of cities.
     /// False with the gene off, for any other lane, or below the core.
+    #[cfg(test)]
     pub(super) fn culture_core_ends_expansion_for(
         &self,
         target: Option<VictoryTarget>,
@@ -45,6 +52,26 @@ impl AdvancedAi {
         self.culture_core_ends_expansion
             && target == Some(VictoryTarget::Culture)
             && cities >= CULTURE_CORE_CITIES
+    }
+
+    /// Board-aware version of [`Self::culture_core_ends_expansion_for`]: raises
+    /// the core floor to [`LARGE_NOBARB_CULTURE_CORE_CITIES`] on large
+    /// No-Barbarians planning boards while keeping exact legacy behavior on
+    /// small, Barbarian-active, and frozen boards.
+    pub(super) fn culture_core_ends_expansion_on(
+        &self,
+        g: &Game,
+        target: Option<VictoryTarget>,
+        cities: usize,
+    ) -> bool {
+        let floor = if self.large_no_barbarians_planning_game(g) {
+            LARGE_NOBARB_CULTURE_CORE_CITIES
+        } else {
+            CULTURE_CORE_CITIES
+        };
+        self.culture_core_ends_expansion
+            && target == Some(VictoryTarget::Culture)
+            && cities >= floor
     }
 }
 

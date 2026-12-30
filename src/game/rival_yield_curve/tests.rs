@@ -120,12 +120,12 @@ fn rhai_rivals_follow_their_own_curve() {
 #[test]
 fn rhai_in_a_duel_makes_more_production_late_and_less_culture() {
     let six = |order, turn| live_yields(order, turn, true).unwrap();
-    let duel = |order, turn| live_yields_of(order, turn, true, true).unwrap();
+    let duel = |order, turn| live_yields_of(order, turn, true, 2).unwrap();
     for order in 4..=7 {
         assert_eq!(duel(order, 100.0)[0], six(order, 100.0)[0]);
         assert_eq!(duel(order, 150.0)[0], six(order, 150.0)[0] * 1.4);
         assert!(duel(order, 80.0)[2] < 0.8 * six(order, 80.0)[2]);
-        assert_eq!(live_yields_of(order, 400.0, true, true), {
+        assert_eq!(live_yields_of(order, 400.0, true, 2), {
             let last = six(order, 400.0);
             Some([last[0] * 1.32, last[1] * 0.92, last[2] * 0.83])
         });
@@ -135,14 +135,14 @@ fn rhai_in_a_duel_makes_more_production_late_and_less_culture() {
         six(3, 150.0),
         "Prince lies on its own curve"
     );
-    for (rhai, two) in [(true, false), (false, true)] {
+    for (rhai, majors) in [(true, 6), (false, 2)] {
         assert_eq!(
-            live_yields_of(5, 150.0, rhai, two),
+            live_yields_of(5, 150.0, rhai, majors),
             live_yields(5, 150.0, rhai),
             "six players, or the unmodded AI"
         );
     }
-    assert_eq!(live_yields_of(5, 29.0, true, true), None);
+    assert_eq!(live_yields_of(5, 29.0, true, 2), None);
 }
 
 #[test]
@@ -475,4 +475,31 @@ fn a_runaways_neighbours_make_what_the_field_does() {
             "{with} against {without}, expected {expected} times"
         );
     }
+}
+
+/// At Emperor among ten, RHAI has the filmed table's yields and Tourism; at
+/// another level, among six or without the mod it keeps the curves it had.
+#[test]
+fn rhai_at_a_table_of_ten_follows_the_filmed_one() {
+    assert_eq!(live_yields_of(5, 100.0, true, 10), Some([7.39, 1.63, 1.49]));
+    assert_eq!(
+        live_yields_of(5, 29.0, true, 10),
+        None,
+        "nothing measured that early"
+    );
+    assert_eq!(
+        live_yields_of(5, 100.0, true, 6),
+        live_yields(5, 100.0, true)
+    );
+    assert_eq!(
+        live_yields_of(7, 100.0, true, 10),
+        live_yields(7, 100.0, true)
+    );
+    assert_eq!(
+        live_yields_of(5, 100.0, false, 10),
+        live_yields(5, 100.0, false)
+    );
+    assert_eq!(on_marks(&RHAI_TOURISM_AMONG_TEN, 39.0), None);
+    assert_eq!(on_marks(&RHAI_TOURISM_AMONG_TEN, 105.0), Some(1.105));
+    assert_eq!(on_marks(&RHAI_TOURISM_AMONG_TEN, 300.0), Some(4.90));
 }

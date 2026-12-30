@@ -61,7 +61,7 @@ local unit = {
 local row = { kind = "unit", subject = bomber.id, verb = "AIR_ATTACK", x = 23, y = 18, actor = unit }
 env.operate = function() return accepted end
 local frames = env.CivvisFrames
-frames.observe = function() end
+frames.observe = function() return true end
 local failures, checks = 0, 0
 local function check(name, got, want)
     checks = checks + 1

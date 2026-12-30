@@ -853,3 +853,59 @@ fn pre_industrial_science_catches_up_monument_and_late_large_empire_builds_museu
         g.cities[&target].queue.first()
     );
 }
+
+#[test]
+fn large_no_barbarians_board_banks_space_people_before_pad_with_parity() {
+    let (mut g, state) = before_pad("scientist", "carl_sagan", 0.0);
+    // Expand the fixture board dimensions and major count to match a large
+    // No-Barbarians planning table.
+    let mut big = Game::new_full(6, 74, 46, 91_215, 250, 0, false);
+    big.barb_pid = None;
+    big.turn = g.turn;
+    big.victory_conditions = g.victory_conditions;
+    big.players[0] = g.players[0].clone();
+    let big_state = crate::mirror::StateSnapshot {
+        turn: big.turn,
+        great_person_costs: state.great_person_costs.clone(),
+        great_person_offers: state.great_person_offers.clone(),
+        ..Default::default()
+    };
+
+    // Adaptive (`victory_target = None`) planning seat with
+    // `space-people-call-the-projects` OFF still banks earned Sagan before pad.
+    let adaptive = AdvancedAi {
+        victory_planning: true,
+        plan: Some(plan()),
+        ..Default::default()
+    };
+    assert!(!adaptive.space_people_call_the_projects);
+    let mut live = big.clone();
+    adaptive.native_plan_for_space_people(&mut live, &big_state);
+    assert!(
+        live.live_great_person_offer_blocker(0, "scientist")
+            .is_none(),
+        "large No-Barbarians Adaptive Science seat lifts Spaceport blocker to bank earned Sagan"
+    );
+
+    // Parity: frozen rivals, barbarian-on boards, and small boards stay inert
+    // when the opt-in gene is off.
+    let mut frozen = adaptive.clone();
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = big.clone();
+    frozen.native_plan_for_space_people(&mut frozen_g, &big_state);
+    assert!(frozen_g
+        .live_great_person_offer_blocker(0, "scientist")
+        .is_some());
+
+    let mut with_barbs = big.clone();
+    with_barbs.barb_pid = Some(5);
+    adaptive.native_plan_for_space_people(&mut with_barbs, &big_state);
+    assert!(with_barbs
+        .live_great_person_offer_blocker(0, "scientist")
+        .is_some());
+
+    let mut small_ai = AdvancedAi::targeting(VictoryTarget::Science);
+    small_ai.disable_space_people_call_the_projects();
+    small_ai.native_plan_for_space_people(&mut g, &state);
+    assert!(g.live_great_person_offer_blocker(0, "scientist").is_some());
+}

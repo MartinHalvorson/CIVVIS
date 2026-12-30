@@ -389,6 +389,13 @@ fn set_the_gift_aside(
             planned.players[0].gold -= gift.gold as f64;
             neutral_seat = seat.filter(|_| gift.neutral);
         }
+    } else if armed && ai.friend_gift_grants_borders_enabled() {
+        let unmet = planned
+            .players
+            .iter()
+            .skip(1)
+            .any(|other| other.alive && other.is_major() && !planned.has_met(0, other.id));
+        planned.players[0].gold -= friend_price::kept_for_a_meeting(state, unmet) as f64;
     }
     ai.expect_friend_gift(neutral_seat);
     choice
@@ -407,6 +414,7 @@ fn keep_paid_queues(
     let game = &mirror.game;
     ai.observe_native_frontier_wall_production(game, 0);
     ai.observe_native_builder_queue(game, 0, state.frame);
+    ai.observe_opening_finishes(game, 0);
     for city in &state.cities {
         let unit = city.producing.as_deref();
         let Some(unit) = unit.filter(|head| head.starts_with("UNIT_")) else {
@@ -552,7 +560,8 @@ impl Turn<'_> {
             ai.food_focus_grows_the_small_city(),
             citizen_growth::ProductionLeans {
                 settler_pump: ai.settler_pump_leans_on_production(),
-                space_city: ai.space_city_leans_on_production(),
+                space_city: ai.space_city_leans_on_production()
+                    || ai.space_city_focus_auto_armed(&self.mirror.game),
                 diplo_wonder: ai.diplo_wonder_leans_on_production(),
                 capped_city: ai.capped_city_leans_on_production(),
             },
@@ -749,9 +758,14 @@ impl Turn<'_> {
         });
         match sent {
             Ok(gift) => self.notes.push(format!(
-                "friend_gift={}:{}{}{}",
+                "friend_gift={}:{}{}{}{}",
                 gift.player,
                 gift.gold,
+                if gift.per_turn > 0 {
+                    format!("+{}/turn", gift.per_turn)
+                } else {
+                    String::new()
+                },
                 if gift.neutral { ":neutral" } else { "" },
                 if gift.borders { ":borders" } else { "" }
             )),
@@ -1139,6 +1153,17 @@ impl Turn<'_> {
             &mut self.orders,
         );
         self.note("settler_detour", detours);
+        let game = &self.mirror.game;
+        let held = self.memory.host_move_refusals.hold_uncharted_retries(
+            &mut self.orders,
+            state,
+            self.snapshot,
+            |a, b| {
+                use civvis::hex::offset_to_axial;
+                game.wdist(offset_to_axial(a.0, a.1), offset_to_axial(b.0, b.1))
+            },
+        );
+        self.note("uncharted_firing_retries_held", held);
         let moves = &mut self.memory.host_move_refusals;
         let replays =
             moves.suppress_same_turn_replays(&mut self.orders, state, &mut self.memory.ours);
@@ -1570,7 +1595,8 @@ impl Turn<'_> {
         let kept = production_focus::keep_for_launch(
             &mut self.orders,
             state,
-            self.ai.space_city_leans_on_production(),
+            self.ai.space_city_leans_on_production()
+                || self.ai.space_city_focus_auto_armed(&mirror.game),
         );
         self.note("production_focus_kept_for_launch", kept);
         repeated_orders::drop_repeated_orders(

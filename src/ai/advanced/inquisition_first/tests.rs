@@ -200,3 +200,72 @@ fn an_apostle_missing_from_the_host_menu_is_still_saved_for() {
     assert_eq!(religious_units(&g), 0, "no cover Missionary from the menu");
     assert_eq!(g.players[0].faith, faith);
 }
+
+#[test]
+fn large_nobarb_board_auto_arms_founder_funds_the_inquisition_with_parity() {
+    let make_board = |barb: bool| {
+        let mut g = Game::new_full(6, 74, 46, 372_109, 250, 0, barb);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        g.barb_camps.clear();
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.resource = None;
+        }
+        let bogota = g.found_city_for(0, (8, 8), None);
+        let second = g.found_city_for(0, (16, 8), None);
+        g.cities
+            .get_mut(&bogota)
+            .unwrap()
+            .pressure
+            .insert("Buddhism".into(), 1_000.0);
+        g.cities
+            .get_mut(&second)
+            .unwrap()
+            .pressure
+            .insert("Orthodoxy".into(), 1_000.0);
+        install_test_district(&mut g, bogota, "holy_site");
+        g.cities.get_mut(&bogota).unwrap().buildings =
+            vec![crate::name!("shrine"), crate::name!("temple")];
+        g.players[0].religion = Some("Buddhism".into());
+        g.players[0].holy_city = Some(bogota);
+        g.players[0].techs.insert(crate::name!("astrology"));
+        g.players[0].civics.insert(crate::name!("theology"));
+        g.players[1].religion = Some("Orthodoxy".into());
+        let spreader = g.spawn_test_unit("missionary", 1, (10, 8));
+        g.units.get_mut(&spreader).unwrap().religion = Some("Orthodoxy".into());
+        g.current = 0;
+        g.turn = 65;
+        let apostle = g.unit_purchase_cost(0, bogota, "apostle", "faith").unwrap();
+        g.players[0].faith = (apostle - 10.0).max(0.0);
+        g.board_written();
+        (g, apostle)
+    };
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert!(!ai.founder_funds_the_inquisition);
+
+    let (nobarb, apostle) = make_board(false);
+    assert_eq!(
+        ai.inquisition_faith_reserve(&nobarb, 0),
+        apostle,
+        "large No-Barbarians planning board auto-arms founder-funds-the-inquisition"
+    );
+
+    let (barb_g, _) = make_board(true);
+    assert_eq!(
+        ai.inquisition_faith_reserve(&barb_g, 0),
+        0.0,
+        "Barbarian board keeps founder-funds-the-inquisition opt-in"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.inquisition_faith_reserve(&nobarb, 0),
+        0.0,
+        "frozen rival keeps founder-funds-the-inquisition opt-in"
+    );
+}

@@ -180,9 +180,10 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 60] = [
     (1013, FLAT, MapScript::MobiusStrip, 0x0bde_9ca7_16ec_a618),
     (31337, GLOBE, MapScript::MobiusStrip, 0xb8b2_4d49_b5e0_8254),
     // Zones cut from a flat world of the type: gates on land, both, and at sea.
-    (1013, PORTALS, MapScript::Lakes, 0xb46b_e524_4a0d_d687),
-    (1013, PORTALS, MapScript::Continents, 0x0174_18cc_af70_1884),
-    (1013, PORTALS, MapScript::Islands, 0x0409_c108_6c4b_8194),
+    // Round since 2026-12-29.
+    (1013, PORTALS, MapScript::Lakes, 0x882e_da31_a300_41fa),
+    (1013, PORTALS, MapScript::Continents, 0xa31a_a663_e5ee_c8dc),
+    (1013, PORTALS, MapScript::Islands, 0xa8c8_2b1f_185a_38f4),
     (1013, GLOBE, MapScript::RichHighlands, 0x03dc_c35e_11ca_f289),
     (777, FLAT, MapScript::RichHighlands, 0x162f_8e31_8cd9_5399),
     (
@@ -262,7 +263,7 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
     assert!(floodplains.iter().flatten().count() > 100);
     assert_eq!(
         format!("{:016x}", digest_of(&floodplains)),
-        "26dc9fba1402236e",
+        "0de835608d6c4fe6",
         "a river floods other ground than every platform agreed on"
     );
     assert!(thaw.iter().flatten().flatten().count() > 100);

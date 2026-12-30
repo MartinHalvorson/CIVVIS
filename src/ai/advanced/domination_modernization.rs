@@ -690,9 +690,11 @@ impl AdvancedAi {
                     }
                     // `siege-train-upgrades-first`: the units of the train
                     // bound for the objective or an active siege come first,
-                    // ranked as ever among themselves. See
+                    // ranked as ever among themselves. Auto-armed on large
+                    // No-Barbarians planning boards. See
                     // `siege_train::upgrade_for_the_train`.
-                    let front = self.siege_train_upgrades_first
+                    let front = (self.siege_train_upgrades_first
+                        || self.large_no_barbarians_planning_game(g))
                         && self.upgrade_for_the_train(g, pid, uid, plan);
                     (g.players[pid].gold - gold >= floor).then_some((
                         front,

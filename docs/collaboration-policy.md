@@ -37,7 +37,7 @@ refuse to start. Shared files are normal in this repository.
 | Branch name matches `agent/<machine>/<agent>/<task>-<stamp>-<nonce>` | always | start a new task with the launcher; never rename a branch |
 | Ownership block fields are filled | always | the launcher fills them; do not delete lines from the PR body |
 | Machine and agent IDs match the branch | always | do not edit those two lines |
-| Every changed file is covered by `Claimed paths:` | always | revert the stray file, or add it to `Claimed paths:` |
+| Every changed file is covered by `Claimed paths:` | always, and the push guard before it | revert the stray file, or `civvis_collab.py claim <path>` |
 | The ownership block records the owner's README request | PRs that change the root `README.md` | record the specific request or drop the README edit |
 | No `autosync:` commits | always | those commits are machine backups; never merge them into a task |
 | Your edits do not collide with another open PR | **ready PRs only** | see below |
@@ -55,6 +55,20 @@ wrong and could not durably fix, because `main` moves again while CI runs.
 Merging something that *was* behind `main` is still a hard error — the
 post-merge auditor catches it. The rule is enforced where it can be satisfied,
 not continuously against a moving target.
+
+### A file you had not claimed
+
+The pre-push guard asks the same question before anything leaves your machine,
+and stops the push with the names. Revert what is not part of the task. Claim
+the rest with one command, which edits the `Claimed paths:` line of this
+branch's PR, then push again:
+
+```bash
+python3 tools/civvis_collab.py claim <path-or-glob> [<path-or-glob> ...]
+```
+
+If GitHub does not answer within 15 seconds, the push goes on and the check
+decides.
 
 ## Overlap: files versus lines
 

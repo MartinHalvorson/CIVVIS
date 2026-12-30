@@ -30,6 +30,8 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -74,8 +76,18 @@ def install_dir() -> Path:
     return env.assets_dir() / "DLC" / MOD_NAME
 
 
+def check_strategy(strategy: str | None) -> None:
+    if strategy is not None:
+        raise SystemExit(
+            "--strategy exported a league genome, and the league is retired "
+            "(#2357). Run without the flag."
+        )
+
+
 def install(turns: int, observe: int, return_as: int, dump: bool, tag: str,
             strategy: str | None = None, strategy_player: int = -1) -> Path:
+    check_strategy(strategy)
+    source = (MOD_SOURCE / SCRIPT_FILE).read_bytes()
     target = install_dir()
     target.mkdir(parents=True, exist_ok=True)
     for src in sorted(MOD_SOURCE.iterdir()):
@@ -87,20 +99,15 @@ def install(turns: int, observe: int, return_as: int, dump: bool, tag: str,
         observe=observe,
         return_as=return_as,
         dump="true" if dump else "false",
-        tag=tag,
+        # Lua 5.1 reads up to three decimal digits after a backslash.
+        # Pad each escape so a digit in the label stays a separate byte.
+        tag=re.sub(r'[\x00-\x1f"\\]', lambda m: f"\\{ord(m[0]):03d}", tag),
         strategy_player=strategy_player,
-    )
-    # The league genome export is retired with the league itself (#2357);
-    # the mod plays without a CIVVIS_STRATEGY table.
-    if strategy:
-        raise SystemExit(
-            "--strategy exported a league genome, and the league is retired "
-            "(#2357); run without the flag."
-        )
-    (target / SCRIPT_FILE).write_text(prelude + (MOD_SOURCE / SCRIPT_FILE).read_text())
+    ).encode("utf-8")
+    (target / SCRIPT_FILE).write_bytes(prelude + source)
     # Kept so the .modinfo's <Files> list resolves, and so the settings are
     # readable in the install without reading the whole script.
-    (target / CONFIG_FILE).write_text(prelude)
+    (target / CONFIG_FILE).write_bytes(prelude)
     return target
 
 
@@ -123,15 +130,15 @@ def status() -> None:
         config = target / CONFIG_FILE
         if config.is_file():
             print("\nactive config:")
-            for line in config.read_text().splitlines():
+            for line in config.read_text(encoding="utf-8", errors="replace").splitlines():
                 if "=" in line and not line.lstrip().startswith("--"):
                     print(f"  {line.strip()}")
     # This build writes no Lua.log; Automation.log is where the mod's lines land.
     log = env.logs_dir() / "Automation.log"
     print(f"\nlog      : {log}  ({'present' if log.is_file() else 'not written yet'})")
     if log.is_file():
-        hits = sum(1 for line in log.read_text(errors="replace").splitlines()
-                   if "CIVVISJSON" in line)
+        with log.open(encoding="utf-8", errors="replace") as stream:
+            hits = sum("CIVVISJSON" in line for line in stream)
         print(f"  CIVVISJSON lines: {hits}")
 
 
@@ -154,12 +161,14 @@ def main(argv: list[str] | None = None) -> int:
     if not (args.install or args.status or args.launch or args.uninstall):
         ap.error("nothing to do; pass --install, --status, --uninstall or --launch")
 
+    check_strategy(args.strategy)
     if args.uninstall:
         env.quit_game()
         uninstall()
 
     if args.install:
-        if env.game_pids() and not args.launch:
+        running = env.game_pids()
+        if running and not args.launch:
             print(
                 "Civilization VI is running. A mod is only scanned at startup, so this\n"
                 "install would not take effect until the next launch. Pass --launch to\n"
@@ -167,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 2
-        if env.game_pids():
+        if running:
             print("quitting the game so the mod is rescanned...")
             env.quit_game()
         target = install(args.turns, args.observe, args.return_as, not args.no_dump,
@@ -198,4 +207,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    if not sys.stdout.isatty() and not os.environ.get("PYTHONIOENCODING"):
+        sys.stdout.reconfigure(encoding="utf-8")
     sys.exit(main())

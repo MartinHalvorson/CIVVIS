@@ -194,7 +194,7 @@ impl AdvancedAi {
             // `plant-reads-the-grid`: the plant our fuel can run, Oil included.
             // See `advanced/plant_reads_the_grid.rs`.
             plant
-        } else if self.plays_planning_rules() && self.plant_reads_the_grid {
+        } else if self.plays_planning_rules() && self.plant_reads_the_grid_active(g) {
             // `plant-reads-the-grid` already evaluated Coal, Oil, and Nuclear
             // against remaining fuel budgets (and respected Spaceports and
             // already-queued plants); do not fall back to claiming an
@@ -276,7 +276,7 @@ impl AdvancedAi {
         let industry = matches!(item, Item::Building { building }
             if is_factory(g, building)
                 || is_coal_plant(g, building)
-                || ((self.plant_reads_the_grid || science_alt_plants)
+                || ((self.plant_reads_the_grid_active(g) || science_alt_plants)
                     && is_fuel_plant(g, building)));
         industry && g.can_produce(pid, cid, item)
     }

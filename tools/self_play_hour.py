@@ -34,7 +34,9 @@ one's, and both are read. A game is a seed, and its first row is the game.
 - `taken` (the moment the hour began, UTC), `minutes` (how long it ran by
   the wall clock, which is longer than asked if the machine slept or the
   hour ran on, below) and `asked` (the minutes it was asked to watch);
-- `games` and `games_an_hour`;
+- `games` and `games_an_hour`, and `cpl_games` (from 2026-12-29), how many of
+  them were the ten-seat CPL games of a mixed batch, each about four times the
+  work of the others. Absent when there were none;
 - `p`: the wall-clock seconds of a game at the 10th, 50th and 90th
   percentile, nearest rank. A game's seconds include any time its worker was
   held by the scheduler's governor, so on a busy machine they are long;
@@ -314,7 +316,7 @@ def finished(state_dir: Path, start: dict, end: dict) -> list[dict]:
             secs, turn, cpu = row.get("secs"), row.get("turn"), row.get("cpu_secs")
             if key in games or not real(secs) or not isinstance(turn, int) or isinstance(turn, bool) or turn < 1:
                 continue
-            games[key] = {"secs": float(secs), "cpu_secs": float(cpu) if real(cpu) else None, "turn": turn, "victory": str(row.get("victory") or "")}
+            games[key] = {"secs": float(secs), "cpu_secs": float(cpu) if real(cpu) else None, "turn": turn, "victory": str(row.get("victory") or ""), **({"table": row["table"]} if row.get("table") else {})}
     return list(games.values())
 
 
@@ -362,7 +364,8 @@ def charts(state_dir: Path, start: dict, end: dict) -> dict | None:
                 row = json.loads(line)
             except ValueError:
                 continue
-            if not isinstance(row, dict) or row.get("kind") != "game":
+            # The ten-seat CPL table of a mixed batch is not the charts' table.
+            if not isinstance(row, dict) or row.get("kind") != "game" or row.get("table"):
                 continue
             game = (path.parent.name, row.get("seed"))
             victory, turn = row.get("victory"), row.get("turn")
@@ -478,11 +481,15 @@ def reading(start: dict, end: dict, games: list[dict], samples: list[dict], *, h
     cpu_a_game = middle([game["cpu_secs"] for game in timed])
     turns = middle([game["turn"] for game in games])
     workers = [seen["workers"] for seen in samples if "workers" in seen]
+    # A ten-seat CPL game costs about four of the others, so an hour that held
+    # some is no measure of the engine beside one that held none.
+    cpl = sum(game.get("table") == "cpl" for game in games)
     return {
         "taken": utc(start["at"]),
         "minutes": round(minutes, 1),
         **({"asked": round(asked, 1)} if asked is not None else {}),
         "games": len(games),
+        **({"cpl_games": cpl} if cpl else {}),
         "games_an_hour": round(len(games) * 60 / minutes, 1) if minutes > 0 else None,
         "p": [round(percentile(secs, p), 1) for p in PERCENTILES] if secs else None,
         **({"spans": spread(secs)} if secs else {}),

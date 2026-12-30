@@ -1478,7 +1478,8 @@ def batch_seats(directory: pathlib.Path) -> dict | None:
                     if any(row.get(key) != value for key, value in research_page.SETUP.items()):
                         return None
                     continue
-                if row.get("kind") != "game" or not isinstance(row.get("win"), bool):
+                # The ten-seat CPL table names itself; the charts are the six-seat one's.
+                if row.get("kind") != "game" or row.get("table") or not isinstance(row.get("win"), bool):
                     continue
                 seats += 1
                 won = int(row["win"])

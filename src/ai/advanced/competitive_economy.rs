@@ -87,7 +87,8 @@ impl AdvancedAi {
     /// protect a previously slotted economic card forever; a ready Builder
     /// needs Serfdom now. No speculative Builder queues or paid research delay.
     pub(super) fn builder_charge_window_card(&self, g: &Game, pid: usize) -> Option<&'static str> {
-        if !self.builder_charge_window
+        let full_window = self.builder_charge_window || self.large_no_barbarians_planning_game(g);
+        if !full_window
             && !self.culture_times_serfdom(g, pid)
             && !self.science_times_serfdom(g, pid)
         {
@@ -107,7 +108,7 @@ impl AdvancedAi {
                 if unit != "builder" {
                     return false;
                 }
-                if !self.builder_charge_window {
+                if !full_window {
                     return Self::builder_due_at_policy_change(g, cid, item);
                 }
                 let rate =
@@ -120,9 +121,10 @@ impl AdvancedAi {
     }
 
     pub(super) fn builder_window_can_replace(&self, g: &Game, pid: usize, current: &Name) -> bool {
+        let full_window = self.builder_charge_window || self.large_no_barbarians_planning_game(g);
         // The lane reviews only borrow a production slot. Science can also
         // give up God King once the pantheon is in hand.
-        if !self.builder_charge_window
+        if !full_window
             && !matches!(current.as_str(), "colonization" | "urban_planning")
             && !(current == "god_king"
                 && g.players[pid].pantheon.is_some()

@@ -1,5 +1,7 @@
 # Deity and `rhai-5-live` Graded Gene Screen
 
+> **Just want to play against CIVVIS AI in Civilization VI?** Get the free **CIVVIS AI fix** Steam Workshop mod via [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) — no app or coding required. This developer reference documents the calibrated Deity and RomanHoliday's AI Rework (RHAI) simulator benchmark profiles used to evaluate candidate AI rules.
+
 `tools/deity_gene_screen.py` prices candidate genes on calibrated Deity fields
 using graded per-game metrics, instead of relying solely on six-seat Prince
 self-play (`GENE_HEURISTIC_RANKING.md`).
@@ -33,6 +35,7 @@ definitions and flags.
 | `rhai-5-live` | Deity 6P Continents (74×46, 9 CS, Online, 120 turns) vs 5 RHAI v5.222 live-combat chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-host-tactics --rival-mod rhai-5-live --rival-war-pace 560 --rival-luxury-sales 60 --rival-live-yields --rival-peace-rate 65 --turns 120 --trace` | `alive_t80_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio`, `win_pp` |
 | `rhai-5-live-whole` | The same board and rivals over whole games (250 turns, every victory open) | the flags of `rhai-5-live` with `--rival-victory-pace 280 --rival-statue 100:89-116 --assigned-lanes-stay --turns 250 --trace` | `win_pp`, `alive_t100_pp`, `cities_lost_100`, `score_ratio` |
 | `rhai-5-live-science` | The same whole games with the Diplomatic victory off and our seat aiming for Science on Emperor's bonuses | the flags of `rhai-5-live-whole` without `--rival-statue` and `--assigned-lanes-stay`, with `--victories science,culture,religious,domination,score --target-mix science --seat-cheat-level 2` | `win_pp`, `turn_margin`, `score_ratio`, `alive_t100_pp` |
+| `deity-no-diplo` | Deity 6P Continents (74×46, 9 CS, Online, 250 turns), only the Diplomatic victory closed, vs 5 calibrated Firaxis chairs; our seat in the Religious or the Science lane | the flags of `deity-no-diplo-religion` with `--victories domination,science,culture,religious,score --target-mix religion,science --assigned-lanes-stay` | `win_pp`, `turn_margin`, `score_ratio`, `t100_production` |
 | `deity-no-diplo-religion` | Deity 6P Continents (74×46, 9 CS, Online, 250 turns), Diplomatic & Religious closed, vs 5 calibrated Firaxis chairs | `--difficulty deity --rivals firaxis-faithful --handicap rivals --rival-chairs 5 --rival-rung -2 --rival-pace --rival-live-yields --rival-space-floor 57 --rival-victory-pace 700 --rival-lanes science:100 --rival-host-tactics --rival-war-pace 100 --victories domination,science,culture,score --target-mix science,culture,domination,civvis --turns 250 --trace` | `win_pp`, `turn_margin`, `score_ratio`, `cities_taken`, `t100_production` |
 | `deity-duel-domination` | Deity 2P Pangaea Duel (44×26, 3 CS, Online, 250 turns, Domination/Score) vs 1 handicapped RHAI v5 chair | `--difficulty deity --players 2 --width 44 --height 26 --city-states 3 --map pangaea --rivals firaxis-faithful --handicap rivals --rival-chairs 1 --rival-pace --rival-mod rhai-5 --rival-host-tactics --rival-war-pace 1500 --victories domination,score --target-mix domination,civvis --turns 250 --trace` | `win_pp`, `cities_taken`, `kd_ratio`, `score_ratio` |
 
@@ -59,6 +62,27 @@ real rival does). Snapshots before 2026-12-23 played rivals that launched at a m
 at 195. A measured seat won almost nothing there, so read their win and
 turn-margin columns as unproven and replay a close call before acting on it.
 See [`docs/GENE_SCREEN.md`](GENE_SCREEN.md), "Rivals on the real economy".
+
+Note on `deity-no-diplo` (2026-12-29): the roadmap's 40% target has the
+Diplomatic victory alone off, and no profile played that. This one is also the
+first held to our own seat's growth at turn 100, because a rule for the first
+hundred turns is priced wrong on a seat that grows unlike the live one. 96 games
+a lane (seeds 991000000 on, main 812e4c38e5, each lane with its own live rules)
+against 32 live games of 2026-12-06 to 12-28:
+
+| At turn 100 | Religious | Science | Both | Live |
+|---|---:|---:|---:|---:|
+| our cities | 6.9 | 7.0 | 7.0 | 6.8 |
+| our population | 42.6 | 46.3 | 44.4 | 42.4 |
+| our Science a turn | 45 | 77 | 61 | 62 |
+| our techs | 24.3 | 27.4 | 25.8 | 25.1 |
+| **our Production a turn** | 116 | 150 | **133** | **92** |
+| turn of a rival's Science win | 181 | 183 | 182 | 188 |
+| games won | 40 of 96 | 2 of 96 | 42 of 192 | 3 of 11 and 3 of 18 |
+
+⚠ Production is too high by almost half, in both lanes: read a rule whose gain
+is Production with that in mind. The Science lane wins less than live, and at 2
+wins in 96 games its win column shows only large effects: read `turn_margin`.
 
 Note on `--turns 120` in `rhai-5-live`: the 120-turn horizon matches the live
 survival calibration window in [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md) (turn-80
@@ -171,6 +195,11 @@ What it does not get right:
   150; now 4 of 68 do, live none of five. Six other changes of that night lie between
   the two rows, so the 18 points of wins between them are not all this one's. Do not
   pool Diplomatic wins from before and after.
+- **World Games** (2026-12-29): a chair stays out of 45% of them at Immortal and Deity
+  and of 83% below. Of 42 real ones against RHAI v5 the best rival had 100 points or
+  less in 8 of 18 and in 20 of 24; every chair trained in every one, to a median 2,812
+  points. On 200 Deity maps our seat's first places went from 1 to 17 of 104, its wins
+  from 106 to 108 (3 gained, 1 lost).
 
 Read a win effect here as a comparison of two seats on the same maps, never as a
 forecast of the live rate.
@@ -221,6 +250,12 @@ bias):
   100 / game end (lower is better; sign-inverted when computing `signed_z` and
   `P(beneficial)`).
 - **`score_ratio`**: our final score divided by the highest rival's final score.
+- **`finish_pp`**: the share of rivals we finished ahead of: `100` for a win, else by how
+  close to winning the last board had each player (`civvis::game_elo::finish`). Rows from
+  before 2026-12-29 do not carry it, and the final score stands in.
+- **`game_elo`**: `220` for a win and `160` times the finish, which is what the game adds
+  to the seat's [Game Elo](ELO.md#in-self-play). Both stand beside every profile's own
+  metrics and count toward no composite.
 - **`turn_margin`**: unified signed clock margin in exact game turns relative to
   turn limit `L`: `+(L - win_turn)` when we win (earlier win is more positive),
   `-(L - death_turn)` when eliminated (later death is less negative), and
@@ -787,3 +822,35 @@ rule in the group for the paired test. No single rule reached the separate
 test threshold of z ≥ 4. The strongest signal, `tower-assault`, had z = 3.08.
 The paired result measures all nine together. It cannot tell us what any
 one of them would do on its own.
+
+## Do any of the unused rules help Science at Deity? (2026-12-29)
+
+**Keep the current list.** Forty unused rules that touch Science, growth or
+Production were drawn at random over the live Science seat's list, on 1,200
+`deity-no-diplo` games (`f76ab7795f`, seeds from 994000000, `--p-on 0.5`). The
+seat won 94. The four best were then played on fresh maps, two blocks of 150 a
+table, each against the current list:
+
+| Added | Table | Wins before and after, of 300 | Status |
+|---|---|---:|---|
+| all four | `deity-no-diplo` | 22 to 29 | `confirmed-helps` |
+| all four | `rhai-5-live-science` | 145 to 139 | sign-flip |
+| `science-seat-appoints-pingala-first` | `rhai-5-live-science` | 139 to 152 | `confirmed-helps` |
+| `science-seat-appoints-pingala-first` | `deity-no-diplo` | 25 to 19 | sign-flip |
+
+The four are `science-seat-appoints-pingala-first`, `builder-supply-floor`,
+`science-feudalism-for-builders` and `campus-adjacency-threshold`. Both
+additions help on one table and not on the other, so neither goes on. The best of
+forty rules that do nothing reads about z = 2.2; the best here read 2.4.
+
+**One rule should stay off whatever else changes:**
+`science-campus-and-library-pass-the-claims` cost 4.9 points of wins (z -3.2)
+and 30 Production at turn 100 (z -7.9).
+
+Giving a Science city's district slot to its Campus before the Diplomatic
+Quarter was tried as well. It gained 13 of 150 `rhai-5-live-science` maps and
+lost 13, and was not merged.
+
+**Which victory the seat plays for matters far more than any of these.** On
+`deity-no-diplo` the seat without a bonus won 40 of 96 games on Religion and 2 on
+Science. With Emperor's bonuses it is the other way round, 26 and 90 (#12811).

@@ -617,6 +617,81 @@ fn a_settler_consumed_by_its_own_founding_verifies_both_orders() {
 }
 
 #[test]
+fn a_city_elsewhere_does_not_prove_the_settler_founded_on_the_ordered_site() {
+    // The replay asked for (16, 27) on turn 76. The host added (17, 28).
+    let mut before = frame(76);
+    before.units.push(unit(3997726, "UNIT_SETTLER", 17, 28));
+    let mut after = frame(77);
+    after.cities.push(city(65_536, 17, 28, None));
+    let request = order("unit", Some(3997726), Some("FOUND_CITY"), Some((16, 27)));
+    assert_eq!(check(&request, &before, &after, &[]), failed("no_city"));
+    // A loss elsewhere can offset the new city in the count.
+    before.cities.push(city(65_537, 20, 30, None));
+    after.cities = vec![city(65_536, 16, 27, None)];
+    assert_eq!(check(&request, &before, &after, &[]), Verdict::Verified);
+    before.cities = after.cities.clone();
+    after.cities.push(city(65_538, 21, 30, None));
+    assert_eq!(check(&request, &before, &after, &[]), failed("no_city"));
+}
+
+#[test]
+fn a_legacy_founding_with_no_known_site_does_not_get_credit_for_city_growth() {
+    let mut before = frame(30);
+    let mut after = frame(31);
+    after.cities.push(city(65_536, 12, 19, None));
+    let legacy = order("unit", Some(7), Some("FOUND_CITY"), None);
+    assert_eq!(check(&legacy, &before, &after, &[]), Verdict::Unverifiable);
+    before.units.push(unit(7, "UNIT_SETTLER", 13, 19));
+    assert_eq!(check(&legacy, &before, &after, &[]), Verdict::Unverifiable);
+}
+
+#[test]
+fn a_single_new_city_cannot_verify_two_pending_founding_orders() {
+    let request = order("unit", Some(7), Some("FOUND_CITY"), Some((12, 19)));
+    let mut frames = [0, 1].map(|look| PendingOrders {
+        turn: 30,
+        frame: look,
+        before: StateSnapshot {
+            turn: 30,
+            frame: look,
+            units: vec![unit(7, "UNIT_SETTLER", 12, 19)],
+            ..Default::default()
+        },
+        orders: vec![request.clone()],
+    });
+    let mut after = frame(31);
+    after.cities.push(city(65_536, 12, 19, None));
+    let judge = |frames: &[PendingOrders]| {
+        let answer = HostAnswer {
+            after: &after,
+            tiles: &no_tiles(),
+            evidence: &[],
+            states: &[],
+            arrivals: &host_move_postconditions::ArrivalLog::default(),
+        };
+        judge_turn(frames, &answer)
+            .into_iter()
+            .flatten()
+            .map(|check| check.verdict)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        judge(&frames),
+        [Verdict::Unverifiable, Verdict::Unverifiable]
+    );
+    frames[1].orders[0].pos = None;
+    assert_eq!(
+        judge(&frames),
+        [Verdict::Unverifiable, Verdict::Unverifiable]
+    );
+    frames[1].orders[0].pos = Some((13, 19));
+    assert_eq!(judge(&frames), [Verdict::Verified, failed("no_city")]);
+    frames[1].orders[0] = request;
+    frames[1].before.cities = after.cities.clone();
+    assert_eq!(judge(&frames), [Verdict::Verified, failed("no_city")]);
+}
+
+#[test]
 fn an_attack_requires_its_own_targeted_combat_record() {
     let mut before = frame(50);
     before.units = vec![unit(7, "UNIT_ARCHER", 10, 10)];
@@ -2097,6 +2172,151 @@ fn empire_choices_are_read_back_from_the_frame() {
 }
 
 #[test]
+fn a_single_religious_charge_cannot_verify_a_refused_retry() {
+    for (verb, kind) in [
+        ("SPREAD_RELIGION", "UNIT_MISSIONARY"),
+        ("REMOVE_HERESY", "UNIT_INQUISITOR"),
+        ("RELIGIOUS_HEAL", "UNIT_GURU"),
+    ] {
+        let actor = |charges| {
+            let mut actor = unit(7, kind, 65, 29);
+            if kind == "UNIT_GURU" {
+                actor.heal_charges = Some(charges);
+            } else {
+                actor.spread_charges = Some(charges);
+            }
+            actor
+        };
+        let attempt = |look, charges| PendingOrders {
+            turn: 49,
+            frame: look,
+            before: StateSnapshot {
+                turn: 49,
+                frame: look,
+                units: vec![actor(charges)],
+                ..Default::default()
+            },
+            orders: vec![order("unit", Some(7), Some(verb), None)],
+        };
+        let frames = [attempt(0, 5), attempt(2, 5)];
+        let judge = |frames: &[PendingOrders], remaining, evidence: &[serde_json::Value]| {
+            let mut after = frame(50);
+            after.units = vec![actor(remaining)];
+            let answer = HostAnswer {
+                after: &after,
+                tiles: &no_tiles(),
+                evidence,
+                states: &[],
+                arrivals: &host_move_postconditions::ArrivalLog::default(),
+            };
+            judge_turn(frames, &answer)
+                .into_iter()
+                .flatten()
+                .map(|check| check.verdict)
+                .collect::<Vec<_>>()
+        };
+        let unknown = [Verdict::Unverifiable, Verdict::Unverifiable];
+        assert_eq!(judge(&frames, 4, &[]), unknown);
+        let mut receipt = serde_json::json!({
+            "kind": "order_refused", "ctx": "agent", "unit": 7, "turn": 49,
+            "frame": 2, "issued_frame": 0, "verb": verb
+        });
+        let refused = failed("charge_refused");
+        assert_eq!(
+            judge(&frames, 4, std::slice::from_ref(&receipt)),
+            [refused.clone(), Verdict::Verified]
+        );
+        receipt["issued_frame"] = 2.into();
+        assert_eq!(
+            judge(&frames, 4, std::slice::from_ref(&receipt)),
+            [Verdict::Verified, refused]
+        );
+        for (key, value) in [
+            ("issued_frame", serde_json::Value::Null),
+            ("issued_frame", 1.into()),
+            ("ctx", "other".into()),
+            ("unit", 8.into()),
+            ("turn", 48.into()),
+            ("verb", "MOVE_TO".into()),
+        ] {
+            let mut other = receipt.clone();
+            other[key] = value;
+            assert_eq!(judge(&frames, 4, &[other]), unknown);
+        }
+        assert_eq!(
+            judge(&frames, 5, &[]),
+            [failed("charge_not_spent"), failed("charge_not_spent")]
+        );
+        assert_eq!(
+            judge(&frames, 3, &[]),
+            [Verdict::Verified, Verdict::Verified]
+        );
+        // Three requests and two charges. The last board already showed
+        // the first charge spent, so only that last request is certain.
+        let three = [attempt(0, 5), attempt(1, 5), attempt(2, 4)];
+        assert_eq!(
+            judge(&three, 3, &[]),
+            [
+                Verdict::Unverifiable,
+                Verdict::Unverifiable,
+                Verdict::Verified
+            ]
+        );
+        // A frame number cannot separate two identical rows in one batch.
+        let mut duplicate = attempt(2, 4);
+        duplicate.orders.push(duplicate.orders[0].clone());
+        assert_eq!(judge(&[duplicate], 3, &[receipt]), unknown);
+        let frames = [attempt(0, 5), attempt(2, 4)];
+        assert_eq!(
+            judge(&frames, 4, &[]),
+            [Verdict::Verified, failed("charge_not_spent")]
+        );
+        assert_eq!(
+            judge(&frames, 3, &[]),
+            [Verdict::Verified, Verdict::Verified]
+        );
+    }
+}
+
+#[test]
+fn losing_a_missionary_with_spare_charges_does_not_prove_a_spread() {
+    let missionary = |look, remaining| {
+        let mut sheet = frame(52);
+        sheet.frame = look;
+        let mut actor = unit(7, "UNIT_MISSIONARY", 65, 29);
+        actor.spread_charges = remaining;
+        sheet.units = vec![actor];
+        sheet
+    };
+    let spread = order("unit", Some(7), Some("SPREAD_RELIGION"), None);
+    let judge = |before: &StateSnapshot, states: &[StateSnapshot]| {
+        verify_order_later(
+            &spread,
+            52,
+            before,
+            &frame(53),
+            &no_tiles(),
+            &[],
+            Later {
+                states,
+                ..Default::default()
+            },
+        )
+    };
+    let before = missionary(1, Some(3));
+    assert_eq!(judge(&before, &[]), Verdict::Unverifiable);
+    assert_eq!(judge(&frame(52), &[]), Verdict::Unverifiable);
+    assert_eq!(judge(&missionary(1, None), &[]), Verdict::Unverifiable);
+    assert_eq!(judge(&missionary(1, Some(0)), &[]), Verdict::Unverifiable);
+    assert_eq!(judge(&missionary(1, Some(1)), &[]), Verdict::Verified);
+    let mut wrong_turn = missionary(2, Some(2));
+    wrong_turn.turn = 51;
+    let earlier = [missionary(0, Some(2)), wrong_turn, missionary(3, Some(3))];
+    assert_eq!(judge(&before, &earlier), Verdict::Unverifiable);
+    assert_eq!(judge(&before, &[missionary(2, Some(2))]), Verdict::Verified);
+}
+
+#[test]
 fn a_guru_heal_is_verified_by_its_own_charges() {
     let guru = |heals: i32| {
         let mut unit = unit(7, "UNIT_GURU", 3, 3);
@@ -2368,15 +2588,23 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
     })];
     for verb in issued {
         let verb = verb.as_str();
-        // A Warrior cannot establish a route. Exercise the missing-route
-        // verdict with a genuine Trader and an empty destination board.
-        let kind = if verb == "TRADE_ROUTE" {
-            "UNIT_TRADER"
-        } else {
-            "UNIT_WARRIOR"
+        // Probe a missing trade route with a Trader. For a spent
+        // religious unit the last known charge is part of the proof.
+        let kind = match verb {
+            "TRADE_ROUTE" => "UNIT_TRADER",
+            "RELIGIOUS_HEAL" => "UNIT_GURU",
+            "SPREAD_RELIGION" => "UNIT_MISSIONARY",
+            "REMOVE_HERESY" => "UNIT_INQUISITOR",
+            _ => "UNIT_WARRIOR",
         };
+        let mut actor = unit(1, kind, 1, 1);
+        match kind {
+            "UNIT_GURU" => actor.heal_charges = Some(1),
+            "UNIT_MISSIONARY" | "UNIT_INQUISITOR" => actor.spread_charges = Some(1),
+            _ => {}
+        }
         let mut before = frame(1);
-        before.units = vec![unit(1, kind, 1, 1)];
+        before.units = vec![actor];
         let probe = order("unit", Some(1), Some(verb), Some((9, 9)));
         // A lost unit says nothing about a charge-free repair. Probe the
         // explicit native refusal to exercise that verifier's branch.
