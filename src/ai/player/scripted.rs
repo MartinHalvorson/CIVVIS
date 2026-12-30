@@ -85,6 +85,17 @@ impl Ai for ScriptedSeat {
     fn site_shortcuts(&self) -> SiteShortcuts {
         self.script.site_shortcuts()
     }
+
+    fn save_memory(&self) -> Option<crate::ai::SavedAiMemory> {
+        let mut saved = self.script.save_basic_memory();
+        saved.refused_city_sites = self.refused_city_sites.clone();
+        (!saved.is_empty()).then_some(saved)
+    }
+
+    fn restore_memory(&mut self, memory: crate::ai::SavedAiMemory) {
+        self.script.restore_basic_memory(&memory);
+        self.refused_city_sites = memory.refused_city_sites;
+    }
 }
 
 /// One turn of the script through fog: observe, write the turn on the view,

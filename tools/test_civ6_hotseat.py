@@ -3474,13 +3474,24 @@ class WatchTest(unittest.TestCase):
         self.assertIn("HotseatWatchRound = false,", self.head(self.install(config) / "CivvisWatch.lua"))
         self.assertNotIn("side by side", hotseat.watch_note(game_args(watch=1.5, no_watch_round=True), config))
 
+    def test_a_watched_table_shows_one_civvis_window_unless_asked_for_all(self) -> None:
+        config = self.config(watch=self.started_with("--watch").watch)
+        self.assertIs(config["HotseatWatchOneWindow"], True)
+        self.assertIn("HotseatWatchOneWindow = true,", self.head(self.install(config) / "CivvisWatch.lua"))
+        self.assertIn("in one CIVVIS window", hotseat.watch_note(game_args(watch=1.5), config))
+        args = self.started_with("--watch", "--watch-all-panels")
+        config = self.config(watch=args.watch, watch_all_panels=args.watch_all_panels)
+        self.assertIs(config["HotseatWatchOneWindow"], False)
+        said = hotseat.watch_note(game_args(watch=1.5, watch_all_panels=True), config)
+        self.assertIn("policy changes show what was swapped", said)
+        self.assertIn("side by side", said)
+
     def test_the_log_says_what_the_watch_does_and_when_it_is_off(self) -> None:
         self.assertIsNone(hotseat.watch_note(game_args(), self.config()))
         said = hotseat.watch_note(game_args(watch=2.0), self.config(watch=2.0))
         self.assertIn("one action at a time, about 2 s each", said)
         self.assertIn("near 75 s", said)
-        self.assertIn("policy changes show what was swapped", said)
-        self.assertIn("each round ends with every seat's turn side by side", said)
+        self.assertIn("every action named in one CIVVIS window", said)
         self.assertNotIn("set aside", said)
         both = game_args(watch=1.5, fast_animations=3.0, see_through=True)
         self.assertIn("(--fast-animations, --see-through set aside: they hurry or hide those turns)",

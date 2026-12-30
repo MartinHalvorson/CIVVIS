@@ -1456,6 +1456,41 @@ do
 	check("B8 …and the context", rec.ctx, "watch")
 end
 
+-- B8a. One CIVVIS window: the list alone, with whose turn it is, which player,
+-- the swap the card showed and each action. The log still has the round.
+do
+	local config = {}
+	for key, value in pairs(PEOPLE) do config[key] = value end
+	config.HotseatWatchOneWindow, config.HotseatHumanSeats = true, {}
+	local world = peopleWorld()
+	local w = loadWatch(config, world)
+	local W, ui = w.W, w.ui
+	local function others()
+		local shown = {}
+		for _, name in ipairs({ "Banner", "Caption", "Card", "Round" }) do
+			if ui.hidden[name] == false then shown[#shown + 1] = name end
+		end
+		return table.concat(shown, " ")
+	end
+	for _, pid in ipairs({ 1, 2 }) do
+		world.localPid, world.turn = pid, 5
+		w.reg.events.LocalPlayerTurnBegin()
+		w.reg.events.LocalPlayerTurnEnd()
+	end
+	world.localPid, world.turn = 1, 6
+	w.reg.events.LocalPlayerTurnBegin()
+	check("B8a the list is up", ui.hidden.Ticker, false)
+	check("B8a …under the turn and the leader", ui.text.TickerHead, "Turn 6 · Hammurabi of Babylon")
+	check("B8a …with the player's name", ui.text.TickerText, "CIVVIS jack 1 (holy)")
+	check("B8a the round is on the record", #records(w.logs, "watch_round"), 1)
+	check("B8a …and on no panel", others(), "")
+	W.startBeat({ pid = 1, turn = 6, text = "Policies: out Agoge; in God King",
+		card = { title = "Policies", out = { "Agoge" }, into = { "God King" } } })
+	check("B8a a policy swap is a line", ui.text.TickerText,
+		"CIVVIS jack 1 (holy)[NEWLINE]- Policies: out Agoge; in God King")
+	check("B8a …and no second window", others(), "")
+end
+
 -- B8b. The yield icons: on through a CIVVIS seat's turn, put back after the
 -- seat change that drops them, and never touched in the person's own turn.
 do
