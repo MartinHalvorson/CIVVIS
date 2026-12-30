@@ -79,6 +79,8 @@ do
             return function() i = i + 1; return list[i] end
         end
     end
+    local CUSTOM_UNIT = "UNIT" .. "_MOD_SWORD"
+    local CUSTOM_TRAIT = "TRAIT_CIVILIZATION_" .. CUSTOM_UNIT
     local env = {
         CivvisMenus = { _replaces = setmetatable({}, { __mode = "k" }) },
         pcall = pcall, next = next, type = type,
@@ -94,26 +96,26 @@ do
             },
         },
         GameInfo = {
-            UnitReplaces = iter({ { CivUniqueUnitType = "UNIT_CN_TRILOGY", ReplacesUnitType = "UNIT_SWORDSMAN" } }),
-            Units = { UNIT_CN_TRILOGY = { TraitType = "TRAIT_CIVILIZATION_UNIT_CN_TRILOGY" } },
-            CivilizationTraits = iter({ { CivilizationType = "CIVILIZATION_CHINA", TraitType = "TRAIT_CIVILIZATION_UNIT_CN_TRILOGY" } }),
+            UnitReplaces = iter({ { CivUniqueUnitType = CUSTOM_UNIT, ReplacesUnitType = "UNIT_SWORDSMAN" } }),
+            Units = { [CUSTOM_UNIT] = { TraitType = CUSTOM_TRAIT } },
+            CivilizationTraits = iter({ { CivilizationType = "CIVILIZATION_CHINA", TraitType = CUSTOM_TRAIT } }),
             LeaderTraits = iter({}),
             Types = {
                 UNIT_SWORDSMAN = { Kind = "KIND_UNIT", Hash = 100 },
-                UNIT_CN_TRILOGY = { Kind = "KIND_UNIT", Hash = 999 },
+                [CUSTOM_UNIT] = { Kind = "KIND_UNIT", Hash = 999 },
             },
         },
     }
     loadSnippet("(CivvisMenus%.replacesBase = function.-end;)", env)
     loadSnippet("(CivvisMenus%.resolveUnique = function.-end;)", env)
 
-    assert(env.CivvisMenus.replacesBase("UNIT_CN_TRILOGY", "UnitReplaces", "CivUniqueUnitType", "ReplacesUnitType") == "UNIT_SWORDSMAN",
+    assert(env.CivvisMenus.replacesBase(CUSTOM_UNIT, "UnitReplaces", "CivUniqueUnitType", "ReplacesUnitType") == "UNIT_SWORDSMAN",
         "replacesBase must return replaced stock unit")
     assert(env.CivvisMenus.replacesBase("UNIT_SWORDSMAN", "UnitReplaces", "CivUniqueUnitType", "ReplacesUnitType") == nil,
         "stock unit must return nil base")
 
     local uRow, uName = env.CivvisMenus.resolveUnique(1, "UNIT_SWORDSMAN", env.GameInfo.Types.UNIT_SWORDSMAN)
-    assert(uName == "UNIT_CN_TRILOGY" and uRow.Hash == 999, "China must resolve UNIT_SWORDSMAN -> UNIT_CN_TRILOGY")
+    assert(uName == CUSTOM_UNIT and uRow.Hash == 999, "China must resolve UNIT_SWORDSMAN -> custom unique unit")
 
     local rRow, rName = env.CivvisMenus.resolveUnique(2, "UNIT_SWORDSMAN", env.GameInfo.Types.UNIT_SWORDSMAN)
     assert(rName == "UNIT_SWORDSMAN" and rRow.Hash == 100, "Rome without trait keeps UNIT_SWORDSMAN")
