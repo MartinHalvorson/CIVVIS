@@ -1,0 +1,10 @@
+{
+ "board-study/target/games/gene_screen": "3d99d0009bb49a7e507ce6e8135a671ec831ab14e353023242de85a1b66f0d5e",
+ "board-study/target/games/civvis_orders": "dd025430b05e617e940d0623e4d7e368b1ca232e967bc7db096d7b0626a6a3a5",
+ "bundle-study/target/ci/gene_screen": "e14eb1a41c3160f43540cbb251de19a1e028f3b5401865968cf73969145fc7a9",
+ "bundle-study/target/ci/civvis_orders": "f5493fe0675f15ee79f66be287e9f18cc5c2ecf87167d8aaf726a0325ec33e6b",
+ "magnus-probe/target/ci/gene_screen": "092f238080d3dc6fd9d787ca646a56752a083c5752adda20220bff00f1e7e219",
+ "magnus-probe/target/ci/civvis_orders": "ff70eea5e114a5bc9fdab97ab65b3920fc13554ec07eb845f63053fca0cfbdc5",
+ "guard-trace/target/ci/gene_screen": "77d0f95a90a3264a3653199d949f1391f57a826c2cbd4ba1ba6645a53281d002",
+ "guard-trace/target/ci/civvis_orders": "4177705fe3e5182b838ebb1f8e06f36c62458367dd7f11d768c6a3c183ae0e0d"
+}

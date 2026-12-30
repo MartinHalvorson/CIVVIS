@@ -1,0 +1,3141 @@
+{
+ "totals": {
+  "baseline_maps": 12004,
+  "distinct_seeds": 11372,
+  "duplicated_seeds": 632,
+  "recorded_games": 30784,
+  "paired_comparisons": 18780
+ },
+ "results": [
+  {
+   "name": "archer-scout",
+   "arms": 7,
+   "maps": 144,
+   "pairs": 1008,
+   "games": 1152,
+   "comparisons": "rules",
+   "proof": "0c3e08e795ff430d4236ce8a6a995f6cf08e0d3d3e8b3a524d7003b3694b9473",
+   "baseline": "c9554a54438aaaca5fdc5d49ea7be6191646fbdd6612ffa9bc78c03d0a81ea98",
+   "source": "e70964e73eafe4ab0b6327052707129c0df38674",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "armed-science",
+   "arms": 1,
+   "maps": 800,
+   "pairs": 800,
+   "games": 1600,
+   "comparisons": "rules",
+   "proof": "ebfd8f9bc43becb351104f1f4f3ffba6055cf933a264a079b1ec927b0278582a",
+   "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
+   "source": "e70964e73eafe4ab0b6327052707129c0df38674",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "armed-unassisted",
+   "arms": 1,
+   "maps": 300,
+   "pairs": 300,
+   "games": 600,
+   "comparisons": "rules",
+   "proof": "fbdb6a42242d0b78ef40a77c4ce661ec379aa879fbaaca7131f790125e515982",
+   "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
+   "source": "e70964e73eafe4ab0b6327052707129c0df38674",
+   "profile": "rhai-5-science-unassisted"
+  },
+  {
+   "name": "armed-whole",
+   "arms": 1,
+   "maps": 800,
+   "pairs": 800,
+   "games": 1600,
+   "comparisons": "rules",
+   "proof": "8bf656196e33fc9e4b0c7b3fef7bd344c6571d58452c81efcee4ec62c1e09826",
+   "baseline": "c9554a54438aaaca5fdc5d49ea7be6191646fbdd6612ffa9bc78c03d0a81ea98",
+   "source": "e70964e73eafe4ab0b6327052707129c0df38674",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "defense-scout",
+   "arms": 7,
+   "maps": 144,
+   "pairs": 1008,
+   "games": 1152,
+   "comparisons": "rules",
+   "proof": "232d03fec44c1e6a5467915dc3d5de04397c9242f85c3284608b04f52e3d9fdb",
+   "baseline": "c9554a54438aaaca5fdc5d49ea7be6191646fbdd6612ffa9bc78c03d0a81ea98",
+   "source": "5edb512d6e7d5ed3970b4edd4c3482db6a52cd13",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "early-scout",
+   "arms": 7,
+   "maps": 72,
+   "pairs": 504,
+   "games": 576,
+   "comparisons": "rules",
+   "proof": "31d8554e482e46d8d7b9838a31a4f0307547a769fe54316d9459c531aaaa587e",
+   "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
+   "source": "5edb512d6e7d5ed3970b4edd4c3482db6a52cd13",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "feud-science",
+   "arms": 1,
+   "maps": 800,
+   "pairs": 800,
+   "games": 1600,
+   "comparisons": "rules",
+   "proof": "006b9d6dfe38143b35e428e4f07257b4001097bf4f186004fd4716131a5477bb",
+   "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
+   "source": "e1489a49eb54310029ca1a57ad4928ed73a21309",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "feud-whole",
+   "arms": 1,
+   "maps": 600,
+   "pairs": 600,
+   "games": 1200,
+   "comparisons": "rules",
+   "proof": "f3be807095312cf33a8857d1b07895c156029a601c02dfe8e91c274d3bccf3d2",
+   "baseline": "c9554a54438aaaca5fdc5d49ea7be6191646fbdd6612ffa9bc78c03d0a81ea98",
+   "source": "e1489a49eb54310029ca1a57ad4928ed73a21309",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "feudal-pilot",
+   "arms": 1,
+   "maps": 32,
+   "pairs": 32,
+   "games": 64,
+   "comparisons": "rules",
+   "proof": "10ed42cfe6f39602ac09907bc3e65a0b15a0d247c6015c84e865a8c0a32dc375",
+   "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
+   "source": "765837a48434c321cf2b87bb00fb43b01d53274d",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "feudal-unassisted",
+   "arms": 1,
+   "maps": 32,
+   "pairs": 32,
+   "games": 64,
+   "comparisons": "rules",
+   "proof": "aca8d6f30cb1794d4a5c18f46a805a504f266210fa2dccd5ba95fe0631b8bfc8",
+   "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
+   "source": "765837a48434c321cf2b87bb00fb43b01d53274d",
+   "profile": "rhai-5-science-unassisted"
+  },
+  {
+   "name": "growth-scout",
+   "arms": 7,
+   "maps": 144,
+   "pairs": 1008,
+   "games": 1152,
+   "comparisons": "rules",
+   "proof": "71db631da07ed7e02823ab928b2e7a36fd71442195c52c9dc7e187ebc01b9e7f",
+   "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
+   "source": "5edb512d6e7d5ed3970b4edd4c3482db6a52cd13",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "iz-check",
+   "arms": 1,
+   "maps": 1000,
+   "pairs": 1000,
+   "games": 2000,
+   "comparisons": "rules",
+   "proof": "56f666d8e020fa2ced0bf209a7bcb7baf562903b45e44ca02f1215652f59a3b3",
+   "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
+   "source": "e70964e73eafe4ab0b6327052707129c0df38674",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "iz-science",
+   "arms": 1,
+   "maps": 600,
+   "pairs": 600,
+   "games": 1200,
+   "comparisons": "rules",
+   "proof": "cb573e130b477749890a8a87c3f065a15a850335ef36e359fff2124d90f2714a",
+   "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
+   "source": "5edb512d6e7d5ed3970b4edd4c3482db6a52cd13",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "iz-whole",
+   "arms": 1,
+   "maps": 600,
+   "pairs": 600,
+   "games": 1200,
+   "comparisons": "rules",
+   "proof": "fb533375db6f188bf330456a789ab619a2f68c5339cbedbb6e10899bacba9e25",
+   "baseline": "c9554a54438aaaca5fdc5d49ea7be6191646fbdd6612ffa9bc78c03d0a81ea98",
+   "source": "5edb512d6e7d5ed3970b4edd4c3482db6a52cd13",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "late-scout",
+   "arms": 7,
+   "maps": 144,
+   "pairs": 1008,
+   "games": 1152,
+   "comparisons": "rules",
+   "proof": "e1a9abf1f1d73336a55ba1459858d8e8f38a74b4dd229a209b39f4884d315529",
+   "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
+   "source": "5edb512d6e7d5ed3970b4edd4c3482db6a52cd13",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "monument-check",
+   "arms": 1,
+   "maps": 600,
+   "pairs": 600,
+   "games": 1200,
+   "comparisons": "rules",
+   "proof": "92eff3b36c5961b394f2ac316777705ad4eebcf2096cec4887ca1100c67077cc",
+   "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
+   "source": "e70964e73eafe4ab0b6327052707129c0df38674",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "monument-isolated",
+   "arms": 1,
+   "maps": 600,
+   "pairs": 600,
+   "games": 1200,
+   "comparisons": "rules",
+   "proof": "ecd7b0935fb3723169f57097bd7c0db55f94c87a70d1b8399d46c509f6adaad5",
+   "baseline": "1e7bfb03040ecaab25a71f85b4a7216ec335f85e06758e616b87e5c8f3e63ff8",
+   "source": "e70964e73eafe4ab0b6327052707129c0df38674",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "policy-scout",
+   "arms": 7,
+   "maps": 120,
+   "pairs": 840,
+   "games": 960,
+   "comparisons": "rules",
+   "proof": "8b1a75145b8e89ab3415f4ab2ec60ebbfafc024d1b306fa2aed971d3587071da",
+   "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
+   "source": "5edb512d6e7d5ed3970b4edd4c3482db6a52cd13",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "sci-timing",
+   "arms": 7,
+   "maps": 96,
+   "pairs": 672,
+   "games": 768,
+   "comparisons": "rules",
+   "proof": "11abef8f71eca960cfa5850c9a7aa1d55ec59167143dc8be189cea29f28e60f5",
+   "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
+   "source": "5edb512d6e7d5ed3970b4edd4c3482db6a52cd13",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "spy-science",
+   "arms": 1,
+   "maps": 800,
+   "pairs": 800,
+   "games": 1600,
+   "comparisons": "rules",
+   "proof": "4bb55108b34a982949014d78c60db166733fb31bf84ba4eb7fba08659680b510",
+   "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
+   "source": "e70964e73eafe4ab0b6327052707129c0df38674",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "spy-whole",
+   "arms": 1,
+   "maps": 800,
+   "pairs": 800,
+   "games": 1600,
+   "comparisons": "rules",
+   "proof": "5fbe56efe95e54f48c2a1f83ebf63d267613589546ac4b7fe995ea6f8692a283",
+   "baseline": "c9554a54438aaaca5fdc5d49ea7be6191646fbdd6612ffa9bc78c03d0a81ea98",
+   "source": "e70964e73eafe4ab0b6327052707129c0df38674",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "trade-check",
+   "arms": 2,
+   "maps": 600,
+   "pairs": 1200,
+   "games": 1800,
+   "comparisons": "rules",
+   "proof": "277c9d186670955c671c27e54abb7822aee60e59e27e9e2945051cb512e0da61",
+   "baseline": "c9554a54438aaaca5fdc5d49ea7be6191646fbdd6612ffa9bc78c03d0a81ea98",
+   "source": "e70964e73eafe4ab0b6327052707129c0df38674",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "trade-scout",
+   "arms": 7,
+   "maps": 144,
+   "pairs": 1008,
+   "games": 1152,
+   "comparisons": "rules",
+   "proof": "cf7ed4b9aa0a416f0e51f19e255bb2fad6ff48785f4d1fc9b205058a5d2ce914",
+   "baseline": "c9554a54438aaaca5fdc5d49ea7be6191646fbdd6612ffa9bc78c03d0a81ea98",
+   "source": "e70964e73eafe4ab0b6327052707129c0df38674",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "unassist-production",
+   "arms": 5,
+   "maps": 32,
+   "pairs": 160,
+   "games": 192,
+   "comparisons": "rules",
+   "proof": "b6d4e310b5d9691da158f64220a6944394edb5a722f6262b99d1088528b43406",
+   "baseline": "11b1721250af0a3261e57684029c9f5b4d061fe4774375b3d1aecdd4ed85a564",
+   "source": "5edb512d6e7d5ed3970b4edd4c3482db6a52cd13",
+   "profile": "rhai-5-science-unassisted"
+  },
+  {
+   "name": "bundle-science",
+   "arms": 1,
+   "maps": 48,
+   "pairs": 48,
+   "games": 96,
+   "comparisons": "source",
+   "proof": "abec4fb97e5086e94caffe04c39c249d9296860df4631bada86667707a3f1092",
+   "baseline": "06a81c80ea59db996ec1b9cdf5794d4d8552c07992cc5dbd3467e64987b980a8",
+   "source": "c2581a8335796095b934392d7f80e647d68f5703",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "bundle-unassisted",
+   "arms": 1,
+   "maps": 48,
+   "pairs": 48,
+   "games": 96,
+   "comparisons": "source",
+   "proof": "f6e9c535b404735aee23ef438ad2acb368e05069437a17929f59fe33d032aaac",
+   "baseline": "06a81c80ea59db996ec1b9cdf5794d4d8552c07992cc5dbd3467e64987b980a8",
+   "source": "c2581a8335796095b934392d7f80e647d68f5703",
+   "profile": "rhai-5-live-science-unassisted"
+  },
+  {
+   "name": "bundle-whole",
+   "arms": 1,
+   "maps": 64,
+   "pairs": 64,
+   "games": 128,
+   "comparisons": "source",
+   "proof": "92ad51ff333c87a68d051ffe1ca4e71af9f0ec5cc12f2fe9e7ffb682fcf246aa",
+   "baseline": "ed6a7cc73aa05fbd2f1411289cbb36409528c3949da44c49d0c669c2fd07e5d0",
+   "source": "c2581a8335796095b934392d7f80e647d68f5703",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "guard-science",
+   "arms": 1,
+   "maps": 128,
+   "pairs": 128,
+   "games": 256,
+   "comparisons": "source",
+   "proof": "bcdf13e9f90c162cefceb76e5e26d9d68491bf627e63f49c0e73409100948371",
+   "baseline": "06a81c80ea59db996ec1b9cdf5794d4d8552c07992cc5dbd3467e64987b980a8",
+   "source": "c823e493a153835d577b6378e16d1eff57c17c36",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "guard-unassisted",
+   "arms": 1,
+   "maps": 64,
+   "pairs": 64,
+   "games": 128,
+   "comparisons": "source",
+   "proof": "01c71bf8ede3a11ed9e9909e2fb74d55ee326aaf44317cfb2e8438039cf4ec3a",
+   "baseline": "06a81c80ea59db996ec1b9cdf5794d4d8552c07992cc5dbd3467e64987b980a8",
+   "source": "c823e493a153835d577b6378e16d1eff57c17c36",
+   "profile": "rhai-5-live-science-unassisted"
+  },
+  {
+   "name": "guard-whole",
+   "arms": 1,
+   "maps": 128,
+   "pairs": 128,
+   "games": 256,
+   "comparisons": "source",
+   "proof": "b8e89c537c45e8a95222430c2874f824352521c171f41aabbc96413b343e848e",
+   "baseline": "ed6a7cc73aa05fbd2f1411289cbb36409528c3949da44c49d0c669c2fd07e5d0",
+   "source": "c823e493a153835d577b6378e16d1eff57c17c36",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "mach-science",
+   "arms": 1,
+   "maps": 64,
+   "pairs": 64,
+   "games": 128,
+   "comparisons": "source",
+   "proof": "84a94d7957ee683213f7ba20d9f3b9c16e710a4ac2d6b07ecf322bcce07dabd6",
+   "baseline": "06a81c80ea59db996ec1b9cdf5794d4d8552c07992cc5dbd3467e64987b980a8",
+   "source": "4302d6bf3eee2f60c8dada4ada56a8664e403446",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "mach-unassisted",
+   "arms": 1,
+   "maps": 64,
+   "pairs": 64,
+   "games": 128,
+   "comparisons": "source",
+   "proof": "834a43de3daa73f7bf5b0a74769e75e05868e39ecaf5f3ca06e9389cda3817f1",
+   "baseline": "06a81c80ea59db996ec1b9cdf5794d4d8552c07992cc5dbd3467e64987b980a8",
+   "source": "4302d6bf3eee2f60c8dada4ada56a8664e403446",
+   "profile": "rhai-5-live-science-unassisted"
+  },
+  {
+   "name": "mach-whole",
+   "arms": 1,
+   "maps": 128,
+   "pairs": 128,
+   "games": 256,
+   "comparisons": "source",
+   "proof": "c7c5b0d43c7120eb5f34d71cc0fdee060856cd7209843df208a7518c2bbaa605",
+   "baseline": "ed6a7cc73aa05fbd2f1411289cbb36409528c3949da44c49d0c669c2fd07e5d0",
+   "source": "4302d6bf3eee2f60c8dada4ada56a8664e403446",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "repair-science",
+   "arms": 1,
+   "maps": 128,
+   "pairs": 128,
+   "games": 256,
+   "comparisons": "source",
+   "proof": "6279b518f2fb1974217d1e464b58f7e55e41ae5feaa9a3d0d6ce98c1095acb30",
+   "baseline": "06a81c80ea59db996ec1b9cdf5794d4d8552c07992cc5dbd3467e64987b980a8",
+   "source": "1adc5df0a816e3ed18b97769d71190adefaaeb4e",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "repair-unassisted",
+   "arms": 1,
+   "maps": 64,
+   "pairs": 64,
+   "games": 128,
+   "comparisons": "source",
+   "proof": "79aabaebfdcc4199956016eec2adeb61085388b9dc9e0eb4c8247cc52c1be849",
+   "baseline": "06a81c80ea59db996ec1b9cdf5794d4d8552c07992cc5dbd3467e64987b980a8",
+   "source": "1adc5df0a816e3ed18b97769d71190adefaaeb4e",
+   "profile": "rhai-5-live-science-unassisted"
+  },
+  {
+   "name": "repair-whole",
+   "arms": 1,
+   "maps": 128,
+   "pairs": 128,
+   "games": 256,
+   "comparisons": "source",
+   "proof": "f8169bd66acd81196863803df34ee1225dcb2ebf214da131cb1cfb24dac77270",
+   "baseline": "ed6a7cc73aa05fbd2f1411289cbb36409528c3949da44c49d0c669c2fd07e5d0",
+   "source": "1adc5df0a816e3ed18b97769d71190adefaaeb4e",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "slot-science",
+   "arms": 1,
+   "maps": 64,
+   "pairs": 64,
+   "games": 128,
+   "comparisons": "source",
+   "proof": "c00f64b9a251474949a3b7e426cddf904894b737ecff6444f771ce8b7e3506ec",
+   "baseline": "06a81c80ea59db996ec1b9cdf5794d4d8552c07992cc5dbd3467e64987b980a8",
+   "source": "68c45f50c82ea9d4b0a7e2be8be38e44a1fe1e80",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "slot-verify",
+   "arms": 1,
+   "maps": 256,
+   "pairs": 256,
+   "games": 512,
+   "comparisons": "source",
+   "proof": "5a011e20919eb85758c62d6ce524275ddf9adaa971ec1528f35721faffbe7a57",
+   "baseline": "ed6a7cc73aa05fbd2f1411289cbb36409528c3949da44c49d0c669c2fd07e5d0",
+   "source": "68c45f50c82ea9d4b0a7e2be8be38e44a1fe1e80",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "slot-whole",
+   "arms": 1,
+   "maps": 128,
+   "pairs": 128,
+   "games": 256,
+   "comparisons": "source",
+   "proof": "e57f70d58de50ae9a351a2f894cb7887a988f2629338b5c40fdee397ade8c547",
+   "baseline": "ed6a7cc73aa05fbd2f1411289cbb36409528c3949da44c49d0c669c2fd07e5d0",
+   "source": "68c45f50c82ea9d4b0a7e2be8be38e44a1fe1e80",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "uu-science-Maya-1",
+   "arms": 1,
+   "maps": 48,
+   "pairs": 48,
+   "games": 96,
+   "comparisons": "source",
+   "proof": "6c7535a04e341a288e49820e3916701b5d084e28f04808ec30f899a8e8cee0a5",
+   "baseline": "06a81c80ea59db996ec1b9cdf5794d4d8552c07992cc5dbd3467e64987b980a8",
+   "source": "c2581a8335796095b934392d7f80e647d68f5703",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "uu-science-Nubia-1",
+   "arms": 1,
+   "maps": 48,
+   "pairs": 48,
+   "games": 96,
+   "comparisons": "source",
+   "proof": "4e1c05e233424a1b472e67bbf2fb0871b175bced1f4cbee07e26906cfc9f8933",
+   "baseline": "06a81c80ea59db996ec1b9cdf5794d4d8552c07992cc5dbd3467e64987b980a8",
+   "source": "c2581a8335796095b934392d7f80e647d68f5703",
+   "profile": "rhai-5-live-science"
+  },
+  {
+   "name": "uu-unassisted-Maya-1",
+   "arms": 1,
+   "maps": 48,
+   "pairs": 48,
+   "games": 96,
+   "comparisons": "source",
+   "proof": "36de0ead280911c9944cee3337d42f64a582eaee278cfa8bdfa43b924c0e01e0",
+   "baseline": "06a81c80ea59db996ec1b9cdf5794d4d8552c07992cc5dbd3467e64987b980a8",
+   "source": "c2581a8335796095b934392d7f80e647d68f5703",
+   "profile": "rhai-5-live-science-unassisted"
+  },
+  {
+   "name": "uu-unassisted-Maya-2",
+   "arms": 1,
+   "maps": 48,
+   "pairs": 48,
+   "games": 96,
+   "comparisons": "source",
+   "proof": "3a6cf1cae87d309851f42f06f8f2cdd08f14d46951b01a7cc5c286bdcb177b03",
+   "baseline": "06a81c80ea59db996ec1b9cdf5794d4d8552c07992cc5dbd3467e64987b980a8",
+   "source": "c2581a8335796095b934392d7f80e647d68f5703",
+   "profile": "rhai-5-live-science-unassisted"
+  },
+  {
+   "name": "uu-unassisted-Nubia-1",
+   "arms": 1,
+   "maps": 48,
+   "pairs": 48,
+   "games": 96,
+   "comparisons": "source",
+   "proof": "9368f69f21ac9bba2fcf29428c2ab00fd2362a120bef2295adb93c532082f124",
+   "baseline": "06a81c80ea59db996ec1b9cdf5794d4d8552c07992cc5dbd3467e64987b980a8",
+   "source": "c2581a8335796095b934392d7f80e647d68f5703",
+   "profile": "rhai-5-live-science-unassisted"
+  },
+  {
+   "name": "uu-unassisted-Nubia-2",
+   "arms": 1,
+   "maps": 48,
+   "pairs": 48,
+   "games": 96,
+   "comparisons": "source",
+   "proof": "4a4281a45518c28e3bab111d3f3faf9a84c4c6cd4f97b701ded01be468c245d9",
+   "baseline": "06a81c80ea59db996ec1b9cdf5794d4d8552c07992cc5dbd3467e64987b980a8",
+   "source": "c2581a8335796095b934392d7f80e647d68f5703",
+   "profile": "rhai-5-live-science-unassisted"
+  },
+  {
+   "name": "uu-whole-Maya-1",
+   "arms": 1,
+   "maps": 48,
+   "pairs": 48,
+   "games": 96,
+   "comparisons": "source",
+   "proof": "6a076d105bf002cf6885ddcae065ed932350cf826c8caa886b79571717e4338b",
+   "baseline": "ed6a7cc73aa05fbd2f1411289cbb36409528c3949da44c49d0c669c2fd07e5d0",
+   "source": "c2581a8335796095b934392d7f80e647d68f5703",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "uu-whole-Maya-2",
+   "arms": 1,
+   "maps": 48,
+   "pairs": 48,
+   "games": 96,
+   "comparisons": "source",
+   "proof": "bac1d82741e95e60d336c1ba8675b384178da6693abbf0da34b5e9e5b07d028a",
+   "baseline": "ed6a7cc73aa05fbd2f1411289cbb36409528c3949da44c49d0c669c2fd07e5d0",
+   "source": "c2581a8335796095b934392d7f80e647d68f5703",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "uu-whole-Nubia-1",
+   "arms": 1,
+   "maps": 48,
+   "pairs": 48,
+   "games": 96,
+   "comparisons": "source",
+   "proof": "df289ebb61386bcdf29c66c58b6bf3d1e6da6d0b631ab8113cde0ee372f4d740",
+   "baseline": "ed6a7cc73aa05fbd2f1411289cbb36409528c3949da44c49d0c669c2fd07e5d0",
+   "source": "c2581a8335796095b934392d7f80e647d68f5703",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "uu-whole-Nubia-2",
+   "arms": 1,
+   "maps": 48,
+   "pairs": 48,
+   "games": 96,
+   "comparisons": "source",
+   "proof": "5434efce7511be173e20807bb3bb927a95fd02edd508a457282a6d41dc80075d",
+   "baseline": "ed6a7cc73aa05fbd2f1411289cbb36409528c3949da44c49d0c669c2fd07e5d0",
+   "source": "c2581a8335796095b934392d7f80e647d68f5703",
+   "profile": "rhai-5-live-whole"
+  },
+  {
+   "name": "uu-whole-Rome-1",
+   "arms": 1,
+   "maps": 16,
+   "pairs": 16,
+   "games": 32,
+   "comparisons": "source",
+   "proof": "06dd156c89a2ce38591482a34cd337d0a169785ca6c896a6b6473c33e0283eae",
+   "baseline": "ed6a7cc73aa05fbd2f1411289cbb36409528c3949da44c49d0c669c2fd07e5d0",
+   "source": "c2581a8335796095b934392d7f80e647d68f5703",
+   "profile": "rhai-5-live-whole"
+  }
+ ],
+ "dup": {
+  "1862925000": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925001": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925002": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925003": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925004": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925005": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925006": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925007": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925008": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925009": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925010": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925011": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925012": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925013": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925014": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925015": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925016": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925017": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925018": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925019": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925020": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925021": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925022": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925023": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925024": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925025": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925026": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925027": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925028": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925029": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925030": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1862925031": [
+   "feudal-pilot",
+   "feudal-unassisted"
+  ],
+  "1868700000": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700001": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700002": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700003": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700004": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700005": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700006": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700007": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700008": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700009": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700010": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700011": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700012": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700013": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700014": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700015": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700016": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700017": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700018": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700019": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700020": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700021": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700022": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700023": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700024": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700025": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700026": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700027": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700028": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700029": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700030": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700031": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700032": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700033": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700034": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700035": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700036": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700037": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700038": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700039": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700040": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700041": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700042": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700043": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700044": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700045": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700046": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700047": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700048": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700049": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700050": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700051": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700052": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700053": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700054": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700055": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700056": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700057": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700058": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700059": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700060": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700061": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700062": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700063": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700064": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700065": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700066": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700067": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700068": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700069": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700070": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700071": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700072": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700073": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700074": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700075": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700076": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700077": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700078": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700079": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700080": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700081": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700082": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700083": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700084": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700085": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700086": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700087": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700088": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700089": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700090": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700091": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700092": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700093": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700094": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700095": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700096": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700097": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700098": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700099": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700100": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700101": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700102": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700103": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700104": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700105": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700106": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700107": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700108": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700109": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700110": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700111": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700112": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700113": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700114": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700115": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700116": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700117": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700118": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700119": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700120": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700121": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700122": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700123": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700124": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700125": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700126": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700127": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700128": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700129": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700130": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700131": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700132": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700133": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700134": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700135": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700136": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700137": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700138": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700139": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700140": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700141": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700142": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700143": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700144": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700145": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700146": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700147": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700148": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700149": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700150": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700151": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700152": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700153": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700154": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700155": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700156": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700157": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700158": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700159": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700160": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700161": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700162": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700163": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700164": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700165": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700166": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700167": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700168": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700169": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700170": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700171": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700172": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700173": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700174": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700175": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700176": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700177": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700178": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700179": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700180": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700181": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700182": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700183": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700184": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700185": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700186": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700187": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700188": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700189": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700190": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700191": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700192": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700193": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700194": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700195": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700196": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700197": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700198": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700199": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700200": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700201": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700202": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700203": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700204": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700205": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700206": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700207": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700208": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700209": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700210": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700211": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700212": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700213": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700214": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700215": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700216": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700217": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700218": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700219": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700220": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700221": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700222": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700223": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700224": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700225": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700226": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700227": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700228": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700229": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700230": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700231": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700232": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700233": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700234": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700235": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700236": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700237": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700238": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700239": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700240": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700241": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700242": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700243": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700244": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700245": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700246": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700247": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700248": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700249": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700250": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700251": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700252": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700253": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700254": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700255": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700256": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700257": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700258": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700259": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700260": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700261": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700262": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700263": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700264": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700265": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700266": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700267": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700268": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700269": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700270": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700271": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700272": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700273": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700274": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700275": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700276": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700277": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700278": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700279": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700280": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700281": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700282": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700283": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700284": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700285": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700286": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700287": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700288": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700289": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700290": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700291": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700292": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700293": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700294": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700295": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700296": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700297": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700298": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868700299": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800000": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800001": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800002": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800003": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800004": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800005": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800006": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800007": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800008": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800009": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800010": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800011": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800012": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800013": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800014": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800015": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800016": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800017": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800018": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800019": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800020": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800021": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800022": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800023": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800024": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800025": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800026": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800027": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800028": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800029": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800030": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800031": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800032": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800033": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800034": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800035": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800036": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800037": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800038": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800039": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800040": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800041": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800042": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800043": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800044": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800045": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800046": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800047": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800048": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800049": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800050": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800051": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800052": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800053": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800054": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800055": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800056": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800057": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800058": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800059": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800060": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800061": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800062": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800063": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800064": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800065": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800066": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800067": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800068": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800069": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800070": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800071": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800072": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800073": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800074": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800075": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800076": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800077": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800078": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800079": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800080": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800081": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800082": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800083": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800084": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800085": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800086": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800087": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800088": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800089": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800090": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800091": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800092": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800093": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800094": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800095": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800096": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800097": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800098": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800099": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800100": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800101": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800102": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800103": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800104": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800105": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800106": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800107": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800108": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800109": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800110": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800111": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800112": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800113": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800114": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800115": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800116": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800117": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800118": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800119": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800120": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800121": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800122": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800123": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800124": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800125": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800126": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800127": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800128": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800129": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800130": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800131": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800132": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800133": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800134": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800135": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800136": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800137": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800138": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800139": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800140": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800141": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800142": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800143": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800144": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800145": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800146": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800147": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800148": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800149": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800150": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800151": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800152": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800153": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800154": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800155": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800156": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800157": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800158": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800159": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800160": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800161": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800162": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800163": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800164": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800165": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800166": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800167": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800168": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800169": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800170": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800171": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800172": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800173": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800174": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800175": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800176": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800177": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800178": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800179": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800180": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800181": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800182": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800183": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800184": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800185": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800186": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800187": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800188": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800189": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800190": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800191": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800192": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800193": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800194": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800195": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800196": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800197": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800198": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800199": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800200": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800201": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800202": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800203": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800204": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800205": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800206": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800207": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800208": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800209": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800210": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800211": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800212": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800213": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800214": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800215": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800216": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800217": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800218": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800219": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800220": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800221": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800222": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800223": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800224": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800225": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800226": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800227": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800228": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800229": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800230": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800231": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800232": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800233": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800234": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800235": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800236": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800237": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800238": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800239": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800240": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800241": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800242": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800243": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800244": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800245": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800246": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800247": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800248": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800249": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800250": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800251": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800252": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800253": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800254": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800255": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800256": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800257": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800258": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800259": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800260": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800261": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800262": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800263": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800264": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800265": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800266": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800267": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800268": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800269": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800270": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800271": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800272": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800273": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800274": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800275": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800276": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800277": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800278": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800279": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800280": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800281": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800282": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800283": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800284": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800285": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800286": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800287": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800288": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800289": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800290": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800291": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800292": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800293": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800294": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800295": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800296": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800297": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800298": [
+   "monument-check",
+   "monument-isolated"
+  ],
+  "1868800299": [
+   "monument-check",
+   "monument-isolated"
+  ]
+ }
+}
