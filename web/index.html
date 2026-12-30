@@ -47,6 +47,25 @@
 <meta property="og:image:width" content="900">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "CIVVIS · Civ VI Simulator",
+  "alternateName": "CIVVIS.ai",
+  "applicationCategory": "GameApplication",
+  "operatingSystem": "Any (Web Browser)",
+  "url": "https://civvis.ai/",
+  "isAccessibleForFree": true,
+  "license": "https://opensource.org/licenses/MIT",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  },
+  "description": "Free open-source Civilization VI simulator for building and testing smarter, deterministic, no-cheat Civ VI AI in your browser, with a 1-click Steam Workshop mod (CIVVIS AI fix) for playing against the AI inside Civilization VI."
+}
+</script>
 <script>
   (() => {
     const channel = location.pathname.split("/").find(part => ["rust", "wasm", "beta"].includes(part));
@@ -8060,10 +8079,10 @@
     </header>
     <nav class="fd-nav" aria-label="Main menu">
       <button type="button" class="fd-entry" id="fd-continue" hidden><b>Continue</b><small id="fd-continue-sub"></small></button>
-      <button type="button" class="fd-entry fd-primary" id="fd-play"><b>AI Debugger</b><small>Pick a civilization, test AI strategies, and branch timelines</small></button>
-      <button type="button" class="fd-entry" id="fd-watch"><b>Watch the AIs</b><small id="fd-watch-sub">This game is live: AIs playing right now</small></button>
-      <a class="fd-entry" href="/battle-civvis-ai-in-civ-6" target="_top"><b>Battle CIVVIS AI in Civ&nbsp;6</b><small>Free Steam Workshop mod for Single Player (no app needed)</small></a>
-      <a class="fd-entry" href="/home" target="_top"><b>About CIVVIS</b><small>Elo leaderboard, benchmarks, and how the AI works</small></a>
+      <button type="button" class="fd-entry fd-primary" id="fd-play" title="Play one civilization or use AI Debugger mode to rewind turns and branch timelines"><b>AI Debugger</b><small>Pick a civilization, test AI strategies, and branch timelines</small></button>
+      <button type="button" class="fd-entry" id="fd-watch" title="Return to the live AI-vs-AI simulation running right now in your browser"><b>Watch the AIs</b><small id="fd-watch-sub">This game is live: AIs playing right now</small></button>
+      <a class="fd-entry" href="/battle-civvis-ai-in-civ-6" target="_top" title="Subscribe to the free CIVVIS AI fix Steam Workshop mod for Civilization VI Single Player (no app required)"><b>Battle CIVVIS AI in Civ&nbsp;6</b><small>Free Steam Workshop mod for Single Player (no app needed)</small></a>
+      <a class="fd-entry" href="/home" target="_top" title="Open Home for live ELO Rankings, Firaxis &amp; RomanHoliday&#8217;s AI Rework (RHAI) benchmarks, and showcase videos"><b>About CIVVIS</b><small>Elo leaderboard, benchmarks, and how the AI works</small></a>
     </nav>
   </section>
   <section class="fd-pause" id="fd-pause" aria-label="Game menu" hidden>
@@ -8096,18 +8115,18 @@
           <div id="fd-difficulty" role="radiogroup" aria-label="Difficulty"></div>
           <div id="fd-difficulty-note"></div>
         </div>
-        <div class="fd-field"><label for="fd-rivals">Rival Civ AI Agent</label>
+        <div class="fd-field" title="Choose which CIVVIS AI strategy plays your computer opponents"><label for="fd-rivals">Rival Civ AI Agent</label>
           <select id="fd-rivals"></select>
           <div id="fd-rivals-note" aria-live="polite"></div>
         </div>
-        <label class="fd-field">Map<select id="fd-map"></select></label>
-        <label class="fd-field">World size<select id="fd-size"></select></label>
-        <label class="fd-field">Game speed<select id="fd-speed"></select></label>
+        <label class="fd-field">Map<select id="fd-map" title="Choose the map terrain script (Continents, Pangaea, Archipelago, and more)"></select></label>
+        <label class="fd-field">World size<select id="fd-size" title="Choose the number of civilizations, city-states, and map dimensions"></select></label>
+        <label class="fd-field">Game speed<select id="fd-speed" title="Choose the turn limit and research/production pacing (Online = fastest)"></select></label>
       </div>
     </div>
     <div class="fd-create-foot">
-      <button type="button" class="fd-link" id="fd-advanced">Advanced setup</button>
-      <button type="button" id="fd-begin">Begin game</button>
+      <button type="button" class="fd-link" id="fd-advanced" title="Open full Game setup for custom leaders, victory toggles, map shapes, disasters, and seeds">Advanced setup</button>
+      <button type="button" id="fd-begin" title="Start a new game with your chosen civilization, difficulty, and map settings">Begin game</button>
     </div>
   </section>
 </div>
@@ -9125,12 +9144,12 @@
       <div class="sec">
         <div class="log-filters">
           <label class="log-filter"><span>Civ</span>
-            <select id="warplayer" aria-label="Whose wars to show">
+            <select id="warplayer" aria-label="Whose wars to show" title="Filter the war log to a single civilization or show all belligerents">
               <option value="all">All belligerents</option>
             </select>
           </label>
           <label class="log-filter"><span>Status</span>
-            <select id="warstatus" aria-label="Which wars to show">
+            <select id="warstatus" aria-label="Which wars to show" title="Filter between active ongoing wars and concluded wars">
               <option value="all">All wars</option>
               <option value="ongoing">Still being fought</option>
               <option value="ended">Concluded</option>
@@ -9149,12 +9168,12 @@
       <div class="sec">
         <div class="log-filters">
           <label class="log-filter"><span>Civ</span>
-            <select id="eventplayer" aria-label="Whose events to show">
+            <select id="eventplayer" aria-label="Whose events to show" title="Filter world events to one civilization or show all civilizations">
               <option value="all">All civilizations</option>
             </select>
           </label>
           <label class="log-filter"><span>Kind</span>
-            <select id="eventkind" aria-label="Which kind of event to show">
+            <select id="eventkind" aria-label="Which kind of event to show" title="Filter events by category such as cities, wonders, religions, eras, or victories">
               <option value="all">All events</option>
             </select>
           </label>
@@ -9223,7 +9242,7 @@
           </div>
         </div>
         <details class="display-settings-group" id="map-overlays-settings" data-advanced-settings="display-overlays">
-          <summary><span class="advanced-settings-summary">Map overlays<small>Information panels shown over the map</small></span></summary>
+          <summary title="Show, hide, reorder, or reset floating HUD overlays over the map"><span class="advanced-settings-summary">Map overlays<small>Information panels shown over the map</small></span></summary>
           <div class="display-settings-group-body">
             <div class="overlay-options overlay-menus" role="group" aria-labelledby="overlay-options-title">
               <h2 id="overlay-options-title">Overlays</h2>
@@ -9236,7 +9255,7 @@
                 <div class="overlay-menu-body">
                   <div class="small overlay-menu-help">Check a column to show it; drag a row here — or a column heading in the table itself — to reorder. Headings sort, and the thin bar between two headings resizes them. A column that cannot be read at this window’s width steps aside until there is room.</div>
                   <div class="hud-column-list" id="hud-column-list" role="group" aria-label="Player standings columns"></div>
-                  <button class="ghost overlay-menu-reset" id="reset-hud-columns" type="button">Reset columns, order &amp; widths</button>
+                  <button class="ghost overlay-menu-reset" id="reset-hud-columns" type="button" title="Restore the default standings columns, order, and column widths">Reset columns, order &amp; widths</button>
                 </div>
               </details>
               <details class="overlay-menu" data-overlay-menu="victory" data-advanced-settings="display-overlay-victory">
@@ -9247,7 +9266,7 @@
                 </summary>
                 <div class="overlay-menu-body">
                   <div class="small overlay-menu-help">Drag its title bar to move it, any edge or corner to resize; the layout saves automatically.</div>
-                  <button class="ghost overlay-menu-reset" type="button" data-hud-widget-reset="victory">Reset position &amp; size</button>
+                  <button class="ghost overlay-menu-reset" type="button" data-hud-widget-reset="victory" title="Restore the Victory tracker to its default position and size">Reset position &amp; size</button>
                 </div>
               </details>
               <details class="overlay-menu" data-overlay-menu="minimap" data-advanced-settings="display-overlay-minimap">
@@ -9258,7 +9277,7 @@
                 </summary>
                 <div class="overlay-menu-body">
                   <div class="small overlay-menu-help">Drag its title bar to move it, any edge or corner to resize. Render resolution under Performance options changes its sharpness.</div>
-                  <button class="ghost overlay-menu-reset" type="button" data-hud-widget-reset="minimap">Reset position &amp; size</button>
+                  <button class="ghost overlay-menu-reset" type="button" data-hud-widget-reset="minimap" title="Restore the World minimap to its default position and size">Reset position &amp; size</button>
                 </div>
               </details>
               <details class="overlay-menu" data-overlay-menu="controls" data-advanced-settings="display-overlay-controls">
@@ -9283,15 +9302,15 @@
               </details>
               <div class="small overlay-layout-help">Drag a title bar to move an overlay, any edge or corner to resize; the layout saves automatically.</div>
               <div class="small overlay-layout-help">In the standings, drag the thin bar between two column headings to rebalance them; double-click it to fit the column to its contents. ◉ locks a row in view, and locks carry into the next game.</div>
-              <button class="ghost overlay-layout-reset" id="reset-overlay-layout" type="button">Reset overlay positions, sizes &amp; columns</button>
+              <button class="ghost overlay-layout-reset" id="reset-overlay-layout" type="button" title="Restore every floating overlay’s default visibility, position, size, and columns">Reset overlay positions, sizes &amp; columns</button>
             </div>
           </div>
         </details>
         <details class="display-settings-group" id="map-options-settings" data-advanced-settings="display-map">
-          <summary><span class="advanced-settings-summary">Map options<small>Tile detail, animations &amp; map edges</small></span></summary>
+          <summary title="Toggle hex grid, resource icons, tile yields, artifacts, rocket animations, and pan inertia"><span class="advanced-settings-summary">Map options<small>Tile detail, animations &amp; map edges</small></span></summary>
           <div class="display-settings-group-body">
-            <label class="setting-row"><span><input type="checkbox" id="gridchk"> Show the hex grid</span></label>
-            <label class="setting-row"><span><input type="checkbox" id="reschk"> Show resource markers</span></label>
+            <label class="setting-row" title="Draw hex outlines across every tile on the map (hotkey: G)"><span><input type="checkbox" id="gridchk"> Show the hex grid</span></label>
+            <label class="setting-row" title="Display bonus, luxury, and strategic resource icons on the map (hotkey: Q)"><span><input type="checkbox" id="reschk"> Show resource markers</span></label>
             <div class="speed-row resource-display-setting">
               <span>Resource mode</span>
               <select id="resourcedisplay" aria-label="Resource display" title="Show each resource as a symbol and word, or as the existing symbol only">
@@ -9299,14 +9318,14 @@
                 <option value="symbol">Symbol</option>
               </select>
             </div>
-            <label class="setting-row"><span><input type="checkbox" id="yieldchk"> Show yields per tile</span></label>
-            <label class="setting-row"><span><input type="checkbox" id="artifactchk"> Show artifact sites &amp; shipwrecks</span></label>
-            <label class="setting-row"><span><input type="checkbox" id="rocketanimchk" checked> Show rocket &amp; satellite animations</span></label>
-            <label class="setting-row"><span><input type="checkbox" id="inertiachk" checked> Enable world pan inertia</span></label>
+            <label class="setting-row" title="Show Food, Production, Gold, Science, Culture, and Faith icons on every tile (hotkey: Y)"><span><input type="checkbox" id="yieldchk"> Show yields per tile</span></label>
+            <label class="setting-row" title="Highlight revealed Antiquity Sites and Shipwrecks on the map"><span><input type="checkbox" id="artifactchk"> Show artifact sites &amp; shipwrecks</span></label>
+            <label class="setting-row" title="Animate Spaceport rocket launches and orbiting satellites during Science Victory races"><span><input type="checkbox" id="rocketanimchk" checked> Show rocket &amp; satellite animations</span></label>
+            <label class="setting-row" title="Keep the map gliding gently after dragging or flicking the camera"><span><input type="checkbox" id="inertiachk" checked> Enable world pan inertia</span></label>
           </div>
         </details>
         <details class="display-settings-group" id="performance-options-settings" data-advanced-settings="display-performance">
-          <summary><span class="advanced-settings-summary">Performance options<small>Resolution, viewer timing &amp; workload</small></span></summary>
+          <summary title="Choose render quality preset, map resolution, and inspect live frame and turn timings"><span class="advanced-settings-summary">Performance options<small>Resolution, viewer timing &amp; workload</small></span></summary>
           <div class="display-settings-group-body">
             <div class="speed-row render-resolution-row"><span>Performance</span>
               <select id="performancepreset" aria-label="Overall performance preset"
@@ -9345,7 +9364,7 @@
               <div class="performance-stat-note" id="performance-recommendation" role="status" aria-live="polite">Measuring viewer performance…</div>
             </div>
             <details class="performance-host-telemetry" id="host-resource-details" data-advanced-settings="display-host">
-              <summary><span class="advanced-settings-summary">Computer load<small>Only when CIVVIS runs from your own computer</small></span></summary>
+              <summary title="Monitor local CPU and memory load when running CIVVIS from your own computer"><span class="advanced-settings-summary">Computer load<small>Only when CIVVIS runs from your own computer</small></span></summary>
               <div class="machine-loads" id="machine-loads" aria-label="Computer load">
                 <div class="machine-load-row" id="cpu-load-row">
                   <span class="machine-load-name" id="cpu-load-name" title="How busy the processor of the computer running CIVVIS is, with everything on it">CPU</span>

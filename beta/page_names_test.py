@@ -93,6 +93,14 @@ class Named(unittest.TestCase):
                 self.assertTrue(any(node.get("url") == canonical.group(1) for node in nodes),
                                 f"{name} JSON-LD should reference canonical URL {canonical.group(1)}")
         self.assertGreaterEqual(checked, 11)
+        # The root simulator page (`web/index.html`) also exposes WebApplication JSON-LD.
+        sim_ld = re.search(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', VIEWER, re.S)
+        self.assertIsNotNone(sim_ld, "web/index.html is missing Schema.org JSON-LD metadata")
+        sim_doc = json.loads(sim_ld.group(1))
+        self.assertEqual(sim_doc.get("@context"), "https://schema.org")
+        self.assertEqual(sim_doc.get("@type"), "WebApplication")
+        self.assertEqual(sim_doc.get("url"), "https://civvis.ai/")
+        self.assertTrue(sim_doc.get("isAccessibleForFree"))
 
 
 if __name__ == "__main__":
