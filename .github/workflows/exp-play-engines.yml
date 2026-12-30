@@ -1,0 +1,35 @@
+name: exp-play-engines
+# TEMPORARY, on this branch only: whole browser games on qualified engines, which must
+# match frame for frame. .github/lab/engines.txt holds NAME=RUN words, wasm-qualify runs.
+on:
+  push:
+    branches: ['agent/*/claude-late-speed/exact-late-call-counts-*']
+    paths: ['.github/lab/engines.txt']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        games:
+          - six:7311001:planet default:7:planet
+          - six:7311002:planet default:8:planet
+          - six:7311003:planet default:9:planet
+          - six:7311004:planet default:10:planet
+          - six:7311005:planet eight:7311006:planet
+          - six:7311007:cylinder default:11:cylinder
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/lab
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: for w in $(cat .github/lab/engines.txt); do gh run download "${w#*=}" -R "$GITHUB_REPOSITORY" -n civvis-wasm-qualification -D "engines/${w%%=*}"; done; find engines -name civvis.wasm | xargs sha256sum
+      - run: python3 .github/lab/play_engines.py engines ${{ matrix.games }}
