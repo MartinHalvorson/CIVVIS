@@ -893,6 +893,25 @@ rules when launched, which is a minor residual difference from a natively dealt
 no relations to lean on and is placed as before, and a category with few games
 has wider margins than it had, for nothing now says its players are near 1000.
 
+**A Fair RHAI starts from its RHAI.** RHAI v3.2.8 Fair and v5.222 Fair are those
+two mods with only their AI players' bonuses taken out, so each is taken to stand
+near its own mod, give or take 300 (`BONUS_FREE_OF`, `KIN["fair"]`; the bonuses
+come to between half a level and one and a quarter, [the Scale of
+Cheating](CHEAT_SCALE.md)). Until 2026-12-29 the fit took them for strangers. On
+the games to that day, two or three a row:
+
+| | Strangers | Near their own mod |
+|---|---|---|
+| RHAI v5.222 Fair, all victories | 904 ± 811 | 1033 ± 546 |
+| Diplomatic off | 921 ± 835 | 1288 ± 496 |
+| Diplomatic and Religious off | 1087 ± 426 | 1237 ± 385 |
+| 2P Domination | 971 ± 927 | 1390 ± 544 |
+
+No other row moves by more than 31. On ten made-up seasons with the same tables
+played, the four categories each, 98% of the Fair rows' margins held the truth
+with the bonuses worth what they are counted at, and all of them with bonuses
+worth nothing; were they worth two or three levels, 78% would.
+
 What is left is the distance to Prince that every figure shares, and only games
 near Prince make that smaller: about 100 more in a six-player category, most of
 them against Prince, would take its typical margin from about ±230 to ±160. How two
