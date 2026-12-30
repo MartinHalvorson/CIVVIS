@@ -757,6 +757,7 @@ impl AdvancedAi {
                 // near the Spaceport once Royal Society stands. Exact no-op while
                 // the gene is off. See `advanced/royal_society_feeds_the_launch.rs`.
                 self.buy_royal_society_builder(g, pid, plan);
+                self.buy_magnus_chop_builder(g, pid, plan);
             }
         }
         if self.victory_planning && defense == DefensePurchase::None && !fresh_war_chest {
