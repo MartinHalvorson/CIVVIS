@@ -226,6 +226,46 @@ fn persistent_sync_moves_a_changed_parent_and_clears_the_old_roster() {
 }
 
 #[test]
+fn only_a_visible_unfinished_spaceport_with_an_exact_parent_guides_spies() {
+    // The nearer city is not the owner. Never post by proximity or keep
+    // the hint after the tile drops out of sight on a later snapshot.
+    let (mut snapshot, state) = fixture(false, [Some(31), None]);
+    let site = snapshot.revealed.get_mut(&FORTS[0]).unwrap();
+    site.d = Some("DISTRICT_SPACEPORT".into());
+    site.dc = Some(false);
+    let mut live = LiveMirror::new(&snapshot, &state, 4, 1, 500, 0);
+    let parent = city_at(&live.game, 0);
+    let check = |game: &crate::game::Game, hint: bool, built: bool| {
+        let sites = &game.host_visible_spaceport_foundations;
+        assert_eq!(sites.len(), usize::from(hint));
+        assert_eq!(sites.contains(&parent), hint);
+        assert_eq!(
+            game.cities[&parent]
+                .districts
+                .contains_key(crate::name!("spaceport")),
+            built
+        );
+    };
+    check(&live.game, true, false);
+    for (visible, owner, pillaged, built, hint) in [
+        (false, Some(31), false, false, false),
+        (true, None, false, false, false),
+        (true, Some(99), false, false, false),
+        (true, Some(31), true, false, false),
+        (true, Some(31), false, false, true),
+        (true, Some(31), false, true, false),
+    ] {
+        let site = snapshot.revealed.get_mut(&FORTS[0]).unwrap();
+        site.vis = visible;
+        site.oc = owner;
+        site.p = pillaged;
+        site.dc = Some(built);
+        live.sync(&snapshot, &state, 0);
+        check(&live.game, hint, built);
+    }
+}
+
+#[test]
 fn nondefending_districts_use_the_same_observed_parent() {
     let (mut snapshot, state) = fixture(false, [Some(31), Some(32)]);
     snapshot.revealed.get_mut(&FORTS[0]).unwrap().d = Some("DISTRICT_CAMPUS".into());
