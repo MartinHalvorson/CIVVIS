@@ -88,24 +88,10 @@ pub(super) struct PrecomputedVisionKey {
     city_stamps: Option<Arc<CityVisionStamps>>,
 }
 
-const UNIT_SIGHT_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-
-#[inline(always)]
-fn mix2(a: u64, b: u64) -> u64 {
-    let mut key = (UNIT_SIGHT_SEED ^ a).wrapping_mul(UNIT_SIGHT_SEED);
-    key ^= key >> 29;
-    key = (key ^ b).wrapping_mul(UNIT_SIGHT_SEED);
-    key ^ (key >> 29)
-}
-
-#[inline(always)]
-fn mix3(a: u64, b: u64, c: u64) -> u64 {
-    mix2(mix2(a, b), c)
-}
-
 /// One unit's addend in its owner's sight stamp: what it is, where it
 /// stands, where it patrols, and what it was promoted with. Avalanched
-/// before it is summed; see [`super::vision_avalanche`].
+/// before it is summed; see [`UnitKey::done`]. `bonus` is what the
+/// seat's bundles add to its sight, if anything.
 #[inline]
 fn unit_sight_key(
     id: u32,
@@ -113,22 +99,25 @@ fn unit_sight_key(
     pos: Pos,
     patrol: Option<Pos>,
     promotions: impl Iterator<Item = u32>,
+    bonus: Option<i64>,
 ) -> u64 {
-    let mut key = mix2(
+    let mut key = UnitKey::of(
         (u64::from(id) << 32) | u64::from(kind),
         (u64::from(pos.0 as u32) << 32) | u64::from(pos.1 as u32),
     );
     if let Some(patrol) = patrol {
-        key = mix3(
-            key,
+        key = key.and(
             1,
             (u64::from(patrol.0 as u32) << 32) | u64::from(patrol.1 as u32),
         );
     }
     for promotion in promotions {
-        key = mix3(key, 2, u64::from(promotion));
+        key = key.and(2, u64::from(promotion));
     }
-    super::vision_avalanche(key)
+    if let Some(bonus) = bonus {
+        key = key.and(3, bonus as u64);
+    }
+    key.done()
 }
 
 /// How many boards a store of derived maps remembers on one thread: the
@@ -694,21 +683,19 @@ impl Game {
                 let Some(unit) = self.units.get(&uid) else {
                     continue;
                 };
-                let mut unit_key = unit_sight_key(
+                let bonus = seat_sight.as_ref().and_then(|seat| {
+                    settled = settled && seat.is_settled_for(unit.kind);
+                    let bonus = self.unit_sight_from_seat(seat, unit);
+                    (bonus != 0).then_some(i64::from(bonus))
+                });
+                sum = sum.wrapping_add(unit_sight_key(
                     unit.id,
                     unit.kind.id(),
                     unit.pos,
                     unit.air_patrol_pos,
                     unit.promotions.iter().map(|promotion| promotion.id()),
-                );
-                if let Some(seat) = &seat_sight {
-                    settled = settled && seat.is_settled_for(unit.kind);
-                    let bonus = self.unit_sight_from_seat(seat, unit);
-                    if bonus != 0 {
-                        unit_key = mix2(unit_key, bonus as i64 as u64);
-                    }
-                }
-                sum = sum.wrapping_add(unit_key);
+                    bonus,
+                ));
             }
         };
         if let Some(roster) = by_owner.as_ref() {
@@ -718,7 +705,7 @@ impl Game {
         } else {
             self.units.with_owner_ids(viewer, fold_uids);
         }
-        let stamp = mix2(viewer as u64, sum);
+        let stamp = vision_key(&[viewer as u64, sum]);
         (if stamp == 0 { 1 } else { stamp }, settled)
     }
 
@@ -1424,7 +1411,8 @@ mod owner_sight_epoch_tests {
     #[test]
     fn units_stepping_apart_do_not_cancel_in_the_sight_stamp() {
         let kind = 7;
-        let key = |uid: u32, pos: Pos| unit_sight_key(uid, kind, pos, None, std::iter::empty());
+        let key =
+            |uid: u32, pos: Pos| unit_sight_key(uid, kind, pos, None, std::iter::empty(), None);
         for a in 50..64u32 {
             for b in a + 1..a + 60 {
                 for xa in (1..60).step_by(2) {

@@ -2118,6 +2118,20 @@ One Culture seat at each table, every other seat another goal, maps nobody had u
 Together 337 to 308 of 950 (41 games lost before and not now, 12 the other way,
 p = 0.00008). Space-race seats took most of them, 26.2 to 28.6% of all games.
 
+**Our own tourists too (#12997).** What a seat still misread most was its own tourists
+at home: rivals' Tourism against it is not shown, so it counted those abroad as at home,
+in 71 to 87% of the readings once everybody had met. The view now carries its own two
+numbers as well, from the first major it meets. The same kind of table, unused maps:
+
+| Players | Maps | Culture seat's wins before | Now |
+|---:|---:|---:|---:|
+| 4 | 800 | 361 | **346** |
+| 6 | 400 | 126 | **117** |
+| 10 | 150 | 6 | 9 |
+
+Together 493 to 472 of 1,350 (53 games lost before and not now, 32 the other way,
+p = 0.029).
+
 ### And against more bonuses it answers at once (2026-12-25)
 
 That defence waits until a faith is one civilization from winning. Against a

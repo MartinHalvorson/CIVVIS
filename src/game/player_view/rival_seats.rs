@@ -192,6 +192,23 @@ impl<'a> RivalReader<'a> {
                 },
             );
         }
+        // World Rankings prints our own tourists too. The view cannot count
+        // them once a rival is met: its Tourism against us is not shown.
+        let pid = self.pid;
+        let met_a_major = game
+            .players
+            .iter()
+            .any(|other| other.id != pid && other.is_major() && game.has_met(pid, other.id));
+        if met_a_major && game.players[pid].is_major() {
+            empires.insert(
+                pid,
+                ObservedPublicEmpireStats {
+                    foreign_tourists: Some(game.foreign_tourists(pid).max(0) as usize),
+                    domestic_tourists: Some(game.domestic_tourists(pid).max(0) as usize),
+                    ..Default::default()
+                },
+            );
+        }
     }
 
     /// The seat of `other` as this player is shown it: kept from an earlier view

@@ -339,10 +339,15 @@ integers, no bit operators and no `goto`. These rules keep the result fast:
   from what a branch has just tested and from addresses that were just used.
 * Each seat has one Lua table with a word for every four bytes. An aligned
   word is read in place as `m[a/4]`, a byte or half word as a part of it.
-  The initial image is dense. When memory grows beyond 192 Wasm pages,
-  untouched new words read as zero without filling the table. This can save
-  a seat from doubling its allocation when it crosses 256 pages. A missing
-  word outside that seat's memory still reads as `nil`.
+  The initial image is dense. A word takes 16 bytes, and Lua doubles a table
+  that is full: a seat's grew from 64 MB to 128 MB on its way past 256 Wasm
+  pages. In the game a seat therefore starts with a table of all the zeros it
+  will need for some turns, made in one call, and Lua makes that one exactly
+  as large. `M.fit` moves the seat to a larger one before a decision when
+  fewer than 8 pages are left. Standard Lua refuses a call with more than
+  8,000 results. There a seat keeps an ordinary table, whose pages beyond 192
+  read as zero without being filled. A missing word outside that seat's
+  memory still reads as `nil`.
 * A byte or half word promises nothing about the alignment of the record it is
   in. Fields 16 bytes or more from their pointer, and half words 4 or more, are
   read as if the record were aligned: `m[a/4+4]%256` instead of a remainder, a
@@ -350,11 +355,21 @@ integers, no bit operators and no `goto`. These rules keep the result fast:
   the time. A wrong guess gives an index with a fraction, which the table never
   holds, and its `__index` in `Memory.lua` puts the word together from its two
   neighbors. Only reads may guess: a write at such an index would add an entry.
+* Civ VI does not run standard Lua but Havok Script, and that one gets a NaN
+  wrong: it is less than, equal to and greater than every number, itself
+  included, and `~=` never holds. The planner marks what it has not worked
+  out yet with a NaN. So a comparison of floats is written with its opposite
+  beside it, `(a<b and not(a>=b))`, which is right in both, and a check for a
+  NaN is `x ~= x or x < x`. Its `math.ceil(-0.5)` is `0`, not `-0`. Every
+  other number instruction gives the same result in both.
 * `reuse.py` keeps `a/4` in a local of its own while the pointer `a` does not
   change, and computes it in front of a loop that never changes it.
 * `emit.py` writes nested `if` and `while` blocks, with a small number that
   tells a path what to pass over. A function that would be too long for one
   chunk or nest too deeply gets a dispatch over its blocks instead.
+* AND, OR and XOR of two registers are calls into `Numbers.lua`. Three of four
+  calls to the OR had a zero operand, so the page tests for that itself. The same
+  test in front of AND and XOR gained nothing.
 * The release build keeps Wasm function names on the build machine so the
   translator can select the routines in `Natives.lua`: text searches such as
   `memchr`, `memmem` and `skip_to_escape`, comparisons and `roundf`. The

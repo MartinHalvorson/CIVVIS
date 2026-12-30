@@ -20218,7 +20218,9 @@ end;
 -- :1336-1342 a resource by index; :1554-1555 a Great Work by subtype and
 -- instance), and sent ACCEPTED. It must hash to the very deal the decider
 -- priced (`id`), or nothing is sent (`mirror_differs`).
-CivvisTrade.seatMirror = function(pid, other, id)
+-- `row`: an AI's peace, whose copy may fall short of its gifts to us
+-- (`mirrorLacks`); what differs is written on it (`mirror_lacks`).
+CivvisTrade.seatMirror = function(pid, other, id, row)
 	local theirs = try(function() return DealManager.GetWorkingDeal(DealDirection.OUTGOING, other, pid); end, nil);
 	if theirs == nil or (try(function() return theirs:GetItemCount(); end, 0) or 0) == 0 then
 		return nil, "mirror_nothing";
@@ -20269,12 +20271,64 @@ CivvisTrade.seatMirror = function(pid, other, id)
 	if not ran then deal, why = nil, "mirror_throw"; end
 	if deal ~= nil and id ~= nil then
 		local _, _, ourId = CivvisTrade.seatSides(deal, pid);
-		if ourId ~= id then deal, why = nil, "mirror_differs"; end
+		local fair = false;
+		if ourId ~= id and row ~= nil then
+			row.mirror_lacks, fair = CivvisTrade.mirrorLacks(theirs, deal, pid);
+			fair = fair and cfg.HotseatAiPeaceShortGifts ~= false;
+		end
+		if ourId ~= id and not fair then deal, why = nil, "mirror_differs"; end
 	end
 	if deal == nil then
 		pcall(function() DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, other); end);
 	end
 	return deal, why;
+end;
+-- ★★ A PEACE IS NOT LOST OVER A GIFT. Of the 71 peace packages RHAI put to a
+-- seat in Series 5 Games 7 to 9 that the arm tried to accept, the 61 whose
+-- copy matched were accepted and every one landed. The other ten stopped at
+-- `mirror_differs`: each held two or more gifts to us (of the 61, three did),
+-- and in each the rival held a city of ours. The seat then refused the package
+-- and offered back peace without the gifts, and four of those wars ended by
+-- the next turn. rhai5-ffa-20261230T124207Z: Georgia's peace to seat 3 at turn
+-- 72 went that way, the city Qaraqorum fell at 74, and the peace at 77 ceded
+-- it. The engine enacts OUR copy (an accept of an empty one moved nothing, see
+-- `seatMirror`), so a copy that gives the AI all it asked and takes no more
+-- than it offered makes the peace, at worst with a gift less.
+-- Returns what differs, one line an item (`side|item|theirs>ours`), and
+-- whether our copy is fair to them: our side the same, their agreements all
+-- there, their gifts the same or fewer. A peace's own duration is no term.
+CivvisTrade.mirrorLacks = function(theirs, ours, pid)
+	local wantGive, wantGet = CivvisTrade.seatSides(theirs, pid);
+	local haveGive, haveGet = CivvisTrade.seatSides(ours, pid);
+	local lacks, fair = {}, true;
+	local function name(entry)
+		return table.concat({ entry.type, tostring(entry.name or ""),
+			tostring(entry.instance or entry.city or entry.unit or entry.target or entry.raw or ""),
+			entry.name == "MAKE_PEACE" and "" or tostring(entry.duration or "") }, "|");
+	end
+	local function weigh(side, want, have)
+		for _, entry in ipairs(want) do
+			local found;
+			for i, other in ipairs(have) do
+				if name(other) == name(entry) then found = table.remove(have, i); break; end
+			end
+			local wanted, got = tonumber(entry.amount) or 0, found ~= nil and (tonumber(found.amount) or 0) or nil;
+			if got ~= wanted then
+				lacks[#lacks + 1] = side .. "|" .. name(entry) .. "|" .. wanted .. ">" .. tostring(got or "none");
+				if side == "give" or entry.type == "AGREEMENT" or (got or 0) > wanted then fair = false; end
+			elseif found.duration ~= entry.duration then
+				lacks[#lacks + 1] = side .. "|" .. name(entry) .. "|duration " .. tostring(entry.duration)
+					.. ">" .. tostring(found.duration);
+			end
+		end
+		for _, entry in ipairs(have) do
+			lacks[#lacks + 1] = side .. "|" .. name(entry) .. "|none>" .. tostring(entry.amount or 0);
+			fair = false;
+		end
+	end
+	weigh("give", wantGive, haveGive);
+	weigh("get", wantGet, haveGet);
+	return lacks, fair;
 end;
 -- The `deal` order arm (`applyOrder`). Checks, builds what is to be sent,
 -- and opens the session; `seatSend` sends from inside it.
@@ -20865,7 +20919,7 @@ CivvisHotseatAiPeace = function(player, pid, subject, turn)
 	local accepting = CivvisTrade.aiPeaceAccepts(subject);
 	-- Their package as it stands, over any deal of ours beside it.
 	if accepting and theirsLeft and (not ours or cfg.HotseatAiPeaceOverOurs ~= false) then
-		local sent, why = CivvisTrade.aiPeaceAccept(pid, subject, turn, ours);
+		local sent, why = CivvisTrade.aiPeaceAccept(pid, subject, turn, ours, row);
 		if sent then
 			row.phase = "accepted";
 			emit("peace_ai_offer", row);
@@ -20879,7 +20933,7 @@ CivvisHotseatAiPeace = function(player, pid, subject, turn)
 		end) == true;
 		ours, theirsLeft = CivvisTrade.aiPeacePair(pid, subject);
 		if accepting and row.accept_why == nil and not ours and theirsLeft then
-			local sent, why = CivvisTrade.aiPeaceAccept(pid, subject, turn);
+			local sent, why = CivvisTrade.aiPeaceAccept(pid, subject, turn, nil, row);
 			if sent then
 				row.phase = "accepted";
 				emit("peace_ai_offer", row);
@@ -21060,9 +21114,10 @@ end;
 -- Accept their pending package as it stands, as `seatSend` accepts a seat's
 -- deal: our OUTGOING copy of it (`seatMirror`, or the INCOMING copy when
 -- that is where it reached us), then ACCEPTED. True once sent; else why not.
--- `ours`: a deal of ours was pending beside it.
-CivvisTrade.aiPeaceAccept = function(pid, subject, turn, ours)
-	local sent, why = CivvisTrade.aiAcceptSend(pid, subject);
+-- `ours`: a deal of ours was pending beside it. `row`: the `peace_ai_offer`
+-- being written, which also says a copy may fall short of the gifts.
+CivvisTrade.aiPeaceAccept = function(pid, subject, turn, ours, row)
+	local sent, why = CivvisTrade.aiAcceptSend(pid, subject, row);
 	if not sent then return false, why; end
 	CivvisTrade.aiPeaceAccepted = CivvisTrade.aiPeaceAccepted or {};
 	CivvisTrade.aiPeaceAccepted[subject] = { turn = turn, ours = ours or nil };
@@ -21070,12 +21125,12 @@ CivvisTrade.aiPeaceAccept = function(pid, subject, turn, ours)
 end;
 -- The send itself, no session: an AI's pending deal to us, accepted as it
 -- stands. True once sent; else false and why not.
-CivvisTrade.aiAcceptSend = function(pid, subject)
+CivvisTrade.aiAcceptSend = function(pid, subject, row)
 	local _, deal, _, source = CivvisTrade.seatTheirs(pid, subject);
 	if deal == nil then return false, "accept_no_deal"; end
 	if source == "their_outgoing" then
 		local _, _, id = CivvisTrade.seatSides(deal, pid);
-		local mirrored, why = CivvisTrade.seatMirror(pid, subject, id);
+		local mirrored, why = CivvisTrade.seatMirror(pid, subject, id, row);
 		if mirrored == nil then return false, why; end
 	else
 		pcall(function() DealManager.CopyIncomingToOutgoingWorkingDeal(pid, subject); end);
@@ -21268,7 +21323,7 @@ CivvisTrade.aiPeaceSendQueued = function(pid, subject, turn)
 		row.accept = true;
 		local sent, why;
 		if CivvisTrade.aiPeacePriceHolds(pid, subject) then
-			sent, why = CivvisTrade.aiPeaceAccept(pid, subject, turn);
+			sent, why = CivvisTrade.aiPeaceAccept(pid, subject, turn, nil, row);
 		else
 			sent, why = false, "price_moved";
 		end
