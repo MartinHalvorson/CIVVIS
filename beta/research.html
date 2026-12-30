@@ -602,7 +602,9 @@
   .res-head-cta a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .res-cta-sep { color: var(--faint); }
   @media (max-width: 559px) {
-    .res-head-cta { gap: 4px 14px; }
+    .res-head-cta { gap: 6px 8px; }
+    .res-head-cta a { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: rgba(32, 43, 59, 0.72); }
+    .res-head-cta a:hover, .res-head-cta a:focus-visible { border-color: var(--accent); background: var(--panel-raised); text-decoration: none; }
     .res-cta-sep { display: none; }
   }
   @media (pointer: coarse) {
