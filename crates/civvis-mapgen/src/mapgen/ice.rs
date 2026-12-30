@@ -12,7 +12,7 @@
 //! along the coasts.
 //!
 //! The game keeps that first share, 15% of the ice, whatever the climate does.
-//! CIVVIS melts it with the last rise ([`melt_the_rest`]), so no sea ice is
+//! CIVVIS melts it with the last rise ([`retreat_from_edges`]), so no sea ice is
 //! left once the climate has run its course.
 //!
 //! On a globe the first and last rows are the polar caps, so the ice grows
@@ -24,7 +24,7 @@ use crate::rng::Rng;
 use crate::shared_sort::SharedSort;
 use crate::world::{Tile, WorldMap};
 use crate::Pos;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 /// `GlobalParameters.ICE_TILES_PERCENT` (`Expansion2_GlobalParameters.xml`).
 const ICE_TILES_PERCENT: f64 = 15.0;
@@ -32,7 +32,7 @@ const ICE_TILES_PERCENT: f64 = 15.0;
 /// `RandomEvents.IceLoss` for the seven `SEA_LEVEL` events, mildest first
 /// (`Expansion2_RandomEvents.xml`): the share of the ice each rise has melted
 /// by the time it arrives. The last row stops at 85; here that rise takes the
-/// rest as well ([`melt_the_rest`]).
+/// rest as well ([`retreat_from_edges`]).
 const ICE_LOSS: [f64; 7] = [10.0, 20.0, 30.0, 40.0, 55.0, 70.0, 85.0];
 
 /// `TerrainBuilder.CanHaveFeature(plot, g_FEATURE_ICE)`: open Coast or Ocean
@@ -103,97 +103,56 @@ pub(super) fn add_ice_round_the_pole(wm: &mut WorldMap, rows: Rows, rng: &mut Rn
         }
     }
     let mut thaw = vec![Vec::new(); ICE_LOSS.len()];
-    melt_the_rest(wm, &mut thaw);
+    retreat_from_edges(wm, &mut thaw);
     keep(wm, thaw);
 }
 
+/// Hand the ice out to the rises, from the edge of each cap in toward its pole
+/// (operator, 2026-12-30: "climate change seems to melt sometimes from the
+/// poles outwards? should probably melt from the edges inwards").
+///
+/// The rolls leave gaps in the pack, on the last row as anywhere, so undoing
+/// them layer by layer opens pools at the pole itself, and ice counted as at
+/// the edge for lying beside open water melts outward round each pool. How
+/// much each pole loses to each rise is the rolls' to say. Which ice that is
+/// goes by latitude, so whatever is nearer the equator has gone first; on a
+/// flat map, where a row has one latitude, the rolls order the row.
+///
 /// CIVVIS rule (operator, 2026-12-30: "our last phase should probably have all
-/// the ice gone"). Whatever no earlier rise has taken goes with the last one,
-/// from the open water inward like the rest.
-fn melt_the_rest(wm: &WorldMap, layers: &mut [Vec<Pos>]) {
-    let taken: BTreeSet<Pos> = layers.iter().flatten().copied().collect();
-    let mut left: BTreeSet<Pos> = wm
-        .tiles
-        .iter()
-        .filter(|(pos, tile)| tile.feature.as_deref() == Some("ice") && !taken.contains(pos))
-        .map(|(pos, _)| *pos)
-        .collect();
-    let Some(last) = layers.last_mut() else {
+/// the ice gone"): whatever no earlier rise has taken goes with the last one.
+fn retreat_from_edges(wm: &WorldMap, layers: &mut [Vec<Pos>]) {
+    let Some(last) = layers.len().checked_sub(1) else {
         return;
     };
-    while !left.is_empty() {
-        let mut rim: Vec<Pos> = left
-            .iter()
-            .copied()
-            .filter(|pos| wm.neighbors(*pos).iter().any(|n| !left.contains(n)))
-            .collect();
-        if rim.is_empty() {
-            // A world of nothing but ice has no rim to start from.
-            rim.extend(&left);
+    let mut losses = vec![[0; 2]; layers.len()];
+    let mut rolled = BTreeMap::new();
+    let pole = |pos: Pos| usize::from(wm.lon_lat(pos).1 >= 0.0);
+    for (phase, layer) in layers.iter_mut().enumerate() {
+        for pos in layer.drain(..) {
+            losses[phase][pole(pos)] += 1;
+            rolled.insert(pos, phase);
         }
-        for pos in &rim {
-            left.remove(pos);
+    }
+    let mut caps = [Vec::new(), Vec::new()];
+    for (&pos, tile) in &wm.tiles {
+        if tile.feature.as_deref() == Some("ice") {
+            let phase = rolled.get(&pos).copied().unwrap_or(last);
+            caps[pole(pos)].push((wm.lon_lat(pos).1.abs(), phase, pos));
         }
-        last.extend(rim);
+    }
+    for (pole, mut cap) in caps.into_iter().enumerate() {
+        cap.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+        let mut cap = cap.into_iter().map(|(_, _, pos)| pos);
+        for (layer, loss) in layers.iter_mut().zip(&losses).take(last) {
+            layer.extend(cap.by_ref().take(loss[pole]));
+        }
+        layers[last].extend(cap);
     }
 }
 
 fn keep(wm: &mut WorldMap, thaw: Vec<Vec<Pos>>) {
     if thaw.iter().any(|layer| !layer.is_empty()) {
         wm.polar_thaw = std::sync::Arc::new(thaw);
-    }
-}
-
-/// A late freeze can fill a hole inside the pack. Simply undoing the rolls
-/// opens that hole first. Keep each pole's loss at each rise, but spend it
-/// on exposed ice, in the original thaw order and equatorward first on ties.
-fn retreat_from_edges(wm: &WorldMap, layers: &mut [Vec<Pos>]) {
-    let mut caps = [Vec::new(), Vec::new()];
-    let mut losses = [[0; 2]; ICE_LOSS.len()];
-    for (phase, layer) in layers.iter_mut().enumerate() {
-        for p in layer.drain(..) {
-            let lat = wm.lon_lat(p).1;
-            let pole = usize::from(lat >= 0.0);
-            caps[pole].push((phase, lat.abs(), p));
-            losses[phase][pole] += 1;
-        }
-    }
-
-    for (pole, mut pending) in caps.into_iter().enumerate() {
-        pending.sort_by_shared(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        let mut opened = BTreeSet::<Pos>::new();
-        for (layer, loss) in layers.iter_mut().zip(losses) {
-            let target = layer.len() + loss[pole];
-            while layer.len() < target {
-                // Finish this rim before exposing the next. A single rise
-                // may take several rims on a small cap.
-                let start = layer.len();
-                // Start at open water. A narrow finger in an inlet is
-                // exposed too, but a single side against land should not
-                // open a pool behind an otherwise solid ice front.
-                let exposed = |p| {
-                    let sides = wm.neighbors(p);
-                    sides
-                        .into_iter()
-                        .any(|n| can_freeze(&wm.tiles[&n]) || opened.contains(&n))
-                        || adjacent_ice(wm, p) * 2 < sides.len()
-                };
-                pending.retain(|&(_, _, p)| {
-                    if layer.len() < target && exposed(p) {
-                        layer.push(p);
-                        false
-                    } else {
-                        true
-                    }
-                });
-                if layer.len() == start {
-                    // Land and permanent ice can seal off the remaining
-                    // tiles. In that case keep their relative thaw order.
-                    layer.extend(pending.drain(..target - start).map(|(_, _, p)| p));
-                }
-                opened.extend(&layer[start..]);
-            }
-        }
     }
 }
 
@@ -220,7 +179,7 @@ pub(super) fn add_ice(wm: &mut WorldMap, rows: Rows, more: f64, rng: &mut Rng) {
     }
 
     // Phase two: one layer for each rise, the last to melt laid first.
-    // Keep the actual rolls, so this core outlasts every layer but the last.
+    // The rolls say how much each rise takes; `retreat_from_edges` says which.
     let mut thaw = vec![Vec::new(); ICE_LOSS.len()];
     for phase in (0..ICE_LOSS.len()).rev() {
         let share = if phase == 0 {
@@ -254,7 +213,6 @@ pub(super) fn add_ice(wm: &mut WorldMap, rows: Rows, more: f64, rng: &mut Rng) {
         }
     }
     retreat_from_edges(wm, &mut thaw);
-    melt_the_rest(wm, &mut thaw);
 
     // CIVVIS land rule. A pole can be a continent (Earth's south pole),
     // with no open water on the last row to seed a sea-ice sheet. Retreat
@@ -278,22 +236,38 @@ fn an_enclosed_tile_trades_places_only_with_its_own_rim() {
     let inside = crate::hex::offset_to_axial(5, 1);
     let rim = crate::hex::offset_to_axial(5, 2);
     let other_pole = crate::hex::offset_to_axial(5, 14);
-    freeze(&mut wm, inside);
-    for n in wm.neighbors(inside) {
-        freeze(&mut wm, n);
+    for pos in [inside, rim, other_pole] {
+        freeze(&mut wm, pos);
     }
-    freeze(&mut wm, other_pole);
     let mut layers = [vec![inside], vec![other_pole], vec![rim]];
     retreat_from_edges(&wm, &mut layers);
     assert_eq!(layers, [vec![rim], vec![other_pole], vec![inside]]);
+}
 
-    // Turning one side of the pocket into snowy land still leaves
-    // the water behind five sides of ice.
-    let shore = crate::hex::offset_to_axial(4, 1);
-    let tile = wm.tiles.get_mut(&shore).unwrap();
-    tile.feature = None;
-    tile.terrain = "snow".into();
-    let mut layers = [vec![inside], vec![rim]];
+/// A gap in the pack at the pole, which the rolls leave often enough, is no
+/// place for the melting to start from.
+#[test]
+fn a_pool_at_the_pole_does_not_melt_outward() {
+    let mut wm = WorldMap::new(12, 16);
+    let at = crate::hex::offset_to_axial;
+    for row in 0..3 {
+        for col in 0..12 {
+            if (row, col) != (0, 6) {
+                freeze(&mut wm, at(col, row));
+            }
+        }
+    }
+    // The rolls would open the ice round the gap first.
+    let mut layers = vec![Vec::new(); ICE_LOSS.len()];
+    layers[0] = (0..12)
+        .filter(|col| *col != 6)
+        .map(|col| at(col, 0))
+        .collect();
+    layers[1] = (0..12).map(|col| at(col, 1)).collect();
     retreat_from_edges(&wm, &mut layers);
-    assert_eq!(layers, [vec![rim], vec![inside]]);
+    let row = |pos: &Pos| crate::hex::axial_to_offset(pos.0, pos.1).1;
+    assert_eq!(layers[0].len(), 11);
+    assert!(layers[0].iter().all(|pos| row(pos) == 2), "{:?}", layers[0]);
+    assert!(layers[1].iter().all(|pos| row(pos) > 0), "{:?}", layers[1]);
+    assert_eq!(layers.iter().map(Vec::len).sum::<usize>(), 35);
 }

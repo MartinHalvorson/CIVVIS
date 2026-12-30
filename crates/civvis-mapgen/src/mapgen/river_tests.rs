@@ -269,7 +269,7 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
     assert!(thaw.iter().flatten().flatten().count() > 100);
     assert_eq!(
         format!("{:016x}", digest_of(&thaw)),
-        "a276afacd1d91067",
+        "16cd2fe3275c204f",
         "the polar thaw differs across platforms"
     );
 }
@@ -1702,7 +1702,10 @@ fn a_poled_world_grows_snow_tundra_and_a_sea_ice_band() {
 #[test]
 fn polar_ice_opens_from_the_rim_on_both_shapes() {
     let rules = Rules::embedded();
-    for shape in [FLAT, GLOBE] {
+    for (shape, seed) in [FLAT, GLOBE]
+        .into_iter()
+        .flat_map(|shape| (0..6).map(move |n| (shape, 75_742 + n)))
+    {
         let (world, _) = generate_with_script(
             &rules,
             74,
@@ -1714,7 +1717,7 @@ fn polar_ice_opens_from_the_rim_on_both_shapes() {
             MapScript::Continents,
             shape,
             POLED,
-            &mut Rng::new(75742),
+            &mut Rng::new(seed),
         );
         let mut ice: BTreeSet<_> = world
             .tiles
@@ -1723,15 +1726,25 @@ fn polar_ice_opens_from_the_rim_on_both_shapes() {
             .map(|t| t.pos)
             .collect();
         let initial = ice.len();
+        // How near each pole the melting has come. It never turns back: a gap
+        // in the pack at the pole is no place for it to start from (operator,
+        // 2026-12-30: "should probably melt from the edges inwards").
+        let mut front = [0.0_f64; 2];
         for &p in world.polar_thaw.iter().flatten() {
             if ice.remove(&p) {
+                let latitude = world.lon_lat(p).1;
+                let front = &mut front[usize::from(latitude >= 0.0)];
                 assert!(
-                    world.neighbors(p).into_iter().any(|n| !ice.contains(&n)),
-                    "{shape:?} enclosed thaw at {p:?}"
+                    latitude.abs() >= *front,
+                    "{shape:?} {seed}: {p:?} at {latitude} melts after {front}"
                 );
+                *front = latitude.abs();
             }
         }
-        assert!(initial > 0 && ice.is_empty(), "{shape:?}: {ice:?} stays");
+        assert!(
+            initial > 0 && ice.is_empty(),
+            "{shape:?} {seed}: {ice:?} stays"
+        );
     }
 }
 
