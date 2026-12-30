@@ -12,7 +12,7 @@
 ---
 
 A **Civ AI Agent** is one of our controllers frozen at a named genome and given
-a gamer handle: `SiegeTheDay` comes for your capital, `MoonshotMaven` races to
+a gamer handle: `SiegeTheDay` comes for your capital, `MoonshotFactory` races to
 the launch pad. Each one carries a measured Elo, and the scale is pinned to
 Civilization VI's own difficulty levels, so somebody who beats that game at
 Prince can pick a rival that plays at about Prince.
@@ -57,7 +57,8 @@ Every page uses the same **Level-Player-Version** format. The name shows
 which bonuses a player gets, who made the AI and which version played.
 Renamed strategies keep their full rating records (`LeapOfFaith` was formerly
 `HolyRoller`, `CultureShock` was `TouristTrap`, `HammerTime` was
-`ProdMaxxer`, and `RunUpTheScore` was `ScoreToSettle`).
+`ProdMaxxer`, `RunUpTheScore` was `ScoreToSettle`, and `MoonshotFactory` was
+`MoonshotMaven`, the name dated readings below may still use).
 
 - **Level**: the one whose AI bonuses the player gets, `Lv 4 (Prince)` for
   none, so for every person and every CIVVIS agent given none. The two steps
@@ -555,7 +556,7 @@ rated `r` is our seat's with probability `s / (s + 5 * 10^(r / 400))`.
 
 Our seat is the live decider playing one victory lane, and it is rated as
 its twin, the roster agent that plays that lane in the simulator
-(`elo_page.TWINS`: a Science game is MoonshotMaven's, a Religious one
+(`elo_page.TWINS`: a Science game is MoonshotFactory's, a Religious one
 LeapOfFaith's, a game with no lane JackOfAllTrades'), at the rating published
 when the game began (`data/strategy_elo_history.json`). That is the one
 assumption joining the two scales: the twin plays inside Civilization VI as
@@ -716,7 +717,7 @@ lists the same CIVVIS AI strategies: the ones an official game can rate
 for. we should only have testable strategies in the elo rankings"). An
 official game seats the live decider on a victory lane or on none, and that
 seat is rated as the roster agent that plays it (`elo_page.TWINS`,
-`ADAPTIVE`): Science is MoonshotMaven, Culture CultureShock, Religion
+`ADAPTIVE`): Science is MoonshotFactory, Culture CultureShock, Religion
 LeapOfFaith, Diplomacy SwingVote, Domination SiegeTheDay, and no lane
 JackOfAllTrades. Those six are `elo_page.TESTABLE`. The roster's other six,
 RunUpTheScore, ForwardSettle, HammerTime, ByTheBook, OldGuard and TrainingWheels, are genomes
@@ -1454,7 +1455,7 @@ appears under the civilization when LEVEL-PLAYER-VERSION runs out of room.
 
 Our own seat reads **Lv 4 (Prince) CIVVIS SwingVote** for
 `--victory diplomatic` (`strategies::live_seat_json`). The names go with the
-victory as they do in Hot Seat and on the ELO tables: MoonshotMaven for
+victory as they do in Hot Seat and on the ELO tables: MoonshotFactory for
 Science, CultureShock for Culture, LeapOfFaith for Religion, SwingVote for
 Diplomacy, SiegeTheDay for Domination, JackOfAllTrades for whichever is open.
 `tools/follow.py` reads
