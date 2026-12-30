@@ -6630,3 +6630,41 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
             self.assertRegex(block, r'<summary title="[^"]+">')
         for chk_id in ("gridchk", "reschk", "yieldchk", "artifactchk", "rocketanimchk", "inertiachk"):
             self.assertRegex(page, rf'<label class="setting-row" title="[^"]+"><span><input type="checkbox" id="{chk_id}"')
+
+    def test_thought_exercises_surface_strategy_playbooks_and_plain_english_tooltips(self):
+        debugger = (ASSETS / "app_debugger.js").read_text(encoding="utf-8")
+        # Edge of Tomorrow header & loop counter
+        self.assertIn(
+            '<div class="tmr-name" title="Play one civilization with time-loop checkpoints: '
+            'jump back to turn 1 or your checkpoint whenever a timeline goes wrong"><b>CIVVIS: Edge of Tomorrow</b> '
+            '<span class="tmr-loop" title="How many timelines you have lived through in this game">Loop <i id="tmr-loop">1</i></span></div>',
+            debugger,
+        )
+        # Moneyball board header, table column headers, revealed strategy playbooks, and pick history
+        self.assertIn(
+            '<h2 class="mb-title" title="Draft anonymous CIVVIS AI strategies from their stats alone, '
+            'several turns at a time, to guide your civ to victory">CIVVIS: <i>Moneyball</i></h2>',
+            debugger,
+        )
+        self.assertIn('<span class="mb-turn" id="mb-turn" title="Current game turn and draft pick number"></span>', debugger)
+        self.assertIn(
+            'title="Reveal or hide which CIVVIS AI strategy is behind each column '
+            '(hover a revealed column to read its playbook)">Names</button>',
+            debugger,
+        )
+        self.assertIn('statHead.title = "Click any stat row to sort candidate strategies highest first";', debugger)
+        self.assertIn('nowHead.title = `Your civilization’s current stats on turn ${dealt.turn} before picking the next strategy`;', debugger)
+        self.assertIn('const blurb = strangeStrategyBlurb(column.name, label);', debugger)
+        self.assertIn('pick.title = `Commit to ${group.label}’s simulated path through turn ${dealt.turn + dealt.turns}`;', debugger)
+        self.assertIn(
+            'endsHead.title = "Projected final winner, turn, and victory type if each strategy keeps playing your civ to the end";',
+            debugger,
+        )
+        self.assertIn("if (blurb) item.title = `${label}: ${blurb}`;", debugger)
+        # Three Fronts & At World's End panels
+        self.assertIn('<h2 class="fr-title" title="Track every diplomatic border, active war, military balance, and war event across a four-civilization game">Three Fronts</h2>', debugger)
+        self.assertIn('<button type="button" class="fr-fold" aria-controls="fronts-body" title="Show or hide the Three Fronts panel">Hide</button>', debugger)
+        self.assertIn('<span class="fr-civs-label" title="Click a civilization to follow wars and diplomacy from its point of view">Watching</span>', debugger)
+        self.assertIn('<h3 title="Diplomatic status and war updates between the other civilizations you are not watching">The wire · every other war</h3>', debugger)
+        self.assertIn('<h2 class="we-title" title="Four civilizations on a two-sided Möbius strip world — sail once around to reach the opposite side, twice to come home">At World\'s End</h2>', debugger)
+        self.assertIn('<button type="button" class="we-fold" aria-controls="worldsend-body" title="Show or hide the At World\'s End panel">Hide</button>', debugger)
