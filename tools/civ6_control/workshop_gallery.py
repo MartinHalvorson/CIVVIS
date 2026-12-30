@@ -461,15 +461,15 @@ def card_eight_strategies() -> str:
       <div>
         <div class="eyebrow">CIVVIS AI fix · 8 Built-In AI Strategies</div>
         <h1>Every Opponent Follows a Real Victory Plan</h1>
-        <p class="sub">Ranked and verified across simulated &amp; real Civilization VI matches — each opponent keeps its strategy on reload.</p>
       </div>
       <div class="brand-pill">CIVVIS<span>.ai</span></div>
     </div>
+    <p class="sub">Zero-cheat victory strategies tested in our simulator &amp; real Civ VI — pick a mix or one strategy under Choose AI (kept on reload).</p>
     <div class="grid">
       {''.join(cards)}
     </div>
     <div class="modes">
-      <div class="mode"><b>CIVVIS - civvis.ai lineup (default)</b>Mixes top-rated strategies from civvis.ai’s live Elo leaderboard.</div>
+      <div class="mode"><b>CIVVIS - civvis.ai lineup (default)</b>Mixes top-rated strategies proven beating Lv 8 Deity with zero AI bonuses.</div>
       <div class="mode"><b>CIVVIS - Mixed AI Strategies</b>Different victory goals: Science, Culture, Religion, Diplomacy, and Domination.</div>
       <div class="mode"><b>CIVVIS + Firaxis</b>Alternates CIVVIS and stock Firaxis AI on one map to compare head-to-head.</div>
     </div>

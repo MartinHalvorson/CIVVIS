@@ -112,6 +112,8 @@ class WorkshopGalleryTest(unittest.TestCase):
             self.assertIn(name, roster)
         self.assertIn("founding new cities wherever another city pays back its cost", roster)
         self.assertNotIn("aggressive Settlers", roster)
+        self.assertIn("Zero-cheat victory strategies", roster)
+        self.assertIn("proven beating Lv 8 Deity with zero AI bonuses", roster)
         self.assertIn("Science, Culture, Religion, Diplomacy, and Domination", roster)
         for former in ("(was ProdMaxxer)", "(was TouristTrap)", "(was HolyRoller)"):
             self.assertIn(former, roster)
