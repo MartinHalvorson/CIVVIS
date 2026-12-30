@@ -101,12 +101,46 @@ fn a_neutral_rival_is_asked_before_a_friendly_one_and_once_a_spell() {
 fn our_delegation_goes_first_when_we_can_pay_for_it() {
     let mut game = three_majors();
     reads(&mut game, 1, "NEUTRAL");
-    game.players[0].gold = HOST_DELEGATION_GOLD;
+    game.players[0].gold = game.diplomatic_mission_gold(DELEGATION_GOLD);
     let mut ai = seat(true);
     assert!(asked(&ai, &mut game).is_empty(), "the mission goes first");
     let mission = Action::SendDelegation { player: 1 };
     ai.record_mission_ask(&game, &mission);
     assert_eq!(asked(&ai, &mut game), [1], "the next frame asks");
+}
+
+#[test]
+fn mission_priority_tracks_game_speed_and_diplomatic_service() {
+    use crate::setup::GameSpeed;
+
+    for (speed, delegation, embassy) in [
+        (GameSpeed::Online, 10.0, 25.0),
+        (GameSpeed::Quick, 15.0, 30.0),
+        (GameSpeed::Standard, 25.0, 50.0),
+        (GameSpeed::Epic, 35.0, 75.0),
+    ] {
+        let mut game = three_majors();
+        game.game_speed = speed;
+        reads(&mut game, 1, "NEUTRAL");
+        for (service, price) in [(false, delegation), (true, embassy)] {
+            if service {
+                game.players[0]
+                    .civics
+                    .insert(crate::name!("diplomatic_service"));
+            }
+            game.players[0].gold = price - 1.0;
+            assert_eq!(
+                asked(&seat(true), &mut game),
+                [1],
+                "{speed:?} below {price}"
+            );
+            game.players[0].gold = price;
+            assert!(
+                asked(&seat(true), &mut game).is_empty(),
+                "{speed:?} at {price}"
+            );
+        }
+    }
 }
 
 #[test]
