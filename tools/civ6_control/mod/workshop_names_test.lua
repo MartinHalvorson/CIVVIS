@@ -22,7 +22,7 @@ local lua = set([[assert error getmetatable ipairs loadstring math next pairs pc
 local game = set([[Automation CityManager CityCommandResults CityOperationResults CityOperationTypes CityProductionDirectives
     ContextPtr Controls DB DealAgreementTypes DealDirection DealItemTypes DealManager DealProposalAction DealValidationResult
     DefenseTypes DiplomacyManager DirectionTypes Events ExposedMembers Game GameCapabilities GameConfiguration GameEvents GameInfo GlobalParameters
-    ImprovementBuilder InstanceManager KeyEvents Keys Locale LuaEvents Map MapLayers MilitaryFormationTypes Mouse
+    ImprovementBuilder Input InstanceManager KeyEvents Keys Locale LuaEvents Map MapLayers MilitaryFormationTypes Mouse
     NotificationManager PlayerConfigurations PlayerManager PlayerOperations Players PlayersVisibility TerrainManager UI UnitManager UnitOperationResults
     UnitOperationTypes Units WarTypes YieldTypes]])
 -- The game's trade screen takes one of our files in, so that file knows the names of the screen (DiplomacyDealView.lua).
