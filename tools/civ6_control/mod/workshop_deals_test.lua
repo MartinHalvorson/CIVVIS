@@ -12,6 +12,7 @@ local _, report = assert(loadstring(setup .. "\nreturn script, report"))()
 local reads = assert(report:match("(local function read%(.-\nend\n)"))
 local part = assert(report:match("(local Price = {}\ndo\n.-\nfunction answerDeal%(.-\nend\nend\n)"))
 local screen = text("../rivals/DealScreen.lua")
+local loader = text("../rivals/DealLoader.lua")
 
 local ME, RIVAL, OTHER = 0, 3, 4
 local say = {PENDING = 0, PROPOSED = 1, ACCEPTED = 2, REJECTED = 3, ADJUSTED = 4, INSPECT = 5, EQUALIZE = 6, EQUALIZE_FAILED = 7, DEMANDED = 8}
@@ -67,7 +68,7 @@ local function newDeal(from)
 end
 
 -- One table with a rival of ours (3), and one of the game's own AI (4).
-local function table_()
+local function table_(late)
     -- `told`: Civ VI tells each answer "twice", as an event and in the leader's words; or "once"; or both "inside" the call.
     local h = {turn = 40, ends = 251, state = 1, gold = 300, war = false, sent = {}, waiting = {}, told = "twice", printed = 0, memory = "jack|moonshot|12|0", ours = true}
     local function rows(list)
@@ -142,7 +143,22 @@ local function table_()
     function env.RequestEqualizeWorkingDeal() env.DealManager.SendWorkingDeal(say.EQUALIZE, ME, h.with) end
     function env.OnConfirmSetDealItemUnacceptable() env.DealManager.SendWorkingDeal(say.INSPECT, ME, h.with) end
     env.Events.DiplomacyIncomingDeal.Add(env.OnDiplomacyIncomingDeal)
-    setfenv(assert(loadstring(screen, "=DealScreen.lua")), env)()
+    -- The screen's own last line takes ours in. Better Deal Window has that line switched off, and then only the loader does.
+    local loaded = {}
+    env.Events.LoadGameViewStateDone = {Add = function(fn) loaded[#loaded+1] = fn end}
+    env.ContextPtr = {GetID = constant("DiplomacyDealView"), IsHidden = constant(false)}
+    function env.include(file)
+        assert(file == "DiplomacyDealView_CivvisRivals")
+        setfenv(assert(loadstring(screen, "=DealScreen.lua")), env)()
+    end
+    for _ = 1, 2 do setfenv(assert(loadstring(loader, "=DealLoader.lua")), env)() end
+    assert(#loaded == 1, "the loader waits once, however often the screen's helpers take it in")
+    local shipped = env.OnDiplomacyIncomingDeal
+    if not late then env.include("DiplomacyDealView_CivvisRivals") end
+    assert((env.OnDiplomacyIncomingDeal == shipped) == (late or false))
+    local once = env.OnDiplomacyIncomingDeal
+    loaded[1]()
+    assert(env.OnDiplomacyIncomingDeal ~= shipped and (late or env.OnDiplomacyIncomingDeal == once), "ours goes in, and only once")
     assert(#listeners == 1 and listeners[1] == env.OnDiplomacyIncomingDeal, "the game tells ours instead of its own, not both")
 
     -- Civ VI takes everything, and asks for or offers nothing better, until a test says otherwise.
@@ -181,9 +197,9 @@ end
 local function same(is, want) if is ~= want then error("got '" .. is .. "', want '" .. want .. "'", 2) end end
 local G, F, R, A, W, C = kinds.GOLD, kinds.FAVOR, kinds.RESOURCES, kinds.AGREEMENTS, kinds.GREATWORK, kinds.CITIES
 
-for _, told in ipairs({"twice", "once", "inside"}) do
-    local h = table_()
-    h.told = told
+for n = 0, 5 do
+    local h = table_(n > 2)
+    h.told = ({"twice", "once", "inside"})[n % 3 + 1]
     -- Civ VI's AI lets 20 Favor go for one Gold. The rival does not, and names its price when it is asked.
     same(h:offer({{RIVAL, F, 20}, {ME, G, 1}}), "REJECTED LOC_DIPLO_DEAL_UNFAIR: I give 1 gold, they give 20 favor")
     same(h:terms(), "ADJUSTED: I give 116 gold, they give 20 favor")
@@ -403,5 +419,7 @@ h.shared.CivvisRivalsDeal = ours
 
 -- A trade screen that another mod has replaced may lack what ours needs. Then nothing is touched.
 local bare = setmetatable({ExposedMembers = {}, Events = {}}, {__index = _G})
+bare.ContextPtr = {GetID = constant("TopPanel")}
+setfenv(assert(loadstring(loader, "=DealLoader.lua")), bare)()
 setfenv(assert(loadstring(screen, "=DealScreen.lua")), bare)()
 assert(rawget(bare, "ProposeWorkingDeal") == nil and rawget(bare, "OnDiplomacyIncomingDeal") == nil)
