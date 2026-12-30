@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import _common  # noqa: E402
 import civvis_collab as collab  # noqa: E402
-CHECK = Path(".github/scripts/workshop-worker-ci.sh")
+CHECK = ".github/scripts/workshop-worker-ci.sh"
 CONTROLLER = "tools/check_workshop_controller.py"
 FLOWS = ROOT / ".github/workflows"
 
@@ -202,8 +202,8 @@ class WorkshopCertification(unittest.TestCase):
     def test_replay_triggers_are_scoped_and_publication_requires_success(self):
         site = (FLOWS / "wasm-qualify.yml").read_text()
         paths = site.partition("  pull_request:")[2].partition("  workflow_dispatch:")[0]
-        for path in ("src/strategies.rs", "src/bin/civvis_orders/embedded.rs", str(CHECK),
-                     "tools/workshop_archive.py", "tools/test_workshop_archive.py",
+        for path in ("src/strategies.rs", "src/bin/civvis_orders/embedded.rs", CHECK,
+                     "tools/test_civ6_embedded_orders.py", "tools/workshop_archive.py", "tools/test_workshop_archive.py",
                      "tools/civ6_control/planner/**", "tools/workshop_planner.py",
                      "tools/workshop_sources.py", "tools/test_workshop_sources.py", "tools/test_workshop_battles.py"):
             self.assertIn("      - " + path + "\n", paths)
@@ -286,6 +286,11 @@ class WorkshopCertification(unittest.TestCase):
                 tool = root / name
                 tool.write_text("""#!/bin/sh
 if [ "${0##*/}" = cargo ]; then echo "compiled $CIVVIS_COMMIT" >> calls; fi
+case "$*" in
+    *test_civ6_embedded_orders.py*)
+        [ -n "$CIVVIS_EMBEDDED_WASM" ] || exit 6
+        echo "worker $CIVVIS_WORKSHOP_CARGO_DIR $CIVVIS_NATIVE_ORDERS" >> calls ;;
+esac
 echo "${0##*/} $*" >> calls
 if [ "$OVERLAP" = yes ]; then
     rendezvous() {
@@ -316,7 +321,11 @@ echo '{}'
             probe = root / "nproc"
             probe.write_text("#!/bin/sh\n" + (f"echo {cores}\n" if cores else "exit 1\n"))
             probe.chmod(0o755)
-            env = dict(os.environ, PATH=temp + os.pathsep + os.environ["PATH"], FAIL=fail, WORKSHOP_JOBS=jobs,
+            # Git Bash prepends its own git and nproc to an inherited PATH.
+            # Put the stand-ins first after Bash has initialized its paths.
+            startup = root / "startup"
+            startup.write_text('export PATH="$PWD:$PATH"\n', newline="\n")
+            env = dict(os.environ, BASH_ENV=startup.as_posix(), FAIL=fail, WORKSHOP_JOBS=jobs,
                        CARGO_TARGET_DIR="restored-site-target",
                        OVERLAP="yes" if publish else "no")
             build = ["publisher", "--symbols-out", "output folder"] if publish else []
@@ -356,6 +365,7 @@ echo '{}'
                         self.assertNotIn("workshop_parity.mjs", calls)
                     else:
                         check = calls.index("workshop_parity.mjs")
+                        self.assertIn("worker target/workshop-ci target/workshop-ci/release/civvis_orders", calls[:check])
                         self.assertIn(" target/workshop-ci/release/civvis_orders ", calls[check:])
                         self.assertLess(calls.index("finished"), check)
                         self.assertLess(calls.index("workshop.py verify "), check)
@@ -374,6 +384,11 @@ echo '{}'
         self.assertIn("workshop_parity.mjs target/wasm32-unknown-unknown/release/civvis.wasm ", app)
         self.assertIn("compiled " + "a" * 40 + "\n", app)
         for calls in (site, app):
+            real = "test_civ6_embedded_orders.py -v RealWorker"
+            self.assertEqual(calls.count(real), 1)
+            self.assertIn("worker target target/release/civvis_orders", calls)
+            self.assertLess(calls.index("workshop_planner.py"), calls.index(real))
+            self.assertLess(calls.index(real), calls.index("workshop.py build "))
             for check in ("run_tool_tests.py --strict", CONTROLLER):
                 self.assertEqual(calls.count(check), 1)
                 self.assertLess(calls.index(check), calls.index("workshop_planner.py"))
@@ -383,7 +398,8 @@ echo '{}'
 
     @unittest.skipUnless(shutil.which("bash"), "requires the Linux runner shell")
     def test_failed_replay_staging_or_browser_check_cannot_produce_a_receipt(self):
-        for failing in (CONTROLLER, "workshop_planner.py", "workshop.py build", "workshop.py verify",
+        for failing in (CONTROLLER, "workshop_planner.py", "test_civ6_embedded_orders.py",
+                        "workshop.py build", "workshop.py verify",
                         "rustc --lib", "workshop_parity.mjs", "workshop_archive.py check-source"):
             with self.subTest(failing=failing):
                 calls = self.exercise("--build-browser", failing)

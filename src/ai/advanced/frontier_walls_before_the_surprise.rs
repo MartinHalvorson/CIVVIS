@@ -392,7 +392,7 @@ impl AdvancedAi {
                 }
             }
         }
-        if self.frontier_walls_read_the_massing {
+        if self.frontier_walls_read_the_massing || self.large_no_barbarians_planning_game(g) {
             for (key, soldiers) in columns {
                 if soldiers >= MASSING_SOLDIERS {
                     self.frontier_massings.insert(key, g.turn);

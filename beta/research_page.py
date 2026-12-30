@@ -2059,7 +2059,8 @@ def batch_endings(directory: pathlib.Path) -> dict | None:
                     if any(row.get(key) != value for key, value in SETUP.items()):
                         return None
                     continue
-                if row.get("kind") != "game" or row.get("seed") in endings:
+                # A row that names its table sat at the ten-seat CPL one.
+                if row.get("kind") != "game" or row.get("table") or row.get("seed") in endings:
                     continue
                 if row.get("victory") in VICTORIES and isinstance(row.get("turn"), int):
                     endings[row["seed"]] = (row["victory"], row["turn"])

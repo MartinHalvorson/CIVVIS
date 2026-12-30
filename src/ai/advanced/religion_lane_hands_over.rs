@@ -33,17 +33,28 @@
 //! seat then played Science: it founded on Tithe, never ordered a Shrine, held
 //! 722 Faith at t68 and lost its religion. All four Russia games founded on
 //! Tithe that day went the same way.
+//!
+//! A civilization that may never have a Great Prophet has lost the race before
+//! it starts, and hands over on its first turn. The filmed free-for-all of
+//! 2026-12-29 (`rhai5-ffa-20261229T191612Z`) dealt the Religion seat Mvemba of
+//! Kongo, who builds no Holy Site either. The host says nothing of it, so the
+//! seat opened on Astrology and Religion's cards, to wait for five rivals to
+//! found.
 
 use super::*;
 
 impl AdvancedAi {
     /// Whether no religion of ours can still be founded: none held, no
     /// Prophet of ours pending, and the founded religions plus the Prophets
-    /// other majors hold fill every slot, or the host reports none left.
+    /// other majors hold fill every slot, or the host reports none left, or
+    /// our leader may never have one.
     pub(super) fn religion_race_lost(g: &Game, pid: usize) -> bool {
         let player = &g.players[pid];
         if player.religion.is_some() || player.prophet_pending {
             return false;
+        }
+        if g.leader_never_attracts(pid, "prophet") {
+            return true;
         }
         let claimed = g.religions_founded()
             + g.players
@@ -78,7 +89,9 @@ impl AdvancedAi {
     /// A no-op with the gene off, on any other target, or while the race is
     /// open.
     pub(super) fn hand_over_a_lost_religion_lane(&mut self, g: &Game, pid: usize) {
-        if !self.religion_lane_hands_over || self.victory_target != Some(VictoryTarget::Religion) {
+        if !(self.religion_lane_hands_over || self.large_no_barbarians_planning_game(g))
+            || self.victory_target != Some(VictoryTarget::Religion)
+        {
             return;
         }
         let lost = Self::religion_race_lost(g, pid);
@@ -87,9 +100,11 @@ impl AdvancedAi {
             self.religion_race_lost_since = None;
             return;
         }
-        // The retarget is permanent, so one frame's reading cannot make it.
+        // The retarget is permanent, so one frame's reading cannot make it. Who
+        // leads us is no reading: it never changes.
+        let barred = g.leader_never_attracts(pid, "prophet");
         let first_read = *self.religion_race_lost_since.get_or_insert(g.turn);
-        if g.turn <= first_read {
+        if g.turn <= first_read && !barred {
             return;
         }
         let Some(lane) = Self::religion_handover_lane(g) else {
@@ -100,6 +115,10 @@ impl AdvancedAi {
                    "Handing the extinct Religion lane to {}", lane.as_str();
                    "religion-lane-hands-over: our founded religion holds 0 of our {} cities and we hold 0 charged spreaders of it",
                    g.player_city_ids(pid).len());
+        } else if barred {
+            think!(self.journal(), Strategy, Strategy,
+                   "Handing the Religion lane to {}", lane.as_str();
+                   "religion-lane-hands-over: our leader may never have a Great Prophet");
         } else {
             think!(self.journal(), Strategy, Strategy,
                    "Handing the Religion lane to {}", lane.as_str();

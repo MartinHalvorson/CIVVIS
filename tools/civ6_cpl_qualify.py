@@ -13,6 +13,7 @@ import contextlib
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -164,10 +165,14 @@ def run_lua(folder: Path) -> int:
     fixtures = [p for p in scripts if p.name.endswith("_test.lua")]
     if not LUA.issubset(p.name for p in fixtures):
         raise ValueError("missing Premier Lua fixtures")
+    lua = shutil.which("lua5.1")
+    luac = shutil.which("luac5.1")
+    if not lua or not luac:
+        raise ValueError("Premier qualification needs Lua 5.1 (lua5.1 and luac5.1 on PATH)")
     for script in scripts:
-        subprocess.run(["luac5.1", "-p", script], check=True, timeout=30)
+        subprocess.run([luac, "-p", script], check=True, timeout=30)
     for fixture in fixtures:
-        subprocess.run(["lua5.1", fixture], check=True, stdout=sys.stderr, timeout=30)
+        subprocess.run([lua, fixture], check=True, stdout=sys.stderr, timeout=30)
     return len(fixtures)
 
 

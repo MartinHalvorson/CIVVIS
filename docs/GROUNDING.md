@@ -1,5 +1,12 @@
 # Grounding CIVVIS against a running Civilization VI
 
+> **Plain-English overview:** CIVVIS tests AI strategies in its fast open-source
+> simulator before running them in real *Civilization VI* matches. This
+> technical note explains how we verify that simulator mechanics behave like a
+> real running Civ VI game. Want to try the AI yourself? Subscribe to the free
+> [CIVVIS AI fix Steam Workshop mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> or follow [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/).
+
 `docs/FIDELITY.md` measures CIVVIS' rules *data* against the game's shipped
 database, and that audit now stands at **0 divergent fields across 27 tables**
 against a real Gathering Storm installation. That is a strong result and a

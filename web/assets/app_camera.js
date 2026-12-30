@@ -561,15 +561,26 @@ function fitFullWorldView(preservePresentation = false) {
     return;
   }
 
+  cameraFlight = null; cameraZoom = null; clearCameraInertia();
+  const shot = wholeBoardShot();
+  Object.assign(cam, shot);
+  return shot;
+}
+// The camera that has all of a flat board in the frame.
+function wholeBoardShot() {
   // Fit in the frame the map is actually seen in (single pass, zero temp arrays).
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  for (const tile of state.map.tiles) {
-    const cx = wrapX(S * SQ3 * (tile.pos[0] + tile.pos[1] / 2));
-    const cy = wrapY(S * 1.5 * tile.pos[1]);
+  const take = (q, r, reach = 0) => {
+    const cx = wrapX(S * SQ3 * (q + r / 2)), cy = wrapY(S * 1.5 * r);
     const rx = COSR * cx - SINR * cy, ry = SINR * cx + COSR * cy;
-    if (rx < minX) minX = rx; if (rx > maxX) maxX = rx;
-    if (ry < minY) minY = ry; if (ry > maxY) maxY = ry;
-  }
+    if (rx - reach < minX) minX = rx - reach; if (rx + reach > maxX) maxX = rx + reach;
+    if (ry - reach < minY) minY = ry - reach; if (ry + reach > maxY) maxY = ry + reach;
+  };
+  // The zones of Portals are public, like its gates: all of them, whatever
+  // part of them a seat has seen.
+  if (state.map.zones) {
+    for (const {center:[q, r], core} of state.map.zones) take(q, r, S * SQ3 * Math.sqrt(core));
+  } else for (const tile of state.map.tiles) take(tile.pos[0], tile.pos[1]);
   const halfWidth = S * SQ3 / 2, halfHeight = S;
   minX -= halfWidth; maxX += halfWidth;
   minY -= halfHeight; maxY += halfHeight;
@@ -578,20 +589,17 @@ function fitFullWorldView(preservePresentation = false) {
                            (frame.bottom - frame.top) * .08);
   const usableWidth = Math.max(1, frame.right - frame.left - padding * 2);
   const usableHeight = Math.max(1, frame.bottom - frame.top - padding * 2);
-  const scale = Math.min(3.2, usableWidth / (maxX - minX),
-                         usableHeight / ((maxY - minY) * mapProjectionY()));
+  const scale = Math.max(.01, Math.min(3.2, usableWidth / (maxX - minX),
+                                       usableHeight / ((maxY - minY) * mapProjectionY())));
   const {x:desiredX, y:desiredY} = mapFocusPoint();
 
-  cameraFlight = null; cameraZoom = null; clearCameraInertia();
-  cam.scale = Math.max(.01, scale);
   // The composition offset is a screen measurement, so it is taken off along
   // the camera's own axes before the centre is carried back into world space.
-  const focusX = (minX + maxX) / 2 - (desiredX - MAPW / 2) / cam.scale;
+  const focusX = (minX + maxX) / 2 - (desiredX - MAPW / 2) / scale;
   const focusY = (minY + maxY) / 2 -
-    (desiredY - MAPH / 2) / (cam.scale * mapProjectionY());
-  cam.x = COSR * focusX + SINR * focusY;
-  cam.y = clampCameraY(-SINR * focusX + COSR * focusY, cam.scale);
-  return {x:cam.x, y:cam.y, scale:cam.scale};
+    (desiredY - MAPH / 2) / (scale * mapProjectionY());
+  return {x:COSR * focusX + SINR * focusY,
+          y:clampCameraY(-SINR * focusX + COSR * focusY, scale), scale};
 }
 
 // Reserve enough room to fit the initial subjects around the visible widgets.
@@ -937,7 +945,7 @@ function portalCell(q, r) {
   for (const zone of state.map.zones) {
     const x = q - zone.center[0], y = r - zone.center[1];
     if (Math.max(Math.abs(x), Math.abs(y), Math.abs(x+y)) > zone.radius) continue;
-    if (x*x + x*y + y*y <= (zone.radius - 1)**2) return true;
+    if (x*x + x*y + y*y <= zone.core) return true;
     return zone.gates.some(gate => gate.tiles.some(([a, b]) => a === q && b === r));
   }
   return false;

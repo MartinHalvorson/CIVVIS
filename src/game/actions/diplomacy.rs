@@ -651,9 +651,13 @@ impl Game {
         let profile = casus_belli_profile("joint_war").unwrap();
         self.start_war(declarer, target, profile, partner)?;
         if let Some(fighting) = fighting {
-            let until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
-            if let Some(war) = self.wars.get_mut(&pair(fighting, target)) {
-                war.joint_war_until = Some(until);
+            if let Some(seat) = self.ffa_decision_seat() {
+                self.block_view_peace(seat, fighting, target);
+            } else {
+                let until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
+                if let Some(war) = self.wars.get_mut(&pair(fighting, target)) {
+                    war.joint_war_until = Some(until);
+                }
             }
         }
         Ok(())

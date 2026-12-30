@@ -15,14 +15,15 @@ a player does is made there.
 > **faster native late-game turns** in Gathering Storm.
 
 One thing you download and open, and a Hot Seat or Gathering Storm Single Player game of the real Sid Meier's
-Civilization VI in which you play the first seat and CIVVIS plays every other
-human seat. No checkout, no Rust, no Python install, and no terminal: it opens
+Civilization VI in which you play the first seat and CIVVIS plays the other
+seats (computer opponents in Single Player, or additional slots in Hot Seat). No checkout, no Rust, no Python install, and no terminal: it opens
 a window with one **Play** button.
 
 | | what you download | what you open |
 |---|---|---|
 | macOS (Apple silicon) | `civvis-hotseat-macos-arm64.zip` | `CIVVIS.app` |
 | Windows (x86-64) | `civvis-hotseat-windows-x86_64.zip` | `civvis-hotseat\CIVVIS.exe` |
+| Windows (ARM / Snapdragon) | `civvis-hotseat-windows-arm64.zip` | `civvis-hotseat\CIVVIS.exe` |
 
 Inside is the same harness the project plays with (`tools/civ6_hotseat.py`, its
 decision workers `tools/civ6_brain.py` and the `civvis_orders` decider), the
@@ -35,9 +36,12 @@ control mod, and the window over them (`tools/civvis_play_app.py`), frozen by
 | The download | **measured**: the release's own zip played a game on a Mac (2026-12-01, and again on 2026-12-04 with the archive that is published now), and a copy in Applications was given App Management by its owner and, started in its own name, played 8 turns (2026-12-03). The archive published now needs no such permission: started in its own name with none, it played 8 turns (2026-12-04); section 2 | built and self-checked in CI, and self-checked (11 of 11) on a Windows on ARM laptop under emulation, without the game (2026-12-05); section 2 |
 | Supported | as a pre-release: it is not signed, so macOS stops a browser download the first time (section 3) | not yet: see section 2 |
 
-Steam installs only. Epic Games installs and Linux (native or Proton) are out
-of scope: nothing resolves them and nothing has been tried on them. The macOS
-download is arm64 only.
+**Optional desktop app only:** Steam installs on Windows or Apple silicon macOS
+only — Epic Games installs and Linux (native or Proton) are out of scope for
+the desktop app. **Playing on Linux or Steam Deck?** Subscribe to
+[CIVVIS AI fix on the Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+instead: the built-in Single Player AI engine runs natively inside Civ VI on
+Windows, macOS, and Linux / Steam Deck with no desktop app required.
 
 The download plays `--manual-lobby`: you set the Hot Seat game up in Civ VI's
 own menus and nothing of CIVVIS's touches the screen. The harness's other mode,
@@ -55,8 +59,12 @@ copy does not have.
    [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/#steam-workshop)).
    From **version 13 onward**, the Steam Workshop mod runs the full CIVVIS AI
    engine — cities, research, fair deals, and every unit move and battle under
-   full fog of war — completely offline inside Civ VI. (On version 12 or
-   earlier, the mod sets strategy priorities and Civ VI moves units.)
+   full fog of war — completely offline inside Civ VI. Browse the
+   [8 named playbooks](https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies),
+   [CIVVIS bonus tiers](https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels),
+   or [Single Player FAQ](https://civvis.ai/battle-civvis-ai-in-civ-6/#faq). (On
+   version 12 or earlier, the mod sets strategy priorities and Civ VI moves
+   units.)
 2. **Optional desktop app (faster turns in Gathering Storm, or Hot Seat):**
    For faster native late-game planning in Gathering Storm Single Player — or
    to play **Hot Seat** against CIVVIS opponents — open the free CIVVIS desktop
@@ -69,9 +77,12 @@ copy does not have.
 
 With CIVVIS AI fix enabled, open **Reports → Global** after a computer opponent
 takes a turn and check the CIVVIS button label:
+- **`CIVVIS ready`** — built-in Single Player engine is loaded and waiting for the first AI opponent turn (reopen after turn 1).
 - **`CIVVIS active`** — the built-in Single Player CIVVIS engine is issuing orders (v13+, no desktop app needed).
+- **`CIVVIS partial`** — one opponent briefly fell back to Civ VI moves with CIVVIS priorities for a turn while other CIVVIS opponents keep using the built-in engine (retries automatically).
 - **`CIVVIS app`** — the optional desktop app is running the CIVVIS engine natively.
 - **`Connected`** — priority scripts only (Hot Seat, experimental network play, fallback, or version 12 and earlier), with Civ VI moving units.
+- **`CIVVIS stopped`** — the built-in Single Player engine stopped and Civ VI safely resumed unit moves with CIVVIS priorities; reload your save to retry (or let Steam finish updating and restart Civ VI).
 
 The desktop app can also play human Hot Seat slots or all computer opponents in
 Single Player without a Workshop subscription. It includes the controller,
@@ -94,10 +105,10 @@ Each new item still needs a subscribed play test of its own.
 
 ### Download and first run
 
-1. Download `civvis-hotseat-macos-arm64.zip` or `civvis-hotseat-windows-x86_64.zip`
+1. Download `civvis-hotseat-macos-arm64.zip`, `civvis-hotseat-windows-x86_64.zip`, or `civvis-hotseat-windows-arm64.zip`
    from the `hotseat` release:
    `https://civvis.ai/github/releases/download/hotseat/civvis-hotseat-macos-arm64.zip`
-   (and `...-windows-x86_64.zip`).
+   (and `...-windows-x86_64.zip` or `...-windows-arm64.zip`).
 2. Unzip it (macOS does when you double-click the zip). On macOS move
    `CIVVIS.app` to your Applications folder.
 3. Open it. It is not signed (section 3), so the system stops a copy that a

@@ -128,10 +128,13 @@ fn play_turn<'a>(
         arm.roster_plan,
     );
     let work = turn.cross_the_plan(arm.withheld);
-    turn.cross_the_queues();
+    // Decide which Generals are leading before pricing a possible rush.
+    // Still issue the orders in their usual place, after the deals.
+    let (people, stall) = great_person_orders_led(state, turn.ai.generals_lead_the_army_enabled());
+    turn.cross_the_queues(&people);
     let plan = turn.ai.plan_report();
     let buys_material = turn.bargain(plan.as_ref());
-    turn.use_great_people();
+    turn.use_great_people(people, stall);
     turn.note_production();
     let reclaim = turn.war_peace_and_aid(plan.as_ref(), arm.war_from_plan);
     turn.keep_the_sequence();
@@ -386,6 +389,13 @@ fn set_the_gift_aside(
             planned.players[0].gold -= gift.gold as f64;
             neutral_seat = seat.filter(|_| gift.neutral);
         }
+    } else if armed && ai.friend_gift_grants_borders_enabled() {
+        let unmet = planned
+            .players
+            .iter()
+            .skip(1)
+            .any(|other| other.alive && other.is_major() && !planned.has_met(0, other.id));
+        planned.players[0].gold -= friend_price::kept_for_a_meeting(state, unmet) as f64;
     }
     ai.expect_friend_gift(neutral_seat);
     choice
@@ -550,7 +560,8 @@ impl Turn<'_> {
             ai.food_focus_grows_the_small_city(),
             citizen_growth::ProductionLeans {
                 settler_pump: ai.settler_pump_leans_on_production(),
-                space_city: ai.space_city_leans_on_production(),
+                space_city: ai.space_city_leans_on_production()
+                    || ai.space_city_focus_auto_armed(&self.mirror.game),
                 diplo_wonder: ai.diplo_wonder_leans_on_production(),
                 capped_city: ai.capped_city_leans_on_production(),
             },
@@ -598,11 +609,11 @@ impl Turn<'_> {
     }
 
     /// What each city builds after its present work, and the work that goes first.
-    fn cross_the_queues(&mut self) {
+    fn cross_the_queues(&mut self, people: &[Order]) {
         let (mirror, state) = (self.mirror, self.state);
         let ours = &mut self.memory.ours;
         let orders = &mut self.orders;
-        let hints = if can_wait_for_production(state, orders) {
+        let hints = if can_wait_for_production(state, orders, people) {
             0
         } else {
             append_next_production_hints(self.ai, &self.planned, mirror, state, orders, ours)
@@ -636,15 +647,33 @@ impl Turn<'_> {
 /// Normal turn yields arrive after Single Player has handed the seat back,
 /// when the controller has discarded its hints. A same-turn rush can finish
 /// earlier. Keep its fallback, and the fallback on every repair board.
-pub(super) fn can_wait_for_production(state: &StateSnapshot, orders: &[Order]) -> bool {
+pub(super) fn can_wait_for_production(
+    state: &StateSnapshot,
+    orders: &[Order],
+    people: &[Order],
+) -> bool {
     if !state.seat.computer || !state.production_recheck {
         return false;
     }
-    // Physical Great Person activations are appended after cross_the_queues.
+    // The host can offer retirement even while this General leads the
+    // army. CivvisComandante.ledByCivvis reserves exactly these two orders.
     if state.units.iter().any(|unit| {
-        unit.great_person
-            .as_ref()
-            .is_some_and(|person| person.can_activate)
+        let Some(person) = unit.great_person.as_ref().filter(|p| p.can_activate) else {
+            return false;
+        };
+        // A mod can change the class. Match the controller's actual test,
+        // and keep the fallback if the class could not be read.
+        let general = generals_lead_the_army::is_general(&unit.kind)
+            && matches!(
+                person.class.as_deref(),
+                Some("GREAT_PERSON_CLASS_GENERAL" | "GREAT_PERSON_CLASS_COMANDANTE_GENERAL")
+            );
+        !general
+            || !people.iter().any(|order| {
+                order.kind == "unit"
+                    && order.subject == Some(unit.id)
+                    && matches!(order.verb.as_deref(), Some("MOVE_TO" | "KEEP_GREAT_PERSON"))
+            })
     }) {
         return false;
     }
@@ -729,9 +758,14 @@ impl Turn<'_> {
         });
         match sent {
             Ok(gift) => self.notes.push(format!(
-                "friend_gift={}:{}{}{}",
+                "friend_gift={}:{}{}{}{}",
                 gift.player,
                 gift.gold,
+                if gift.per_turn > 0 {
+                    format!("+{}/turn", gift.per_turn)
+                } else {
+                    String::new()
+                },
                 if gift.neutral { ":neutral" } else { "" },
                 if gift.borders { ":borders" } else { "" }
             )),
@@ -798,11 +832,9 @@ impl Turn<'_> {
     }
 
     /// Orders for the Great People on the map, by the rules on where each may go.
-    fn use_great_people(&mut self) {
+    fn use_great_people(&mut self, mut people: Vec<Order>, stall: GreatPersonStall) {
         let (ai, state, game) = (&*self.ai, self.state, &self.mirror.game);
         let notes = &mut self.notes;
-        let (mut people, stall) =
-            great_person_orders_led(state, ai.generals_lead_the_army_enabled());
         if ai.writers_skip_the_palace(game) {
             let moved = great_works_never_wait::retarget_writers(state, &mut people);
             notes.push_count("writer_palace_retargets", moved);
@@ -1121,6 +1153,17 @@ impl Turn<'_> {
             &mut self.orders,
         );
         self.note("settler_detour", detours);
+        let game = &self.mirror.game;
+        let held = self.memory.host_move_refusals.hold_uncharted_retries(
+            &mut self.orders,
+            state,
+            self.snapshot,
+            |a, b| {
+                use civvis::hex::offset_to_axial;
+                game.wdist(offset_to_axial(a.0, a.1), offset_to_axial(b.0, b.1))
+            },
+        );
+        self.note("uncharted_firing_retries_held", held);
         let moves = &mut self.memory.host_move_refusals;
         let replays =
             moves.suppress_same_turn_replays(&mut self.orders, state, &mut self.memory.ours);
@@ -1548,7 +1591,8 @@ impl Turn<'_> {
         let kept = production_focus::keep_for_launch(
             &mut self.orders,
             state,
-            self.ai.space_city_leans_on_production(),
+            self.ai.space_city_leans_on_production()
+                || self.ai.space_city_focus_auto_armed(&mirror.game),
         );
         self.note("production_focus_kept_for_launch", kept);
         repeated_orders::drop_repeated_orders(

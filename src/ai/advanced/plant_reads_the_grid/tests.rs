@@ -462,3 +462,135 @@ fn the_fuel_a_lit_city_burns_is_not_there_for_a_dark_one() {
         "no Coal is left for a second plant"
     );
 }
+
+#[test]
+fn large_no_barbarians_board_arms_plant_reads_the_grid_and_powered_lab_with_parity() {
+    let mut g = Game::new_full(6, 74, 46, 91_989, 250, 0, false);
+    g.barb_pid = None;
+    let uid = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|id| g.units[id].kind == "settler")
+        .unwrap();
+    let home = g.units[&uid].pos;
+    let first = g.found_city_for(0, home, None);
+    g.remove_unit(uid);
+    let second_pos = g
+        .map
+        .tiles
+        .iter()
+        .find(|(pos, tile)| {
+            g.wdist(home, **pos) == 4
+                && !g.rules.is_water(tile)
+                && g.rules.is_passable(tile)
+                && tile.owner_city.is_none()
+        })
+        .map(|(p, _)| *p)
+        .unwrap();
+    let second = g.found_city_for(0, second_pos, None);
+    let site = g.cities[&first]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|p| *p != home)
+        .unwrap();
+    g.cities
+        .get_mut(&first)
+        .unwrap()
+        .districts
+        .insert(crate::name!("industrial_zone"), site);
+    g.map.tiles.get_mut(&site).unwrap().district = Some(crate::name!("industrial_zone"));
+    g.cities.get_mut(&first).unwrap().buildings.extend([
+        crate::name!("workshop"),
+        crate::name!("factory"),
+        crate::name!("research_lab"),
+    ]);
+    g.cities
+        .get_mut(&second)
+        .unwrap()
+        .buildings
+        .push(crate::name!("university"));
+    for cid in [first, second] {
+        let campus_site = g.cities[&cid]
+            .owned_tiles
+            .iter()
+            .copied()
+            .find(|pos| {
+                g.map.tiles[pos].district.is_none()
+                    && !g.rules.is_water(&g.map.tiles[pos])
+                    && g.rules.is_passable(&g.map.tiles[pos])
+            })
+            .unwrap();
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .districts
+            .insert(crate::name!("campus"), campus_site);
+        g.map.tiles.get_mut(&campus_site).unwrap().district = Some(crate::name!("campus"));
+    }
+    g.players[0].techs = g.rules.techs.keys().copied().collect();
+    g.turn = 150;
+    stock(&mut g, "oil", 60.0);
+
+    // Adaptive (`victory_target = None`) planning seat with both opt-ins OFF.
+    let mut ai = AdvancedAi {
+        victory_planning: true,
+        ..Default::default()
+    };
+    ai.enable_industrial_zone_claims_the_factory();
+    assert!(!ai.plant_reads_the_grid && !ai.power_the_laboratory_2);
+
+    // 1. Claims and holds Oil Power Plant on large No-Barbarians board.
+    let (item, reach) = ai
+        .grid_plant_claim(&g, 0, first)
+        .expect("large No-Barbarians board auto-arms grid plant claim");
+    assert_eq!(
+        item,
+        Item::Building {
+            building: crate::name!("oil_power_plant"),
+        }
+    );
+    assert_eq!(reach, 1);
+    let plan = ai.assess(&g, 0);
+    assert!(ai.factory_claim_holds(&g, 0, first, &plan, &item));
+
+    // 2. Once `second` is powered by a standing Oil plant in `first`,
+    //    building a Research Lab in `second` receives `powered_now` credit.
+    let counts = ai.counts(&g, 0);
+    let oil_val = ai.production_value(&g, 0, first, &item, &plan, &counts);
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    let oil_frozen = frozen.production_value(&g, 0, first, &item, &plan, &counts);
+    assert!(
+        oil_val > oil_frozen + 10.0,
+        "large No-Barbarians Oil plant should earn full grid power_unlock (live={oil_val}, frozen={oil_frozen})"
+    );
+    assert!(
+        frozen.grid_plant_claim(&g, 0, first).is_none(),
+        "frozen rival keeps plant-reads-the-grid inert"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(5);
+    assert!(
+        ai.grid_plant_claim(&with_barbs, 0, first).is_none(),
+        "barbarian-on board keeps plant-reads-the-grid inert when opt-in is off"
+    );
+
+    g.cities
+        .get_mut(&first)
+        .unwrap()
+        .buildings
+        .push(crate::name!("oil_power_plant"));
+    g.players[0].city_power.insert(second, 5.0);
+    g.board_written();
+    let lab = Item::Building {
+        building: crate::name!("research_lab"),
+    };
+    let lab_live = ai.production_value(&g, 0, second, &lab, &plan, &counts);
+    let lab_frozen = frozen.production_value(&g, 0, second, &lab, &plan, &counts);
+    assert!(
+        lab_live > lab_frozen + 1.0,
+        "large No-Barbarians powered city should value Research Lab powered_now yields (live={lab_live}, frozen={lab_frozen})"
+    );
+}

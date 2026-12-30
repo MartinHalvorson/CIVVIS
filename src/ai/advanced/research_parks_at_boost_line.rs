@@ -58,7 +58,8 @@ impl AdvancedAi {
         node: Name,
         techs: bool,
     ) -> Option<Name> {
-        if !self.research_parks_at_boost_line
+        let armed = self.research_parks_at_boost_line || self.large_no_barbarians_planning_game(g);
+        if !armed
             || !self.plays_planning_rules()
             || g.is_arena()
             || !g.players.get(pid).is_some_and(|player| player.is_major())
@@ -134,6 +135,7 @@ impl AdvancedAi {
                 "code_of_laws"
                     | "political_philosophy"
                     | "cold_war"
+                    | "space_race"
                     | "future_civic"
                     | "global_warming_mitigation"
                     | "seasteads"

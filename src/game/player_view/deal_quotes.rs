@@ -48,14 +48,36 @@ impl Game {
             && self.league_income_fits(from, to, give, request)
     }
 
-    /// The quotes `pid`'s next view carries: every one the board makes it, on
-    /// a turn it trades. A board that mirrors a host has none.
-    pub(super) fn quoted_deals(&self, pid: usize) -> Option<(usize, Vec<QuickDeal>)> {
+    /// On trade turns the acting seat gets the market screen. A board
+    /// that mirrors a host has its own readings.
+    pub(super) fn post_deal_quotes(&self, pid: usize, view: &mut Game) {
+        let ffa = self.simulated_cpl_ffa();
+        if ffa && self.observed_by.is_some_and(|prior| prior != pid) {
+            view.observed_luxury_adjustments = Default::default();
+        }
         let player = &self.players[pid];
         if !player.is_major() || !self.host_observed.is_empty() || self.turn % 6 != pid as u32 % 6 {
-            return None;
+            return;
         }
-        Some((pid, self.quick_deals(pid)))
+        if ffa && self.observed_by.is_none() {
+            // The resource report gives us our total, including copies
+            // supplied by a city-state whose fields the view omits. Carry
+            // only the difference. A planned Plantation still adds a copy,
+            // and a second look at this plan inherits the same correction.
+            let ours = self.holdings(pid);
+            let copies = self
+                .rules
+                .resources
+                .keys()
+                .copied()
+                .filter(|&kind| self.is_luxury(kind))
+                .map(|kind| (kind, ours.copies(kind)))
+                .collect();
+            view.observe_luxuries(pid, &copies);
+        }
+        // Only the committing board may consult the other party's private
+        // stock and willingness to sign an FFA exchange.
+        view.deal_quotes = Some((pid, self.gather_quick_deals(pid, !ffa)));
     }
 
     /// Whether this is `pid`'s planning view on a turn it trades.

@@ -812,3 +812,109 @@ fn unrelated_production_does_not_count_the_air_wing() {
     );
     assert!(matches!(*ai.air_surge_status_frame.borrow(), Some(Some(_))));
 }
+
+#[test]
+fn large_nobarb_air_surge_leaves_non_domination_spaceport_city_alone() {
+    let mut g = Game::new_full(6, 74, 46, 936001, 1000, 0, false);
+    g.barb_pid = None;
+    for id in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(id);
+    }
+    g.barb_camps.clear();
+    g.barb_naval_camps.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    let first = g.found_city_for(0, (6, 12), None);
+    let second = g.found_city_for(0, (12, 12), None);
+    let target = g.found_city_for(1, (20, 12), None);
+    for cid in [first, second] {
+        g.cities.get_mut(&cid).unwrap().pop = 12;
+    }
+    let ancestors = g.rules.tech_ancestors[AIR_SURGE_GOAL_TECH].clone();
+    for tech in ancestors {
+        g.players[0].techs.insert(Name::new(&tech));
+    }
+    g.players[0].techs.insert(Name::new(AIR_SURGE_GOAL_TECH));
+    g.players[0]
+        .strategic_resources
+        .insert(name!("aluminum"), 400.0);
+    g.players[0].gold = 10000.0;
+    g.players[0].gold_per_turn = 100.0;
+    g.players[0].met.insert(1);
+    g.at_war.clear();
+    g.turn = 150;
+    g.current = 0;
+    g.victory_conditions.science = true;
+
+    let mut ai = AdvancedAi::targeting(crate::ai::advanced::VictoryTarget::Science);
+    ai.enable_air_surge_2();
+    ai.air_surge_plan = Some(AirSurge {
+        target_player: 1,
+        objective_city: target,
+        objective_pos: g.cities[&target].pos,
+        body_unit: name!("musketman"),
+        body_is_cavalry: false,
+        opened_at_war: false,
+        phase: AirSurgePhase::Arm,
+        appointed_turn: 140,
+        tech_turn: Some(150),
+        declared_turn: None,
+        last_reviewed_turn: 150,
+        recovery_assessments: 0,
+    });
+
+    // Put a Spaceport in `first` while leaving both cities idle.
+    crate::game::install_test_district(&mut g, first, "spaceport");
+    g.cities.get_mut(&first).unwrap().queue.clear();
+    g.cities.get_mut(&second).unwrap().queue.clear();
+    ai.air_surge_status = ai.air_surge_status(&g, 0, ai.air_surge_plan.as_ref().unwrap());
+
+    let bomber = Item::Unit {
+        unit: name!("bomber"),
+    };
+    assert_eq!(
+        ai.air_surge_city_production_value(&g, 0, first, &bomber, 2.0),
+        None,
+        "Spaceport city receives no air-surge governor bonus on large No-Barbarians"
+    );
+
+    let mut live_g = g.clone();
+    let mut live_ai = ai.clone();
+    assert!(live_ai.air_surge_production(&mut live_g, 0));
+    assert!(
+        live_g.cities[&first].queue.is_empty(),
+        "Spaceport city is never hijacked for an Aerodrome"
+    );
+    assert!(
+        matches!(
+            live_g.cities[&second].queue.first(),
+            Some(Item::District { district, .. }) if live_g.district_family(*district) == name!("aerodrome")
+        ),
+        "non-Spaceport city takes the Aerodrome instead"
+    );
+
+    // Barbarian, frozen rival, and Domination seats keep historical behavior.
+    let mut barb_g = g.clone();
+    barb_g.barb_pid = Some(99);
+    let barb_ai = ai.clone();
+    assert!(barb_ai
+        .air_surge_city_production_value(&barb_g, 0, first, &bomber, 2.0)
+        .is_some());
+
+    let mut frozen_ai = ai.clone();
+    frozen_ai.set_rival_rules_frozen();
+    assert!(frozen_ai
+        .air_surge_city_production_value(&g, 0, first, &bomber, 2.0)
+        .is_some());
+
+    let mut dom_ai = ai;
+    dom_ai.victory_target = Some(crate::ai::advanced::VictoryTarget::Domination);
+    assert!(dom_ai
+        .air_surge_city_production_value(&g, 0, first, &bomber, 2.0)
+        .is_some());
+}

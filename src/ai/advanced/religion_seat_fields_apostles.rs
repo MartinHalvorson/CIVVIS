@@ -103,10 +103,14 @@ const HOLY_SITE_POP_FLOOR: i32 = 2;
 impl AdvancedAi {
     /// Whether the corps gene acts for this seat.
     fn religion_seat_corps_active(&self, g: &Game, pid: usize, offensive: bool) -> bool {
-        self.religion_seat_fields_apostles
+        (self.religion_seat_fields_apostles || self.large_no_barbarians_planning_game(g))
             && offensive
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)
             && g.players[pid].religion.is_some()
+    }
+
+    fn religion_seat_builds_holy_sites_on(&self, g: &Game) -> bool {
+        self.religion_seat_builds_holy_sites || self.large_no_barbarians_planning_game(g)
     }
 
     /// Estimate the major-power cities that may still need this seat's faith.
@@ -356,7 +360,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         only_city: Option<u32>,
     ) {
-        if !self.religion_seat_builds_holy_sites
+        if !self.religion_seat_builds_holy_sites_on(g)
             || self.base.book_pos < 4
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
         {
@@ -441,7 +445,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         item: &Item,
     ) -> bool {
-        if !self.religion_seat_builds_holy_sites
+        if !self.religion_seat_builds_holy_sites_on(g)
             || self.base.book_pos < 4
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
             || plan.threatened_city == Some(cid)
@@ -488,7 +492,7 @@ impl AdvancedAi {
     /// A founded Religion seat with no completed Holy Site must replace its
     /// lost source before ordinary expansion's three-city floor applies.
     fn religion_seat_needs_a_site(&self, g: &Game, pid: usize) -> bool {
-        self.religion_seat_builds_holy_sites
+        self.religion_seat_builds_holy_sites_on(g)
             && self.base.book_pos >= 4
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)
             && g.players[pid].religion.is_some()
@@ -641,7 +645,7 @@ impl AdvancedAi {
     /// `religion-seat-builds-holy-sites`: the idle city of ours with the best
     /// Holy Site placement that has none, once founded. One claim a turn.
     pub(super) fn religion_seat_claims_a_holy_site(&self, g: &mut Game, pid: usize) {
-        if !self.religion_seat_builds_holy_sites
+        if !self.religion_seat_builds_holy_sites_on(g)
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
             || g.players[pid].religion.is_none()
             || (self.plays_planning_rules() && self.founder_religion_extinct(g, pid))
@@ -692,7 +696,7 @@ impl AdvancedAi {
     /// `religion-seat-presses-the-campaign`: whether this seat's corps yields
     /// only to a killing blow.
     pub(super) fn religion_seat_presses_on(&self, g: &Game, pid: usize) -> bool {
-        self.religion_seat_presses_the_campaign
+        (self.religion_seat_presses_the_campaign || self.large_no_barbarians_planning_game(g))
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)
             && g.players[pid].religion.is_some()
     }
@@ -746,10 +750,20 @@ impl AdvancedAi {
     }
 
     /// Whether this seat's founding should try the Faith beliefs first. Read
-    /// by `BasicAi`'s founding, which cannot see the lane.
+    /// by `BasicAi`'s founding, which cannot see the lane. Auto-armed on large
+    /// No-Barbarians planning boards for Religion seats and Adaptive seats
+    /// racing Religion.
     pub(super) fn founder_takes_the_faith_beliefs(&self, g: &Game) -> bool {
-        self.religion_seat_takes_the_faith_beliefs
-            && self.active_victory_target(g) == Some(VictoryTarget::Religion)
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        let target = self.active_victory_target(g);
+        let wants_religion = target == Some(VictoryTarget::Religion)
+            || (large_nobarb
+                && target.is_none()
+                && self
+                    .plan
+                    .as_ref()
+                    .is_some_and(|p| p.strategy == GrandStrategy::Religion));
+        (self.religion_seat_takes_the_faith_beliefs || large_nobarb) && wants_religion
     }
 }
 

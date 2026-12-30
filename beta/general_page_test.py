@@ -519,7 +519,12 @@ class Pages(unittest.TestCase):
         comparison = HOME[start:HOME.index('<section class="home-games"')]
         self.assertEqual(re.findall(r'<div class="games-visual-name">([^<]+)</div>', comparison),
                          ["Firaxis play", "CIVVIS self-play"])
+        self.assertIn('<a class="games-visual-frame" href="../battle-civvis-ai-in-civ-6/"', comparison)
         self.assertIn('<a class="games-visual-frame" href="../"', comparison)
+        self.assertEqual(
+            re.findall(r'<a class="games-visual-cta" href="([^"]+)">', comparison),
+            ["../battle-civvis-ai-in-civ-6/", "../"],
+        )
         for asset in ("firaxis-civ6.webp", "civvis-sim.webp"):
             self.assertIn(f'src="assets/{asset}"', comparison)
             self.assertEqual(HOME.count(f'src="assets/{asset}"'), 1)
@@ -597,6 +602,7 @@ class Pages(unittest.TestCase):
         self.assertEqual(re.findall(r'data-range="([a-z0-9]+)" aria-pressed="(true|false)"', PAGE), [("30", "false"), ("90", "false"), ("all", "true")])
         self.assertEqual(PAGE.count('class="gen-table-toggle" aria-pressed="false"'), 6)
         self.assertLess(PAGE.index('<div class="gen-filters">'), PAGE.index('<section class="gen-card'))
+        self.assertIn('<a class="gen-play-cta" href="../../battle-civvis-ai-in-civ-6/"', PAGE)
 
     def test_a_kind_has_one_colour_on_both_pages(self):
         self.assertIn(
@@ -1285,6 +1291,10 @@ class Drawn(unittest.TestCase):
         for card in seen["cards"]:
             self.assertEqual(card["svg"][0], card["svg"][1])
             self.assertLessEqual(card["svg"][0], 390)
+        general_src = (BETA / "general.html").read_text(encoding="utf-8")
+        for control in ('data-view="week"', 'data-view="day"', 'data-view="total"', 'data-range="30"', 'data-range="90"', 'data-range="all"'):
+            self.assertRegex(general_src, rf'{re.escape(control)}[^>]+title="[^"]+"')
+        self.assertGreaterEqual(general_src.count('href="../elo-rankings/">ELO Rankings</a>'), 4)
 
     def test_a_page_without_a_record_says_so_and_draws_nothing(self):
         seen = self.opened("general-bare", 1280, PAGE_READ)
@@ -1316,6 +1326,11 @@ class Drawn(unittest.TestCase):
         self.assertEqual((seen_960["navRows"], seen_960["utilRows"]), (1, 1), seen_960)
         self.assertTrue(seen_960["flushLeft"], seen_960)
         self.assertEqual(seen_960["page"][0], seen_960["page"][1])
+
+    def test_daily_table_headers_have_tooltips(self):
+        for col in ("Day (UTC)", "Games that day", "Games in the 7 days to it"):
+            matches = re.findall(rf'<th scope="col" title="[^"]+">{re.escape(col)}</th>', PAGE)
+            self.assertEqual(len(matches), 6, col)
 
 
 if __name__ == "__main__":

@@ -8,10 +8,6 @@ use std::collections::VecDeque;
 pub(super) const SIEGE_RALLY_LAND_REACH: i32 = 60;
 /// Land steps past the nearest reachable ring tile still on the near side.
 pub(super) const SIEGE_RALLY_LAND_SLACK: i32 = 2;
-/// `siege-rally-holds`: how much better, in tiles, a fresh siege rally must
-/// score before the force abandons the one it is marching to. See
-/// [`AdvancedAi::held_siege_rally`].
-const SIEGE_RALLY_SWITCH_MARGIN: i32 = 2;
 
 /// Reusable generation-stamped BFS buffers for [`best_siege_rally_by_land_steps`].
 struct LandStepBfs {
@@ -253,45 +249,5 @@ impl AdvancedAi {
             .map(|unit| unit.pos)
             .collect();
         medoid(g, &hostile)
-    }
-
-    /// `siege-rally-holds`: keep last turn's siege rally while it is still a
-    /// land tile on the city's staging ring and the fresh `far_side` pick is
-    /// not better by [`SIEGE_RALLY_SWITCH_MARGIN`] (distance from the
-    /// defenders less distance from the force). The fresh pick reads two
-    /// moving inputs, the defenders and a force whose membership changes
-    /// every turn, so it flips across the city. Live King
-    /// civvis-20261003T081800Z mustered for unwalled Helsingborg from turn 68
-    /// to 150: the anchor jumped between (1, 20) and (5, 18) or (6, 16), the
-    /// force was 0% ready on almost every turn, and its soldiers stood 9-12
-    /// tiles out.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn held_siege_rally(
-        &self,
-        g: &Game,
-        pid: usize,
-        objective: Pos,
-        force_medoid: Pos,
-        visible: &TileBits,
-        prior: Pos,
-        fresh: Pos,
-    ) -> Pos {
-        let on_ring = |pos: Pos| {
-            (2..=3).contains(&g.wdist(pos, objective))
-                && g.map
-                    .get(pos)
-                    .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
-        };
-        if prior == fresh || !on_ring(prior) {
-            return fresh;
-        }
-        let enemy = self.rally_enemy(g, pid, objective, visible);
-        let score =
-            |pos: Pos| enemy.map_or(0, |enemy| g.wdist(pos, enemy)) - g.wdist(pos, force_medoid);
-        if score(fresh) >= score(prior) + SIEGE_RALLY_SWITCH_MARGIN {
-            fresh
-        } else {
-            prior
-        }
     }
 }

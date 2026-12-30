@@ -92,7 +92,7 @@ impl AdvancedAi {
             objective
         };
         let priorities = Self::government_priorities(ladder_objective, false);
-        let culture_match = Self::culture_government_match(g, pid, ladder_objective);
+        let culture_match = self.culture_government_match(g, pid, ladder_objective);
         let culture: f64 = g
             .player_city_ids(pid)
             .iter()
@@ -108,6 +108,26 @@ impl AdvancedAi {
         let budget =
             culture.max(0.0) * f64::from(research_turns) * if science_tier3 { 1.45 } else { 1.0 };
         let has_ideology = player.civics.contains(&crate::name!("ideology"));
+        // On large No-Barbarians planning boards, a Science or adaptive
+        // expanding seat sitting on Monarchy/Theocracy before Ideology climbs
+        // sideways to Exploration (Merchant Republic: +15% District Prod,
+        // +10% Governor Gold, 2 Economic + 2 Diplomatic slots) before the long
+        // Communism haul.
+        if self.large_no_barbarians_planning_game(g) && !has_ideology {
+            let lateral_objective = if ladder_objective == GrandStrategy::Expansion
+                && self.active_victory_target(g).is_none()
+            {
+                GrandStrategy::Science
+            } else {
+                ladder_objective
+            };
+            if let Some(civic) = self.science_merchant_republic_rung(g, pid, lateral_objective) {
+                let cost = Self::government_route_cost(g, pid, Name::new(civic));
+                if research_turns > 0 && cost <= budget {
+                    return Some(civic);
+                }
+            }
+        }
         g.rules
             .governments
             .iter()

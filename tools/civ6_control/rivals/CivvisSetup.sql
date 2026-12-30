@@ -25,7 +25,9 @@ VALUES
   ('CivvisLiveRules', 'CIVVIS competition tactics', 'Recommended. Adds economic and military rules tuned for competitive Civ VI games (e.g., aggressive opponents attack sooner with an army lead). Turn off for baseline civvis.ai simulator settings.',
    'bool', 1, 'Game', 'CIVVIS_LIVE_RULES', 'GameOptions', 218, 0, 0, 0, 0),
   ('CivvisLastSeen', 'CIVVIS last sightings', 'CIVVIS opponents remember plot details and foreign cities as they last saw them. After loading a save they must see those places again to recover their detail.',
-   'bool', 0, 'Game', 'CIVVIS_LAST_SEEN', 'GameOptions', 219, 0, 0, 0, 0);
+   'bool', 0, 'Game', 'CIVVIS_LAST_SEEN', 'GameOptions', 219, 0, 0, 0, 0),
+  ('CivvisHideHUD', 'Hide HUD between turns', 'Reduce flashing by hiding the main interface and yield icons from the first CIVVIS opponent until your turn. You can still watch the map, answer leaders and open the pause menu.',
+   'bool', 0, 'Game', 'CIVVIS_HIDE_HUD', 'GameOptions', 220, 0, 0, 0, 0);
 
 -- Like GameSpeeds in SetupParameters.xml, two mutually exclusive rows
 -- write the same game setting. A network host opts in. In the staging
@@ -44,7 +46,7 @@ INSERT INTO ParameterDependencies
   (ParameterId, ConfigurationGroup, ConfigurationId, Operator, ConfigurationValue)
 SELECT ParameterId, 'Game', 'RULESET', 'Exists', 'RULESET_STANDARD,RULESET_EXPANSION_1,RULESET_EXPANSION_2'
 FROM Parameters WHERE ParameterId IN ('CivvisLineup', 'CivvisNetworkLineup', 'CivvisShowStrategies',
-  'CivvisOpenBook', 'CivvisQuickTurns', 'CivvisLiveRules', 'CivvisLastSeen');
+  'CivvisOpenBook', 'CivvisQuickTurns', 'CivvisLiveRules', 'CivvisLastSeen', 'CivvisHideHUD');
 
 INSERT INTO ParameterDependencies
   (ParameterId, ConfigurationGroup, ConfigurationId, Operator, ConfigurationValue)
@@ -60,13 +62,15 @@ VALUES
   ('CivvisLiveRules', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
   ('CivvisLiveRules', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis'),
   ('CivvisLastSeen', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
-  ('CivvisLastSeen', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis');
+  ('CivvisLastSeen', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis'),
+  ('CivvisHideHUD', 'Game', 'WORLD_BUILDER', 'NotEquals', 1),
+  ('CivvisHideHUD', 'Game', 'CIVVIS_LINEUP', 'NotEquals', 'firaxis');
 
 INSERT INTO DomainValues (Domain, Value, Name, Description, SortIndex) VALUES
   ('CivvisLineups', 'mixed',    'CIVVIS - Mixed AI Strategies', 'Computer opponents start with different top-rated CIVVIS strategies and adapt to the victories available.', 10),
   ('CivvisLineups', 'firaxis',  'Firaxis (original AI)', 'All computer opponents use the original Civilization VI AI. Turns off CIVVIS strategies and the CIVVIS report for this game.', 11),
   ('CivvisLineups', 'split',    'CIVVIS + Firaxis', 'Alternate CIVVIS and original Firaxis opponents in computer slot order, starting with CIVVIS. Use at least two opponents to face both.', 12),
-  ('CivvisLineups', 'strong',   'Strongest', 'Opponents race for Science and Culture. In Single Player with three or five opponents and all victories enabled, one can also pursue Religion.', 15),
+  ('CivvisLineups', 'strong',   'Strongest', 'Opponents race for Science and Culture. In Single Player with three, five or seven opponents and all victories enabled, one can also pursue Religion.', 15),
   ('CivvisLineups', 'site',     'CIVVIS - civvis.ai lineup', 'Recommended default. Mixes top-rated CIVVIS strategies (ranked at civvis.ai) so each opponent follows a real plan and keeps it when you reload.', 9),
   ('CivvisLineups', 'jack',     'JackOfAllTrades', 'Every opponent weighs its position and chooses its own path.', 20),
   ('CivvisLineups', 'forward',  'ForwardSettle', 'Play the adaptive strategy with expansion wherever a new city can repay its cost.', 21),

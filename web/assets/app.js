@@ -839,12 +839,18 @@ const DIRS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
 const ERA_NAMES = ["ancient", "classical", "medieval", "renaissance",
                    "industrial", "modern", "atomic", "information", "future"];
 const VICTORY_TRACKS = [
-  { id:"science", label:"Science", icon:"🔬", color:"#76cde4" },
-  { id:"culture", label:"Culture", icon:"🎭", color:"#c49be8" },
-  { id:"religious", label:"Religion", icon:"✦", color:"#eee7cf" },
-  { id:"diplomatic", label:"Diplomacy", icon:"⚜", color:"#8dd6b1" },
-  { id:"domination", label:"Domination", icon:"⚔", color:"#f2a09b" },
-  { id:"score", label:"Score", icon:"♛", color:"#f0d28c" },
+  { id:"science", label:"Science", icon:"🔬", color:"#76cde4",
+    tip:"Science Victory: complete Earth Satellite, Moon Landing, Mars Colony, and the Exoplanet Expedition space race projects" },
+  { id:"culture", label:"Culture", icon:"🎭", color:"#c49be8",
+    tip:"Culture Victory: attract more visiting foreign tourists than every other civilization’s domestic tourists" },
+  { id:"religious", label:"Religion", icon:"✦", color:"#eee7cf",
+    tip:"Religious Victory: convert over half of the cities in every living civilization to your founded religion" },
+  { id:"diplomatic", label:"Diplomacy", icon:"⚜", color:"#8dd6b1",
+    tip:"Diplomatic Victory: reach 20 Diplomatic Victory points through World Congress votes, competitions, and diplomatic wonders" },
+  { id:"domination", label:"Domination", icon:"⚔", color:"#f2a09b",
+    tip:"Domination Victory: control the original capital of every civilization in the game" },
+  { id:"score", label:"Score", icon:"♛", color:"#f0d28c",
+    tip:"Score Victory: highest empire score if nobody achieves another victory before the turn limit" },
 ];
 // ---------------------------------------------------------------- state
 let state = null, sel = null, selCity = null, RULES = null;
@@ -1885,6 +1891,24 @@ function clampMapAreaInsets(insets, width, height) {
   }
   return out;
 }
+// The ground a result card may stand on: the map, less the standings and the
+// tracker where a map area set by hand runs under them. A phone's, or a window
+// so short that they leave less than a card can be read in, is all of it.
+const RESULT_ROOM_MIN = 320;
+function syncResultRoom(insets, width, height) {
+  const card = document.getElementById("winner");
+  if (!card) return;
+  const open = MAP_AREA.auto ? null : uncoveredMapBox(area.getBoundingClientRect(), width, height);
+  let left = Math.max(insets.left, open ? open.left : 0), top = Math.max(insets.top, open ? open.top : 0);
+  let right = width - Math.max(insets.right, open ? width - open.right : 0);
+  let bottom = height - Math.max(insets.bottom, open ? height - open.bottom : 0);
+  if (right - left < Math.min(RESULT_ROOM_MIN, width) || bottom - top < Math.min(RESULT_ROOM_MIN, height))
+    [left, top, right, bottom] = [0, 0, width, height];
+  setCssProp(card.style, "--result-x", `${Math.round((left + right) / 2)}px`);
+  setCssProp(card.style, "--result-y", `${Math.round((top + bottom) / 2)}px`);
+  setCssProp(card.style, "--result-width", `${Math.floor(right - left)}px`);
+  setCssProp(card.style, "--result-height", `${Math.floor(bottom - top)}px`);
+}
 // Put the canvas where the map area says and republish its geometry for the
 // renderers. Returns true when the viewport actually moved or changed size.
 function syncMapViewport() {
@@ -1903,6 +1927,7 @@ function syncMapViewport() {
   setCssProp(style, "--map-area-left", `${left}px`); setCssProp(style, "--map-area-top", `${top}px`);
   setCssProp(style, "--map-area-right", `${right}px`); setCssProp(style, "--map-area-bottom", `${bottom}px`);
   setCssProp(style, "--map-area-width", `${viewWidth}px`); setCssProp(style, "--map-area-height", `${viewHeight}px`);
+  syncResultRoom(insets, width, height);
   const insetOn = left > 0 || top > 0 || right > 0 || bottom > 0;
   if (document.body.classList.contains("map-area-inset") !== insetOn) document.body.classList.toggle("map-area-inset", insetOn);
   // The backing store belongs to the viewport rather than to the container
@@ -2493,10 +2518,10 @@ function playerHudEloValue(player) {
 function ratedTableInPlay() {
   return Boolean(state?.players?.some(player => playerHudEloValue(player) !== null));
 }
-// A named table says who is really playing each seat: those rated agents, or
-// the mirror of a Civilization VI game ("Firaxis", "CIVVIS MoonshotMaven").
+// Include the unrated controllers in a game you play and the mirror of a
+// Civilization VI game ("Firaxis", "CIVVIS MoonshotMaven").
 function namedTableInPlay() {
-  return Boolean(state?.players?.some(player => player.ai_username));
+  return Boolean(state?.players?.some(player => player.ai_username || player.ai_controller));
 }
 
 // Both classes of device, as one arsenal.
@@ -2567,9 +2592,8 @@ const PLAYER_HUD_SHED_ORDER = [
 // holds each civilization, what it is rated, and the odds that rating gave
 // it. Those four columns are the last to step aside there, the name last of
 // all, and everything else gives way in the order above (so the leader's
-// name goes first). The mirror of a Civilization VI game holds them too: its
-// names say which seats are that game's own AI. At any other table a player's
-// name is a handle generated for the one game and is the first to go.
+// name goes first). The mirror of a Civilization VI game and a person's
+// game hold the names of the AIs they play against too.
 const PLAYER_HUD_RATED_TABLE_HOLDS = ["win_delta", "win_start", "elo", "player"];
 function playerHudShedOrder() {
   if (!namedTableInPlay()) return PLAYER_HUD_SHED_ORDER;
@@ -2971,13 +2995,17 @@ function playerHudColumnFlex(column, bias) {
     (column.block === "identity" ? bias : 1);
 }
 
-// MoonshotMaven needs 82px in Verdana at the 9px minimum, plus the cell's
-// insets and a little room for rounding. The temporary width applies only
-// after Player gives way for space and never changes the saved widths.
+// MoonshotMaven needs 82px in Verdana at the 9px minimum, or 89px
+// with the star for a customized agent. Allow for the cell's insets and
+// rounding without changing saved widths or widening other games.
 function playerHudContentFloor(key) {
-  const pinned = playerHudColumnMinPx.get(key) || 0;
-  return key === "civ" && playerHudShedColumns.has("player") && state?.players?.some(compactStrategyName)
-    ? Math.max(92, pinned) : pinned;
+  let floor = playerHudColumnMinPx.get(key) || 0;
+  if (key !== "civ" || !playerHudShedColumns.has("player")) return floor;
+  for (const player of state?.players || []) {
+    const name = compactStrategyName(player);
+    if (name) floor = Math.max(floor, name.endsWith("*") ? 98 : 92);
+  }
+  return floor;
 }
 
 function playerHudColumnMinExpr(column) {
@@ -9228,10 +9256,6 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
   if (newWorld) void adoptWorldRules(st);
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
-  // In global view the side panel's player follows the acting major.
-  // That can change several times in one turn without changing our view.
-  updateGameElo(st, newWorld || viewChanged || st.spectate !== state.spectate ||
-    (!st.spectate && st.player !== state.player) || st.game_speed !== state.game_speed);
   if (newWorld || viewChanged) {
     watchedEmpireAutoFrame = Number.isInteger(st.view_player);
     pangaeaOverviewAutoFrame = isPangaeaOverview(st);
@@ -9574,7 +9598,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         <span class="winner-verdict">${verdict}</span>${howItWasWon(st, winnerIds)}`;
       w.innerHTML = `<div class="winner-content">
         ${headline}
-        ${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}
+        ${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}${playedGameElo(st)}</span>`}
         ${reignSummary(st)}
         ${winnerActions}
         ${SPEC ? "" : finaleCountdownChoiceMarkup()}
@@ -27520,7 +27544,7 @@ function playerHudOverview() {
           || b.score - a.score || a.id - b.id;
       });
     return `<section class="victory-track" data-key="${track.id}" style="--track:${track.color}" aria-label="${track.label} victory leaders">` +
-      `<div class="victory-heading"><b>${trackLabel(track, focusPlayer || ranked[0])}</b>` +
+      `<div class="victory-heading"${track.tip ? ` title="${escapeAttr(track.tip)}"` : ""}><b>${trackLabel(track, focusPlayer || ranked[0])}</b>` +
       `<div class="victory-subheading${track.id === "score" ? " score" : ""}">${victoryTrackerSubheading(track.id)}</div></div>` +
       `<div class="victory-body">` +
       `<div class="victory-list">` + ranked.map((player, index) => {
@@ -28080,8 +28104,11 @@ function drawPlayerHud() {
         ? ` · ${p.agenda.name}${shownStance ? ` (${shownStance} of ${whom})` : ""}: ${p.agenda.description}`
         : "";
       const playerName = seatPlayerName(p);
-      const compactName = playerHudShedColumns.has("player") ? compactStrategyName(p) : "";
-      const civTitle = empireTitle + (compactName ? ` · ${playerName}` : "") +
+      const compactName = compactStrategyName(p);
+      const playerTitle = p.ai_controller
+        ? [playerName, p.ai_strat_label, p.ai_name && `Nickname ${p.ai_name}`].filter(Boolean).join(" · ")
+        : playerName;
+      const civTitle = empireTitle + (compactName ? ` · ${playerTitle}` : "") +
         (teamWord && ` · ${teamWord}`) + (shownStance ? ` · ${leader} ${shownStance} of ${whom}` : "");
       const age = ["heroic", "golden", "normal", "dark"].includes(p.age) ? p.age : "";
       const ageLabel = age ? titleCase(age) : "—";
@@ -28098,12 +28125,15 @@ function drawPlayerHud() {
       // what it is rated and what that was worth when the table sat down.
       const isPerson = Boolean(p.player_username);
       const playerEloDelta = signedEloDelta(playerHudEloDeltaValue(p));
+      const strategyBlurb = seatStrategyBlurb(p);
       const leagueTitle = isPerson
         ? `You · ${playerName} · no rating changes in this game`
+        : p.ai_controller ? playerTitle
         : p.ai_username
         ? `${playerName} · ${p.ai_strat_label || p.ai_username}` +
           `${playerHudEloValue(p) === null ? "" : ` · Elo ${playerEloLabel(p)}`}` +
-          `${startPct === null ? "" : ` · ${startPct}% to win when this game began`}`
+          `${startPct === null ? "" : ` · ${startPct}% to win when this game began`}` +
+          `${strategyBlurb ? ` — ${strategyBlurb}` : ""}`
         : `${playerName}` +
           ` · ${strategy ? `${titleCase(strategy)} active strategy` : "no active strategy"}`;
       const stateClass = `${atWar ? "at-war" : ""} ${p.alive ? "" : "dead"}`;
@@ -28157,7 +28187,7 @@ function drawPlayerHud() {
               `title="${escapeAttr(watchTitle)}" aria-label="Watch as ${escapeAttr(p.civ)}">Watch as</button>`;
           case "player":
             return `<button class="diplomacy-identity" data-hud-col="player" ${dossierAttrs}>` +
-              `<span class="diplomacy-identity-field" title="${leagueTitle}">${seatPlayerLines(playerName)}</span></button>`;
+              `<span class="diplomacy-identity-field" title="${escapeAttr(leagueTitle)}">${seatPlayerLines(playerName)}</span></button>`;
           case "elo":
             return `<button class="diplomacy-identity${leads("elo")}" data-hud-col="elo" ${dossierAttrs}>` +
               `<span class="diplomacy-identity-field diplomacy-elo" title="${escapeAttr(playerEloTitle(p))}">` +
@@ -28908,13 +28938,18 @@ function civDossier(p, rank, relation) {
           ? noVictoryPath
             ? "No victory condition is enabled, so this game cannot produce a winner"
             : "Out of the game: an empire with no cities and no settler to found one cannot win"
-          : "The odds at the start, corrected by how the game stands: Score, military " +
-            "strength, cities held and how close this player is to its nearest " +
-            "victory, with its tech lead counting toward Science. The correction " +
-            "counts for more as the turn limit nears" +
+          : (p.game_elo
+              ? `How often a player stood like this in ${state.players.some(seat => seat.game_elo?.level)
+                  ? "recorded games of Civ VI" : "CIVVIS’s own games"} and won: its Score, cities, ` +
+                "output, research, army and nearest victory against its rivals’, and the ratings"
+              : "The odds at the start, corrected by how the game stands: Score, military " +
+                "strength, cities held and how close this player is to its nearest " +
+                "victory, with its tech lead counting toward Science. The correction " +
+                "counts for more as the turn limit nears") +
             (Number.isFinite(dossierStanding) && dossierStanding !== 0
               ? `. This position is worth ${dossierStanding > 0 ? "+" : ""}${dossierStanding} Elo against its rivals`
-              : "") + teamOdds);
+              : "") + teamOdds) +
+    (p.game_elo ? row("Game Elo", p.game_elo.elo, escapeAttr(gameEloNote(p))) : "");
   const leagueRows = isPerson
     ? row("Player", `${seatPlayerName(p)} (you)`,
         "A handle for this game only: nothing is being rated, so it goes no further") +
@@ -28925,6 +28960,9 @@ function civDossier(p, rank, relation) {
       (playerHudEloValue(p) === null ? ""
         : row("Elo", playerEloLabel(p), escapeAttr(playerEloTitle(p)))) +
       oddsRows
+    : p.ai_controller
+    ? row("Agent", escapeAttr(p.ai_strat_label || p.ai_controller), "Which AI plays this seat") +
+      row("Nickname", escapeAttr(p.ai_name), "Generated for this AI seat") + oddsRows
     : p.ai_name
     ? row("AI player", seatPlayerName(p),
         strategy ? `Generated from this AI's ${titleCase(strategy)} strategy` : "Generated for this AI seat") +
@@ -30092,7 +30130,7 @@ function empireGovernment() {
 }
 
 // `Game::pantheon_faith_cost`: 25, at the game speed's price.
-const pantheonFaith = () => Math.floor(25 * ({online: 50, quick: 67, epic: 150, marathon: 300}[state.game_speed] || 100) / 100);
+const pantheonFaith = () => Math.floor(25 * gameSpeedPercent() / 100);
 function empireReligion() {
   const me = state.me;
   const beliefs = RULES.beliefs || {};
@@ -32361,6 +32399,7 @@ const SITE_AGENT_STORY = "CIVVIS's own rule-based agent, written in Rust and run
 function siteAgentName(p) {
   return p?.ai_username
     ? `${reasonEscape(seatPlayerName(p))}${p.ai_strat_label ? ` · ${reasonEscape(p.ai_strat_label)}` : ""}`
+    : p?.ai_controller ? reasonEscape(p.ai_strat_label || p.ai_controller)
     : "CIVVIS Advanced AI";
 }
 const LIVE_SEAT_STORY = "CIVVIS’s rule-based agent gives every order for this seat inside a real game of Civilization VI";
@@ -34234,7 +34273,7 @@ function drawPedia() {
   pediaListTo(list);
   const entry = (PEDIA || []).find(e => e.key === pediaKey) || best;
   const detail = document.getElementById("pediadetail");
-  if (!entry) { detail.innerHTML = `<div class="empty-state">Nothing matches.</div>`; return; }
+  if (!entry) { detail.innerHTML = `<div class="empty-state">Try another term — a unit, district, wonder, tech, or civic.</div>`; return; }
   const byKey = new Map((PEDIA || []).map(e => [e.key, e]));
   // The boost in the tree's words: the entry carries the engine's trigger.
   const study = RULES && (entry.category === "techs" ? RULES.techs : entry.category === "civics" ? RULES.civics : null);
@@ -35820,9 +35859,17 @@ function clampCameraY(y, scale = cam.scale) {
 // East and west had no bound at all on a flat board that does not wrap: the
 // camera walked off into the background and kept going. Under the veil there
 // is now something to hold it, at a distance that is not the world's own edge.
+// Portals is held as `cameraYBounds` holds the rows, so that its zones close on
+// the middle of the frame from every side as the camera pulls back.
 function clampCameraX(x) {
-  const bounds = mapVeilPanBounds()?.x;
+  const bounds = state?.map?.zones ? zoneSheetXBounds(cam.scale) : mapVeilPanBounds()?.x;
   return bounds ? Math.max(bounds.min, Math.min(bounds.max, x)) : x;
+}
+function zoneSheetXBounds(scale) {
+  if (Math.abs(SINR) > .001) return null;
+  const focus = mapFocusBounds(), left = -S * SQ3, right = S * SQ3 * state.map.width;
+  const min = left + (MAPW / 2 - focus.left) / scale, max = right - (focus.right - MAPW / 2) / scale;
+  return min < max ? {min, max} : {min:(min + max) / 2, max:(min + max) / 2};
 }
 // How the soft bound behaves when it is pushed. A drag past it is resisted and
 // resisted harder the further it goes, so the chart can be pulled a little way
@@ -36072,8 +36119,7 @@ function cameraTargetFor(pos, scale = cam.scale) {
   return cameraCenterForWorld(x, y, scale);
 }
 function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
-  cam.scale = planetMap() ? planetScaleClamp(scale)
-                          : Math.max(.25, Math.min(3.2, scale));
+  cam.scale = planetMap() ? planetScaleClamp(scale) : flatScaleClamp(scale);
   if (mobiusMainIsStrip()) return;
   const vx = (sx - MAPW / 2) / cam.scale;
   const vy = (sy - MAPH / 2) / cam.scale / mapProjectionY();
@@ -36093,7 +36139,7 @@ function flyCameraTo(pos, scale = cam.scale) {
     cam.x = x; cam.y = clampCameraY(y, scale); cam.scale = scale;
     cameraFlight = null; repaintMap(); return;
   }
-  cameraFlight = {x, y:clampCameraY(y, scale), scale:Math.max(.25, Math.min(3.2, scale))};
+  cameraFlight = {x, y:clampCameraY(y, scale), scale:flatScaleClamp(scale)};
   // On a globe the flight walks the great circle to the cell; x and y stay as
   // the arrival reading for whoever compares a pending flight to a new goal.
   const cell = planetReady() && PLANET.cells.get(key(pos));
@@ -36189,13 +36235,31 @@ function zoomAt(f, sx, sy, skyAnchor = null) {
   }
   if (sx === undefined) { sx = MAPW / 2; sy = MAPH / 2; }
   const [wx, wy] = screenToWorld(sx, sy);
-  const base = cameraZoom?.scale || cam.scale;
+  const base = cameraZoom?.scale || (cameraFlight?.everyZone ? cameraFlight.scale : cam.scale);
+  if (zoomsOutToEveryZone(base * f)) { draw(); drawMini(); return; }
   cameraFlight = null; clearCameraInertia();
-  cameraZoom = {wx, wy, sx, sy, scale:Math.max(.25, Math.min(3.2, base * f))};
+  cameraZoom = {wx, wy, sx, sy, scale:flatScaleClamp(base * f)};
   if (REDUCED_MOTION_QUERY.matches) {
     applyCameraAnchor(wx, wy, sx, sy, cameraZoom.scale);
     cameraZoom = null; draw(); drawMini();
   }
+}
+// How far a flat board zooms. Portals goes out to the shot it opens on, every
+// zone in the frame: six of them need a scale of about .18.
+function flatScaleClamp(scale) {
+  const floor = state?.map?.zones ? wholeBoardShot().scale : .25;
+  return Math.max(floor, Math.min(3.2, scale));
+}
+// The last step out on Portals lands on that shot wherever the pointer was, or
+// the far zones could be left outside the frame. Says whether this was it.
+function zoomsOutToEveryZone(scale) {
+  if (!state?.map?.zones) return false;
+  const shot = wholeBoardShot();
+  if (scale > shot.scale) return false;
+  cameraFlight = null; cameraZoom = null; clearCameraInertia();
+  if (REDUCED_MOTION_QUERY.matches) Object.assign(cam, shot);
+  else cameraFlight = {...shot, everyZone:true};
+  return true;
 }
 // Whether the last step moved the camera only because the world turns by itself.
 let worldTurnsAlone = false;
@@ -36783,9 +36847,9 @@ cv.addEventListener("pointermove", ev => {
         // the edge of everything. Everything past the inner system was unreachable by
         // pinch, which is to say by touch at all.
         zoomAt(want / Math.max(1e-30, base), mx, my, touchGesture.skyAnchor);
-      } else {
-        applyCameraAnchor(touchGesture.wx, touchGesture.wy, mx, my,
-                          Math.max(.25, Math.min(3.2, want)));
+      } else if (!zoomsOutToEveryZone(want)) {
+        cameraFlight = null;
+        applyCameraAnchor(touchGesture.wx, touchGesture.wy, mx, my, want);
       }
       draw(); drawMini();
     }

@@ -84,6 +84,7 @@ impl AdvancedAi {
                 .or_else(|| {
                     self.trader_transfers_to_spaceport_or_wonder(g, pid, uid, from, strategy)
                 })
+                .or_else(|| self.trader_transfers_for_culture_market(g, pid, uid, from, strategy))
         }) {
             if g.apply(pid, &Action::TransferTrader { unit: uid, city })
                 .is_ok()
@@ -505,8 +506,10 @@ impl AdvancedAi {
         // A lost core city is more urgent than another enhancer or worship
         // belief. Preserve this Apostle until it reaches the Holy City, then
         // launch the inquisition before the rival can close out the match.
+        // One with too few spreads left could only walk home for nothing.
         let wants_inquisition = unit.kind == "apostle"
             && unit.religion == g.players[pid].religion
+            && (unit.charges >= g.inquisition_launch_charges(pid) || !self.plays_planning_rules())
             && g.players[pid]
                 .counters
                 .get("inquisition")
@@ -515,9 +518,13 @@ impl AdvancedAi {
                 == 0
             && (self.defensive_inquisition_ready(g, pid)
                 || religion.as_ref().is_some_and(|faith| {
-                    g.player_city_ids(pid)
-                        .iter()
-                        .any(|city| g.city_religion(&g.cities[city]) != Some(faith.as_str()))
+                    // A city without a religion is ours to convert, not lost.
+                    g.player_city_ids(pid).iter().any(|city| {
+                        match g.city_religion(&g.cities[city]) {
+                            Some(held) => held != faith.as_str(),
+                            None => !self.plays_planning_rules(),
+                        }
+                    })
                 }));
         // `religion-seat-enhances-before-the-inquisition`: with no rival faith
         // in our cities, the religion's missing beliefs come first. See
@@ -565,6 +572,11 @@ impl AdvancedAi {
                 .filter_map(|action| match action {
                     Action::EvangelizeBelief { unit, belief } if *unit == uid => {
                         let lane = match (objective, belief.as_str()) {
+                            (GrandStrategy::Religion, name)
+                                if self.zeal_before_holy_order(g, name) =>
+                            {
+                                320
+                            }
                             (GrandStrategy::Science, "wat")
                             | (GrandStrategy::Culture, "cathedral")
                             | (GrandStrategy::Diplomacy, "pagoda")
@@ -1616,27 +1628,29 @@ impl AdvancedAi {
         let plan = column.as_ref().map_or(plan, |force| &force.orders);
         // Last turn's approach earned a real capture. Check the new frame
         // before the kill plan or a rotation spends the finishing blow.
-        let (early_taker, volley_taker) =
-            if self.breach_assault && self.breach_assault_closes_in && self.battle_planner_on() {
-                let taken = self.owned_pass(g, OrderStep::SiegeDoctrine, |ai, g| {
-                    ai.close_breach_window(g, pid, plan, None)
-                });
-                let waiting = if taken.is_none() {
-                    self.volley_taker(g, pid, plan)
-                } else {
-                    None
-                };
-                let waiting = waiting.and_then(|uid| {
-                    let u = g.units.get_mut(&uid)?;
-                    let readiness = (uid, u.moves_left, u.attacks_left);
-                    u.moves_left = 0.0;
-                    u.attacks_left = 0;
-                    Some(readiness)
-                });
-                (taken, waiting)
+        let (early_taker, volley_taker) = if self.breach_assault_on(g)
+            && self.breach_assault_closes_in
+            && self.battle_planner_on()
+        {
+            let taken = self.owned_pass(g, OrderStep::SiegeDoctrine, |ai, g| {
+                ai.close_breach_window(g, pid, plan, None)
+            });
+            let waiting = if taken.is_none() {
+                self.volley_taker(g, pid, plan)
             } else {
-                (None, None)
+                None
             };
+            let waiting = waiting.and_then(|uid| {
+                let u = g.units.get_mut(&uid)?;
+                let readiness = (uid, u.moves_left, u.attacks_left);
+                u.moves_left = 0.0;
+                u.attacks_left = 0;
+                Some(readiness)
+            });
+            (taken, waiting)
+        } else {
+            (None, None)
+        };
         if let Some(uid) = early_taker {
             if let Some(unit) = g.units.get_mut(&uid) {
                 held_readiness.push((uid, unit.moves_left, unit.attacks_left));
@@ -1741,7 +1755,7 @@ impl AdvancedAi {
         // `falling-city-calls-the-takers`: a falling city is taken, or its
         // nearest fit bodies close in. Nothing with the gene off. See
         // `advanced/falling_city_takers.rs`.
-        let falling_takers = if self.falling_city_calls_the_takers {
+        let falling_takers = if self.falling_city_calls_the_takers_on(g) {
             self.owned_pass(g, OrderStep::FallingCity, |ai, g| {
                 ai.plan_falling_city_takers(g, pid, plan, &air_assault_units)
             })
@@ -1752,7 +1766,7 @@ impl AdvancedAi {
         air_assault_units.extend(falling_takers);
         // The volley can open the objective before the rest of the train
         // forms up. Give one free melee unit the walk that earns a capture.
-        if self.breach_assault && self.breach_assault_closes_in {
+        if self.breach_assault_on(g) && self.breach_assault_closes_in {
             let taker = self.owned_pass(g, OrderStep::SiegeDoctrine, |ai, g| {
                 ai.close_breach_window(g, pid, plan, Some(&air_assault_units))
             });
@@ -1803,7 +1817,7 @@ impl AdvancedAi {
         // `war-raids-the-pads`: a decisive space racer's standing pads are
         // pillaged from the air or on foot. Nothing with the gene off. See
         // `advanced/launcher_war.rs`.
-        let pad_raiders = if self.war_raids_the_pads {
+        let pad_raiders = if self.war_raids_the_pads_on(g) {
             self.owned_pass(g, OrderStep::Raids, |ai, g| {
                 ai.plan_pad_raids(g, pid, plan, &air_assault_units)
             })

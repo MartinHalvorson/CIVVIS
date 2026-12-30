@@ -46,4 +46,17 @@ impl AdvancedAi {
     pub fn space_city_leans_on_production(&self) -> bool {
         self.space_city_leans_on_production
     }
+
+    /// Board-aware live-host auto-arm for Spaceport/launch Production focus:
+    /// true on large No-Barbarians planning boards so every live seat building
+    /// a Spaceport or launch project (including Adaptive and pivoting lanes)
+    /// switches its launch city to Production focus, while preserving small,
+    /// Barbarian-active, and frozen rival parity.
+    pub fn space_city_focus_auto_armed(&self, g: &Game) -> bool {
+        self.large_no_barbarians_planning_game(g)
+    }
 }
+
+#[cfg(test)]
+#[path = "space_city_leans_on_production/tests.rs"]
+mod tests;

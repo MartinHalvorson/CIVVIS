@@ -94,12 +94,24 @@
     };
     // The scale counts steps over Prince, whose own AI is not paid nothing.
     const PRINCE_AI = "Civilization VI’s own AI at Prince, where the scale starts, gains +8% Science/Culture/Faith, +20% Production/Gold and +10% unit XP.";
+    const modNote = (r) => r.kind === "mod" && /\bRHAI\b/.test(r.player || r.name || "") ? "\nRHAI = RomanHoliday\u2019s AI Rework." : "";
     const cheatSaid = (r) => "Scale of Cheating " + r.cheat + (r.cheat > 0 ? " (" + stars(r.cheat) + ")" : " (none)")
-      + "\n" + (r.cheat_note || (r.kind === "level" && !r.cheat && PRINCE_AI) || CHEAT_STEPS[r.cheat] || (r.cheat + " steps of Civilization VI AI bonuses over Prince."));
+      + "\n" + (r.cheat_note || (r.kind === "level" && !r.cheat && PRINCE_AI) || CHEAT_STEPS[r.cheat] || (r.cheat + " steps of Civilization VI AI bonuses over Prince.")) + modNote(r);
     // The column the page opens ranked by: 6P Continents, Diplomatic victory off.
     const OPEN = "continents6_no_diplo";
     const KINDS = { agent: "CIVVIS AI strategy", level: "Civilization VI’s own AI", mod: "AI mod", person: "Person",
       centaur: "Centaur: a person opens, a CIVVIS AI strategy closes the game out" };
+    const PLAYBOOKS = {
+      holy: "Races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves.",
+      tourist: "Builds a cultural core, Theater Squares, and Great Works to push Tourism.",
+      moonshot: "Prioritizes Campuses, industry, and Spaceports to race straight through space projects.",
+      swing: "Courts city-states, banks Diplomatic Favor, and contests World Congress and Statue of Liberty.",
+      siege: "Assembles a combined field army and late air power to press directly for capitals.",
+      jack: "Reads the map and pivots toward whichever victory path is most open.",
+      forward: "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost.",
+      foundry: "Builds an Industrial Zone core first, then channels high Production into an open victory.",
+    };
+    const playbookOf = (r) => r.kind === "agent" && PLAYBOOKS[r.id] ? "\nPlaybook: " + PLAYBOOKS[r.id] : "";
     const ORDER = ["agent", "centaur", "person", "mod", "level"];
     const columns = board.columns.map((c) => c.key);
     const days = board.days || 30;
@@ -281,6 +293,7 @@
       }
       const compare = make("button", "", "Compare ratings");
       compare.type = "button";
+      compare.title = "Sort the leaderboard by " + SAYS[column.key] + " and show both fair and AI-bonus rows side by side";
       compare.setAttribute("aria-label", "Compare ratings for " + SAYS[column.key]);
       compare.addEventListener("click", () => {
         state.sort = column.key;
@@ -385,7 +398,7 @@
             : r.cheat > 0 ? ": plays with " + r.cheat + (r.cheat === 1 ? " step" : " steps") + " of the AI bonuses Civilization VI hands its own AI over Prince"
             // The game pays any AI of its own a little at Prince (`PRINCE_AI`).
             : r.kind === "level" || r.kind === "mod" ? ": plays with only the small bonus Civilization VI gives an AI at Prince"
-            : ": plays with no bonus") + handed(r);
+            : ": plays with no bonus") + handed(r) + playbookOf(r) + modNote(r);
         row.append(name);
         // Its place on the scale in stars, a star a step: none is no star,
         // and "(none)", a little faint. The cell says the number to a reader
@@ -429,9 +442,15 @@
           const bonusMods = state.play === "firaxis"
             ? board.rows.filter((r) => r.kind === "mod" && r.cheat > 0 && columns.some((key) => rated(r, key)))
             : [];
+          const hasRhai = bonusMods.some((r) => /rhai/i.test(r.player || r.name || ""));
+          showCheatBtn.title = state.play === "self"
+            ? "Include King\u2013Deity Firaxis stand-ins alongside no-cheat CIVVIS rows in the table"
+            : hasRhai
+              ? "Include King\u2013Deity Firaxis AI and bonus-adding AI mods like RomanHoliday\u2019s AI Rework (RHAI) alongside no-cheat CIVVIS rows in the table"
+              : "Include King\u2013Deity Firaxis AI and bonus-adding AI mods alongside no-cheat CIVVIS rows in the table";
           showCheatBtn.textContent = state.play === "self"
             ? "Compare with King–Deity Firaxis stand-ins (★+) →"
-            : bonusMods.some((r) => /rhai/i.test(r.player || r.name || ""))
+            : hasRhai
               ? "Compare with King–Deity Firaxis AI & RHAI (★+) →"
               : bonusMods.length
                 ? "Compare with King–Deity Firaxis AI & AI mods (★+) →"
@@ -452,6 +471,16 @@
         if (cheatBox) cheatBox.checked = true;
         draw();
         if (cheatBox) cheatBox.focus();
+      });
+    }
+    const showFairBtn = block.querySelector("[data-fair-show-fair]");
+    if (showFairBtn) {
+      showFairBtn.addEventListener("click", () => {
+        state.fair = true;
+        const fairBox = block.querySelector('[data-fair-check="fair"]');
+        if (fairBox) fairBox.checked = true;
+        draw();
+        if (fairBox) fairBox.focus();
       });
     }
     for (const head of block.querySelectorAll("[data-fair-col]")) {

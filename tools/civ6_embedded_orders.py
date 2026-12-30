@@ -62,8 +62,10 @@ def inputs() -> list[str]:
 
 
 PAGE = 65536
-# The deepest turn of a recorded game, up to turn 150, used a quarter of this.
-STACK = 1 << 20
+# The deepest turn of a recorded game, up to turn 150, used half of this. The
+# stack lies below everything else, so a deeper one stops with an error. Every
+# rival has a stack of its own, and Lua takes four times its size for it.
+STACK = 1 << 19
 
 PRIME = r"""
 const fs = require("fs");
@@ -299,6 +301,11 @@ def lua_request(data: bytes) -> bytes:
 
 def lua_reply(data: bytes) -> bytes:
     return re.sub(rb"~[~n]", lambda m: b"\n" if m[0] == b"~n" else b"~", data)
+
+
+# Lua 5.1 os.clock() calls the C runtime's clock(). The native Windows
+# runtime counts elapsed time, including waits for input or another process.
+LUA_CLOCK = "wall" if sys.platform == "win32" else "cpu"
 
 
 LUA_IO = r"""

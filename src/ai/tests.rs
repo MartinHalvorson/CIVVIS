@@ -275,6 +275,44 @@ fn the_expansion_pantheon_asks_for_the_free_settler() {
     }
 }
 
+#[test]
+fn bbg_pantheon_prefers_city_patron_over_nerfed_fertility_rites_and_founder_prefers_stewardship() {
+    use crate::game::GameOptions;
+    use crate::setup::BaseRuleset;
+    let mut game = Game::new_with(GameOptions {
+        base_ruleset: BaseRuleset::Bbg,
+        barbarians: false,
+        ..GameOptions::new(2, 30, 18, 6_102, 200, 0)
+    });
+    game.current = 0;
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    game.players[0].faith = 200.0;
+    // With Religious Settlements already taken on BBG (where Fertility Rites
+    // has no free Builder), City Patron Goddess (+40% first district) leads.
+    std::sync::Arc::make_mut(&mut game.blocked_pantheons)
+        .insert(crate::name!("religious_settlements"));
+    let mut ai = BasicAi::new();
+    ai.pursue_religion = true;
+    ai.enable_expansion_pantheon();
+    ai.research_with_government(&mut game, 0, false, None);
+    assert_eq!(
+        game.players[0].pantheon.as_deref(),
+        Some("city_patron_goddess"),
+        "BBG falls back to City Patron Goddess instead of Builder-less Fertility Rites"
+    );
+
+    // Non-Religion BBG founder puts Stewardship (+2 Science/Campus +2 Gold/Hub)
+    // ahead of Tithe and foreign-only World Church / Cross-Cultural Dialogue.
+    let founders = ai.founder_belief_order(&game);
+    assert_eq!(founders[0], "stewardship");
+    assert_eq!(founders[1], "tithe");
+}
+
 /// `BasicAi::fertility_rites_last`: a simulated rival that finds its first
 /// choice taken goes on to Divine Spark and God of the Forge, as live rivals
 /// do, and takes Fertility Rites only when nothing else is left.

@@ -240,8 +240,14 @@ impl Game {
         if any > 0 && self.caesar_wildcard(pid) {
             slots.wildcard += 1;
         }
-        if any > 0 && self.has_ability(pid, "platos_republic") {
-            slots.wildcard += 1; // Greece: Plato's Republic
+        if any > 0
+            && self.has_ability(pid, "platos_republic")
+            && (!self.base_ruleset.uses_bbg()
+                || self.players[pid]
+                    .civics
+                    .contains(&crate::name!("early_empire")))
+        {
+            slots.wildcard += 1; // Greece: Plato's Republic (unlocked at Early Empire in BBG)
         }
         if any > 0 {
             self.add_dedication_slots(pid, &mut slots);

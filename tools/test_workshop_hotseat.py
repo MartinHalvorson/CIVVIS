@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workshop_hotseat as h  # noqa: E402
 
 MODULE = "a" * 64
+LUA = shutil.which("lua5.1")
 
 
 class Rehearsal(unittest.TestCase):
@@ -61,8 +62,8 @@ class Rehearsal(unittest.TestCase):
         info = ElementTree.parse(self.control / "CivvisControl.modinfo")
         self.assertEqual([x.text for x in info.findall('.//ImportFiles[@id="CivvisLabImage"]/File')],
                          ["CivvisPlanner.lua", "CivvisPlanner0000.lua"])
-        if shutil.which("lua5.1"):
-            subprocess.run(["lua5.1", "-e", "assert(loadstring(io.read('*a')))"], input=body, text=True, check=True)
+        if LUA:
+            subprocess.run([LUA, "-e", "assert(loadstring(io.read('*a')))"], input=body, encoding="utf-8", check=True)
 
     def test_only_a_local_fresh_table_can_launch(self):
         menu = h.menu()
@@ -113,7 +114,7 @@ class Rehearsal(unittest.TestCase):
             h.stage(self.control, self.settings, self.content, turns=2)
         self.assertFalse((self.control / "CivvisPlanner.lua").exists())
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    @unittest.skipUnless(LUA, "requires Lua 5.1")
     def test_the_port_does_not_reuse_a_decision_across_people_or_turns(self):
         self.build()
         h.stage(self.control, self.settings, self.content, turns=2)
@@ -163,7 +164,7 @@ here=0
 p.emit("state",{turn=2},"{}")
 assert(calls==1 and p.closing())
 """
-        subprocess.run(["lua5.1", "-"], input=program, text=True, check=True)
+        subprocess.run([LUA, "-"], input=program, encoding="utf-8", check=True)
 
     def records(self, first=1):
         rows = [h.PREFIX + "ready", h.PREFIX + "installed"]
@@ -223,7 +224,7 @@ assert(calls==1 and p.closing())
                     with self.assertRaisesRegex(ValueError, "handoff"):
                         h.inspect(self.log, MODULE, 37, 24, 23)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    @unittest.skipUnless(LUA, "requires Lua 5.1")
     def test_staged_dialog_stays_closed_to_both_seats_past_the_last_round(self):
         self.settings["Save"] = h.SLOT
         self.build()
@@ -251,7 +252,7 @@ for _, via in ipairs({"dialog","cover"}) do
 end
 assert(calls==4 and saves==4 and reports==4)
 """
-        subprocess.run(["lua5.1", "-"], input=program, text=True, check=True)
+        subprocess.run([LUA, "-"], input=program, encoding="utf-8", check=True)
 
     def test_receipts_must_follow_their_read_on_the_same_turn(self):
         events = self.records().splitlines()
@@ -269,7 +270,7 @@ assert(calls==4 and saves==4 and reports==4)
                 with self.assertRaises(ValueError):
                     h.inspect(self.log, MODULE, 37, 2)
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "requires Lua 5.1")
+    @unittest.skipUnless(LUA, "requires Lua 5.1")
     def test_only_the_empty_hidden_deal_view_can_finish_a_handoff(self):
         program = """
 local callback, calls, sent, hidden = nil, 0, true, true
@@ -315,7 +316,7 @@ lock.held[9].ctx="WonderBuiltPopup";test();lock.held[9].ctx=NAME
 lock.held[9].turn=26;test();lock.held[9].turn=27
 callback(1,27);callback(1,27);assert(calls==1)
 """
-        subprocess.run(["lua5.1", "-"], input=program, text=True, check=True)
+        subprocess.run([LUA, "-"], input=program, encoding="utf-8", check=True)
 
     def test_diplomacy_is_accounted_for_only_on_its_own_turn(self):
         self.log.write_text(self.records() + "\n" + h.PREFIX + "handoff 2")

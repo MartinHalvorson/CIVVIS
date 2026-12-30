@@ -391,6 +391,10 @@ impl AdvancedAi {
             if rival == pid || g.is_at_war(pid, rival) || !g.has_met(pid, rival) {
                 continue;
             }
+            // Asked here for both readings below: the local one has no other door.
+            if self.is_our_tables_faith(g, rival) {
+                continue;
+            }
             let Some(faith) = Self::faith_war_faith(g, rival) else {
                 continue;
             };

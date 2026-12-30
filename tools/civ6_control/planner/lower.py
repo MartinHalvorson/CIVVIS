@@ -811,6 +811,15 @@ class Function:
             q = "x"
         self.emit(f"z={q}%4")
         self.emit(f"x=({q}-z)/4")
+        if bits == 16 and self.here.depth and simple(v.lo):
+            # An aligned half word starts in byte 0 or 2. Preserve the other
+            # half with one remainder. Limit the extra code to loops.
+            self.emit("y=m[x]")
+            if value == "0":
+                self.emit("m[x]=z==0 and y-y%65536 or y%65536")
+            else:
+                self.emit(f"if z==0 then m[x]=y-y%65536+{value} else m[x]=y%65536+{value}*65536 end")
+            return
         self.emit("z=W[z]")
         self.emit("y=m[x]")
         self.emit(f"m[x]=y-y%(z*{size})" + ("" if value == "0" else f"+{value}*z") + "+y%z")
@@ -1242,6 +1251,22 @@ class Function:
         if op in ("and", "or", "xor"):
             self.atom(2)
             self.atom(1)
+            # The rules loader XORs each byte into a running product.
+            # Leave other XORs visible to zero_pair and its load checks.
+            if op == "xor" and self.r.data[self.r.pos] == 0x42:  # i64.const
+                x, y = self.stack[-2:]
+                if x.top < 256 and x.htop == 0:
+                    x, y = y, x
+                if y.top < 256 and y.htop == 0:
+                    probe = Reader(self.r.data)
+                    probe.pos = self.r.pos + 1
+                    probe.constant(0x42)
+                    if probe.byte() == 0x7e:  # i64.mul
+                        # Only the low byte changes. O holds byte AND.
+                        lo = f"({x.lo}+{y.lo}-2*O[{x.lo}%256*256+{y.lo}])"
+                        del self.stack[-2:]
+                        self.push(Value(I64, lo, x.hi, htop=x.htop))
+                        return
             (al, ah), (bl, bh) = self.halves(2), self.halves(1)
             lo, hi = self.both(op, al, bl), self.both(op, ah, bh)
             del self.stack[-2:]
@@ -1334,6 +1359,21 @@ class Function:
                     hi = self.both("shr_s", h, word(n)).lo
             self.stack.pop()
             self.push(Value(I64, lo, hi))
+            return
+        # For a known small factor the carry fits exactly, as in N.mul64.
+        # The high sum is at most (W-1)*(bl+bh) + bl <= 2**53. Read both
+        # words before overwriting the low result in the same stack slot.
+        if (name == "mul" and b.lo.isdigit() and b.hi.isdigit()
+                and int(b.lo) + int(b.hi) <= EXACT // W):
+            a = self.atom(2)
+            del self.stack[-2:]
+            out = self.result_slot(I64)
+            self.temps = True
+            self.emit(f"x={a.lo}*{b.lo}")
+            self.emit(f"y={a.lo}*{b.hi}+{a.hi}*{b.lo}")
+            self.emit(f"{out.lo}=x%{W}")
+            self.emit(f"{out.hi}=(y+(x-{out.lo})/{W})%{W}")
+            self.stack.append(out)
             return
         if name in ("add", "sub"):
             i = len(self.stack) - 2
@@ -1622,10 +1662,14 @@ class Function:
                 if op == 0xfc0a:
                     r.check(r.leb(), 0)
                 if self.here:
-                    args = ",".join(self.norm(v).lo for v in self.stack[-3:])
+                    dest, value, size = (self.norm(v).lo for v in self.stack[-3:])
                     del self.stack[-3:]
                     self.settle()
-                    self.emit(f"M.copy(m,{args})" if op == 0xfc0a else f"M.fill(m,{args})")
+                    if op == 0xfc0a and size in ("48", "72", "120"):
+                        self.emit(f"M.copy{size}(m,{dest},{value})")
+                    else:
+                        operation = "copy" if op == 0xfc0a else "fill"
+                        self.emit(f"M.{operation}(m,{dest},{value},{size})")
             else:
                 raise ValueError(f"unsupported opcode {op:#x} at byte {r.pos}")
         if self.here:

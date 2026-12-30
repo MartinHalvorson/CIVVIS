@@ -10,6 +10,8 @@ from civ6_control import planner  # noqa: E402
 from civ6_control.planner.lower import negate  # noqa: E402
 import test_workshop_planner as bench  # noqa: E402
 
+LUAC = shutil.which("luac5.1")
+
 
 class Arithmetic(unittest.TestCase):
     def test_integer_limits_only_at_whole_operands(self):
@@ -31,7 +33,7 @@ class Arithmetic(unittest.TestCase):
         ]:
             self.assertEqual(planner._compact(code), code)
 
-    @unittest.skipUnless(shutil.which("luac5.1"), "luac5.1 required")
+    @unittest.skipUnless(LUAC, "luac5.1 required")
     def test_integer_limits_fold_to_the_same_bytecode(self):
         original = """local x,m=...
 if x~=4294967295 then
@@ -44,7 +46,7 @@ return x<9007199254740992 and 4294967294 or 4294967295
         self.assertLess(len(compact), len(original))
 
         def bytecode(code):
-            return subprocess.check_output(["luac5.1", "-s", "-o", "-", "-"], input=code.encode())
+            return subprocess.check_output([LUAC, "-s", "-o", "-", "-"], input=code.encode())
 
         self.assertEqual(bytecode(original), bytecode(compact))
 
@@ -62,7 +64,7 @@ return x<9007199254740992 and 4294967294 or 4294967295
         self.assertEqual(planner._shorten("m[(r[1]+24)/4]=m[(r[127]+7)/4]"),
                          "m[r[1]/4+6]=m[(r[127]+7)/4]")
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs lua5.1")
+    @unittest.skipUnless(bench.LUA, "needs lua5.1")
     def test_word_indexes_do_not_wrap_at_the_end_of_the_address_space(self):
         body = "return m[(v80+4)/4],m[(v80+4294967292)/4]"
         shortened = planner._shorten(body)
@@ -77,7 +79,7 @@ for _,x in ipairs({{0,1,2,3,4,65532,16777216,4294967292,4294967295}}) do
   assert(p==r and q==s)
 end
 """
-        subprocess.run(["lua5.1", "-"], input=source, text=True, check=True, timeout=10)
+        subprocess.run([bench.LUA, "-"], input=source, text=True, check=True, timeout=10)
 
     def test_only_entire_integer_tokens(self):
         same = ("a2147483648,42949672960,12147483648,2147483648.0,0.4294967296,"
@@ -104,7 +106,7 @@ end
         ]:
             self.assertEqual(planner._compact(keep), keep)
 
-    @unittest.skipUnless(shutil.which("luac5.1"), "needs luac5.1")
+    @unittest.skipUnless(LUAC, "needs luac5.1")
     def test_compacted_arithmetic_emits_the_same_instructions(self):
         body = """local x,y,z,m=...
 x=(x+(z*4))%2^32
@@ -117,13 +119,13 @@ end
 return x/(y*z),x-(y-z),x+(y*z)^2
 """
         def bytecode(text):
-            return subprocess.check_output(["luac5.1", "-s", "-o", "-", "-"], input=text.encode())
+            return subprocess.check_output([LUAC, "-s", "-o", "-", "-"], input=text.encode())
 
         short = planner._compact(body)
         self.assertLess(len(short), len(body))
         self.assertEqual(bytecode(short), bytecode(body))
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs lua5.1")
+    @unittest.skipUnless(bench.LUA, "needs lua5.1")
     def test_spaces_between_tokens_survive_compaction(self):
         body = ("if (x==0 or y[1]) and x~=y[2] then\nreturn (x-1)*2\nend\n"
                 "if x~=0 then return end\nreturn \n")
@@ -139,7 +141,7 @@ local function compiled(body)
 end
 assert(compiled([=[{body}]=])==compiled([=[{short}]=]))
 """
-        subprocess.run(["lua5.1", "-"], input=source, text=True, check=True, timeout=10)
+        subprocess.run([bench.LUA, "-"], input=source, text=True, check=True, timeout=10)
 
     def test_negate_a_word_comparison_without_inverting_a_float_or_nested_test(self):
         self.assertEqual(negate("m[q0+14]~=1"), "m[q0+14]==1")
@@ -153,10 +155,10 @@ assert(compiled([=[{body}]=])==compiled([=[{short}]=]))
         self.assertEqual(planner._shorten("m[x+4]=((a+b)*(c+d))\nx=(f(m))\n"),
                          "m[x+4]=(a+b)*(c+d)\nx=f(m)\n")
 
-    @unittest.skipUnless(shutil.which("luac5.1"), "needs luac5.1")
+    @unittest.skipUnless(LUAC, "needs luac5.1")
     def test_same_bytecode_for_carries_and_signed_comparisons(self):
         def bytecode(text):
-            return subprocess.check_output(["luac5.1", "-s", "-o", "-", "-"], input=text.encode())
+            return subprocess.check_output([LUAC, "-s", "-o", "-", "-"], input=text.encode())
 
         source = """local x,y,m,f=...
 x=((x+y)%4294967296)

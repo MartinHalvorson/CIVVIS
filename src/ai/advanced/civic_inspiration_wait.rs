@@ -245,7 +245,7 @@ impl AdvancedAi {
         goal: Option<&str>,
         strategy: GrandStrategy,
     ) -> Option<Name> {
-        if !self.civic_awaits_its_inspiration {
+        if !(self.civic_awaits_its_inspiration || self.large_no_barbarians_planning_game(g)) {
             return None;
         }
         if let Some(goal) = goal {

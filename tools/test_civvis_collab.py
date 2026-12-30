@@ -6266,9 +6266,10 @@ class APullRequestFromOutside(unittest.TestCase):
     def test_the_agents_are_told_and_the_owners_word_still_stands(self):
         root = Path(collab.__file__).resolve().parent.parent
         self.assertIn("## What comes from outside", (root / "AGENTS.md").read_text(encoding="utf-8"))
-        self.assertIn("hold off on accepting code contributions",
-                      (root / "CONTRIBUTING.md").read_text(encoding="utf-8"),
-                      "the owner takes code from outside now: AGENTS.md and FROM_OUTSIDE say otherwise")
+        # The owner's own words, which may be reworded: "direct" came on 2026-12-29.
+        self.assertRegex((root / "CONTRIBUTING.md").read_text(encoding="utf-8"),
+                         r"hold off on accepting (?:\w+ )?code contributions",
+                         "the owner takes code from outside now: AGENTS.md and FROM_OUTSIDE say otherwise")
 
 
 class AnExperimentIsNotForMerge(unittest.TestCase):
@@ -8650,6 +8651,9 @@ class RulesPinSettlementTests(unittest.TestCase):
         """`mine` and `theirs` each change the tree on their own branch from
         the same seed; then `task` merges `main`."""
         self.git(root.parent, "init", "--initial-branch=main", str(root))
+        # A detached repack after the merge can still be writing to .git/objects
+        # when TemporaryDirectory removes this fixture.
+        self.git(root, "config", "--local", "maintenance.auto", "false")
         self.git(root, "config", "user.email", "merge@example.invalid")
         self.git(root, "config", "user.name", "Merge Test")
         (root / "crates" / "civvis-rules" / "src" / "rules").mkdir(parents=True)

@@ -158,6 +158,9 @@ class RivalsBuild(unittest.TestCase):
         for name, text in shipped.items():
             self.assertNotRegex(text, r"CIVVIS Rivals|(?<![A-Za-z])Rivals (?:add|adapt|answer|cannot|leaves|is )|R I V A L S", name)
         self.assertIn(rivals.NAME, rivals.DESCRIPTION)
+        self.assertNotRegex(rivals.DESCRIPTION, r"(?i)\brivals?\b")
+        for note in ("CIVVIS ready", "CIVVIS active", "Built-in victory warnings", "Hide HUD between turns"):
+            self.assertIn(note, rivals.DESCRIPTION)
         self.assertIn(rivals.NAME, rivals.PUBLIC_DESCRIPTION)
         self.assertNotRegex(rivals.PUBLIC_DESCRIPTION, r"(?i)\brivals?\b")
 
@@ -170,16 +173,32 @@ class RivalsBuild(unittest.TestCase):
         # Test the path a subscriber follows. The full strategy roster belongs
         # in the in-game picker, checked against the deployed strategies below.
         intro, start, options = page.split("[h2]", 2)
-        for phrase in ("Single Player", "fog of war", "offline", "No external app"):
+        for phrase in (
+            "Single Player",
+            "fog of war",
+            "deterministic game AI",
+            "not an LLM",
+            "offline",
+            "No external app",
+            "[list]",
+            "Real victory plans, zero hidden cheats",
+            "100% offline inside Civ VI (not an LLM)",
+            "Choose your exact challenge",
+            "Lv 4 (Prince) - No bonuses",
+        ):
             self.assertIn(phrase, intro)
+        self.assertNotIn("Trained", intro)
         self.assertEqual(start.count("[olist]"), 1)
         steps = start.partition("[olist]")[2].partition("[/olist]")[0].split("[*]")[1:]
         self.assertEqual(len(steps), 3)
         self.assertIn("Subscribe", steps[0])
-        for label in ("Single Player → Create Game", "Choose AI", "CIVVIS - civvis.ai lineup", "Computer"):
+        for label in ("Single Player → Create Game", "Choose AI", "CIVVIS - civvis.ai lineup", "Computer", "Lv 4 (Prince) - No bonuses"):
             self.assertIn(label, steps[1])
         self.assertIn("Reports → Global", steps[2])
         self.assertIn("CIVVIS active", steps[2])
+        self.assertIn("CIVVIS ready", steps[2])
+        self.assertIn("live win/loss stakes", steps[2])
+        self.assertIn("Victory/Defeat", steps[2])
         self.assertNotIn("Reports → Global → CIVVIS AI fix", steps[2])
         self.assertIn("Additional Content → Mods", start)
         for tag in ("h2", "olist", "list", "b", "url"):
@@ -187,9 +206,13 @@ class RivalsBuild(unittest.TestCase):
         for essential in (
             "[url=https://civvis.ai/]",
             "[url=https://civvis.ai/battle-civvis-ai-in-civ-6/]",
+            "[url=https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies]",
+            "[url=https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels]",
+            "[url=https://civvis.ai/battle-civvis-ai-in-civ-6/#faq]",
             "[url=https://civvis.ai/charts/elo-rankings/]",
             "[url=https://civvis.ai/charts/win-analytics/]",
             "CIVVIS - Mixed AI Strategies",
+            "Strongest",
             "CIVVIS + Firaxis",
             "Firaxis (original AI)",
             "CIVVIS bonuses",
@@ -197,13 +220,50 @@ class RivalsBuild(unittest.TestCase):
             "Lv 4 (Prince) - No bonuses",
             "Faster CIVVIS turns",
             "CIVVIS competition tactics",
+            "CIVVIS open playbooks",
+            "CIVVIS last sightings",
+            "Hide HUD between turns",
+            "Built-in victory warnings",
             "Quick Deals",
             "Saves",
             "Hot Seat",
             "experimental network play",
+            "CIVVIS ready",
+            "CIVVIS partial",
+            "Connected",
             "CIVVIS stopped",
+            "JackOfAllTrades",
+            "ForwardSettle",
+            "HammerTime",
+            "MoonshotMaven",
+            "CultureShock",
+            "LeapOfFaith",
+            "SwingVote",
+            "SiegeTheDay",
+            "RomanHoliday’s AI Rework / RHAI",
+            "Workshop updates are tested so existing saves keep loading cleanly",
+            "optional desktop app",
+            "HolyRoller",
+            "TouristTrap",
+            "ProdMaxxer",
+            "without map flicker or opponent unit sounds",
+            "First-game tip:",
+            "step up toward King–Deity+2",
         ):
             self.assertIn(essential, options)
+        modinfo = (rivals.SOURCE / rivals.MANIFEST).read_text(encoding="utf-8")
+        self.assertIn("RomanHoliday's AI Rework / RHAI", modinfo)
+        self.assertIn("For your first game", modinfo)
+        bonus_sql = (rivals.SOURCE / "CivvisBonusOptions.sql").read_text(encoding="utf-8")
+        self.assertIn("First game? Try Lv 4 (Prince) - No bonuses", bonus_sql)
+        self.assertIn("Recommended first game.", bonus_sql)
+        self.assertTrue(bonus_sql.isascii(), "Keep CivvisBonusOptions.sql ASCII-safe for every Civ VI font")
+        self.assertIn("RomanHoliday's AI Rework / RHAI", rivals.DESCRIPTION)
+        self.assertIn("without map flicker or opponent unit sounds", rivals.DESCRIPTION)
+        self.assertIn("great for your first game", rivals.DESCRIPTION)
+        report = (rivals.SOURCE / "CivvisReport.lua").read_text(encoding="utf-8")
+        self.assertIn("Same adaptive planner as JackOfAllTrades; founds new cities wherever another city pays back its cost.", report)
+        self.assertNotIn("Claim contested land early with aggressive Settlers", report)
 
     SETUP_TABLES = """
                 CREATE TABLE Parameters(
@@ -227,8 +287,13 @@ class RivalsBuild(unittest.TestCase):
         payload = rivals.files()
         mod = ET.fromstring(payload[rivals.MANIFEST])
         directions = mod.findtext("Properties/Description")
+        teaser = mod.findtext("Properties/Teaser")
         self.assertRegex(directions, r"Single Player.*Create Game.*Choose AI")
         self.assertNotIn("\u2192", directions)  # Missing in the Mac game font.
+        self.assertTrue(directions.isascii(), "Keep modinfo Description ASCII-safe for every Civ VI font")
+        self.assertTrue(teaser.isascii(), "Keep modinfo Teaser ASCII-safe for every Civ VI font")
+        for essential in ("not an LLM", "RHAI", "Quick Deals", "CIVVIS ready", "CIVVIS active"):
+            self.assertIn(essential, directions)
         setup, = mod.findall("FrontEndActions/UpdateDatabase/File")
         with closing(sqlite3.connect(":memory:")) as db:
             db.executescript(self.SETUP_TABLES)
@@ -269,6 +334,19 @@ class RivalsBuild(unittest.TestCase):
                   AND SupportsSinglePlayer AND NOT SupportsHotSeat
                   AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
             """)), [("CivvisLastSeen", "CIVVIS last sightings", "bool", 0)])
+            self.assertEqual(list(db.execute("""
+                SELECT ParameterId, Name, Domain, DefaultValue FROM Parameters
+                WHERE ConfigurationId='CIVVIS_HIDE_HUD' AND ConfigurationGroup='Game'
+                  AND GroupId='GameOptions' AND Visible AND NOT ReadOnly
+                  AND SupportsSinglePlayer AND NOT SupportsHotSeat
+                  AND NOT (SupportsLANMultiplayer OR SupportsInternetMultiplayer OR SupportsPlayByCloud)
+            """)), [("CivvisHideHUD", "Hide HUD between turns", "bool", 0)])
+            for setting, value in (("WORLD_BUILDER", "1"), ("CIVVIS_LINEUP", "firaxis")):
+                self.assertTrue(db.execute("""
+                    SELECT 1 FROM ParameterDependencies WHERE ParameterId='CivvisHideHUD'
+                      AND ConfigurationGroup='Game' AND ConfigurationId=? AND Operator='NotEquals'
+                      AND CAST(ConfigurationValue AS TEXT)=?
+                """, (setting, value)).fetchone())
             for flag in ("SupportsLANMultiplayer", "SupportsInternetMultiplayer", "SupportsPlayByCloud"):
                 self.assertEqual(list(db.execute(f"""
                     SELECT ConfigurationId, GroupId, DefaultValue FROM Parameters
@@ -720,6 +798,11 @@ class RivalsBuild(unittest.TestCase):
                 verify.verify(self.content, cache=self.stage, logs=self.stage)
             with closing(sqlite3.connect(cache)) as db:
                 db.executescript("UPDATE Parameters SET DefaultValue=1 WHERE ParameterId='CivvisLiveRules'")
+                db.executescript("UPDATE Parameters SET DefaultValue=1 WHERE ParameterId='CivvisHideHUD'")
+            with self.assertRaisesRegex(ValueError, "Hide HUD between turns"):
+                verify.verify(self.content, cache=self.stage, logs=self.stage)
+            with closing(sqlite3.connect(cache)) as db:
+                db.executescript("UPDATE Parameters SET DefaultValue=0 WHERE ParameterId='CivvisHideHUD'")
                 db.executescript("UPDATE Parameters SET DefaultValue='ai1' WHERE ConfigurationId='CIVVIS_BONUSES'")
             with self.assertRaisesRegex(ValueError, "bonuses default"):
                 verify.verify(self.content, cache=self.stage, logs=self.stage)

@@ -299,3 +299,41 @@ fn science_tier_three_ladder_keeps_climbing_to_class_struggle_past_halfway() {
         None
     );
 }
+
+#[test]
+fn bbg_culture_keeps_zero_intolerance_digital_democracy_over_rival_match() {
+    let mut bbg = Game::new_with(crate::game::GameOptions {
+        base_ruleset: crate::setup::BaseRuleset::Bbg,
+        barbarians: false,
+        ..crate::game::GameOptions::new(2, 24, 16, 914_3580, 250, 0)
+    });
+    bbg.players[1].government = Some("communism".to_string());
+    bbg.players[1].culture_lifetime = 20_000.0;
+    let ai = AdvancedAi::targeting(super::super::VictoryTarget::Culture);
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+
+    assert_eq!(
+        ai.culture_government_match(&bbg, 0, GrandStrategy::Culture),
+        None,
+        "BBG planning Culture keeps zero-intolerance Democracy/Digital Democracy instead of matching intolerant Communism"
+    );
+    assert_eq!(
+        frozen
+            .culture_government_match(&bbg, 0, GrandStrategy::Culture)
+            .as_deref(),
+        Some("communism"),
+        "frozen rival preserves legacy government matching"
+    );
+
+    // Stock GS keeps matching because Democracy/Digital Democracy carry intolerance there.
+    let mut stock = Game::new_full(2, 24, 16, 914_3581, 250, 0, false);
+    stock.players[1].government = Some("communism".to_string());
+    stock.players[1].culture_lifetime = 20_000.0;
+    assert_eq!(
+        ai.culture_government_match(&stock, 0, GrandStrategy::Culture)
+            .as_deref(),
+        Some("communism"),
+        "Stock GS Culture continues to match rival Tier 3/4 government"
+    );
+}

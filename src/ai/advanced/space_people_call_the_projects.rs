@@ -127,9 +127,18 @@ impl AdvancedAi {
         state: &crate::mirror::StateSnapshot,
     ) {
         let pid = crate::game::MIRRORED_SEAT;
-        if !self.space_people_call_the_projects
+        let large_nobarb = self.large_no_barbarians_planning_game(planned);
+        let lane_ok = self.raced_target() == Some(VictoryTarget::Science)
+            || (large_nobarb
+                && (self.science_endgame_lane_committed(planned, pid)
+                    || (self.active_victory_target(planned).is_none()
+                        && self
+                            .plan
+                            .as_ref()
+                            .is_some_and(|plan| plan.strategy == GrandStrategy::Science))));
+        if (!self.space_people_call_the_projects && !large_nobarb)
             || !planned.victory_conditions.science
-            || self.raced_target() != Some(VictoryTarget::Science)
+            || !lane_ok
             || self.lane_lost
             || state.turn != planned.turn
         {
@@ -138,7 +147,13 @@ impl AdvancedAi {
         let rocketry = planned.players[pid]
             .techs
             .contains(&crate::name!("rocketry"));
-        if !rocketry && !planned.players[pid].techs.contains(&crate::name!("flight")) {
+        if !rocketry
+            && !planned.players[pid].techs.contains(&crate::name!("flight"))
+            && !(large_nobarb
+                && planned.players[pid]
+                    .techs
+                    .contains(&crate::name!("industrialization")))
+        {
             return;
         }
         let (Some(offers), Some(costs)) = (&state.great_person_offers, &state.great_person_costs)
@@ -457,7 +472,7 @@ impl AdvancedAi {
         max_turns: f64,
     ) -> Option<Item> {
         let city = g.cities.get(&cid)?;
-        if city.pop < 5 || g.city_has_district_family(city, crate::name!("theater_square")) {
+        if city.pop < 7 || g.city_has_district_family(city, crate::name!("theater_square")) {
             return None;
         }
         let theater = BasicAi::civ_district(g, pid, "theater_square");
@@ -682,9 +697,7 @@ impl AdvancedAi {
                     })
             })
             .count();
-        let target_theaters = if n_cities >= 8 {
-            4
-        } else if n_cities >= 6 {
+        let target_theaters = if n_cities >= 9 && empire_culture < 80.0 {
             3
         } else {
             2
@@ -785,10 +798,13 @@ impl AdvancedAi {
                     }
                 }
             }
-            // Do not convert queues to projects or mid-game support builds
-            // during an active major war, when a Campus building or Workshop
-            // is buildable, or in a launch city that still needs its Spaceport.
+            // Do not convert queues to projects or late-game support builds
+            // during an active major war, before Industrialization (`!crg_open`,
+            // when BasicAi still builds core Commercial Hubs, Industrial Zones,
+            // Workshops, and defense), when a Campus building or Workshop is
+            // buildable, or in a launch city that still needs its Spaceport.
             if at_major_war
+                || !crg_open
                 || BasicAi::campus_building_item(g, pid, cid).is_some()
                 || BasicAi::civ_building(g, pid, cid, "workshop").is_some()
             {
@@ -799,73 +815,6 @@ impl AdvancedAi {
                 && has_rocketry
                 && !g.city_has_district_family(city, crate::name!("spaceport"))
             {
-                continue;
-            }
-            // Pre-Industrialization Culture catch-up: once initial expansion
-            // is settled and local Campus/Workshop needs are met, build fast
-            // Monuments, Amphitheaters, and well-sited Theater Squares so
-            // Science & Civvis seats do not arrive at turn 100-150 15+ civics
-            // behind on Feudalism, Enlightenment, Communism, and Globalization.
-            if !crg_open {
-                if culture_lags {
-                    let max_turns = g.standard_duration(16) as f64;
-                    if let Some(monument) = BasicAi::civ_building(g, pid, cid, "monument") {
-                        let turns = g.item_remaining_cost_for_city(pid, cid, &monument)
-                            / g.city_yields(cid).production.max(0.5);
-                        if turns <= g.standard_duration(10) as f64
-                            && g.apply(
-                                pid,
-                                &Action::Produce {
-                                    city: cid,
-                                    item: monument,
-                                },
-                            )
-                            .is_ok()
-                        {
-                            continue;
-                        }
-                    }
-                    if let Some(amph) = BasicAi::civ_building(g, pid, cid, "amphitheater") {
-                        let turns = g.item_remaining_cost_for_city(pid, cid, &amph)
-                            / g.city_yields(cid).production.max(0.5);
-                        if turns <= max_turns
-                            && g.apply(
-                                pid,
-                                &Action::Produce {
-                                    city: cid,
-                                    item: amph,
-                                },
-                            )
-                            .is_ok()
-                        {
-                            continue;
-                        }
-                    }
-                    let has_campus =
-                        g.city_has_district_family(&g.cities[&cid], crate::name!("campus"));
-                    if has_drama_poetry
-                        && empire_theaters < target_theaters
-                        && has_campus
-                        && launch_city != Some(cid)
-                    {
-                        if let Some(theater) =
-                            Self::science_drive_idle_theater_item(g, pid, cid, max_turns)
-                        {
-                            if g.apply(
-                                pid,
-                                &Action::Produce {
-                                    city: cid,
-                                    item: theater,
-                                },
-                            )
-                            .is_ok()
-                            {
-                                empire_theaters += 1;
-                                continue;
-                            }
-                        }
-                    }
-                }
                 continue;
             }
             // Keep cities that still need a core Industrial Zone (first 3 IZs)

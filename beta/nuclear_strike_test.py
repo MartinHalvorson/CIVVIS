@@ -109,6 +109,27 @@ for (const off of [() => { SHOW_ROCKET_ANIMATIONS = false; }, () => { SHOW_ROCKE
 }
 """)
 
+    def test_a_flight_through_portals_is_drawn_leg_by_leg(self):
+        flight = "".join(between(start, "\n}\n") + "\n}\n" for start in ("function missileWeight(", "function drawMissileStrikes(", "function drawMissileLegs("))
+        self.check_js("""
+const YS = 1, cam = {scale: 1}, easeIO = t => t, drawn = [];
+const unitMapPoint = ([x, y]) => ({x, y}), mapPointToView = ({x, y}) => [x, y];
+const drawMissileArc = (start, end, progress, thermo, squash, px, leg = {}) => drawn.push({x: [start.x, end.x], progress, ...leg});
+""" + flight + """
+const at = (progress, legs) => {
+  drawn.length = 0; anim.blasts = [{pos: [330, 0], from: [0, 0], legs, flight: 1000, t0: 1000}];
+  drawMissileStrikes(1000 * progress); return drawn;
+};
+const legs = [[[0, 0], [100, 0]], [[300, 0], [330, 0]]];
+let [first, second] = at(.5, legs);
+assert.equal(first.progress, .65); assert.ok(!first.gone && !second, "it is in two places at once");
+[first, second] = at(.9, legs);
+assert.ok(first.gone && first.progress === 1 && first.glow < 1 && first.glow > 0, "its exhaust goes out with it");
+assert.deepEqual(second.x, [300, 330]); assert.ok(!second.gone && Math.abs(second.progress - 17 / 30) < 1e-9);
+assert.notEqual(second.ring, first.ring);
+assert.deepEqual(at(.5, null).map(arc => arc.x), [[0, 330]], "any other map draws the one arc");
+""")
+
     def test_the_radiation_sign_waits_with_the_ground(self):
         sign = between("function drawFalloutSign(", "\n}\n")
         self.assertIn("if (!falloutStrength(t)) return;", sign)

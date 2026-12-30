@@ -217,3 +217,72 @@ fn extinct_founded_religion_hands_over_after_two_consecutive_turns() {
     ai.hand_over_a_lost_religion_lane(&g, 0);
     assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
 }
+
+#[test]
+fn large_no_barbarians_planning_game_auto_arms_religion_handover() {
+    let mut g = Game::new_full(6, 74, 46, 902_119, 250, 0, false);
+    g.barb_pid = None;
+    close_the_race(&mut g);
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Religion));
+    g.turn += 1;
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    assert_eq!(
+        ai.victory_target,
+        Some(VictoryTarget::Science),
+        "large No-Barbarians planning game auto-arms handover after lost Prophet race"
+    );
+
+    g.barb_pid = Some(6);
+    let mut barb_ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    barb_ai.hand_over_a_lost_religion_lane(&g, 0);
+    g.turn += 1;
+    barb_ai.hand_over_a_lost_religion_lane(&g, 0);
+    assert_eq!(
+        barb_ai.victory_target,
+        Some(VictoryTarget::Religion),
+        "Barbarian boards keep opt-in gating"
+    );
+}
+
+/// No Prophet comes to a game that opens in the Industrial era, so the seat has a lane it
+/// can win by its second turn.
+#[test]
+fn a_religion_seat_of_a_late_start_plays_science() {
+    let (mut g, mut ai) = open_race();
+    ai.enable_religion_lane_hands_over();
+    g.start_era = 3;
+    assert!(!AdvancedAi::religion_race_lost(&g, 0));
+    g.start_era = 4;
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    g.turn += 1;
+    ai.hand_over_a_lost_religion_lane(&g, 0);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
+}
+
+/// Mvemba of Kongo may never have a Great Prophet, so his seat has no race to
+/// wait for. Nzinga Mbande's Kongo and everyone else have one.
+#[test]
+fn a_leader_who_may_have_no_prophet_hands_over_on_the_first_turn() {
+    for (civ, leader, expected) in [
+        ("Kongo", None, VictoryTarget::Science),
+        ("Kongo", Some("LEADER_MVEMBA"), VictoryTarget::Science),
+        (
+            "Kongo",
+            Some("LEADER_NZINGA_MBANDE"),
+            VictoryTarget::Religion,
+        ),
+        ("Rome", None, VictoryTarget::Religion),
+    ] {
+        let (mut g, mut ai) = open_race();
+        g.players[0].civ = civ.to_string();
+        if let Some(leader) = leader {
+            std::sync::Arc::make_mut(&mut g.observed_leader_types).insert(0, leader.to_string());
+        }
+        ai.enable_religion_lane_hands_over();
+        ai.hand_over_a_lost_religion_lane(&g, 0);
+        assert_eq!(ai.victory_target, Some(expected), "{civ} {leader:?}");
+    }
+}
