@@ -29135,7 +29135,7 @@ function tradeItemIcon(item) {
 function dealTerms(items, kind) {
   if (!items) return [];
   const terms = [];
-  if (+items.gold > 0) terms.push(`<span class="term ${kind}">🪙 ${compactStat(items.gold)} Gold</span>`);
+  if (+items.gold > 0) terms.push(`<span class="term ${kind}">🪙 ${exactStat(items.gold)} Gold</span>`);
   if (+items.gold_per_turn > 0) terms.push(`<span class="term ${kind}">🪙 ${compactStat(items.gold_per_turn)} Gold a turn for 30 turns</span>`);
   if (+items.diplomatic_favor > 0) terms.push(`<span class="term ${kind}">⚜ ${compactStat(items.diplomatic_favor)} Favor</span>`);
   for (const [resource, amount] of Object.entries(items.resources || {})) {
@@ -29146,6 +29146,8 @@ function dealTerms(items, kind) {
   for (const [work, amount] of Object.entries(items.great_works || {})) {
     terms.push(`<span class="term ${kind}">${tradeItemIcon(work)} ${amount} ${workKindWords(work, amount)}</span>`);
   }
+  for (const city of items.cities || []) terms.push(`<span class="term ${kind}">🏙 ${dealCityName(city)}</span>`);
+  if (items.captured_spies?.length) terms.push(`<span class="term ${kind}">◈ ${items.captured_spies.length} captured Spy</span>`);
   if (items.open_borders) terms.push(`<span class="term ${kind}">🗺 Open Borders for 30 turns</span>`);
   return terms;
 }
@@ -29168,9 +29170,9 @@ function closeTrade() {
   if (panel) panel.classList.remove("open");
 }
 
-async function acceptQuickDeal(index) {
-  if (tradeBusy || !state || !Array.isArray(state.quick_deals)) return;
-  const deal = state.quick_deals[index];
+async function acceptQuickDeal(index, list = "quick_deals") {
+  if (tradeBusy || !state || !Array.isArray(state[list])) return;
+  const deal = state[list][index];
   if (!deal) return;
   tradeBusy = true;
   try {
@@ -29188,31 +29190,33 @@ function drawQuickDeals() {
   const list = document.getElementById("tradelist");
   const balance = document.getElementById("tradebalance");
   if (!list || !balance) return;
-  const all = Array.isArray(state.quick_deals) ? state.quick_deals : [];
-  const visible = all.map((deal, index) => ({deal, index})).filter(({deal}) =>
-    tradeFilter === "all" || deal.direction === tradeFilter || deal.category === tradeFilter);
+  const parts = dealsByPart(tradeFilter), fair = parts.fair.length, priced = parts.dear.length + parts.later.length;
   document.querySelectorAll(".trade-filter").forEach(button =>
     button.classList.toggle("active", button.dataset.filter === tradeFilter));
-  document.getElementById("tradecount").textContent = `${visible.length} ${visible.length === 1 ? "offer" : "offers, the best for you first"}`;
+  document.getElementById("tradecount").textContent =
+    `${fair} good for both${fair > 1 ? ", the best for you first" : ""}${priced ? ` · ${priced} more at their price` : ""}`;
   balance.innerHTML = `<span>🪙 ${compactStat(state.me.gold)} Gold</span> ` +
     `<span>⚜ ${compactStat(state.me.diplomatic_favor || 0)} Favor</span>`;
-  if (!visible.length) {
-    list.innerHTML = `<div class="trade-empty"><b>No ${tradeFilter === "all" ? "" : tradeFilter.replace("_", " ") + " "}deal that both sides would accept right now.</b><br><span class="small">Connect surplus resources, meet more civilizations, or let their treasuries recover.</span></div>`;
-    return;
-  }
-  list.innerHTML = visible.map(({deal, index}) => {
-    const partner = state.players[deal.partner] || {civ:"Unknown civilization"};
-    const give = dealTerms(deal.offer, "give");
-    const get = dealTerms(deal.request, "get");
-    const direction = deal.direction === "sell" ? "Sell" : "Buy";
-    return `<article class="quick-deal">
+  const cards = {never: pricelessLines};
+  const card = row => row.list === "asking_prices" ? askingPriceCard(row, tradeBusy) : quickDealCard(row);
+  const html = DEAL_PARTS.filter(part => parts[part.id].length).map(part =>
+    (part.title ? `<div class="deal-part"><b>${part.title}</b> <span>${part.note}</span></div>` : "") +
+    (cards[part.id] || (rows => rows.map(card).join("")))(parts[part.id])).join("");
+  list.innerHTML = (fair ? "" : `<div class="trade-empty"><b>No ${tradeFilter === "all" ? "" : tradeFilter.replace("_", " ") + " "}deal that both sides would gain by right now.</b><br><span class="small">Connect surplus resources, meet more civilizations, or let their treasuries recover.</span></div>`) + html;
+}
+
+function quickDealCard({deal, index}) {
+  const partner = state.players[deal.partner] || {civ:"Unknown civilization"};
+  const give = dealTerms(deal.offer, "give");
+  const get = dealTerms(deal.request, "get");
+  const direction = deal.direction === "sell" ? "Sell" : deal.direction === "swap" ? "Swap for" : "Buy";
+  return `<article class="quick-deal">
       <div class="deal-icon">${tradeItemIcon(deal.item)}</div>
       <div class="deal-main"><div class="deal-name">${direction} ${workKindWords(deal.item)}</div>
         <div class="deal-partner">${partner.civ} · ${titleCase(deal.category)} · <span class="mutual-gain" title="How much more, in Gold, each side values what it gets than what it gives">gains you ${compactStat(deal.my_value)} Gold, them ${compactStat(deal.partner_value)}</span></div>
         <div class="deal-terms">${give.join(" ")} <span class="term-arrow">→</span> ${get.join(" ")}</div></div>
       <div class="deal-action"><button class="primary" onclick="acceptQuickDeal(${index})" ${tradeBusy ? "disabled" : ""}>Accept deal</button></div>
     </article>`;
-  }).join("");
 }
 
 // ------------------------------------------------------------ empire panel
@@ -29453,8 +29457,8 @@ function drawLaunchBar() {
   if (hooks && nextHooks !== launchHooksHtml) { launchHooksHtml = nextHooks; hooks.innerHTML = nextHooks; }
   setLaunchBadge("diplomacybtn", legalFor("accept_deal").length,
     "Diplomacy — leaders, agendas, war and peace");
-  setLaunchBadge("tradebtn", Array.isArray(state.quick_deals) ? state.quick_deals.length : 0,
-    "Quick Deals — every mutually acceptable offer");
+  setLaunchBadge("tradebtn", dealsByPart().fair.length,
+    "Quick Deals — what every rival would trade, and its price");
   const rankings = document.getElementById("rankingsbtn");
   const pressed = rankingsReportOpen ? "true" : "false";
   if (rankings && rankings.getAttribute("aria-pressed") !== pressed) rankings.setAttribute("aria-pressed", pressed);

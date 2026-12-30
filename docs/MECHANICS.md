@@ -103,6 +103,17 @@ both civilizations' positive equivalent-Gold gain; accepting revalidates the
 same terms atomically, so a stale treasury, resource export, or declaration of
 war cannot force a deal through.
 
+Below those stands everything else the rivals would sell the person, each good
+at the least its owner takes (`Game::asking_prices`, `game/asking_prices.rs`):
+last copies, goods the person has already, Favor, passage, captured Spies, and
+every city the person knows of. A price the person cannot pay is shown with
+how much is missing, and one that waits on something else (a full stockpile, no
+free slot, a damaged city) with what that is. "Not for sale at any price" lists
+only what a rule keeps out of every trade: a Capital, an only city, and a city
+held by occupation from somebody else. What a good is worth to a person is for
+them to say, so they may pay more than the engine reckons it is worth; the
+seller still has to gain. Computer players trade on `Game::quick_deals` alone.
+
 Lump Gold, Diplomatic Favor, strategic-resource stockpile quantities, Great
 Works, and captured-Spy releases transfer immediately. Gold per turn, usable Luxury access (including Amenity
 allocation), and directional Open Borders last 30 Standard-speed turns. War terminates those

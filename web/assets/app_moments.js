@@ -212,6 +212,69 @@ function workKindWords(kind, amount = 1) {
   return {writing: `Great Work${s} of Writing`, art: `Great Work${s} of Art`, religious_art: `Great Work${s} of Religious Art`,
     music: `Great Work${s} of Music`, artifact: `Artifact${s}`, relic: `Relic${s}`}[kind] || titleCase(kind);
 }
+// Quick Deals in four parts: what both sides gain by, what else a rival would sell
+// and for how much at least, what is out of reach for now, and what no sum buys.
+// `asking_prices` has every good of every met rival, at a price no higher than the
+// market's (`quick_deals`), so the market's own rows of things to buy make room.
+const DEAL_PARTS = [
+  {id: "fair", title: ""},
+  {id: "dear", title: "Also for sale", note: "The least they would take, though we reckon it is worth less to you"},
+  {id: "later", title: "Out of reach for now", note: "The least they would take, and what is in the way"},
+  {id: "never", title: "Not for sale at any price", note: "No sum buys these: the rules keep them out of every trade"},
+];
+function dealsByPart(filter = "all") {
+  const parts = {fair: [], dear: [], later: [], never: []}, asks = state?.asking_prices;
+  const wanted = (category, direction) => filter === "all" || filter === direction || filter === category;
+  (state?.quick_deals || []).forEach((deal, index) => {
+    if (asks && deal.direction === "buy") return;
+    if (wanted(deal.category, deal.direction)) parts.fair.push({deal, index, list: "quick_deals", gain: +deal.my_value || 0});
+  });
+  (asks || []).forEach((deal, index) => {
+    if (!wanted(deal.category, "buy")) return;
+    const gain = deal.worth - deal.price;
+    const part = deal.asking === "never" ? "never" : deal.asking !== "open" ? "later" : gain > 0 ? "fair" : "dear";
+    parts[part].push({deal, index, list: "asking_prices", gain});
+  });
+  parts.fair.sort((left, right) => right.gain - left.gain);
+  for (const part of [parts.dear, parts.later]) part.sort((left, right) => left.deal.price - right.deal.price);
+  return parts;
+}
+function dealCityName(id) {
+  return (state?.cities || []).find(city => city.id === +id)?.name || "a city";
+}
+// What an asking price is for: "Lyon", "10 Iron", "your captured Spy".
+function askedGoods(ask) {
+  if (ask.category === "city") return dealCityName(ask.item);
+  if (ask.category === "recover_spy") return "your captured Spy";
+  const amount = ask.request.resources?.[ask.item] || ask.request.diplomatic_favor || 1;
+  return `${amount > 1 ? `${amount} ` : ""}${workKindWords(ask.item)}`;
+}
+function askingPriceCard({deal, index}, busy) {
+  const gold = amount => `${Math.round(amount).toLocaleString("en-US")} Gold`;
+  const partner = state.players[deal.partner]?.civ || "Unknown civilization", open = deal.asking === "open";
+  const obstacle = deal.why || (deal.short ? `You are ${gold(deal.short)} short` : "");
+  const terms = open ? dealTerms(deal.offer, "give") : [`<span class="term give">🪙 ${gold(deal.price)}</span>`];
+  return `<article class="quick-deal${open ? "" : " deal-waits"}">
+      <div class="deal-icon">${deal.category === "city" ? "🏙" : tradeItemIcon(deal.item)}</div>
+      <div class="deal-main"><div class="deal-name">Buy ${askedGoods(deal)}</div>
+        <div class="deal-partner">${partner} · ${titleCase(deal.category)} · <span class="mutual-gain" title="The least they would take for it, and what we reckon it is worth to you">asks ${gold(deal.price)}, worth about ${gold(deal.worth)} to you</span></div>
+        <div class="deal-terms">${terms.join(" ")} <span class="term-arrow">→</span> ${dealTerms(deal.request, "get").join(" ")}</div></div>
+      <div class="deal-action">${open
+        ? `<button class="primary" onclick="acceptQuickDeal(${index}, 'asking_prices')" ${busy ? "disabled" : ""}>Accept deal</button>`
+        : `<span class="deal-obstacle">${obstacle}</span>`}</div>
+    </article>`;
+}
+// One line for each rival and rule, not a card for each capital.
+function pricelessLines(rows) {
+  const lines = new Map();
+  for (const {deal} of rows) {
+    const key = `${deal.partner}/${deal.why}`;
+    if (!lines.has(key)) lines.set(key, {deal, goods: []});
+    lines.get(key).goods.push(askedGoods(deal));
+  }
+  return [...lines.values()].map(({deal, goods}) => `<div class="deal-priceless"><b>${listInWords(goods)}</b> · ` +
+    `${state.players[deal.partner]?.civ || "Unknown civilization"} · ${deal.why}</div>`).join("");
+}
 // The turns a technology or civic takes from here, with its Eureka or
 // Inspiration and any earlier work on it already paid.
 const studyBanked = (tree, name) => Number(state.me?.banked_study?.[tree]?.[name]) || 0;
