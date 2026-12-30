@@ -26570,10 +26570,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			local atX = try(function() return unit:GetX(); end);
 			local atY = try(function() return unit:GetY(); end);
 			-- ★★★★★ FOUND ONLY ON THE SITE THE BRAIN CHOSE. The row now carries
-			-- the site (the hex the planned walk ends on). `applyOrders` runs
-			-- every FOUND_CITY row BEFORE the settler's own MOVE_TO and re-queues
-			-- a refused one behind the walk, which was right while the host
-			-- refused an off-site found — but Civilization VI refuses a found
+			-- the site (the hex the planned walk ends on). `applyOrders` can
+			-- try a founding before a walk or on arrival. Civilization VI refuses a found
 			-- only where founding is ILLEGAL, and the hex one step short of a
 			-- chosen site is legal far more often than not (`CITY_MIN_RANGE` 3).
 			-- So a planned "step, then settle" founded on the hex BEFORE the
@@ -38547,6 +38545,30 @@ CivvisFrames.awaitProduction = function(player, pid, turn)
 	return false;
 end;
 
+-- On the opening turn a Settler at (46,15) walked to (46,16) and
+-- founded there. Trying the founding before the walk also reported
+-- found_off_site. Leave this pair in the ordinary per-unit queue.
+-- Keep the early pass for a Settler already on site and for old orders
+-- without a site. The site check still runs when the queue drains.
+CivvisQueue.foundFollowsWalk = function(pid, rows, index)
+	local row, move = rows[index], rows[index - 1];
+	if cfg.OrderQueue == false or not move or move.kind ~= "unit" or move.verb ~= "MOVE_TO" then
+		return false;
+	end
+	local id, x, y = tonumber(row.subject), tonumber(row.x), tonumber(row.y);
+	if not id or not x or not y or tonumber(move.subject) ~= id
+			or tonumber(move.x) ~= x or tonumber(move.y) ~= y then return false; end
+	for i, other in ipairs(rows) do
+		if i ~= index and i ~= index - 1 and other.kind == "unit" and tonumber(other.subject) == id
+				and not (i < index and other.verb == "EXIT_FORMATION") then return false; end
+	end
+	local settler = liveUnit(pid, id);
+	if not settler or unitTypeName(settler) ~= "UNIT_SETTLER" then return false; end
+	local atX = try(function() return settler:GetX(); end);
+	local atY = try(function() return settler:GetY(); end);
+	return atX ~= nil and atY ~= nil and (atX ~= x or atY ~= y);
+end;
+
 local function applyOrders(player, pid, turn, rows)
 	-- A regular poll can deliver the current plan without a peek. Date
 	-- the batch before any command so the verifier can use host moves
@@ -38826,13 +38848,13 @@ local function applyOrders(player, pid, turn, rows)
 		return ok, why;
 	end
 
-	-- A found refused here because the settler is not on its site yet is
-	-- queued again behind that settler's walk (see the queue below), so a
-	-- settler with movement to spare after arriving founds THIS turn instead
-	-- of standing a full enemy turn on the frontier with 0 moves left.
+	-- A walk straight to the promised site can carry the founding in
+	-- the ordinary queue. Otherwise keep the early attempt and retry
+	-- refusals after walking, while there is movement left this turn.
 	local foundRetry = {};
 	for index, row in ipairs(rows) do
-		if tostring(row.kind or "") == "unit" and tostring(row.verb or "") == "FOUND_CITY" then
+		if tostring(row.kind or "") == "unit" and tostring(row.verb or "") == "FOUND_CITY"
+				and not CivvisQueue.foundFollowsWalk(pid, rows, index) then
 			local ok = runOrder(index, row);
 			local subject = tonumber(row.subject);
 			if not ok and subject ~= nil then foundRetry[subject] = row; end
@@ -38953,6 +38975,11 @@ local function applyOrders(player, pid, turn, rows)
 					countRefusal("unit", "queue_prior_refused");
 				else
 					CivvisQueue.push(subject, row, firstRun[subject].expect);
+					if row.verb == "FOUND_CITY" then
+						-- This founding skipped the early pass. Keep its authored
+						-- count here and its outcome in orders_queue.
+						seenByKind.unit = (seenByKind.unit or 0) + 1;
+					end
 					if firstRun[subject].exited then
 						CivvisQueue.pending[subject].after_exit = row;
 						firstRun[subject].exited = nil;
