@@ -173,6 +173,9 @@ impl AdvancedAi {
             Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion) => {
                 self.racer_competition_claim_on(g).then_some(true)
             }
+            None if self.plays_planning_rules() => {
+                self.racer_competition_claim_on(g).then_some(true)
+            }
             _ => None,
         }
     }
@@ -241,7 +244,8 @@ impl AdvancedAi {
     /// lends one more city: the cities at it finish too few projects to take
     /// first place in the turns left.
     fn racer_lends_another(&self, g: &Game, pid: usize, plan: &StrategicPlan) -> bool {
-        if self.competition_claim_races(g) != Some(true) {
+        let mode = self.competition_claim_races(g);
+        if mode != Some(true) && !(self.plays_planning_rules() && mode == Some(false)) {
             return false;
         }
         let heads: Vec<&Item> = g
@@ -263,8 +267,11 @@ impl AdvancedAi {
                 let left = competition.ends.saturating_sub(g.turn) as f64;
                 let projects = projects_to_first(&competition, spec.competition_score);
                 points > 0.0
+                    && projects > 0.0
                     && projects <= SHARED_PROJECTS_A_POINT * points
                     && projects > Self::projects_together(g, pid, plan, heads[0], left, true)
+                    && (mode == Some(true)
+                        || projects <= Self::projects_together(g, pid, plan, heads[0], left, false))
             })
     }
 
@@ -326,16 +333,27 @@ impl AdvancedAi {
                         let competition = g.host_competition(pid, kind)?;
                         let points = Game::competition_victory_points(kind) as f64;
                         let left = competition.ends.saturating_sub(g.turn) as f64;
-                        let open = racer.is_none_or(|turns_each| {
-                            Self::racer_competition_open(
+                        let open = match racer {
+                            Some(turns_each) => Self::racer_competition_open(
                                 &competition,
                                 spec.competition_score,
                                 turns_each,
                                 left,
                                 points,
                                 || Self::projects_together(g, pid, plan, &item, left, false),
-                            )
-                        });
+                            ),
+                            None if self.plays_planning_rules()
+                                && competition.rival.is_some()
+                                && spec.competition_score > 0.0 =>
+                            {
+                                let needed =
+                                    projects_to_first(&competition, spec.competition_score);
+                                needed == 0.0
+                                    || needed
+                                        <= Self::projects_together(g, pid, plan, &item, left, false)
+                            }
+                            None => true,
+                        };
                         (points > 0.0 && open).then_some((points, left))
                     })
                     .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)))?;
