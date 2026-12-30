@@ -3,7 +3,6 @@
 # 2026-12-28 Elo standings refresh: valid victory lanes only, random leaders,
 # covering all 4 columns, 0-star Fair RHAI builds, stale Firaxis cells, and RHAI v5 cheat tiers (aligned with Series 1-4).
 # 2026-12-29 round 3: the 18 games that narrow Deity v Immortal most (greedy on the site's own fit, at most 4 of a kind), random leaders
-diplomatic c6 DIFFICULTY_IMMORTAL rhai-5
 science c6 DIFFICULTY_DEITY rhai-5
 religious c6 DIFFICULTY_IMMORTAL rhai-5
 civvis c6 DIFFICULTY_IMMORTAL rhai-5
