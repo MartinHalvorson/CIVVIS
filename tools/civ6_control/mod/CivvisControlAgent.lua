@@ -223,20 +223,36 @@ if cfg.Hotseat == true and #(cfg.HotseatHumanSeats or {}) > 0 and cfg.CivvisDeci
 	end);
 end
 
--- Whether `name` is a civilization's own Holy Site. Russia's Lavra is ordered
--- under its own type (`DistrictReplaces`, Districts.xml:34), so a test for
--- DISTRICT_HOLY_SITE alone never sees it.
-function CivvisK.replacesHolySite(name)
+-- Whether `name` replaces `base` in `GameInfo.DistrictReplaces` (e.g. Holy Site,
+-- Harbor, Encampment unique districts, including modded civilizations).
+function CivvisK.replacesDistrict(name, base)
 	local found = false;
 	pcall(function()
 		for row in GameInfo.DistrictReplaces() do
-			if row.ReplacesDistrictType == "DISTRICT_HOLY_SITE"
+			if row.ReplacesDistrictType == base
 					and row.CivUniqueDistrictType == name then
 				found = true;
 			end
 		end
 	end);
 	return found;
+end
+
+-- Safe GameSpeed CostMultiplier (falls back to 100 on custom/missing speeds).
+function CivvisK.speedMultiplier()
+	local ok, mult = pcall(function()
+		local row = GameInfo.GameSpeeds and GameConfiguration and GameConfiguration.GetGameSpeedType
+			and GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()];
+		return row and tonumber(row.CostMultiplier) or nil;
+	end);
+	return ok and mult ~= nil and mult > 0 and mult or 100;
+end
+
+-- Whether `name` is a civilization's own Holy Site. Russia's Lavra is ordered
+-- under its own type (`DistrictReplaces`, Districts.xml:34), so a test for
+-- DISTRICT_HOLY_SITE alone never sees it.
+function CivvisK.replacesHolySite(name)
+	return CivvisK.replacesDistrict(name, "DISTRICT_HOLY_SITE");
 end
 CivvisK.PREFIX = "CIVVISJSON ";
 
@@ -724,15 +740,24 @@ CivvisPolicy.observe = function(pid, culture, names, turn, slots)
 	CivvisPolicy.full_deck = { pid = pid, government = government, names = names, slots = #names, turn = turn,
 		checkDiscount = last == nil };
 end;
--- Match GovernmentScreen_Expansion2.lua:IsPolicyAvailable. Unlocked is not
--- sufficient: government exclusives and Congress bans can still reject a card.
+-- Match GovernmentScreen_Expansion2.lua:IsPolicyAvailable (with Base Game /
+-- Rise & Fall fallback to IsPolicyUnlocked when Expansion2 APIs are absent).
 CivvisPolicy.isAvailable = function(culture, hash)
 	local ok, value = pcall(function()
-		local banned = culture:IsPolicyBanned(hash);
-		local slottable = culture:CanPolicyBeSlotted(hash);
 		local obsolete = culture:IsPolicyObsolete(hash);
-		if type(banned) ~= "boolean" or type(slottable) ~= "boolean"
-				or type(obsolete) ~= "boolean" then return nil; end
+		if type(obsolete) ~= "boolean" then return nil; end
+		local banned = false;
+		if type(culture.IsPolicyBanned) == "function" then
+			banned = culture:IsPolicyBanned(hash);
+			if type(banned) ~= "boolean" then return nil; end
+		end
+		local slottable;
+		if type(culture.CanPolicyBeSlotted) == "function" then
+			slottable = culture:CanPolicyBeSlotted(hash);
+		elseif type(culture.IsPolicyUnlocked) == "function" then
+			slottable = culture:IsPolicyUnlocked(hash);
+		end
+		if type(slottable) ~= "boolean" then return nil; end
 		return not banned and slottable and not obsolete;
 	end);
 	if ok then return value; end
@@ -2014,18 +2039,30 @@ end
 -- lowest of the seat's other governors. Nil for a promotion this governor has.
 function CivvisK.governorPromotion(governors, governor, wanted)
 	return try(function()
-		local appointed, who, open, first = {}, nil, nil, nil;
+		local appointed, secret, who, open, first = {}, {}, nil, nil, nil;
+		pcall(function()
+			if GameInfo.SecretSocieties then
+				for row in GameInfo.SecretSocieties() do
+					if row.GovernorType then secret[row.GovernorType] = true; end
+				end
+			end
+			if GameInfo.GovernorsCannotAssign then
+				for row in GameInfo.GovernorsCannotAssign() do
+					if row.GovernorType then secret[row.GovernorType] = true; end
+				end
+			end
+		end);
 		local _, list = governors:GetGovernorList();
 		for _, held in ipairs(list or {}) do
 			local row = GameInfo.Governors[held:GetType()];
-			if row ~= nil then appointed[row.GovernorType] = row; end
+			if row ~= nil and not secret[row.GovernorType] then appointed[row.GovernorType] = row; end
 		end
 		for set in GameInfo.GovernorPromotionSets() do
 			local own = set.GovernorType == governor.GovernorType;
 			if own and set.GovernorPromotion == wanted then return nil; end
-			local holder = own and governor or appointed[set.GovernorType];
+			local holder = not secret[set.GovernorType] and (own and governor or appointed[set.GovernorType]) or nil;
 			local row = holder and GameInfo.GovernorPromotions[set.GovernorPromotion];
-			if row and row.Level ~= 0 then
+			if row and not (row.BaseAbility == true or row.BaseAbility == 1) and (tonumber(row.Level) or 0) ~= 0 then
 				local order = row.Level + (own and 0 or 100);
 				if (first == nil or order < first) and governors:CanEarnPromotion(holder.Hash, row.Hash) then
 					who, open, first = holder, row, order;
@@ -2319,14 +2356,27 @@ local function survey()
 		-- VICTORY_CONQUEST switched off. That was never checked — the whole siege
 		-- chain could have been debugged against a game that cannot be won that way.
 		-- `Game.IsVictoryEnabled` is the shipped `WorldRankings.lua` check.
-		victories = {
-			conquest = try(function() return Game.IsVictoryEnabled("VICTORY_CONQUEST"); end, nil),
-			score = try(function() return Game.IsVictoryEnabled("VICTORY_SCORE"); end, nil),
-			technology = try(function() return Game.IsVictoryEnabled("VICTORY_TECHNOLOGY"); end, nil),
-			culture = try(function() return Game.IsVictoryEnabled("VICTORY_CULTURE"); end, nil),
-			religious = try(function() return Game.IsVictoryEnabled("VICTORY_RELIGIOUS"); end, nil),
-			diplomatic = try(function() return Game.IsVictoryEnabled("VICTORY_DIPLOMATIC"); end, nil),
-		},
+		victories = (function()
+			local v = GameInfo and GameInfo.Victories;
+			local has = type(v) == "table";
+			local function on(key)
+				if has and try(function() return v[key]; end, true) == nil then return false; end
+				return try(function() return Game.IsVictoryEnabled(key); end, nil);
+			end
+			local conquest = on("VICTORY_CONQUEST");
+			if conquest ~= true and has and try(function() return v.VICTORY_TRADITIONAL_DOMINATION; end, nil) ~= nil then
+				local dom = try(function() return Game.IsVictoryEnabled("VICTORY_TRADITIONAL_DOMINATION"); end, nil);
+				if dom == true then conquest = true; end
+			end
+			return {
+				conquest = conquest,
+				score = on("VICTORY_SCORE"),
+				technology = on("VICTORY_TECHNOLOGY"),
+				culture = on("VICTORY_CULTURE"),
+				religious = on("VICTORY_RELIGIOUS"),
+				diplomatic = on("VICTORY_DIPLOMATIC"),
+			};
+		end)(),
 		-- ★★ THE HOST'S OWN VICTORY TABLE, index -> type, so the raw integer the
 		-- `TeamVictory` event reports is self-describing inside every run's own
 		-- record. `docs/CIV6_LADDER.md` refuses guessed names for that integer —
@@ -7560,7 +7610,9 @@ function CivvisK.leadSociety(player, pid, turn)
 				-- A phase pays for itself once its building can be built. From the
 				-- Industrial Era on the next phase asks for it as well.
 				if promotion ~= nil and (worth == true or era >= 4 or try(function()
-						return player:GetTechs():HasTech(GameInfo.Technologies[worth].Index);
+						local tech = GameInfo.Technologies and GameInfo.Technologies[worth];
+						if tech == nil then return true; end
+						return player:GetTechs():HasTech(tech.Index);
 					end, false)) and try(function()
 						return governors:CanEarnPromotion(governor.Hash, promotion.Hash);
 					end, false) then
@@ -7717,7 +7769,8 @@ function CivvisK.defendZombies(player, pid, turn)
 	local acted = 0;
 	local threatenedCities = {};
 	local speed = try(function()
-		return GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()].CostMultiplier;
+		local m = tonumber(GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()].CostMultiplier);
+		return m ~= nil and m > 0 and m or nil;
 	end, 100) or 100;
 	local longest = math.max(2, 5 * speed / 100);
 	eachCity(player, function(city)
@@ -14596,12 +14649,13 @@ local function exportState(player, pid, turn, frame, eventKind)
 					if definition == nil then return; end
 					local promotions = {};
 					for promotionSet in GameInfo.GovernorPromotionSets() do
-						if promotionSet.GovernorType == definition.GovernorType
-								and not (promotionSet.BaseAbility == true
-									or promotionSet.BaseAbility == 1) then
+						if promotionSet.GovernorType == definition.GovernorType then
 							local promotion = GameInfo.GovernorPromotions[
 								promotionSet.GovernorPromotion];
-							if promotion ~= nil and try(function()
+							if promotion ~= nil
+									and not (promotion.BaseAbility == true
+										or promotion.BaseAbility == 1)
+									and try(function()
 								return governor:HasPromotion(promotion.Hash);
 							end, false) then
 								promotions[#promotions + 1] = promotion.GovernorPromotionType;
@@ -14617,6 +14671,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 							and governor_points - governor_points_spent == 1 then
 						canEarnEmbrasure = try(function()
 							local promotion = GameInfo.GovernorPromotions["GOVERNOR_PROMOTION_EMBRASURE"];
+							if promotion == nil then return nil; end
 							local offered = governors:CanEarnPromotion(definition.Hash, promotion.Hash);
 							if type(offered) == "boolean" then return offered; end
 						end, nil);
@@ -19507,9 +19562,10 @@ CivvisTrade.peaceSentTurn = function(pid, other, turn, give, get)
 	if not treaty(give) or not treaty(get) then return turn; end
 	return try(function()
 		local offer = CivvisSolo.mail(pid, other);
-		if offer and type(offer.items) == "table" and type(offer.turn) == "number"
-				and offer.turn < turn and ExposedMembers.CivvisSoloTerms(pid, other, offer.items) then
-			return offer.turn;
+		local sent = offer and type(offer.turn) == "number" and CivvisK.turnHere(offer.turn) or nil;
+		if offer and type(offer.items) == "table" and type(sent) == "number"
+				and sent < turn and ExposedMembers.CivvisSoloTerms(pid, other, offer.items) then
+			return sent;
 		end
 		return turn;
 	end, turn);
@@ -23891,7 +23947,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			for _, d in city:GetDistricts():Members() do
 				local candidate = GameInfo.Districts[d:GetType()];
 				local name = candidate and candidate.DistrictType;
-				if d:GetType() == row.Index or name == "DISTRICT_IKANDA" or name == "DISTRICT_THANH" then
+				if d:GetType() == row.Index or name == "DISTRICT_IKANDA" or name == "DISTRICT_THANH"
+						or (CivvisK.replacesDistrict and CivvisK.replacesDistrict(name, "DISTRICT_ENCAMPMENT")) then
 					encampment = d;
 				end
 			end
@@ -30764,10 +30821,11 @@ end
 -- What the choices below look at: the city-states the seat has met and is at
 -- peace with, and the enemy soldiers it sees.
 function CivvisK.heroView(player, pid)
-	local view = { era = CivvisK.heroEra(), manager = Game.GetHeroesManager(),
+	local view = { era = CivvisK.heroEra(), manager = Game.GetHeroesManager and Game.GetHeroesManager() or nil,
 		war = cfg.VictoryLane == "domination", minors = {}, foes = {}, cities = {} };
 	view.scale = (try(function()
-		return GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()].CostMultiplier;
+		local m = tonumber(GameInfo.GameSpeeds[GameConfiguration.GetGameSpeedType()].CostMultiplier);
+		return m ~= nil and m > 0 and m or nil;
 	end, 100) or 100) / 100;
 	local diplomacy = player:GetDiplomacy();
 	local function foes(id)
@@ -31170,6 +31228,7 @@ end
 -- it soonest. The first costs less than a Warrior, so a seat that has heard of
 -- none has its Monument tell of one.
 function CivvisK.claimHero(player, pid, turn, view)
+	if view.manager == nil then return nil; end
 	local wanted, claimed = {}, false;
 	for row in GameInfo.HeroClasses() do
 		local by = view.manager:GetHeroClaimPlayer(row.Index);
@@ -31202,7 +31261,8 @@ function CivvisK.claimHero(player, pid, turn, view)
 					and place.queue:CanProduce(row.Hash, false, true) == true then
 				local cost = place.queue:GetProjectCost(row.Index);
 				local turns = place.queue:GetTurnsLeft(row.ProjectType);
-				if hero.worth >= 1.3 * cost and turns >= 0 and turns <= hero.turns
+				if type(cost) == "number" and type(turns) == "number"
+						and hero.worth >= 1.3 * cost and turns >= 0 and turns <= hero.turns
 						and (best == nil or hero.worth > best.worth
 							or (hero.project == best.project and turns < best.turns)) then
 					best = { project = hero.project, worth = hero.worth, cost = cost, turns = turns,
@@ -31254,7 +31314,7 @@ function CivvisK.recallHero(player, pid, turn, view)
 				table.sort(left, function(a, b) return a > b; end);
 				worth = (left[1] or 0) + (left[2] or 0) + (left[3] or 0);
 			end
-			if price > 0 and price <= faith and worth >= price and (best == nil or worth > best.worth)
+			if type(price) == "number" and price > 0 and price <= faith and worth >= price and (best == nil or worth > best.worth)
 					and CityManager.CanStartCommand(city, CityCommandTypes.PURCHASE, false, params, true) == true then
 				params[CityCommandTypes.PARAM_MILITARY_FORMATION_TYPE] = formation;
 				best = { city = city, params = params, worth = worth, price = price, name = name };
@@ -35259,10 +35319,14 @@ end;
 CivvisBoard.admiralDeparture = function(pid, unit, x, y, vision, ship)
 	local sx, sy = unit:GetX(), unit:GetY();
 	local from = Map.GetPlot(sx, sy);
-	if from:GetOwner() ~= pid or from:IsWater() ~= true or vision:IsVisible(sx, sy) ~= true then return nil; end
-	local district = GameInfo.Districts[from:GetDistrictType()].DistrictType;
+	if from == nil or from:GetOwner() ~= pid or from:IsWater() ~= true or vision:IsVisible(sx, sy) ~= true then return nil; end
+	local dtype = from:GetDistrictType();
+	local drow = dtype ~= nil and dtype >= 0 and GameInfo.Districts and GameInfo.Districts[dtype] or nil;
+	if drow == nil then return nil; end
+	local district = drow.DistrictType;
 	if district ~= "DISTRICT_HARBOR" and district ~= "DISTRICT_COTHON"
-			and district ~= "DISTRICT_ROYAL_NAVY_DOCKYARD" then return nil; end
+			and district ~= "DISTRICT_ROYAL_NAVY_DOCKYARD"
+			and not (CivvisK.replacesDistrict and CivvisK.replacesDistrict(district, "DISTRICT_HARBOR")) then return nil; end
 	local function neighboringCity(px, py)
 		for direction = 0, 5 do
 			local plot = Map.GetAdjacentPlot(px, py, direction);
