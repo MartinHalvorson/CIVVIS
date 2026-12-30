@@ -53,16 +53,35 @@ do
         _, more = find(s,"^[eE][%+%-]?%d+",e+1)
         return more or e
     end
+    local kept = setmetatable({}, {__mode="k"})
     function X.json_tape(m,a,n,tape,room,names,size)
         local s = text(m,a,n)
         local first = tape/4
         local top, o = first+room, first+1
         -- The number of each name, and where the new ones were found first.
-        local ids, known, from, length, count = {}, 0, {}, {}, 0
-        for name in string.gmatch(size>0 and text(m,names,size) or "",'([^"]*)"') do
-            ids[name] = known
-            known = known+1
+        -- A match appends new field names onto one dictionary from row to row.
+        local raw = size>0 and text(m,names,size) or ""
+        local entry = kept[m]
+        local base, known
+        if entry and entry.raw==raw then
+            base, known = entry.base, entry.known
+        elseif entry and #raw>#entry.raw and (#entry.raw==0 or byte(entry.raw,#entry.raw)==34)
+                and sub(raw,1,#entry.raw)==entry.raw then
+            base, known = entry.base, entry.known
+            for name in string.gmatch(sub(raw,#entry.raw+1),'([^"]*)"') do
+                base[name] = known
+                known = known+1
+            end
+            entry.raw, entry.known = raw, known
+        else
+            base, known = {}, 0
+            for name in string.gmatch(raw,'([^"]*)"') do
+                base[name] = known
+                known = known+1
+            end
+            kept[m] = {raw=raw, base=base, known=known}
         end
+        local extra, from, length, count = nil, {}, {}, 0
         -- Where each bracket was put down, and whether it opened an object.
         local open, object, depth, inside = {}, {}, 0, false
         local p = find(s,"[^ \t\r\n]")
@@ -84,11 +103,12 @@ do
                     _, e = find(s,"^[ \t\r\n]*:",e+1)
                     if not e then return 0 end
                 end
-                local id = ids[key]
+                local id = base[key] or (extra and extra[key])
                 if not id then
                     id = known+count
                     count = count+1
-                    ids[key], from[count], length[count] = id, p, #key
+                    if not extra then extra = {} end
+                    extra[key], from[count], length[count] = id, p, #key
                 end
                 m[o] = id*8+4
                 o = o+1

@@ -159,6 +159,30 @@ do
     -- for a pointer that starts partway through a word.
     function X.memcmp(m,a,b,n)
         local ra,rb = a%4,b%4
+        if ra==0 and rb==0 then
+            local i,j = a/4,b/4
+            while n>=4 do
+                local x,y = m[i],m[j]
+                if x~=y then
+                    local d = x%256-y%256
+                    if d~=0 then return d%4294967296 end
+                    d = x%65536-y%65536
+                    if d~=0 then return (d/256)%4294967296 end
+                    d = x%16777216-y%16777216
+                    if d~=0 then return (d/65536)%4294967296 end
+                    return ((x-y)/16777216)%4294967296
+                end
+                i,j,n = i+1,j+1,n-4
+            end
+            if n==0 then return 0 end
+            local x,y = m[i],m[j]
+            if x==y then return 0 end
+            local d = x%256-y%256
+            if d~=0 or n==1 then return d%4294967296 end
+            d = x%65536-y%65536
+            if d~=0 or n==2 then return (d/256)%4294967296 end
+            return ((x%16777216-y%16777216)/65536)%4294967296
+        end
         local sa,sb
         if ra~=0 then
             a = a-ra
