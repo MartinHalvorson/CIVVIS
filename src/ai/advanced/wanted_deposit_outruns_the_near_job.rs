@@ -120,40 +120,29 @@ impl AdvancedAi {
         pos: Pos,
         improvement: &str,
         travel: BuilderTravel,
-        wanted: &BTreeSet<Name>,
+        wanted: impl FnOnce(&Name) -> bool,
         value: f64,
         distance: i32,
     ) -> f64 {
         let score = travel.score(value, distance);
-        if !travel.priced_in_turns()
-            || wanted.is_empty()
-            || !Self::opens_a_wanted_deposit(g, pos, improvement, wanted)
-        {
+        if !travel.priced_in_turns() {
             return score;
         }
-        score.max(BuilderTravel::LEGACY.score(value, distance))
-    }
-
-    /// Whether `improvement` on `pos` works a deposit of a resource in
-    /// `wanted`.
-    pub(super) fn opens_a_wanted_deposit(
-        g: &Game,
-        pos: Pos,
-        improvement: &str,
-        wanted: &BTreeSet<Name>,
-    ) -> bool {
-        let Some(resource) = g
-            .map
-            .get(pos)
-            .and_then(|tile| tile.resource.as_ref())
-            .filter(|resource| wanted.contains(*resource))
-        else {
-            return false;
+        // One income survey per search, only if a job can work a deposit.
+        // A kept destination or a list of ordinary jobs needs none.
+        let Some(resource) = g.map.get(pos).and_then(|tile| tile.resource.as_ref()) else {
+            return score;
         };
-        g.rules
+        if g.rules
             .improvements
             .get(improvement)
             .is_some_and(|spec| spec.resources.iter().any(|entry| entry == resource))
+            && wanted(resource)
+        {
+            score.max(BuilderTravel::LEGACY.score(value, distance))
+        } else {
+            score
+        }
     }
 }
 

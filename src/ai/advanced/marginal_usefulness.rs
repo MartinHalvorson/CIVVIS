@@ -150,7 +150,15 @@ impl AdvancedAi {
             let best = jobs
                 .iter()
                 .map(|(improvement, value)| {
-                    Self::builder_job_score(g, pos, improvement, travel, &wanted, *value, distance)
+                    Self::builder_job_score(
+                        g,
+                        pos,
+                        improvement,
+                        travel,
+                        |resource| wanted.contains(resource),
+                        *value,
+                        distance,
+                    )
                 })
                 .max_by(f64::total_cmp)?;
             if best <= here + 1e-9 {
