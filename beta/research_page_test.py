@@ -2590,16 +2590,20 @@ class Page(unittest.TestCase):
             # days, 7 days, 30 days, all"; until then the last 1, 3 and 7
             # days and All), in the order the record lists a row's cells.
             # No column of wins or of losses.
-            self.assertIn('<th scope="col" rowspan="2">AI level</th><th scope="colgroup" colspan="4" class="is-group">Win rate (total games)</th>', table)
+            self.assertRegex(
+                table,
+                r'<th scope="col" rowspan="2"(?: title="[^"]+")?>AI level</th>'
+                r'<th scope="colgroup" colspan="4" class="is-group"(?: title="[^"]+")?>Win rate \(total games\)</th>',
+            )
             self.assertEqual(
-                [None if days == "all" else int(days) for days in re.findall(r'<th scope="col" data-days="(\d+|all)">', table)],
+                [None if days == "all" else int(days) for days in re.findall(r'<th scope="col" data-days="(\d+|all)"(?: title="[^"]+")?>', table)],
                 research_page.RATE_DAYS,
             )
             self.assertEqual(
-                re.findall(r'data-days="\d+"><span class="res-wide">Last </span>([^<]+)</th>', table),
+                re.findall(r'data-days="\d+"(?: title="[^"]+")?><span class="res-wide">Last </span>([^<]+)</th>', table),
                 ["2 days", "7 days", "30 days"],
             )
-            self.assertIn('<th scope="col" data-days="all">All</th></tr>', table)
+            self.assertRegex(table, r'<th scope="col" data-days="all"(?: title="[^"]+")?>All</th></tr>')
             self.assertNotIn("1 day", table)
             self.assertNotIn("3 days", table)
             self.assertEqual(len(re.findall(r"<th[ >]", table)), 2 + len(research_page.RATE_DAYS))
@@ -3085,6 +3089,18 @@ class Page(unittest.TestCase):
                 if s:
                     parts.append(f"+{s} {'Settler' if s == 1 else 'Settlers'}")
                 self.assertIn(", ".join(parts), text, f"{rel_path} Lv {lv} ({key})")
+
+    def test_structured_search_metadata_and_benchmark_table_tooltips(self):
+        page = (ROOT / "beta" / "research.html").read_text(encoding="utf-8")
+        block = re.search(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', page, re.S)
+        self.assertIsNotNone(block, "Win Analytics should expose Schema.org Dataset JSON-LD")
+        data = json.loads(block.group(1))
+        self.assertEqual(data.get("@context"), "https://schema.org")
+        self.assertEqual(data.get("@type"), "Dataset")
+        self.assertEqual(data.get("url"), "https://civvis.ai/charts/win-analytics/")
+        self.assertTrue(data.get("isAccessibleForFree"))
+        self.assertEqual(len(re.findall(r'<th scope="col" rowspan="2" title="[^"]+">AI level</th>', page)), 4)
+        self.assertEqual(len(re.findall(r'<th scope="col" data-days="all" title="[^"]+">All</th>', page)), 4)
 
 
 if __name__ == "__main__":
