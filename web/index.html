@@ -4720,7 +4720,7 @@
   .tn-chip .pw-icon { width: 1.2em; height: 1.2em; margin-left: 3px; vertical-align: -.25em; border-width: 0; box-shadow: none; }
 
   /* Quick Deals: compare every acceptable AI quote without leader-by-leader
-     haggling. The engine still revalues both sides when Accept is clicked. */
+     haggling, and see what else they would sell and for how much. The engine still revalues both sides when Accept is clicked. */
   #trade {
     position: absolute; z-index: 19;
     inset: var(--workspace-wide-block-inset) var(--workspace-inline-inset);
@@ -4753,6 +4753,12 @@
   .term-arrow { color: var(--gold); font-size: var(--type-control); }
   .deal-action { min-width: 90px; text-align: right; }
   .deal-action button { width: 100%; margin: 0; padding: 8px 10px; }
+  .deal-part { grid-column: 1 / -1; margin-top: 8px; padding-top: 12px; border-top: 1px solid #34493f; color: var(--muted); font-size: var(--type-small); }
+  .deal-part b { margin-right: 6px; color: var(--gold-bright); font: 600 16px Georgia, serif; }
+  .deal-waits { border-style: dashed; }
+  .deal-obstacle { display: block; max-width: 130px; color: var(--muted); font-size: var(--type-small); overflow-wrap: anywhere; }
+  .deal-priceless { grid-column: 1 / -1; color: var(--muted); font-size: var(--type-small); }
+  .deal-priceless b { color: #f4eee0; }
   .mutual-gain { color: #86b997; font-variant-numeric: tabular-nums; }
   .trade-empty { grid-column: 1 / -1; padding: 54px 20px; color: var(--muted); text-align: center; border: 1px dashed #34493f; border-radius: 14px; }
   /* What is left in the deck is the turn itself: end it, or hand the seat to a
@@ -4911,6 +4917,7 @@
     .quick-deal .deal-icon { width: 38px; height: 38px; font-size: 19px; }
     .quick-deal .deal-action { grid-column: 2; min-width: 0; text-align: left; }
     .quick-deal .deal-action button { width: auto; }
+    .quick-deal .deal-obstacle { max-width: none; }
   }
   @container map-stage (max-width: 480px) {
     #pediabody { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(110px, 34%) minmax(0, 1fr); gap: 10px; }
@@ -8291,7 +8298,7 @@
   <div id="launchbar" aria-label="Empire screens">
     <div id="launchtabs"></div>
     <button class="launch" id="tradebtn"
-      title="Quick Deals — every mutually acceptable offer" aria-label="Quick Deals">⚖<span
+      title="Quick Deals — what every rival would trade, and its price" aria-label="Quick Deals">⚖<span
       class="launch-badge" hidden></span></button>
   </div>
   <!-- The live game's Pause / Resume and New game. Hidden unless this page is
@@ -8411,17 +8418,18 @@
   <section id="trade" role="dialog" aria-modal="true" aria-labelledby="tradetitle">
     <div class="trade-head">
       <div><div class="trade-title" id="tradetitle">Quick Deals</div>
-        <div class="trade-subtitle">Every offer listed is one both civilizations accept</div></div>
+        <div class="trade-subtitle">Everything the others would sell you, at the least they would take</div></div>
       <div class="trade-balance" id="tradebalance"></div>
       <button class="ghost" onclick="closeTrade()" title="Close Quick Deals (Esc)">✕ Close</button>
     </div>
     <div class="trade-toolbar">
-      <button class="trade-filter active" data-filter="all" onclick="setTradeFilter('all')" title="Show every mutually acceptable trade offer">All offers</button>
+      <button class="trade-filter active" data-filter="all" onclick="setTradeFilter('all')" title="Show every offer, and everything the others would sell">All offers</button>
       <button class="trade-filter" data-filter="sell" onclick="setTradeFilter('sell')" title="Show items you can sell to other civilizations for Gold">Sell</button>
-      <button class="trade-filter" data-filter="buy" onclick="setTradeFilter('buy')" title="Show resources and works you can buy from other civilizations">Buy</button>
+      <button class="trade-filter" data-filter="buy" onclick="setTradeFilter('buy')" title="Show everything the others would sell you, however dear">Buy</button>
       <button class="trade-filter" data-filter="luxury" onclick="setTradeFilter('luxury')" title="Filter to Luxury resources (Amenities)">Luxuries</button>
       <button class="trade-filter" data-filter="strategic" onclick="setTradeFilter('strategic')" title="Filter to Strategic resources (Horses, Iron, Niter, Coal, Oil, Aluminum, Uranium)">Strategic</button>
       <button class="trade-filter" data-filter="great_work" onclick="setTradeFilter('great_work')" title="Filter to Great Works of Writing, Art, Music, Relics, and Artifacts">Great Works</button>
+      <button class="trade-filter" data-filter="city" onclick="setTradeFilter('city')" title="Filter to the cities you know of">Cities</button>
       <span id="tradecount"></span>
     </div>
     <div id="tradelist"></div>

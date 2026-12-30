@@ -2,13 +2,16 @@
 
 > **Plain-English overview:** Every strategy behavior inside CIVVIS AI (such as
 > settling priorities, district timing, or military tactics) is controlled by a
-> toggleable "gene." Instead of guessing whether a rule helps, CIVVIS runs large
-> randomized tournaments where each AI randomly turns rules on or off and
-> measures which rules actually raise win rate — powering the
+> toggleable "gene" (deterministic rules, not an LLM). Instead of guessing
+> whether a rule helps, CIVVIS runs large randomized simulator tournaments where
+> each AI turns rules on or off and measures which rules actually raise win rate
+> — powering the
 > [Civ AI Interpretability](https://civvis.ai/charts/civ-ai-interpretability/)
 > and [Tournaments](https://civvis.ai/charts/tournaments/) charts. To play
-> against the winning strategies inside Civilization VI, subscribe to
-> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201).
+> against the winning zero-cheat strategies inside normal Civilization VI (no
+> modded units or balance changes, 100% offline), subscribe to
+> [CIVVIS AI fix on Steam](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> ([setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)).
 
 ## The genome doctrine (operator, 2026-08-20, restated 2026-08-23)
 
