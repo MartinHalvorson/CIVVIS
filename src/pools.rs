@@ -33,8 +33,8 @@ const IN_LUA: bool = cfg!(feature = "embedded-orders");
 /// The largest block a pool serves. A pooled block is never joined to its
 /// neighbours, so one of the wrong size stays idle: with 2,048 a recorded game
 /// had 2.5 MB of its 5.75 MB of slabs idle, most of it left by the rules as
-/// they were read. At 128 bytes the pools still answer five requests of six.
-const LARGEST: usize = if IN_LUA { 128 } else { 2048 };
+/// they were read. At 256 bytes the pools still answer twelve requests of thirteen.
+const LARGEST: usize = if IN_LUA { 256 } else { 2048 };
 const POOLS: usize = LARGEST / STEP;
 /// What the allocator underneath is asked for when a list is empty and the
 /// slab in hand cannot fit the block.
