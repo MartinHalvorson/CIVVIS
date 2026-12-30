@@ -7,11 +7,12 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 4081d9eb18cfcdb40ff4389af5a9d545737567fc
+          ref: faf5d6eb0d1a20d2b53cefa59789fbcd818a6dde
+          fetch-depth: 80
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -23,12 +24,20 @@ jobs:
           sys.path[:0] = ['tools']
           from pathlib import Path
           import civ6_embedded_orders as worker
-          worker.build(Path('/tmp/out/plain.wasm'), 4, symbols=True)
+          import subprocess
+          def git(*a): subprocess.run(['git', *a], check=True)
+          pools = Path('src/pools.rs')
+          def variant(name, most, slab):
+              kept = pools.read_text(); t = kept
+              for old, new in (("if IN_LUA { 128 }", f"if IN_LUA {{ {most} }}"), ("if IN_LUA { 64 * 1024 }", f"if IN_LUA {{ {slab} * 1024 }}")):
+                  assert t.count(old) == 1; t = t.replace(old, new)
+              pools.write_text(t); worker.build(Path(f'/tmp/out/{name}.wasm'), 4, symbols=True); pools.write_text(kept)
+          variant('v128', 128, 64)
+          variant('v256', 256, 64)
+          variant('v2048', 2048, 256)
           p = Path('src/lib.rs'); text = p.read_text()
           mine = "static GLOBAL: pools::Pooled<std::alloc::System> = pools::Pooled::new(std::alloc::System);"
           assert text.count(mine) == 1
-          p.write_text(text.replace(mine, "static GLOBAL: std::alloc::System = std::alloc::System;"))
-          worker.build(Path('/tmp/out/nopools.wasm'), 4, symbols=True)
           p.write_text(text.replace(mine, "static GLOBAL: probe::Traced = probe::Traced;") + """
           #[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]
           mod probe {
@@ -64,8 +73,12 @@ jobs:
               }
           }
           """)
+          whole = worker.snapshot
           worker.snapshot = lambda built, output: shutil.copy(built, output)
           worker.build(Path('/tmp/out/traced.wasm'), 4, symbols=True)
+          git('checkout', '-q', '05e8ffb5c215e0ae32beea871e5297104328f45b', '--', 'src', 'crates')
+          worker.snapshot = whole
+          worker.build(Path('/tmp/out/base.wasm'), 4, symbols=True)
           PYEND
           CIVVIS_WORKSHOP_CARGO_DIR=target python3 -u /tmp/build.py 2>&1 | grep -v "Compiling\|Downloaded"
           ls -l /tmp/out
