@@ -4469,6 +4469,10 @@
   }
   .overlay-menu-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; min-width: 0; padding: 8px; }
   .overlay-menu-help { min-width: 0; line-height: 1.35; }
+  #game-elo-source { min-width: 0; margin: 0; padding: 0; border: 0; font-size: var(--type-small); }
+  #game-elo-source legend { padding: 0; color: var(--gold); font-weight: 750; }
+  #game-elo-source label { display: flex; gap: 7px; align-items: center; min-height: 28px; cursor: pointer; }
+  #game-elo-source input { flex: none; margin: 0; accent-color: var(--gold); }
   .overlay-menu-reset, .overlay-layout-reset { justify-self: start; max-width: 100%; white-space: normal; text-align: left; }
   /* The standings' column roster: check a column in or out of the table,
      drag a row to put the columns in a different order. */
@@ -7735,6 +7739,8 @@
     .lens-choice { min-height: 36px; box-sizing: border-box; }
     .overlay-menu > summary { min-height: 36px; }
     .overlay-menu > summary > input[type="checkbox"] { width: 22px; height: 22px; }
+    #game-elo-source label { min-height: 44px; }
+    #game-elo-source input { width: 20px; height: 20px; }
     .empire-tabs button { min-height: 36px; box-sizing: border-box; }
     #pediaq { min-height: 36px; box-sizing: border-box; }
     #pedialist button { min-height: 36px; box-sizing: border-box; }
@@ -9254,6 +9260,12 @@
                 </summary>
                 <div class="overlay-menu-body">
                   <div class="small overlay-menu-help">Check a column to show it; drag a row here — or a column heading in the table itself — to reorder. Headings sort, and the thin bar between two headings resizes them. A column that cannot be read at this window’s width steps aside until there is room.</div>
+                  <fieldset id="game-elo-source" aria-describedby="game-elo-source-help">
+                    <legend>Game ELO est</legend>
+                    <label><input type="radio" name="game-elo-source" value="forecast" checked> Forecast</label>
+                    <label><input type="radio" name="game-elo-source" value="performance"> Performance only</label>
+                    <div class="small overlay-menu-help" id="game-elo-source-help">Performance only uses this game’s pace and handicap. It ignores ratings and win odds.</div>
+                  </fieldset>
                   <div class="hud-column-list" id="hud-column-list" role="group" aria-label="Player standings columns"></div>
                   <button class="ghost overlay-menu-reset" id="reset-hud-columns" type="button" title="Restore the default standings columns, order, and column widths">Reset columns, order &amp; widths</button>
                 </div>

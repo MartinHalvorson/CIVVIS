@@ -181,6 +181,30 @@ pub(super) fn play(g: &mut Game, pid: usize, limit: usize, planner: impl FnOnce(
     if kept < done {
         *g = proposed;
     }
+    resume(g, pid, &orders, kept.max(done), limit, &plan);
+}
+
+// Both candidate hands stopped before filling the turn. Only skip
+// expenses that cannot allocate a unit, city or offer id. Revalidate
+// every later non-card order on this same private board. No new choice
+// or receipt from the simultaneous host is available here.
+fn resume(
+    g: &mut Game,
+    pid: usize,
+    orders: &[&Action],
+    mut failed: usize,
+    limit: usize,
+    plan: &Game,
+) {
+    while failed < orders.len() && g.log.len() < limit && !g.is_finished() && g.current == pid {
+        match *orders[failed] {
+            Action::UpgradeUnit { .. } => {}
+            Action::SendEmbassy { player } if !g.is_human_seat(player) => {}
+            _ => break,
+        }
+        failed += 1;
+        failed += replay(g, pid, &orders[failed..], usize::MAX, limit, plan);
+    }
 }
 
 #[cfg(test)]

@@ -132,10 +132,10 @@ def _game_options(ap: argparse.ArgumentParser) -> None:
                     choices=sorted(SPEED_TURNS), help="default %(default)s")
     ap.add_argument("--map", default="Pangaea.lua", help="default %(default)s")
     ap.add_argument("--map-size", default="MAPSIZE_TINY",
-                    choices=["MAPSIZE_DUEL", "MAPSIZE_TINY", "MAPSIZE_SMALL"],
+                    choices=list(MAP_SIZE_PLAYERS),
                     help="default %(default)s")
-    ap.add_argument("--players", type=int, default=4, choices=range(2, 7),
-                    metavar="2-6", help="seats including yours (default %(default)s)")
+    ap.add_argument("--players", type=int, default=4, choices=range(2, MAX_QUICK_PLAYERS + 1),
+                    metavar=f"2-{MAX_QUICK_PLAYERS}", help="seats including yours (default %(default)s)")
     ap.add_argument("--max-turns", type=int, default=None,
                     help="turn limit (default: the speed's own, 250 at Online)")
     ap.add_argument("--victory", default="civvis", choices=play.VICTORY_LANES,
@@ -319,7 +319,8 @@ def _seat_options(ap: argparse.ArgumentParser) -> None:
                          "when 0 is omitted); count must match --civvis-seats")
     ap.add_argument("--randomize-seats", action="store_true",
                     help="unattended: draw --civvis-seats distinct player numbers from "
-                         "0..--players-1 at random before launch (recorded as civvis_slots)")
+                         "0..--players-1 at random before launch (recorded as civvis_slots); "
+                         "with --league seat 0, the host, is always one of them")
     ap.add_argument("--firaxis-seats", type=int, default=0, metavar="N",
                     help="a person's table: the last N seats are Civ VI's own AI at "
                          "--difficulty, CIVVIS plays the seats between yours and theirs "
@@ -344,6 +345,12 @@ def _seat_options(ap: argparse.ArgumentParser) -> None:
                          "every Firaxis AI seat plays it; the game's own answer is read back "
                          "and a table playing another opponent stops without a result. "
                          "Default: Firaxis' own AI")
+    ap.add_argument("--league", choices=["ffa"], default=None,
+                    help="unattended tables only: play by the CPL free-for-all's rules. Better "
+                         "Balanced Game and Multiplayer Helper are on "
+                         "(`python3 -m tools.civ6_control.cpl fetch`), and the lobby is Multiplayer "
+                         "Helper's own preset: no Barbarians, abundant resources, no trade in Gold, "
+                         "strategics, Favor or cities, no Military Alliance")
     ap.add_argument("--play-flags", default="", metavar="FLAGS",
                     help="civ6_play switches every jack seat plays with, as one string "
                          "(--play-flags='--dv-join-winner --luxury-quote-proposals')")

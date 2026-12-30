@@ -847,6 +847,8 @@
     border-color: rgba(110, 219, 159, 0.4); background: rgba(21, 65, 47, 0.35); color: #8af0b4;
   }
   .tour-bench-note { margin: 0 2px 10px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+  .tour-bench-note a { color: var(--accent); text-decoration: none; }
+  .tour-bench-note a:hover, .tour-bench-note a:focus-visible { text-decoration: underline; }
 
   /* The ELO Leaderboard, the first thing in the left column (operator
      2026-11-27: "lets add victory type cols to elo rankings and move elo
@@ -1326,7 +1328,7 @@
           <button type="button" data-show="moved" aria-pressed="false" title="The rules on by default changed since the tournament before">Changed the defaults</button>
           <button type="button" data-show="all" aria-pressed="false" title="With the small tournaments that test only a few rules">All</button>
         </p>
-        <input type="search" class="sp-search" data-sp-search placeholder="Filter by name or rule" aria-label="Filter self-play tournaments">
+        <input type="search" class="sp-search" data-sp-search placeholder="Filter by name or rule" aria-label="Filter self-play tournaments" title="Filter self-play rule screens by title, gene name, or status">
         <span class="sp-count" data-sp-count aria-live="polite"></span>
         <p class="sp-legend" data-victories><span title="A third of a batch since Dec 12, 2026, all of it before">Won by, with every victory allowed:</span></p>
       </div>
@@ -1459,7 +1461,7 @@
         </div>
         <p class="tour-win-rates-more"><a href="../elo-rankings/">ELO Rankings</a></p>
       </header>
-      <p class="tour-bench-note">No-cheat CIVVIS vs. third-party AI mods (such as RomanHoliday&#8217;s AI Rework). Standard RHAI builds (v3.2.8, v5.222 Beta) add extra AI-only bonuses (+1&#9733;) on top of Civ VI difficulty; Real Strategy, AI+, and Fair variants add none.</p>
+      <p class="tour-bench-note">No-cheat CIVVIS vs. RomanHoliday&#8217;s AI Rework (RHAI) and other AI mods. Standard RHAI builds (v3.2.8, v5.222 Beta) add extra AI-only bonuses (+1&#9733;); Real Strategy, AI+, and Fair variants add none. Know another Civ&nbsp;VI AI mod to test? <a href="../../home/?kind=feature#report" title="Suggest another Civilization VI AI mod to benchmark against CIVVIS">Let us know</a>.</p>
       <div id="res-mods"></div>
       <p class="res-scale-key">
         <span><i class="res-scale-swatch is-low" aria-hidden="true"></i>Below par</span>

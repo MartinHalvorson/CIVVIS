@@ -79,6 +79,26 @@ RELEASES = (
             "ee75271edb8739015616cce2996e391bbeb5f1d9be1eae1743837eb693b02a6f"),
 )
 PRESETS = {"ffa": 2, "premier": 4}
+#: The league table of the Hot Seat series (`civ6_hotseat.py --league ffa`): the
+#: lobby is MPH's own free-for-all preset, the rules are BBG's and the map is
+#: BBM's. BBG Expanded stays out: its art crashed repeated Mac games
+#: (`docs/CIV6_LAB.md`), and its leaders are new to our deciders and to RHAI.
+HOTSEAT_MODS = ("BetterBalancedGame", "BetterBalancedStarts", "MultiplayerHelper")
+#: The folder name prefix of an installed copy, beside CIVVIS Control. Only
+#: folders with this prefix are ever written or removed.
+INSTALLED_PREFIX = "CivvisLeague_"
+#: What CIVVIS Control's `seat` event says of a game that plays by `ffa`.
+LEAGUE_SIGNS = ("bbg", "bbm", "no_barbarians", "no_trading_gold", "no_trading_strategics",
+                "no_trading_favor", "no_military_alliance")
+#: The values the series marks as its own beside the preset (docs/SERIES.md, "The
+#: lobby of Series 4 and 5"). The game draws the leaders here, so it has to keep
+#: the ten civilizations different.
+SERIES_OWN = {"Game": {"GAME_REALISM": "1", "NO_DUPLICATE_CIVILIZATIONS": "1"},
+              "Map": {"start": "1"}}
+#: What a table sets for itself, so the preset does not (`_frontend_defaults_xml`).
+TABLE_OWN = {"MAP_SIZE", "GAME_TURN_LIMIT"}
+#: Preset values that name a type: the game stores their hash.
+_TYPE_NAME = re.compile(r"(?:ERA|MAPSIZE|TURNLIMIT)_[A-Z_]+")
 
 
 def cache() -> Path:
@@ -158,6 +178,87 @@ def stage(root: Path, mods: Path) -> dict:
         info = release.verify(dest)
         info.write_text(enabled_by_default(info.read_text(encoding="utf-8-sig")), encoding="utf-8")
     return receipt
+
+
+def _replace(source: Path, target: Path) -> None:
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(source, target)
+
+
+def problem() -> str | None:
+    """Why this host cannot install the league table's mods, or None when it can."""
+    for release in RELEASES:
+        if release.repository in HOTSEAT_MODS:
+            try:
+                release.verify(cache() / release.repository)
+            except (OSError, ValueError, ET.ParseError) as why:
+                return f"{why} Run `python3 -m tools.civ6_control.cpl fetch`."
+    return None
+
+
+def lobby_rows(name: str, ruleset: str) -> str:
+    """MPH's preset as configuration rows that apply when the ruleset is chosen.
+
+    MPH offers its preset list in network lobbies only (`SupportsHotSeat="0"` on
+    `MPH_PRESET`, configuration/Config.xml), so a Hot Seat table cannot pick it.
+    These rows write the same values the preset would, and the series' own.
+    """
+    rows = []
+    for group, values in preset(cache() / "MultiplayerHelper", name).items():
+        for key, value in sorted({**values, **SERIES_OWN[group]}.items()):
+            if key in TABLE_OWN or isinstance(value, list):
+                continue
+            hashed = ' Hash="1"' if _TYPE_NAME.fullmatch(value) else ""
+            rows.append(f'\t\t<Row SourceGroup="Game" SourceId="RULESET" SourceValue="{ruleset}" '
+                        f'TargetGroup="{group}" TargetId="{key}" TargetValue="{value}"{hashed} Static="1"/>\n')
+    return "".join(rows)
+
+
+def victories_off_sql(victories: list[str]) -> str:
+    """Setup-database statements that keep these victories off under BBG.
+
+    BBG lists every victory again with a parameter of its own, on by default, and its
+    victory speed setting switches each one on when the ruleset is chosen (config.xml,
+    order 19998). So these run after its file (live 2026-12-29: Diplomatic Victory
+    asked off, and the game had it on)."""
+    if any(not re.fullmatch(r"VICTORY_[A-Z_]+", name) for name in victories):
+        raise ValueError(f"not victory types: {victories!r}")
+    names = ", ".join(f"'{name}'" for name in victories)
+    return (f"UPDATE Victories SET EnabledByDefault = 0 WHERE VictoryType IN ({names});\n"
+            f"UPDATE Parameters SET DefaultValue = 0 WHERE ParameterId IN ({names});\n"
+            f"UPDATE ConfigurationUpdates SET TargetValue = 0 WHERE TargetId IN ({names});\n")
+
+
+def sync(parent: Path, wanted: bool, *, remove_dir=shutil.rmtree, replace_dir=None) -> bool:
+    """The league mods beside CIVVIS Control in `parent`, or none of them.
+
+    True when a folder changed. A copy holds the pinned files with the mod
+    switched on; one already right is left alone. `remove_dir` and `replace_dir`
+    are the installer's, which can write where macOS refuses a Terminal."""
+    replace_dir = replace_dir or _replace
+    folders = {INSTALLED_PREFIX + name: name for name in HOTSEAT_MODS} if wanted else {}
+    changed = False
+    if parent.is_dir():
+        for folder in sorted(parent.iterdir()):
+            if folder.name.startswith(INSTALLED_PREFIX) and folder.name not in folders:
+                remove_dir(folder)
+                changed = True
+    for release in RELEASES:
+        target = parent / (INSTALLED_PREFIX + release.repository)
+        if target.name not in folders:
+            continue
+        source = release.verify(cache() / release.repository)
+        with tempfile.TemporaryDirectory(prefix="civvis-league-") as stage_dir:
+            copy = Path(stage_dir) / target.name
+            shutil.copytree(source.parent, copy)
+            info = copy / source.name
+            info.write_text(enabled_by_default(info.read_text(encoding="utf-8-sig")), encoding="utf-8")
+            if target.is_dir() and content_digest(target) == content_digest(copy):
+                continue
+            replace_dir(copy, target)
+            changed = True
+    return changed
 
 
 def main(argv=None) -> None:

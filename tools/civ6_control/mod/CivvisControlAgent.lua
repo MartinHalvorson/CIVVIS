@@ -1636,7 +1636,7 @@ end;
 -- Quantities in one column of the deal screen for this pair of players.
 -- Read their existing deal only: never clear, add to, price or submit it.
 -- DiplomacyDealView.lua:1715,1722-1725 reads and displays this same MaxAmount.
-CivvisK.offerAmounts = function(player, pid, otherId, ours)
+CivvisK.offerAmounts = function(player, pid, otherId, ours, checkLuxuries)
 	local diplomacy = player:GetDiplomacy();
 	if diplomacy == nil or not diplomacy:HasMet(otherId)
 			or diplomacy:IsAtWarWith(otherId) or not Players[otherId]:IsMajor() then
@@ -1647,18 +1647,35 @@ CivvisK.offerAmounts = function(player, pid, otherId, ours)
 	local possible = DealManager.GetPossibleDealItems(
 		ours and pid or otherId, ours and otherId or pid, DealItemTypes.RESOURCES, deal);
 	if type(possible) ~= "table" then return nil; end
+	-- Absence is evidence only on an empty working deal with no hidden
+	-- offers. Keep every usable quantity even when that check fails.
+	local complete = checkLuxuries and CivvisTrade ~= nil
+		and (CivvisTrade.pending == nil or next(CivvisTrade.pending) == nil);
 	local out = {};
 	for _, entry in ipairs(possible) do
 		local amount = entry.MaxAmount;
 		if entry.IsValid ~= false and type(amount) == "number" and amount > 0
 				and amount < math.huge and amount == math.floor(amount) then
 			local row = try(function() return GameInfo.Resources[entry.ForType]; end, nil);
-			if row ~= nil and not (ours and CivvisK.resourcePromised(entry.ForType))
-					and (row.ResourceClassType == "RESOURCECLASS_STRATEGIC"
-						or (ours and row.ResourceClassType == "RESOURCECLASS_LUXURY")) then
+			if row == nil or (ours and CivvisK.resourcePromised(entry.ForType)) then
+				complete = false;
+			elseif row.ResourceClassType == "RESOURCECLASS_STRATEGIC"
+					or (ours and row.ResourceClassType == "RESOURCECLASS_LUXURY") then
 				out[row.ResourceType] = amount;
 			end
+		elseif entry.IsValid ~= false then
+			complete = false;
 		end
+	end
+	if complete and try(function() return deal:GetItemCount(); end, nil) == 0 then
+		-- A partial list cannot rule anything out. The host and seatAdd
+		-- both expect an ordinary sequence of item rows.
+		local count = 0;
+		for key in pairs(possible) do
+			count = count + 1;
+			if type(key) ~= "number" or key < 1 or key > #possible or key % 1 ~= 0 then return out; end
+		end
+		if count == #possible then return out, true; end
 	end
 	return out;
 end;
@@ -2214,8 +2231,15 @@ local function survey()
 			end
 			return nil;
 		end, nil),
+		bbm = try(function()
+			return Modding.IsModActive("c88cba8b-8311-4d35-90c3-51a4a5d66542") == true or nil;
+		end, nil),
 		-- Public lobby settings (`SetupParameters.xml`, MPH league presets): nil
 		-- when standard so non-league logs stay unchanged.
+		disasters = try(function()
+			local level = GameConfiguration.GetValue("GAME_REALISM");
+			return level ~= 2 and level or nil;
+		end, nil),
 		no_barbarians = try(function()
 			local set = GameConfiguration.GetValue("GAME_NO_BARBARIANS");
 			return (set == true or set == 1) or nil;
@@ -13405,6 +13429,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 			local theirLuxuries = try(function()
 				return CivvisTradeableLuxuries(player, pid, otherId);
 			end, nil);
+			local completeLuxuryMenu;
 			rivals[#rivals + 1] = {
 				player = otherId,
 				-- Who they actually are. The reconstruction seats rivals from
@@ -13728,7 +13753,9 @@ local function exportState(player, pid, turn, frame, eventKind)
 					-- six-turn deal week, clear of the Favor sale on turn 3.
 					if cfg.Hotseat == true and (frame or 0) == 0
 							and (turn % 6 == 0 or CivvisTrade.seatKind(otherId) ~= "ai") then
-						return CivvisK.offerAmounts(player, pid, otherId, true);
+						local offers;
+						offers, completeLuxuryMenu = CivvisK.offerAmounts(player, pid, otherId, true, true);
+						return offers;
 					end
 					if (turn % 6 == 5 or turn % 6 == 2) and (frame or 0) == 0 and cfg.Hotseat ~= true then
 						return CivvisK.offerAmounts(player, pid, otherId, true);
@@ -13854,6 +13881,7 @@ local function exportState(player, pid, turn, frame, eventKind)
 				cities = theirCities,
 				units = theirUnits,
 			};
+			if completeLuxuryMenu then rivals[#rivals].our_luxury_menu_complete = true; end
 		end
 	end
 
@@ -26570,10 +26598,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 			local atX = try(function() return unit:GetX(); end);
 			local atY = try(function() return unit:GetY(); end);
 			-- ★★★★★ FOUND ONLY ON THE SITE THE BRAIN CHOSE. The row now carries
-			-- the site (the hex the planned walk ends on). `applyOrders` runs
-			-- every FOUND_CITY row BEFORE the settler's own MOVE_TO and re-queues
-			-- a refused one behind the walk, which was right while the host
-			-- refused an off-site found — but Civilization VI refuses a found
+			-- the site (the hex the planned walk ends on). `applyOrders` can
+			-- try a founding before a walk or on arrival. Civilization VI refuses a found
 			-- only where founding is ILLEGAL, and the hex one step short of a
 			-- chosen site is legal far more often than not (`CITY_MIN_RANGE` 3).
 			-- So a planned "step, then settle" founded on the hex BEFORE the
@@ -33506,10 +33532,12 @@ end;
 -- `move_no_moves_this_turn`, and had to guess from positions which units they
 -- were. `move_no_moves_this_turn` in particular (132 in three games, every
 -- one in a replan frame) could not be told apart from a unit with a movement
--- point left being refused a step it could have taken. One row per refusal,
--- with the unit, the plot, and the movement it had; bounded per turn so a bad
--- turn cannot flood the log. Nothing reads it but the census.
+-- point left being refused a step it could have taken. The verifier also
+-- reads these receipts. Bound the rows so one turn cannot flood the log.
 CivvisQueue.REFUSED_ROWS_PER_TURN = 80;
+CivvisQueue.religiousCharge = function(verb)
+	return verb == "SPREAD_RELIGION" or verb == "REMOVE_HERESY" or verb == "RELIGIOUS_HEAL";
+end;
 CivvisQueue.noteRefused = function(pid, row, turn, why)
 	local q = CivvisQueue;
 	if q.refusedTurn ~= turn then q.refusedTurn, q.refusedRows = turn, 0; end
@@ -33518,11 +33546,12 @@ CivvisQueue.noteRefused = function(pid, row, turn, why)
 	pcall(function()
 		local subject = tonumber(row.subject);
 		local unit = subject ~= nil and liveUnit(pid, subject) or nil;
-		local frame = row.verb == "MOVE_TO" and tonumber(row.frame) or nil;
+		local move = row.verb == "MOVE_TO";
+		local frame = (move or q.religiousCharge(row.verb)) and tonumber(row.frame) or nil;
 		emit("order_refused", {
 			turn = turn, frame = (CivvisFrames ~= nil and CivvisFrames.current) or 0,
 			issued_frame = frame,
-			issued_want = frame ~= nil and
+			issued_want = move and frame ~= nil and
 				(row._civvis_move_want or { tonumber(row.x), tonumber(row.y) }) or nil,
 			unit = subject, unit_kind = unit ~= nil and unitTypeName(unit) or nil,
 			verb = tostring(row.verb or ""), x = tonumber(row.x), y = tonumber(row.y),
@@ -34619,6 +34648,12 @@ CivvisQueue.drain = function(player, pid, turn)
 								q.stats.refused = q.stats.refused + 1;
 								local key = tostring(why);
 								q.stats.refusals[key] = (q.stats.refusals[key] or 0) + 1;
+								-- A charge queued behind a walk may fail after a
+								-- new plan has arrived. Paced first orders already
+								-- report their own refusals below.
+								if entry.paced_first ~= true and q.religiousCharge(verb) then
+									q.noteRefused(pid, row, turn, why);
+								end
 							end
 							entry.next = entry.next + 1;
 							-- ★ A MOVE ISSUED FROM THE QUEUE IS WATCHED UNTIL IT LANDS, like
@@ -38547,6 +38582,30 @@ CivvisFrames.awaitProduction = function(player, pid, turn)
 	return false;
 end;
 
+-- On the opening turn a Settler at (46,15) walked to (46,16) and
+-- founded there. Trying the founding before the walk also reported
+-- found_off_site. Leave this pair in the ordinary per-unit queue.
+-- Keep the early pass for a Settler already on site and for old orders
+-- without a site. The site check still runs when the queue drains.
+CivvisQueue.foundFollowsWalk = function(pid, rows, index)
+	local row, move = rows[index], rows[index - 1];
+	if cfg.OrderQueue == false or not move or move.kind ~= "unit" or move.verb ~= "MOVE_TO" then
+		return false;
+	end
+	local id, x, y = tonumber(row.subject), tonumber(row.x), tonumber(row.y);
+	if not id or not x or not y or tonumber(move.subject) ~= id
+			or tonumber(move.x) ~= x or tonumber(move.y) ~= y then return false; end
+	for i, other in ipairs(rows) do
+		if i ~= index and i ~= index - 1 and other.kind == "unit" and tonumber(other.subject) == id
+				and not (i < index and other.verb == "EXIT_FORMATION") then return false; end
+	end
+	local settler = liveUnit(pid, id);
+	if not settler or unitTypeName(settler) ~= "UNIT_SETTLER" then return false; end
+	local atX = try(function() return settler:GetX(); end);
+	local atY = try(function() return settler:GetY(); end);
+	return atX ~= nil and atY ~= nil and (atX ~= x or atY ~= y);
+end;
+
 local function applyOrders(player, pid, turn, rows)
 	-- A regular poll can deliver the current plan without a peek. Date
 	-- the batch before any command so the verifier can use host moves
@@ -38826,13 +38885,13 @@ local function applyOrders(player, pid, turn, rows)
 		return ok, why;
 	end
 
-	-- A found refused here because the settler is not on its site yet is
-	-- queued again behind that settler's walk (see the queue below), so a
-	-- settler with movement to spare after arriving founds THIS turn instead
-	-- of standing a full enemy turn on the frontier with 0 moves left.
+	-- A walk straight to the promised site can carry the founding in
+	-- the ordinary queue. Otherwise keep the early attempt and retry
+	-- refusals after walking, while there is movement left this turn.
 	local foundRetry = {};
 	for index, row in ipairs(rows) do
-		if tostring(row.kind or "") == "unit" and tostring(row.verb or "") == "FOUND_CITY" then
+		if tostring(row.kind or "") == "unit" and tostring(row.verb or "") == "FOUND_CITY"
+				and not CivvisQueue.foundFollowsWalk(pid, rows, index) then
 			local ok = runOrder(index, row);
 			local subject = tonumber(row.subject);
 			if not ok and subject ~= nil then foundRetry[subject] = row; end
@@ -38953,6 +39012,11 @@ local function applyOrders(player, pid, turn, rows)
 					countRefusal("unit", "queue_prior_refused");
 				else
 					CivvisQueue.push(subject, row, firstRun[subject].expect);
+					if row.verb == "FOUND_CITY" then
+						-- This founding skipped the early pass. Keep its authored
+						-- count here and its outcome in orders_queue.
+						seenByKind.unit = (seenByKind.unit or 0) + 1;
+					end
 					if firstRun[subject].exited then
 						CivvisQueue.pending[subject].after_exit = row;
 						firstRun[subject].exited = nil;

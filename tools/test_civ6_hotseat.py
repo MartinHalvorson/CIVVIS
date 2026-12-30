@@ -1692,6 +1692,57 @@ class RivalDifficultyTest(unittest.TestCase):
         # A table with one difficulty is recorded, never stopped over it.
         self.assertEqual(fault(self.table(rival_difficulty=None), asked), (None, asked))
 
+    def test_a_league_table_stops_unless_the_game_says_it_is_one(self) -> None:
+        def fault(league, event):
+            with tempfile.TemporaryDirectory() as tmp:
+                monitor = hotseat.Monitor(Path(tmp), "hs", [0, 1, 2], self.table(league=league), lambda m: None)
+                monitor.read_back_league(0, event)
+                monitor.close()
+                return monitor.setup_fault
+        on = {**dict.fromkeys(hotseat.cpl.LEAGUE_SIGNS, True), "disasters": 1}
+        self.assertIsNone(fault("ffa", on))
+        self.assertIn("no_barbarians", fault("ffa", {**on, "no_barbarians": None}))
+        self.assertIn("bbg", fault("ffa", {}))
+        self.assertIn("disaster intensity 1", fault("ffa", {**on, "disasters": None}))
+        self.assertIsNone(fault(None, {}))
+
+    def test_a_league_table_is_unattended_and_stays_one_on_a_resume(self) -> None:
+        config = hotseat.hotseat_config(self.table(league="ffa"), Path("/tmp/hs"), Path("/tmp/hs/o.sqlite"))
+        self.assertEqual(config["League"], "ffa")
+        self.assertEqual(hotseat.settings_from_config(config)["league"], "ffa")
+        self.assertIn("league", hotseat.SAVE_OWN)
+        self.assertNotIn("League", hotseat.hotseat_config(self.table(), Path("/tmp/hs"), Path("/tmp/hs/o.sqlite")))
+        with patch.object(hotseat.cpl, "problem", return_value=None):
+            self.assertIsNone(hotseat.league_problem(self.table(league="ffa")))
+            self.assertIn("unattended", hotseat.league_problem(self.table(league="ffa", civvis_seats=None)))
+
+    def test_a_screen_read_by_quarters_has_every_line_once(self) -> None:
+        window = (0, 40, 1000, 800)
+        # Text, and where it stands: one in a corner, one on the line between two
+        # quarters, one where all four meet.
+        lines = [("Hot Seat", 100, 100), ("Computer", 300, 440), ("Pangaea", 500, 440)]
+
+        def recognize(shot, area):
+            return [{"text": text, "at": (x / 1000, y / 840)} for text, x, y in lines
+                    if area[0] <= x <= area[0] + area[2] and area[1] <= y <= area[1] + area[3]]
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(hotseat.play, "game_window", return_value=window), \
+                patch.object(hotseat.play, "screenshot", return_value=True), \
+                patch.object(hotseat.play, "desktop_size", return_value=(1000, 840)), \
+                patch.object(hotseat.play, "_observation_point", side_effect=lambda o: o["at"]), \
+                patch.object(hotseat.play, "recognize_once", side_effect=recognize) as reads:
+            for on, looks in ((False, 1), (True, 4)):
+                reads.reset_mock()
+                with patch.dict(hotseat.READ_QUARTERS, {"on": on}):
+                    _, rows = hotseat.read_screen(Path(tmp), "look")
+                self.assertEqual(sorted(r["text"] for r in rows), sorted(t for t, _, _ in lines))
+                self.assertEqual(reads.call_count, looks)
+
+    def test_ten_seats_fit_a_large_map(self) -> None:
+        parsed = hotseat.build_parser("x\ny", "--manual-lobby").parse_args(
+            ["--players", "10", "--map-size", "MAPSIZE_LARGE", "--league", "ffa"])
+        self.assertEqual((parsed.players, parsed.map_size, parsed.league), (10, "MAPSIZE_LARGE", "ffa"))
+
     def test_it_needs_a_row_civ_vis_own_ai_plays(self) -> None:
         for command in (["--players", "4", "--civvis-seats", "4"], ["--players", "4"]):
             with patch.object(hotseat, "run") as run, patch.object(hotseat, "read_current", return_value=None), \
@@ -5138,7 +5189,13 @@ class CivvisSlotsAndRandomizeSeatsTest(unittest.TestCase):
         self.assertEqual(len(args.civvis_slots), 3)
         self.assertEqual(len(set(args.civvis_slots)), 3)
         self.assertTrue(all(0 <= s < 6 for s in args.civvis_slots))
+        with patch.object(hotseat.cpl, "problem", return_value=None):  # the mods are not on every host
+            drawn = [self.parse("--players", "10", "--civvis-seats", "5", "--randomize-seats",
+                                "--league", "ffa").civvis_slots for _ in range(40)]
+        self.assertTrue(all(0 in slots and len(set(slots)) == 5 for slots in drawn))
+        self.assertGreater(len({slots.index(0) for slots in drawn}), 1, "any strategy can host")
         for bad in (
+            ["--players", "6", "--civvis-seats", "3", "--civvis-slots", "1,2,3", "--league", "ffa"],
             ["--players", "6", "--civvis-slots", "0,1,2"],
             ["--players", "6", "--randomize-seats"],
             ["--players", "6", "--civvis-seats", "3", "--civvis-slots", "0,1,2", "--randomize-seats"],

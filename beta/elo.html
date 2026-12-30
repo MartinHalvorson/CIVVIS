@@ -1316,6 +1316,7 @@
       const head = el("tr");
       const whenTh = el("th", "", "When (UTC)");
       whenTh.scope = "col";
+      whenTh.title = "UTC timestamp of each published rating fit or benchmark snapshot";
       head.append(whenTh);
       for (const line of lines) {
         const th = el("th", "", line.name);

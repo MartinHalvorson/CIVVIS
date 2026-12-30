@@ -255,6 +255,25 @@ do
     for _, id in ipairs(seven) do
         assert(noReligion[id] == prior[id] and nobody[id] == prior[id], "keep the original five-seat rotation")
     end
+    local nine = {4,7,3,9,2,8,6,1,5}
+    local amount, freshNine = deal(seeded({}, 10), nine)
+    assert(amount.moonshot == 7 and amount.tourist == 1 and amount.holy == 1)
+    assert(freshNine[8] == "tourist" and freshNine[9] == "holy")
+    local _, skip = deal(seeded({9,1}, 10), nine)
+    assert(skip[8] == "tourist" and skip[2] == "holy" and skip[9] == "moonshot" and skip[1] == "moonshot")
+    local savedNine, closedNine = seeded({}, 10), seeded({}, 10)
+    for _, id in ipairs(nine) do
+        local goal = (id == 4 or id == 9) and "tourist" or "moonshot"
+        savedNine.players[id].properties.CivvisRivalsMemory1 = goal.."|"..goal.."|38|0"
+    end
+    closedNine.off.VICTORY_DIPLOMATIC = true
+    local previous, before = deal(savedNine, nine)
+    assert(previous.moonshot == 7 and previous.tourist == 2 and not previous.holy)
+    local _, closedGoals = deal(closedNine, nine)
+    local _, noProphet = deal(seeded({1,2,3,4,5,6,7,9}, 10), nine)
+    for _, id in ipairs(nine) do
+        assert(closedGoals[id] == before[id] and noProphet[id] == before[id], "preserve both Culture seats")
+    end
     local disabled = world("strong")
     disabled.off.VICTORY_DIPLOMATIC = true
     local counts = deal(disabled, all)

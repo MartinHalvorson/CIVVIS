@@ -148,6 +148,15 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(rival_mods.names_for_ids(None), [])
         self.assertIn(rs, rival_mods.known_ids())
 
+    def test_two_releases_of_one_mod_are_told_apart_by_what_was_asked_for(self) -> None:
+        shared = rival_mods.REGISTRY["rhai-5"].mod_id
+        self.assertEqual(shared, rival_mods.REGISTRY["rhai-5-227"].mod_id)
+        self.assertEqual(rival_mods.names_for_ids([shared]), ["rhai-5"])
+        self.assertEqual(rival_mods.names_for_ids([shared], ["rhai-5-227"]), ["rhai-5-227"])
+        # Asked for, but not on: what was asked for is never the answer by itself.
+        self.assertEqual(rival_mods.names_for_ids([], ["rhai-5-227"]), [])
+        self.assertEqual(rival_mods.known_ids().count(shared), 1)
+
 
 class ModinfoTest(unittest.TestCase):
     def test_only_the_mods_own_properties_get_the_flag(self) -> None:

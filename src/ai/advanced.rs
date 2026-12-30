@@ -6869,6 +6869,9 @@ pub struct AdvancedAi {
     /// Opening queues before the native adapter releases foreign production.
     /// Consumed by this frame's Builder policy check.
     native_builder_review: Option<builder_policy::BuilderReview>,
+    /// Paid builds near completion before the native adapter
+    /// pauses queues. Consumed on this frame's planning board.
+    native_opening_finishes: Option<(u32, outgunned_seat_opens_armed::OpeningFinishes)>,
     /// Original capital's host queue before any production is paused on the
     /// planning clone. The interceptor only claims a genuinely open slot.
     native_capital_ground_queue_observation: Option<(u32, u32, bool)>,
@@ -20455,16 +20458,6 @@ impl AdvancedAi {
     }
 
     fn enemy_weighted_army_target(&self, g: &Game, pid: usize, shipped: usize) -> usize {
-        // The target below sizes LAND bodies. In a Domination campaign a
-        // Caravel on another coast cannot make a nearby field army safe, even
-        // though the host includes it in total military power.
-        let domination = self.active_victory_target(g) == Some(VictoryTarget::Domination);
-        let ours = if domination {
-            g.land_military_power(pid)
-        } else {
-            g.military_power(pid)
-        }
-        .max(1.0);
         if !self.army_target_weighs_the_enemy {
             return shipped;
         }
@@ -20475,8 +20468,7 @@ impl AdvancedAi {
         if planning && g.players[pid].gold_per_turn < 0.0 {
             return shipped;
         }
-        let no_front = self.no_front_rivals(g, pid);
-        let strongest = g
+        let mut foes = g
             .players
             .iter()
             .filter(|player| {
@@ -20484,24 +20476,52 @@ impl AdvancedAi {
                     && player.alive
                     && player.is_major()
                     && g.is_at_war(pid, player.id)
-                    && !no_front.contains(&player.id)
-                    && (!planning
-                        || g.cities.with_ids_for_owner(player.id, <[u32]>::is_empty)
-                        || self.rival_reachable_by_land(g, pid, player.id)
-                        || self.rival_visible_near_home(g, pid, player.id, 12))
             })
-            // Rival units can be hidden by fog. Keep their reported total
-            // as a conservative bound; only our roster can be split by domain.
-            .map(|player| g.military_power(player.id))
-            .fold(0.0_f64, f64::max);
-        let cold_non_domination = planning
-            && !domination
-            && self.planned_threatened_city(g, pid).is_none()
-            && !self.home_war_contact_within(g, pid, 10, 6);
-        if cold_non_domination || strongest <= 0.0 {
+            .peekable();
+        if foes.peek().is_none() {
             return shipped;
         }
-        let ratio = (strongest / ours).clamp(1.0, WARTIME_ARMY_CEILING);
+        let domination = self.active_victory_target(g) == Some(VictoryTarget::Domination);
+        if planning
+            && !domination
+            && self.planned_threatened_city(g, pid).is_none()
+            && !self.home_war_contact_within(g, pid, 10, 6)
+        {
+            return shipped;
+        }
+        // The target below sizes LAND bodies. In a Domination campaign a
+        // Caravel on another coast cannot make a nearby field army safe, even
+        // though the host includes it in total military power.
+        let ours = if domination {
+            g.land_military_power(pid)
+        } else {
+            g.military_power(pid)
+        }
+        .max(1.0);
+        let no_front = self.no_front_rivals(g, pid);
+        let mut ratio = 1.0;
+        for foe in foes {
+            if no_front.contains(&foe.id) {
+                continue;
+            }
+            // Rival units can be hidden by fog. Keep their reported total.
+            // Only search the map if this rival could raise the target.
+            let weight = g.military_power(foe.id) / ours;
+            if weight > ratio
+                && (!planning
+                    || g.cities.with_ids_for_owner(foe.id, <[u32]>::is_empty)
+                    || self.rival_visible_near_home(g, pid, foe.id, 12)
+                    || self.rival_reachable_by_land(g, pid, foe.id))
+            {
+                ratio = weight.min(WARTIME_ARMY_CEILING);
+                if ratio == WARTIME_ARMY_CEILING {
+                    break;
+                }
+            }
+        }
+        if ratio == 1.0 {
+            return shipped;
+        }
         let scaled = ((shipped as f64) * ratio).ceil() as usize;
         if planning && !domination {
             let cities = g.player_city_ids(pid).len();

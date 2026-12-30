@@ -70,6 +70,38 @@ class TrialTests(unittest.TestCase):
         t.marks[2] = 25, None
         self.assertIsNone(t.timing()["rounds_cpu_s"])
 
+    def test_hidden_final_turn_waits_for_the_ui_after_the_timing_sample(self):
+        t = self.trial
+        t.first, t.until, t.hide_hud = 208, 209, True
+        t.process = SimpleNamespace(pid=7, poll=lambda: None)
+        t.logs.mkdir(parents=True, exist_ok=True)
+        log = t.logs / "Automation.log"
+        log.write_bytes(b"CIVVISLAB wait restored\r\nCIVVISLAB wait restor")
+
+        def finish(seconds):
+            self.assertIn(210, t.marks)
+            with log.open("ab") as out:
+                out.write(b"ed\n")
+
+        with patch.object(w.lab.Game, "turn", return_value=210), patch.object(w, "process_cpu"), \
+                patch.object(t, "wait", side_effect=finish) as pause:
+            self.assertEqual(t.turn(), 210)
+            pause.assert_called_once()
+            self.assertEqual(t.turn(), 210)
+            pause.assert_called_once()
+
+    def test_hidden_final_turn_does_not_wait_forever_or_past_failure(self):
+        for hidden, record, maximum in [(False, b"", 0), (True, b"CIVVISLAB wait failed icon\n", 0),
+                                        (True, b"", 2)]:
+            t = self.trial
+            t.first, t.until, t.hide_hud, t.marks = 1, 1, hidden, {}
+            t.process = SimpleNamespace(pid=7, poll=lambda: None)
+            with patch.object(w.lab.Game, "turn", return_value=2), patch.object(w, "process_cpu"), \
+                    patch.object(t, "_records", return_value=(record, 0)), patch.object(t, "wait") as pause, \
+                    patch.object(w.time, "monotonic", side_effect=[0, 0, 0, 1, 10]):
+                self.assertEqual(t.turn(), 2)
+                self.assertEqual(pause.call_count, maximum)
+
     def test_matched_reloads_the_same_bytes_in_both_trials_and_verifies_draw(self):
         folder = self.root / "opening"
         starts = []
@@ -254,7 +286,7 @@ class TrialTests(unittest.TestCase):
         modes = ["GAMEMODE_HEROES", "GAMEMODE_BARBARIAN_CLANS", "GAMEMODE_HEROES"]
         for live, wanted in ((False, ()), (True, modes)):
             game = w.Trial(self.root / "stage", "MAPSIZE_DUEL", "site", w.RULESETS[0], 2, modes=wanted,
-                           live_rules=live, no_bonuses=live,
+                           live_rules=live, no_bonuses=live, hide_hud=live,
                            map_script="InlandSea.lua", start_era="ERA_INFORMATION")
 
             def home(*_, **__):
@@ -266,6 +298,7 @@ class TrialTests(unittest.TestCase):
                 self.assertEqual({key for key in front["GameValues"] if key.startswith("GAMEMODE_")}, set(wanted))
                 self.assertEqual(front["GameValues"]["CIVVIS_LINEUP"], "site")
                 self.assertIs(front["GameValues"]["CIVVIS_LIVE_RULES"], live)
+                self.assertIs(front["GameValues"].get("CIVVIS_HIDE_HUD"), True if live else None)
                 self.assertEqual(front["Difficulty"], "DIFFICULTY_PRINCE")
                 if live:
                     self.assertEqual(front["GameValues"]["CIVVIS_BONUSES"], "fair4")
@@ -395,6 +428,7 @@ class TrialTests(unittest.TestCase):
 
         def play(trial):
             trials.append((trial.first, trial.until, trial.start_era, trial.check_handoffs, trial.trace_mixer))
+            self.assertEqual(trial.hide_hud, "--hide-hud" in sys.argv)
             return {"board": "unchanged"}
 
         argv = ["workshop_trial.py", "stage", "--map-size", "MAPSIZE_HUGE", "--turns", "5",
@@ -403,13 +437,19 @@ class TrialTests(unittest.TestCase):
         self.enterContext(patch.object(sys, "platform", "darwin"))
         self.enterContext(patch.object(w.signal, "signal"))
         self.enterContext(patch.object(w, "verify"))
-        self.enterContext(patch.object(w, "profile")).return_value.__enter__.return_value = None
+        profile = self.enterContext(patch.object(w, "profile"))
+        profile.return_value.__enter__.return_value = None
         self.enterContext(patch.object(w.Trial, "exercise", play))
         self.enterContext(patch("builtins.print"))
         w.main()
         self.assertEqual(trials, [(1, 5, "ERA_INFORMATION", True, False),
                                   (4, 5, "ERA_INFORMATION", True, False),
                                   (1, 5, "ERA_INFORMATION", True, True)])
+        profile.reset_mock()
+        argv.extend(["--hide-hud", "--shared-lab"])
+        w.main()
+        self.assertEqual(trials[:3], trials[3:])
+        self.assertEqual([c.args for c in profile.call_args_list], [(True,), (True,)])
 
     def test_trace_renders_moves_and_combat_at_normal_speed(self):
         app = self.root / "AppOptions.txt"
@@ -435,7 +475,7 @@ class TrialTests(unittest.TestCase):
             self.skipTest("needs lupa.lua51")
         return LuaRuntime()
 
-    def test_trace_observes_both_edges_of_the_actual_update(self):
+    def handoff_lua(self):
         lua = self.lua51()
         lua.execute("""
             ExposedMembers = {CivvisSoloOpen={seat=2}, CivvisTimeScale=2}
@@ -464,6 +504,10 @@ class TrialTests(unittest.TestCase):
             ContextPtr = {SetUpdate=function(_,f) tick=f end,
                           LookUpControl=function(_,path) return groups[path] end}
         """)
+        return lua
+
+    def test_trace_observes_both_edges_of_the_actual_update(self):
+        lua = self.handoff_lua()
         script = self.root / "controller.lua"
         script.write_text("""ContextPtr:SetUpdate(function(dt)
             alpha=dt
@@ -508,6 +552,86 @@ class TrialTests(unittest.TestCase):
         lua.execute('log=""; closed(); ExposedMembers.CivvisSoloOpen=nil; closed(); '
                     'ExposedMembers.CivvisSoloHandoff={}; closed()')
         self.assertEqual(lua.globals().log.splitlines(), ["CIVVISLAB production closed"] * 2)
+
+    def test_hidden_wait_restores_only_once_and_only_when_the_player_can_act(self):
+        lua = self.handoff_lua()
+        lua.execute("""
+            alpha=1; log=""; player=0; icons=true; option=true
+            GameConfiguration = {GetValue=function(key) assert(key=="CIVVIS_HIDE_HUD"); return option end}
+            Players = {[0]={IsTurnActive=function() return active end}}
+            UI = {GetElapsedTime=function() return 5.25 end}
+            Game.GetLocalPlayer=function() return player end
+            Options.GetAudioOption=function(_,key)
+                return ({["SFX Volume"]=73,["Ambience Volume"]=42,["Speech Volume"]=61})[key]
+            end
+            Events = {LocalPlayerChanged={Add=function(f) change=f end},
+                      LocalPlayerTurnBegin={Add=function(f) begin=f end},
+                      GameCoreEventPublishComplete={Add=function(f) publish=f end}}
+            LuaEvents = {CivvisControlPulse={Add=function(f) pulse=f end}}
+            UserConfiguration.ShowMapYield=function() return setting end
+            UILens.IsLayerOn=function(name) return name=="Yield_Icons" and icons end
+            function cover()
+                icons=false; active=false; ExposedMembers.CivvisSoloOpen={seat=1}
+                for _,group in pairs(groups) do group.y=30000 end
+            end
+            function switch(seat)
+                ExposedMembers.CivvisSoloViewer=0; alpha=0; player=seat; change()
+                player=0; alpha=1; ExposedMembers.CivvisSoloViewer=nil; change()
+            end
+            function restore(after)
+                active=true; ExposedMembers.CivvisSoloOpen=nil; icons=setting
+                for _,group in pairs(groups) do group.y=-4 end
+                if after then pulse() else begin() end
+            end
+        """)
+        lua.execute(w.WAIT_OBSERVER + w.HANDOFF_OBSERVER)
+        log = self.root / "Automation.log"
+        for yields in (True, False):
+            lua.globals().setting = yields
+            lua.execute('log=""; cover(); switch(1); publish(); switch(2); restore()')
+            good = lua.globals().log
+            # The game keeps the last record until it has another.
+            log.write_text("".join(good.splitlines(keepends=True)[:-1]))
+            self.assertEqual(w.handoff_report(log, [1, 2], yields, hide_hud=True)["hidden_waits"], 1)
+            # The turn event can run before the Workshop's listener. With
+            # no more commands the next pulse sees the restored offsets.
+            lua.execute('log=""; cover(); switch(1); switch(2); active=true; begin(); restore(true); pulse()')
+            self.assertEqual(lua.globals().log, good)
+            with self.assertRaises(ValueError):
+                w.handoff_report(log, [1, 2], yields)
+            for bad in (good.replace("CIVVISLAB wait restored\n", ""),
+                        good.replace("CIVVISLAB wait covered\n", ""),
+                        good.replace("CIVVISLAB handoff 2", "CIVVISLAB wait restored\nCIVVISLAB handoff 2")):
+                log.write_text(bad)
+                with self.assertRaises(ValueError):
+                    w.handoff_report(log, [1, 2], yields, hide_hud=True)
+        for fault, reason in (('groups["/InGame/PartialScreens"].y=0', "PartialScreens moved separately"),
+                              ('icons=true', "yield icons visible"), ('option=false', "option missing"),
+                              ('for _,group in pairs(groups) do group.y=0 end', "HUD visible before human turn")):
+            with self.subTest(fault=fault):
+                lua.execute('log=""; cover(); switch(1); '+fault+'; publish(); option=true; restore()')
+                self.assertIn("CIVVISLAB handoff error", lua.globals().log)
+                log.write_text(lua.globals().log)
+                with self.assertRaisesRegex(ValueError, reason):
+                    w.handoff_report(log, [1, 2], False, hide_hud=True)
+
+    def test_hidden_wait_checks_the_gap_between_rivals_on_every_draw(self):
+        lua = self.handoff_lua()
+        script = self.root / "controller.lua"
+        script.write_text("ContextPtr:SetUpdate(function(dt) cover() end)")
+        w.trace_controller(script, hide_hud=True)
+        lua.execute(script.read_text())
+        lua.execute("""
+            GameConfiguration={GetValue=function() return 1 end}
+            Players={[0]={IsTurnActive=function() return false end}}
+            function cover() for _,group in pairs(groups) do group.y=30000 end end
+            log=""; alpha=1; uiOnly=0; quickMoves=false; quickCombat=false
+            tick(1); ExposedMembers.CivvisSoloOpen=nil; tick(1)
+        """)
+        self.assertIn("CIVVISLAB frame 2 500.000", lua.globals().log)
+        self.assertNotIn("interrupted", lua.globals().log)
+        lua.execute('groups["/InGame/HUD"].y=20; tick(1)')
+        self.assertIn("CIVVISLAB frame interrupted", lua.globals().log)
 
     def test_trace_catches_one_muted_bus_or_one_bad_frame(self):
         script = self.root / "CivvisSoloMark.lua"
@@ -576,6 +700,15 @@ class TrialTests(unittest.TestCase):
         log.write_text(good + away + home + alone)
         report = w.handoff_report(log, [1, 2], True, rounds=2)
         self.assertEqual((report["restored"], report["without_switch"]), (3, 1))
+        covered, restored = "CIVVISLAB wait covered\n", "CIVVISLAB wait restored\n"
+        quiet = alone + alone.replace("seat=2", "seat=1")
+        log.write_text(covered + quiet + restored + covered + away + home.replace("1 true", "1 false") + alone + restored)
+        report = w.handoff_report(log, [1, 2], True, rounds=2, hide_hud=True)
+        self.assertEqual((report["hidden_waits"], report["without_switch"]), (2, 3))
+        for bad in (quiet + covered + restored, covered + alone + restored + away + home):
+            log.write_text(bad)
+            with self.assertRaises(ValueError):
+                w.handoff_report(log, [1, 2], True, hide_hud=True)
         log.write_text(alone + alone.replace("seat=2", "seat=1"))
         self.assertEqual(w.handoff_report(log, [1, 2], True)["restored"], 0)
         for bad in (good + alone, alone, alone + away + home + alone, away + home + alone.replace(" quiet", "")):
