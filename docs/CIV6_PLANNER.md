@@ -2,25 +2,33 @@
 
 From **version 13 onward**, subscribing to [CIVVIS AI fix](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
 gives you the full CIVVIS AI engine running offline inside *Civilization VI*
-Single Player — no external app required. After Steam finishes downloading, open
+Single Player — fast deterministic game AI (not an LLM) with no external app,
+account, or API key required. After Steam finishes downloading, open
 **Single Player → Create Game**, leave **Choose AI** on **CIVVIS - civvis.ai
-lineup** (or pick a named strategy), keep rivals set to **Computer**, and after
-a rival plays confirm **CIVVIS active** under **Reports → Global → CIVVIS AI
-fix**. (For visual setup steps and the optional desktop app for faster
-Gathering Storm turns, see
+lineup** (or pick any of the [8 named strategies](https://civvis.ai/battle-civvis-ai-in-civ-6/#strategies)),
+keep opponents set to **Computer**, and after the first computer turn confirm
+**CIVVIS active** under **Reports → Global** (shows **CIVVIS ready** on turn
+1 before opponents move). For visual setup steps and the optional desktop app
+for faster Gathering Storm turns, see
 [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) or
-the [Workshop player guide](CIV6_WORKSHOP.md#playing).)
+the [Workshop player guide](CIV6_WORKSHOP.md#playing).
 
 **In plain English**
-* **Full custom AI engine:** Runs the same CIVVIS deployment strategies ranked
-  at [civvis.ai](https://civvis.ai) — choosing technologies, civics, city
-  builds, fair deals, and every unit move/attack inside Single Player.
-* **Zero hidden cheats:** Each rival observes only what it can legally see
-  under fog of war, pays normal costs, and has every order checked by Civ VI.
-* **Two key Advanced Setup toggles:** **CIVVIS competition tactics** (on by
-  default for sharper competitive economy and warfare while keeping each
-  rival's victory goal) and **Faster CIVVIS turns** (optional for quicker
-  late-game turns on large maps).
+* **Full custom AI engine (not an LLM):** Runs the same deterministic CIVVIS
+  deployment strategies ranked at [civvis.ai](https://civvis.ai) — choosing
+  technologies, civics, city builds, fair deals, and every unit move/attack
+  offline inside Single Player.
+* **Zero hidden cheats & independent bonuses:** Each opponent observes only
+  what it can legally see under fog of war, pays normal costs, and has every
+  order checked by Civ VI. For a fair first match, open **Advanced Setup →
+  CIVVIS bonuses** and pick **Lv 4 (Prince) - No bonuses** (or scale up to
+  **Lv 10 (Deity+2)**; see [bonus tiers](https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels)).
+* **Smooth between-turns & optional switches:** From version 17 onward,
+  opponents finish turns without map flicker or opponent unit sounds. Advanced
+  Setup also offers **CIVVIS competition tactics** (on by default for sharper
+  competitive economy and warfare while keeping each opponent's victory goal),
+  **Faster CIVVIS turns** (quicker late-game turns on large maps), **Hide HUD
+  between turns**, **CIVVIS last sightings**, and **CIVVIS open playbooks**.
 
 > Everything below documents how the built-in engine works under the hood and
 > how maintainers verify it against the website and desktop app.

@@ -660,7 +660,8 @@ function finalStandingsMarkup(st, winnerIds) {
   const anyLost = majors.some(lostCapital);
   const winners = new Set(winnerIds);
   const tile = (leads, text) => leads ? `<b class="category-leader">${text}</b>` : `<b>${text}</b>`;
-  const head = `<th scope="col" class="final-civ">Civ</th><th scope="col" class="final-player">Level-Player-Version</th>` +
+  const head = `<th scope="col" class="final-civ" title="Civilization (badge shows its map color; highlighted row marks the winner)">Civ</th>` +
+    `<th scope="col" class="final-player" title="Bonus level, AI maker/strategy, and version date (hover any row to read its playbook and bonus details)">Level-Player-Version</th>` +
     (rated ? `<th scope="col" class="elo" title="Each player’s published Elo rating when this game began. A game watched here changes no rating.">Elo</th>` : ``) +
     (played ? `<th scope="col" class="game-elo" title="How strongly each player played this game. The winner ends above its own rating, and the others no higher than theirs.">Game Elo</th>` : ``) +
     `<th scope="col" class="final-closest" title="The victory each civilization was closest to, and how many turns away its AI judged it. The winner’s is the victory it won, at 0 turns.">Closest victory</th>` +
