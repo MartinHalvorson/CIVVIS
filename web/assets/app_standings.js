@@ -503,6 +503,8 @@ function hudStatLines(stat, key) {
     stat.list.rows.map(([name, said]) => pair(escapeAttr(name), escapeAttr(said))).join("");
   return {total, body:[facts, lines, list].filter(Boolean).map(part => `<div class="hud-stat-part">${part}</div>`).join("")};
 }
+// What a city's own figure is, where the column's name is about all of them.
+const HUD_CITY_FIGURES = {food:"Food per turn, before its citizens eat", population:"Population", plan:"Building now"};
 function drawHudStat() {
   const cell = hudStatCell;
   if (!cell?.isConnected || !state) return hideHudExplain();
@@ -524,7 +526,7 @@ function drawHudStat() {
   }
   if (!body && !total) return hideHudExplain();
   const does = stat && row.city === null ? rest.find(part => /^(Watch|Open|Close|Go to|List|Hide) /.test(part)) : "";
-  const html = `<b class="hud-stat-head"><span>${escapeAttr(city?.name ?? player.civ)} · ${escapeAttr(PLAYER_HUD_HEAD_LABELS[key]?.[1] ?? "")}</span>` +
+  const html = `<b class="hud-stat-head"><span>${escapeAttr(city?.name ?? player.civ)} · ${escapeAttr((city && HUD_CITY_FIGURES[key]) || (PLAYER_HUD_HEAD_LABELS[key]?.[1] ?? ""))}</span>` +
     `<span>${total}</span></b>${body}${does ? `<small>Click to ${escapeAttr(does[0].toLowerCase() + does.slice(1))}</small>` : ""}`;
   const box = hudExplainBox();
   if (html !== hudStatShown || box.hidden) {
@@ -581,7 +583,7 @@ document.addEventListener("pointerout", event => {
 });
 document.addEventListener("focusin", event => {
   const head = hudExplainHead(event);
-  if (head) showHudExplain(head); else hideHudExplain();
+  if (head) showHudExplain(head); else if (!hudStatCellAt(event)) hideHudExplain();
 });
 document.addEventListener("focusout", event => { if (hudExplainHead(event)) hideHudExplain(); });
 document.addEventListener("pointerdown", hideHudExplain, true);

@@ -12,6 +12,7 @@
 use super::notes::{CityNotes, Paid, PaidBy};
 use super::*;
 use crate::pedia::title;
+use crate::shared_sort::SharedSort;
 
 /// A figure, taken apart.
 #[derive(Clone, Debug, Default, Serialize)]
@@ -191,7 +192,7 @@ impl Lines {
                 amount: amount / cities,
             })
             .collect();
-        lines.sort_by(|a, b| b.amount.total_cmp(&a.amount));
+        lines.sort_by_shared(|a, b| b.amount.total_cmp(&a.amount));
         StatSources {
             total,
             lines,
@@ -516,11 +517,13 @@ impl Game {
                 amount,
             });
         }
-        sources.lines.sort_by(|a, b| b.amount.total_cmp(&a.amount));
-        let saved = format!("{} Gold", figure(player.gold));
-        sources.facts.push(("Saved".to_string(), saved));
+        sources
+            .lines
+            .sort_by_shared(|a, b| b.amount.total_cmp(&a.amount));
         let districts = ["commercial_hub", "harbor"];
         self.tell_districts(cities, books, |ys| ys.gold, &districts, &mut sources);
+        let saved = format!("{} Gold", figure(player.gold));
+        sources.facts.push(("Saved".to_string(), saved));
         sources
     }
 
@@ -608,7 +611,7 @@ impl Game {
                 amount: made,
             },
         );
-        builds.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.total_cmp(&a.1)));
+        builds.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then(b.1.total_cmp(&a.1)));
         sources.list = list(
             if cities.len() == 1 {
                 "Building now"
@@ -655,7 +658,7 @@ impl Game {
             &|city| self.city_amenity_surplus(city) as f64,
         );
         let mut least: Vec<&&City> = cities.iter().collect();
-        least.sort_by_key(|city| (self.city_amenity_surplus(city), city.id));
+        least.sort_by_key_shared(|city| (self.city_amenity_surplus(city), city.id));
         let row = |city: &&&City| {
             let surplus = self.city_amenity_surplus(city);
             let mood = self.rules.parameters.happiness_at(surplus).name.as_str();
@@ -733,7 +736,7 @@ impl Game {
     ) {
         let citizens: i32 = cities.iter().map(|city| city.pop).sum();
         let mut by_size: Vec<&&City> = cities.iter().collect();
-        by_size.sort_by_key(|city| (Reverse(city.pop), city.id));
+        by_size.sort_by_key_shared(|city| (Reverse(city.pop), city.id));
 
         let taken = |city: &&&City| city.original_owner != pid;
         let captured = by_size.iter().filter(|city| taken(city)).count();
@@ -852,7 +855,9 @@ impl Game {
             }
         }
         for sources in [&mut units, &mut strength] {
-            sources.lines.sort_by(|a, b| b.amount.total_cmp(&a.amount));
+            sources
+                .lines
+                .sort_by_shared(|a, b| b.amount.total_cmp(&a.amount));
         }
         told.insert("units", units);
         told.insert("military", strength);
@@ -908,7 +913,9 @@ impl Game {
                 sources.lines.push(plain_line(label, points as f64));
             }
         }
-        sources.lines.sort_by(|a, b| b.amount.total_cmp(&a.amount));
+        sources
+            .lines
+            .sort_by_shared(|a, b| b.amount.total_cmp(&a.amount));
         if left != 0.0 {
             sources
                 .lines

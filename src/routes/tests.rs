@@ -642,7 +642,7 @@ const SHOWN: [(&str, &[&str]); 18] = [
 
 #[test]
 fn every_box_of_the_standings_tells_what_makes_its_figure() {
-    let mut session = watched_after(60);
+    let session = watched_after(60);
     let players = session.state()["players"].clone();
     for pid in 0..2 {
         let told = stat_sources(&session, &format!("/stat-sources?player={pid}"));
@@ -710,11 +710,12 @@ fn a_long_box_tells_its_smallest_lines_together() {
         amount: at as f64 + 0.25,
     };
     let lines: Vec<StatLine> = (1..=20).map(line).collect();
-    let told = stat_box(StatSources {
+    let sources = StatSources {
         total: lines.iter().map(|line| line.amount).sum(),
         lines,
         ..StatSources::default()
-    });
+    };
+    let told = stat_box(sources, "smaller sources");
     let lines = told["lines"].as_array().unwrap();
     assert_eq!(lines.len(), STAT_LINES);
     assert_eq!(lines[STAT_LINES - 1]["label"], "7 smaller sources");

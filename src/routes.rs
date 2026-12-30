@@ -413,30 +413,38 @@ pub fn stat_sources(session: &Session, target: &str) -> Value {
                 .collect()
         }
     };
-    let told = told
-        .into_iter()
-        .map(|(key, sources)| (key.to_string(), stat_box(sources)));
+    let told = told.into_iter().map(|(key, sources)| {
+        let small = match key {
+            "units" | "military" => "other kinds",
+            _ => "smaller sources",
+        };
+        (key.to_string(), stat_box(sources, small))
+    });
     answer["stats"] = Value::Object(told.collect());
     answer
 }
 
-/// One figure taken apart, in tenths that add up as they are printed.
-fn stat_box(sources: StatSources) -> Value {
+/// One figure taken apart, in tenths that add up as they are printed. `small` is
+/// what the lines too many for the box are called together.
+fn stat_box(sources: StatSources, small: &str) -> Value {
     let total = (sources.total * 10.0).round() as i64;
     let mut lines = sources.lines;
     if lines.len() > STAT_LINES {
         let mut sizes: Vec<f64> = lines.iter().map(|line| line.amount.abs()).collect();
         sizes.sort_by_shared(|a, b| b.total_cmp(a));
         let least = sizes[STAT_LINES - 1];
-        let (kept, small): (Vec<_>, Vec<_>) = lines
+        let (kept, rest): (Vec<_>, Vec<_>) = lines
             .into_iter()
             .partition(|line| line.amount.abs() > least);
         lines = kept;
-        lines.push(StatLine {
-            label: format!("{} smaller sources", small.len()),
+        // Below what pays and above what costs.
+        let costs = lines.iter().position(|line| line.amount < 0.0);
+        let rest = StatLine {
+            label: format!("{} {small}", rest.len()),
             count: 1,
-            amount: small.iter().map(|line| line.amount).sum(),
-        });
+            amount: rest.iter().map(|line| line.amount).sum(),
+        };
+        lines.insert(costs.unwrap_or(lines.len()), rest);
     }
     let amounts: Vec<f64> = lines.iter().map(|line| line.amount).collect();
     let lines: Vec<Value> = lines

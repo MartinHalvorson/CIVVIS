@@ -140,7 +140,7 @@ fn a_box_names_the_campuses_and_what_they_draw_from_their_surroundings() {
         .map(|pid| {
             let campus = crate::name!("campus");
             let ids = game.player_city_ids(pid);
-            let with = |id: &&u32| game.cities[id].districts.contains_key(&campus);
+            let with = |id: &&u32| game.cities[id].districts.contains_key(campus);
             (pid, ids.iter().filter(with).count())
         })
         .max_by_key(|&(_, campuses)| campuses)

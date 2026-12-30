@@ -72,7 +72,13 @@
     if (touch && !held && !touch.acts) show(touch);
     letGo();
   }, true);
-  // Reading what a button does must not do it.
+  // Reading what a button does must not do it, and Player stats, the tracker
+  // and the dossiers act on the press, which comes when the finger lets go.
+  addEventListener("mousedown", event => {
+    if (!held) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
   addEventListener("click", event => {
     if (!held) return;
     held = false;
