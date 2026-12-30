@@ -76,6 +76,11 @@
 //! | Emperor | 116 | +3% (z 3.9) | +2% (z 1.3) | 57 to 64 |
 //! | Deity | 40 | +4% (z 2.3) | 0% | 3 to 3 |
 //!
+//! On 2026-12-29 it was played again at Deity on 300 fresh maps a table, over
+//! the live Science seat's rules: 139 to 152 wins against RHAI v5 for a seat
+//! with Emperor's bonuses, and 25 to 19 against Firaxis rivals without one. It
+//! stays off.
+//!
 //! Two other seats were tried and left out. Religion seats (160 maps) gained
 //! 20% Science at t100 and won 65 games against 68; Diplomacy seats against
 //! RHAI v5 (111 maps) gained 10% and won 70 against 67.
