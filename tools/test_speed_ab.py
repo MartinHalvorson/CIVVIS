@@ -1524,5 +1524,79 @@ class TheDeityWorkloadPlaysTheDeityScreensGame(unittest.TestCase):
                 speed_ab.main(args + flags)
 
 
+class TheLateGameSliceIsolatesPostGateTurns(unittest.TestCase):
+    """`--from-turn` and `--late-slice` subtract the 1..TURN prefix so a
+    post-turn-120 regression is not diluted by 120 cheap early turns."""
+
+    def test_subtracts_prefix_cpu_turns_and_hardware_counters(self):
+        # Early 1..120t is identical (10.0s, 120t, 1000 inst, 500 cyc).
+        # Full 1..220t has candidate 20% slower strictly after turn 120
+        # (baseline +20.0s over 100 late turns = 0.20 s/turn; candidate +24.0s
+        # over 100 late turns = 0.24 s/turn -> +20.0%, vs +13.3% pooled whole-game).
+        def fake_run(binary, seed, opts):
+            if opts["turns"] == 120:
+                return (10.0, f"p-{seed}", 120, {"instructions": 1000, "cycles": 500})
+            if binary.name == "base":
+                return (30.0, f"f-{seed}", 220, {"instructions": 3000, "cycles": 1500})
+            return (34.0, f"f-{seed}", 220, {"instructions": 3400, "cycles": 1700})
+
+        with mock.patch.object(speed_ab, "run_once", side_effect=fake_run):
+            result = speed_ab.compare(
+                Path("base"), Path("cand"), [1, 2, 3],
+                dict(speed_ab.DEFAULTS, turns=250, from_turn=120))
+        self.assertEqual(result["from_turn"], 120)
+        self.assertEqual(result["turns"], {"baseline": 300, "candidate": 300})
+        self.assertAlmostEqual(result["median_pct"], 20.0, places=4)
+        self.assertEqual(result["mismatched"], [])
+        self.assertIn("instructions +20.00%", speed_ab.counted(result))
+        self.assertIn("cycles +20.00%", speed_ab.counted(result))
+
+    def test_omits_seeds_that_finish_before_the_slice_while_preserving_divergence(self):
+        # Seed 1 finishes by turn 110 in both arms (omitted from late ratio).
+        # Seed 2 finishes by turn 110 with different digests (still flagged mismatched!).
+        # Seed 3 reaches turn 200 and measures the late slice cleanly.
+        def fake_run(binary, seed, opts):
+            if seed == 1:
+                return (8.0, "same-1", 110, {})
+            if seed == 2:
+                return (8.0, f"{binary.name}-diff", 110, {})
+            if opts["turns"] == 120:
+                return (10.0, "p-3", 120, {})
+            return (26.0 if binary.name == "base" else 24.4, "f-3", 200, {})
+
+        with mock.patch.object(speed_ab, "run_once", side_effect=fake_run):
+            result = speed_ab.compare(
+                Path("base"), Path("cand"), [1, 2, 3],
+                dict(speed_ab.DEFAULTS, turns=250, from_turn=120))
+        self.assertEqual(len(result["pairs"]), 1)
+        self.assertEqual(result["skipped_early_seeds"], [1, 2])
+        self.assertEqual(result["mismatched"], [2])
+        self.assertAlmostEqual(result["median_pct"], -10.0, places=4)
+
+    def test_late_slice_cli_defaults_and_bounds_and_ledger_refusal(self):
+        args = ["--baseline", __file__, "--candidate", __file__, "--games", "1",
+                "--late-slice"]
+        seen_turns = []
+
+        def fake_run(binary, seed, opts):
+            seen_turns.append(opts["turns"])
+            played = 120 if opts["turns"] == 120 else 210
+            return (1.0 if played == 120 else 3.0, "same", played, {})
+
+        with mock.patch.object(speed_ab, "civvis_processes", return_value=0), \
+                mock.patch.object(speed_ab, "run_once", side_effect=fake_run), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as said:
+            self.assertEqual(speed_ab.main(args), 0)
+        self.assertEqual(sorted(seen_turns), [120, 120, 250, 250])
+        self.assertIn("turns 121..250", said.getvalue())
+        for bad in (["--from-turn", "-1"], ["--from-turn", "120", "--turns", "120"],
+                    ["--from-turn", "150", "--turns", "120"]):
+            with self.assertRaisesRegex(SystemExit, "--from-turn"):
+                speed_ab.main(["--baseline", __file__, "--candidate", __file__, *bad])
+        for ledger_flag in (["--ledger-machine", "here"], ["--record-ledger"]):
+            with self.assertRaisesRegex(SystemExit, "ledger"):
+                speed_ab.main([*args, *ledger_flag])
+
+
 if __name__ == "__main__":
     unittest.main()

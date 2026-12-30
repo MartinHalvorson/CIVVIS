@@ -5898,6 +5898,11 @@ pub struct AdvancedAi {
     charge_spent_at_the_gate: bool,
     /// `spare-charges-hold-the-majority`: this turn's errands of the corps.
     corps_errands: RefCell<spare_charges_hold_the_majority::CorpsErrands>,
+    /// `converter-gets-no-pact`: no friendship or alliance with a founder
+    /// whose faith holds a third of the other majors. A seat that guards its
+    /// faith at a table plays it without the gene. See
+    /// `advanced/faith_war_at_match_point_2.rs`. Off by default.
+    converter_gets_no_pact: bool,
     // ---- append: e-f ------------------------------------------------
     /// `friendship-asks-the-embattled`: a cold rival at war with another
     /// person is asked for a friendship every few turns. See

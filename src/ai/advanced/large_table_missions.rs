@@ -17,21 +17,22 @@
 //!   Apostle. Both carry three charges and a Missionary costs about 105 Faith to
 //!   an Apostle's 280 (Online, turn 60);
 //! - a spreader is bought in the city nearest a rival's city that does not
-//!   follow us yet, where the order was the Holy City first or by number;
-//! - the Missionary cap grows with the cities still owed, and reads the public
-//!   city totals for the ones we have not seen, as the Apostle cap does. In a
-//!   live game the board holds only the cities in sight. The Religion seat of
-//!   Series 5 Game 7 (`rhai5-ffa-20261230T043713Z`) saw 13 of about 95 rival
-//!   cities at turn 60, so its cap stood at 4 or 5: it held 4 Missionaries from
-//!   turn 58 to 63 and bought none while its bank grew from 311 Faith to 603,
-//!   with a Missionary near 105. Decided again on the boards of turns 50 to 85,
-//!   it orders one on 33 turns, where it had on 10. The simulator's board holds
-//!   every city, so there the cap normally stands at its ceiling of eight.
+//!   follow us yet, where the order was the Holy City first or by number.
 //!
 //! Over 320 paired games of that table the seat won 23.1% against 18.4%
 //! (z 2.0) and our five seats together 38.1% against 33.1% (z 1.9).
 //!
 //! Every other board keeps the older order.
+//!
+//! **Tried and taken out (#12904, 2026-12-30): the Missionary cap counting the
+//! cities we have not seen.** It let a seat buy more Missionaries out of the
+//! same Faith its Apostles need. Over 600 paired games of that table the five
+//! seats won 37.5% with it and 37.7% without, and the Religion seat's score
+//! against the best rival's fell 1.0 point (z -1.7); over 480 against a stronger
+//! field, 31.9% against 32.3% and 2.1 points (z -2.5). Keeping it only until the
+//! first Temple won no more (36.2%). The simulated seats plan on what they have
+//! seen, as a live one does (10.5 rival cities known at turn 60 against 12.2),
+//! so these games do price it.
 
 use super::*;
 
@@ -49,18 +50,6 @@ impl AdvancedAi {
         cap: usize,
     ) -> bool {
         missionaries < cap && self.large_no_barbarians_planning_game(g)
-    }
-
-    /// How many cities of other majors do not follow our faith yet, the unseen
-    /// ones by the public totals; none where these rules are not played.
-    pub(super) fn cities_owed_out_of_sight(&self, g: &Game, pid: usize) -> usize {
-        if self.active_victory_target(g) == Some(VictoryTarget::Religion)
-            && self.large_no_barbarians_planning_game(g)
-        {
-            Self::unconverted_major_cities(g, pid)
-        } else {
-            0
-        }
     }
 
     /// Order the purchase `cities` by their distance to the nearest city of
