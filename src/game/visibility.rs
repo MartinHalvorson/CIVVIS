@@ -13,6 +13,7 @@
 
 use std::sync::OnceLock;
 
+use super::modifiers::{SeatSight, SightBundle};
 use super::*;
 
 mod first_meeting;
@@ -251,6 +252,8 @@ pub(crate) struct UnitVisionTable {
     promo_sight: Vec<f64>,
     promo_see_through_woods: Vec<f64>,
     promo_camouflage: Vec<f64>,
+    /// What bundles say of how far units see: see `Game::seat_sight`.
+    pub(super) bundles: Vec<SightBundle>,
 }
 
 impl UnitVisionTable {
@@ -379,6 +382,7 @@ impl UnitVisionTable {
             promo_sight,
             promo_see_through_woods,
             promo_camouflage,
+            bundles: SightBundle::all(rules),
         }
     }
 
@@ -2531,13 +2535,17 @@ impl Game {
         let tiles = grid.values().as_slice();
         let tiles_len = tiles.len();
         let owner_epoch = self.kept_sight_epoch(pid);
+        let seat_sight = self.seat_sight(pid);
+        // What is kept of a seat's sight is kept under its epoch. A bundle may
+        // let a unit see further with that standing still.
+        let kept_holds = !seat_sight.as_ref().is_some_and(SeatSight::has_bundles)
+            || self.sight_is_settled(pid, owner_epoch);
         self.units.with_owner_ids(pid, |owner_uids| {
             if owner_uids.is_empty() {
                 return;
             }
             if !audit {
-                let has_unit_sight_mods = self.player_has_unit_sight_modifiers(pid);
-                if !has_unit_sight_mods {
+                if kept_holds {
                     if let Some(seen) =
                         self.vision
                             .borrow()
@@ -2563,15 +2571,13 @@ impl Game {
                             continue;
                         };
                         let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
-                        let promo_packed = if unit.promotions.is_empty() && !has_unit_sight_mods {
+                        let promo_packed = if unit.promotions.is_empty() && seat_sight.is_none() {
                             0
                         } else {
                             let sight_delta = unit_vis.promo_sight(unit)
-                                + if has_unit_sight_mods {
-                                    self.unit_conditional_sight(unit)
-                                } else {
-                                    0
-                                };
+                                + seat_sight
+                                    .as_ref()
+                                    .map_or(0, |seat| self.unit_sight_from_seat(seat, unit));
                             let stw_promo = unit_vis.promo_see_through_woods(unit);
                             ((sight_delta as i16 as u16 as u32) << 1) | u32::from(stw_promo)
                         };
@@ -2596,15 +2602,13 @@ impl Game {
                             continue;
                         };
                         let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
-                        let promo_packed = if unit.promotions.is_empty() && !has_unit_sight_mods {
+                        let promo_packed = if unit.promotions.is_empty() && seat_sight.is_none() {
                             0
                         } else {
                             let sight_delta = unit_vis.promo_sight(unit)
-                                + if has_unit_sight_mods {
-                                    self.unit_conditional_sight(unit)
-                                } else {
-                                    0
-                                };
+                                + seat_sight
+                                    .as_ref()
+                                    .map_or(0, |seat| self.unit_sight_from_seat(seat, unit));
                             let stw_promo = unit_vis.promo_see_through_woods(unit);
                             ((sight_delta as i16 as u16 as u32) << 1) | u32::from(stw_promo)
                         };
@@ -2996,9 +3000,9 @@ impl Game {
                 .vision
                 .borrow()
                 .unit_union(stamp, pid, tiles_len, owner_epoch)
-                // Never read, above, for a seat whose units a modifier lets see
-                // further: one kept from before the modifier is not wrong.
-                .filter(|_| !self.player_has_unit_sight_modifiers(pid))
+                // Never read, above, where a modifier may have let units see
+                // further since: one kept from before that is not wrong.
+                .filter(|_| kept_holds)
                 .map(|s| Arc::clone(s.bits()));
             self.rebase_ray_cache(stamp);
             let names = VisibilityNames::get();
