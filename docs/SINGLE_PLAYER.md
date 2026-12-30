@@ -3,9 +3,12 @@
 > **Note:** This document describes playable Single Player mode inside the
 > **CIVVIS browser simulator** ([civvis.ai/debugger](https://civvis.ai/debugger)).
 > Looking to play Single Player against CIVVIS AI inside *Sid Meier's
-> Civilization VI*? Use the free **CIVVIS AI fix** Steam Workshop mod — see
+> Civilization VI*? Subscribe to the free **CIVVIS AI fix** Steam Workshop mod
+> — normal Civ VI rules (no modded units or balance changes), fast deterministic
+> AI (not an LLM) running 100% offline inside Civ VI, proven beating Lv 8 Deity
+> with zero AI bonuses (see
 > [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) or
-> [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md).
+> [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md)).
 
 CIVVIS was built AI-simulator-first, and its browser client grew up around the
 spectator: agents playing themselves, watched. The supervised exhibition now

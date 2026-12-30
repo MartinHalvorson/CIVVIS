@@ -1,9 +1,11 @@
 # Play Firaxis Civ 6 with computer control
 
 > **Want to play against CIVVIS AI in Civilization VI yourself?** Subscribe to
-> the free **CIVVIS AI fix** Steam Workshop mod — see
-> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) or
-> [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md). This page documents an internal
+> the free **CIVVIS AI fix** Steam Workshop mod — normal Civ VI rules (no modded
+> units or balance changes), fast deterministic AI (not an LLM) running 100%
+> offline inside Single Player, proven beating Lv 8 Deity with zero AI bonuses
+> (see [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/)
+> or [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md)). This page documents an internal
 > verification mode where CIVVIS auto-plays the human seat in Civ VI.
 
 The lobby's Game mode select offers two public worlds, and both of them are
