@@ -398,15 +398,17 @@ local function newPlayer(id, seat)
     function me:AttachModifierByID(name) assert(tables.Modifiers.names[name], "no modifier " .. tostring(name)) end
 
     local function reached(row)
-        return ((row.PrereqTech or "") == "" or me.techs[tables.Technologies.names[row.PrereqTech].Index] == true)
-            and ((row.PrereqCivic or "") == "" or me.civics[tables.Civics.names[row.PrereqCivic].Index] == true)
+        local t, c = tables.Technologies.names[row.PrereqTech or ""], tables.Civics.names[row.PrereqCivic or ""]
+        return ((row.PrereqTech or "") == "" or t ~= nil and me.techs[t.Index] == true)
+            and ((row.PrereqCivic or "") == "" or c ~= nil and me.civics[c.Index] == true)
     end
     me.reached = reached
     local function open(kind, done, needs, name, index, call)
         local row = byIndex(kind, index, call)
         if done[index] then return false end
         for _, before in ipairs(needs[row[name]] or {}) do
-            if not done[tables[kind].names[before].Index] then return false end
+            local b = tables[kind].names[before]
+            if not b or not done[b.Index] then return false end
         end
         return true
     end
@@ -485,7 +487,8 @@ local function newPlayer(id, seat)
     end
     function culture:IsPolicyObsolete(hash)
         for _, by in ipairs(obsoleteBy[byHash("Policies", hash, "IsPolicyObsolete").PolicyType] or {}) do
-            if reached(tables.Policies.names[by]) then return true end
+            local newer = tables.Policies.names[by]
+            if newer and reached(newer) then return true end
         end
         return false
     end
