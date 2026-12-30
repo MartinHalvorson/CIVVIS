@@ -1884,7 +1884,7 @@ mod tests {
             .filter(|row| {
                 row.chassis == Chassis::Deployment
                     && row.genes.is_empty()
-                    && !row.industry_first
+                    && row.plan == OwnPlan::Ordinary
                     && !row.by_name_only()
             })
             .map(|row| row.id)
