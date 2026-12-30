@@ -1385,7 +1385,14 @@ impl AdvancedAi {
                         }
                     }
                     "urban_development_treaty" => {
-                        if outcome == "A" && target == preferred_district {
+                        let preferred = if preferred_district == "diplomatic_quarter"
+                            && !resolution.choices.iter().any(|c| c == "diplomatic_quarter")
+                        {
+                            "commercial_hub"
+                        } else {
+                            preferred_district
+                        };
+                        if outcome == "A" && target == preferred {
                             280.0
                         } else if outcome == "A" {
                             80.0

@@ -252,10 +252,15 @@ pub(super) fn empire_terms(
     // unweighted influence. For every card that pays no player income the
     // term is identical either side and cancels exactly.
     let income = empire_terms_income(g, pid, w, player_income);
+    let has_city_states = g.players.iter().any(|p| p.alive && p.is_city_state());
     EmpireTerms {
         observed,
         strength,
-        influence: g.policy_effect(pid, "influence_per_turn"),
+        influence: if has_city_states {
+            g.policy_effect(pid, "influence_per_turn")
+        } else {
+            0.0
+        },
         maintenance,
         income,
     }
