@@ -2071,7 +2071,10 @@ function CivvisK.governorPromotion(governors, governor, wanted)
 		end
 		for set in GameInfo.GovernorPromotionSets() do
 			local own = set.GovernorType == governor.GovernorType;
-			if own and set.GovernorPromotion == wanted then return nil; end
+			if own and set.GovernorPromotion == wanted then
+				local wRow = GameInfo.GovernorPromotions[wanted];
+				if wRow and governors:CanEarnPromotion(governor.Hash, wRow.Hash) then return nil; end
+			end
 			local holder = not secret[set.GovernorType] and (own and governor or appointed[set.GovernorType]) or nil;
 			local row = holder and GameInfo.GovernorPromotions[set.GovernorPromotion];
 			if row and not (row.BaseAbility == true or row.BaseAbility == 1) and (tonumber(row.Level) or 0) ~= 0 then
@@ -2408,12 +2411,23 @@ local function survey()
 		-- ClimateScreen.lua:812 supplies this roster. Read only its length.
 		-- The rivals export still uses living players we have met.
 		players = (function()
-			local alive = try(function() return #PlayerManager.GetAliveMajorIDs(); end, -1);
-			local ok, original = pcall(function() return PlayerManager.GetWasEverAliveMajors(); end);
-			if ok and type(original) == "table" and #original > alive and #original > 0 then
-				return #original;
+			local aliveIds = try(function() return PlayerManager.GetAliveMajorIDs(); end, nil);
+			local alive = type(aliveIds) == "table" and #aliveIds or -1;
+			local best = alive;
+			if type(aliveIds) == "table" then
+				for _, id in ipairs(aliveIds) do
+					if type(id) == "number" and id + 1 > best then best = id + 1; end
+				end
 			end
-			return alive;
+			local ok, original = pcall(function() return PlayerManager.GetWasEverAliveMajors(); end);
+			if ok and type(original) == "table" and #original > 0 then
+				if #original > best then best = #original; end
+				for _, p in ipairs(original) do
+					local id = p and try(function() return p:GetID(); end, nil);
+					if type(id) == "number" and id + 1 > best then best = id + 1; end
+				end
+			end
+			return best;
 		end)(),
 		-- Reserve every configured city-state seat in the persistent mirror. The
 		-- `minors` state list contains only actors already met, so sizing from that
@@ -9551,7 +9565,7 @@ function CivvisWritingEvacuation.attempt(player, pid, row, turn)
         if source == nil or dest == nil or source == dest then return false, "writing_evacuation_not_ours"; end
         local _, sourceDamage = cityDefence(source:GetX(), source:GetY());
         local _, destDamage = cityDefence(dest:GetX(), dest:GetY());
-        local loyalty = dest.GetCulturalIdentity and dest:GetCulturalIdentity():GetLoyalty();
+        local loyalty = dest.GetCulturalIdentity and dest:GetCulturalIdentity():GetLoyalty() or 100;
         if type(sourceDamage) ~= "number" or not (sourceDamage > 0 and sourceDamage < math.huge)
             or destDamage ~= 0 or type(loyalty) ~= "number" or not (loyalty >= 75) then
             return false, "writing_evacuation_danger_changed";
@@ -10249,12 +10263,12 @@ end;
 -- Static GameInfo row catalogs, weak-keyed on each table object so tests that
 -- swap GameInfo tables invalidate automatically while live matches avoid
 -- tens of thousands of repeated SQLite C++ row proxy lookups per turn.
-local menuCatalogCache = setmetatable({}, { __mode = "k" });
-local menuYieldCache = setmetatable({}, { __mode = "k" });
+CivvisMenus._catalog = setmetatable({}, { __mode = "k" });
+CivvisMenus._yields = setmetatable({}, { __mode = "k" });
 
 CivvisMenus.catalog = function(source, kindField)
 	if source == nil then return {}; end
-	local byField = menuCatalogCache[source];
+	local byField = CivvisMenus._catalog[source];
 	if byField and byField[kindField] then return byField[kindField]; end
 	local rows, clean = { limited = {} }, true;
 	local ok = pcall(function()
@@ -10265,14 +10279,16 @@ CivvisMenus.catalog = function(source, kindField)
 				kind = kind,
 				hash = row.Hash,
 				index = row.Index,
-				internalOnly = row.InternalOnly == true,
-				mustPurchase = row.MustPurchase == true,
+				internalOnly = row.InternalOnly == true or row.InternalOnly == 1,
+				mustPurchase = row.MustPurchase == true or row.MustPurchase == 1,
 				purchaseYield = row.PurchaseYield,
 				resourceClass = row.ResourceClassType,
 			};
 			-- What a player, or the world, may have only so many of.
-			if row.MakeTradeRoute == true or (tonumber(row.MaxPlayerInstances) or -1) >= 0
-					or (tonumber(row.MaxWorldInstances) or -1) >= 0 or (tonumber(row.MaxPerPlayer) or -1) >= 0 then
+			if row.Hash ~= nil and (row.MakeTradeRoute == true or row.MakeTradeRoute == 1
+					or row.Spy == true or row.Spy == 1
+					or (tonumber(row.MaxPlayerInstances) or -1) >= 0
+					or (tonumber(row.MaxWorldInstances) or -1) >= 0 or (tonumber(row.MaxPerPlayer) or -1) >= 0) then
 				rows.limited[row.Hash] = true;
 			end
 		end
@@ -10281,7 +10297,7 @@ CivvisMenus.catalog = function(source, kindField)
 	if ok then
 		byField = byField or {};
 		byField[kindField] = rows;
-		menuCatalogCache[source] = byField;
+		CivvisMenus._catalog[source] = byField;
 	end
 	return rows;
 end;
@@ -10291,12 +10307,12 @@ CivvisMenus.kinds = { Districts = "DistrictType", Buildings = "BuildingType", Un
 
 CivvisMenus.yieldIndices = function(yields)
 	if yields == nil then return nil, nil; end
-	local cached = menuYieldCache[yields];
+	local cached = CivvisMenus._yields[yields];
 	if cached then return cached[1], cached[2]; end
 	local gold = try(function() return yields["YIELD_GOLD"].Index; end);
 	local faith = try(function() return yields["YIELD_FAITH"].Index; end);
 	if type(gold) == "number" and type(faith) == "number" then
-		menuYieldCache[yields] = { gold, faith };
+		CivvisMenus._yields[yields] = { gold, faith };
 	end
 	return gold, faith;
 end;
@@ -10970,19 +10986,20 @@ end
 
 -- Stub-safe numeric and boolean probes for intra-turn `readAhead` fingerprints.
 -- A test stub metatable answers table values rather than numbers or booleans.
-local function aheadNum(fn, fallback)
+function CivvisK.aheadNum(fn, fallback)
 	local ok, v = pcall(fn);
 	if ok and type(v) == "number" and v == v then return v; end
 	return fallback;
 end
 
-local function aheadBool(fn)
+function CivvisK.aheadBool(fn)
 	local ok, v = pcall(fn);
 	if ok and type(v) == "boolean" then return v and "1" or "0"; end
 	return "?";
 end
 
 function CivvisK.empireMenuStamps(player, cities)
+	local aheadNum = CivvisK.aheadNum;
 	local parts = { "C", table.concat(cities, ",") };
 	local unitCoords = {};
 	if player and player.GetUnits ~= nil then
@@ -11023,6 +11040,18 @@ function CivvisK.empireMenuStamps(player, cities)
 			end
 		end
 	end
+	if player and player.GetGovernors ~= nil then
+		local govs = try(function() return player:GetGovernors(); end);
+		if govs ~= nil then
+			parts[#parts + 1] = "Gp" .. aheadNum(function() return govs:GetGovernorPointsSpent(); end, -1);
+		end
+	end
+	if player and player.GetReligion ~= nil then
+		local rel = try(function() return player:GetReligion(); end);
+		if rel ~= nil then
+			parts[#parts + 1] = "Pn" .. aheadNum(function() return rel:GetPantheon(); end, -1);
+		end
+	end
 	if player and player.GetResources ~= nil then
 		local res = try(function() return player:GetResources(); end);
 		if res ~= nil then
@@ -11055,6 +11084,7 @@ end
 
 function CivvisK.cityMenuStamp(city, unitCoords)
 	if city == nil then return nil; end
+	local aheadNum, aheadBool = CivvisK.aheadNum, CivvisK.aheadBool;
 	local cid = aheadNum(function() return city:GetID(); end, nil);
 	if cid == nil then return nil; end
 	local cx = aheadNum(function() return city:GetX(); end, -999);
@@ -11096,11 +11126,16 @@ function CivvisK.cityMenuStamp(city, unitCoords)
 			cid, cx, cy, pop, qHash, qSize, qTurns, qProg, yProd, yFood, happy,
 			dNum, dAllow, govType, govEst, pCount, bCount, bPillaged),
 	};
-	-- Any unit standing on or within 3 plots of this city can block/unblock a
+	-- Any unit standing on or within 3 plots of this city (wrapping across the
+	-- cylindrical east-west seam when the map wraps X) can block/unblock a
 	-- spawn plot (`CanStartCommand` purchase) or district site (`CanProduce`).
+	local mapW = (Map and type(Map.GetGridSize) == "function" and (Map.IsWrapX == nil or Map.IsWrapX() ~= false))
+		and aheadNum(function() local w = Map.GetGridSize(); return w; end, nil) or nil;
 	for i = 1, #unitCoords do
 		local u = unitCoords[i];
-		if math.abs(u.x - cx) <= 3 and math.abs(u.y - cy) <= 3 then
+		local dx = math.abs(u.x - cx);
+		if mapW and mapW > 6 and dx > mapW / 2 then dx = mapW - dx; end
+		if dx <= 3 and math.abs(u.y - cy) <= 3 then
 			parts[#parts + 1] = string.format("%d@%d,%d", u.id, u.x, u.y);
 		end
 	end
@@ -11109,6 +11144,7 @@ end
 
 function CivvisK.routeStamp(player, pid, active, base)
 	if type(pid) ~= "number" or player == nil then return nil; end
+	local aheadNum, aheadBool = CivvisK.aheadNum, CivvisK.aheadBool;
 	local trade = try(function() return player:GetTrade(); end);
 	if trade == nil then return nil; end
 	local cap = aheadNum(function() return trade:GetOutgoingRouteCapacity(); end, nil);
@@ -16723,7 +16759,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						o = shared.owner,
 						oc = shared.city,
 						w = water,
-						lk = water and shared.lake or nil,
+						lk = shared.lake or nil,
 						i = try(function() return plot:IsImpassable(); end, false),
 						fw = try(function() return plot:IsFreshWater(); end, false),
 						-- Woods were planted here once: clearing them pays nothing.
@@ -20079,7 +20115,7 @@ CivvisTrade.seatParse = function(verb)
 			if instance ~= nil then
 				spec = { name = "GREATWORK", instance = tonumber(instance) };
 			else
-				local name, rest = string.match(token, "^([%u_]+)(.*)$");
+				local name, rest = string.match(token, "^([%w_]+)(.*)$");
 				local amount = string.match(rest or "", "^=(%d+)");
 				local turns = string.match(rest or "", "@(%d+)$");
 				if name == nil or not string.match(rest, "^=?%d*@?%d*$") then
@@ -42617,10 +42653,12 @@ local function tick()
 			-- The diplomatic-victory leader among the others.  Keep this sampling
 			-- beside the actual vote: it is the host API contract and exposes a
 			-- useful DVP/score snapshot to the pure selector below.
+			local ownTeam = tonumber(try(function() return Players[pid]:GetTeam(); end, nil));
 			local candidates = {};
 			for _, other in ipairs(try(function() return PlayerManager.GetAliveMajorIDs(); end, {})) do
 				local otherID = tonumber(other);
-				if otherID ~= nil and otherID ~= pid then
+				local otherTeam = otherID ~= nil and tonumber(try(function() return Players[otherID]:GetTeam(); end, nil)) or nil;
+				if otherID ~= nil and otherID ~= pid and (ownTeam == nil or otherTeam == nil or otherTeam ~= ownTeam) then
 					candidates[#candidates + 1] = {
 						id = otherID,
 						points = tonumber(try(function()
