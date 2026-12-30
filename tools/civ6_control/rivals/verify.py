@@ -72,7 +72,8 @@ def _check_bonus_effects(db: sqlite3.Connection, payload: dict) -> dict:
         effects.extend(("FREE_TECH_BOOSTS", "FREE_CIVIC_BOOSTS"))
 
     if exact:
-        if any(era in START_ERAS for era, in db.execute("SELECT Era FROM MajorStartingUnits WHERE AiOnly=1")):
+        if any(era in START_ERAS for era, in db.execute(
+                "SELECT Era FROM MajorStartingUnits WHERE AiOnly=1 AND District='DISTRICT_CITY_CENTER'")):
             raise ValueError("CIVVIS exact opening still gives stock AI starting units")
         starts = dict(db.execute("SELECT Name, Value FROM GlobalParameters WHERE Name GLOB 'CIVVIS_OPENING_*'"))
         for era, units in START_ERAS.items():
@@ -89,12 +90,14 @@ def _check_bonus_effects(db: sqlite3.Connection, payload: dict) -> dict:
     for suffix in effects:
         stock = "HIGH_DIFFICULTY_" + suffix
         scale = db.execute("""
-            SELECT Value, Extra FROM ModifierArguments WHERE ModifierId=? AND Name='Amount'
-              AND Type='LinearScaleFromDefaultHandicap'
+            SELECT Type, Value, Extra FROM ModifierArguments WHERE ModifierId=? AND Name='Amount'
+              AND Type IN ('LinearScaleFromDefaultHandicap', 'ARGTYPE_IDENTITY')
         """, (stock,)).fetchone()
         if not scale:
             raise ValueError(f"Missing Civ VI bonus scale for {stock}")
-        offset, step = map(int, scale)
+        kind, value, extra = scale
+        offset = int(value)
+        step = int(extra) if kind == "LinearScaleFromDefaultHandicap" else 0
         definition = _bonus_definition(db, stock)
         for level in range(7):
             expected[f"CIVVIS_HANDICAP_{level}_{stock}"] = (offset + (level + 1) * step, definition)
