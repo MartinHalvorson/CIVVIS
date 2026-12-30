@@ -568,13 +568,13 @@ const WHERE_YOU_WERE: &str = "Where you were";
 /// The memory this process can see itself using, where it can: the browser
 /// build's linear memory, which only grows and has a ceiling.
 #[cfg(target_arch = "wasm32")]
-fn memory_in_use() -> Option<usize> {
+pub(super) fn memory_in_use() -> Option<usize> {
     Some(core::arch::wasm32::memory_size(0).saturating_mul(65_536))
 }
 
 /// A native process is not told what it holds, and is not near a ceiling.
 #[cfg(not(target_arch = "wasm32"))]
-fn memory_in_use() -> Option<usize> {
+pub(super) fn memory_in_use() -> Option<usize> {
     None
 }
 

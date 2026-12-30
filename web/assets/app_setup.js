@@ -77,7 +77,6 @@ function chooseWatchPace(value) {
   select.value = String(ms);
   rememberPace(ms); // the pick outranks any state already in flight
   setPace({ms: paceChoice});
-  if (state) drawPlayerHud();
 }
 // The arena's fog rule, flipped for the battle on screen. The lobby's own
 // control follows the flip so a client-issued restart carries the rule the
@@ -96,6 +95,145 @@ function chooseTacticsFog(on) {
 // The engine keeps the setting (`/fog-honest`, `Session::set_fog_honest`) for
 // the tools and tests that compare the two.
 document.getElementById("specspeed").onchange = event => chooseWatchPace(event.currentTarget.value);
+// ---- The turn buttons: -era, -10, -1, +1, +10, +era
+//
+// Operator 2026-12-30: "buttons for moving forward and backward the
+// simulation". The engine keeps a watched game as it stood on some of its
+// turns, puts the nearest on the table and plays on from there, to the same
+// turns as before (`POST /seek`, src/server/watched.rs). A request plays a
+// stretch no longer than a glance: on the way forward each is drawn, and on
+// the way back only the turn arrived at. Presses are carried out in order,
+// and turns pressed while turns are running move the same goal. Whether the
+// simulation plays or is paused stays as it was.
+const SEEK_STRETCH_MS = 250;
+const SEEK_MOST_TURNS = 25; // PLAY_MOST in watched.rs
+for (const button of document.querySelectorAll("#seek-row button"))
+  button.onclick = () => pressTurnSeek(button);
+function pressTurnSeek(button) {
+  if (!SPEC || !state?.trail || newSimulationBusy || worldTransitionPending()) return;
+  const {step, steps} = TURN_SEEK, last = steps.at(-1);
+  const by = Number(button.dataset.seek) || 0, era = Number(button.dataset.seekEra) || 0;
+  TURN_SEEK.pressed = button;
+  if (by && last?.by) last.by += by;
+  else if (by && step?.by && !last) aimTurnSeek(step, step.to + by);
+  else steps.push({by, era});
+  if (step) syncTurnSeek(state);
+  else void runTurnSeek();
+}
+function aimTurnSeek(step, turn) {
+  step.to = Math.max(state.trail.first, turn);
+}
+// The next press, with its goal named: a turn, or an era not yet begun. Goals
+// are read off the turn on screen. The engine may already have played past it.
+function nextTurnSeek() {
+  let step;
+  // Presses that came to nothing, as +1 and -1 do, are passed over.
+  do step = TURN_SEEK.steps.shift(); while (step && !step.by && !step.era);
+  if (!step) return null;
+  const {first, eras} = state.trail, begun = eras.filter(([turn]) => turn <= state.turn);
+  if (step.by) aimTurnSeek(step, state.turn + step.by);
+  else if (step.era < 0) aimTurnSeek(step, begun.filter(([turn]) => turn < state.turn).at(-1)?.[0] ?? first);
+  else step.to_era = (begun.at(-1)?.[1] ?? 0) + 1;
+  return step;
+}
+async function runTurnSeek() {
+  const run = ++TURN_SEEK.run, seed = state.seed, mine = () => run === TURN_SEEK.run;
+  // A frame the loop asked for before the press is not the next one any more.
+  specFetchGeneration++;
+  specFetchAbort?.abort();
+  specFetchAbort = null;
+  specFetching = false;
+  specPending = null;
+  workerGroundBakeCancelPending();
+  TURN_SEEK.stop = false;
+  try {
+    while (!TURN_SEEK.stop && (TURN_SEEK.step = nextTurnSeek())) {
+      updateSpecPauseButtons();
+      syncTurnSeek(state);
+      const step = TURN_SEEK.step;
+      for (let from = state.turn, there = false; !there;) {
+        const goal = step.to_era === undefined ? {to: step.to} : {to_era: step.to_era};
+        const most = Math.min(SEEK_MOST_TURNS, Math.max(1, Math.round(SEEK_STRETCH_MS / TURN_SEEK.turnMs)));
+        const began = performance.now();
+        const at = await fetchJSON("/seek", {method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({...goal, most})}, 60000);
+        if (!mine() || state?.seed !== seed) return;
+        if (at.error) throw new Error(at.error);
+        if (at.seed !== seed) return; // somebody else began another game
+        if (at.turn > from) TURN_SEEK.turnMs = Math.max(1, (performance.now() - began) / (at.turn - from));
+        from = at.turn;
+        // The goal may have been moved by a press since it was named.
+        there = TURN_SEEK.stop || at.finished || (at.done && goal.to === step.to);
+        if (there || at.turn > state.turn) await drawSoughtTurn(at.turn, mine);
+        if (!mine() || state?.seed !== seed) return;
+      }
+    }
+  } catch (error) {
+    if (mine()) showNewSimulationError(error, "go to that turn");
+  } finally {
+    if (mine()) endTurnSeek();
+  }
+}
+// Read and draw the turn the engine now has on its table. A turn on from the
+// one on screen comes as what changed. Any other comes whole, and so does one
+// whose changes do not fit what this page holds.
+async function drawSoughtTurn(turn, mine) {
+  if (turn <= state.turn) tileStore = null;
+  for (let whole = !tileStore; ; whole = true) {
+    if (whole) tileStore = null;
+    const st = await fetchJSON(`/state${paintedQuery()}&seek=1`);
+    if (!mine() || st.seed !== state?.seed) return;
+    try { adoptTiles(st); } catch (error) { if (whole) throw error; continue; }
+    TURN_SEEK.drawing = true;
+    try { render(st); } finally { TURN_SEEK.drawing = false; }
+    return;
+  }
+}
+// Pause, while the world is on its way to another turn: it stays where it has
+// got to. Says whether it was on its way.
+function stopTurnSeek() {
+  if (!TURN_SEEK.step) return false;
+  TURN_SEEK.stop = true;
+  TURN_SEEK.steps = [];
+  return true;
+}
+// Nothing is on its way any more, whatever was asked for.
+function endTurnSeek() {
+  TURN_SEEK.run++;
+  TURN_SEEK.step = TURN_SEEK.pressed = null;
+  TURN_SEEK.steps = [];
+  if (!state) return;
+  updateSpecPauseButtons();
+  syncTurnSeek(state);
+  specFetch();
+}
+function syncTurnSeek(st) {
+  const row = document.getElementById("seek-row"), trail = SPEC ? st.trail : null, {step, pressed} = TURN_SEEK;
+  // The picture of a game being played elsewhere has no turns to go to.
+  if (row.hidden !== (SPEC && !trail)) row.hidden = SPEC && !trail;
+  if (!trail) return;
+  const at = step?.to ?? st.turn, over = !step && gameFinished(st);
+  for (const button of row.children) {
+    const era = Number(button.dataset.seekEra) || 0;
+    const off = newSimulationBusy || (era || Number(button.dataset.seek) < 0
+      ? (era > 0 ? over || trail.last_era || !!st.tactics : at <= trail.first) : over);
+    if (button.disabled !== off) button.disabled = off;
+    if (button.classList.contains("going") !== (!!step && button === pressed)) button.classList.toggle("going");
+  }
+}
+// What the logs hold from the turn gone back to on is yet to happen, and is
+// written again as it does.
+function forgetLaterTurns(st) {
+  const opening = "A new world begins";
+  for (const [view, events] of eventLogs)
+    eventLogs.set(view, events.filter(event => event.turn < st.turn || event.text.startsWith(opening)));
+  const before = seen => new Set([...seen].filter(key => Number(key.split("|")[1]) < st.turn));
+  seenServerEvents = before(seenServerEvents);
+  seenServerEventsPrev = before(seenServerEventsPrev);
+  reasoningLog.thoughts = reasoningLog.thoughts.filter(thought => thought.turn < st.turn);
+  chronicleServer(st);
+}
 restorePace();
 document.getElementById("between-game-countdown").onchange = () =>
   chooseBetweenGameCountdown(betweenGameCountdownMs());
@@ -237,7 +375,7 @@ function syncTacticsEraPool() {
 // The seed on screen belongs to the world on screen, not to the next one.
 //
 // The panel used to copy it into the Map seed field with the rest of the
-// world's settings, so "Restart sim · same settings" sent it straight back
+// world's settings, so "New game · same settings" sent it straight back
 // and replayed the identical map with the identical civilizations. A new
 // world now leaves the field blank — a fresh map and a fresh deal of
 // civilizations on every start — and names its own seed underneath, one press
@@ -594,7 +732,7 @@ function updateRestartSimulationButton() {
     ? "Play Firaxis Civ 6"
     : human
     ? "Start new game"
-    : "Restart sim";
+    : "New game";
   button.title = setupError || (civ6
     ? blocked
       ? `Cannot start: ${civ6Status.blocked}`
@@ -1412,6 +1550,7 @@ async function startCiv6Game() {
 async function startNewSimulation(restartSource = "manual") {
   if (newSimulationBusy) return;
   if (readSetting("humanplayers") === "civ6") { startCiv6Game(); return; }
+  if (TURN_SEEK.step) endTurnSeek();
   cancelFinaleCountdown();
   // A pause carries over to the world that replaces a running one. A pause
   // on a finished result was put there to hold the result, which is what
@@ -1987,7 +2126,7 @@ const TURN_GAUGE_GLIDE_MS = 450;
 // (`mapSearchKnownCivilizations`), and that built its own Set of every
 // visible tile's key, the same Set `tileSight` already keeps for the frame's
 // state; and the standings ask whether one of their pace menus is open
-// (`hudPaceHeldOpen`) by gathering every such menu on the page to compare
+// (`hudFogHeldOpen`) by gathering every such menu on the page to compare
 // with the focused element. On a slow laptop's speed both were among the
 // larger pieces of a turn's paint (measured on the M4's efficiency cores,
 // 2026-11-29, PR #6147). The same answers, from the frame's own Set and the
@@ -2011,8 +2150,8 @@ const TURN_GAUGE_GLIDE_MS = 450;
     );
   };
 }
-hudPaceHeldOpen = function () {
-  return !!document.activeElement?.matches?.("[data-hud-pace], [data-hud-fog]");
+hudFogHeldOpen = function () {
+  return !!document.activeElement?.matches?.("[data-hud-fog]");
 };
 
 // ---- A road's last priced estimate holds for a few turns

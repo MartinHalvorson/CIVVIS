@@ -889,9 +889,9 @@ class TurnLookups(unittest.TestCase):
     let state = world;
     let tileSightCalls = 0;
     function tileSight() { tileSightCalls++; return {visible: new Set(state.visible.map(key))}; }
-    const focused = {matches: s => s === "[data-hud-pace], [data-hud-fog]" && focused.isPace};
+    const focused = {matches: s => s === "[data-hud-fog]" && focused.isFog};
     const document = {activeElement: null};
-    let hudPaceHeldOpen = function () { return null; };
+    let hudFogHeldOpen = function () { return null; };
     """
 
     def run_lookups(self, steps: str):
@@ -912,9 +912,9 @@ class TurnLookups(unittest.TestCase):
 
     def test_a_pace_menu_is_open_only_when_it_has_the_focus(self):
         out = self.run_lookups(
-            "const seen = [hudPaceHeldOpen()];"
-            " document.activeElement = focused; focused.isPace = false; seen.push(hudPaceHeldOpen());"
-            " focused.isPace = true; seen.push(hudPaceHeldOpen());"
+            "const seen = [hudFogHeldOpen()];"
+            " document.activeElement = focused; focused.isFog = false; seen.push(hudFogHeldOpen());"
+            " focused.isFog = true; seen.push(hudFogHeldOpen());"
             " console.log(JSON.stringify(seen));")
         self.assertEqual(out, [False, False, True])
 

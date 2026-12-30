@@ -31,6 +31,7 @@ const tile=(i,owner=null)=>({pos:[i,0],owner});
 const frame=(turn,data,seed=1,view_player=null)=>adoptTiles({seed,turn,view_player,map:data});
 """ + INDEX + ADOPT + """
 function draw(st) {
+  const rewound=false;  // the turn buttons' own picture (`TURN_SEEK`)
   const newWorld=!state || st.seed!==state.seed || st.turn<state.turn;
   const viewChanged=!!state && !newWorld && st.view_player!==state.view_player;
   accesses=0;
@@ -209,7 +210,7 @@ assert.deepEqual(sightMoved(undefined,b),["2","3","4"]);
     def test_lazy_sight_from_tiles_skips_allocation_for_tile_sight_and_materializes_on_read(self):
         sight_fn = between(APP, "let tileSightState = null", "// The close strategic map")
         setup_src = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
-        known_wrap = between(setup_src, "{\n  const known = mapSearchKnownCivilizations;", "hudPaceHeldOpen = function")
+        known_wrap = between(setup_src, "{\n  const known = mapSearchKnownCivilizations;", "hudFogHeldOpen = function")
         self.check_js(sight_fn + """
 let mapSearchKnownCivilizations = () => { throw new Error("should use fast wrapper"); };
 """ + known_wrap + """

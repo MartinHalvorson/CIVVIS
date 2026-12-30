@@ -141,10 +141,10 @@ assert.ok(falling.value < falling.fast && falling.fast < falling.slow);
 """)
 
     def check_view(self, test):
-        start = APP.index("const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;")
+        start = APP.index("const rewound = TURN_SEEK.drawing && ")
         render = APP[start:APP.index("if (newWorld || viewChanged)", start)]
         self.check("""
-const adoptWorldRules = () => {};
+const adoptWorldRules = () => {}, TURN_SEEK = {drawing: false};
 let playerHudPerformanceOnly = true;
 function show(st, viewChanging = false) {
 """ + render + """

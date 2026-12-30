@@ -357,7 +357,7 @@ fn the_game_modes_are_offered_in_order() {
     // human game never offers to replace it with a simulation by default.
     assert!(EMBEDDED_INDEX.contains("select.value = SPEC ? \"ai_sim\" : \"single\""));
     assert!(EMBEDDED_INDEX.contains(
-        "id=\"restart-sim\" title=\"Start a new game with the same settings, on a fresh map\"><span class=\"lbl\">Restart sim</span><span class=\"sub\">same settings</span>"
+        "id=\"restart-sim\" title=\"Start a new game with the same settings, on a fresh map\"><span class=\"lbl\">New game</span><span class=\"sub\">same settings</span>"
     ));
     assert!(!EMBEDDED_INDEX.contains("id=\"fresh-sim\""));
     assert!(!EMBEDDED_INDEX.contains("id=\"default-settings\""));
@@ -2267,14 +2267,13 @@ fn a_column_seam_is_dragged_by_its_grip() {
     // along with its pointer capture, and the open watch-pace menu is
     // anchored to its select the same way.
     assert!(EMBEDDED_INDEX.contains(
-        "if (html === hudHtml || hudLayoutGesture?.name === \"players\" || playerHudColumnGesture\n      || playerHudReorderGesture || hudPaceHeldOpen()) {"
+        "if (html === hudHtml || hudLayoutGesture?.name === \"players\" || playerHudColumnGesture\n      || playerHudReorderGesture || hudFogHeldOpen()) {"
     ));
-    assert!(EMBEDDED_INDEX.contains("function hudPaceHeldOpen()"));
-    // The moment focus leaves a held select — watch pace or the arena's
-    // in-game fog — the held snapshots paint.
-    assert!(EMBEDDED_INDEX.contains(
-        "if (ev.target.closest?.(\"[data-hud-pace], [data-hud-fog]\") && state) drawPlayerHud();"
-    ));
+    assert!(EMBEDDED_INDEX.contains("function hudFogHeldOpen()"));
+    // The moment focus leaves the arena's in-game fog select, the held
+    // snapshots paint.
+    assert!(EMBEDDED_INDEX
+        .contains("if (ev.target.closest?.(\"[data-hud-fog]\") && state) drawPlayerHud();"));
     // The bars are placed from the rendered heading, so they cannot drift
     // from the columns they name.
     assert!(EMBEDDED_INDEX.contains("function syncPlayerHudColumnGrips()"));

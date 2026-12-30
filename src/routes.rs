@@ -604,6 +604,14 @@ pub fn step(session: &mut Session, parsed: &Value) -> StepOutcome {
     StepOutcome { out, advanced }
 }
 
+/// `POST /seek` — take a watched game back, or move it on, to another turn
+/// (`Session::seek`). The answer says where it has got to and carries no
+/// world: the page reads that as it reads any other turn. The second half is
+/// whether the world moved, which is a new frame for each front end to number.
+pub fn seek(session: &mut Session, parsed: &Value) -> (Value, bool) {
+    session.seek(parsed)
+}
+
 /// `POST /debug` — one simulator-debugger operation on a played game,
 /// answered with the world after it. The operations and what each refuses
 /// are `Session::debug`'s; both front ends call this and nothing else.

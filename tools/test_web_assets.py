@@ -4072,7 +4072,7 @@ class ANewGamesGoldBarStartsAtItsFirstTurn(unittest.TestCase):
         # world is on screen and before anything is redrawn for it. The bar
         # is settled there, in the script that is loaded ahead of the
         # renderer: app.js is at its ceiling and gains no line by this.
-        self.assertIn("  const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;", self.source)
+        self.assertIn("  const newWorld = !state || st.seed !== state.seed || (st.turn < state.turn && !rewound);", self.source)
         arrival = self.source[self.source.index("  const newWorld = !state ||"):]
         self.assertLess(arrival.index("\n  state = st;\n"), arrival.index("  syncLiveClock(st, newWorld);"))
         self.assertNotIn("drawPlayerHud(", arrival[:arrival.index("  syncLiveClock(st, newWorld);")])
@@ -4194,7 +4194,7 @@ class MaxSpeedReadsInTurnsOrSeconds(unittest.TestCase):
     def test_each_cap_is_named_for_its_budget_and_none_as_a_fraction(self):
         for ms, label in self.offered():
             if ms == 0:
-                wanted = "Max"
+                wanted = "None"
             elif ms <= 1000:
                 self.assertEqual(1000 % ms, 0, f"{ms} ms is not a whole number of turns a second")
                 rate = 1000 // ms
@@ -4207,7 +4207,7 @@ class MaxSpeedReadsInTurnsOrSeconds(unittest.TestCase):
     def test_the_caps_run_from_max_through_ten_turns_a_second_to_the_slowest(self):
         budgets = [ms for ms, _ in self.offered()]
         self.assertEqual(budgets, sorted(budgets), "the caps are not in order, fastest first")
-        self.assertEqual(budgets[:2], [0, 100], "Max is not followed by 10 turns/s")
+        self.assertEqual(budgets[:2], [0, 100], "None is not followed by 10 turns/s")
         self.assertEqual([ms // 1000 for ms in budgets if ms > 1000], [2, 5, 10])
 
     @unittest.skipUnless(NODE, "no node on this host; CI runners have one")

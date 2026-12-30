@@ -167,6 +167,7 @@ fn answer(sh: &Shared, method: &str, target: &str, body: &mut Value) -> Option<V
         // Watching.
         ("POST", "/pace") => pace(sh, body),
         ("POST", "/step") => step(sh, body),
+        ("POST", "/seek") => seek(sh, body),
         ("POST", "/play-on") => play_on(sh, body),
         ("POST", "/view") => ask(sh, |session| routes::view(session, body)),
         ("POST", "/fog-honest") => ask_in_full(sh, |session| routes::fog_honest(session, body)),
@@ -762,6 +763,27 @@ fn step(sh: &Shared, body: &Value) -> Value {
     }
     let mut out = outcome.out;
     decorate(&mut out, sh);
+    out
+}
+
+/// Take the watched world back, or move it on, to another turn.
+fn seek(sh: &Shared, body: &Value) -> Value {
+    let mut session = lock_or_recover(&sh.session);
+    let (out, moved) = routes::seek(&mut session, body);
+    if !moved {
+        return out;
+    }
+    if !session.game.is_finished() {
+        // Taken back from its result, the world is not waiting to be replaced.
+        sh.restart_in.store(u64::MAX, Ordering::Relaxed);
+    }
+    let sequence = sh.frame_sequence.fetch_add(1, Ordering::Relaxed) + 1;
+    let frame = spectator_frame(&session.game, sequence);
+    // Nobody will paint the frame the stepper may be waiting on.
+    sh.world_epoch.fetch_add(1, Ordering::Relaxed);
+    sh.frame_painted.notify_all();
+    drop(session);
+    sh.note_turn_ready(frame);
     out
 }
 

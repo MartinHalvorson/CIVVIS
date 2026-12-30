@@ -1,0 +1,233 @@
+//! What the Simulator's turn buttons promise: a turn gone back to is the turn
+//! that was played, to the last bit, and going on from it plays the same game.
+
+use serde_json::{json, Value};
+
+use super::super::{stock_opening_params, MapScript, MapTopology, Params, Session};
+use super::*;
+
+/// A small table that plays itself, quick enough to play again and again.
+fn table(seed: u64) -> Session {
+    let mut params: Params = stock_opening_params(seed);
+    params.num_players = 2;
+    params.num_city_states = 1;
+    params.width = 24;
+    params.height = 16;
+    params.map_topology = MapTopology::Flat;
+    params.map_script = MapScript::Pangaea;
+    Session::new(params)
+}
+
+/// The whole world as a save would carry it.
+fn world(session: &Session) -> String {
+    crate::protocol::save_value(&session.game)
+        .expect("a game can be saved")
+        .to_string()
+}
+
+fn play_to(session: &mut Session, turn: u32) {
+    while session.game.turn < turn {
+        assert!(!session.game.is_finished(), "the game ended too soon");
+        session.step_quietly();
+    }
+}
+
+/// Ask until the answer says it is there, as the page does.
+fn go(session: &mut Session, asked: Value) -> Value {
+    let (mut out, _) = session.seek(&asked);
+    while out["done"] == json!(false) {
+        assert_eq!(out["error"], Value::Null, "{out}");
+        let next = if out["to"].is_u64() {
+            json!({"to": out["to"]})
+        } else {
+            json!({"to_era": out["to_era"]})
+        };
+        out = session.seek(&next).0;
+    }
+    out
+}
+
+#[test]
+fn a_turn_gone_back_to_is_the_turn_that_was_played() {
+    let mut session = table(7);
+    let mut worlds = vec![world(&session)];
+    for turn in 2..=48 {
+        play_to(&mut session, turn);
+        worlds.push(world(&session));
+    }
+    let at = |turn: u32| &worlds[turn as usize - 1];
+    // Back ten and one, on ten and one, and the ends of the row, over turns
+    // that are marks and turns that are not.
+    let mut turn = 48_i64;
+    for by in [-10, -1, -1, 10, 1, -10, -10, -1, 10, 1, 10, -10] {
+        turn = (turn + by).min(48);
+        let out = go(&mut session, json!({"by": by}));
+        assert_eq!(out["turn"], json!(turn), "by {by}: {out}");
+        assert_eq!(&world(&session), at(turn as u32), "turn {turn}");
+    }
+    let out = go(&mut session, json!({"by": -1000}));
+    assert_eq!(out["turn"], json!(1));
+    assert_eq!(&world(&session), at(1));
+    // Played on by the watching loop it is the same game too.
+    for turn in 2..=48 {
+        play_to(&mut session, turn);
+        assert_eq!(&world(&session), at(turn), "turn {turn} played again");
+    }
+}
+
+#[test]
+fn a_round_half_played_is_left_whole() {
+    let mut session = table(3);
+    play_to(&mut session, 12);
+    let twelve = world(&session);
+    session.step_quietly();
+    assert_eq!(session.game.turn, 12, "one seat of the round has played");
+    go(&mut session, json!({"by": -1}));
+    assert_eq!(session.game.turn, 11);
+    go(&mut session, json!({"by": 1}));
+    assert_eq!(world(&session), twelve);
+}
+
+#[test]
+fn the_eras_are_gone_to_by_their_first_turn() {
+    let mut session = table(7);
+    let mut dawn = 1;
+    while session.game.world_era == 0 {
+        session.step_quietly();
+        dawn = session.game.turn;
+        assert!(!session.game.is_finished(), "no second era");
+    }
+    let opened = world(&session);
+    play_to(&mut session, dawn + 7);
+    assert_eq!(
+        session.state()["trail"]["eras"],
+        json!([[1, 0], [dawn, 1]]),
+        "the page is told where the eras begin"
+    );
+    // To where this era began, and from there to the one before.
+    assert_eq!(go(&mut session, json!({"era": -1}))["turn"], json!(dawn));
+    assert_eq!(world(&session), opened);
+    assert_eq!(go(&mut session, json!({"era": -1}))["turn"], json!(1));
+    // On to it again, which is known, in one request.
+    let (out, moved) = session.seek(&json!({"era": 1}));
+    assert!(moved);
+    assert_eq!((&out["turn"], &out["done"]), (&json!(dawn), &json!(true)));
+    assert_eq!(world(&session), opened);
+    // The era after has not been played yet: it comes in pieces.
+    let (out, _) = session.seek(&json!({"era": 1, "most": 2}));
+    assert_eq!(out["to_era"], json!(2));
+    assert_eq!(
+        (&out["turn"], &out["done"]),
+        (&json!(dawn + 2), &json!(false))
+    );
+}
+
+#[test]
+fn what_a_mark_does_not_know_of_lets_go_of_the_turns_ahead() {
+    let mut session = table(5);
+    play_to(&mut session, 30);
+    go(&mut session, json!({"to": 12}));
+    assert!(session.trail.marks.iter().any(|mark| mark.turn > 12));
+    session.set_disaster_frequency(30.0).unwrap();
+    assert!(session.trail.marks.iter().all(|mark| mark.turn <= 12));
+    // Marks from before the dial was turned carry the old one, and the table
+    // keeps the viewer's.
+    go(&mut session, json!({"by": -5}));
+    assert_eq!(session.game.turn, 7);
+    assert_eq!(session.game.disaster_frequency(), 30.0);
+}
+
+#[test]
+fn going_on_ends_where_the_game_does_and_going_back_undoes_the_result() {
+    let mut params = table(9).params;
+    params.max_turns = 14;
+    let mut session = Session::new(params);
+    let out = go(&mut session, json!({"by": 100}));
+    assert_eq!(out["finished"], json!(true));
+    assert!(session.game.is_finished());
+    let out = go(&mut session, json!({"by": -3}));
+    assert_eq!(out["finished"], json!(false));
+    assert!(!session.game.is_finished());
+    assert!(
+        !session.seek(&json!({"by": 0})).1,
+        "nowhere to go is not a move"
+    );
+}
+
+#[test]
+fn a_long_game_keeps_a_bounded_trail() {
+    let mut trail = Trail::default();
+    let opening = table(1);
+    let mark = |turn| Mark {
+        turn,
+        game: opening.game.clone(),
+        seats: Vec::new(),
+        census: SimultaneousCensus::default(),
+    };
+    let turns = |trail: &Trail| trail.marks.iter().map(|m| m.turn).collect::<Vec<_>>();
+    for turn in (1..=2000).filter(|turn| *turn == 1 || turn % STRIDE == 0) {
+        if turn % 300 == 0 {
+            trail.eras.push((turn, trail.eras.len()));
+        }
+        trail.marks.push(mark(turn));
+        trail.thin(turn, MOST_MARKS);
+        assert!(trail.marks.len() <= MOST_MARKS);
+        assert_eq!(trail.marks[0].turn, 1, "the first turn is always kept");
+        if turn > DENSE_MARKS as u32 * STRIDE {
+            let near: Vec<_> = (0..DENSE_MARKS as u32).map(|n| turn - n * STRIDE).collect();
+            assert!(near.iter().all(|near| turns(&trail).contains(near)));
+        }
+    }
+    // Gone back to a turn between two far marks, the ones on the way there are
+    // the near ones now, and the last turn reached is still kept.
+    let far = 2000 - 10 * COARSE_STRIDE;
+    for turn in [far - 15, far - 10, far - 5] {
+        let at = trail.marks.partition_point(|kept| kept.turn < turn);
+        trail.marks.insert(at, mark(turn));
+        trail.thin(turn, MOST_MARKS);
+        assert!(turns(&trail).contains(&turn));
+        assert_eq!(turns(&trail).last(), Some(&2000));
+    }
+    // Short of memory, few are left, and the first among them.
+    trail.thin(2000, FEWEST_MARKS);
+    assert_eq!((trail.marks.len(), trail.marks[0].turn), (FEWEST_MARKS, 1));
+}
+
+#[test]
+fn a_thought_of_a_turn_taken_back_is_let_go_of() {
+    let mut session = table(7);
+    play_to(&mut session, 20);
+    let thoughts = |session: &Session| -> Vec<u64> {
+        session.reasoning_json(0)["thoughts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|thought| thought["turn"].as_u64().unwrap())
+            .collect()
+    };
+    let before = thoughts(&session);
+    assert!(before.iter().any(|turn| *turn >= 14));
+    let cursor = session.reasoning_json(0)["cursor"].clone();
+    go(&mut session, json!({"to": 14}));
+    assert!(thoughts(&session).iter().all(|turn| *turn < 14));
+    play_to(&mut session, 20);
+    assert_eq!(thoughts(&session), before, "thought again, once each");
+    let again = session.reasoning_json(cursor.as_u64().unwrap());
+    assert_eq!(again["reset"], json!(false), "a reader's cursor stays good");
+}
+
+#[test]
+fn a_game_somebody_plays_is_the_debuggers_to_walk() {
+    let mut params = table(1).params;
+    params.spectate = false;
+    let mut session = Session::new(params);
+    let (out, moved) = session.seek(&json!({"by": 1}));
+    assert!(out["error"].is_string());
+    assert!(!moved);
+    assert!(session.state().get("trail").is_none());
+    for nonsense in [json!({}), json!({"era": 4}), json!({"by": "ten"})] {
+        let (out, moved) = table(1).seek(&nonsense);
+        assert!(out["error"].is_string(), "{nonsense}");
+        assert!(!moved);
+    }
+}
