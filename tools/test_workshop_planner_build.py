@@ -47,6 +47,9 @@ class Build(unittest.TestCase):
             return {"CivvisPlanner.lua": 'include("CivvisPlanner0000")\n',
                     "CivvisPlanner0000.lua": "-- page\n"}
 
+        def row(event):
+            return dict(event=event.name, memory_bytes=0)
+
         def replay(folder, wasm, recordings, groups, samples, compiled):
             self.assertEqual(compiled, folder / "replay")
             self.assertTrue(native.is_set() and translated.is_set())
@@ -55,7 +58,7 @@ class Build(unittest.TestCase):
             self.assertEqual(recordings, release.EVENTS)
             self.assertEqual(len(groups), jobs)
             samples.update({event.name: [dict(seats=agents) for agents in groups] for event in recordings})
-            return [{event.name: {name: event.name for name in agents} for event in recordings}
+            return [{event.name: {name: row(event) for name in agents} for event in recordings}
                     for agents in groups]
 
         with tempfile.TemporaryDirectory() as tmp, \
@@ -85,9 +88,9 @@ class Build(unittest.TestCase):
             self.assertEqual(set(samples), {event.name for event in release.EVENTS})
             for rows in samples.values():
                 self.assertCountEqual([name for row in rows for name in row["seats"]], plans + ["civvis"])
-            self.assertEqual(receipt["live_replay"], {e.name: {"civvis": e.name} for e in release.EVENTS})
+            self.assertEqual(receipt["live_replay"], {e.name: {"civvis": row(e)} for e in release.EVENTS})
             self.assertEqual(receipt["replay"],
-                             {e.name: {name: e.name for name in plans} for e in release.EVENTS})
+                             {e.name: {name: row(e) for name in plans} for e in release.EVENTS})
 
     def test_one_job_stays_serial(self):
         self.exercise(1)

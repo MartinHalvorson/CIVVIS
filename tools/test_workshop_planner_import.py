@@ -83,6 +83,17 @@ class QualifiedPages(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ForwardSettle"):
             planner.validate_replay(self.receipt, names, require_live=False)
 
+    def test_a_recording_past_the_size_where_lua_doubles_is_named(self):
+        opening, assault = planner.EVENTS[0].name, planner.worker.ASSAULT
+        def said(first, later, battle=0):
+            rows = [{opening: {"jack": dict(memory_bytes=size)}, assault: {"jack": dict(memory_bytes=battle)}}
+                    for size in (first, later)]
+            return planner.crowded(rows)
+        # It is that size before one more page, and the assault is known to be larger.
+        self.assertIsNone(said(planner.ROOM, planner.ROOM, battle=3 * planner.ROOM))
+        for sizes in ((planner.ROOM + 65536, 0), (0, planner.ROOM + 65536)):
+            self.assertRegex(said(*sizes), rf"^::warning title=.*: {re.escape(opening)} 16\.1 MB$")
+
     def inspect(self, args, **kwargs):
         if args == ["git", "rev-parse", "HEAD"]:
             return HEAD + "\n"
