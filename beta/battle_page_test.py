@@ -243,6 +243,8 @@ class SetupPage(unittest.TestCase):
         self.assertIn('title="Expand answers on LLM/offline myths, fair play, first-game difficulty, rulesets, mod compatibility, and Reports statuses"', card)
         self.assertIn("Which difficulty should I pick first?", said(card))
         self.assertIn("What difficulty should I pick for my first game?", said(card))
+        self.assertIn("First match? Try zero-bonus Prince first (see bonus tiers).", visible)
+        self.assertIn("online multiplayer without their consent.", said(PAGE))
         for col in ("CIVVIS bonuses option", "Sci / Cul / Faith", "Prod / Gold", "Unit XP", "Combat", "Extra starting units &amp; notes"):
             self.assertRegex(card, rf'<th scope="col"[^>]*title="[^"]+">{re.escape(col)}</th>')
         compare_html = PAGE.split('id="ai-compare"', 1)[1].split("</section>", 1)[0]
