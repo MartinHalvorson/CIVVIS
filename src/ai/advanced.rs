@@ -21903,7 +21903,7 @@ impl AdvancedAi {
                         .resources
                         .get("oil")
                         .and_then(|r| r.tech.as_deref())
-                        .map_or(true, |tech| g.players[pid].techs.contains(&Name::new(tech)))
+                        .is_none_or(|tech| g.players[pid].techs.contains(&Name::new(tech)))
                         && rate < 2.0 =>
                 {
                     40.0
