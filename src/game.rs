@@ -12787,6 +12787,16 @@ impl Game {
         }
     }
 
+    /// Give a city another number, as the live bridge does when it lays the
+    /// board out again. Its tiles go on holding the old one.
+    #[cfg(test)]
+    pub(crate) fn renumber_city(&mut self, from: u32, to: u32) {
+        let mut city = self.cities.remove(&from).unwrap();
+        city.id = to;
+        self.city_by_pos.insert(&self.map.tiles, city.pos, to);
+        assert!(self.cities.insert(to, city).is_none());
+    }
+
     /// Reconcile an authoritative external city roster without firing conquest
     /// rewards, grievances, population loss, or any other simulated transition.
     pub(crate) fn mirror_set_city_owner(&mut self, cid: u32, owner: usize) {

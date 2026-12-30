@@ -1727,6 +1727,10 @@ struct SettlementGround {
     civ: String,
     rules: Arc<crate::rules::Rules>,
     tiles: crate::world::TileGrid,
+    /// Every city as `(id, position, owner)`, in id order. The live bridge
+    /// numbers a rival's cities afresh each time it rebuilds the board, so
+    /// the number a tile holds says nothing without them.
+    cities: Vec<(u32, Pos, usize)>,
     observed_water: Arc<BTreeMap<Pos, bool>>,
     explored: Option<crate::explored_set::ExploredSnapshot>,
 }
@@ -1751,7 +1755,6 @@ impl TileScoreMap {
         self.len == 0
     }
 
-    #[cfg(test)]
     #[inline]
     pub(super) fn len(&self) -> usize {
         self.len
