@@ -103,6 +103,9 @@ use super::*;
 
 /// The order of Prince, the difficulty that gives no major a bonus.
 const LEVEL_TERMS_ORDER: usize = 3;
+/// Deity, where a live seat without a bonus wins more by Science than by
+/// Culture when neither Religion nor Diplomacy is open.
+const SPACE_RACE_ORDER: usize = 7;
 /// Emperor's place on the scale of cheating (`Game::seat_cheat_level`).
 const LAUNCH_BONUS_LEVEL: usize = 2;
 /// The most civilizations a crusade is the better opening among on level terms.
@@ -408,7 +411,8 @@ impl AdvancedAi {
                 return Some(Religion);
             }
             if rules.culture && !rules.religious && !rules.diplomatic {
-                return Some(Culture);
+                let to_space = rules.science && g.difficulty_spec().order >= SPACE_RACE_ORDER;
+                return Some(if to_space { Science } else { Culture });
             }
         }
         let builder = Self::opening_beside_religion(g, majors);

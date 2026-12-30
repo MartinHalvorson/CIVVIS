@@ -880,7 +880,9 @@ fn a_live_seat_opens_on_the_race_for_one_seat_and_splits_nothing() {
         (6, "deity", no_diplomacy, Religion),
         (6, "king", no_diplomacy, Religion),
         (4, "emperor", no_diplomacy, Religion),
-        (6, "deity", neither, Culture),
+        (6, "deity", neither, Science),
+        (6, "deity", "culture,domination,score", Culture),
+        (6, "immortal", neither, Culture),
         (6, "emperor", neither, Culture),
         (4, "king", neither, Culture),
         (6, "deity", "science,domination,score", Science),
@@ -935,9 +937,11 @@ fn a_live_seat_above_prince_keeps_a_contested_religion() {
     assert_eq!(choice(&g), Some(VictoryTarget::Science));
 
     // With Religion and Diplomacy both closed on a 6P live board above Prince,
-    // open on Culture regardless of rival AI mod.
+    // open on Culture regardless of rival AI mod, and at Deity on Science.
     let mut g = table(true);
     lobby(&mut g, "science,culture,domination,score");
+    assert_eq!(choice(&g), Some(VictoryTarget::Science));
+    g.difficulty = "immortal".to_string();
     assert_eq!(choice(&g), Some(VictoryTarget::Culture));
 
     // A table of three with both closed opens on nothing, as before.
