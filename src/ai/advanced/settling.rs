@@ -426,6 +426,7 @@ struct BoardSettlingCache {
     height: i32,
     topology: crate::world::Topology,
     has_sphere: bool,
+    // An empty list means every logged write needs all local answers refreshed.
     tile_sigs: Vec<(u64, u64)>,
     settleable_base: Option<Arc<TileBits>>,
     wonder_proximity: Option<Arc<BoardWonderProximity>>,
@@ -610,7 +611,7 @@ impl BoardSettlingCache {
             && self.height == g.map.height
             && self.topology == g.map.topology
             && self.has_sphere == g.map.sphere().is_some()
-            && self.tile_sigs.len() == g.map.tiles.values().as_slice().len()
+            && (self.tile_sigs.is_empty() || self.tile_sigs.len() == g.map.tiles.len())
     }
 
     fn build_tile_sigs(g: &Game) -> Vec<(u64, u64)> {
@@ -752,6 +753,16 @@ impl BoardSettlingCache {
                 let Some(idx) = pos_opt.and_then(|p| g.map.tiles.index_of(p)) else {
                     return false;
                 };
+                if self.tile_sigs.is_empty() {
+                    // A write may have changed anything on this tile. Update
+                    // its local entries, including rivers on its neighbours,
+                    // and forget derived paths and wonder distances.
+                    changes.push_settleable(idx);
+                    changes.push_river(idx);
+                    changes.push_walk(idx);
+                    changes.wonder_changed = true;
+                    continue;
+                }
                 let (new_geo, new_walk) = rtbl.tile_sigs(&tiles[idx]);
                 let (old_geo, old_walk) = self.tile_sigs[idx];
                 if changes.record_tile_diff(idx, old_geo, old_walk, new_geo, new_walk, rtbl) {
@@ -771,7 +782,7 @@ impl BoardSettlingCache {
     }
 
     fn reset(&mut self, g: &Game) {
-        let keep_shape = self.same_rules_and_shape(g);
+        let keep_shape = !self.tile_sigs.is_empty() && self.same_rules_and_shape(g);
         let tiles = g.map.tiles.values().as_slice();
         self.rules_ptr = Arc::as_ptr(&g.rules) as usize;
         self.rules_weak = Arc::downgrade(&g.rules);
@@ -808,7 +819,7 @@ impl BoardSettlingCache {
         }
     }
 
-    fn new(g: &Game) -> Self {
+    fn new(g: &Game, index_tiles: bool) -> Self {
         Self {
             rules_ptr: Arc::as_ptr(&g.rules) as usize,
             rules_weak: Arc::downgrade(&g.rules),
@@ -819,7 +830,11 @@ impl BoardSettlingCache {
             height: g.map.height,
             topology: g.map.topology,
             has_sphere: g.map.sphere().is_some(),
-            tile_sigs: Self::build_tile_sigs(g),
+            tile_sigs: if index_tiles {
+                Self::build_tile_sigs(g)
+            } else {
+                Vec::new()
+            },
             settleable_base: None,
             wonder_proximity: None,
             river_neighbor_mask: None,
@@ -922,7 +937,11 @@ impl BoardSettlingCache {
                     slots[0] = forked;
                 }
             } else if slots.len() < BOARD_SETTLING_CACHE_CAP {
-                slots.insert(0, Self::new(g));
+                // The Workshop drops these boards at the end of each request.
+                // Only the few plots in the write log need refreshing. A
+                // recycled slot still builds the complete index in reset.
+                let index_tiles = !cfg!(feature = "embedded-orders") || settling_board_cache_audit();
+                slots.insert(0, Self::new(g, index_tiles));
             } else {
                 slots.rotate_right(1);
                 slots[0].reset(g);

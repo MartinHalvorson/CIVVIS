@@ -1374,7 +1374,7 @@ RANKING_HEADING = [
     "- ⚠ **Prince self-play, not Deity evidence.** Every batch below is six CIVVIS seats "
     "playing each other at Prince, where such a table hands no seat anything "
     "and no Firaxis AI sits at the table. The live seat is one CIVVIS agent against five "
-    "Firaxis AIs at Deity. A gene's figures here say how it does against our own agents, "
+    "Firaxis AIs at Deity. A gene's figures here say how it does against other CIVVIS agents, "
     "not against the Firaxis AI (`docs/GENE_SCREEN.md`, \"What the screen measures\").",
     "- Ranking",
     "- Gene Name",
@@ -1382,8 +1382,8 @@ RANKING_HEADING = [
     "- The highest performing version of the gene — which is also the default "
     "version if the gene defaults \"on\" — and how many versions of it exist, "
     "as best | total (`2 | 3` is three versions, the second is best)",
-    "- Default \"on\" of \"off\". Default \"on\" genes are a part of our best genome.",
-    "- Estimated probability that this gene is beneficial to our performance",
+    "- Default \"on\" of \"off\". Default \"on\" genes are a part of the best CIVVIS genome.",
+    "- Estimated probability that this gene is beneficial to CIVVIS's performance",
     "- (3 cols) win rate from the last tournament / prior tournament / tournament "
     "prior to that, scaled to n=10k total seats (n=actual number of seats listed too)",
     "- Total recorded win rate when gene is on",

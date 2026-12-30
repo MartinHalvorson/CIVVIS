@@ -115,16 +115,25 @@ impl BasicAi {
     /// Every one of these is a plot yield (`EFFECT_ADJUST_PLOT_YIELD`), paid
     /// only while a citizen works the plot, and citizens work three rings
     /// however far the borders reach. A plot in ring four or five counts for
-    /// nothing.
-    fn pantheon_effect_reach(&self, g: &Game, pid: usize, effect: &str) -> f64 {
+    /// nothing. Choosing by the land also counts the free plots in those rings
+    /// that the borders have yet to reach (`advanced/pantheon_by_the_land.rs`).
+    pub(super) fn pantheon_effect_reach(&self, g: &Game, pid: usize, effect: &str) -> f64 {
+        let free_plots = if self.pantheon_by_the_land {
+            Self::free_plots_the_borders_will_reach(g, pid)
+        } else {
+            Vec::new()
+        };
         let workable_plots = || {
-            g.player_city_ids(pid).into_iter().flat_map(move |cid| {
-                let city = &g.cities[&cid];
-                city.owned_tiles.iter().copied().filter(move |&position| {
-                    g.wdist_capped(city.pos, position, crate::game::CITY_WORK_RANGE)
-                        <= crate::game::CITY_WORK_RANGE
+            g.player_city_ids(pid)
+                .into_iter()
+                .flat_map(move |cid| {
+                    let city = &g.cities[&cid];
+                    city.owned_tiles.iter().copied().filter(move |&position| {
+                        g.wdist_capped(city.pos, position, crate::game::CITY_WORK_RANGE)
+                            <= crate::game::CITY_WORK_RANGE
+                    })
                 })
-            })
+                .chain(free_plots.iter().copied())
         };
         let worked_by = |improvement: &str, classes: &[&str]| -> f64 {
             workable_plots()
@@ -538,6 +547,9 @@ impl BasicAi {
                     .unwrap_or(std::cmp::Ordering::Equal)
                     .then(left.0.cmp(&right.0))
             });
+            if bbg && self.pantheon_by_the_land {
+                self.rank_pantheons_by_the_land(g, pid, &mut ranked);
+            }
             for (rank, b, score) in &ranked {
                 if g.apply(
                     pid,

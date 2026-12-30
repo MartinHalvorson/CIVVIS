@@ -723,12 +723,16 @@ fn captured_spies_remain_imprisoned_until_a_release_trade() {
             && deal.category == "recover_spy"
             && deal.request.captured_spies == vec![spy_id]
     }));
-    let offer = DealItems {
-        gold: 220.0,
-        ..DealItems::default()
-    };
     let request = DealItems {
         captured_spies: vec![spy_id],
+        ..DealItems::default()
+    };
+    let (worth, cost) = (
+        game.receive_items_value(0, 1, &request),
+        game.give_items_cost(1, 0, &request),
+    );
+    let offer = DealItems {
+        gold: ((worth + cost) / 2.0).round(),
         ..DealItems::default()
     };
     game.do_trade(0, 1, &offer, &request).unwrap();

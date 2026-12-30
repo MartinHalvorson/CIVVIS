@@ -57,12 +57,12 @@ assert(cut(nil, 400) == nil and cut("", 400) == "" and cut(12, 400) == "12")
 assert(cut(string.rep(string.char(160), 9), 4) == "")
 assert(select("#", cut("some text", 4)) == 1)
 
--- No other text is cut at a count of bytes on its way to the engine: the ones
--- left are Lua's own error messages, which are English.
+-- No text is cut at a raw count of bytes on its way to the engine: every
+-- truncation goes through CivvisK.ledgerText or CivvisK.utf8Clip.
 local left = 0
 for line in source:gmatch("[^\n]*:sub%(1, %d%d+%)[^\n]*") do
 	left = left + 1
-	assert(line:find("tostring", 1, true) or line:find('kind == "string"', 1, true), line)
+	assert(false, "raw byte truncation remains: " .. line)
 end
-assert(left > 0)
+assert(left == 0)
 print("ledger_text_test: ok")

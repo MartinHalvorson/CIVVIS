@@ -791,6 +791,10 @@ use save::GameSer;
 /// `game/asking_prices.rs`.
 mod asking_prices;
 pub use asking_prices::{Asking, AskingPrice};
+/// What a trade is worth by need, and the price two computer players settle on.
+/// See `game/fair_trade.rs`.
+mod fair_trade;
+use fair_trade::{LEAST_SHARE, SPARE_LUXURY};
 /// How long a rival waits between its offers to a person. See
 /// `game/gaps_between_offers.rs`.
 mod gaps_between_offers;

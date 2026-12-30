@@ -1173,20 +1173,35 @@ CivvisHotseatCover.NOTE_WORDS = {
 	COUNTER = "answered your deal with one of its own", PROPOSE = "proposed a deal to you",
 	WITHDRAW = "withdrew its deal" };
 CivvisHotseatCover.noteSeen = 0;
+CivvisHotseatCover.noteSeenBySeat = {};
+CivvisHotseatCover.noteTarget = nil;
 function CivvisHotseatCover.dealNote()
 	local c = CivvisHotseatCover;
 	local notes = nil;
 	pcall(function() notes = ExposedMembers.CivvisDealNotes; end);
 	if type(notes) ~= "table" then return nil; end
+	-- In multi-human hotseat, scope deal notes strictly to the active viewing human
+	-- so one human never sees or consumes another human's private deal response.
+	local viewer = (c.glass and c.glass.seat) or (c.wait and c.wait.seat);
+	if viewer == nil then
+		local humans = cfg.HotseatHumanSeats or {};
+		if #humans == 1 then viewer = tonumber(humans[1]); end
+	end
+	if viewer == nil then return nil; end
+	local seen = c.noteSeenBySeat[viewer] or 0;
+	if #(cfg.HotseatHumanSeats or {}) <= 1 and c.noteSeen > seen then seen = c.noteSeen; end
 	local newest = nil;
 	for _, note in ipairs(notes) do
 		local n = type(note) == "table" and tonumber(note.n) or nil;
-		if n ~= nil and n > c.noteSeen and c.person(tonumber(note.to)) and c.NOTE_WORDS[note.verb] then
+		if n ~= nil and n > seen and tonumber(note.to) == viewer and c.person(viewer) and c.NOTE_WORDS[note.verb] then
 			newest = note;
 		end
 	end
 	if newest == nil then return nil; end
-	c.noteSeen = tonumber(newest.n);
+	local latest = tonumber(newest.n);
+	c.noteSeenBySeat[viewer] = latest;
+	if latest > c.noteSeen then c.noteSeen = latest; end
+	c.noteTarget = viewer;
 	local text = string.format("%s %s.", c.seatName(tonumber(newest.seat)), c.NOTE_WORDS[newest.verb]);
 	c.noteText = text;
 	pcall(function() Controls.Note:SetText(text); end);
@@ -1199,6 +1214,7 @@ end
 -- The person's turn ends: the note they had a turn to read goes.
 function CivvisHotseatCover.clearNote()
 	local c = CivvisHotseatCover;
+	c.noteTarget = nil;
 	if c.noteText == nil then return; end
 	c.noteText = nil;
 	pcall(function() Controls.Note:SetText(""); end);
@@ -2254,6 +2270,9 @@ function CivvisHotseatCover.onTurnBegin()
 			{ "turn", CivvisHotseatCover.turn() }, { "up", CivvisHotseatCover.up } });
 		CivvisHotseatCover.lift("person_returned");
 		return;
+	end
+	if CivvisHotseatCover.person(pid) and CivvisHotseatCover.noteTarget ~= nil and CivvisHotseatCover.noteTarget ~= pid then
+		CivvisHotseatCover.clearNote();
 	end
 	if CivvisHotseatCover.person(pid) then
 		-- Nothing of a CIVVIS turn's is left on screen for theirs.

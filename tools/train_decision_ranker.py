@@ -52,11 +52,13 @@ from typing import Sequence
 CITY_SITE_SCHEMA_V1 = "civvis-city-site-ranker-v1"
 CITY_SITE_SCHEMA_V2 = "civvis-city-site-ranker-v2"
 WAR_DECISION_SCHEMA_V2 = "civvis-war-decision-ranker-v2"
+PEACE_TIMING_SCHEMA_V2 = "civvis-peace-timing-ranker-v2"
 EARLY_PROD_SCHEMA_V2 = "civvis-early-prod-ranker-v2"
 MID_LATE_PROD_SCHEMA_V2 = "civvis-mid-late-prod-ranker-v2"
 
 CITY_SITE_CORPUS_SCHEMA = "civvis-city-site-corpus-v1"
 WAR_DECISION_CORPUS_SCHEMA = "civvis-war-decision-corpus-v1"
+PEACE_TIMING_CORPUS_SCHEMA = "civvis-peace-timing-corpus-v1"
 EARLY_PROD_CORPUS_SCHEMA = "civvis-early-prod-corpus-v1"
 MID_LATE_PROD_CORPUS_SCHEMA = "civvis-mid-late-prod-corpus-v1"
 
@@ -191,6 +193,30 @@ MID_LATE_PROD_FEATURE_NAMES: tuple[str, ...] = (
 )
 MID_LATE_PROD_FEATURE_COUNT = len(MID_LATE_PROD_FEATURE_NAMES)
 
+PEACE_TIMING_FEATURE_NAMES: tuple[str, ...] = (
+    "is_peace_action",
+    "is_scripted_choice",
+    "ln_power_ratio",
+    "ln_visible_front_ratio",
+    "war_duration_norm",
+    "net_cities_captured_norm",
+    "own_threatened_city_share",
+    "target_damaged_city_prox",
+    "own_siege_on_front",
+    "own_amenity_strain",
+    "own_other_major_wars",
+    "own_cities_norm",
+    "tech_lead",
+    "score_ratio_ln",
+    "is_peaceful_victory_lane",
+    "is_domination_lane",
+    "has_incoming_peace_offer",
+    "incoming_net_gold_norm",
+    "ix_peaceful_lane_x_stall",
+    "ix_outgunned_or_multifront",
+)
+PEACE_TIMING_FEATURE_COUNT = len(PEACE_TIMING_FEATURE_NAMES)
+
 DOMAIN_SPECS: dict[str, dict[str, object]] = {
     "city-site": {
         "corpus_schema": CITY_SITE_CORPUS_SCHEMA,
@@ -218,6 +244,13 @@ DOMAIN_SPECS: dict[str, dict[str, object]] = {
         "schema_v1": None,
         "schema_v2": WAR_DECISION_SCHEMA_V2,
         "feature_names": WAR_FEATURE_NAMES,
+        "heuristic_scale": 1.0,
+    },
+    "peace-timing": {
+        "corpus_schema": PEACE_TIMING_CORPUS_SCHEMA,
+        "schema_v1": None,
+        "schema_v2": PEACE_TIMING_SCHEMA_V2,
+        "feature_names": PEACE_TIMING_FEATURE_NAMES,
         "heuristic_scale": 1.0,
     },
 }

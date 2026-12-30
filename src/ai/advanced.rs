@@ -44,6 +44,7 @@ mod banked_settler_resumes;
 /// `besieged-capital-holds-the-chest`: see
 /// `advanced/besieged_capital_holds_the_chest.rs`.
 mod besieged_capital_holds_the_chest;
+mod big_table_opening;
 /// `bombed-city-raises-its-anti-air`: see
 /// `advanced/bombed_city_raises_its_anti_air.rs`.
 mod bombed_city_raises_its_anti_air;
@@ -10972,6 +10973,9 @@ mod launch_pad_holds_its_queue;
 /// `palace-makes-room-for-the-music`: see
 /// `advanced/palace_makes_room_for_the_music.rs`.
 mod palace_makes_room_for_the_music;
+/// The league's pantheon is the one the ground pays most. See
+/// `advanced/pantheon_by_the_land.rs`.
+mod pantheon_by_the_land;
 /// `parity-upgrades-before-it-buys`: see `advanced/parity_upgrades_before_it_buys.rs`.
 mod parity_upgrades_before_it_buys;
 /// `paused-district-finishes`: a foundation the host quotes at two turns or

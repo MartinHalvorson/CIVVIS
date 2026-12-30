@@ -542,7 +542,11 @@ impl AdvancedAi {
             if Self::great_person_remedy_queued(g, pid, person) {
                 continue;
             }
-            if !reserved && self.great_person_housing_reserve(g, pid, plan, person, false) {
+            let skip_build = self.skip_off_lane_cultural_housing_build(g, pid, plan, person);
+            if !reserved
+                && !skip_build
+                && self.great_person_housing_reserve(g, pid, plan, person, false)
+            {
                 changed = true;
                 reserved = true;
                 continue;
@@ -552,7 +556,9 @@ impl AdvancedAi {
             if person.due && person.work().is_some() {
                 if self.great_person_housing_sale(g, pid, plan, person) > 0 {
                     changed = true;
-                } else if !reserved && self.great_person_housing_reserve(g, pid, plan, person, true)
+                } else if !reserved
+                    && !skip_build
+                    && self.great_person_housing_reserve(g, pid, plan, person, true)
                 {
                     changed = true;
                     reserved = true;
@@ -560,6 +566,36 @@ impl AdvancedAi {
             }
         }
         changed
+    }
+
+    /// On large No-Barbarians planning boards, non-Culture seats skip pausing
+    /// buildings or spending Industrial+/wartime/Space-Race city-turns building
+    /// cultural Great Work slot buildings or extra Theater Squares when no
+    /// rival is threatening a Culture victory (`culture_trade_threats` empty
+    /// and `culture_defense_urgency == 0.0`). Zero-turn duplicate Great Work
+    /// sales still run, and housing remains active whenever any rival threatens
+    /// a Culture victory so cultural Great People are never forfeited to a
+    /// snowballing Tourism rival.
+    fn skip_off_lane_cultural_housing_build(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+        person: &StuckGreatPerson,
+    ) -> bool {
+        if !self.large_no_barbarians_planning_game(g) || person.work().is_none() {
+            return false;
+        }
+        let playing_culture = self.active_victory_target(g) == Some(super::VictoryTarget::Culture)
+            || (self.active_victory_target(g).is_none()
+                && plan.strategy == super::GrandStrategy::Culture);
+        if playing_culture
+            || self.culture_defense_urgency(g, pid) > 0.0
+            || !self.culture_trade_threats(g, pid).is_empty()
+        {
+            return false;
+        }
+        g.world_era >= 4 || g.at_war_with_a_major(pid) || self.science_drive_active()
     }
 
     /// Reserve the city that finishes this class's remedy soonest: an idle
@@ -696,5 +732,72 @@ mod watched_class_tests {
             );
         }
         assert_eq!(classes.len(), WATCHED_CLASSES.len());
+    }
+
+    #[test]
+    fn large_nobarb_off_lane_skips_cultural_housing_builds_unless_culture_threat_exists() {
+        use super::{AdvancedAi, GreatPersonRemedy, StrategicPlan, StuckGreatPerson};
+        use crate::ai::advanced::{GrandStrategy, VictoryTarget};
+        use crate::game::{Game, GameOptions};
+        use std::sync::Arc;
+
+        let make_board = |barbarians: bool| {
+            let mut options = GameOptions::new(6, 76, 48, 71_315, 250, 0);
+            options.barbarians = barbarians;
+            let mut g = Game::new_with(options);
+            for other in 1..3 {
+                g.record_contact(0, other);
+            }
+            g.world_era = 4;
+            g
+        };
+
+        let mut g = make_board(false);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: 110,
+        };
+        let musician = StuckGreatPerson {
+            kind: "musician".into(),
+            remedy: GreatPersonRemedy::Slots("music", 2),
+            due: true,
+            turns_to_due: 0.0,
+        };
+        let scientist = StuckGreatPerson {
+            kind: "scientist".into(),
+            remedy: GreatPersonRemedy::District("campus"),
+            due: true,
+            turns_to_due: 0.0,
+        };
+
+        let sci = AdvancedAi::targeting(VictoryTarget::Science);
+        assert!(sci.skip_off_lane_cultural_housing_build(&g, 0, &plan, &musician));
+        assert!(!sci.skip_off_lane_cultural_housing_build(&g, 0, &plan, &scientist));
+
+        let cul = AdvancedAi::targeting(VictoryTarget::Culture);
+        assert!(!cul.skip_off_lane_cultural_housing_build(&g, 0, &plan, &musician));
+
+        let mut frozen = sci.clone();
+        frozen.set_rival_rules_frozen();
+        assert!(!frozen.skip_off_lane_cultural_housing_build(&g, 0, &plan, &musician));
+
+        let barb_board = make_board(true);
+        assert!(!sci.skip_off_lane_cultural_housing_build(&barb_board, 0, &plan, &musician));
+
+        // Even when our own domestic tourists (40) are far below 75% of the
+        // global bar (100), an active rival Culture threat (46/100 >= 45%)
+        // keeps cultural Great Person housing active so we never forfeit
+        // Great Artists/Musicians to the rival Culture leader.
+        let stats = Arc::make_mut(&mut g.observed_public_empire_stats);
+        stats.entry(0).or_default().domestic_tourists = Some(40);
+        stats.entry(2).or_default().domestic_tourists = Some(100);
+        stats.entry(1).or_default().foreign_tourists = Some(46);
+        assert_eq!(sci.culture_defense_urgency(&g, 0), 0.0);
+        assert!(!sci.culture_trade_threats(&g, 0).is_empty());
+        assert!(!sci.skip_off_lane_cultural_housing_build(&g, 0, &plan, &musician));
     }
 }

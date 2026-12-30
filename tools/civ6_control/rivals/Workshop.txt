@@ -56,4 +56,4 @@ Opponents think faster (especially on slowest late turns) and finish right after
 
 Public beta. Your subscription and saves carry over.
 
-Thanks to Smeagol136, Moniker and [url=https://civvis.ai/github/blob/main/CONTRIBUTING.md#acknowledgements]everyone whose reports improved CIVVIS[/url]. Tell us what you find in Discussions.
+Thanks to Smeagol136, Moniker and [url=https://civvis.ai/github/blob/main/CONTRIBUTING.md#acknowledgements]everyone whose reports improved CIVVIS[/url]. Report what you find in Discussions.

@@ -1,10 +1,13 @@
 # AI bonus levels for real CIVVIS Hot Seat games
 
 > **Playing in Civilization VI with the Steam Workshop mod?** You do **not**
-> need any command below. Subscribe to **CIVVIS AI fix**, pick your opponent
-> lineup under **Choose AI**, and set the opponent bonus tier in **Advanced
-> Setup → CIVVIS bonuses** (from no bonuses on Prince/Lv 4 up to Deity Lv 8 and
-> beyond to Lv 10). See the [Battle CIVVIS AI in Civ 6 bonus guide](https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels)
+> need any command below. Subscribe to **CIVVIS AI fix** (normal Civ VI rules —
+> no modded units or balance changes, 100% offline, not an LLM), pick your
+> opponent lineup under **Choose AI**, and set the opponent bonus tier in
+> **Advanced Setup → CIVVIS bonuses** (try **Lv 4 (Prince) - No bonuses** first
+> — CIVVIS is proven beating Lv 8 Deity with zero AI bonuses — or scale up to
+> Deity Lv 8 and beyond to Lv 10). See the
+> [Battle CIVVIS AI in Civ 6 bonus guide](https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels)
 > or [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md#choosing-an-ai-difficulty). The
 > sections below document the command-line flags used by maintainers and
 > automated test harnesses.
@@ -33,8 +36,8 @@ reattach the opening grants. Off is the default.
 
 ## In a Single Player game
 
-A game played through our own seat (`civ6_play.py`, the ranked-game harness) and a
-game whose computer players are ours (`civ6_solo.py`) can each use AI bonuses.
+A game played through CIVVIS's own seat (`civ6_play.py`, the ranked-game harness) and a
+game whose computer players are CIVVIS (`civ6_solo.py`) can each use AI bonuses.
 For new games, use the normal difficulty numbers from **1 (Settler)** through
 **8 (Deity)**. `--civvis-difficulty` sets the original human controller.
 `--ai-fix-difficulty` sets the Workshop opponents or the full engine seats
@@ -71,7 +74,7 @@ python3 tools/civ6_solo.py --seats 1,3 -- --rival-cheat-level 5
   records each engine seat's level and first turn with an applied CIVVIS
   order. Exit code 2 means a bonus or seat could not be verified, including
   a seat that never moved during a short continuation.
-- The original step numbers still work. `--cheat-level 0` leaves our seat alone,
+- The original step numbers still work. `--cheat-level 0` leaves the CIVVIS seat alone,
   1 means King, 4 means Deity and 5 or 6 extend beyond Deity. The original
   `--ai-fix-bonuses` accepts raises only. Use the new flags to select a lower level.
 - For `rhai` and `rhai-5`, `match` adds one estimated step on the
@@ -96,7 +99,7 @@ before anybody moves. The state export carries the chosen `bonus_difficulty` (1�
 (`[bonuses]` lines), and its summary keeps what was asked for beside what the game took
 (`ai_bonuses`). The game exports the board automatically for these checks.
 An incomplete placement, a script failure or a missing civilian grant for a city
-observed in our new game makes `took` false. A loaded game keeps its existing
+observed in the new game makes `took` false. A loaded game keeps its existing
 bonuses. If nearby tiles are full, the game remembers which Settlers and
 Builders still need space and retries on the founder's following turns.
 The check skips grants completed before the save and still flags an
@@ -192,19 +195,19 @@ the engine's valid-hex placement, with unplaced warriors deferred to a turn when
 the seat has a capital. The extra Settlers and Builders come as the game gives
 them to its own AI (`OnDistrictCreated`): one of each beside every city the seat
 founds, until it has had its level's number. A row raised past its difficulty
-has the first ones from the game, so ours come with the cities after those. A
+has the first ones from the game, so CIVVIS's come with the cities after those. A
 persisted level, city count and pending count prevent duplicate grants.
 
 Until 2026-12-24 the Settlers and Builders were clones of the first-city units of
 Fertility Rites and Religious Settlements. A clone attached before the seat has a
-city gives nothing: our Lv 9 seat of `solo-20261225T062443Z` founded its city on
+city gives nothing: the CIVVIS Lv 9 seat of `solo-20261225T062443Z` founded its city on
 turn 1 and got neither. Results from games before that date are of seats without
 them.
 
 ## The quick game: fair play by default
 
 The CIVVIS window's quick game (`civ6_hotseat.py --manual-lobby --front-lobby
---quick-game`) sets our single-player table (`QUICK_TABLE`: Small Continents,
+--quick-game`) sets CIVVIS's single-player table (`QUICK_TABLE`: Small Continents,
 six players, Online, Deity, no game modes) and stamps `CIVVIS_QUICK_TABLE`,
 but attaches **no AI cheats or difficulty bonuses** to CIVVIS seats by default
 (neither `CivvisHotseatHandicap.lua` nor `CivvisHotseatHandicap.sql` is
@@ -341,7 +344,7 @@ Single Player, Deity, Online, Small Continents, 14 turns each, Gathering Storm:
 
 | Seat | Yields in the city breakdown | "Combat Strength bonus due to difficulty" | Warriors on turn 1 | Extra units with its cities |
 | --- | --- | --- | ---: | --- |
-| Ours at Lv 9 | +48, +120 | +5 | 6 | Settler and Builder, Settler and Builder, Builder |
+| CIVVIS at Lv 9 | +48, +120 | +5 | 6 | Settler and Builder, Settler and Builder, Builder |
 | Computer player raised to Lv 9 | +48, +120 | +4 and +1 | 6 | the game's own, then a Builder with the third |
 | Computer player raised to Lv 10 | +56, +140 | +4 and +2 | 7 | the game's own, then a Settler and a Builder with the third |
 
@@ -353,5 +356,5 @@ Builder by turn 14.
 Its turn-4 autosave, reloaded (`bonus-reload-20261225T063803Z`), gave nothing twice and kept
 counting cities from the save.
 
-The base is one Warrior and one Settler. Our seat had 5 cities on turn 14 with the units
+The base is one Warrior and one Settler. The CIVVIS seat had 5 cities on turn 14 with the units
 that come with cities, and 2 in the run before they came.

@@ -181,7 +181,11 @@ function peril(player, plot, guarded, wary)
     local id, x, y, turn = player:GetID(), plot:GetX(), plot:GetY(), Game.GetCurrentGameTurn()
     local own = watch[id] or {last = {}}
     if own.turn ~= turn then
-        for key, foe in pairs(own.last) do if turn - foe.turn > 1 then own.last[key] = nil end end
+        if own.turn and turn < own.turn then
+            own.last = {}
+        else
+            for key, foe in pairs(own.last) do if turn - foe.turn > 1 then own.last[key] = nil end end
+        end
         own.turn, own.tiles, own.checked, watch[id] = turn, {}, {}, own
     end
     -- Each tile is already examined at most once this turn. A second
@@ -298,9 +302,11 @@ end
 -- `ready` are the Builders that still have moves this turn. Returns what each is to do: leave for a safer tile or walk toward
 -- the best one that is near (`steps`), improve a tile (`plot`, `build`), or both. `denied` are the tiles that the game did not
 -- let them improve a turn ago (Work.lua): nobody goes there for ten turns.
-local refused, aims, sent = {}, {}, {}
+local refused, aims, sent, crewTurn = {}, {}, {}, nil
 function crewOrders(id, ready, denied)
     local player, turn, orders, crew, sites, ways = Players[id], Game.GetCurrentGameTurn(), {}, {}, {}, {}
+    if crewTurn and turn < crewTurn then refused, aims, sent = {}, {}, {} end
+    crewTurn = turn
     if not eligible(player) then return orders end
     local closed, aimed, aim = refused[id] or {}, aims[id] or {}, {}
     local fled, flee = {}, behind(player)

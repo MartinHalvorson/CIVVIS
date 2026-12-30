@@ -200,10 +200,10 @@ fn without_the_unit_that_needs_it_the_deposit_is_not_wanted() {
 #[test]
 fn the_score_never_ranks_a_deposit_lower_and_leaves_other_work_alone() {
     let (g, _, here, far) = board((5, 5));
-    let wanted: BTreeSet<Name> = [crate::name!("iron")].into_iter().collect();
+    let wanted = |resource: &Name| *resource == crate::name!("iron");
     let two = BuilderTravel::in_turns(2.0);
     for distance in 0..12 {
-        let deposit = AdvancedAi::builder_job_score(&g, far, "mine", two, &wanted, 40.0, distance);
+        let deposit = AdvancedAi::builder_job_score(&g, far, "mine", two, wanted, 40.0, distance);
         assert!(deposit >= two.score(40.0, distance), "at {distance}");
         assert!(
             deposit >= BuilderTravel::LEGACY.score(40.0, distance),
@@ -214,19 +214,90 @@ fn the_score_never_ranks_a_deposit_lower_and_leaves_other_work_alone() {
     // the deposit, keeps the per-turn price.
     for improvement in ["farm", "mine"] {
         assert_eq!(
-            AdvancedAi::builder_job_score(&g, here, improvement, two, &wanted, 40.0, 7),
+            AdvancedAi::builder_job_score(&g, here, improvement, two, wanted, 40.0, 7),
             two.score(40.0, 7)
         );
     }
     assert_eq!(
-        AdvancedAi::builder_job_score(&g, far, "farm", two, &wanted, 40.0, 7),
+        AdvancedAi::builder_job_score(&g, far, "farm", two, wanted, 40.0, 7),
         two.score(40.0, 7)
     );
     // The untreated price is untouched.
     assert_eq!(
-        AdvancedAi::builder_job_score(&g, far, "mine", BuilderTravel::LEGACY, &wanted, 40.0, 7),
+        AdvancedAi::builder_job_score(&g, far, "mine", BuilderTravel::LEGACY, wanted, 40.0, 7),
         BuilderTravel::LEGACY.score(40.0, 7)
     );
+}
+
+#[test]
+fn a_search_checks_income_only_when_a_job_can_open_a_deposit() {
+    let (g, _, _, far) = board((5, 5));
+    let empty = g
+        .map
+        .tiles
+        .values()
+        .find(|t| t.resource.is_none())
+        .unwrap()
+        .pos;
+    let calls = std::cell::Cell::new(0);
+    let deposits = std::cell::LazyCell::new(|| {
+        calls.set(calls.get() + 1);
+        [crate::name!("iron")].into_iter().collect::<BTreeSet<_>>()
+    });
+    let two = BuilderTravel::in_turns(2.0);
+    let score = |pos, work, travel| {
+        AdvancedAi::builder_job_score(
+            &g,
+            pos,
+            work,
+            travel,
+            |resource| deposits.contains(resource),
+            40.0,
+            7,
+        )
+    };
+    let plain = two.score(40.0, 7);
+    let untreated = BuilderTravel::LEGACY.score(40.0, 7);
+    assert!(untreated > plain);
+    assert_eq!(score(empty, "mine", two), plain);
+    assert_eq!(score(far, "farm", two), plain);
+    assert_eq!(score(far, "mine", BuilderTravel::LEGACY), untreated);
+    assert_eq!(score(far, "mine", BuilderTravel::in_turns(8.0)), 40.0);
+    assert_eq!(calls.get(), 0);
+    assert_eq!(score(far, "mine", two), untreated);
+    assert_eq!(score(far, "mine", two), untreated);
+    assert_eq!(calls.get(), 1);
+}
+
+#[test]
+fn ordinary_resources_skip_the_survey_but_a_reclassified_fuel_still_counts() {
+    let (mut g, _, _, far) = board((5, 5));
+    let two = BuilderTravel::in_turns(2.0);
+    g.map.tiles.get_mut(&far).unwrap().resource = Some(crate::name!("wheat"));
+    assert!(g.rules.improvements["farm"]
+        .resources
+        .contains(&crate::name!("wheat")));
+    let farm = AdvancedAi::builder_job_score(
+        &g,
+        far,
+        "farm",
+        two,
+        |_| panic!("Wheat cannot need strategic income"),
+        40.0,
+        7,
+    );
+    assert_eq!(farm, two.score(40.0, 7));
+
+    let oil = g.edit_rules().resources.get_mut("oil").unwrap();
+    oil.class = "bonus".to_string();
+    oil.tech = Some(crate::name!("mining"));
+    g.map.tiles.get_mut(&far).unwrap().resource = Some(crate::name!("oil"));
+    let science = controller(VictoryTarget::Science, true);
+    let wanted = science.builder_wanted_deposits(&g, 0);
+    assert!(wanted.contains(&crate::name!("oil")));
+    let well =
+        AdvancedAi::builder_job_score(&g, far, "oil_well", two, |r| wanted.contains(r), 40.0, 7);
+    assert_eq!(well, BuilderTravel::LEGACY.score(40.0, 7));
 }
 
 #[test]

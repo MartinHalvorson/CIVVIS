@@ -1295,7 +1295,7 @@ authorizes changing the standalone Advanced default.
 ## 2026-08-25 — the opening the recorded games actually win from
 
 Every study above asks whether a *better* opening exists. This one asks a
-blunter question of the recorded corpus: **what do the games we win have in
+blunter question of the recorded corpus: **what do the games CIVVIS wins have in
 common at turn 60?** Read with `tools/civ6_run_report.py --aggregate` over
 `~/civvis-civ6-runs/control`, 218 completed live runs, 9 of them won:
 

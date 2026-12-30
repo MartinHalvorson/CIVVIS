@@ -211,11 +211,11 @@ def opponent(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--map", required=True, choices=sorted(MAPS))
-    parser.add_argument("--slot", type=int, default=0, help="our seat, from 0 to 9")
+    parser.add_argument("--slot", type=int, default=0, help="the CIVVIS seat, from 0 to 9")
     parser.add_argument("--known", action="append", type=opponent, default=[], metavar="SLOT=LEADER_ID",
                         help="fix a public opponent pick, repeat for more")
     parser.add_argument("--pool", action="append", help="eligible lobby leader before picks, repeat to list")
-    parser.add_argument("--offer", action="append", help="leader offered to our seat, repeat to list")
+    parser.add_argument("--offer", action="append", help="leader offered to the CIVVIS seat, repeat to list")
     parser.add_argument("--ban", action="append", default=[], help="leader or civilization ban, repeat to list")
     parser.add_argument("--variants", action="store_true", help="permit different leaders of the same civilization")
     parser.add_argument("--leaders", action="store_true", help="only print a ten-player CSV practice roster")

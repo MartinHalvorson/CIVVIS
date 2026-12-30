@@ -816,6 +816,92 @@ class TrainDecisionRankerTests(unittest.TestCase):
             self.assertEqual(artifact["horizon_turns"], 25)
             self.assertGreater(artifact["weights"][15], 0.3)
 
+    def test_peace_timing_trains_and_validates_disjoint_split(self):
+        rng = random.Random(2026)
+        true_w = [0.0] * tdr.PEACE_TIMING_FEATURE_COUNT
+        true_w[0] = -1.2  # baseline preference for finishing active war unless conditions warrant peace
+        true_w[18] = 1.5  # ix_peaceful_lane_x_stall favors peace
+        true_w[19] = 1.2  # ix_outgunned_or_multifront favors peace
+        true_w[7] = -1.6  # target_damaged_city_prox favors continuing active siege
+
+        def write_corpus(path: Path, seeds: range) -> None:
+            with path.open("w", encoding="utf-8") as handle:
+                for map_seed in seeds:
+                    for turn in (65, 110):
+                        cont_feats = [0.0] * tdr.PEACE_TIMING_FEATURE_COUNT
+                        cont_feats[1] = 1.0
+                        peace_feats = [
+                            rng.uniform(-0.8, 0.8)
+                            for _ in range(tdr.PEACE_TIMING_FEATURE_COUNT)
+                        ]
+                        peace_feats[0] = 1.0
+                        peace_feats[1] = 0.0
+                        peace_feats[7] = rng.uniform(0.0, 1.0)
+                        peace_feats[18] = rng.uniform(0.0, 1.5)
+                        peace_feats[19] = rng.uniform(0.0, 1.5)
+                        cont_payoff = 0.55 + rng.gauss(0.0, 0.04)
+                        linear = sum(w * x for w, x in zip(true_w, peace_feats))
+                        peace_payoff = 0.55 + 0.28 * linear + rng.gauss(0.0, 0.04)
+                        record = {
+                            "schema": tdr.PEACE_TIMING_CORPUS_SCHEMA,
+                            "profile": "rhai-5-live",
+                            "seed": map_seed,
+                            "turn": turn,
+                            "own_cities": 5,
+                            "scripted_target": 1,
+                            "horizon": 40,
+                            "feature_names": list(tdr.PEACE_TIMING_FEATURE_NAMES),
+                            "candidates": [
+                                {
+                                    "action": "continue_war:1",
+                                    "target_pid": 1,
+                                    "role": "expert_continue",
+                                    "heuristic_score": 1.0,
+                                    "features": cont_feats,
+                                    "survived": True,
+                                    "payoff": cont_payoff,
+                                },
+                                {
+                                    "action": "make_peace:1",
+                                    "target_pid": 1,
+                                    "role": "peace_offer",
+                                    "heuristic_score": 0.0,
+                                    "features": peace_feats,
+                                    "survived": True,
+                                    "payoff": peace_payoff,
+                                },
+                            ],
+                        }
+                        handle.write(json.dumps(record) + "\n")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tr = root / "peace_tr.jsonl"
+            va = root / "peace_va.jsonl"
+            out = root / "peace_ranker.json"
+            write_corpus(tr, range(30000, 30055))
+            write_corpus(va, range(31000, 31025))
+            rc = tdr.main(
+                [
+                    "--domain",
+                    "peace-timing",
+                    "--train-data",
+                    str(tr),
+                    "--val-data",
+                    str(va),
+                    "--out",
+                    str(out),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            artifact = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(artifact["schema"], tdr.PEACE_TIMING_SCHEMA_V2)
+            self.assertEqual(
+                artifact["feature_names"], list(tdr.PEACE_TIMING_FEATURE_NAMES)
+            )
+            self.assertGreater(artifact["weights"][18], 0.25)
+            self.assertLess(artifact["weights"][7], -0.20)
+
 
 if __name__ == "__main__":
     unittest.main()
