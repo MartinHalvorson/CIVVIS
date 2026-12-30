@@ -13267,11 +13267,10 @@ const WORLDSEND_STYLE = `
   #worldsend .we-at { padding: 0 5px; line-height: 1.2; }
   #worldsend .we-none { color: var(--faint, #82958e); }
   @media (max-height: 500px) {
-    #worldsend.is-folded { top: auto; bottom: 66px; max-height: none; }
-    #worldsend:not(.is-folded) { top: calc(var(--dbg-top, 0px) + 8px); max-height: calc(100vh - var(--dbg-top, 0px) - 74px); }
-  }
-  @media (max-height: 480px) {
-    html.worldsend:has(#worldsend:not(.is-folded)) #modeline { visibility: hidden; }
+    body:not(.playing-solo) #worldsend.is-folded { top: auto; bottom: 66px; max-height: none; }
+    body:not(.playing-solo) #worldsend:not(.is-folded) { top: calc(var(--dbg-top, 0px) + 8px); max-height: calc(100vh - var(--dbg-top, 0px) - 74px); }
+    body.playing-solo #worldsend:not(.is-folded) { max-height: calc(100vh - var(--we-top, 10px) - 62px); }
+    html.worldsend:has(#worldsend:not([hidden])) #modeline { visibility: hidden; }
   }
   @media (pointer: coarse) {
     #worldsend button { min-height: 36px; min-width: 36px; padding: 4px 10px; box-sizing: border-box; }
@@ -13359,7 +13358,7 @@ function worldsendPlace() {
   if (panel.style.getPropertyValue("--we-left") !== nextLeft) panel.style.setProperty("--we-left", nextLeft);
   if (panel.style.getPropertyValue("--we-top") !== nextTop) panel.style.setProperty("--we-top", nextTop);
   if (panel.style.getPropertyValue("--we-room") !== nextRoom) panel.style.setProperty("--we-room", nextRoom);
-  const shortWin = innerHeight <= 500;
+  const shortWin = innerHeight <= 500 && !document.body.classList.contains("playing-solo");
   const effTop = shortWin ? (worldsend.folded ? innerHeight - 122 : (area ? area.top : 0) + 8) : top + 10;
   const effBot = shortWin ? innerHeight - 66 : (worldsend.folded ? effTop + 56 : Math.min(innerHeight - 62, effTop + 260));
   const coversMini = Boolean(chart && chart.height && chart.left < right && chart.right > left && chart.top < effBot && chart.bottom > effTop);
