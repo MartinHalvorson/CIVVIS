@@ -313,6 +313,19 @@ impl AdvancedAi {
             if g.apply(pid, &Action::Move { unit: uid, to }).is_err() {
                 break;
             }
+            // The regular search can reject this site on the very next pass and walk
+            // straight back (Series 5 Game 6, Georgia). Give its reversal check the
+            // step we took here. Leave other routes and wartime retreats open.
+            if g.host_observed.contains(&at)
+                && g.barb_pid.is_none()
+                && self
+                    .settler_dead_sites
+                    .get(&uid)
+                    .is_some_and(|sites| sites.contains_key(&site))
+                && !g.at_war_with_a_major(pid)
+            {
+                self.base.record_path_step(g, uid, at);
+            }
             walked = true;
         }
         walked.then_some(true)

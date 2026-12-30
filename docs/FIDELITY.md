@@ -11191,6 +11191,10 @@ player must still gain by it. What it is worth to the person is for them to say.
 A computer player that sits in for the person, as in Auto-play, answers by the engine's
 price as before.
 
+The same holds for a trade the person proposes (2026-12-30): it was refused unless the
+engine found that they gain by it, so a rival's only Iron could be had for no sum. Now the
+rival alone has to gain. Quick Deals lists every good of every rival at the least it takes.
+
 🟡 A person cannot change the terms of an offer and send it back.
 
 **A rival lets turns pass between its offers to a person.** `GlobalParameters.xml` has
