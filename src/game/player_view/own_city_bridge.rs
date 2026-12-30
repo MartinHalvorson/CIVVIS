@@ -168,6 +168,9 @@ impl<'a> OwnCityBridge<'a> {
                 same(index)
                     && beside[index].as_slice().iter().all(|&n| same(n as usize))
                     && !self.reached_by_an_unshared_temple(*at, &tiles[index])
+                    && !(tiles[index].improvement == Some(crate::name!("ice_hockey_rink"))
+                        && (beside[index].as_slice().iter())
+                            .any(|&n| self.may_hold_an_unseen_stadium(&tiles[n as usize])))
             })
         };
         city.owned_tiles.iter().all(&mut same_land)
@@ -194,10 +197,18 @@ impl<'a> OwnCityBridge<'a> {
     /// Whether another player's Encampment stands on `tile` and may pay the plots
     /// beside it.
     fn pays_by_unseen_buildings(&self, tile: &crate::world::Tile) -> bool {
-        self.encampments_pay
-            && (tile.district).is_some_and(|district| {
-                (self.board).district_is_family(district, crate::name!("encampment"))
-            })
+        self.encampments_pay && self.is_anothers(tile, crate::name!("encampment"))
+    }
+
+    /// A Stadium pays the Ice Hockey Rinks beside it, and the view knows of no
+    /// other player's.
+    fn may_hold_an_unseen_stadium(&self, tile: &crate::world::Tile) -> bool {
+        self.is_anothers(tile, crate::name!("entertainment_complex"))
+    }
+
+    /// Whether another player's district of this family stands on `tile`.
+    fn is_anothers(&self, tile: &crate::world::Tile, family: Name) -> bool {
+        (tile.district).is_some_and(|district| self.board.district_is_family(district, family))
             && tile
                 .owner_city
                 .and_then(|cid| self.board.cities.owner_of(cid))

@@ -199,3 +199,52 @@ fn a_city_whose_luxuries_were_not_known_is_not_one_without_any() {
     g.store_own_city_cache(0, stamps, &[(home, signature)], None, &[home], &[yields]);
     assert_eq!(kept(&g).1 .2, None);
 }
+
+/// Map 20261230183 of the rule checker: a city-state had an Ice Hockey Rink, and Canada
+/// finished a Stadium beside it.
+#[test]
+fn a_view_pays_a_rink_for_the_stadium_another_empire_finishes_beside_it() {
+    let (mut g, home, away, _) = board();
+    g.players[0].civ = "Canada".to_string();
+    let (center, plots) = (g.cities[&away].pos, g.cities[&away].owned_tiles.clone());
+    for plot in plots.iter().filter(|&&plot| plot != center) {
+        let mut land = crate::world::Tile::new(*plot);
+        land.terrain = crate::name!("grassland");
+        land.owner_city = Some(away);
+        *g.map.tiles.get_mut(plot).unwrap() = land;
+    }
+    let rink = *plots.iter().find(|&&plot| plot != center).unwrap();
+    g.map.tiles.get_mut(&rink).unwrap().improvement = Some(crate::name!("ice_hockey_rink"));
+    g.cities.get_mut(&away).unwrap().pop = plots.len() as i32;
+    let complex = (g.nbrs(rink).into_iter()).find(|&at| at != center).unwrap();
+    let tile = g.map.tiles.get_mut(&complex).unwrap();
+    tile.owner_city = Some(home);
+    tile.district = Some(crate::name!("entertainment_complex"));
+    g.cities
+        .get_mut(&away)
+        .unwrap()
+        .owned_tiles
+        .retain(|&at| at != complex);
+    let city = g.cities.get_mut(&home).unwrap();
+    city.owned_tiles.push(complex);
+    (city.districts).insert(crate::name!("entertainment_complex"), complex);
+    city.buildings.push(crate::name!("arena"));
+    city.buildings.push(crate::name!("zoo"));
+    let kept = |g: &Game| {
+        g.player_decision_view(0);
+        let rates = g.query_memo.public_city_rates.borrow();
+        rates.entries[1].as_ref().unwrap().per_city[0].3
+    };
+    let before = kept(&g);
+    assert_eq!(before, fresh(&g, away));
+
+    let stadium = crate::name!("stadium");
+    g.cities.get_mut(&home).unwrap().buildings.push(stadium);
+    let paid = kept(&g);
+    assert!(paid.culture > before.culture, "{paid:?} {before:?}");
+    assert_eq!(paid, fresh(&g, away));
+
+    let city = g.cities.get_mut(&home).unwrap();
+    city.pillaged_buildings.insert(stadium);
+    assert_eq!(kept(&g), before, "a pillaged Stadium pays nothing");
+}

@@ -1851,10 +1851,31 @@ impl Game {
         }
         h.usize(self.game_modes.len());
         h.bool(self.game_mode("monopolies"));
+        if self.players.iter().any(|p| p.civ == "Canada") {
+            self.stamp_stadiums_beside_rinks(&mut h);
+        }
         if fallout_active {
             h.u64(u64::from(self.turn));
         }
         h.finish()
+    }
+
+    /// An Ice Hockey Rink is paid for a Stadium beside it, whoever holds either.
+    /// Finishing one writes no tile and nothing of the empire that has the rink.
+    fn stamp_stadiums_beside_rinks(&self, h: &mut StampMix) {
+        let rink = Some(crate::name!("ice_hockey_rink"));
+        let beside_a_rink =
+            |at: &Pos| (self.nbrs(*at).iter()).any(|n| self.map.tiles[n].improvement == rink);
+        for city in self.cities.values() {
+            if self.city_has_active_building_family(city, crate::name!("stadium"))
+                && city.districts.0.iter().any(|(district, plots)| {
+                    self.district_is_family(*district, crate::name!("entertainment_complex"))
+                        && plots.iter().any(beside_a_rink)
+                })
+            {
+                h.u64(u64::from(city.id));
+            }
+        }
     }
 
     fn hash_player_gov_and_policies(&self, h: &mut StampMix, pid: usize) {
