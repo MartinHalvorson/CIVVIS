@@ -438,11 +438,18 @@ pub(super) fn apply_player_religion(
     }
 
     let mut local = Vec::new();
+    let mut unmapped_religion_beliefs = 0usize;
+    let mut seen_unmapped_beliefs = std::collections::BTreeSet::new();
     for civ6 in &state.religion_beliefs {
         match civvis_belief_name(&game.rules, civ6) {
             Some(name) if !local.contains(&name) => local.push(name),
             Some(_) => {}
             None => {
+                if state.pantheon.as_deref() != Some(civ6.as_str())
+                    && seen_unmapped_beliefs.insert(civ6.as_str())
+                {
+                    unmapped_religion_beliefs += 1;
+                }
                 let gap = format!("{civ6}:belief");
                 if !unmapped.contains(&gap) {
                     unmapped.push(gap);
@@ -451,6 +458,7 @@ pub(super) fn apply_player_religion(
         }
     }
     game.players[0].religion_beliefs = local.iter().map(|belief| Name::new(belief)).collect();
+    game.players[0].host_unmapped_religion_beliefs = unmapped_religion_beliefs;
 
     // With the host's per-religion list, every religion's beliefs sit on its
     // founder's seat and nowhere else: a city following Catholicism then reads

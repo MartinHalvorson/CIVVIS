@@ -17,7 +17,8 @@
 //! **Beside any named player nobody free plays for Culture** (2026-12-30). The named
 //! ones go to war with whoever leads that race (`culture_leader_war.rs`), and a free
 //! seat on it lost what they saved. It plays for Diplomacy instead, whoever else
-//! does. A table of free seats splits the races as before.
+//! does, and for Science where Diplomacy is closed. A table of free seats splits the
+//! races as before.
 //!
 //! **In a person's chair** a free seat plays for Diplomacy. The others there are
 //! computers with the level's bonuses, and the split dealt it a race by the number
@@ -55,10 +56,14 @@ impl AdvancedAi {
         pid: usize,
         majors: usize,
     ) -> Option<VictoryTarget> {
-        use VictoryTarget::{Culture, Diplomacy, Religion};
+        use VictoryTarget::{Culture, Diplomacy, Religion, Science};
         let rules = &g.victory_conditions;
         if !rules.diplomatic {
-            return None;
+            return (rules.science
+                && !g.is_human_seat(pid)
+                && self.leaves_the_culture_race(pid)
+                && Self::split_opening(g, pid, majors) == Some(Culture))
+            .then_some(Science);
         }
         if g.is_human_seat(pid) {
             return (!self.is_played_for(pid, Diplomacy)).then_some(Diplomacy);

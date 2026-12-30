@@ -1513,6 +1513,28 @@ one dealt Religion, which open alike, end differently on 35 of the 150 maps.
 Religion and Diplomacy do on 24. What separates two victories on one map is
 no larger than what separates two plays of the same one.
 
+### Below Deity Religion is still the best opening (2026-12-30)
+
+Our seat dealt each victory on the same maps, six players, no bonus of its own
+(`ffd5c827e5`). With Diplomacy closed, 150 maps a cell (seeds from 961000000):
+
+| Difficulty | Firaxis rivals, Religion and Science | RHAI rivals, Religion and Science |
+|---|---:|---:|
+| King | **146** and 135 | **93** and 67 |
+| Emperor | **129** and 81 | **26** and 17 |
+| Immortal | **96** and 30 | **11** and 3 |
+
+With every victory open, 100 maps a cell (seeds from 962000000):
+
+| Difficulty | Firaxis rivals: Religion, Diplomacy, Science | RHAI rivals: the same |
+|---|---:|---:|
+| King | 100, 100, 100 | 92, 86, 92 |
+| Emperor | 99, 99, 99 | 69, 68, 64 |
+| Immortal | 92, 95, 95 | **53**, 41, 38 |
+
+So a live seat keeps opening on Religion in both lobbies. The Science opening
+below is for the lobby with Religion closed as well.
+
 ### With Religion and Diplomacy closed a live seat above Prince opens on Science (2026-12-30)
 
 This replaces the Culture opening of 2026-12-24, below. A free seat without a
@@ -2403,6 +2425,22 @@ those 750 games where it decided 358.
 On maps used before, waiting with the war until half of the race, or refusing pacts alone,
 held the Culture seat to 109 of 400 games; both together held it to 29, and neither to 165.
 Live seats, the Workshop's rivals, teams and duels play as before.
+
+**With Diplomacy closed that free seat plays for Science** (2026-12-30). The games above had
+every victory open. Without a World Congress the free seat stayed on Culture and was fought
+for it. Games it won in mixed tables at Prince, on the same maps, not used before:
+
+| Closed | Players | Maps | Before the war rule | On Culture with it | On Science with it |
+|---|---:|---:|---:|---:|---:|
+| Diplomacy | 4 | 300 | 60 | 46 | 88 |
+| Diplomacy | 6 | 150 | 22 | 16 | 48 |
+| Diplomacy and Religion | 4 | 300 | 66 | 55 | 89 |
+| Diplomacy and Religion | 6 | 150 | 27 | 18 | 46 |
+
+Culture seats won 184 of those 900 games before and 84 now, and games end 7 turns later than
+before the war rule. Tables of three and eight were only probed, with a trial build on 120
+and 60 maps for each lobby: with the war rule the free seat won 39 of 240 and 20 of 120 games
+on Culture, 58 and 45 on Science.
 
 ### The leader of the World Congress outbids, and a table stops only a runaway one (2026-12-26)
 
