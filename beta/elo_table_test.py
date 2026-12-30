@@ -702,7 +702,7 @@ class Drawn(unittest.TestCase):
             self.assertIn(former, guide_text)
         table_js = (BETA / "scoreboard" / "table.js").read_text(encoding="utf-8")
         self.assertIn("tally: ", table_js)
-        self.assertIn("ScoreToSettle", table_js)
+        self.assertIn("RunUpTheScore", table_js)
         self.assertIn("Scale of Cheating 0 (none)", read["titles"][3][2])
         self.assertIn("Real Strategy v2.3.1 makes no AI-only rules changes", read["titles"][3][2])
         # No star is no bonus: the cell says "(none)", a little faint
