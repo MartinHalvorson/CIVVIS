@@ -1063,7 +1063,7 @@
     <section class="civ-steps civ-levers" id="civ-levers" aria-labelledby="civ-levers-title" hidden>
       <h2 class="civ-steps-title" id="civ-levers-title">Biggest levers</h2>
       <p class="rank-sub"><b class="civ-says" id="civ-levers-say"></b> <span><span id="civ-levers-level"></span> games. Bars show the 95% range for the difference in win rate between similar games. Other factors may explain the gap. <a href="../unreviewed-gen-ai-charts/#civ-adding">See how we test this in self-play.</a></span></p>
-      <div class="civ-lever is-head" aria-hidden="true"><span></span><span class="civ-lever-axis" id="civ-levers-axis"></span><span>Points</span><span>Last 2 weeks</span></div>
+      <div class="civ-lever is-head" aria-hidden="true"><span></span><span class="civ-lever-axis" id="civ-levers-axis"></span><span title="Percentage-point win rate lead for games reaching this milestone over similar games that did not">Points</span><span title="Weekly trend sparkline and share of games reaching this milestone in the last 14 days">Last 2 weeks</span></div>
       <ol class="civ-steps-list" id="civ-levers-list"></ol>
       <details class="fine">
         <summary>How it is counted</summary>
@@ -1890,11 +1890,20 @@
         const high = Math.max(...top.map(({ lead }) => lead.value + lead.half)) + 1, at = (v) => (100 * v / high).toFixed(2) + "%";
         const signed = (v) => "+" + Math.round(v);
         // Whether it has been had more or less often lately than before, the
-        // games of the same aim against the same rival compared.
-        const moved = ({ change }) => {
+        // games of the same aim against the same rival compared. When a shift
+        // in the mix of opponents or rules moves the unstratified share the
+        // opposite way (Simpson’s paradox), say so plainly instead of writing
+        // e.g. "29% of recent games, up from 34%".
+        const moved = ({ change, now }) => {
           if (!change) return "";
-          const before = pct(change.sides[1][1] / change.sides[1][0]);
-          return change.value > change.half ? ", up from " + before : change.value < -change.half ? ", down from " + before : ", no clear change from " + before + " earlier";
+          const rawBefore = change.sides[1][1] / change.sides[1][0], before = pct(rawBefore);
+          const up = change.value > change.half, down = change.value < -change.half;
+          if (!up && !down) return ", no clear change from " + before + " earlier";
+          if (now !== null && (up ? now > rawBefore : now < rawBefore) && pct(now) !== before) {
+            return (up ? ", up from " : ", down from ") + before;
+          }
+          const pts = Math.max(1, Math.round(Math.abs(change.value)));
+          return (up ? ", up " : ", down ") + pts + (pts === 1 ? " point" : " points") + " among similar games (" + before + " overall earlier)";
         };
         // What is left of a lead among games of as many cities.
         const evenly = ({ even }) => !even ? "" : even.value > even.half ? Math.round(even.value) + " at the same number of cities" : "no clear lead at the same number of cities";
