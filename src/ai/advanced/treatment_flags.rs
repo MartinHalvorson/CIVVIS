@@ -2252,6 +2252,12 @@ impl AdvancedAi {
         /// Opt-in gene `converter-gets-no-pact`; see
         /// [`Self::faith_is_on_the_march`].
         converter_gets_no_pact => enable_converter_gets_no_pact, disable_converter_gets_no_pact;
+        /// Opt-in gene `converter-gets-no-pact-2`; see
+        /// [`Self::faith_holds_fifths`].
+        converter_gets_no_pact_2 => enable_converter_gets_no_pact_2, disable_converter_gets_no_pact_2;
+        /// Opt-in gene `converter-gets-no-pact-3`; see
+        /// [`Self::faith_holds_fifths`].
+        converter_gets_no_pact_3 => enable_converter_gets_no_pact_3, disable_converter_gets_no_pact_3;
         /// Opt-in gene `counterweight-finishes-one-shrine`; see
         /// [`Self::counterweight_shrine_city`] and [`Self::counterweight_bank_held`].
         counterweight_finishes_one_shrine => enable_counterweight_finishes_one_shrine, disable_counterweight_finishes_one_shrine;

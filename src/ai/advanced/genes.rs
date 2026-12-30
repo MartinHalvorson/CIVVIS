@@ -2278,6 +2278,8 @@ pub const GENES: &[Gene] = &[
     // soldiers off its converters to the end. See
     // `advanced/faith_war_at_match_point_2.rs`, `faith_is_on_the_march`.
     Gene { tag: "converter-gets-no-pact", field: "converter_gets_no_pact", kind: Kind::OptIn, enable: AdvancedAi::enable_converter_gets_no_pact, disable: AdvancedAi::disable_converter_gets_no_pact },
+    Gene { tag: "converter-gets-no-pact-2", field: "converter_gets_no_pact_2", kind: Kind::OptIn, enable: AdvancedAi::enable_converter_gets_no_pact_2, disable: AdvancedAi::disable_converter_gets_no_pact_2 },
+    Gene { tag: "converter-gets-no-pact-3", field: "converter_gets_no_pact_3", kind: Kind::OptIn, enable: AdvancedAi::enable_converter_gets_no_pact_3, disable: AdvancedAi::disable_converter_gets_no_pact_3 },
     // `counterweight-finishes-one-shrine`: live Emperor G425 queued its one
     // Hindu city's Shrine 19 times (turns 86-92) while the siege reservation
     // replaced it with a Trebuchet each turn, started Holy Sites in five

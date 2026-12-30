@@ -7002,6 +7002,11 @@ pub struct AdvancedAi {
     /// whose faith already holds a third civilization or leans on a city of
     /// ours. See `advanced/faith_war_at_match_point_2.rs`. Off by default.
     converter_gets_no_pact: bool,
+    /// `converter-gets-no-pact-2`: the same once the faith holds two fifths
+    /// of the other majors. Off by default.
+    converter_gets_no_pact_2: bool,
+    /// `converter-gets-no-pact-3`: the same at three fifths. Off by default.
+    converter_gets_no_pact_3: bool,
     /// `luxury-buy-asks`: the live bridge asks peaceful rivals for a luxury
     /// copy (`append_luxury_buy_order` in `civvis_orders`), as many of them
     /// as the Amenity shortage wants.
