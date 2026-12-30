@@ -119,6 +119,8 @@ class WorkshopGalleryTest(unittest.TestCase):
         for phrase in (
             "Tested in Our Simulator",
             "Verified in Real Civ VI",
+            "Beats Lv 8 Deity (0% Bonuses)",
+            "Zero-bonus CIVVIS beats Lv 8 Deity Firaxis AI",
             "RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+",
             "Try Live in Browser",
             "AI Debugger",

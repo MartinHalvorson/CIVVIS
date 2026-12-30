@@ -152,9 +152,11 @@ function CivvisVSyncAB.log(kind, fields)
 	-- The person-facing install writes nothing without a live harness.
 	if not CivvisHarness.live() then return; end
 	pcall(function()
-		Automation.Log("CIVVISJSON " .. string.format(
+		local line = "CIVVISJSON " .. string.format(
 			'{"ctx":"heartbeat","kind":"%s","run":"%s",%s}\n',
-			kind, tostring(cfg.RunTag or "unset"), fields));
+			kind, tostring(cfg.RunTag or "unset"), fields);
+		if line:find("%", 1, true) then line = line:gsub("%%", "\\u0025"); end
+		Automation.Log(line);
 	end);
 end
 function CivvisVSyncAB.frame(dt)
@@ -542,7 +544,7 @@ function CivvisSeatWatch.field(value)
 	if type(value) == "boolean" then return tostring(value); end
 	if type(value) == "number" and value == value then return string.format("%.14g", value); end
 	if type(value) == "string" then
-		return '"' .. value:gsub('[%c"\\]', "_") .. '"';
+		return '"' .. value:gsub('[%z\1-\31"\\]', "_") .. '"';
 	end
 	return "null";
 end

@@ -73,7 +73,7 @@ function CivvisWatch.field(value)
 		return "[" .. table.concat(parts, ",") .. "]";
 	end
 	if value == nil then return "null"; end
-	local text = tostring(value):gsub('\\', '\\\\'):gsub('"', '\\"'):gsub("%c", " ");
+	local text = tostring(value):gsub('\\', '\\\\'):gsub('"', '\\"'):gsub("[%z\1-\31]", " ");
 	return '"' .. text .. '"';
 end
 
@@ -88,7 +88,9 @@ function CivvisWatch.report(kind, fields)
 			parts[#parts + 1] = string.format('"%s":%s', pair[1], W.field(pair[2]));
 		end
 	end
-	pcall(function() Automation.Log(PREFIX .. "{" .. table.concat(parts, ",") .. "}"); end);
+	local line = PREFIX .. "{" .. table.concat(parts, ",") .. "}";
+	if line:find("%", 1, true) then line = line:gsub("%%", "\\u0025"); end
+	pcall(function() Automation.Log(line); end);
 	-- The game holds its latest record back until another arrives (the cover's
 	-- `cover_flush`): this one releases it.
 	pcall(function()

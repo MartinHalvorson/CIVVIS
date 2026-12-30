@@ -2022,6 +2022,7 @@ local function rivals()
 		end
 	end
 	if not confirmed then return; end
+	X.CivvisSoloPerson = me;
 	for _, id in ipairs(order) do
 		if PlayerConfigurations[id]:GetSlotStatus() == SlotStatus.SS_TAKEN then
 			X.CivvisSoloMark(id, false);

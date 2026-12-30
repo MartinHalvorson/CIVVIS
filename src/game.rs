@@ -2549,7 +2549,8 @@ struct KeptThreatReach {
     /// `u`, then the unit linked to it if any, as the flood read them.
     movers: Vec<Arc<Unit>>,
     /// Every tile index within two of `u`'s tile or of a tile the flood
-    /// reached, stored as dense `TileGrid` indices (valid under the matching
+    /// reached, or at the far end of a trip through the mountains from one,
+    /// stored as dense `TileGrid` indices (valid under the matching
     /// `ThreatReachStamp::tiles` epoch/chain).
     region: Box<[u32]>,
     /// The occupants of `region`, tile by tile in its order.
