@@ -1253,6 +1253,25 @@ fn large_no_barbarians_culture_defense_wakes_early_in_stock_and_bbg_with_parity(
         0.0
     );
 
+    // 1b. Renaissance BBG at >= 30% pressure & >= 12 foreign tourists wakes
+    //     domestic-bar defense strictly for bar-holding seats (>= 75% bar),
+    //     leaving trade denial, route redirection, non-bar seats, stock GS,
+    //     Barbarian-active boards, and frozen rivals untouched.
+    let bbg_ren_bar = make_board(true, false, 3, 80, 32);
+    assert!(sci.culture_defense_urgency(&bbg_ren_bar, 0) >= 0.30);
+    assert!(sci.culture_trade_threats(&bbg_ren_bar, 0).is_empty());
+    assert_eq!(
+        sci.culture_route_bonus(&bbg_ren_bar, 0, 1, GrandStrategy::Science),
+        0.0
+    );
+    let bbg_ren_non_bar = make_board(true, false, 3, 68, 32);
+    assert_eq!(sci.culture_defense_urgency(&bbg_ren_non_bar, 0), 0.0);
+    let stock_ren_bar = make_board(false, false, 3, 80, 32);
+    assert_eq!(sci.culture_defense_urgency(&stock_ren_bar, 0), 0.0);
+    let bbg_ren_barbs = make_board(true, true, 3, 80, 32);
+    assert_eq!(sci.culture_defense_urgency(&bbg_ren_barbs, 0), 0.0);
+    assert_eq!(frozen.culture_defense_urgency(&bbg_ren_bar, 0), 0.0);
+
     // 2. Industrial+ at 46% pressure with >= 75% domestic share wakes trade
     //    denial, domestic urgency, and international trade-route redirection
     //    ahead of the stock 50% threshold in both BBG and stock GS.
