@@ -15,9 +15,12 @@ impl AdvancedAi {
     /// A Culture target does not start a space program for an idle person.
     /// An expedition already committed before a target switch still needs
     /// its existing research and acceleration support.
-    fn science_endgame_allowed(&self, g: &Game, pid: usize) -> bool {
+    pub(super) fn science_endgame_allowed(&self, g: &Game, pid: usize) -> bool {
         !self.space_race_excluded_for(g)
-            || (self.victory_target == Some(VictoryTarget::Culture)
+            || ((self.victory_target == Some(VictoryTarget::Culture)
+                || (self.large_no_barbarians_planning_game(g)
+                    && !self.lane_lost
+                    && self.victory_target == Some(VictoryTarget::Domination)))
                 && (g.players[pid]
                     .science_projects
                     .contains("exoplanet_expedition")
