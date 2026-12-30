@@ -78,7 +78,7 @@ everything back when the run ends, however it ends:
 
 - **The live game is held**, through the operator's own Pause
   (`tools/civ6_control/live_pause.py`). The harness waits until the game
-  reports it is held at our turn before any worker starts, and releases it
+  reports it is held at CIVVIS's turn before any worker starts, and releases it
   afterwards. A held game has no rival turn in flight, so nothing can stall. A
   pause somebody else set is left alone.
 - **The CPU-headroom guard is switched off** (`~/.civvis-headroom-off`). That

@@ -116,12 +116,12 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-carried">Does self-play predict Civilization VI?</a>', why)
         self.assertIn('id="civ-carried"', (BETA / "random.html").read_text(encoding="utf-8"))
         # And the same civs as rivals.
-        self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-beat">Which civs beat us?</a>', why)
+        self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-beat">Which civs beat CIVVIS?</a>', why)
         self.assertIn('id="civ-beat"', (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-road">Where games fall short of nine cities</a>', PAGE)
         self.assertIn('id="civ-road"', (BETA / "random.html").read_text(encoding="utf-8"))
         # The top lever is cities, a lead; the chart of what adding them does.
-        self.assertIn('Other factors may explain the gap. <a href="../unreviewed-gen-ai-charts/#civ-adding">See how we test this in self-play.</a>', PAGE)
+        self.assertIn('Other factors may explain the gap. <a href="../unreviewed-gen-ai-charts/#civ-adding">See how CIVVIS tests this in self-play.</a>', PAGE)
         self.assertIn('id="civ-adding"', (BETA / "random.html").read_text(encoding="utf-8"))
 
     def test_self_play_counts_the_games_its_seats_were_in(self):
@@ -2120,7 +2120,7 @@ class Drawn(unittest.TestCase):
             self.assertEqual(self.dev.evaluate("document.getElementById('civ-levers-say').textContent"),
                              "Nine cities by turn 100 — CIVVIS’s win rate was 24 percentage points higher in games that reached this milestone. CIVVIS reached it in 33% of recent games, down from 50%.")
             self.assertEqual(self.dev.evaluate("document.querySelector('#civ-levers .rank-sub > span').textContent"),
-                             "Lv 8 Deity games. Bars show the 95% range for the difference in win rate between similar games. Other factors may explain the gap. See how we test this in self-play.")
+                             "Lv 8 Deity games. Bars show the 95% range for the difference in win rate between similar games. Other factors may explain the gap. See how CIVVIS tests this in self-play.")
             levers_note = self.dev.evaluate("document.querySelector('#civ-levers details.fine').innerHTML")
             self.assertIn("zero-bonus CIVVIS", levers_note)
             self.assertIn("../../battle-civvis-ai-in-civ-6/#bonus-levels", levers_note)

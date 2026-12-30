@@ -42,13 +42,13 @@ roster can change start assignment even with the same map seed.
 | --- | --- |
 | `--map` | One of the nine [practice scripts](CPL_MAPS.md) or `highlands`. |
 | `--pool` | Repeat for every permitted leader before picks and bans. Defaults to the pinned [roster](../crates/civvis-rules/src/premier/roster.json). |
-| `--slot` | Our seat from 0 through 9. Defaults to 0. |
+| `--slot` | The CIVVIS seat, from 0 through 9. Defaults to 0. |
 | `--known` | Repeat `SLOT=LEADER_ID` for public opponents. Each keeps its slot. |
 | `--ban` | Repeat a `LEADER_…` or `CIVILIZATION_…` ID to remove that leader or all variants. |
-| `--offer` | Repeat for each choice our seat may take. Omitting this option leaves all legal choices available. |
+| `--offer` | Repeat for each choice the CIVVIS seat may take. Omitting this option leaves all legal choices available. |
 | `--variants` | Permit distinct leaders of a single civilization in the practice lineup. Default lineups use distinct civilizations. |
 
-The offer limits only our seat. Unknown opponent slots take the highest
+The offer limits only the CIVVIS seat. Unknown opponent slots take the highest
 remaining eligible choices for practice. Those invented matchups never
 influence the recommendation. A narrow pool can leave a valid pick and
 too few opponents. In that case `seats` is null and `--leaders` fails.

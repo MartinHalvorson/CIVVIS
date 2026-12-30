@@ -90,7 +90,12 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	UI = CivvisSolo.over(UI, {
 		RequestAction = function(action, parameters)
 			if action == ActionTypes.ACTION_ENDTURN then
-				if CivvisSolo.open() then ExposedMembers.CivvisSoloClose(CivvisSolo.seat, "agent"); end
+				-- Units parked now only keep the game core busy, so they still look ready and
+				-- are parked again at the next look: 756 requests and 12 s for one turn of a
+				-- religious rival (Windows, 2026-12-30, t115). So park no more from here on.
+				if CivvisSolo.open() and ExposedMembers.CivvisSoloClose(CivvisSolo.seat, "agent") and CivvisQueue then
+					CivvisQueue.handedOverTurn = Game.GetCurrentGameTurn();
+				end
 				return;
 			end
 			return CivvisSolo.shipped.UI.RequestAction(action, parameters);

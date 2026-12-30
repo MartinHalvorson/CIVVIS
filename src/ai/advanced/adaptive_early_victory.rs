@@ -18,6 +18,9 @@
 //! random won 41 of 137 six-player games against the old table and 9 of 131
 //! against this one; `docs/VICTORY_GENES.md`, section 12, has every lobby.
 //!
+//! **Among ten or more** the rest play for Science, not Culture, and among eight or
+//! nine without Religion and Diplomacy they build first (`big_table_opening.rs`).
+//!
 //! With **three civilizations from Emperor up, or four from Immortal up**, nobody
 //! plays for Diplomacy: Culture ends the game before the World Congress can. One
 //! more seat on Culture leaves an opponent on it less.
@@ -108,7 +111,7 @@ const LAUNCH_BONUS_LEVEL: usize = 2;
 /// The most civilizations a crusade is the better opening among on level terms.
 pub(super) const CRUSADE_MAJORS: usize = 4;
 /// Start eras, counted from the Ancient era at 0.
-const MEDIEVAL: usize = 2;
+pub(super) const MEDIEVAL: usize = 2;
 const INDUSTRIAL: usize = 4;
 
 impl AdvancedAi {
@@ -198,13 +201,21 @@ impl AdvancedAi {
         let Some(target) = target else {
             return;
         };
+        self.table_has_one_faith |= Self::a_computer_plays_for_religion(g, pid);
+        let target = if Self::races_for_space_at_a_big_table(g, pid, target) {
+            VictoryTarget::Science
+        } else {
+            target
+        };
+        if self.builds_first_at_a_big_table(g, pid, target) {
+            return;
+        }
         think!(self.journal(), Strategy, Strategy,
             "Opening on {}", target.as_str();
             "adaptive-early-victory: no assigned race, {} turns available for the opening plan", g.max_turns.saturating_sub(g.turn));
         self.retarget(target);
         // It plays the race a named player would have, and stays in it as one does.
         self.chose_its_lane = !from_the_line_up;
-        self.table_has_one_faith |= Self::a_computer_plays_for_religion(g, pid);
     }
 
     /// Whether the space race is the one race this lobby leaves open. Every

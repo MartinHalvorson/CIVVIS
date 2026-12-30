@@ -182,7 +182,8 @@ local function bestPlace(player, unit, cities, taken, reach, any, guarded)
                     end
                 end
                 local value = place.worth - turns
-                if (not best or value > best.value) and risk(player, place.plot, guarded) < 0.13 then best = {index = place.index, value = value} end
+                if (not best or value > best.value or value == best.value and place.index < best.index)
+                    and risk(player, place.plot, guarded) < 0.13 then best = {index = place.index, value = value} end
             end
             if ways == 8 or #tried == 20 then break end
         end
@@ -194,10 +195,18 @@ end
 -- have none yet, counted up to `most`, every four turns: within twelve steps over land that is known and nobody else's, and over
 -- water once our people can go to sea. A rival with no place left trains no more Settlers: on full continents two or three
 -- of each stood about until the end.
-local counted = {}
+local counted, settleTurn = {}, nil
+local function syncSettleTurn(turn)
+    if settleTurn and turn < settleTurn then
+        goals, stuck, spoiled, tired, shunned, homeless, guards, trails = {}, {}, {}, {}, {}, {}, {}, {}
+        counted, led = {}, {}
+    end
+    settleTurn = turn
+end
 function openPlaces(player, most)
     local id, turn = player:GetID(), Game.GetCurrentGameTurn()
-    if counted[id] and turn - counted[id].turn < 4 then return counted[id].count end
+    syncSettleTurn(turn)
+    if counted[id] and counted[id].turn <= turn and turn - counted[id].turn < 4 then return counted[id].count end
     local cities, seen, list, taken, waiting = knownCities(player), {}, {}, {}, 0
     local sight, techs, held = PlayersVisibility[id], player:GetTechs(), goals[id] or {}
     for _, goal in pairs(held) do taken[#taken+1] = goal end
@@ -320,6 +329,7 @@ end
 -- `denied`: the places where the game refused a city last turn, say beside one that the rival has not seen.
 function settleOrders(id, denied)
     local player, orders, busy, turn = Players[id], {}, {}, Game.GetCurrentGameTurn()
+    syncSettleTurn(turn)
     if not eligible(player) then return orders end
     spoiled[id] = spoiled[id] or {}
     for _, index in ipairs(denied or {}) do spoiled[id][index] = turn + 12 end

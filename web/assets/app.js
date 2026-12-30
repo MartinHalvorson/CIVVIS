@@ -26943,7 +26943,7 @@ function victoryMeter(victory, metric, progress) {
     // The launch dots are a useful checklist before the expedition leaves.
     // Once it has, leaving all four lit makes an active race look frozen. The
     // host's World Rankings points now give this half a real moving meter.
-    const race = done >= launches
+    const race = expeditionLaunched(metric)
       ? `<span class="victory-half">${bar(100 * (+metric.distance || 0) / distanceTarget)}</span>`
       : `<span class="victory-dots">${dots}</span>`;
     return `<div class="victory-meter split"><span class="victory-half">` +
@@ -26964,7 +26964,7 @@ function victoryValue(victory, metric) {
     // The launches are the dots beside this number, so the number itself is
     // the tree they all wait on — until the last ship is away and the only
     // thing left moving is the distance to the exoplanet.
-    return metric.projects >= metric.project_target
+    return expeditionLaunched(metric)
       ? `${compactStat(metric.distance)}/${compactStat(metric.distance_target)}ly`
       : `${metric.techs || 0}/${metric.tech_total || 0}`;
   }
@@ -26991,12 +26991,23 @@ function victoryTrackerSubheading(victory) {
   return `Turns: ${reportedTurn()}/${turnCapLabel()}`;
 }
 
+// Only the four-launch race ends with an expedition. The five-launch race
+// ends on Mars. Distance can still be zero on the launch turn.
+function expeditionLaunched(metric) {
+  return (+metric.project_target || 4) === 4 && +metric.projects >= 4;
+}
+
+function expeditionRate(metric) {
+  return Number.isFinite(metric.speed) && metric.speed >= 0 ? compactStat(metric.speed) : "";
+}
+
 function victoryTrackerStats(victory, metric) {
   if (victory === "science") {
-    const target = +metric.project_target || 4;
-    return +metric.projects >= target
-      ? `${compactStat(metric.distance)}/${compactStat(metric.distance_target)}ly`
-      : `${metric.projects || 0}/${target}`;
+    if (!expeditionLaunched(metric)) return `${metric.projects || 0}/${+metric.project_target || 4}`;
+    const rate = expeditionRate(metric);
+    if (!rate) return victoryValue(victory, metric);
+    return `${compactStat(metric.distance)}<span class="victory-target">/${compactStat(metric.distance_target)}</span>ly` +
+      ` <span class="victory-rate">${rate}lypt</span>`;
   }
   const share = victory === "domination" ? victoryCityShare(metric)
     : victory === "religious" ? victoryReligionCityShare(metric) : "";
@@ -27042,12 +27053,10 @@ function victoryDescription(victory, metric, team = false) {
   if (victory === "science") {
     const tree = `${metric.techs || 0} of ${metric.tech_total || 0} technologies researched`;
     const launches = `${metric.projects || 0} of ${metric.project_target || 4} space-race missions launched`;
-    if (metric.projects >= metric.project_target) {
-      const speed = Number(metric.speed);
-      const rate = Number.isFinite(speed)
-        ? ` · ${compactStat(Math.max(0, speed))} light-years per turn`
-        : "";
-      return `${tree} · ${compactStat(metric.distance)} of ${compactStat(metric.distance_target)} light-years travelled${rate}`;
+    if (expeditionLaunched(metric)) {
+      const rate = expeditionRate(metric);
+      return `${tree} · ${compactStat(metric.distance)} of ${compactStat(metric.distance_target)} light-years travelled` +
+        (rate ? ` · ${rate} light-years per turn` : "");
     }
     return `${tree} · ${launches}`;
   }
@@ -32680,7 +32689,7 @@ function geneChipHtml(gene) {
       (typeof gene.p_helps === "number" ? ` · ${gene.p_helps}% likely to help` : "") +
       (typeof gene.rank === "number" ? ` · ranked #${gene.rank}` : ""));
   }
-  if (gene.armed) facts.push("off by default; we turned it on for games of the real Civilization VI");
+  if (gene.armed) facts.push("off by default; CIVVIS turns it on for games of the real Civilization VI");
   const helps = typeof gene.p_helps === "number" ? gene.p_helps >= 90 : gene.verdict === "helps";
   const cls = gene.armed ? " armed" : helps ? " helps" : gene.verdict === "hurts" ? " hurts" : "";
   const figure = effect === null ? "" : `<small>${signed(effect)}</small>`;
@@ -32737,7 +32746,7 @@ function drawGeneProgram() {
   sum.title = `${inForce.length} ${inForce.length === 1 ? "gene is" : "genes are"} steering ` + (live ? "this player" : "every major civilization in this game") + ".";
   const story = live && armed.length
     ? `Each gene is one named rule. ${base.length} are the default set, most chosen by ` +
-      `Prince self-play results. We turned on ${armed.length} more for real Civ VI games.`
+      `Prince self-play results. CIVVIS turns on ${armed.length} more for real Civ VI games.`
     : `Each gene is one named rule. ${base.length} are playing here, most chosen by Prince self-play results.`;
   const unit = `Win-rate points: how much more often players with the gene on won` +
     (seats ? `, over ${seats.toLocaleString("en-US")} players in self-play games at Prince (six CIVVIS players a game, no Firaxis AI)` : "") +

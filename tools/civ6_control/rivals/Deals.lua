@@ -187,7 +187,13 @@ local function rewrite(deal, giver, old, new)
 end
 
 -- What each rival is asked for its terms, and the deal it has turned down though Civ VI's AI would take it.
-local asked, vetoed = {}, {}
+local asked, vetoed, dealTurn = {}, {}, nil
+local function freshDeals()
+    local turn = Game and Game.GetCurrentGameTurn and Game.GetCurrentGameTurn()
+    if turn and turn ~= dealTurn then
+        asked, vetoed, dealTurn = {}, {}, turn
+    end
+end
 
 -- Put the rival's own terms on the screen and before Civ VI's AI, which has to take them as well. `old` is the deal it was asked about.
 local function propose(p, from, to, partner, holds, old)
@@ -562,6 +568,7 @@ end
 -- and is nil while they put the deal together themselves. Returns the answer to show and the leader's words, false while the
 -- rival waits for Civ VI's word on its own terms, and nil when the answer stands.
 function answerDeal(from, to, action, press)
+    freshDeals()
     local say = DealProposalAction
     if not managed(from, to) then return end
     local deal = DealManager.GetWorkingDeal(DealDirection.INCOMING, to, from)
