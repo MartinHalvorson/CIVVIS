@@ -345,6 +345,17 @@ do
 	g.offer = 1
 	stands("late, nothing", function() end, "offers")
 
+	-- Orders that leave the seat without a technology or a civic.
+	local function left(name, want, ...) check(name, seat.CivvisSolo.unstudied(seat.Players[1], { ... }), want) end
+	left("both are under way", nil)
+	g.research[1] = -1
+	left("no technology", "research", { kind = "produce" })
+	left("one in the plan", nil, { kind = "produce" }, { kind = "research" })
+	g.research[1], g.civic = 5, -1
+	left("no civic", "civic", { kind = "research" })
+	left("one in the plan too", nil, { kind = "civic" })
+	g.civic = 4
+
 	-- After an attack: whether another look can still make something of it.
 	local late, me = g.turn + 100, seat.Players[1]
 	local function hope(name, want) check(name, seat.CivvisSolo.hopeful(me, 1, late), want) end

@@ -739,6 +739,17 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end);
 			return not idle;
 		end
+		-- What a plan made ahead leaves without a subject: `research` or `civic` where none
+		-- is under way and none of its orders begins one. (A city without a build has a look
+		-- of its own, `CivvisFrames.repairProduction`.)
+		function CivvisSolo.unstudied(player, rows)
+			for _, key in ipairs({ "research", "civic" }) do
+				local ok, current = pcall(ASKED[key], player);
+				local begun = not ok or type(current) ~= "number" or current >= 0;
+				for _, row in ipairs(rows) do begun = begun or row.kind == key; end
+				if not begun then return key; end
+			end
+		end
 		-- Whether another look can still make something of an attack, in a late turn: a
 		-- soldier that can move has an enemy within REACH tiles, or a choice is open.
 		local REACH = 5;

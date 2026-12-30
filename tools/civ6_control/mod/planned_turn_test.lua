@@ -99,6 +99,19 @@ check("none refused, none asked", refused(0, true, 0), nil)
 check("an ordinary turn has its own rules", refused(1, nil, 0), nil)
 check("so has a later look", refused(1, true, 1), nil)
 check("what was new stays", refused(1, true, 0, "units"), "units")
+-- The lines after it.
+local bare = assert(source:match("\n(\tif CivvisFrames%.foreseen and CivvisFrames%.news == nil.-\n\tend\n)", (source:find(piece, 1, true))))
+local function unstudied(frame, foreseen, news)
+	local env = { refused = 0, rows = { "rows" }, player = "player", awaiting = { frame = frame },
+		CivvisFrames = { foreseen = foreseen, news = news },
+		CivvisSolo = { unstudied = function(player, rows) return player .. " " .. rows[1] end } }
+	setfenv(assert(loadstring(bare)), env)()
+	return env.CivvisFrames.news
+end
+check("so does a plan without a technology", unstudied(0, true), "player rows")
+check("but not a later look", unstudied(1, true), nil)
+check("nor an ordinary turn", unstudied(0, nil), nil)
+check("and what was new stays", unstudied(0, true, "met"), "met")
 
 -- A city that is still at the build which should have been done keeps on: the filter at
 -- the top of `applyOrders`, as it stands there.

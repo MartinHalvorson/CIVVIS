@@ -39929,6 +39929,9 @@ local function applyOrders(player, pid, turn, rows)
 	if refused > 0 and CivvisFrames.foreseen and (awaiting.frame or 0) == 0 then
 		CivvisFrames.news = CivvisFrames.news or "refused";
 	end
+	if CivvisFrames.foreseen and CivvisFrames.news == nil and (awaiting.frame or 0) == 0 and CivvisSolo.unstudied then
+		CivvisFrames.news = CivvisSolo.unstudied(player, rows);
+	end
 	emit("orders", {
 		turn = turn, frame = awaiting.frame or 0, source = "civvis", ui = CivvisClock.stamp(),
 		seen = #rows - deferred - verdicts - shadowRows,
