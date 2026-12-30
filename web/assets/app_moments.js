@@ -776,7 +776,7 @@ function toggleGameStats() {
     card.insertAdjacentHTML("beforeend", markup);
     if (SPEC && !specPaused) { toggleSpecPause(); gameStatsHeld = true; }
   }
-  button.textContent = open ? "Charts" : "Hide charts";
+  button.textContent = open ? "Charts" : "Hide Charts";
   button.setAttribute("aria-expanded", String(!open));
 }
 

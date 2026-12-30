@@ -1,8 +1,9 @@
 # The full engine starts with Civ VI: a mod for Windows, a switch on a Mac
 
 > **Note (Workshop v13+):** For ordinary Single Player, **CIVVIS AI fix** now
-> runs the full CIVVIS planner built-in inside Civilization VI with **no
-> external app or second mod required** (see
+> runs the full deterministic CIVVIS AI engine (not an LLM) 100% offline inside
+> Civilization VI under **normal Civ VI rules** (no modded units or balance
+> changes, **no external app or second mod required**; see
 > [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) and
 > [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md)). This document covers the optional
 > auto-starter for the faster native Gathering Storm desktop engine.

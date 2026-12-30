@@ -1,5 +1,15 @@
 # Civ 6 mechanics coverage
 
+> **Plain-English overview:** This table tracks how closely CIVVIS's open-source
+> browser simulator ([civvis.ai](https://civvis.ai/)) models *Civilization VI:
+> Gathering Storm* rules so AI strategies tested in self-play carry over cleanly
+> into real Civ VI matches. **Note for Steam Workshop players:** the free
+> [CIVVIS AI fix](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
+> mod runs inside your real Civ VI game with **normal Civ VI rules** (no modded
+> units, civs, or balance changes — it replaces only the Single Player AI brain,
+> 100% offline, not an LLM; see
+> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/)).
+
 Tracked first against the official [Gathering Storm Civilopedia](https://www.civilopedia.net/en-US/gathering-storm/concepts/intro/),
 with secondary references used only where the in-game documentation omits a
 numeric rule.

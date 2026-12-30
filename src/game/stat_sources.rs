@@ -9,7 +9,7 @@
 //! It is worked out for one civilization when somebody asks, not for every
 //! civilization every turn.
 
-use super::notes::{CityNotes, Paid, PaidBy};
+use super::notes::{CityNotes, PaidBy, Speeds};
 use super::*;
 use crate::pedia::title;
 use crate::shared_sort::SharedSort;
@@ -141,7 +141,7 @@ fn words(by: PaidBy, of: Figure) -> String {
         PaidBy::WarWeariness => "War weariness",
         PaidBy::Bankruptcy => "Bankruptcy",
         PaidBy::Difficulty => "Difficulty bonus",
-        PaidBy::Order => "What it is building",
+        PaidBy::Order => "Governors toward the build",
         PaidBy::Host => "Reported by Civilization VI",
         PaidBy::Other => "Everything else",
     };
@@ -208,10 +208,6 @@ struct CityBooks {
 }
 
 impl CityBooks {
-    fn percent(&self, of: YieldOf) -> f64 {
-        self.notes.percent.iter().map(|(_, paid)| of(paid)).sum()
-    }
-
     /// Adds the lines of one yield to `lines`.
     fn tell(&self, of: YieldOf, lines: &mut Lines) {
         let base = of(&self.notes.of);
@@ -230,26 +226,23 @@ impl CityBooks {
         lines.add(PaidBy::Other, left);
     }
 
-    /// What the city makes whatever it is building. The rest of its Production
-    /// is paid toward one kind of build: what Envoys to militaristic and
-    /// industrial city-states pay, and a percentage for units, buildings or
-    /// districts.
-    fn base_production(&self) -> f64 {
+    /// What the city makes, but for what a Governor adds toward the build at
+    /// hand.
+    fn own_production(&self) -> f64 {
         let mut lines = Lines::default();
-        self.tell_base_production(&mut lines);
+        self.tell_own_production(&mut lines);
         lines.sum()
     }
 
-    fn tell_base_production(&self, lines: &mut Lines) {
-        let conditional = |by: PaidBy| matches!(by, PaidBy::Envoys | PaidBy::Order);
+    fn tell_own_production(&self, lines: &mut Lines) {
         let before = lines.sum();
         let mut flat = 0.0;
-        for (by, paid) in self.notes.flat.iter().filter(|(by, _)| !conditional(*by)) {
+        for (by, paid) in &self.notes.flat {
             flat += paid.production;
             lines.add(*by, paid.production);
         }
         let mut percent = 0.0;
-        for (by, paid) in (self.notes.percent.iter()).filter(|(by, _)| !conditional(*by)) {
+        for (by, paid) in (self.notes.percent.iter()).filter(|(by, _)| *by != PaidBy::Order) {
             percent += paid.production;
             lines.add(*by, flat * paid.production / 100.0);
         }
@@ -262,8 +255,24 @@ impl CityBooks {
     }
 }
 
-/// What a city makes a turn whatever it builds, and what goes into the build at
-/// hand.
+/// Whether what `by` adds toward one kind of build is there to stay. Envoys, a
+/// wonder, a building, a belief and the civilization's own ability are. What the
+/// player can change around, or the World Congress for it, is not.
+fn stays(by: PaidBy) -> bool {
+    !matches!(
+        by,
+        PaidBy::Policies
+            | PaidBy::Government
+            | PaidBy::Governors
+            | PaidBy::Order
+            | PaidBy::Dedications
+            | PaidBy::Alliances
+            | PaidBy::Congress
+    )
+}
+
+/// What a city makes a turn with all that stays as it is, and what goes into the
+/// build at hand with what the player has set up for it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct ProductionRates {
     pub(crate) base: f64,
@@ -284,24 +293,24 @@ impl Game {
         CityBooks { notes, yields }
     }
 
-    /// A city with 6 Production and +100% toward the Galley it is building
-    /// makes 6 and puts 12 into it. `made` is its Production as `city_yields`
-    /// has it.
+    /// A city with 6 Production and a card for +100% toward the Galley it is
+    /// building makes 6 and puts 12 into it. Were the +100% its civilization's own,
+    /// it would make 12 ([`stays`]). `made` is its Production as `city_yields` has it.
     pub(crate) fn city_production_rates(&self, city: &City, made: f64) -> ProductionRates {
         let order = city.queue.first();
-        let toward_the_build = self.order_production_pct(city, OrderKind::of(order)) != 0.0
-            || (!self.players[city.owner].is_minor
-                && self
-                    .envoy_yields_with_palace(city.owner, city, self.city_has_palace(city))
-                    .production
-                    != 0.0);
+        let mut toward = Speeds::default();
+        let times = self.item_prod_mult_noted(city.owner, city.id, order, &mut toward);
+        let mut of_order = Speeds::default();
+        self.order_production_pct_noted(city, OrderKind::of(order), &mut of_order);
+        let own = if of_order.added.iter().all(|(by, _)| stays(*by)) {
+            made
+        } else {
+            self.city_books(city.id).own_production()
+        };
+        let (added, multiplied) = toward.rates(stays);
         ProductionRates {
-            base: if toward_the_build {
-                self.city_books(city.id).base_production()
-            } else {
-                made
-            },
-            effective: made * self.item_prod_mult(city.owner, city.id, order),
+            base: own * added * multiplied,
+            effective: made * times,
         }
     }
 
@@ -541,8 +550,8 @@ impl Game {
         self.production_sources(cities, books, beside, told);
     }
 
-    /// What `cities` make whatever they build, and what goes into the builds at
-    /// hand. `beside` is what the empire makes outside them.
+    /// The two of [`ProductionRates`]. `beside` is what the empire makes outside
+    /// its `cities`.
     fn production_sources(
         &self,
         cities: &[&City],
@@ -555,25 +564,34 @@ impl Game {
         let mut made = 0.0;
         let mut effective = 0.0;
         let mut builds = Vec::new();
+        let mut owns = Vec::new();
         for (city, book) in cities.iter().zip(books) {
-            let own = book.base_production();
-            book.tell_base_production(&mut base);
             let order = city.queue.first();
-            let mut speeds = Paid::default();
-            let times = self.item_prod_mult_noted(city.owner, city.id, order, &mut speeds);
-            let rate = book.yields.production;
-            // The Production that is only paid toward this kind of build.
-            let of_envoys: f64 = (book.notes.flat.iter())
-                .filter(|(by, _)| *by == PaidBy::Envoys)
-                .map(|(_, paid)| paid.production)
-                .sum();
-            let envoys = of_envoys * (1.0 + book.percent(PRODUCTION) / 100.0).max(0.0);
-            extra.add(PaidBy::Envoys, envoys);
-            extra.add(PaidBy::Order, rate - own - envoys);
-            for (by, percent) in speeds.lines {
-                extra.add(by, rate * percent / 100.0);
+            let mut toward = Speeds::default();
+            let times = self.item_prod_mult_noted(city.owner, city.id, order, &mut toward);
+            let (of_city, rate) = (book.own_production(), book.yields.production);
+            let (added, multiplied) = toward.rates(stays);
+            let own = of_city * added * multiplied;
+            book.tell_own_production(&mut base);
+            // What stays, and then what the rest puts on top of it.
+            extra.add(PaidBy::Governors, (rate - of_city) * added * multiplied);
+            let (_, all_multiplied) = toward.rates(|_| true);
+            for (by, percent) in toward.added {
+                if stays(by) {
+                    base.add(by, of_city * percent / 100.0 * multiplied);
+                } else {
+                    extra.add(by, rate * percent / 100.0 * all_multiplied);
+                }
+            }
+            for (by, percent) in toward.times {
+                if stays(by) {
+                    base.add(by, of_city * percent / 100.0);
+                } else {
+                    extra.add(by, rate * percent / 100.0 * added);
+                }
             }
             made += own;
+            owns.push(own);
             effective += rate * times;
             let building = order.map_or_else(|| "nothing".to_string(), build_name);
             let shown = if (rate * times - own).abs() < 0.05 {
@@ -597,7 +615,7 @@ impl Game {
             &mut sources,
         );
         if cities.len() > 1 {
-            tell_best_city(cities, |at| books[at].base_production(), &mut sources);
+            tell_best_city(cities, |at| owns[at], &mut sources);
         }
         told.insert("production", sources);
 

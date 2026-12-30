@@ -63,6 +63,33 @@ class Cut(unittest.TestCase):
         self.assertEqual([(p["from"], p["to"]) for p in made], [(25.0, 45.0)])
         self.assertEqual(made[0]["panels"], [[20.0, "b"], [40.0, "c"]])
 
+    def test_only_orders_already_seen_in_a_camera_gap_are_shown(self):
+        actions = [(n, {"pid": 0, "turn": 12, "text": str(n)}) for n in range(1, 30)]
+        changes = video.camera_changes([(4, 11), (12, 20), (31, 60)], actions)
+        self.assertEqual([e["text"] for e in changes[4]], ["4"])
+        self.assertEqual([e["text"] for e in changes[12]], ["7", "8", "9", "10", "11", "12"])
+        self.assertEqual(changes[19][-1]["text"], "19")
+        self.assertIsNone(changes[20])
+        self.assertEqual(set(changes), set(range(4, 21)))
+
+    def test_a_quiet_picture_without_orders_needs_no_caption(self):
+        move = {"pid": 1, "turn": 1, "text": "Builder moves 1 tile"}
+        self.assertEqual(video.camera_changes([(1, 11)], [(11, move)]), {})
+        changes = video.camera_changes([(1, 11), (50, 60)], [(6, move), (55, move)])
+        self.assertEqual(changes[1], [])
+        self.assertEqual(changes[50], [])
+        self.assertEqual(len(changes[55]), 1)
+        self.assertIsNone(changes[60])
+
+    def test_cut_inside_a_camera_gap_uses_the_last_picture_and_then_returns_to_full_size(self):
+        panels = [{"wall": 106., "picture": "journal", "orders": True}, {"wall": 165., "picture": "board"}]
+        made = video.pieces([(140., 145.), (160., 170.), (180., 190.)], [(100., 200., Path("film.mp4"))], panels, [(105., 165.)])
+        self.assertAlmostEqual(made[0]["seek"], 5 - 1 / video.FPS)
+        self.assertEqual(made[0]["panels"], [[6., "journal", True]])
+        self.assertEqual(made[1]["panels"], [[6., "journal", True], [65., "board"]])
+        self.assertNotIn("seek", made[2])
+        self.assertEqual(made[2]["panels"], [[65., "board"]])
+
     def test_a_span_over_two_films_is_two_pieces_and_what_was_not_filmed_is_left_out(self):
         films = [(0.0, 50.0, Path("01.mp4")), (60.0, 100.0, Path("02.mp4"))]
         made = video.pieces([(40.0, 70.0)], films, [{"wall": 0.0, "picture": "a"}])

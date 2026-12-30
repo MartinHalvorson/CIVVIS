@@ -3120,14 +3120,54 @@
   /* Gold is what happens next, and moves with Always on, so it is a colour
      here and nothing else: gold or plain, a button's words are the same size
      and nothing in the row shifts under the pointer. */
-  .winner-actions-sim .winner-again {
-    width: auto; min-width: 104px; min-height: 44px; padding: 7px 14px;
+  .winner-actions-sim .winner-again, .winner-next > .winner-again, #finale-back {
+    width: auto; min-width: 104px; min-height: 44px; margin: 0; padding: 7px 14px;
     font-size: var(--type-control); font-weight: 750; letter-spacing: .03em; text-transform: none;
   }
   .winner-actions-sim > .winner-again:not(.primary) { border-color: color-mix(in srgb, var(--winner-color, #d7b66a) 55%, #4a635a); }
-  /* As wide as its longer reading, Unpause, in both. */
-  .winner-actions-sim > #finale-pause { min-width: 112px; }
-  /* Last civ standing and its Always on, one box round the two (oneMoreTurnMarkup,
+  /* The count, then Pause and the wait to its right (watchedResultCount). The two
+     sides share what Pause leaves, so it stands on the card's centre line and
+     stays under the pointer whatever the count reads; and it is as wide as its
+     longer reading, Unpause, in both. */
+  .winner-content > .winner-next {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px; margin-top: 10px;
+  }
+  .winner-next > :is(.winner-countdown, .winner-countdown-choice) { flex: 1 0 0; min-width: max-content; }
+  .winner-next > .winner-countdown { justify-content: flex-end; }
+  .winner-next > .winner-again { min-width: 112px; min-height: 38px; padding-block: 5px; }
+  /* A card without the standings (a draw, an arena's) is too narrow for the words
+     over the wait, and so is a phone held upright: the wait's title and its
+     name for a screen reader still say what it is. */
+  .winner-content:not(:has(> .final-standings)) > .winner-next > * { flex: none; }
+  .winner-content:not(:has(> .final-standings)) > .winner-next > .winner-countdown-choice > span { display: none; }
+  @media (max-width: 480px) {
+    .winner-content > .winner-next { gap: 6px; }
+    .winner-next > :is(.winner-countdown, .winner-countdown-choice) { flex: none; }
+    .winner-next > .winner-countdown { gap: 6px; letter-spacing: .02em; }
+    .winner-next .winner-countdown-time { font-size: 24px; }
+    .winner-next > .winner-again { min-width: 88px; padding-inline: 8px; }
+    .winner-next > .winner-countdown-choice > span { display: none; }
+    .winner-next > .winner-countdown-choice select { padding-inline: 4px; }
+    .winner-actions-sim .winner-again { min-width: 92px; padding-inline: 9px; }
+  }
+  /* View Map (viewResultMap, app_standings.js) puts the card away. What is left
+     of it is the button that brings it back, at the top of the map. The two
+     ids outrank every size the card has elsewhere in this sheet. */
+  #finale-back { display: none; }
+  #winner .viewing-map > :not(#finale-back) { display: none; }
+  #winner .viewing-map > #finale-back { display: block; box-shadow: 0 7px 22px #000a; }
+  #winner:has(> .viewing-map > #finale-back) {
+    top: 0; right: auto; left: 0; width: max-content; height: auto; padding: 0; overflow: visible;
+    background: none; border: 0; border-radius: 10px; box-shadow: none;
+    transform: translate(
+      var(--result-across),
+      calc(var(--result-top) + var(--panel-edge)));
+  }
+  /* A phone has its strip at the top, so there the button is over the bar. */
+  html.phone-stage #winner:has(> .viewing-map > #finale-back) {
+    top: auto; bottom: calc(var(--phone-bottom) + var(--phone-dock) + 8px); left: 50%; padding: 0; transform: translateX(-50%);
+  }
+  /* Play On and its Always on, one box round the two (oneMoreTurnMarkup,
      app_standings.js): the box has the border and the colour, and a line
      parts the button from the tick box. */
   .winner-playon-box {
@@ -3143,11 +3183,13 @@
   .winner-playon-box > :is(.winner-playon, .winner-always):hover { transform: none; background: #ffffff1f; }
   .winner-playon-box > .winner-playon:focus-visible { outline-offset: -3px; }
   .winner-always {
-    display: inline-flex; align-items: center; gap: 7px; margin: 0; padding: 0 13px;
+    display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 0 9px;
     border-left: 1px solid color-mix(in srgb, currentColor 32%, transparent);
-    color: inherit; font: 700 var(--type-small)/1.2 var(--font-ui); letter-spacing: .03em; text-transform: none;
-    white-space: nowrap; cursor: pointer;
+    color: inherit; font: 700 var(--type-small)/1.2 var(--font-ui); letter-spacing: .03em; text-align: left; text-transform: none;
+    cursor: pointer;
   }
+  /* A word to a line, which keeps the tick box's end of the box narrow. */
+  .winner-always span { width: min-content; }
   .winner-always input { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; cursor: pointer; }
   /* The tick box's own gold would be lost on the gold. */
   .winner-playon-box.primary > .winner-always input { accent-color: #17130c; }
@@ -3157,8 +3199,8 @@
     width: 100%;
     border-color: color-mix(in srgb, var(--winner-color, #d7b66a) 55%, #4a635a);
   }
-  /* What Last civ standing does, on a line of its own under it. */
-  .winner-again small { display: block; margin-top: 1px; font-size: .8em; font-weight: 500; line-height: 1.2; letter-spacing: 0; opacity: .78; }
+  /* Until when Play On plays, on a line of its own under it. */
+  .winner-again small { display: block; margin-top: 1px; font-size: .86em; font-weight: 600; line-height: 1.2; letter-spacing: 0; opacity: .88; }
   #tip {
     position: fixed; z-index: 30; display: none; max-width: 290px; padding: 10px 13px;
     color: var(--text); border: 1px solid #4a635a; border-radius: 11px;
@@ -3311,9 +3353,11 @@
      `translate` is of the card's own size. */
   #winner {
     --result-x: 50vw; --result-y: 50vh; --result-left: 0px; --result-top: 0px; --result-width: 100vw; --result-height: 100vh;
+    /* Across, which the button View Map leaves behind keeps to as well. */
+    --result-across: clamp(var(--result-left) + var(--panel-edge), var(--result-x) - 50%, var(--result-left) + var(--result-width) - var(--panel-edge) - 100%);
     position: absolute; z-index: 18; top: 0; left: 0;
     transform: translate(
-      clamp(var(--result-left) + var(--panel-edge), var(--result-x) - 50%, var(--result-left) + var(--result-width) - var(--panel-edge) - 100%),
+      var(--result-across),
       clamp(var(--result-top) + var(--panel-edge), var(--result-y) - 50%, var(--result-top) + var(--result-height) - var(--panel-edge) - 100%));
     display: none; width: min(520px, calc(var(--result-width) - 2 * var(--panel-edge)));
     max-height: calc(var(--result-height) - 2 * var(--panel-edge)); overflow-y: auto; overscroll-behavior: contain;
@@ -3341,7 +3385,8 @@
      on top. then player (civ) victory type"): the turn and the time the game
      took, smaller, then the civilization, the kind of win and the player
      (operator 2026-12-26: "swap win screen order to civ - victory type
-     (rather than the reverse)"). The bar between the
+     (rather than the reverse)"), and three since 2026-12-30, the player's
+     name whole on the last. The bar between the
      turn and the time stands on the card's centre line, however long either
      is (operator 2026-12-23: "lets use | instead of dot on the turn and time
      line and have the | centered"): equal columns on its two sides. */
@@ -3350,12 +3395,20 @@
   .winner-title .winner-turn:has(.winner-bar) { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: .5em; }
   .winner-turn > :first-child { text-align: right; }
   .winner-turn > :last-child { text-align: left; }
-  .winner-by small { color: #cbd3ce; font-size: .58em; white-space: nowrap; }
+  .winner-title .winner-by { color: #cbd3ce; font-size: .58em; white-space: nowrap; }
+  /* A name is never broken: where the card has not the width for the longest one
+     at the title's size (its letters, `--name-length`, at just over half an em
+     each), it is set as small as that takes. */
+  .winner-title .winner-names {
+    display: block; margin-top: .1em;
+    font-size: min(1em, calc(var(--name-room, calc(var(--result-width) - 2 * var(--panel-edge) - 48px)) / var(--name-length, 1) / .56));
+  }
+  .winner-name { white-space: nowrap; }
   .winner-title .winner-kind { color: #f3e5bd; }
   /* Under the title, the count to what happens next (watchedResultCount,
      app_standings.js). It keeps a running count's height when it reads "Game
      paused", so nothing under it moves for a press of Pause. */
-  .winner-content > .winner-countdown { min-height: 30px; margin-top: 12px; }
+  .winner-next > .winner-countdown { min-height: 30px; }
   /* Under the line, the final standings (finalStandingsMarkup,
      app_standings.js; operator 2026-12-20: "below the line, lets list the
      players in the final score order. we can place a box around the winner
@@ -3549,9 +3602,11 @@
       "actions actions"
       "stats   stats";
   }
-  #winner:has(.game-stats) .winner-content > .winner-countdown { grid-area: count; }
+  /* Beside the title's first lines: the player's name, whole on its last, may
+     need the width under the count. */
+  #winner:has(.game-stats) .winner-content > .winner-next { grid-area: count; align-self: start; }
   /* The charts take the card, so the final standings give way to them until
-     Hide charts. */
+     Hide Charts. */
   #winner:has(.game-stats) .winner-content > .final-standings { display: none; }
   #winner:has(.game-stats) .winner-content > :not(.game-stats) { min-width: 0; margin: 0; }
   #winner:has(.game-stats) .winner-kicker { grid-area: kicker; align-self: baseline; }
@@ -3589,16 +3644,17 @@
   }
   #winner:has(.game-stats) .winner-actions:not(.winner-actions-sim) #finale-charts { grid-column: auto; justify-self: stretch; }
   #winner:has(.game-stats) .winner-content > .winner-actions.winner-actions-sim { justify-content: flex-start; }
-  /* A card with the room has the title, the count and the menu on one line. */
-  @container winner-stats (min-width: 1500px) {
+  /* A card with the room has the count and the menu to the right of the title,
+     one over the other. */
+  @container winner-stats (min-width: 1300px) {
     #winner:has(.game-stats) .winner-content:has(> .winner-actions-sim) {
-      grid-template-columns: auto minmax(0, 1fr) auto;
-      grid-template-rows: auto minmax(0, 1fr);
       grid-template-areas:
-        "title count actions"
-        "stats stats stats";
+        "title count"
+        "title actions"
+        "stats stats";
     }
-    #winner:has(.game-stats) .winner-content > .winner-actions.winner-actions-sim { margin-top: 0; }
+    #winner:has(.game-stats) .winner-content:has(> .winner-actions-sim) > .winner-title { align-self: center; }
+    #winner:has(.game-stats) .winner-content > .winner-actions.winner-actions-sim { justify-content: flex-end; margin-top: 8px; }
   }
   #winner:has(.game-stats) .winner-content > .winner-countdown-choice {
     grid-area: choice; justify-self: end; margin-top: 4px;
@@ -3643,11 +3699,13 @@
       grid-template-rows: repeat(3, auto) minmax(0, 1fr);
       grid-template-areas: "title" "count" "actions" "stats";
     }
+    #winner:has(.game-stats) .winner-content > .winner-next { justify-content: flex-start; margin-top: 6px; }
+    #winner:has(.game-stats) .winner-actions-sim .winner-again { padding-inline: 9px; }
     #winner .winner-content:has(> .game-stats) > .winner-mark { display: none; }
     #winner .winner-content:has(> .game-stats) > .winner-title { font-size: 22px; }
   }
   /* A phone has no room for the charts under all the rest. Two answers stay,
-     the others are back with Hide charts, and the card slides under charts
+     the others are back with Hide Charts, and the card slides under charts
      tall enough to read. */
   @media (max-width: 640px), (max-height: 480px) {
     #winner:has(.game-stats) { height: auto; padding: 12px 12px 14px; overflow-y: auto; }
@@ -3749,7 +3807,7 @@
      from the same control as Display Settings. Named through its parent, as
      .winner-actions is, to outrank the block rule above; the select drops the
      row's spaced capitals so its own values read as values. */
-  .winner-actions-sim > .winner-countdown-choice, .winner-content > .winner-countdown-choice {
+  .winner-next > .winner-countdown-choice, .winner-content > .winner-countdown-choice {
     display: inline-flex; align-items: center; justify-content: center; gap: 9px;
     color: #cbd3ce; font: 800 var(--type-small)/1.5 var(--font-ui); letter-spacing: .14em; text-transform: uppercase;
   }
@@ -3758,8 +3816,8 @@
     width: auto; min-width: 0; margin: 0; padding: 4px 8px;
     font-size: var(--type-small); letter-spacing: 0; text-transform: none;
   }
-  .winner-actions-sim > .winner-countdown-choice { letter-spacing: .06em; }
-  .winner-actions-sim > .winner-countdown-choice select { min-height: 44px; font-size: var(--type-control); }
+  .winner-next > .winner-countdown-choice { justify-content: flex-start; letter-spacing: .06em; }
+  .winner-next > .winner-countdown-choice select { min-height: 38px; font-size: var(--type-control); }
   /* A Tactics result is written in the final positions of the armies, so the
      arena's verdict card must not cover them: it sits in the upper-right
      third of the map area — the fitted rectangle the world is actually drawn
@@ -3771,8 +3829,10 @@
     top: calc(var(--map-area-top) + var(--panel-edge));
     left: auto; right: calc(var(--map-area-right) + var(--panel-edge));
     transform: none;
-    width: min(clamp(300px, calc(var(--map-area-width) / 3), 440px),
-               calc(var(--map-area-width) - 2 * var(--panel-edge)));
+    --card-width: min(clamp(300px, calc(var(--map-area-width) / 3), 440px),
+                      calc(var(--map-area-width) - 2 * var(--panel-edge)));
+    --name-room: calc(var(--card-width) - 54px);
+    width: var(--card-width);
     padding: clamp(14px, 2.4vmin, 22px) clamp(16px, 2.8vmin, 26px);
   }
   /* The corner card keeps the full screen's hierarchy at a size that fits a
@@ -7238,10 +7298,9 @@
     }
     #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-title { font-size: clamp(16px, 2.2vw, 20px); margin-top: 0; }
     #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-title .winner-turn { margin-bottom: .15em; }
-    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-countdown { min-height: 18px; margin-top: 4px; }
+    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-next { margin-top: 4px; }
     #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .final-standings { margin-top: 6px; padding-top: 5px; }
     #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-actions { margin-top: 8px; }
-    #winner.visible:has(.winner-content > .final-standings):not(:has(.game-stats)) .winner-countdown-choice { margin-top: 6px; }
     #winner .winner-mark { display: none; }
     #winner .winner-title { margin-top: 2px; font-size: 26px; }
     #winner :is(.winner-verdict, .winner-how, .winner-meta) { margin-top: 5px; }
