@@ -180,7 +180,16 @@ local function deal(dir, a, b)
 	function d:RemoveItemByID(id)
 		for i, item in ipairs(list) do if item.id == id then table.remove(list, i); return end end
 	end
-	function d:Validate() note("validate") end
+	function d:Validate()
+		note("validate")
+		-- `lose(item)`: what the engine leaves of an item on OUR copy of a
+		-- deal: false drops it, a number is its amount.
+		if opts.lose == nil or dir ~= DealDirection.OUTGOING or a ~= 2 then return end
+		for i = #list, 1, -1 do
+			local left = opts.lose(list[i])
+			if left == false then table.remove(list, i) elseif type(left) == "number" then list[i].amount = left end
+		end
+	end
 	function d:IsValid() return opts.dealValid ~= false end
 	return d
 end
@@ -754,6 +763,52 @@ tick(player, 2, turn)
 check("at peace: written down as landed", field(last("peace_ai_offer"), "phase"), "accept_landed")
 check("for the turn it was sent", field(last("peace_ai_offer"), "accepted_turn"), tostring(turn))
 war[4] = true
+
+-- ★★ Our copy of their package loses a gift. rhai5-ffa-20261230T124207Z turn
+-- 72: Georgia's peace for 29 Gold with two gifts to seat 3 stopped at
+-- `mirror_differs`, was refused, and a city fell two turns later.
+local paid = { { kind = DealItemTypes.GOLD, from = 2, amount = 29, duration = 0 }, gifts[2], gifts[3] }
+local function short(extra, lose)
+	trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted, trade.aiPeaceAcceptMissed = {}, nil, nil, nil
+	turn = turn + 5
+	package(extra)
+	opts.lose = lose
+	order("peace", 4)
+	opts.lose = nil
+end
+local function silkless(item) if item.kind == DealItemTypes.RESOURCES then return false end end
+short(paid, silkless)
+check("a copy one gift short is accepted", field(last("peace_ai_offer"), "phase"), "accepted")
+check("ACCEPTED sent once", logged("send:ACCEPTED:2>4"), 1)
+check("nothing refused", logged("send:REJECTED"), 0)
+sent = items("outgoing", 2, 4)
+check("with everything but that gift", #sent, 4)
+check("our 29 Gold in it", sent[3] and sent[3].from == 2 and sent[3].amount, 29)
+check("the gift is written down",
+	last("peace_ai_offer"):find('"mirror_lacks":["get|RESOURCE|RESOURCE_DYES||30|1>none"]', 1, true) ~= nil, true)
+
+short(paid, function(item) if item.kind == DealItemTypes.GOLD and item.from == 4 then return 1 end end)
+check("so is one with a smaller gift", field(last("peace_ai_offer"), "phase"), "accepted")
+check("and both amounts are written down",
+	last("peace_ai_offer"):find("get|GOLD|||30|2>1", 1, true) ~= nil, true)
+
+for _, case in ipairs({
+	{ "our Gold is missing", function(item) if item.kind == DealItemTypes.GOLD and item.from == 2 then return false end end },
+	{ "we pay less", function(item) if item.kind == DealItemTypes.GOLD and item.from == 2 then return 28 end end },
+	{ "we would get more", function(item) if item.kind == DealItemTypes.GOLD and item.from == 4 then return 3 end end },
+	{ "their peace is missing", function(item)
+		if item.kind == DealItemTypes.AGREEMENTS and item.from == 4 then return false end end },
+}) do
+	short(paid, case[2])
+	check("not when " .. case[1], logged("send:ACCEPTED"), 0)
+	check("which is written down", field(last("peace_ai_offer"), "accept_why"), "mirror_differs")
+end
+
+CivvisControlConfig.HotseatAiPeaceShortGifts = false
+short(paid, silkless)
+check("switched off, a copy one gift short is not accepted", logged("send:ACCEPTED"), 0)
+check("but still written down", last("peace_ai_offer"):find("mirror_lacks", 1, true) ~= nil, true)
+CivvisControlConfig.HotseatAiPeaceShortGifts = nil
 
 -- Turns 48 to 63: peace for 3 Gold and 1 a turn of ours, inside the budget.
 trade.aiPeaceTried, trade.aiPeaceQueued, trade.aiPeaceAccepted = {}, nil, nil
