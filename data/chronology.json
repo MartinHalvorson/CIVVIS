@@ -499,8 +499,8 @@
       "date": "2026-12-29",
       "category": "features",
       "title": "Live Game Elo forecast in the simulator",
-      "detail": "Each civilization in the browser simulator gets a live Game ELO est fitted to 15,255 games (including player tables) and calibrated to each agent’s latest form across all 13 setups: it starts at the player’s rating, moves with its win odds and position, and lands highest on the winner.",
-      "sources": [{"kind": "pr", "ref": 12607}, {"kind": "pr", "ref": 12769}, {"kind": "pr", "ref": 12802}, {"kind": "data", "ref": "docs/ELO.md", "says": "how Game Elo is fitted"}]
+      "detail": "Each civilization in the browser simulator gets a live Game ELO est fitted to 15,255 games and calibrated to each agent’s latest form across all 13 setups (from every placing, not only winners): it starts at the player’s rating, moves with its win odds and position, and lands highest on the winner.",
+      "sources": [{"kind": "pr", "ref": 12607}, {"kind": "pr", "ref": 12769}, {"kind": "pr", "ref": 12802}, {"kind": "pr", "ref": 12827}, {"kind": "data", "ref": "docs/ELO.md", "says": "how Game Elo is fitted"}]
     },
     {
       "date": "2026-12-29",
