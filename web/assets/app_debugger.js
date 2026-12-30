@@ -7216,8 +7216,8 @@ function strangeClimbKey() {
   return STRANGE_VERSUS_ROWS.some(([held]) => held === key) ? key : "score";
 }
 // A branch's name: the player strategies that played it, in order, with the
-// turn each took the seat on between them. MoonshotMaven-150-JackOfAllTrades
-// is MoonshotMaven up to turn 149 and JackOfAllTrades from turn 150.
+// turn each took the seat on between them. MoonshotFactory-150-JackOfAllTrades
+// is MoonshotFactory up to turn 149 and JackOfAllTrades from turn 150.
 //
 // Who played which turns is the engine's record (`played_by`, a half's
 // `marks.by`), read as far as the last turn of the world's own line. The
@@ -9106,8 +9106,8 @@ function strangeSearchPlace(panel, bar) {
   panel.style.left = `${Math.round(left - frame.left)}px`;
   panel.style.top = `${Math.round(card.top - frame.top)}px`;
 }
-// A path as a branch's name says it (`strangeSeries`): MoonshotMaven-150-
-// JackOfAllTrades is MoonshotMaven up to turn 149 and JackOfAllTrades from 150.
+// A path as a branch's name says it (`strangeSeries`): MoonshotFactory-150-
+// JackOfAllTrades is MoonshotFactory up to turn 149 and JackOfAllTrades from 150.
 function strangeSearchPath(plan, last) {
   const stretches = debugPlanStretches(plan, last);
   return stretches.map((stretch, at) => at === 0 ? strangeHandle(stretch.name) : `${stretch.from}-${strangeHandle(stretch.name)}`).join("-");

@@ -2698,6 +2698,7 @@ SAVED_SEAT_NAME = re.compile(rb"CIVVIS (?:jack \d+|[A-Z][A-Za-z]+)")
 SAVED_AGENT_IDS = {f"CIVVIS {handle}": agent for agent, handle in AGENT_HANDLES.items()}
 SAVED_AGENT_IDS["CIVVIS HolyRoller"] = "holy"
 SAVED_AGENT_IDS["CIVVIS TouristTrap"] = "tourist"
+SAVED_AGENT_IDS["CIVVIS MoonshotMaven"] = "moonshot"
 
 
 def firaxis_levels_from_config(config: dict, players: int, civvis_seats: int | None) -> list[int] | None:

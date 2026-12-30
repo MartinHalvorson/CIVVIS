@@ -115,7 +115,7 @@
     const PLAYBOOKS = {
       holy: "Races for a Great Prophet, develops Holy Sites, and sends coordinated Apostle waves (formerly HolyRoller).",
       tourist: "Builds a cultural core, Theater Squares, and Great Works to push Tourism (formerly TouristTrap).",
-      moonshot: "Prioritizes Campuses, industry, and Spaceports to race straight through space projects.",
+      moonshot: "Prioritizes Campuses, industry, and Spaceports to race straight through space projects (formerly MoonshotMaven).",
       swing: "Courts city-states, banks Diplomatic Favor, and contests World Congress and Statue of Liberty.",
       siege: "Assembles a combined field army and late air power to press directly for capitals.",
       jack: "Reads the map and pivots toward whichever victory path is most open.",
@@ -413,7 +413,7 @@
         const ai = make("span", "fair-elo-ai");
         if (level) who.append(make("span", "fair-elo-level", level), " ");
         // A name may take more lines on a phone, broken between its words
-        // (MoonshotMaven's are two) and never inside a version's date.
+        // (MoonshotFactory's are two) and never inside a version's date.
         const parts = String(rest).split(/(\([^)]*\))/).flatMap((part, at) =>
           at % 2 ? part : part.replace(/([a-z])(?=[A-Z])/g, "$1\n").split("\n"));
         for (const part of parts) {

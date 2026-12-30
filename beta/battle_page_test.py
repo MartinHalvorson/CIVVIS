@@ -192,7 +192,7 @@ class SetupPage(unittest.TestCase):
             "Built-in victory threat alerts",
             "Germany Needs One More Launch",
             "Portrait hover & offline Your Elo",
-            "Lv 4 (Prince, no bonuses) CIVVIS MoonshotMaven",
+            "Lv 4 (Prince, no bonuses) CIVVIS MoonshotFactory",
             "Your Elo · 1580",
         ):
             self.assertIn(note, visible)
@@ -207,7 +207,7 @@ class SetupPage(unittest.TestCase):
         for handle in deployed:
             self.assertIn(handle, roster)
         strategies_box = said(card.split('id="strategies"', 1)[1].split("</details>", 1)[0])
-        for former in ("formerly HolyRoller", "TouristTrap", "ProdMaxxer"):
+        for former in ("formerly HolyRoller", "TouristTrap", "ProdMaxxer", "MoonshotMaven"):
             self.assertIn(former, strategies_box)
         self.assertIn('href="../charts/elo-rankings/"', card)
         self.assertIn('href="../charts/win-analytics/"', card)

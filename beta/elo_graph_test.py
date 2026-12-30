@@ -47,7 +47,7 @@ def reading(agents: dict, levels: dict, met: dict) -> dict:
     }
 
 
-OURS = {"moonshot": ("MoonshotMaven", 1500.0, 80), "holy": ("LeapOfFaith", 1900.4, 110)}
+OURS = {"moonshot": ("MoonshotFactory", 1500.0, 80), "holy": ("LeapOfFaith", 1900.4, 110)}
 THEIRS = {8: ("Deity", 1799.6, 170, ""), 4: ("Prince", 500.0, 380, "upper")}
 SIDES = {
     # A gap inside its margin and one outside it. The table is the one place
@@ -135,7 +135,7 @@ class Graph(unittest.TestCase):
             for top, end in seen["theirs"]:
                 self.assertTrue(under < top <= end < seen["high"], (width, seen))
             where = {name: top for name, top, _ in seen["labels"]}
-            self.assertLess(max(where["LeapOfFaith"], where["MoonshotMaven"]), second)
+            self.assertLess(max(where["LeapOfFaith"], where["MoonshotFactory"]), second)
             self.assertGreater(min(where["Lv 8 (Deity)"], where["Lv 4 (Prince)"]), second)
             # Each half's numbers run down it once, and no line sits outside.
             numbers = [value for value, _ in seen["ticks"]]
@@ -154,7 +154,7 @@ class Graph(unittest.TestCase):
         read = """(() => { const svg = document.querySelector("#elo-plot svg"); svg.dispatchEvent(new KeyboardEvent("keydown", { key: "End" }));
             return [...document.getElementById("elo-tip").children].slice(1).map((n) => n.textContent); })()"""
         opened(self.dev, self.address, 1280)
-        self.assertEqual(self.picked("6p", "off", read), ["Lv 4 (Prince) CIVVIS, by self-play", "1900Lv 4 (Prince) CIVVIS LeapOfFaith±110", "1500Lv 4 (Prince) CIVVIS MoonshotMaven±80",
+        self.assertEqual(self.picked("6p", "off", read), ["Lv 4 (Prince) CIVVIS, by self-play", "1900Lv 4 (Prince) CIVVIS LeapOfFaith±110", "1500Lv 4 (Prince) CIVVIS MoonshotFactory±80",
                                                           "Firaxis, by its games in Civilization VI", "1800Lv 8 (Deity) Firaxis±170 · 9 g", "≤500Lv 4 (Prince) Firaxis±380 · 9 g"])
         # With nothing of one kind there is one half, and no gap for the other.
         view = {side: data for side, (data, _) in SIDES.items()}
@@ -271,7 +271,7 @@ class Graph(unittest.TestCase):
             self.assertEqual(stacked, width < 1160, width)
             self.assertEqual([row[0][1] for row in rows], [day[:10] + " 00:00" for day in DAYS], width)
             self.assertEqual(rows[1][1:], [["Lv 8 (Deity) Firaxis", "1800±170"], ["Lv 4 (Prince) Firaxis", "≤500±380"]], width)
-            self.assertEqual(sorted(rows[3][1:]), [["Lv 4 (Prince) CIVVIS LeapOfFaith 20261209", "1900±110"], ["Lv 4 (Prince) CIVVIS MoonshotMaven 20261209", "1500±80"],
+            self.assertEqual(sorted(rows[3][1:]), [["Lv 4 (Prince) CIVVIS LeapOfFaith 20261209", "1900±110"], ["Lv 4 (Prince) CIVVIS MoonshotFactory 20261209", "1500±80"],
                                                       ["Lv 4 (Prince) Firaxis", "≤500±380"], ["Lv 8 (Deity) Firaxis", "1800±170"]], width)
 
     def test_ci_bands_respect_one_sided_bounds(self):

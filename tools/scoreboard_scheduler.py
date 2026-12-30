@@ -155,7 +155,7 @@ AGENT_TO_VICTORY: dict[str, str] = {
 AGENT_DISPLAY_NAMES: dict[str, str] = {
     "jack": "JackOfAllTrades",
     "siege": "SiegeTheDay",
-    "moonshot": "MoonshotMaven",
+    "moonshot": "MoonshotFactory",
     "tourist": "CultureShock",
     "holy": "LeapOfFaith",
     "swing": "SwingVote",
