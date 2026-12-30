@@ -3487,6 +3487,7 @@ impl SettlementGround {
             civ: g.players[inputs.pid].civ.clone(),
             rules: Arc::clone(&g.rules),
             tiles: g.map.tiles.clone(),
+            cities: all_cities(g).collect(),
             observed_water: Arc::clone(&g.observed_fresh_water),
             explored: explored.map(|set| set.snapshot()),
         }
@@ -3496,8 +3497,11 @@ impl SettlementGround {
         self.inputs == inputs
             && self.civ == g.players[inputs.pid].civ
             && Arc::ptr_eq(&self.rules, &g.rules)
-            && (Arc::ptr_eq(&self.observed_water, &g.observed_fresh_water)
-                || self.observed_water == g.observed_fresh_water)
+    }
+
+    fn same_water(&self, g: &Game) -> bool {
+        Arc::ptr_eq(&self.observed_water, &g.observed_fresh_water)
+            || self.observed_water == g.observed_fresh_water
     }
 
     /// Whether the empire still gives a site's growth part what it did. That
@@ -3523,6 +3527,7 @@ impl SettlementGround {
     ) -> bool {
         self.tiles.shares_tiles_with(&g.map.tiles)
             && self.same_context(g, inputs)
+            && self.same_water(g)
             && match (&self.explored, explored) {
                 (Some(then), Some(now)) => then.matches(now),
                 (None, None) => true,
@@ -3539,7 +3544,17 @@ impl SettlementGround {
     ) -> Option<Vec<ChangedPlot>> {
         let mut changed = Vec::new();
         for plot in self.tiles.differing_positions(&g.map.tiles)? {
-            if let Some(reach) = ground_change_reach(g, &self.tiles[&plot], &g.map.tiles[&plot]) {
+            let (mut old, new) = (self.tiles[&plot], &g.map.tiles[&plot]);
+            if old.owner_city != new.owner_city
+                && self.city_then(old.owner_city) == city_now(g, new.owner_city)
+            {
+                // The same city under another number.
+                old.owner_city = new.owner_city;
+                if old.same_contents(new) {
+                    continue;
+                }
+            }
+            if let Some(reach) = ground_change_reach(g, &old, new) {
                 changed.push(ChangedPlot {
                     plot,
                     reach,
@@ -3547,6 +3562,8 @@ impl SettlementGround {
                 });
             }
         }
+        self.plots_of_reused_numbers(g, &mut changed);
+        self.changed_water(g, &mut changed)?;
         // The third-ring Science check also asks which plots were explored,
         // which can change without a tile write.
         match (&self.explored, explored) {
@@ -3574,6 +3591,79 @@ impl SettlementGround {
     }
 }
 
+/// Every city as `(id, position, owner)`, in id order.
+fn all_cities(g: &Game) -> impl Iterator<Item = (u32, Pos, usize)> + '_ {
+    let cities = g.cities.values();
+    cities.map(|city| (city.id, city.pos, city.owner))
+}
+
+/// The city that holds a plot, by where it stands and whose it is: all a
+/// site reads of it. `None` for a plot nobody holds, `Some(None)` for one
+/// whose city is not on the board.
+type PlotHolder = Option<Option<(Pos, usize)>>;
+
+fn city_now(g: &Game, number: Option<u32>) -> PlotHolder {
+    number.map(|id| g.cities.get(&id).map(|city| (city.pos, city.owner)))
+}
+
+impl SettlementGround {
+    fn city_then(&self, number: Option<u32>) -> PlotHolder {
+        number.map(|id| {
+            let at = self.cities.binary_search_by_key(&id, |city| city.0).ok()?;
+            Some((self.cities[at].1, self.cities[at].2))
+        })
+    }
+
+    /// The plots whose tile holds the number it held, though the number is
+    /// another city's now, or the city another player's.
+    fn plots_of_reused_numbers(&self, g: &Game, changed: &mut Vec<ChangedPlot>) {
+        if self.cities.iter().copied().eq(all_cities(g)) {
+            return;
+        }
+        for (old, new) in self.tiles.values().zip(g.map.tiles.values()) {
+            if new.owner_city.is_some()
+                && old.owner_city == new.owner_city
+                && self.city_then(old.owner_city) != city_now(g, new.owner_city)
+            {
+                changed.push(ChangedPlot {
+                    plot: new.pos,
+                    reach: SITE_READS_GROUND_WITHIN,
+                    growth_reach: None,
+                });
+            }
+        }
+    }
+
+    /// The plots the host has answered otherwise on fresh water, or for the
+    /// first time. A site asks about its own plot alone. `None` when there
+    /// were no answers at all, or are none now.
+    fn changed_water(&self, g: &Game, changed: &mut Vec<ChangedPlot>) -> Option<()> {
+        if self.same_water(g) {
+            return Some(());
+        }
+        if self.observed_water.is_empty() || g.observed_fresh_water.is_empty() {
+            return None;
+        }
+        let mut then = self.observed_water.iter().peekable();
+        let mut now = g.observed_fresh_water.iter().peekable();
+        while let Some(plot) = match (then.peek(), now.peek()) {
+            (Some((old, _)), Some((new, _))) => Some(**old.min(new)),
+            (Some((plot, _)), None) | (None, Some((plot, _))) => Some(**plot),
+            (None, None) => None,
+        } {
+            let old = then.next_if(|(at, _)| **at == plot);
+            if old != now.next_if(|(at, _)| **at == plot) {
+                changed.push(ChangedPlot {
+                    plot,
+                    reach: 0,
+                    growth_reach: Some(0),
+                });
+            }
+        }
+        Some(())
+    }
+}
+
 /// How far a site's growth part reads a change its static value reads within
 /// `reach`.
 fn growth_reach(reach: i32) -> i32 {
@@ -3593,7 +3683,7 @@ impl SettlementAtlas {
     /// game derived again were the values it had derived before). So a value
     /// is kept when its inputs are the same and nothing in reach changed: the
     /// ground compared tile for tile against the ground of the last restart,
-    /// and the cities as `(id, position, owner)`. Anything else is derived
+    /// and the cities by position and owner. Anything else is derived
     /// afresh, as before, from the growth part when that much still stands.
     fn restart(
         &mut self,
@@ -3634,25 +3724,22 @@ impl SettlementAtlas {
         self.cities = cities;
     }
 
-    /// A site reads a city in two ways: a rival's stands too near it
-    /// ([`SITE_READS_RIVAL_CITIES_WITHIN`]), or it is the owner of a plot
-    /// whose adjacency the site prices.
+    /// A rival's city is held against a site near it
+    /// ([`SITE_READS_RIVAL_CITIES_WITHIN`]), wherever the plots it holds are;
+    /// those are in [`SettlementGround::changed_plots`].
     fn forget_around_changed_cities(&mut self, g: &Game, pid: usize, now: &[(u32, Pos, usize)]) {
         if self.cities == now || self.values.is_empty() {
             return;
         }
-        let gone = self.cities.iter().filter(|city| !now.contains(city));
-        let come = now.iter().filter(|city| !self.cities.contains(city));
-        for &(id, pos, owner) in gone.chain(come) {
+        let missing_from = |cities: &[(u32, Pos, usize)], city: &(u32, Pos, usize)| {
+            !(cities.iter()).any(|other| (other.1, other.2) == (city.1, city.2))
+        };
+        let gone = self.cities.iter().filter(|city| missing_from(now, city));
+        let come = now.iter().filter(|city| missing_from(&self.cities, city));
+        for &(_, pos, owner) in gone.chain(come) {
             if owner != pid && !g.players[owner].is_barbarian {
                 self.values
                     .remove_disk(&g.map, pos, SITE_READS_RIVAL_CITIES_WITHIN);
-            }
-            for plot in g.map.tiles.values() {
-                if plot.owner_city == Some(id) {
-                    self.values
-                        .remove_disk(&g.map, plot.pos, SITE_READS_GROUND_WITHIN);
-                }
             }
         }
     }
