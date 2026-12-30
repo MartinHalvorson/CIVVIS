@@ -225,6 +225,19 @@ def hotseat_games() -> dict:
     return record
 
 
+def bonus_games() -> dict:
+    """The strategy with Emperor's bonuses rated in self-play too, from 600 tables a setup."""
+    record = elo_record()
+    board = record["scoreboard"]
+    for column in board["columns"]:
+        if (column.get("self") or {}).get("fit"):
+            column["self"]["boosted"] = 600
+    for row in board["rows"]:
+        if row["kind"] == "agent" and row["cheat"]:
+            row["self"] = {"continents6_no_diplo": rated(2400, 180, 120, 40)}
+    return record
+
+
 def first_games() -> dict:
     record = elo_record()
     for row in record["scoreboard"]["rows"]:
@@ -420,7 +433,8 @@ class Drawn(unittest.TestCase):
                 page = tournaments_page.fill(page, {"finished": []})
             for kind, record in (("full", elo_record()), ("bare", elo_record(ledger=False)),
                                  ("early", elo_record(no_diplo=False)), ("dev_first", elo_record(dev_first=True)),
-                                 ("floors", floors()), ("first", first_games()), ("hotseat", hotseat_games())):
+                                 ("floors", floors()), ("first", first_games()), ("hotseat", hotseat_games()),
+                                 ("bonuses", bonus_games())):
                 path = cls.stage / f"{name}-{kind}.html"
                 path.write_text(elo_page.fill(page, record), encoding="utf-8")
                 cls.pages[name, kind] = path.as_uri()
@@ -1291,6 +1305,19 @@ class Drawn(unittest.TestCase):
         narrow = self.dev.evaluate(self.LEVELS)
         self.assertEqual((narrow["hidden"], narrow["fits"]), (False, True))
         self.assertFalse(self.dev.evaluate(self.FAIR_READ)["page_wide"])
+
+    def test_self_play_ranks_a_strategy_with_bonuses_and_counts_the_games_behind_it(self):
+        # Operator 2026-12-30: "we should test and rank our top CIVVIS
+        # strategies at higher cheat levels too".
+        self.scored("bonuses")
+        self.dev.evaluate("document.querySelector('[data-fair-play=self]').click()")
+        games = lambda read: re.search(r"Across ([\d,]+) simulated", read["sub"])[1]  # noqa: E731
+        self.assertEqual(games(self.dev.evaluate(self.FAIR_READ)), "960")
+        listed = self.toggle("cheat")
+        self.assertEqual((listed["rows"][0][1:3], games(listed)), (["1", "Lv 6 (Emperor) CIVVIS LeapOfFaith Religion"], "2,160"))
+        # With Prince's level alone nothing on the table comes from them.
+        self.assertEqual(games(self.toggle("5", "6", "7", "8")), "960")
+        self.assertEqual(self.dev.console, [])
 
     def test_a_level_past_deity_gets_a_check_once_a_player_there_is_rated(self):
         record = elo_record()
