@@ -1774,7 +1774,7 @@ impl Game {
 
     /// The spreads an Apostle must still hold to launch the Inquisition: a
     /// whole Apostle, or one charge under the Dark Age card of that name.
-    pub(super) fn inquisition_launch_charges(&self, pid: usize) -> i32 {
+    pub(crate) fn inquisition_launch_charges(&self, pid: usize) -> i32 {
         if self.inquisition_costs_one_charge(pid) {
             1
         } else {

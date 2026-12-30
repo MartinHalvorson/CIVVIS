@@ -39,7 +39,37 @@ impl Leg {
     }
 }
 
-type Trace = Vec<(usize, Option<Leg>)>;
+enum Report {
+    Leg(Leg),
+    Escape { from: Plot, want: Plot, sent: Plot },
+    Cap { want: Plot, sent: Plot },
+}
+
+impl Report {
+    fn read(event: &Value, kind: &str) -> Option<Self> {
+        if !matches!(kind, "spreader_escaped" | "move_capped") {
+            return Leg::read(event, kind).map(Self::Leg);
+        }
+        let plot = |name: &str| -> Option<Plot> {
+            let [x, y] = event[name].as_array()?.as_slice() else {
+                return None;
+            };
+            Some((x.as_u64()?.try_into().ok()?, y.as_u64()?.try_into().ok()?))
+        };
+        let want = plot("want")?;
+        let sent = plot("sent")?;
+        if kind == "move_capped" {
+            return (event["turns"].as_u64()? >= 2).then_some(Self::Cap { want, sent });
+        }
+        Some(Self::Escape {
+            from: plot("from")?,
+            want,
+            sent,
+        })
+    }
+}
+
+type Trace = Vec<(usize, Option<Report>)>;
 
 #[derive(Default)]
 pub(super) struct Steps {
@@ -56,7 +86,7 @@ impl Steps {
             self.by_unit
                 .entry((turn, id))
                 .or_default()
-                .push((line, Leg::read(event, kind)));
+                .push((line, Report::read(event, kind)));
         }
     }
 }
@@ -123,17 +153,66 @@ impl ArrivalLog {
         if !eligible_unit(&unit.kind) || unit.kind != now.kind {
             return None;
         }
-        let mut moves = steps
+        let mut reports = steps
             .iter()
-            .filter(|(line, _)| first.line < *line && *line < last.line);
+            .filter(|(line, _)| first.line < *line && *line < last.line)
+            .map(|(_, report)| report.as_ref())
+            .peekable();
         let mut at = (unit.x, unit.y);
         let mut visited = vec![at];
-        let mut attack = None;
-        for order in &frame.orders {
-            if order.kind != "unit" || order.subject != Some(id) {
-                continue;
+        let mut orders = frame
+            .orders
+            .iter()
+            .filter(|order| order.kind == "unit" && order.subject == Some(id));
+        // The host may shorten a multi-turn path to today's last reachable
+        // tile. It can be farther from the original destination in offset
+        // coordinates. As with a retreat, the quote cannot prove arrival.
+        let redirect = match reports.peek().copied() {
+            Some(Some(Report::Cap { want, sent })) => Some((*want, *sent)),
+            Some(Some(Report::Escape { from, want, sent }))
+                if frame.frame != 0
+                    && matches!(unit.kind.as_str(), "UNIT_MISSIONARY" | "UNIT_APOSTLE")
+                    && *from == at =>
+            {
+                Some((*want, *sent))
             }
-            let leg = moves.next()?.1.as_ref()?;
+            _ => None,
+        };
+        if let Some((want, sent)) = redirect {
+            let order = orders.next()?;
+            if orders.next().is_some()
+                || order.verb.as_deref() != Some("MOVE_TO")
+                || order.pos != Some(want)
+                || at == want
+                || at == sent
+                || want == sent
+                || sent != (now.x, now.y)
+            {
+                return None;
+            }
+            for report in reports.skip(1) {
+                let Report::Leg(leg) = report? else {
+                    return None;
+                };
+                if leg.strike
+                    || leg.kind != unit.kind
+                    || leg.from != at
+                    || visited.contains(&leg.to)
+                {
+                    return None;
+                }
+                at = leg.to;
+                visited.push(at);
+            }
+            return (at == sent).then_some(());
+        }
+        let mut moves = reports.map(|report| match report? {
+            Report::Leg(leg) => Some(leg),
+            Report::Escape { .. } | Report::Cap { .. } => None,
+        });
+        let mut attack = None;
+        for order in orders {
+            let leg = moves.next()??;
             if attack.is_some()
                 || order.pos != Some(leg.to)
                 || leg.from != at
@@ -155,9 +234,9 @@ impl ArrivalLog {
         }
         // The next board can arrive on either side of the advance.
         // If the unit went on, require its exact callback into that hex.
-        if let Some((_, step)) = moves.next() {
+        if let Some(step) = moves.next() {
             let dest = attack?;
-            let step = step.as_ref()?;
+            let step = step?;
             if step.strike || step.kind != unit.kind || step.from != at || step.to != dest {
                 return None;
             }

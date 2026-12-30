@@ -46,8 +46,9 @@ pub(crate) const FULL_GARRISON_RESERVE_RATIO: f64 = 2.0;
 
 impl AdvancedAi {
     /// Whether the watch's `rival`, at `ratio` times our power, keeps one
-    /// defender's price in the bank though the garrison is full. False with
-    /// the gene off and off a native board.
+    /// defender's price in the bank though the garrison is full. Auto-armed on
+    /// large No-Barbarians planning boards; otherwise false with the gene off
+    /// and off a native board.
     pub(super) fn defender_gold_outlasts_the_garrison(
         &self,
         g: &Game,
@@ -55,7 +56,7 @@ impl AdvancedAi {
         rival: usize,
         ratio: f64,
     ) -> bool {
-        self.defender_gold_outlasts_the_full_garrison
+        (self.defender_gold_outlasts_the_full_garrison || self.large_no_barbarians_planning_game(g))
             && ratio >= FULL_GARRISON_RESERVE_RATIO
             && Self::full_garrison_attitude(g, pid, rival).is_some()
     }

@@ -223,5 +223,41 @@ check("production-only timeout is explicitly unknown", count("strike_frame_timeo
 check("production-only timeout consumes only successful export lease", frames.productionRepairs, 1)
 cfg.ReplanFrames = 2; cfg.CivvisDecides = nil
 
+-- Pause a genuine observation midway, then resume it as tick does. No
+-- duplicate scan, lost reveal, early frame or extra turn-ending order.
+do
+    load(assert(source:match("(function CivvisTiles.openBoard.-)local function exportTiles")))
+    cfg.SoloEmbedded = true
+    env.liveUnit = function() return unit end
+    env.ExposedMembers = {CivvisSoloOpen={seat=0, turn=turn}}
+    env.CivvisSolo = {channel={costly=function() return false end}}
+    env.CivvisK.readAhead = function() end
+    local tiles = env.CivvisTiles
+    local sweep = tiles.sweep
+    tiles.sweep = function(...)
+        local n = sweep(...)
+        coroutine.yield()
+        return n
+    end
+    for _, reason in ipairs({"revealed", "strike", "held", "empty"}) do
+        reset()
+        if reason == "strike" then issue(); finish(); attacks = 0 end
+        if reason == "held" then frames.heldFrameReason, frames.revealed = "revealed", 2 end
+        local empty = reason == "empty"
+        newly_revealed = empty and 0 or 3
+        check(reason .. " waits", settle(), false)
+        assert(tiles.reading and not frames.settled and exports == 0 and env.awaiting.done)
+        assert(not tiles.pollBoard() and tiles.pollBoard())
+        assert(tiles.openBoard(nil, {}, 0, turn))
+        check(reason .. " resumes", settle(), empty)
+        check(reason .. " observed once", sweeps, 1)
+        check(reason .. " exports", exports, empty and 0 or 1)
+        if not empty then
+            local row = last(reason == "strike" and "combat_frame" or "replan_frame")
+            check(reason .. " count", row.revealed, reason == "held" and 5 or 3)
+        end
+    end
+end
+
 assert(failures == 0, tostring(failures) .. " failures in " .. tostring(checks) .. " checks")
 print("native strike frame settlement: " .. tostring(checks) .. " checks passed")

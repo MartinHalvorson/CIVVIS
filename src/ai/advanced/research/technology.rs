@@ -1026,7 +1026,10 @@ impl AdvancedAi {
                 .find(|tech| !known.contains(&Name::new(tech)))
         };
         match goals.objective {
-            GrandStrategy::Culture if self.phase_specialization_active(g) => {
+            GrandStrategy::Culture
+                if self.phase_specialization_active(g)
+                    || (self.plays_planning_rules() && g.world_era >= 3) =>
+            {
                 if self.plays_planning_rules() {
                     if g.world_era >= 5 {
                         first_unknown(&["printing", "flight", "steel", "radio", "computers"])
@@ -1113,8 +1116,11 @@ impl AdvancedAi {
             || (self.plays_planning_rules() && owns(goals.modernization))
             || (self.plays_planning_rules()
                 && goals.objective == GrandStrategy::Culture
-                && self.phase_specialization_active(g)
-                && matches!(goal, "printing" | "flight" | "radio" | "computers"))
+                && (self.phase_specialization_active(g) || g.world_era >= 3)
+                && matches!(
+                    goal,
+                    "printing" | "flight" | "steel" | "radio" | "computers"
+                ))
             || (goals.founder_crossing && goal == "cartography")
         {
             self.admit_steps(g, pid, goal, available);

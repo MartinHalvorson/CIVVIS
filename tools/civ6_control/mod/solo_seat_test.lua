@@ -44,7 +44,7 @@ local function game(refuse, set, X0)
 	local hooks = { started = {}, complete = {}, fought = {}, CivvisSoloPressed = {}, CivvisSoloWar = {}, CivvisSoloPact = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {}, plays = {} }
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
-	hooks.CivvisSoloCheckMark, hooks.CivvisSoloHeard = {}, {}
+	hooks.CivvisSoloCheckMark, hooks.CivvisSoloHeard, hooks.CivvisSoloSettle = {}, {}, {}
 	hooks.move, hooks.attack, hooks.done = {}, {}, {}
 	hooks.moved, hooks.playback = {}, {}
 	hooks.coreEnd, hooks.coreDeactivated = {}, {}
@@ -59,6 +59,7 @@ local function game(refuse, set, X0)
 		end
 	end
 	g.hooks, hooks.camera, hooks.layer, hooks.icons = hooks, {}, {}, {}
+	hooks.layerOff, hooks.iconsOff = {}, {}
 	hooks.defeat, hooks.restored, hooks.changed, hooks.published = {}, {}, {}, {}
 	g.defeated = {}
 	local X = X0 or {}
@@ -95,7 +96,7 @@ local function game(refuse, set, X0)
 					if not g.ignoreWar then g.war = id .. ">" .. to .. " " .. war .. " " .. tostring(all) end
 				end,
 				IsAtWarWith = function(_, to) return g.war ~= nil and g.war:find(id .. ">" .. to, 1, true) == 1 end,
-				HasMet = function() return true end,
+				HasMet = function(_, to) return not (g.strangers and g.strangers[to]) end,
 				-- The interface has no `HasDeclaredFriendship` (single-20261225T033350Z t65).
 				GetDeclaredFriendshipTurn = function(_, to) return g.befriended and g.befriended[id .. "+" .. to] or -1 end,
 				GetAllianceType = function(_, to) return g.allied and g.allied[id .. "+" .. to] or -1 end,
@@ -103,6 +104,12 @@ local function game(refuse, set, X0)
 				SetHasAllied = function(_, to, kind) assert(type(kind) == "number" and g.core); g.pacts[#g.pacts + 1] = id .. "+" .. to .. " " .. kind end,
 			} end,
 			GetUnits = function() return { Members = function() return pairs({ {}, {} }) end } end,
+			GetGovernors = function() return {
+				GetGovernorPoints = function() return g.titles or 2 end, GetGovernorPointsSpent = function() return 2 end,
+				GetGovernorList = function() return true, { { GetType = function() return 4 end,
+					GetNeutralizedTurns = function() return 0 end,
+					GetAssignedCity = function() return not g.idle and { GetOwner = function() return id end, GetID = function() return g.post or 7 end } or nil end } } end,
+			} end,
 		}
 	end
 	local shared = {
@@ -137,7 +144,12 @@ local function game(refuse, set, X0)
 		SlotStatus = { SS_TAKEN = 3, SS_COMPUTER = 1 },
 		CombatVisType = set and set.roles or { ATTACKER = 1, DEFENDER = 2 },
 		ActionTypes = { ACTION_ENDTURN = "end" }, InterfaceModeTypes = { SELECTION = "selection" },
-		GameInfo = set and set.info or { DiplomaticStates = { { StateType = "DIPLO_STATE_FRIENDLY" }, { StateType = "DIPLO_STATE_NEUTRAL" } }, Alliances = { ALLIANCE_RESEARCH = { Index = 0 } } },
+		GameInfo = set and set.info or { DiplomaticStates = { { StateType = "DIPLO_STATE_FRIENDLY" }, { StateType = "DIPLO_STATE_NEUTRAL" } }, Alliances = { ALLIANCE_RESEARCH = { Index = 0 } },
+			Governors = { GOVERNOR_OWLS_OF_MINERVA = { Index = 4 }, GOVERNOR_THE_DEFENDER = { Index = 0 } },
+			GovernorsCannotAssign = set and set.society and function()
+				local rows, i = { { GovernorType = "GOVERNOR_THE_DEFENDER", CannotAssign = false }, { GovernorType = "GOVERNOR_OWLS_OF_MINERVA", CannotAssign = true } }, 0;
+				return function() i = i + 1; return rows[i] end
+			end or nil },
 		PlayerConfigurations = setmetatable({}, { __index = function(_, id)
 			return { SetSlotStatus = function(_, s) g.slot[id] = s end, GetSlotStatus = function() return g.slot[id] end,
 				GetCivilizationTypeName = function() return id == 2 and "CIVILIZATION_KONGO" or "CIVILIZATION_ROME" end,
@@ -309,7 +321,7 @@ local function game(refuse, set, X0)
 		GetInterfaceMode = function() return "move" end },
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
 			CivvisSoloCheckMark = event(hooks.CivvisSoloCheckMark),
-			CivvisSoloHeard = event(hooks.CivvisSoloHeard),
+			CivvisSoloHeard = event(hooks.CivvisSoloHeard), CivvisSoloSettle = event(hooks.CivvisSoloSettle),
 			OnCombatOccurred = event(hooks.fought), CivvisSoloPlays = event(hooks.plays),
 			CivvisSoloPressed = event(hooks.CivvisSoloPressed), CivvisSoloWar = event(hooks.CivvisSoloWar), CivvisSoloPact = event(hooks.CivvisSoloPact) },
 		Events = { PlayerTurnActivated = event(hooks.activated),
@@ -320,16 +332,19 @@ local function game(refuse, set, X0)
 			UnitMoveComplete = event(hooks.move), CombatVisBegin = event(hooks.attack), CombatVisEnd = event(hooks.done), PlayerTurnDeactivated = event(hooks.deactivated),
 			PlayerDefeat = event(hooks.defeat), PlayerRestored = event(hooks.restored),
 			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), Camera_Updated = event(hooks.camera), LensLayerOn = event(hooks.layer), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
+			LensLayerOff = event(hooks.layerOff),
 			DiplomacyDealEnacted = event(hooks.enacted), DiplomacySessionClosed = event(hooks.shut),
 			DiplomacyStatement = event(hooks.said) },
 		Keys = { VK_ESCAPE = 27 },
 		Controls = { TurnWait = { SetHide = function(_, hide) g.cover = not hide end },
 			NoticeText = { SetText = function(_, text) g.text = text end },
 			Notice = { SetHide = function(_, hide) g.notice = not hide and g.text or nil end } },
-		LuaEvents = { PlotInfo_ShowYieldIcons = event(hooks.icons),
+		LuaEvents = { PlotInfo_ShowYieldIcons = event(hooks.icons), PlotInfo_HideYieldIcons = event(hooks.iconsOff),
 			CivvisControlPeek = setmetatable({ Add = function(f) hooks.peek[#hooks.peek + 1] = f end },
 			{ __call = function() fire(hooks.peek) end }), CivvisControlPulse = function() end },
 	}
+	-- The tests of the switch of the local player ask for it.
+	X.CivvisSoloSwitch = set and set.changes and not set.quiet or nil
 	g.shared = shared
 	local function context(more) return setmetatable(more or {}, { __index = function(_, k)
 		local v = shared[k]; if v == nil then return _G[k] end; return v
@@ -423,11 +438,12 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 			assert(now[bus] == (expected or initial), bus .. " at " .. tostring(now[bus]))
 		end
 	end
-	local hides = 0
+	local hides, cityHides = 0, 0
 	local function toggle(layer, value)
 		if layer == 71 and not value then hides = hides + 1 end
+		if layer == 72 and not value then cityHides = cityHides + 1 end
 		if layer == 71 then on = value else assert(layer == 72); city = value end
-		if value then fire(h.hooks.layer, layer) end
+		fire(value and h.hooks.layer or h.hooks.layerOff, layer)
 	end
 	local function refreshIcons()
 		-- PlotInfo has switched the layer on. Its LensLayerOn event
@@ -490,6 +506,8 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 		assert(message == (changes == "late" and 1 or nil))
 		-- The guard is armed while the human is still looking around.
 		if yields then fire(h.hooks.icons); assert(on and hides == 0) end
+		fire(h.hooks.layer, yields and 71 or 72)
+		assert(on == yields and city ~= yields and hides == 0, "covered the person before the switch")
 		fire(h.hooks.changed, 0) -- an echo before the first change
 		h.frame(.5); h.frame(.5)
 		assert(h.X.CivvisSoloViewer == 0 and #h.sent == 0 and writes == 0, "slow pending publication")
@@ -512,8 +530,42 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 			assert(h.X.CivvisSoloViewer == 0 and (h.alpha or .7) == .7 and writes == 0)
 		end
 		h.processing = true
+		local expectedIcons, expectedCity = on, city
+		-- A last hotkey or city preview while the person is still
+		-- local, with no intervening update to sample the new state.
+		if changes == "key" then
+			expectedIcons, on = not on, not on
+			fire(on and h.hooks.icons or h.hooks.iconsOff)
+		elseif changes == "preview" then
+			expectedCity = not city
+			toggle(72, expectedCity)
+		end
+		assert(on == expectedIcons and city == expectedCity)
 		for _, id in ipairs(queued) do
 			h.localPlayer = id
+			-- The ID is already the rival's. MinimapPanel or the lens
+			-- can run before our LocalPlayerChanged or publication hook.
+			if id == 1 and changes == "pending" then
+				-- The game changed both layers. Neither event has arrived.
+				on, city = not on, not city
+			elseif id == 1 and changes == "hide" then
+				on = false
+				fire(h.hooks.iconsOff)
+				assert(not city and h.alpha == 0, "the other yield layer stayed up")
+			elseif id == 1 and changes == "clear" then
+				toggle(72, false)
+				assert(not on and h.alpha == 0, "map yields survived the first lens callback")
+			end
+			if id == 1 and (changes == "icons" or changes == "layer" or changes == "banner"
+					or changes == "key" or changes == "preview") then
+				if changes == "icons" or changes == "key" then refreshIcons()
+				else toggle(changes == "layer" and 71 or 72, true) end
+				assert(not on and not city and h.alpha == 0, "yield refresh beat the player change")
+				local before = cityHides
+				fire(h.hooks.layer, 72)
+				assert(cityHides == before, "late lens notification hid city yields twice")
+				assert(#h.sent == 0 and writes == 0, "a lens event must not submit or mute")
+			end
 			if id == 1 and (changes == "early" or changes == "lasting") then
 				-- Turn 215, last rival. The local ID was visible at
 				-- publication one update before either player change.
@@ -528,10 +580,28 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 				end
 			end
 			-- The panel can run on either side of the controller.
-			local after = id == 0 and changes == "late"
-			if after then fire(h.hooks.changed, id) end
+			local after = (id == 0 and changes == "late") or changes == "controller"
+			if after then
+				fire(h.hooks.changed, id)
+				if id == 1 and changes == "controller" then
+					assert(h.alpha == 0 and not on and not city and #h.sent == 1)
+					on, city = true, true -- a repaint before the panel sees the switch
+				end
+			end
+			local sent, muted = #h.sent, writes
 			panel.OnLocalPlayerChanged(id)
+			-- On Windows the panel can run before both the handoff
+			-- observer and the controller, in the same publication.
+			if id == 1 then
+				assert(h.alpha == 0 and not on and not city and h.input(nil, 65),
+					"rival visible after the notification panel saw the switch")
+			end
+			assert(#h.sent == sent and writes == muted, "the panel must not submit or mute")
 			panel.OnNotificationAdded(id, 18)
+			if id == 1 and changes == "redraw" then
+				-- Another listener can repaint before LensLayerOn arrives.
+				on, city = true, true
+			end
 			if not after then
 				if embedded then fire(h.hooks.changed, id) else fire(h.hooks.changed) end
 			end
@@ -545,13 +615,28 @@ local function privacy(embedded, yields, volume, quit, changes, hideHUD)
 				if not yields then
 					if embedded then panel.OnNotificationAdded(0, 19) else panel.OnNotificationDismissed(0, 17) end
 				end
+				if changes == "publish" or changes == "return" then
+					-- PlotInfo can run after our ShowYieldIcons listener.
+					-- Neither layer has delivered LensLayerOn yet.
+					local actions = #h.sent
+					fire(h.hooks.icons)
+					on, city = true, true
+					if changes == "publish" then
+						fire(h.hooks.published)
+						assert(not on and not city, "a late repaint reached the end of publication")
+						local a, b = hides, cityHides
+						fire(h.hooks.published)
+						assert(hides == a and cityHides == b, "hid inactive layers twice")
+					end
+					assert(#h.sent == actions and writes == 0)
+				end
 			end
 			exact(id == 1 and changes == "lasting" and 0 or nil)
 		end
 		h.processing = nil
 		assert(not h.X.CivvisSoloHandoff and h.X.CivvisSoloViewer == nil)
 		assert(previous.returned == h.X.CivvisSoloMark and previous.returned)
-		assert(on == yields and city ~= yields and added == 2)
+		assert(on == expectedIcons and city == expectedCity and added == 2, "restore the person's latest yields")
 		assert(restored == (yields and 0 or 1), "refresh only a changed panel")
 		assert(h.alpha == .7 and not h.cover and not h.input(nil, 65))
 		if changes == "late" then
@@ -638,9 +723,21 @@ end
 for _, embedded in ipairs({true, false}) do
 	for _, initial in ipairs({true, false}) do
 		privacy(embedded, initial, 73, false, true)
+		privacy(embedded, initial, 73, false, "controller")
+		privacy(embedded, initial, 73, false, "redraw")
+		privacy(embedded, initial, 73, false, "publish")
+		privacy(embedded, initial, 73, false, "return")
 		privacy(embedded, initial, 73, false, "late")
 		privacy(embedded, initial, 73, false, "delayed")
 		privacy(embedded, initial, 73, false, "early")
+		privacy(embedded, initial, 73, false, "icons")
+		privacy(embedded, initial, 73, false, "layer")
+		privacy(embedded, initial, 73, false, "banner")
+		privacy(embedded, initial, 73, false, "key")
+		privacy(embedded, initial, 73, false, "preview")
+		privacy(embedded, initial, 73, false, "pending")
+		privacy(embedded, initial, 73, false, "hide")
+		privacy(embedded, initial, 73, false, "clear")
 		privacy(embedded, initial, 73, false, "lasting")
 		for _, quit in ipairs({true, false}) do
 			privacy(embedded, initial, 73, quit)
@@ -719,6 +816,45 @@ for _, case in ipairs({"normal", "delayed", "app", "reload", "quit", "defeat", "
 		assert(not h.X.CivvisSoloRestore)
 	else fire(h.hooks.icons); check(0,0) end
 end
+-- WorldInput.lua:4032-4038 sends the layer event before updating the
+-- preference. The HUD can be hidden while the person uses that hotkey.
+for _, case in ipairs({"change", "twice", "lens", "unavailable", "missing"}) do
+	for _, initial in ipairs({false, true}) do
+		local h = game(0, {embedded=true, lineup="site", changes=true, hideHUD=true})
+		local on, preference = initial, initial
+		local busy, reads, writes = false, 0, 0
+		if case == "lens" then preference = not initial end
+		h.shared.UserConfiguration = {ShowMapYield = function(...)
+			if select("#", ...) > 0 then writes = writes + 1 end
+			reads = reads + 1
+			if busy then error("options unavailable") end
+			if case == "missing" then return end
+			return preference
+		end}
+		h.shared.UILens = {
+			CreateLensLayerHash=function(name) return name == "Yield_Icons" and 71 or nil end,
+			IsLayerOn=function(layer) assert(layer == 71); return on end,
+			ToggleLayerOff=function() on=false end, ToggleLayerOn=function() on=true end,
+		}
+		fire(h.hooks.loaded); h.toFirst(); h.frame(.05)
+		assert(h.cover and not on and not h.input(nil, 89))
+		local presses = case == "lens" and 0 or case == "twice" and 2 or 1
+		for _ = 1, presses do
+			on = not preference
+			fire(on and h.hooks.icons or h.hooks.iconsOff)
+			preference = not preference
+			assert(not on and h.cover, "a hotkey exposed yields during the wait")
+		end
+		h.close(1); h.X.CivvisSoloRelease(); h.frame(.05)
+		assert(reads == 1, "polled the yield option while waiting")
+		busy = case == "unavailable"
+		h.open(0); h.frame(.05)
+		assert(reads == (case == "missing" and 1 or 2))
+		local expected = initial
+		if case == "change" then expected = not initial end
+		assert(not h.cover and on == expected and writes == 0, case .. " restored the wrong yield layer")
+	end
+end
 -- MinimapPanel plays a sound on each change. An independent map layer
 -- left on between turns used to give two sounds per opponent. Cover it
 -- before any separate publication or draw. Yields are always private.
@@ -776,6 +912,165 @@ for _, mode in ipairs({"pair", "publish", "frame", "early", "new", "refresh", "m
 		assert(on[name] == (i ~= 1 or mode ~= "new") and changes[name] == count, mode .. name)
 	end
 	assert(#h.sent == 1 and h.sent[1].as == 1 and h.alpha == .7)
+end
+
+-- A suspended map read gets a poll every draw, including on a
+-- 120 Hz display. Once finished, ordinary polls keep their cadence.
+do
+	local h = game(0, {embedded=true, lineup="site", changes=true, quiet=true})
+	fire(h.hooks.loaded); h.toFirst()
+	local polls, open = 0, h.X.CivvisSoloOpen
+	h.hooks.peek[#h.hooks.peek+1] = function()
+		assert(open.polling and not open.readSlice)
+		open.readSlice, polls = 100, polls + 1
+	end
+	open.reading = true
+	for _ = 1, 6 do h.frame(1/120) end
+	assert(polls == 6 and not open.polling and not open.readSlice, "map scan skipped a draw or retained the deadline")
+	open.reading = nil
+	for _ = 1, 6 do h.frame(1/120) end
+	assert(polls == 8, "ordinary polls accelerated")
+end
+
+-- Rivals end their turns without the local player ever changing: every
+-- change stops the game while it sends the whole known map again. The seat is let go
+-- and its talk closed in one update, and End Turn stays the way out of all the rest.
+for _, embedded in ipairs({true, false}) do
+	for _, mode in ipairs({"quiet", "two", "alone", "met", "society", "mission", "deaf", "refused", "words", "talking", "early", "title", "idle",
+		"standard", "unknown", "neutralized", "spentOut", "promotable", "appointable", "drag"}) do
+		local settings = embedded and {embedded=true, lineup="site"} or {app=true, age=1, lineup="mixed"}
+		if mode == "standard" then settings.rules = "RULESET_STANDARD" end
+		settings.changes, settings.quiet, settings.society = true, true, mode == "society"
+		local h = game(0, settings)
+		fire(h.hooks.loaded); h.toFirst()
+		local open, shared = h.X.CivvisSoloOpen, h.shared
+		local switches, settled, repaints, mixer = 0, 0, 0, 0
+		local function painted() repaints = repaints + 1 end
+		-- InGame.xml:17-18 includes the resource icons under WorldViewControls.
+		h.hudControls = {}
+		for _, group in ipairs({"HUD", "WorldViewControls"}) do
+			h.hudControls["/InGame/" .. group] = {GetAlpha=function() return 1 end, SetAlpha=painted}
+		end
+		shared.UILens = {CreateLensLayerHash=function(name) return name end,
+			IsLayerOn=function(name) return name == "Yield_Icons" end, ToggleLayerOn=painted, ToggleLayerOff=painted}
+		shared.Options = {GetAudioOption=function() return 73 end, SetAudioOption=function() mixer = mixer + 1 end}
+		local switch, close = shared.PlayerManager.SetLocalPlayerAndObserver, shared.DiplomacyManager.CloseSession
+		shared.PlayerManager.SetLocalPlayerAndObserver = function(id) switches = switches + 1; switch(id) end
+		h.hooks.CivvisSoloSettle[#h.hooks.CivvisSoloSettle + 1] = function(pid)
+			assert(h.core and pid == 1 and h.slot[1] == 3 and #h.closed == settled); settled = settled + 1
+		end
+		shared.DiplomacyManager.CloseSession = function(id)
+			if id ~= 77 then assert(h.slot[1] == (mode == "deaf" and 3 or 1), "let go in the update that closes the talk") end
+			if mode == "refused" then
+				h.closed[#h.closed + 1] = id
+				for k, v in pairs(h.sessions) do if v == id then h.sessions[k] = nil end end
+			else close(id) end
+		end
+		-- Civ VI has crashed on a look at a session while its core worked or just after a close.
+		local find = shared.DiplomacyManager.FindOpenSessionID
+		shared.DiplomacyManager.FindOpenSessionID = function(a, b)
+			local now = h.X.CivvisSoloOpen
+			if type(now) == "table" and now.quiet and now.quiet ~= "loud" and now.quietFor < 1 then
+				assert(now.quiet ~= "closed" and not h.busy and not h.processing, "a look at the wrong moment")
+			end
+			return find(a, b)
+		end
+		if mode == "deaf" then h.shared.DiplomacyManager.RequestSession = function(a, b) h.talks[#h.talks + 1] = a .. ">" .. b end end
+		-- An Embassy for another rival does not arrive either way, so it asks for no switch.
+		if mode == "mission" then h.agent.CivvisSolo.act(3, "SET_EMBASSY", "DIPLOACTION_RESIDENT_EMBASSY"); assert(#open.missions == 1 and not open.words) end
+		if mode == "words" then open.words = { function() h.spoke = h.localPlayer end } end
+		-- Two rivals left: the only other one is marked for the turn after.
+		if mode == "two" then for id = 3, 5 do h.slot[id], h.human[id] = 3, true end end
+		-- In a duel the rival has only itself to talk to.
+		if mode == "alone" then shared.PlayerManager.GetAliveMajorIDs = function() return { 0, 1 } end end
+		if mode == "talking" then for id = 2, 5 do h.sessions[id .. ">1"] = 77 end end
+		if mode == "early" then h.changing = true end
+		if mode == "quiet" then
+			local ask = shared.DiplomacyManager.RequestSession
+			shared.DiplomacyManager.RequestSession = function(...) ask(...); h.busy = .035 end
+		end
+		-- Civ VI's own AI would spend the title, or place the Governor.
+		if mode == "title" then h.titles = 3 end
+		if mode == "idle" or mode == "society" then h.idle = true end
+		local seat = shared.Players[1]
+		if mode == "standard" or mode == "unknown" then
+			seat.GetGovernors = nil
+			if mode == "standard" then shared.GameInfo.Governors = nil end
+		elseif mode == "neutralized" or mode == "spentOut" or mode == "promotable" or mode == "appointable" then
+			local governors = seat:GetGovernors()
+			seat.GetGovernors = function() return governors end
+			local _, list = governors:GetGovernorList()
+			governors.GetGovernorList = function() return true, list end
+			if mode == "neutralized" then
+				h.idle = true
+				list[1].GetNeutralizedTurns = function() return 3 end
+			else
+				h.titles = 3
+				shared.GameInfo.Governors[4] = { Hash = 401 }
+				governors.CanAppoint = function() return mode == "appointable" end
+				governors.CanPromoteGovernor = function(_, hash) assert(hash == 401); return mode == "promotable" end
+			end
+		elseif mode == "drag" then
+			local x = 0
+			shared.UI.GetMapLookAtWorldTarget = function() x = x + 1; return x, 34 end
+			shared.UI.GetPlotCoordFromWorld = function() return 11, 3 end
+			h.frame(.01); h.frame(.01)
+			if embedded then assert(open.panning, "moving board gets shorter reads") end
+		end
+		-- A talk with a rival it knows comes first.
+		if mode == "met" then h.strangers = { [3] = true, [4] = true } end
+		h.agent.UI.RequestAction("end")
+		local spent = 0
+		for _ = 1, 300 do
+			h.frame(.01); spent = spent + .01
+			if mode == "quiet" and h.slot[2] == 3 then h.human[2] = true end
+			if h.over or open.prepared then break end
+		end
+		-- The timer before a switch does not hold it up.
+		if embedded and mode == "quiet" then assert(spent < .1, spent) end
+		if embedded and mode == "drag" then assert(spent < .25, "no camera wait without a switch: " .. spent) end
+		local function again(turn, moved)
+			h.turn, h.localPlayer = turn, 0
+			h.close(2); h.toFirst(); h.agent.UI.RequestAction("end")
+			local now = h.X.CivvisSoloOpen
+			for _ = 1, 60 do
+				h.frame(.05)
+				if h.over or now.prepared then break end
+			end
+			if not h.over then
+				h.localPlayer = 1; fire(h.hooks.changed, 1); h.localPlayer = 0; fire(h.hooks.changed, 0)
+			end
+			assert(h.over)
+			if moved then h.post = (h.post or 7) + 1 end
+			h.close(1); h.open(2)
+			return now.presses == nil
+		end
+		if mode == "quiet" or mode == "two" or mode == "alone" or mode == "met" or mode == "society" or mode == "mission"
+				or mode == "standard" or mode == "neutralized" or mode == "spentOut" or mode == "drag" then
+			assert(h.over and switches == 0 and #h.sent == 0 and not open.presses, "no switch: " .. mode)
+			assert(repaints == 0 and mixer == 0 and not h.cover and not h.X.CivvisSoloViewer,
+				"quiet handoff disturbed the HUD, resources, yields or mixer: " .. mode)
+			assert(settled == 1 and #h.closed == 1 and h.talks[1] == (mode == "two" and "1>2" or mode == "alone" and "1>1" or mode == "met" and "1>5" or "1>3") .. " MAKE_DEAL" and #h.talks == 1)
+			assert(h.slot[2] == 3 and h.localPlayer == 0 and h.observer ~= 1, "the seat after it is ready")
+			h.close(1); h.open(2)
+			assert(h.slot[1] == 1 and h.X.CivvisSoloOpen ~= open)
+			-- Civ VI moving a Governor meanwhile does not bring the switch back.
+			if mode == "quiet" then assert(again(6, true) and again(7, true) and again(8) and #h.talks == 4) end
+		else
+			assert(open.paired and open.presses == 1 and switches == 2 and h.slot[1] == 3, "End Turn as before: " .. mode)
+			assert(#h.talks == ((mode == "deaf" or mode == "refused") and 1 or 0), mode)
+			if mode == "words" then assert(h.spoke == 1) end
+			h.changing = nil
+			h.localPlayer = 1; fire(h.hooks.changed, 1)
+			h.localPlayer = 0; fire(h.hooks.changed, 0)
+			assert(h.over and #h.sent == 1 and h.sent[1].as == 1, mode)
+			-- What kept the turn can last, so it does not cost a second every round.
+			if mode == "refused" then
+				h.close(1); h.open(2)
+				assert(not again(6) and not again(7) and #h.talks == 1)
+			end
+		end
+	end
 end
 
 -- On Mac, returning the person to the map also changed the departing
@@ -980,7 +1275,7 @@ end
 -- the first local change. Only a flag we saw before the switch can
 -- belong to the person. The rival must also be ready to end normally.
 for _, mode in ipairs({"carried", "new", "auto", "busy", "processing", "blocked", "disabled",
-		"unconfirmed", "deal", "observer", "missing", "error", "other", "clear"}) do
+		"unconfirmed", "deal", "observer", "missing", "error", "later", "second", "clear"}) do
 	local h = game(0, {embedded=true, lineup="site", changes=true})
 	local ui = h.shared.UI
 	local request, forced = ui.RequestAction
@@ -995,7 +1290,7 @@ for _, mode in ipairs({"carried", "new", "auto", "busy", "processing", "blocked"
 	ui.CanEndTurn = function() return mode ~= "disabled" end
 	h.shared.EndTurnBlockingTypes = {NO_ENDTURN_BLOCKING = 0}
 	h.shared.NotificationManager = {GetFirstEndTurnBlocking = function(id)
-		assert(id == 1 and h.localPlayer == 1)
+		assert(id == h.localPlayer and (id == 1 or mode == "second"))
 		if mode == "error" then error("no notification system") end
 		return mode == "blocked" and 5 or 0
 	end}
@@ -1003,9 +1298,10 @@ for _, mode in ipairs({"carried", "new", "auto", "busy", "processing", "blocked"
 	if mode == "missing" then ui.CanEndTurn = nil end
 	fire(h.hooks.loaded); h.toFirst()
 	local open = h.X.CivvisSoloOpen
-	if mode == "other" then
+	-- Rivals before this one ended without a switch, so the flag is still the person's.
+	if mode == "later" then
 		local after = h.X.CivvisSoloAfter
-		h.X.CivvisSoloAfter = function(id) if id ~= 0 then return after(id) end end
+		h.X.CivvisSoloAfter = function(id) return after(id) ~= open.seat and after(id) or nil end
 	end
 	if mode == "deal" then open.words = {function() h.spoken = true end} end
 	h.agent.UI.RequestAction("end")
@@ -1021,13 +1317,28 @@ for _, mode in ipairs({"carried", "new", "auto", "busy", "processing", "blocked"
 	fire(h.hooks.changed, 1); fire(h.hooks.changed, 1)
 	h.localPlayer, h.observer = 0, 0
 	fire(h.hooks.changed, 0)
-	if mode == "carried" or mode == "clear" then
+	if mode == "carried" or mode == "later" or mode == "second" or mode == "clear" then
 		assert(#h.sent == 1 and h.sent[1].as == 1 and h.over, mode)
 		assert((forced == "UserForced") == (mode == "clear"), mode)
 	else
 		assert(#h.sent == 0, mode)
 	end
 	assert(h.alpha == .7 and not h.cover and h.X.CivvisSoloHandoff == nil, mode)
+	-- That switch cleared the person's flag. One seen later in the round is not theirs.
+	if mode == "second" then
+		h.close(1); h.open(2)
+		local now = h.X.CivvisSoloOpen
+		assert(now ~= open and now.seat == 2 and now.turn == open.turn)
+		h.X.CivvisSoloClose(2, "agent")
+		h.frame(.01); h.human[3] = true
+		for _ = 1, 22 do h.frame(.01); if now.prepared then break end end
+		assert(now.prepared and now.paired and now.presses == 1 and now.markConfirmed)
+		h.localPlayer, h.observer = 2, 2
+		fire(h.hooks.changed, 2)
+		h.localPlayer, h.observer = 0, 0
+		fire(h.hooks.changed, 0)
+		assert(#h.sent == 1 and not now.personSent, "a rival's own flag was overridden")
+	end
 end
 
 -- A rejected request can still have a complete, protected round trip.
@@ -1432,6 +1743,110 @@ for _, kind in ipairs({"City", "Unit"}) do
 	assert(calls == expected, "do not skip other " .. kind .. " panel animations")
 end
 
+-- The stock minimap closes its menu on each local player change. A
+-- search publishes close/open events too. Don't discard its results
+-- or the text being typed just because a rival ended its turn.
+do
+	local function minimap(name, mode)
+		local playing, published, state = {}, {}, {CivvisSoloMark={}}
+		local id, observer = 0, 0
+		local panel, button = {hidden=false}, {selected=mode ~= "unselected"}
+		local changed, claims, focus, cleared = 0, 0, false, 0
+		local search = name == "MapSearch"
+		local controls = {}
+		for _,box in ipairs({"MapSearchBox", "MapSearchFilterBox"}) do
+			controls[box] = {
+				HasFocus=function() return focus == box end,
+				TakeFocus=function() focus=box; claims=claims+1 end,
+			}
+		end
+		local target = search and mode ~= "unfocused" and (mode == "filter" and "MapSearchFilterBox" or "MapSearchBox")
+		focus = target
+		function button:IsSelected() return self.selected end
+		function button:SetSelected(set) self.selected = set end
+		function button:IsHidden() return mode == "blocked" end
+		function panel:IsHidden() return self.hidden end
+		local covered, other
+		local function visible() return {IsHidden=function() return false end} end
+		local function lookup(_, path)
+			local root = "/InGame/MinimapPanel/"
+			if path == root .. name .. "Panel" then
+				if mode == "replaced" then error("control unavailable") end
+				return panel
+			end
+			if path == root .. name .. "Button" and mode ~= "missing" then return button end
+			if other and path == root .. "LensPanel" then return visible() end
+			if covered and path == "/InGame/DiplomacyActionView" then return visible() end
+		end
+		local function clear() cleared=cleared+1 end
+		local env = setmetatable({
+			Controls=controls, ContextPtr={LookUpControl=lookup}, ExposedMembers=state,
+			UIManager={GetPopupStack=function() return mode == "popup" and { "new" } or {} end},
+			Game={GetLocalPlayer=function() return id end, GetLocalObserver=function() return observer end},
+			Events={GameCoreEventPublishComplete=event(published)}, LuaEvents={CivvisSoloPlaying=event(playing)},
+			OnLocalPlayerChanged=function(to, from)
+				assert(from ~= nil and to ~= nil)
+				changed=changed+1; clear()
+			end,
+			OnMapSearchPanelClosed=clear, OnMapSearchPanelOpened=clear,
+		}, {__index=_G})
+		run("MapSearchPanel_Civvis.lua", env)
+		function panel:SetHide(hide)
+			if self.hidden == hide then return end
+			self.hidden = hide
+			if hide then focus = false end
+			if search then
+				if hide then env.OnMapSearchPanelClosed() else env.OnMapSearchPanelOpened() end
+			end
+		end
+		local function switch(to)
+			local from = id
+			id, observer = to, to
+			env.OnLocalPlayerChanged(mode == "stale event" and from or id, from)
+			panel:SetHide(true)
+			button:SetSelected(false)
+		end
+		if mode ~= "inactive" then fire(playing); fire(playing) end
+		local open = {person=0, seat=1, paired=mode ~= "unpaired"}
+		state.CivvisSoloHandoff, state.CivvisSoloViewer = open, 0
+		if mode == "no viewer" then state.CivvisSoloViewer=nil end
+		switch(1)
+		assert(panel.hidden and not button.selected and not focus)
+		if mode == "split" then fire(published) end
+		if mode == "reload" then state.CivvisSoloMark={} end
+		covered, other = mode == "covered", mode == "other"
+		if mode == "earlier return" then
+			state.CivvisSoloHandoff, state.CivvisSoloViewer = nil, nil
+			open.returned = state.CivvisSoloMark
+		end
+		if mode == "abandoned" then open.paired = nil end
+		switch(0)
+		state.CivvisSoloHandoff, state.CivvisSoloViewer = nil, nil
+		if mode == "observer" then observer=1 end
+		if mode ~= "unconfirmed" then open.returned=state.CivvisSoloMark end
+		fire(published)
+		local keep = mode == "paired" or mode == "filter" or mode == "unfocused" or mode == "earlier return"
+		assert(panel.hidden ~= keep and button.selected == keep, name.." "..mode)
+		assert(claims == (keep and target and 1 or 0))
+		if keep and search then
+			assert(cleared == 0 and changed == 0 and focus == target)
+			panel:SetHide(true)
+			assert(cleared == 1, "the person's own close still clears results")
+			panel:SetHide(false)
+			assert(cleared == 2, "the person's own next search is fresh")
+		else
+			assert(cleared > 0, name.." "..mode)
+		end
+		local last = changed
+		switch(1); fire(published)
+		assert(panel.hidden and changed == last+1)
+	end
+	for _,name in ipairs({"MapSearch","Lens","MapOptions","MapPinList"}) do minimap(name,"paired") end
+	for _,mode in ipairs({"unfocused","filter","inactive","missing","blocked","unpaired","unconfirmed","reload",
+			"observer","covered","other","no viewer","split","stale event","earlier return","abandoned",
+			"replaced","unselected","popup"}) do minimap("MapSearch",mode) end
+end
+
 -- MapLabelManager builds labels while the temporary rival is local.
 -- A satellite can reveal the full map here. Pass through every plot
 -- update for the person, including a return in the same publication.
@@ -1589,6 +2004,85 @@ do
 		env.UnitFlag.SetFogState(flag, 2)
 		assert(finished == prior, "later changes must animate")
 	end
+end
+
+-- A banner can be entered during load. Its listeners may be attached
+-- after CivvisSoloPlaying, and the trade route chooser can open before
+-- the cursor leaves. Respond to the preview's actual paint and clear.
+do
+	local function check(mode)
+		local playing, enter, leave, changed = {}, {}, {}, {}
+		local state, player, observer = {CivvisSoloMark={}}, 0, 0
+		local selected, interface = nil, 1
+		local on, cleared, off = mode == "already on", false, 0
+		local layer = 13
+		local lens = {
+			CreateLensLayerHash=function(name) assert(name == "City_Yields"); return layer end,
+			IsLayerOn=function(key) assert(key == layer); return on end,
+			SetLayerHexesArea=function(key, id, plots) assert(plots[1] == 2); return id, key end,
+			ToggleLayerOn=function(key) if key == layer then on=true end; return key end,
+			ClearLayerHexes=function(key)
+				if key == layer then cleared=true end
+				return false, key
+			end,
+			ToggleLayerOff=function(key)
+				assert(cleared and on and key == layer, "the add-on finishes with its own tiles first")
+				off, on = off+1, false
+			end,
+		}
+		local env = setmetatable({
+			ContextPtr={GetID=function() return "PlotInfo_Citizens" end},
+			Game={GetLocalPlayer=function() return player end, GetLocalObserver=function() return observer end},
+			UI={GetInterfaceMode=function() return interface end, GetHeadSelectedCity=function() return selected end},
+			InterfaceModeTypes={SELECTION=1, CITY_MANAGEMENT=2, MAKE_TRADE_ROUTE=3},
+			UILens=lens, Events={InterfaceModeChanged=event(changed)},
+			LuaEvents={CityBannerButton_OnEnter=event(enter), CityBannerButton_OnExit=event(leave),
+				CivvisSoloPlaying=event(playing)},
+			ExposedMembers=state,
+		}, {__index=_G})
+		run("ToolTipLoader_CivvisMap.lua", env)
+		run("ToolTipLoader_CivvisMap.lua", env)
+		local function draw(id)
+			if mode ~= "no plots" then
+				local a,b = env.UILens.SetLayerHexesArea(layer, id, {2})
+				assert(a == id and b == layer)
+			end
+			if mode == "no activation" then on=true
+			else assert(env.UILens.ToggleLayerOn(layer) == layer) end
+		end
+		local function clear(key)
+			local a,b = env.UILens.ClearLayerHexes(key)
+			assert(a == false and b == key)
+		end
+		if mode ~= "different UI" then env.ShowCitizens=draw; env.HideCitizens=clear end
+		if mode ~= "inactive" then fire(playing); fire(playing) end
+		enter[#enter+1], leave[#leave+1] = draw, clear
+		if mode == "selection" then selected = {} end
+		if mode == "handoff" then state.CivvisSoloHandoff = {} end
+		if mode == "rival" then state.CivvisSoloViewer=0; player=1; observer=1 end
+		fire(enter, mode == "foreign" and 2 or player)
+		assert(env.UILens.IsLayerOn(layer) and off == 0)
+		fire(leave, layer+1)
+		assert(not cleared and on and off == 0)
+		if mode == "reload" then state.CivvisSoloMark={} end
+		if mode == "city" then selected={} end
+		if mode == "trade" then interface=3; fire(changed, 1, 3) end
+		if mode == "management" then interface=2 end
+		if mode == "other view" then interface=4 end
+		if mode == "observer" then observer=1 end
+		if mode == "already off" then on=false end
+		if mode == "another context" then lens.ClearLayerHexes(layer); assert(off == 0) end
+		fire(leave, layer)
+		local owned = mode == "matched" or mode == "trade" or mode == "another context"
+		assert(off == (owned and 1 or 0), mode)
+		assert(on == (not owned and mode ~= "already off"), mode)
+		on=true
+		fire(leave, layer)
+		assert(off == (owned and 1 or 0), "ignore a second clear")
+	end
+	for _,mode in ipairs({"matched","trade","already on","already off","inactive","no plots","no activation",
+			"different UI","selection","handoff","rival","foreign","reload","city","management","other view",
+			"observer","another context"}) do check(mode) end
 end
 
 -- The tooltip extension loads several times before the production
@@ -1750,41 +2244,53 @@ do
 	assert(release(4, 322) == 2, "never defer 192 MB of new allocations")
 	assert(release(2, 194) == 3, "apply the normal limit after startup")
 end
--- A completed incremental sweep moves the baseline, a partial or
--- unsupported one must still let the end-of-turn collection run.
+-- The first turn allows more growth. Only a completed sweep moves the
+-- baseline, including across the sign change and the 4 GiB wrap.
+local function cleanup(stays, mode, first)
+	local h = game(0, {embedded=true, lineup="site"})
+	fire(h.hooks.loaded)
+	h.stays = stays
+	if first then
+		-- Set the baseline from a different seat so seat 1 is new.
+		h.X.CivvisSoloOpen = {seat=2, person=0, turn=6}
+		h.X.CivvisSoloRelease()
+	else
+		h.toFirst(); h.close(1)
+	end
+	h.toFirst()
+	assert(h.cleared == 1 and h.X.CivvisSoloOpen.seat == 1)
+	local function frame(mb)
+		h.memory = stays + mb
+		h.frame(.01)
+	end
+	local limit = first and 192 or 16
+	frame(-1); frame(limit - 1 / 1024)
+	h.processing = true; frame(limit); h.processing = nil
+	h.busy = .005; frame(limit)
+	assert(not h.steps)
+	h.noStep = mode == "unavailable"
+	if mode == "done" then h.swept = stays + 9 end
+	frame(limit)
+	assert(h.steps == 1 and h.stepSize == 64 * 1024, "step once at the idle threshold")
+	frame(limit + 7)
+	assert(h.steps == (mode == "partial" and 2 or 1))
+	h.X.CivvisSoloClose(1, "agent")
+	local before = h.steps
+	frame(first and 192 or 64)
+	assert(h.steps == before)
+	h.X.CivvisSoloRelease()
+	assert(h.cleared == (mode == "done" and 1 or 2))
+end
 for _, stays in ipairs({130, 2040, 4090}) do
 	for _, mode in ipairs({"done", "partial", "unavailable"}) do
-		local h = game(0, {embedded=true, lineup="site"})
-		fire(h.hooks.loaded); h.toFirst()
-		assert(not h.X.CivvisSoloOpen.sweep)
-		h.stays = stays
-		h.close(1); h.toFirst()
-		assert(h.cleared == 1 and h.X.CivvisSoloOpen.sweep)
-		local function frame(mb)
-			h.memory = stays + mb
-			h.frame(.01)
-		end
-		frame(-1); frame(15)
-		h.processing = true; frame(16); h.processing = nil
-		h.busy = .005; frame(16)
-		assert(not h.steps)
-		h.noStep = mode == "unavailable"
-		if mode == "done" then h.swept = stays + 9 end
-		frame(16)
-		assert(h.steps == 1 and h.stepSize == 64 * 1024)
-		frame(23)
-		assert(h.steps == (mode == "partial" and 2 or 1))
-		h.X.CivvisSoloClose(1, "agent")
-		local before = h.steps
-		frame(64)
-		assert(h.steps == before)
-		h.X.CivvisSoloRelease()
-		assert(h.cleared == (mode == "done" and 1 or 2))
+		cleanup(stays, mode, true)
+		cleanup(stays, mode, false)
 	end
 end
 do
 	local h = game(0, {app=true, age=1, lineup="mixed"})
 	fire(h.hooks.loaded); h.toFirst()
+	assert(not h.X.CivvisSoloOpen.sweep)
 	h.close(1); h.toFirst()
 	assert(not h.X.CivvisSoloOpen.sweep)
 end
@@ -1925,6 +2431,112 @@ for _,roles in ipairs({{ATTACKER=0,DEFENDER=1,INTERCEPTOR=2},{ATTACKER=1,DEFENDE
 	assert(h.camera[3] == .77, "the handoff must keep combat zoom until playback ends")
 	fire(h.hooks.done); fire(h.hooks.camera)
 	assert(h.camera[3] == .45, "return to the person's zoom after combat")
+end
+-- Move and Zoom: every fight must hand back the person's own zoom level. The
+-- map glides between levels, so a fight can begin while the one before it is
+-- still on screen, or while the map is still on its way back.
+do
+	local HOME, NEAR = .45, .77
+	local function scene(why, play)
+		local h = game(0, {embedded=true, lineup="site"})
+		local m = {zoom=HOME, aim=HOME, unit={8,3}, at={11,3}, h=h}
+		h.shared.Options = {GetUserOption=function(_, key)
+			return key == "LookAtPlayerOffTurnCombatZoomLevel" and NEAR or 2
+		end}
+		h.shared.UserConfiguration = {IsQuickMovement=function() return false end, IsQuickCombat=function() return false end}
+		h.shared.PlayersVisibility = {[0]={IsVisible=function() return true end, IsUnitVisible=function() return true end}}
+		h.shared.UnitManager.GetUnit=function() return {GetX=function() return m.unit[1] end, GetY=function() return m.unit[2] end} end
+		h.shared.Map = h.shared.Map or {}
+		h.shared.Map.GetPlotDistance=function(a,b,c,d) return math.max(math.abs(a-c), math.abs(b-d)) end
+		local ui = h.shared.UI
+		ui.GetPlotCoordFromWorld=function() return m.at[1], m.at[2] end
+		ui.GetMapZoom=function() return m.zoom end
+		ui.SetRestoreMapZoom=function(value) m.restore = value end
+		ui.RestoreMapZoom=function() if m.restore then m.aim, m.restore = m.restore, nil end end
+		ui.LookAtPlot=function(x,y,level,_,now)
+			h.camera = {x,y,level}
+			if level then m.aim = level; if now then m.zoom = level end end
+		end
+		fire(h.hooks.loaded); h.toFirst(); h.frame(.01)
+		function m.draw(count)
+			for _=1,count do
+				local step = m.aim - m.zoom
+				m.zoom = math.abs(step) <= .04 and m.aim or m.zoom + (step > 0 and .04 or -.04)
+				h.frame(.05)
+			end
+		end
+		-- CameraManager.lua:19-49 runs first and handles the person's own fights.
+		function m.fight(defender)
+			h.camera = nil
+			if defender == 0 then m.aim, m.restore = NEAR, m.zoom end
+			fire(h.hooks.attack,{{playerID=1},{playerID=defender or 2},x=6,y=4})
+			return h.camera ~= nil
+		end
+		function m.done() ui.RestoreMapZoom(); fire(h.hooks.done) end
+		function m.move(x)
+			h.camera, m.unit = nil, {x,3}; fire(h.hooks.move,1,44,x,3)
+			return h.camera ~= nil and h.camera[1] == x
+		end
+		play(m, m.fight, m.draw, m.done)
+		m.draw(20)
+		local own = m.own or HOME
+		assert(m.zoom == own, why..": the map stayed at "..m.zoom..", not "..own)
+	end
+	scene("one fight", function(m, fight, draw, done)
+		assert(fight()); draw(12); assert(m.zoom == NEAR); done()
+	end)
+	scene("a second fight before the first one ended", function(_, fight, draw, done)
+		assert(fight()); draw(12); assert(fight()); draw(3); done()
+	end)
+	scene("a second fight on the way in", function(_, fight, draw, done)
+		assert(fight()); draw(3); assert(fight()); draw(12); done()
+	end)
+	scene("a second fight on the way back", function(m, fight, draw, done)
+		assert(fight()); draw(12); done(); draw(3); assert(m.zoom ~= HOME and m.zoom ~= NEAR)
+		assert(fight()); draw(12); done()
+	end)
+	scene("a volley of short fights", function(_, fight, draw, done)
+		for _=1,6 do assert(fight()); draw(4); done(); draw(2) end
+	end)
+	scene("an attack on the person right after", function(_, fight, draw, done)
+		assert(fight()); draw(12); assert(fight(0)); draw(3); done()
+	end)
+	scene("an attack on the person on the way back", function(_, fight, draw, done)
+		assert(fight()); draw(12); done(); draw(3); assert(fight(0)); draw(12); done()
+	end)
+	-- A unit that moves while the map returns must not read as the person zooming.
+	scene("moves on the way back", function(m, fight, draw, done)
+		assert(fight()); draw(12); done(); draw(2)
+		assert(m.move(9)); draw(4)
+		assert(m.move(10), "the way back from a fight stopped the camera following")
+	end)
+	scene("a move, then a fight, on the way back", function(m, fight, draw, done)
+		assert(fight()); draw(12); done(); draw(2)
+		assert(m.move(9)); draw(1); assert(fight()); draw(12); done()
+	end)
+	scene("a fight long after one that never ended", function(m, fight, draw, done)
+		assert(fight()); draw(12)
+		m.at = {40,40}; draw(1); assert(not fight(), "the person is looking around")
+		draw(165); assert(fight()); draw(3); done()
+	end)
+	-- The person's own zoom, set once the map is still, is the new level.
+	scene("the person's new zoom", function(m, fight, draw, done)
+		assert(fight()); draw(12); done(); draw(20)
+		m.zoom, m.aim, m.own = .6, .6, .6; draw(1)
+		assert(not fight(), "leave the map alone just after the person zoomed")
+		draw(165); assert(fight()); draw(12); done()
+	end)
+	-- The hand-back puts the map where it was. Halfway home is not a place.
+	scene("a rival that finished with the map halfway home", function(m, fight, draw, done)
+		assert(fight()); draw(12); done(); draw(2); assert(m.zoom ~= HOME and m.zoom ~= NEAR)
+		m.h.agent.UI.RequestAction("end")
+		m.aim = m.zoom
+		for _=1,30 do m.h.frame(.05) end
+	end)
+	scene("a missed end before the next rival", function(m, fight, draw)
+		assert(fight()); draw(12); assert(fight(0)); draw(3)
+		m.h.close(1); m.h.X.CivvisSoloMark(2, true); m.h.open(2)
+	end)
 end
 -- The camera leaves a person who looks around alone. The map glides one tile
 -- a frame to where LookAtPlot sent it, unless `now` asks for a jump.
@@ -2865,12 +3477,16 @@ frames(g, 60)
 assert(g.over == true and #g.closed == 1 and g.slot[2] == 3, "a session that came up since is closed")
 assert(g.notice == nil)
 -- A turn the game refuses to end for a minute: the person is told what helps, once.
-g = game(1000, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
-g.agent.UI.RequestAction("end"); while #g.sent < 119 do g.frame(0.1) end
-assert(g.notice == nil); while #g.sent < 200 do g.frame(0.1) end
-assert(g.notice:find("the turn of Civ 1 does not end", 1, true))
-g.refuse = 0; frames(g, 6); assert(g.over == true); g.close(1); g.open(2); g.frame(0.1)
-assert(g.notice == nil, "and no longer than it is so")
+for _, met in ipairs({true, false}) do
+	g = game(1000, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+	if not met then g.strangers = {[1]=true} end
+	g.agent.UI.RequestAction("end"); while #g.sent < 119 do g.frame(0.1) end
+	assert(g.notice == nil); while #g.sent < 200 do g.frame(0.1) end
+	assert(g.notice:find("Load the last autosave", 1, true))
+	assert((g.notice:find("Civ 1", 1, true) ~= nil) == met, "warn only names a known rival")
+	g.refuse = 0; frames(g, 6); assert(g.over == true); g.close(1); g.open(2); g.frame(0.1)
+	assert(g.notice == nil, "and no longer than it is so")
+end
 -- The game is won in the middle of its turn: nothing is pressed behind that screen, and
 -- the turn goes on with the person's one more turn.
 g = game(1000, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)

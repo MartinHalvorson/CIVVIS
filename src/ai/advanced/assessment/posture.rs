@@ -334,7 +334,7 @@ impl AdvancedAi {
             // `culture-core-ends-expansion`: the same for an assigned
             // Culture lane at its core of cities. False with the gene
             // off. See `advanced/culture_core_ends_expansion.rs`.
-            && !self.culture_core_ends_expansion_for(Some(target), held)
+            && !self.culture_core_ends_expansion_on(g, Some(target), held)
             // `stalled-expansion-hands-over-the-lane`: a lane whose city
             // count has not risen for the stall window, with a core in
             // hand, follows the lane; the Settlers read the same city

@@ -486,3 +486,48 @@ fn neediest_pad_feeds_second_active_spaceport_when_first_is_stocked() {
         "planning seat must feed Pad #2 when Pad #1 is already at target charges"
     );
 }
+
+#[test]
+fn bbg_answering_domination_keeps_warlords_throne_as_royal_society_tier_one_step() {
+    let mut opts = crate::game::GameOptions::new(2, 24, 16, 420_005, 250, 0);
+    opts.base_ruleset = crate::setup::BaseRuleset::Bbg;
+    let mut g = Game::new_with(opts);
+    g.turn = 120;
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|u| g.units[u].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let cid = g.player_city_ids(0)[0];
+    crate::game::install_test_district(&mut g, cid, "government_plaza");
+    g.players[0].techs.insert(crate::name!("rocketry"));
+    g.players[0]
+        .civics
+        .insert(crate::name!("political_philosophy"));
+    let throne = Item::Building {
+        building: crate::name!("warlords_throne"),
+    };
+    g.cities.get_mut(&cid).unwrap().queue = vec![throne.clone()];
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_royal_society_feeds_the_launch();
+    ai.enable_domination_joins_the_race();
+    ai.science_drive = Some(crate::ai::advanced::science_victory_drive::ScienceDrive {
+        since: 115,
+        reviewed: 120,
+        standing: crate::ai::advanced::science_victory_drive::ScienceStanding {
+            own_science: 350.0,
+            best_rival_science: 300.0,
+            own_techs: 45,
+            best_rival_techs: 44,
+        },
+        launch_city: Some(cid),
+        assigned: false,
+        answering: true,
+    });
+    assert!(
+        ai.keep_royal_society_launch_item(&g, 0, cid, &throne),
+        "BBG answering Domination seat must preserve Warlord's Throne as Tier-1 Plaza step toward Royal Society"
+    );
+}

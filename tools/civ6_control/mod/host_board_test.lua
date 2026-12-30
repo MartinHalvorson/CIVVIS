@@ -2155,6 +2155,48 @@ check("exposed builder escape keeps the original target", has(lastEvent("builder
 check("exposed builder escape is not counted as a hold", has(lastEvent("orders"),
 	'"builder_barbarian_capture_held":0'), true)
 
+-- On turn 106 two Builders escaped to (55,37) in the same batch. Only
+-- one moved. On turn 82 a Settler and Builder both chose (63,11).
+do
+	local function flee(first, kind, alternative, scout)
+		reset()
+		host.barbarians[107] = { id = 107, kind = scout and "UNIT_SCOUT" or "UNIT_WARRIOR",
+			x = 1, y = 4, moves = 0 }
+		for i = 1, 2 do
+			local id = 60 + i
+			host.units[id] = { id = id, kind = (i == 1 or scout) and kind or "UNIT_BUILDER",
+				x = i, y = 2, moves = 2 }
+			local function path(x, y)
+				host.paths[id .. ":" .. plotIndex(x, y)] = {
+					plots = { plotIndex(i, 2), plotIndex(x, y) }, turns = { 0, 1 } }
+			end
+			path(i, 3)
+			path(1, 1)
+			if alternative then path(2, 1) end
+		end
+		applyOrders(player, PID, 7, {
+			row(60 + first, "MOVE_TO", first, 3),
+			row(63 - first, "MOVE_TO", 3 - first, 3),
+		})
+	end
+	local move = "UNITOPERATION_MOVE_TO@"
+	flee(1, "UNIT_BUILDER", true)
+	check("first Builder takes the preferred escape", ops(61), move .. "1,1")
+	check("other Builder takes the next clear escape", ops(62), move .. "2,1")
+	flee(2, "UNIT_BUILDER", true)
+	check("a new batch gives priority to its first Builder", ops(62), move .. "1,1")
+	check("the later Builder yields regardless of ID", ops(61), move .. "2,1")
+	flee(2, "UNIT_SETTLER", true)
+	check("Settler safety runs before Builder safety", ops(61), move .. "1,1")
+	check("Builder avoids the Settler's escape", ops(62), move .. "2,1")
+	flee(2, "UNIT_SETTLER", true, true)
+	check("first Settler escapes the Scout", ops(62), move .. "1,1")
+	check("the second Settler gets a separate escape", ops(61), move .. "2,1")
+	flee(1, "UNIT_BUILDER", false)
+	check("the first Builder can still escape", ops(61), move .. "1,1")
+	check("no path to a spare escape keeps the hold", ops(62), "")
+end
+
 -- On t75 of civvis-20261224T012700Z the Builder at (8,36) was held twice
 -- and taken. Both moves left the Man-at-Arms one tile farther away. The
 -- first entered the Archer's reach too; the second only faced the original

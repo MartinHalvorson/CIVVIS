@@ -292,3 +292,149 @@ fn a_loan_ends_when_the_table_has_a_crusader() {
     other.diplomat_founds_first(&g, 0);
     assert_eq!(other.victory_target, Some(VictoryTarget::Science));
 }
+
+/// A founding seat of two Holy Site cities of its own faith. Only the later
+/// city's Holy Site has Woods beside it. Returns both cities.
+fn two_holy_sites() -> (Game, AdvancedAi, u32, u32) {
+    let mut g = board();
+    g.players[0].techs.insert(crate::name!("astrology"));
+    g.players[0].civics.insert(crate::name!("theology"));
+    g.players[0].religion = Some("Buddhism".into());
+    let start = g
+        .units
+        .values()
+        .find(|unit| unit.owner == 0)
+        .map(|unit| unit.pos)
+        .unwrap();
+    let first = g.found_city_for(0, start, None);
+    let far = *g
+        .map
+        .tiles
+        .keys()
+        .find(|pos| {
+            g.wdist(**pos, start) == 8
+                && g.nbrs(**pos).into_iter().all(|beside| {
+                    g.map
+                        .get(beside)
+                        .is_some_and(|tile| !g.rules.is_water(tile) && g.rules.is_passable(tile))
+                })
+        })
+        .expect("ground for a second city");
+    let second = g.found_city_for(0, far, None);
+    for cid in [first, second] {
+        crate::game::install_test_district(&mut g, cid, "holy_site");
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.pop = 4;
+        city.queue.clear();
+        city.pressure.insert("Buddhism".into(), 1000.0);
+        for pos in city.owned_tiles.clone() {
+            g.map.tiles.get_mut(&pos).unwrap().feature = None;
+        }
+    }
+    let site = holy_site(&g, second);
+    let woods = g
+        .nbrs(site)
+        .into_iter()
+        .find(|pos| {
+            let city = &g.cities[&second];
+            *pos != city.pos && city.owned_tiles.contains(pos)
+        })
+        .expect("a tile of the city beside its Holy Site");
+    let tile = g.map.tiles.get_mut(&woods).unwrap();
+    tile.feature = Some(crate::name!("forest"));
+    tile.resource = None;
+    g.current = 0;
+    g.turn = 60;
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    ai.enable_diplomat_founds_for_the_mahabodhi();
+    ai.diplomat_founds_first(&g, 0);
+    assert!(ai.diplomat_founding);
+    (g, ai, first, second)
+}
+
+fn holy_site(g: &Game, cid: u32) -> crate::Pos {
+    *g.cities[&cid]
+        .districts
+        .iter()
+        .find(|(district, _)| **district == "holy_site")
+        .unwrap()
+        .1
+}
+
+fn build(g: &mut Game, cid: u32, building: &str) {
+    let building = crate::name::Name::new(building);
+    g.cities.get_mut(&cid).unwrap().buildings.push(building);
+}
+
+/// A live seat learns that a rival finished the wonder from the menu of a city
+/// that could host it.
+#[test]
+fn a_menu_without_the_wonder_ends_the_loan() {
+    use crate::game::HostMenuEntry;
+    let (mut g, mut ai, first, second) = two_holy_sites();
+    let menu = |items: &[&str]| -> std::collections::BTreeMap<String, HostMenuEntry> {
+        items
+            .iter()
+            .map(|item| (item.to_string(), HostMenuEntry::default()))
+            .collect()
+    };
+    let bare = menu(&["building:monument"]);
+    let offered = menu(&["building:monument", "wonder:mahabodhi_temple"]);
+    let menus = |g: &mut Game, first_menu: &_, second_menu: &_| {
+        g.host_buildable = std::sync::Arc::new(
+            [
+                (first, Clone::clone(first_menu)),
+                (second, Clone::clone(second_menu)),
+            ]
+            .into(),
+        );
+    };
+    build(&mut g, first, "temple");
+    menus(&mut g, &bare, &bare);
+    assert!(
+        !AdvancedAi::menu_leaves_the_mahabodhi_out(&g, 0),
+        "no city of ours could host it yet"
+    );
+    build(&mut g, second, "temple");
+    assert!(AdvancedAi::menu_leaves_the_mahabodhi_out(&g, 0));
+
+    // A pillaged Holy Site or Woods with a resource explain the gap.
+    let site = holy_site(&g, second);
+    let mut pillaged = g.clone();
+    pillaged.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    assert!(!AdvancedAi::menu_leaves_the_mahabodhi_out(&pillaged, 0));
+    let mut deer = g.clone();
+    for pos in g.nbrs(site) {
+        deer.map.tiles.get_mut(&pos).unwrap().resource = Some(crate::name!("deer"));
+    }
+    assert!(!AdvancedAi::menu_leaves_the_mahabodhi_out(&deer, 0));
+
+    menus(&mut g, &bare, &offered);
+    assert!(
+        !AdvancedAi::menu_leaves_the_mahabodhi_out(&g, 0),
+        "still on offer"
+    );
+
+    // The city that builds it keeps it on its menu; the others lose it.
+    menus(&mut g, &offered, &bare);
+    assert!(
+        !AdvancedAi::menu_leaves_the_mahabodhi_out(&g, 0),
+        "ours, half built"
+    );
+
+    // One turn's gap in the menu ends nothing.
+    let mut plays = |g: &Game| {
+        ai.diplomat_founds_first(g, 0);
+        ai.victory_target
+    };
+    menus(&mut g, &bare, &bare);
+    assert_eq!(plays(&g), Some(VictoryTarget::Religion));
+    g.turn += 1;
+    menus(&mut g, &bare, &offered);
+    assert_eq!(plays(&g), Some(VictoryTarget::Religion), "listed again");
+    g.turn += 1;
+    menus(&mut g, &bare, &bare);
+    assert_eq!(plays(&g), Some(VictoryTarget::Religion));
+    g.turn += 1;
+    assert_eq!(plays(&g), Some(VictoryTarget::Diplomacy));
+}

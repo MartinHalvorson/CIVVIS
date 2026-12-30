@@ -135,10 +135,27 @@ impl AdvancedAi {
     }
 
     /// `friendship-keeps-the-peace`: on, and the seat aims at a victory other
-    /// than Domination.
+    /// than Domination. On large No-Barbarians planning boards, auto-armed for
+    /// non-Conquest seats (including Adaptive seats and Domination seats in
+    /// Recovery or answering Science).
     pub(super) fn friendship_keeps_the_peace_on(&self, g: &Game) -> bool {
-        self.friendship_keeps_the_peace
-            && matches!(self.active_victory_target(g), Some(target) if target != VictoryTarget::Domination)
+        let non_conquest_domination = self.active_victory_target(g)
+            == Some(VictoryTarget::Domination)
+            && (self.science_drive.is_some_and(|drive| drive.answering)
+                || self
+                    .plan
+                    .as_ref()
+                    .is_some_and(|plan| plan.strategy == GrandStrategy::Recovery));
+        let auto_large_nobarb = self.large_no_barbarians_planning_game(g)
+            && self
+                .plan
+                .as_ref()
+                .is_none_or(|plan| plan.strategy != GrandStrategy::Conquest)
+            && (self.active_victory_target(g) != Some(VictoryTarget::Domination)
+                || non_conquest_domination);
+        (self.friendship_keeps_the_peace
+            && matches!(self.active_victory_target(g), Some(target) if target != VictoryTarget::Domination))
+            || auto_large_nobarb
     }
 
     /// `friendship-keeps-the-peace`: remember each standing friendship's
@@ -258,8 +275,22 @@ impl AdvancedAi {
         // not while `denial-war-needs-the-lane-edge` would refuse that war.
         // `score-seat-keeps-friends`: not on a Score seat, whose denial wars
         // have taken no city; the friendship is worth more there.
+        // On large No-Barbarians planning boards, peaceful seats that cannot
+        // clear the `1.2x` launcher-war power bar keep offering protective
+        // friendships past the 45% race ceiling against non-Culture, non-urgent
+        // rivals so un-friended 10-player fields do not dogpile our endgame
+        // leader (Spies remain legal against Declared Friends, and Culture /
+        // Religion threat guards still apply below).
+        let unactionable_large_nobarb_racer = self.large_no_barbarians_planning_game(g)
+            && keeps_the_peace
+            && !self.urgent_victory_threat(g, other)
+            && self.rival_pressure(g, other).0 != GrandStrategy::Culture
+            && g.military_power(pid)
+                < super::launcher_war_every_lane::LANE_LAUNCHER_EDGE
+                    * self.steady_rival_power(g, other).max(1.0);
         if self.friendship_ends_at_the_race
             && !self.score_keeps_friends_on(g)
+            && !unactionable_large_nobarb_racer
             && self.friend_is_racing(g, other)
         {
             return Some(if self.score_keeps_friends_on(g) {
@@ -283,8 +314,28 @@ impl AdvancedAi {
             return Some("only conquest wins this game, and a friend cannot be attacked");
         }
         // `friendship-only-with-the-stronger`: a weaker rival is a conquest to
-        // make, not a war to forestall.
+        // make, not a war to forestall. On large No-Barbarians planning boards,
+        // peaceful Science, Culture, Religion, non-Conquest Adaptive, and
+        // Recovery / answering-Science Domination seats may still befriend
+        // weaker neighbors (keeping Open Borders, Alliances, and peace), while
+        // active Domination/Conquest, small, Barbarian-active, and frozen seats
+        // keep the existing gate.
+        let non_conquest_domination = self.active_victory_target(g)
+            == Some(VictoryTarget::Domination)
+            && (self.science_drive.is_some_and(|drive| drive.answering)
+                || self
+                    .plan
+                    .as_ref()
+                    .is_some_and(|plan| plan.strategy == GrandStrategy::Recovery));
+        let conquest_aim = !self.large_no_barbarians_planning_game(g)
+            || (self.active_victory_target(g) == Some(VictoryTarget::Domination)
+                && !non_conquest_domination)
+            || self
+                .plan
+                .as_ref()
+                .is_some_and(|plan| plan.strategy == GrandStrategy::Conquest);
         if self.friendship_only_with_the_stronger
+            && conquest_aim
             && !keeps_the_peace
             && g.military_power(other) < g.military_power(pid)
         {
@@ -301,7 +352,9 @@ impl AdvancedAi {
         }
         // See `advanced/culture_leader_war.rs`.
         if self.culture_leader_bars_pact(g, pid, other) {
-            return Some("they have more bonuses than we do and tourists have begun to visit them");
+            return Some(
+                "they run away with the game or its Culture race, or have more bonuses than we do",
+            );
         }
         if g.pending_deals.iter().any(|deal| {
             ((deal.from == pid && deal.to == other) || (deal.from == other && deal.to == pid))
@@ -333,14 +386,18 @@ impl AdvancedAi {
         // first, with or without `befriend-the-strongest`. See
         // `advanced/score_keeps_friends.rs`.
         let keeps_friends = self.score_keeps_friends_on(g);
-        let asks = self.befriend_the_strongest || keeps_friends;
+        let asks = self.befriend_the_strongest
+            || keeps_friends
+            || self.large_no_barbarians_planning_game(g);
         let lapsed = if keeps_the_peace && asks {
             self.friendship_lapses(g, pid)
         } else {
             BTreeSet::new()
         };
+        let fast_cadence =
+            keeps_friends || (self.large_no_barbarians_planning_game(g) && keeps_the_peace);
         if !asks
-            || (!keeps_friends
+            || (!fast_cadence
                 && g.turn % FRIENDSHIP_CADENCE != pid as u32 % FRIENDSHIP_CADENCE
                 && lapsed.is_empty()
                 // `friendship-asks-the-neutral`: the reading lasts one turn,

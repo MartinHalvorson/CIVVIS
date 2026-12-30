@@ -63,7 +63,8 @@ impl AdvancedAi {
         uid: u32,
         legal: &[Action],
     ) -> bool {
-        if !self.religion_seat_enhances_before_the_inquisition
+        if !(self.religion_seat_enhances_before_the_inquisition
+            || self.large_no_barbarians_planning_game(g))
             || self.active_victory_target(g) != Some(VictoryTarget::Religion)
             || g.religion_belief_count(pid) >= FULL_RELIGION_BELIEFS
             || !self.apostle_may_evangelize(g, uid)

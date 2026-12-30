@@ -22,10 +22,8 @@
 --   3. step, then shoot: `[MOVE_TO, RANGE_ATTACK]` → the strike is issued
 --      from the queue once the step has landed, with movement left;
 --   4. step, then settle: `[MOVE_TO site, FOUND_CITY @site]` → the found
---      that ran FIRST (settler not yet on the site) is refused by name
---      (`found_off_site`), does NOT found where the settler stood, emits no
---      `found_refused` (which would block that hex forever), and the
---      re-queued found lands once the settler stands on the site;
+--      waits for the walk. The turn records both orders and one founding,
+--      with no off-site refusal before the walk.
 --   5. capped walk: the host stops the settler one hex short with movement
 --      to spare → the re-queued found is refused `found_off_site`, not
 --      founded on the wrong hex; a row without a site (older brain) keeps
@@ -413,17 +411,17 @@ answer(13, 1, {})
 check("archer: an empty frame answer settles the turn", settle(13, 5), true)
 
 -- 4. Step, then settle on the site. `[MOVE_TO (2,0), FOUND_CITY @(2,0)]`
--- for a settler at (1,0) with 2 movement. The mod runs the FOUND row FIRST:
--- off the site it is refused by name, founds nothing where the settler
--- stands, emits no `found_refused`; re-queued behind the walk, it founds
--- on the site once the settler is there with movement to spare.
+-- for a settler at (1,0) with 2 movement. Count the walk now and keep
+-- the founding on the queue until the Settler arrives.
 host.units = { [9] = { id = 9, kind = "UNIT_SETTLER", x = 1, y = 0, moves = 2 } }
 host.ops = {}; host.founded = {}
 local refusedBefore = count("found_refused")
 openTurn(14)
 answer(14, 0, { row(0, 9, "MOVE_TO", 2, 0, 0), row(1, 9, "FOUND_CITY", 2, 0, 0) })
 check("settler: the apply tick holds the turn", settleTurn(player, PID, 14, function() end), false)
-check("settler: the off-site found is named", has(lastEvent("orders"), 'found_off_site'), true)
+check("settler: walking to the site is not a refusal", has(lastEvent("orders"), '"refused":0'), true)
+check("settler: both authored unit orders are counted", has(lastEvent("orders"), '"seen_by":{"unit":2}'), true)
+check("settler: only the move has run", has(lastEvent("orders"), '"applied":1'), true)
 check("settler: no found op was requested off-site", ops(9, "UNITOPERATION_FOUND_CITY"), 0)
 check("settler: no found_refused (that hex is not condemned)", count("found_refused"), refusedBefore)
 check("settler: the found waits behind the walk", queue.pendingCount(), 1)
@@ -431,6 +429,7 @@ settle(14, 5)
 check("settler: one city founded", #host.founded, 1)
 check("settler: …on the site, not where it stood", host.founded[1] and host.founded[1].x, 2)
 check("settler: the found ran after the step", host.ops[#host.ops].op, "UNITOPERATION_FOUND_CITY")
+check("settler: the queue credits the founding", has(lastEvent("orders_queue"), '"applied":1'), true)
 
 -- 5. A walk the host caps short of the site must not settle short. Settler
 -- at (4,0) with 2 movement ordered to (7,0): the host walks it to (6,0)
@@ -443,6 +442,7 @@ openTurn(15)
 answer(15, 0, { row(0, 10, "MOVE_TO", 7, 0, 0), row(1, 10, "FOUND_CITY", 7, 0, 0) })
 settleTurn(player, PID, 15, function() end)
 check("capped: the host sent this turn's leg", has(lastEvent("move_capped"), '"sent":[6,0]'), true)
+check("capped: the site is checked on arrival", has(lastEvent("orders"), 'found_off_site'), false)
 check("capped: settler stands one hex short", host.units[10].x, 6)
 host.units[10].moves = 1
 settle(15, 5)

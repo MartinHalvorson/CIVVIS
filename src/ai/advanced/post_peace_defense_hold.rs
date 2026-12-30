@@ -248,9 +248,32 @@ impl AdvancedAi {
     /// Whether the post-peace defense hold pauses new Settlers right now:
     /// active hold window while army lags neighbors and we already hold at
     /// least [`POST_PEACE_SETTLER_MIN_CITIES`] (`3`) cities.
+    ///
+    /// On a large No-Barbarians planning board the pause is gone. Every rival
+    /// there is handicapped, so our army trails some neighbour's all game and
+    /// the hold came back after every treaty, up to ten turns at a time. Lifted
+    /// together with the threatened Recovery's hold
+    /// ([`Self::recovery_holds_settlers`]) over 240 paired games of the
+    /// ten-player table, a seat stood on 0.4 more cities at turn 100 with an
+    /// army no smaller. Its Walls and garrisons keep their claims.
     pub(crate) fn post_peace_holds_extra_settlers(&self, g: &Game, pid: usize) -> bool {
         g.player_city_ids(pid).len() >= POST_PEACE_SETTLER_MIN_CITIES
+            && !self.large_no_barbarians_planning_game(g)
             && self.post_peace_defense_hold_threat(g, pid).is_some()
+    }
+
+    /// Whether a Recovery plan that names a threatened city keeps Settlers out
+    /// of every queue. Live run `civvis-20260815T064852Z` was losing cities at
+    /// turn 113 when an empty Ostia began a Settler instead of a defender.
+    /// Not on a large No-Barbarians planning board: some neighbour is always
+    /// strong enough there to threaten one of our cities, and the hold was the
+    /// commonest reason (173 seat-turns of 25 filmed seats, turns 25-80) for a
+    /// Settler not to start. See [`Self::post_peace_holds_extra_settlers`].
+    pub(super) fn recovery_holds_settlers(&self, g: &Game, plan: &StrategicPlan) -> bool {
+        self.plan_city_target
+            && plan.strategy == GrandStrategy::Recovery
+            && plan.threatened_city.is_some()
+            && !self.large_no_barbarians_planning_game(g)
     }
 
     /// Whether `item` is a land defender queued during an active 10-turn

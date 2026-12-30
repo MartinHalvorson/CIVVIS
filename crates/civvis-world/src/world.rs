@@ -2615,7 +2615,13 @@ pub enum Topology {
     /// an odd number of rows, which puts each tile exactly behind another.
     Mobius,
     /// Disjoint disks with numbered, reciprocal edges on their rims.
-    Portals { zones: u16, radius: u16 },
+    Portals {
+        zones: u16,
+        radius: u16,
+        /// A save from before 2026-12-29 does not say, and has hexagons.
+        #[serde(default)]
+        round: bool,
+    },
 }
 
 impl Topology {

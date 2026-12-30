@@ -228,6 +228,30 @@ pub(super) struct LongBuildChop {
 }
 
 impl AdvancedAi {
+    /// Whether the Space Race chopping leg is active: via the opt-in gene or
+    /// automatically on large No-Barbarians planning boards so all Space-racing
+    /// seats (including Adaptive and pivoting lanes) chop into Spaceports and
+    /// launch projects.
+    pub(super) fn space_race_chop_active(&self, g: &Game) -> bool {
+        self.chop_feeds_the_space_race || self.large_no_barbarians_planning_game(g)
+    }
+
+    /// Whether the native launch-city Builder walk is active: via the opt-in
+    /// gene or automatically on large No-Barbarians planning boards.
+    pub(super) fn first_pad_calls_active(&self, g: &Game) -> bool {
+        self.first_pad_calls_the_builders || self.large_no_barbarians_planning_game(g)
+    }
+
+    /// Whether this seat is racing Science for native space-chop purposes:
+    /// assigned Science always, plus Adaptive or pivoting Space-racing seats
+    /// on large No-Barbarians planning boards.
+    pub(super) fn space_chop_racing_science(&self, g: &Game, pid: usize) -> bool {
+        self.active_victory_target(g) == Some(crate::ai::VictoryTarget::Science)
+            || (self.large_no_barbarians_planning_game(g)
+                && (self.raced_target() == Some(crate::ai::VictoryTarget::Science)
+                    || self.science_endgame_lane_committed(g, pid)))
+    }
+
     /// The long build `cid` is paying for, if a clearing would serve it.
     ///
     /// `None` for a unit, a building, a repair, a district project or a
@@ -252,10 +276,11 @@ impl AdvancedAi {
             && g.victory_conditions.diplomatic
             && matches!(item, Item::Wonder { .. })
             && super::diplo_wonder_claim::diplomatic_points(g, item) > 0.0;
-        // `chop-feeds-the-space-race` runs the space-race leg alone; neither
-        // it nor the whole errand on, `diplo-wonder-takes-the-chops` alone
-        // leaves a space-race build to the ordinary queue.
-        if space_race && !self.chop_feeds_the_space_race && !self.chop_feeds_the_long_build {
+        // `chop-feeds-the-space-race` (or large No-Barbarians planning parity)
+        // runs the space-race leg alone; without it or the whole errand on,
+        // `diplo-wonder-takes-the-chops` alone leaves a space-race build to
+        // the ordinary queue.
+        if space_race && !self.space_race_chop_active(g) && !self.chop_feeds_the_long_build {
             return None;
         }
         if !space_race && !diplo_wonder && !self.chop_feeds_the_long_build {
@@ -280,19 +305,19 @@ impl AdvancedAi {
     /// The Production one clearing pays into a long build.
     ///
     /// For a Diplomatic Victory point wonder (`diplo-wonder-takes-the-chops`)
-    /// a tile the city works is priced in full: `chop-spares-the-worked-tile`
-    /// keeps a worked Forest's yield for the rest of the game, but the wonder
-    /// decides the game within it. A worked hills Rainforest gives up one Food
-    /// a turn and pays its whole clearing into the wonder now.
+    /// or a large No-Barbarians Space Race build, a tile the city works is
+    /// priced in full: `chop-spares-the-worked-tile` keeps a worked Forest's
+    /// yield for the rest of the game, but the finishing wonder or Space Race
+    /// decides the game within a handful of turns.
     pub(super) fn long_build_chop_payout(
         &self,
         g: &Game,
         pid: usize,
         pos: Pos,
         operation: &str,
-        diplo_wonder: bool,
+        full_payout: bool,
     ) -> f64 {
-        if !diplo_wonder {
+        if !full_payout {
             return self.chop_production_payout(g, pid, pos, operation);
         }
         g.builder_operation_payout(pid, pos, operation)
@@ -336,12 +361,14 @@ impl AdvancedAi {
                 if distance > radius || self.conversion_preserves_woods(g, *pos) {
                     continue;
                 }
+                let full_payout = build.diplo_wonder
+                    || (build.space_race && self.large_no_barbarians_planning_game(g));
                 let payout = g
                     .builder_operations(pid, *pos)
                     .into_iter()
                     .filter(|operation| CHOP_OPERATIONS.contains(&operation.as_str()))
                     .map(|operation| {
-                        self.long_build_chop_payout(g, pid, *pos, &operation, build.diplo_wonder)
+                        self.long_build_chop_payout(g, pid, *pos, &operation, full_payout)
                     })
                     .fold(0.0_f64, f64::max);
                 if payout <= 0.0 {
@@ -420,10 +447,10 @@ impl AdvancedAi {
         cid: u32,
         build: &LongBuild,
     ) -> bool {
-        if !self.first_pad_calls_the_builders
+        if !self.first_pad_calls_active(g)
             || !build.space_race
             || !g.victory_conditions.science
-            || self.active_victory_target(g) != Some(crate::ai::VictoryTarget::Science)
+            || !self.space_chop_racing_science(g, pid)
         {
             return false;
         }
@@ -493,11 +520,12 @@ impl AdvancedAi {
         strategy: GrandStrategy,
     ) -> Option<bool> {
         if !self.chop_feeds_the_long_build
-            && !self.chop_feeds_the_space_race
+            && !self.space_race_chop_active(g)
             && !self.diplo_wonder_takes_the_chops
         {
             return None;
         }
+        let first_pad_calls = self.first_pad_calls_active(g);
         if self.native_space_chop_is_scoped(g, pid) {
             self.note_native_ready_space_chop(g, pid, uid);
             // `first-pad-calls-the-builders`: a Builder the scoped chop just
@@ -507,19 +535,18 @@ impl AdvancedAi {
                 .as_ref()
                 .and_then(|observed| observed.pick.as_ref())
                 .is_some_and(|(picked, _, _)| *picked == uid);
-            if self.first_pad_calls_the_builders && picked {
+            if first_pad_calls && picked {
                 return None;
             }
             // The Diplomatic wonder leg still runs; the candidate loop keeps
             // the space-race builds out of it on this seat, except the launch
             // city under `first-pad-calls-the-builders`.
-            if !self.diplo_wonder_takes_the_chops && !self.first_pad_calls_the_builders {
+            if !self.diplo_wonder_takes_the_chops && !first_pad_calls {
                 return None;
             }
         }
         let from = g.units.get(&uid)?.pos;
-        let best = if self.first_pad_calls_the_builders && self.native_space_chop_is_scoped(g, pid)
-        {
+        let best = if first_pad_calls && self.native_space_chop_is_scoped(g, pid) {
             let claimed = self.first_pad_claimed_tiles(uid);
             self.long_build_chop_candidates(g, pid, from, strategy)
                 .into_iter()
@@ -529,19 +556,15 @@ impl AdvancedAi {
             self.best_long_build_chop(g, pid, from, strategy)?
         };
         if best.pos == from {
+            let full_payout =
+                best.diplo_wonder || (best.space_race && self.large_no_barbarians_planning_game(g));
             let operation = g
                 .builder_operations(pid, from)
                 .into_iter()
                 .filter(|operation| CHOP_OPERATIONS.contains(&operation.as_str()))
                 .max_by(|left, right| {
-                    self.long_build_chop_payout(g, pid, from, left, best.diplo_wonder)
-                        .total_cmp(&self.long_build_chop_payout(
-                            g,
-                            pid,
-                            from,
-                            right,
-                            best.diplo_wonder,
-                        ))
+                    self.long_build_chop_payout(g, pid, from, left, full_payout)
+                        .total_cmp(&self.long_build_chop_payout(g, pid, from, right, full_payout))
                         .then(right.cmp(left))
                 })?;
             let purpose = if best.space_race {
@@ -1258,5 +1281,106 @@ mod tests {
             None
         );
         assert!(!ai.builder_targets.contains_key(&second));
+    }
+
+    #[test]
+    fn large_no_barbarians_board_arms_space_race_chops_and_full_worked_payout_with_parity() {
+        let mut g = Game::new_full(6, 74, 46, 91_516, 150, 0, false);
+        g.barb_pid = None;
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.river_edges = [false; 6];
+            tile.resource = None;
+            tile.improvement = None;
+        }
+        g.current = 0;
+        let founder = g.spawn_test_unit("settler", 0, (5, 5));
+        g.apply(0, &Action::FoundCity { unit: founder }).unwrap();
+        let city = g.player_city_ids(0)[0];
+        let owned = g.cities[&city].owned_tiles.len();
+        g.cities.get_mut(&city).unwrap().pop = owned as _;
+        g.players[0].techs.insert(crate::name!("mining"));
+        g.players[0].techs.insert(crate::name!("rocketry"));
+        let wood = (6, 5);
+        assert!(g.cities[&city].owned_tiles.contains(&wood));
+        g.map.tiles.get_mut(&wood).unwrap().feature = Some(crate::name!("forest"));
+        let builder = g.spawn_test_unit("builder", 0, wood);
+
+        // Adaptive (`victory_target = None`) planning seat with all three chop
+        // opt-ins OFF and `chop-spares-the-worked-tile` ON (live genome shape).
+        let mut ai = AdvancedAi {
+            victory_planning: true,
+            ..Default::default()
+        };
+        ai.enable_chop_spares_the_worked_tile();
+        assert!(ai.chop_spares(&g, wood), "fixture: the Forest is worked");
+        assert!(!ai.chop_feeds_the_space_race && !ai.chop_feeds_the_long_build);
+        assert!(!ai.first_pad_calls_the_builders);
+
+        // A Campus district is still ignored.
+        build(&mut g, city, campus(), 10_000.0);
+        assert_eq!(ai.chop_long_build(&g, 0, city), None);
+
+        // A Space Race project is chopped for full worked-tile payout on a
+        // large No-Barbarians planning board.
+        build(&mut g, city, satellite(), 10_000.0);
+        assert!(ai
+            .chop_long_build(&g, 0, city)
+            .is_some_and(|b| b.space_race));
+
+        // Parity: frozen rivals (`victory_planning = false`) and barbarian-on
+        // boards stay inert when the opt-in genes are off.
+        let mut frozen = ai.clone();
+        frozen.victory_planning = false;
+        assert_eq!(frozen.chop_long_build(&g, 0, city), None);
+        assert_eq!(
+            frozen.chop_feeds_the_long_build_step(
+                &mut g.clone(),
+                0,
+                builder,
+                GrandStrategy::Science
+            ),
+            None
+        );
+
+        let mut with_barbs = g.clone();
+        with_barbs.barb_pid = Some(9);
+        assert_eq!(ai.chop_long_build(&with_barbs, 0, city), None);
+
+        // Native live host: an Adaptive seat committed to the Space Race calls
+        // a Builder 5 tiles away even with `first-pad-calls-the-builders` off.
+        let mut native = g.clone();
+        native.turn = 150;
+        native.players[0]
+            .science_projects
+            .insert("launch_earth_satellite".into());
+        std::sync::Arc::make_mut(&mut native.host_observed).insert(wood);
+        let away = (10, 5);
+        native.units.get_mut(&builder).unwrap().pos = away;
+        let mut native_ai = ai.clone();
+        assert_eq!(
+            native_ai.chop_feeds_the_long_build_step(
+                &mut native,
+                0,
+                builder,
+                GrandStrategy::Science
+            ),
+            Some(true)
+        );
+        assert_eq!(native_ai.builder_targets[&builder], wood);
+
+        // Simulator execution clears the worked Forest straight into the launch.
+        let before = g.cities[&city].production;
+        assert_eq!(
+            ai.chop_feeds_the_long_build_step(&mut g, 0, builder, GrandStrategy::Science),
+            Some(true)
+        );
+        assert_eq!(g.map.tiles[&wood].feature, None);
+        assert!(g.cities[&city].production > before);
     }
 }

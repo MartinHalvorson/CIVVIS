@@ -2,11 +2,10 @@
 //! first Spaceport or serial launch. No Builder reroute or new production.
 
 use super::*;
-use crate::ai::VictoryTarget;
 
 impl AdvancedAi {
     pub(super) fn native_space_chop_is_scoped(&self, g: &Game, pid: usize) -> bool {
-        self.chop_feeds_the_space_race
+        self.space_race_chop_active(g)
             && !self.chop_feeds_the_long_build
             && pid == crate::game::MIRRORED_SEAT
             && !g.host_observed.is_empty()
@@ -18,7 +17,7 @@ impl AdvancedAi {
         self.native_space_chop = None;
         if !self.native_space_chop_is_scoped(g, pid)
             || !g.victory_conditions.science
-            || self.active_victory_target(g) != Some(VictoryTarget::Science)
+            || !self.space_chop_racing_science(g, pid)
             || !g.players[pid].techs.contains(&crate::name!("rocketry"))
             || self.native_space_chop_spent_turn == Some(g.turn)
         {
@@ -105,12 +104,13 @@ impl AdvancedAi {
         let build = self.chop_long_build(g, pid, observed.city)?;
         let host_turns = g.host_production_turns(observed.city, &observed.head)?;
         let per_turn = build.per_turn.max(build.remaining / host_turns).max(1.0);
+        let full_payout = self.large_no_barbarians_planning_game(g);
         let (operation, payout) = g
             .builder_operations(pid, pos)
             .into_iter()
             .filter(|operation| CHOP_OPERATIONS.contains(&operation.as_str()))
             .map(|op| {
-                let payout = self.chop_production_payout(g, pid, pos, &op);
+                let payout = self.long_build_chop_payout(g, pid, pos, &op, full_payout);
                 (op, payout)
             })
             .filter(|(_, payout)| *payout >= per_turn)

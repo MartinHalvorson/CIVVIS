@@ -252,6 +252,53 @@ fn a_religion_seat_founds_on_pilgrimage_first() {
     );
 }
 
+#[test]
+fn large_no_barbarians_board_arms_faith_beliefs_for_religion_and_adaptive_with_parity() {
+    let g = Game::new_full(6, 74, 46, 81_201, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+
+    let religion = AdvancedAi::targeting(VictoryTarget::Religion);
+    assert!(!religion.religion_seat_takes_the_faith_beliefs);
+    assert!(
+        religion.founder_takes_the_faith_beliefs(&g),
+        "Religion seat auto-arms faith beliefs on large No-Barbarians board"
+    );
+
+    let mut adaptive = AdvancedAi::new();
+    adaptive.plan = Some(StrategicPlan {
+        strategy: GrandStrategy::Religion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    });
+    assert!(
+        adaptive.founder_takes_the_faith_beliefs(&g),
+        "Adaptive seat pursuing Religion auto-arms faith beliefs on large No-Barbarians board"
+    );
+
+    let culture = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert!(
+        !culture.founder_takes_the_faith_beliefs(&g),
+        "Culture seat keeps ordinary founder belief order"
+    );
+
+    let mut frozen = religion.clone();
+    frozen.rival_rules_frozen = true;
+    assert!(
+        !frozen.founder_takes_the_faith_beliefs(&g),
+        "frozen rival keeps explicit opt-in parity"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        !religion.founder_takes_the_faith_beliefs(&with_barbs),
+        "Barbarian-active board keeps explicit opt-in parity"
+    );
+}
+
 /// A founder claims one Holy Site a turn in an idle city of two or more
 /// citizens, and only once it holds three cities.
 #[test]
@@ -1122,4 +1169,37 @@ fn every_gene_is_opt_in() {
     opt_in_off_in_both_controllers("religion-seat-takes-the-faith-beliefs", |ai| {
         ai.religion_seat_takes_the_faith_beliefs
     });
+}
+
+#[test]
+fn large_no_barbarians_board_arms_apostle_corps_and_campaign_with_parity() {
+    let mut g = Game::new_full(8, 74, 46, 811_102, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    g.players[0].religion = Some("Buddhism".into());
+    for pid in 1..8 {
+        g.found_city_for(pid, (8 + ((pid - 1) as i32) * 8, 20), None);
+    }
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    assert!(!ai.religion_seat_fields_apostles);
+    assert!(!ai.religion_seat_presses_the_campaign);
+    assert!(!ai.religion_seat_builds_holy_sites);
+    assert!(
+        ai.religion_seat_apostle_cap(&g, 0, true, 2) > 2,
+        "large No-Barbarians Religion seat scales Apostle cap beyond 2"
+    );
+    assert!(
+        ai.religion_seat_presses_on(&g, 0),
+        "large No-Barbarians Religion seat auto-arms campaign pressing"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(frozen.religion_seat_apostle_cap(&g, 0, true, 2), 2);
+    assert!(!frozen.religion_seat_presses_on(&g, 0));
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(8);
+    assert_eq!(ai.religion_seat_apostle_cap(&with_barbs, 0, true, 2), 2);
+    assert!(!ai.religion_seat_presses_on(&with_barbs, 0));
 }

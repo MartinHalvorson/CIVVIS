@@ -35,7 +35,12 @@ local function wrapHandlers()
 			local previous = retained;
 			retained = nil;
 			if borrowed(id) then
-				if open and open.paired and id == open.seat then retained = open; end
+				if open and open.paired and id == open.seat then
+					retained = open;
+					-- This panel can be the first to see the new local ID.
+					-- Cover the map before returning to other listeners.
+					if open.coverView then pcall(open.coverView, open); end
+				end
 				return;
 			end
 			-- The panel never switched away. Replaying RestoreVisualState

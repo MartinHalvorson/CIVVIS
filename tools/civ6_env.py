@@ -30,6 +30,7 @@ installs are out of scope.
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import signal
@@ -384,14 +385,15 @@ def game_pids(timeout_s: float = GAME_PIDS_TIMEOUT_S) -> list[int]:
 
     On Windows there is no `ps`; the process table is read in-process
     (`windows_processes`) and matched on the executable names in
-    `WINDOWS_GAME_EXES`, which are the Steam depot's and unmeasured. There an
-    `OSError` is Windows short of memory, so UNKNOWN again: the last listing.
+    `WINDOWS_GAME_EXES`. A failed or incomplete Toolhelp read leaves the
+    last successful listing in place.
     """
     global _LAST_GAME_PIDS
     if on_windows():
+        wanted = {exe.lower() for exe in WINDOWS_GAME_EXES}
         try:
             _LAST_GAME_PIDS = [pid for pid, name in windows_processes()
-                               if name.lower() in {exe.lower() for exe in WINDOWS_GAME_EXES}]
+                               if name.lower() in wanted]
         except OSError:
             pass
         return list(_LAST_GAME_PIDS)
@@ -953,30 +955,43 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
-def _windows_pid_alive(pid: int) -> bool:
+@functools.cache
+def _windows_handle_api():
     import ctypes  # noqa: PLC0415 - Windows only
     from ctypes import wintypes  # noqa: PLC0415
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.OpenProcess.restype = wintypes.HANDLE
     kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    return kernel32
+
+
+def _windows_pid_alive(pid: int) -> bool:
+    import ctypes  # noqa: PLC0415 - Windows only
+
+    if not 0 < pid <= 0xFFFFFFFF:  # ctypes would truncate it to a different DWORD.
+        return False
+    kernel32 = _windows_handle_api()
+    handle = kernel32.OpenProcess(0x100000, False, pid)  # SYNCHRONIZE
     if not handle:
-        return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED: it exists
+        # Only ERROR_INVALID_PARAMETER says there is no such process.
+        # An unreadable process must keep its lock.
+        return ctypes.get_last_error() != 87
     try:
-        code = wintypes.DWORD()
-        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
-            return True  # unreadable: a lock must not be handed out on a guess
-        return code.value == 259  # STILL_ACTIVE
+        # Exit code 259 is indistinguishable from STILL_ACTIVE. A signaled
+        # handle (WAIT_OBJECT_0) establishes exit even for that code.
+        return kernel32.WaitForSingleObject(handle, 0) != 0
     finally:
         kernel32.CloseHandle(handle)
 
 
-def windows_processes() -> list[tuple[int, str]]:
-    """(pid, executable name) for every process, from a Toolhelp snapshot:
-    in-process, so `game_pids` can be polled without spawning anything."""
+@functools.cache
+def _windows_process_api():
+    """Bind Toolhelp once. ctypes keeps each POINTER target type alive,
+    so declaring a new Entry on every poll leaks memory for the whole game."""
     import ctypes  # noqa: PLC0415 - Windows only
     from ctypes import wintypes  # noqa: PLC0415
 
@@ -993,6 +1008,15 @@ def windows_processes() -> list[tuple[int, str]]:
     kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
     kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    return kernel32, Entry
+
+
+def windows_processes() -> list[tuple[int, str]]:
+    """(pid, executable name) for every process, from a Toolhelp snapshot:
+    in-process, so `game_pids` can be polled without spawning anything."""
+    import ctypes  # noqa: PLC0415 - Windows only
+
+    kernel32, Entry = _windows_process_api()
     snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
     if not snapshot or snapshot == ctypes.c_void_p(-1).value:
         raise OSError(ctypes.get_last_error(), "CreateToolhelp32Snapshot failed")
@@ -1004,6 +1028,9 @@ def windows_processes() -> list[tuple[int, str]]:
         while more:
             rows.append((int(entry.th32ProcessID), entry.szExeFile))
             more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+        error = ctypes.get_last_error()
+        if error != 18:  # ERROR_NO_MORE_FILES is the normal end of the snapshot.
+            raise OSError(error, "Toolhelp process enumeration failed")
     finally:
         kernel32.CloseHandle(snapshot)
     return rows
@@ -1041,6 +1068,23 @@ def windows_command_lines(pid: int | None = None, timeout_s: float = 30.0) -> li
     return rows
 
 
+@functools.cache
+def _windows_command_api():
+    """Reuse the bindings and record type across processes, never a process's data."""
+    import ctypes  # noqa: PLC0415 - Windows only
+    from ctypes import wintypes  # noqa: PLC0415
+
+    class UnicodeString(ctypes.Structure):
+        _fields_ = [("Length", wintypes.USHORT), ("MaximumLength", wintypes.USHORT),
+                    ("Buffer", ctypes.c_void_p)]
+
+    query = ctypes.WinDLL("ntdll").NtQueryInformationProcess
+    query.restype = ctypes.c_long
+    query.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                      wintypes.ULONG, ctypes.POINTER(wintypes.ULONG)]
+    return query, UnicodeString
+
+
 def windows_command_line(pid: int) -> str | None:
     """`pid`'s command line read from the process itself, or None when the
     system will not open it ("" for a pid that names no process).
@@ -1053,18 +1097,10 @@ def windows_command_line(pid: int) -> str | None:
     import ctypes  # noqa: PLC0415 - Windows only
     from ctypes import wintypes  # noqa: PLC0415
 
-    class UnicodeString(ctypes.Structure):
-        _fields_ = [("Length", wintypes.USHORT), ("MaximumLength", wintypes.USHORT),
-                    ("Buffer", ctypes.c_void_p)]
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    ntdll = ctypes.WinDLL("ntdll")
-    kernel32.OpenProcess.restype = wintypes.HANDLE
-    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    ntdll.NtQueryInformationProcess.restype = ctypes.c_long
-    ntdll.NtQueryInformationProcess.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
-                                                wintypes.ULONG, ctypes.POINTER(wintypes.ULONG)]
+    if not 0 < pid <= 0xFFFFFFFF:
+        return ""
+    kernel32 = _windows_handle_api()
+    query, UnicodeString = _windows_command_api()
     handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
     if not handle:
         # ERROR_INVALID_PARAMETER: no such process. Anything else (access
@@ -1072,16 +1108,17 @@ def windows_command_line(pid: int) -> str | None:
         return "" if ctypes.get_last_error() == 87 else None
     try:
         size = wintypes.ULONG(0)
-        ntdll.NtQueryInformationProcess(handle, 60, None, 0, ctypes.byref(size))
-        if not size.value:
-            return None
-        buffer = ctypes.create_string_buffer(size.value)
-        if ntdll.NtQueryInformationProcess(handle, 60, buffer, size, ctypes.byref(size)) != 0:
-            return None
-        text = UnicodeString.from_buffer(buffer)
-        if not text.Buffer or not text.Length:
-            return ""
-        return ctypes.wstring_at(text.Buffer, text.Length // 2).rstrip()
+        query(handle, 60, None, 0, ctypes.byref(size))
+        if size.value:
+            buffer = ctypes.create_string_buffer(size.value)
+            if query(handle, 60, buffer, size, ctypes.byref(size)) == 0:
+                text = UnicodeString.from_buffer(buffer)
+                if not text.Buffer or not text.Length:
+                    return ""
+                return ctypes.wstring_at(text.Buffer, text.Length // 2).rstrip()
+        # A finished process can still have an open handle. Skip the
+        # PowerShell fallback once Windows confirms it has exited.
+        return None if _windows_pid_alive(pid) else ""
     finally:
         kernel32.CloseHandle(handle)
 

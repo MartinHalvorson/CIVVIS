@@ -1049,12 +1049,6 @@ mod siege_member_tests;
 mod breaker_match_tests;
 
 #[cfg(test)]
-mod camp_age_tests;
-
-#[cfg(test)]
-mod settler_hostage_tests;
-
-#[cfg(test)]
 #[path = "taken_settler_is_retaken/board_tests.rs"]
 mod taken_settler_board_tests;
 

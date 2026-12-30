@@ -62,8 +62,10 @@ def inputs() -> list[str]:
 
 
 PAGE = 65536
-# The deepest turn of a recorded game, up to turn 150, used a quarter of this.
-STACK = 1 << 20
+# The deepest turn of a recorded game, up to turn 150, used half of this. The
+# stack lies below everything else, so a deeper one stops with an error. Every
+# rival has a stack of its own, and Lua takes four times its size for it.
+STACK = 1 << 19
 
 PRIME = r"""
 const fs = require("fs");

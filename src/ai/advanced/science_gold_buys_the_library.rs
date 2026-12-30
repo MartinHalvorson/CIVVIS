@@ -101,18 +101,26 @@ impl AdvancedAi {
     }
 
     /// The Campus building the gene would buy, its city and its price:
-    /// `None` with the gene off, on another target, while a city of ours is
-    /// threatened, or when nothing qualifies.
+    /// `None` with the gene off (unless auto-armed on a large No-Barbarians
+    /// planning board), on another target, while a city of ours is threatened,
+    /// or when nothing qualifies.
     pub(super) fn science_library_purchase_pick(
         &self,
         g: &Game,
         pid: usize,
         plan: &StrategicPlan,
     ) -> Option<(u32, Name, f64, f64)> {
-        if !self.science_gold_buys_the_library
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        let target = self.active_victory_target(g);
+        let science_lane = target == Some(VictoryTarget::Science)
+            || (large_nobarb
+                && target.is_none()
+                && (self.raced_target() == Some(VictoryTarget::Science)
+                    || plan.strategy == GrandStrategy::Science));
+        if (!self.science_gold_buys_the_library && !large_nobarb)
             || self.base.minor
             || self.base.barb
-            || self.active_victory_target(g) != Some(VictoryTarget::Science)
+            || !science_lane
             || plan.threatened_city.is_some()
         {
             return None;

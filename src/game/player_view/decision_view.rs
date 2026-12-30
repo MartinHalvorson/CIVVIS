@@ -10,6 +10,8 @@
 
 use super::*;
 
+mod ffa;
+
 /// The resources a seat cannot see yet, for want of their technology or civic.
 struct LockedResources<'a> {
     names: SmallList<Name, 16>,
@@ -146,6 +148,7 @@ impl Game {
             &remembered,
             &memory,
         );
+        view.hide_ffa_map_history();
         let view_tiles_sid = view.map.tiles.state_id();
         if view_tiles_sid != 0 {
             view.query_memo
@@ -172,6 +175,7 @@ impl Game {
             view.city_by_pos.insert(&view.map.tiles, city.pos, city.id);
         }
         self.hide_own_locked_resources(&mut view, pid, &locked);
+        view.estimate_ffa_readiness(pid);
         let income = self.strategic_income_adjustments(
             &view,
             pid,
@@ -308,14 +312,25 @@ impl Game {
     /// Shows `pid` its own units and the foreign ones in sight. Returns whether a
     /// unit it cannot make out stands on its own land.
     fn show_units(&self, view: &mut Game, pid: usize, visible: &impl SightSet) -> bool {
+        let ffa = self.simulated_cpl_ffa();
         let mut hidden_unit_at_home = false;
         let mut shown: crate::idmap::IdMap<Arc<Unit>> = crate::idmap::IdMap::new();
         for (&id, unit) in self.units.0.iter() {
             if unit.owner == pid {
                 shown.insert(id, Arc::clone(unit));
-            } else if visible.sees_tile(unit.pos) {
+                continue;
+            }
+            // A deployed fighter's flag is at its patrol station. Seeing
+            // the flag reveals no base, and seeing the base no station.
+            let pos = if ffa {
+                unit.air_patrol_pos.unwrap_or(unit.pos)
+            } else {
+                unit.pos
+            };
+            if visible.sees_tile(pos) {
                 if self.unit_visible_to(id, pid) {
                     let mut unit = (**unit).clone();
+                    unit.pos = pos;
                     // Seeing a unit is not access to its owner's investment ledger,
                     // training infrastructure, levy expiry, or hidden escort handle.
                     unit.damage_dealt = 0;
@@ -328,7 +343,7 @@ impl Game {
                     unit.levied_until = 0;
                     shown.insert(id, Arc::new(unit));
                 } else if !hidden_unit_at_home
-                    && self.map.get(unit.pos).is_some_and(|tile| {
+                    && self.map.get(pos).is_some_and(|tile| {
                         tile.owner_city
                             .is_some_and(|cid| self.cities.owner_of(cid) == Some(pid))
                     })

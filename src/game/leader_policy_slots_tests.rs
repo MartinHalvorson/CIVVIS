@@ -106,3 +106,55 @@ fn no_government_no_leader_slot() {
         0
     );
 }
+
+#[test]
+fn bbg_greece_platos_republic_unlocks_at_early_empire() {
+    let mut stock = chiefdom(None);
+    stock.players[0].civ = "Greece".to_string();
+    let stock_slots = stock.gov_slots(0);
+    assert_eq!(
+        (
+            stock_slots.military,
+            stock_slots.economic,
+            stock_slots.wildcard
+        ),
+        (1, 1, 1),
+        "stock Gathering Storm grants Greece's Wildcard slot immediately in Chiefdom"
+    );
+
+    let mut bbg = Game::new_with(crate::game::GameOptions {
+        base_ruleset: BaseRuleset::Bbg,
+        ..crate::game::GameOptions::new(2, 24, 16, 207, 40, 0)
+    });
+    bbg.players[0].civ = "Greece".to_string();
+    bbg.players[0].civics.insert(crate::name!("code_of_laws"));
+    bbg.apply(
+        0,
+        &Action::Government {
+            government: crate::name!("chiefdom"),
+        },
+    )
+    .unwrap();
+    let before = bbg.gov_slots(0);
+    assert_eq!(
+        (before.military, before.economic, before.wildcard),
+        (1, 1, 0),
+        "BBG delays Greece's Plato's Republic Wildcard slot until Early Empire"
+    );
+    slot(&mut bbg, "god_king").unwrap();
+    slot(&mut bbg, "survey").unwrap();
+    assert!(
+        slot(&mut bbg, "urban_planning").is_err(),
+        "BBG Chiefdom Greece cannot seat a 3rd policy before Early Empire"
+    );
+
+    bbg.players[0].civics.insert(crate::name!("early_empire"));
+    let after = bbg.gov_slots(0);
+    assert_eq!(
+        (after.military, after.economic, after.wildcard),
+        (1, 1, 1),
+        "BBG Greece gains Plato's Republic Wildcard slot at Early Empire"
+    );
+    slot(&mut bbg, "urban_planning").unwrap();
+    assert_eq!(bbg.players[0].policies.len(), 3);
+}

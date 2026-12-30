@@ -63,6 +63,9 @@ fn seat(on: bool) -> AdvancedAi {
     } else {
         ai.disable_opening_escort_stays_with_the_settler();
     }
+    // `come-ashore` keeps every soldier but a Scout home while anybody is at
+    // war with us, and Barbarians always are: no "off" Warrior would explore.
+    ai.disable_come_ashore();
     ai.base.journal = crate::reasoning::Journal::recording();
     ai
 }

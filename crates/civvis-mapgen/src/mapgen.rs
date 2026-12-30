@@ -24,6 +24,7 @@ mod lowlands;
 mod mirror_world;
 mod natural_wonders;
 mod portals;
+pub use portals::zone_radius;
 mod premier;
 pub use premier::{balance_resources as balance_premier_resources, band as in_east_west_band};
 mod resources;

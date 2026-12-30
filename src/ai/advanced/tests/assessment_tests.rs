@@ -461,3 +461,121 @@ fn domination_column_takes_a_damaged_open_foothold_before_a_fresh_walled_target(
         "an already breached objective keeps its own invested assault"
     );
 }
+
+#[test]
+fn large_nobarb_keeps_wide_city_horizon_past_ten_when_rival_founds_religion() {
+    let mut g = Game::new_with(GameOptions {
+        speed: "online".to_string(),
+        barbarians: false,
+        ..GameOptions::new(10, 96, 60, 91_599, 250, 0)
+    });
+    g.current = 0;
+    for pid in 0..10 {
+        if let Some(settler) = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+        {
+            let pos = g.units[&settler].pos;
+            g.found_city_for(pid, pos, None);
+            g.remove_unit(settler);
+        }
+    }
+    // A rival founds a religion around turn 35; previously this collapsed wide_map
+    // to 9->10 on large No-Barbarians boards.
+    g.players[1].religion = Some("buddhism".to_string());
+    g.turn = 140;
+
+    let mut adaptive = AdvancedAi::new();
+    adaptive.wide_map_capacity = true;
+    adaptive.plan_city_target = true;
+    adaptive.shared_city_target = true;
+    adaptive.era_paced_expansion = true;
+    adaptive.enable_rapid_city_expansion_2();
+    let adaptive_plan = adaptive.assess(&g, 0);
+    assert!(
+        adaptive_plan.desired_cities >= 13,
+        "large No-Barbarians adaptive seat keeps wide city horizon past 10 despite rival religion (got {})",
+        adaptive_plan.desired_cities
+    );
+
+    let mut sci = adaptive.clone();
+    sci.retarget(VictoryTarget::Science);
+    let sci_plan = sci.assess(&g, 0);
+    assert_eq!(
+        sci_plan.desired_cities, 13,
+        "large No-Barbarians specialized Science seat lifts its cap floor to 13"
+    );
+
+    // Barbarian-active and frozen boards preserve pre-fix 10-city collapse.
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(10);
+    assert_eq!(
+        adaptive.assess(&with_barbs, 0).desired_cities,
+        SHARED_CITY_TARGET_FLOOR,
+        "Barbarian-active board preserves conversion_race_live clamp"
+    );
+    let mut frozen = adaptive;
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.assess(&g, 0).desired_cities,
+        SHARED_CITY_TARGET_FLOOR,
+        "frozen rival preserves conversion_race_live clamp"
+    );
+}
+
+#[test]
+fn large_no_barbarians_science_keeps_lane_on_border_sighting_and_recovers_on_threatened_city() {
+    let make_board = |barb: bool, enemy_pos: (i32, i32)| {
+        let mut options = crate::game::GameOptions::new(6, 76, 48, 132_901, 250, 0);
+        options.barbarians = barb;
+        let mut g = Game::new_with(options);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        let home = g.found_city_for(0, (12, 12), None);
+        let _r_city = g.found_city_for(1, (45, 25), None);
+        g.record_contact(0, 1);
+        g.at_war.insert((0, 1));
+        g.at_war.insert((1, 0));
+        g.spawn_test_unit("warrior", 0, (12, 12));
+        g.spawn_test_unit("scout", 0, (19, 12));
+        for _ in 0..6 {
+            g.spawn_test_unit("swordsman", 1, enemy_pos);
+        }
+        g.turn = 45;
+        g.board_written();
+        (g, home)
+    };
+
+    let sci = AdvancedAi::targeting(VictoryTarget::Science);
+    let mut frozen = sci.clone();
+    frozen.set_rival_rules_frozen();
+
+    // 1. Border sighting (distance 8, no threatened city): Science stays out
+    //    of empire-wide Recovery so Research Labs and core queues do not stall.
+    let (border, _) = make_board(false, (20, 12));
+    assert_ne!(
+        sci.assess(&border, 0).strategy,
+        GrandStrategy::Recovery,
+        "unthreatened border sighting must not flip a Science empire into Recovery"
+    );
+
+    // 2. Direct city threat (enemies at the gates): Science enters Recovery.
+    let (threatened, home) = make_board(false, (14, 12));
+    let plan = sci.assess(&threatened, 0);
+    assert_eq!(plan.threatened_city, Some(home));
+    assert_eq!(
+        plan.strategy,
+        GrandStrategy::Recovery,
+        "an actually threatened city still triggers Recovery for Science"
+    );
+
+    // 3. Parity: Barbarian-active boards and frozen rivals match the exemption.
+    let (border_barbs, _) = make_board(true, (20, 12));
+    assert_ne!(
+        sci.assess(&border_barbs, 0).strategy,
+        GrandStrategy::Recovery
+    );
+    assert_ne!(frozen.assess(&border, 0).strategy, GrandStrategy::Recovery);
+}

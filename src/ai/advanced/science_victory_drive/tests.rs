@@ -1162,3 +1162,81 @@ fn hybrid_science_drive_combines_v2_safeguards_with_assigned_economy_and_preserv
         "support horizon cuts slow non-Spaceport buildings when rival flight lands next turn"
     );
 }
+
+#[test]
+fn large_nobarb_science_waits_for_five_cities_before_early_monument_and_library_overrides() {
+    let make_board = |barb: bool, city_count: usize| {
+        let mut g = Game::new_full(6, 74, 46, 91_205, 250, 0, barb);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        g.barb_camps.clear();
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.resource = None;
+        }
+        let mut ids = Vec::new();
+        for idx in 0..city_count {
+            let cid = g.found_city_for(0, (6 + idx as i32 * 8, 10), None);
+            ids.push(cid);
+        }
+        let target = ids[1];
+        g.cities.get_mut(&target).unwrap().buildings.clear();
+        crate::game::install_test_district(&mut g, target, "campus");
+        g.world_era = 1;
+        g.turn = 35;
+        g.board_written();
+        (g, ids[0], target)
+    };
+
+    let monument = Item::Building {
+        building: crate::name!("monument"),
+    };
+    let library = Item::Building {
+        building: crate::name!("library"),
+    };
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_victory_drive();
+
+    let (nobarb_4, _cap4, target4) = make_board(false, 4);
+    ai.maintain_science_drive(&nobarb_4, 0);
+    assert_eq!(
+        ai.science_drive_production_bonus(&nobarb_4, 0, target4, &monument),
+        0.0,
+        "large No-Barbarians Science seat defers Monument override before 5 cities"
+    );
+    assert_eq!(
+        ai.science_drive_production_bonus(&nobarb_4, 0, target4, &library),
+        0.0,
+        "large No-Barbarians Science seat defers Library override before 5 cities"
+    );
+
+    let (nobarb_5, _cap5, target5) = make_board(false, 5);
+    ai.maintain_science_drive(&nobarb_5, 0);
+    assert!(
+        ai.science_drive_production_bonus(&nobarb_5, 0, target5, &monument) >= 200.0,
+        "large No-Barbarians Science seat restores Monument override from 5 cities"
+    );
+    assert!(
+        ai.science_drive_production_bonus(&nobarb_5, 0, target5, &library) >= 100.0,
+        "large No-Barbarians Science seat restores Library override from 5 cities"
+    );
+
+    let (barb_4, _bcap, btarget) = make_board(true, 4);
+    ai.maintain_science_drive(&barb_4, 0);
+    assert!(
+        ai.science_drive_production_bonus(&barb_4, 0, btarget, &monument) >= 200.0
+            && ai.science_drive_production_bonus(&barb_4, 0, btarget, &library) >= 100.0,
+        "Barbarian board retains Monument and Library overrides at 4 cities"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    frozen.maintain_science_drive(&nobarb_4, 0);
+    assert!(
+        frozen.science_drive_production_bonus(&nobarb_4, 0, target4, &library) >= 100.0,
+        "frozen rival retains Library override at 4 cities"
+    );
+}
