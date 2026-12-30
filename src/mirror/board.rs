@@ -906,7 +906,9 @@ pub(super) fn apply_territory(
     }
     // Decided first, applied second: the nearest-city lookup needs `game` immutably
     // while the assignment needs it mutably.
-    let mut assign: Vec<(crate::Pos, Option<u32>)> = Vec::new();
+    let mut changes = Vec::new();
+    let mut improvements = Vec::new();
+    let mut sites = Vec::new();
     let mut observed_spaceport_parents = std::collections::BTreeMap::new();
     // Ground somebody else holds that we cannot attribute to a mirrored seat.
     let mut blocked: std::collections::BTreeSet<crate::Pos> = Default::default();
@@ -938,11 +940,13 @@ pub(super) fn apply_territory(
         (player, seat, seat.and_then(|seat| centres.get(&seat)))
     };
     let mut held = holder(-1);
-    for y in 0..snapshot.height.max(1) {
-        for x in 0..snapshot.width.max(1) {
-            let Some(plot) = snapshot.plot((x, y)) else {
-                continue;
-            };
+    // The plot index includes remembered ground and can include records
+    // outside the board. Keep the same rectangle as the host scan.
+    let width = snapshot.width.max(1);
+    let height = snapshot.height.max(1);
+    for ((x, y), known) in snapshot.revealed.iter() {
+        if (0..width).contains(&x) && (0..height).contains(&y) {
+            let plot = known.plot();
             let pos = crate::hex::offset_to_axial(x, y);
             let Some(tile) = game.map.get(pos) else {
                 continue;
@@ -950,8 +954,18 @@ pub(super) fn apply_territory(
             let improvement_owner = plot.io.and_then(|owner| seat_of.get(&owner)).copied();
             let improver = tile.improvement.and(improvement_owner);
             if tile.improvement_owner != improver {
-                game.map.tiles.get_mut(&pos).unwrap().improvement_owner = improver;
+                improvements.push((pos, improver));
             }
+            if plot.d.is_some() || plot.wo.is_some() {
+                sites.push((pos, plot));
+            }
+            // This position occurs once. Keep the assignment only when
+            // it will change the tile and its cities' lists of owned land.
+            let mut assign = |owner| {
+                if tile.owner_city != owner {
+                    changes.push((pos, owner));
+                }
+            };
             if held.0 != plot.o {
                 held = holder(plot.o);
             }
@@ -966,7 +980,7 @@ pub(super) fn apply_territory(
                 // too: a tile CIVVIS thinks it owns and the game says is neutral is
                 // the same class of error in the other direction.
                 if plot.o < 0 {
-                    assign.push((pos, None));
+                    assign(None);
                     continue;
                 }
                 // ★★★★★ SOMEBODY OWNS IT AND WE CANNOT NAME THEM — USUALLY A
@@ -1002,7 +1016,7 @@ pub(super) fn apply_territory(
                 // inside one reads back as our own territory — worse than the
                 // "reads unowned" error this function was written to fix, because
                 // it inflates the yields and workable tiles we plan on. Strip it.
-                assign.push((pos, None));
+                assign(None);
                 continue;
             };
             // The owner is enough for passage even if the parent city is
@@ -1089,10 +1103,10 @@ pub(super) fn apply_territory(
                         *sealed_by.entry(seat).or_insert(0) += 1;
                     }
                 }
-                assign.push((pos, owner));
+                assign(owner);
             } else if seat == 0 {
                 if plot.oc.is_some() {
-                    assign.push((pos, None));
+                    assign(None);
                 }
             } else {
                 if is_major(seat) {
@@ -1137,9 +1151,20 @@ pub(super) fn apply_territory(
                     }
                 }
                 // Nor ours to count as territory — see the arm above.
-                assign.push((pos, None));
+                assign(None);
             }
         }
+    }
+    // The index runs down columns. Tile write history and city rosters
+    // follow the old row order. Within a row, axial q and offset x differ
+    // by one constant. Only the entries we will use need putting in order.
+    let row_order = |&(q, r): &crate::Pos| (r, q);
+    improvements.sort_unstable_by_key(|(pos, _)| row_order(pos));
+    improved_abroad.sort_unstable_by_key(row_order);
+    changes.sort_unstable_by_key(|(pos, _)| row_order(pos));
+    sites.sort_unstable_by_key(|(pos, _)| row_order(pos));
+    for (pos, improver) in improvements {
+        game.map.tiles.get_mut(&pos).unwrap().improvement_owner = improver;
     }
     // State can report a city before the terrain export includes its centre.
     // `plant_city` correctly refuses to invent that missing terrain, but the
@@ -1172,17 +1197,12 @@ pub(super) fn apply_territory(
     game.sealed_border_owners = sealed_by;
     game.observed_foreign_spaceport_parents = Arc::new(observed_spaceport_parents);
     game.players[0].improved_abroad = improved_abroad;
-    for (pos, owner) in assign {
-        let previous = game.map.tiles.get(&pos).and_then(|tile| tile.owner_city);
-        if previous == owner {
-            continue;
-        }
-        if let Some(old) = previous.and_then(|cid| game.cities.get_mut(&cid)) {
+    for (pos, owner) in changes {
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        if let Some(old) = tile.owner_city.and_then(|cid| game.cities.get_mut(&cid)) {
             old.owned_tiles.retain(|held| *held != pos);
         }
-        if let Some(tile) = game.map.tiles.get_mut(&pos) {
-            tile.owner_city = owner;
-        }
+        tile.owner_city = owner;
         if let Some(new) = owner.and_then(|cid| game.cities.get_mut(&cid)) {
             if !new.owned_tiles.contains(&pos) {
                 new.owned_tiles.push(pos);
@@ -1210,7 +1230,7 @@ pub(super) fn apply_territory(
         game.cities.get_mut(&id).unwrap().border_tiles_grown = tiles as u32;
     }
     let still_open = wonders_still_open(&state.cities, &game.rules);
-    apply_foreign_infrastructure(game, snapshot, &still_open);
+    apply_foreign_infrastructure(game, &sites, &still_open);
 }
 
 pub(crate) fn apply_explored(game: &mut crate::game::Game, snapshot: &Snapshot) {
