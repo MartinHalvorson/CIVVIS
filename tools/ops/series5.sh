@@ -74,13 +74,17 @@ play() {  # the harness on this game, with whatever the caller adds
 
 failures=0
 while [ ! -e "$root/halt" ]; do
+    # The seat first, then the build: a build made before a wait can be old.
+    if ! free_seat; then
+        sleep 15
+        continue
+    fi
     if ! newest_main; then
         say "could not build the newest main; trying again in 5 minutes"
         sleep 300
         continue
     fi
-    until free_seat; do sleep 15; done
-    [ -e "$root/halt" ] && break
+    free_seat || continue
     tag=rhai5-ffa-$(date -u +%Y%m%dT%H%M%SZ)
     agents=$(python3 -c 'import random; a = "jack moonshot siege holy tourist".split(); random.shuffle(a); print(",".join(a))')
     say "$tag on main $(git -C "$runtime" rev-parse --short origin/main), agents $agents"
