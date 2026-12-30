@@ -23273,23 +23273,30 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 	-- `SetDuration`), and goes out in a MAKE_DEAL session. Gold alone is
 	-- taken without one; none of the 265 peace and alliance agreements sent
 	-- that way was ever answered.
-	local function submitAidGift(subject, asked, borders)
+	--
+	-- `perTurn` (the order's `y`, beside borders only): Gold a turn for thirty
+	-- turns, the screen's own multi-turn item, in place of a sum we do not have.
+	local function submitAidGift(subject, asked, borders, perTurn)
 		if DealManager.HasPendingDeal(pid, subject) then
 			return false, 0, "pending";
 		end
 		local amount = math.max(0, math.floor(asked or 0));
+		local duration = 0;
+		if amount <= 0 and borders and (perTurn or 0) > 0 then
+			amount, duration = math.floor(perTurn), 30;
+		end
 		if amount <= 0 then return false, 0, "no_amount"; end
 		local balance = try(function()
 			return player:GetTreasury():GetGoldBalance();
 		end, 0) or 0;
-		if balance < amount then return false, 0, "unaffordable"; end
+		if duration == 0 and balance < amount then return false, 0, "unaffordable"; end
 		DealManager.ClearWorkingDeal(DealDirection.OUTGOING, pid, subject);
 		local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, pid, subject);
 		if deal == nil then return false, 0, "no_working_deal"; end
 		drafting = true;
 		local gift = deal:AddItemOfType(DealItemTypes.GOLD, pid);
 		if gift == nil then return false, 0, "no_gold_item"; end
-		gift:SetDuration(0);
+		gift:SetDuration(duration);
 		local maximum = tonumber(try(function() return gift:GetMaxAmount(); end, 0)) or 0;
 		if maximum < amount then
 			pcall(function() deal:RemoveItemByID(gift:GetID()); end);
@@ -23308,11 +23315,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		deal:Validate();
 		if not deal:IsValid() then return false, 0, "invalid_deal"; end
 		-- Read the validated terms, since the engine can change the amount
-		-- or remove the item. The offer must still be one exact lump sum.
+		-- or remove the item. The offer must still be the one exact sum.
 		local found = false;
 		for entry in deal:Items() do
 			if entry:GetType() == DealItemTypes.GOLD then
-				if found or entry:GetFromPlayerID() ~= pid or entry:GetDuration() ~= 0
+				if found or entry:GetFromPlayerID() ~= pid or entry:GetDuration() ~= duration
 						or entry:GetAmount() ~= amount then return false, 0, "gold_invalid"; end
 				found = true;
 			end
@@ -24326,7 +24333,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		local tribute = borders or verb == "TRIBUTE";
 		if subject < 0 or subject == pid then return false, "aid_gift_target_unmapped"; end
 		local amount = math.max(0, math.floor(x or 0));
-		if amount <= 0 then return false, "aid_gift_no_amount"; end
+		local perTurn = borders and math.max(0, math.floor(y or 0)) or 0;
+		if amount <= 0 and perTurn <= 0 then return false, "aid_gift_no_amount"; end
 		local diplomacy = try(function() return player:GetDiplomacy(); end);
 		if diplomacy == nil then return false, "no_diplomacy"; end
 		if not try(function() return diplomacy:HasMet(subject); end, false) then
@@ -24356,7 +24364,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		if asked ~= nil and (turn - asked) < retry then
 			return false, "aid_gift_cooldown";
 		end
-		local ran, submitted, paid, reason = pcall(submitAidGift, subject, amount, borders);
+		local ran, submitted, paid, reason = pcall(submitAidGift, subject, amount, borders, perTurn);
 		if drafting then CivvisK.discardDraft(pid, subject); end
 		if not ran then
 			submitted, paid, reason = false, 0, "throw";
@@ -24377,7 +24385,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach, frameRows)
 		emit("aid_gift_request", {
 			turn = turn, target = subject, emergency = verb, amount = amount,
 			paid = paid, submitted = submitted and true or false,
-			borders = borders or nil,
+			borders = borders or nil, per_turn = perTurn > 0 and perTurn or nil,
 			reason = reason, threw = reason == "throw",
 		});
 		return submitted, submitted and "aid_gift_submitted" or reason;

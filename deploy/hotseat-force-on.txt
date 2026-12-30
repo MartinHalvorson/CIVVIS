@@ -165,3 +165,10 @@ racer-spies-steal-while-they-wait
 # it, so the bridge dropped every alliance it asked for (24 of 24 asks of a rival over its
 # first four games). Nothing changes on a seat that does not aim at Culture.
 culture-seat-allies
+# RHAI was Unfriendly or worse the turn after 87 of the 168 meetings that ended at an opinion
+# of -6 to 0, and after none of the 27 above 0 (37 hotseat games, 2026-12-22 to 29); 173 of
+# its 182 wars on our seats at the ten-player table came from Unfriendly or worse. Our Open
+# Borders are three points of that on the turn we meet, for 10 Gold, and the missing Gold
+# goes by the turn. Also, inside this gene: 35 Gold is kept from turn 15 until every rival is
+# met, for the Delegation.
+friend-gift-grants-borders
