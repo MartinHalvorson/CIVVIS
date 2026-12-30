@@ -1301,8 +1301,8 @@ mod tests {
             .unwrap();
         let mut asked = vec![held.tag, ships.tag];
         asked.extend(production.map(|gene| gene.tag));
-        let plain = AdvancedAi::default().apply_gene_ledger();
-        let applied = AdvancedAi::default().apply_gene_ledger_with_forced_live(&asked);
+        let plain = AdvancedAi::new().apply_gene_ledger();
+        let applied = AdvancedAi::new().apply_gene_ledger_with_forced_live(&asked);
         assert_eq!(applied.forced, [held.tag]);
         let without = |tags: &[&'static str]| -> Vec<_> {
             tags.iter()
