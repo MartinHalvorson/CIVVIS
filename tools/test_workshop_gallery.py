@@ -126,7 +126,7 @@ class WorkshopGalleryTest(unittest.TestCase):
         for phrase in (
             "Leader Portrait Hover",
             "Show CIVVIS strategies",
-            "MoonshotMaven",
+            "Lv 4 (Prince, no bonuses) CIVVIS MoonshotMaven",
             "Built-In Victory Threat Alerts",
             "Culture Victory",
             "Your Elo",
