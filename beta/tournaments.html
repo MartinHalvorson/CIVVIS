@@ -1626,6 +1626,13 @@
       const diff = Math.round((t2 - t1) / 864e5);
       return diff > 1 || diff < 0;
     };
+    const PLAYER_LEVELS = {
+      8: "Civ VI AI gets +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers",
+      7: "Civ VI AI gets +32% Science/Culture/Faith, +80% Production/Gold, +3 Combat Strength, +40% unit XP, +3 Warriors, +2 Builders, +1 Settler",
+      6: "Civ VI AI gets +24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +30% unit XP, +2 Warriors, +1 Builder, +1 Settler",
+      5: "Civ VI AI gets +16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +20% unit XP, +1 Warrior, +1 Builder",
+      4: "base Civ VI Prince rules (built-in AI gets +8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP)",
+    };
     const bench = (b) => {
       const levels = list(b && b.levels);
       if (!levels.length) return null;
@@ -1633,15 +1640,21 @@
       const gaps = days.map((day, idx) => idx > 0 && isDayGap(days[idx - 1], day));
       const table = el("table", "tour-bench");
       const head = el("tr");
-      for (const label of ["Level", "All games"]) {
+      for (const [label, tip] of [
+        ["Level", "Civilization VI AI difficulty level tested against zero-bonus CIVVIS"],
+        ["All games", "Overall CIVVIS win rate, win–loss record, and 95% confidence range across all games at this level"],
+      ]) {
         const th = el("th", "", label);
         th.scope = "col";
+        th.title = tip;
         head.append(th);
       }
       days.forEach((day, idx) => {
         const th = el("th", gaps[idx] ? "is-gap" : "", dayWord(day));
         th.scope = "col";
-        if (gaps[idx]) th.title = "No games between " + dayWord(days[idx - 1]) + " and this day (UTC)";
+        th.title = gaps[idx]
+          ? "No games between " + dayWord(days[idx - 1]) + " and this day (UTC)"
+          : "CIVVIS win rate on " + dayWord(day) + " (UTC)";
         head.append(th);
       });
       const thead = el("thead");
@@ -1655,6 +1668,7 @@
             + (list(lv.range).length === 2 ? " · " + lv.range[0] + "–" + lv.range[1] + "%" : "")));
         const lvTh = el("th", "", "Lv " + lv.level);
         lvTh.scope = "row";
+        if (PLAYER_LEVELS[Number(lv.level)]) lvTh.title = "Lv " + lv.level + " \u2014 " + PLAYER_LEVELS[Number(lv.level)] + ".";
         tr.append(lvTh, all);
         list(lv.days).forEach(([wins, games], idx) => {
           const cls = [games && games < 5 ? "is-low-n" : "", gaps[idx] ? "is-gap" : ""].filter(Boolean).join(" ");
@@ -1694,13 +1708,7 @@
       ForwardSettle: "Same adaptive planner as JackOfAllTrades, founding new cities wherever another city pays back its cost.",
       HammerTime: "Builds an Industrial Zone core first, then channels high Production into an open victory.",
       ProdMaxxer: "Former name of HammerTime — builds an Industrial Zone core first, then channels high Production into an open victory.",
-    };
-    const PLAYER_LEVELS = {
-      8: "Civ VI AI gets +40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP, +4 Warriors, +2 Builders, +2 Settlers",
-      7: "Civ VI AI gets +32% Science/Culture/Faith, +80% Production/Gold, +3 Combat Strength, +40% unit XP, +3 Warriors, +2 Builders, +1 Settler",
-      6: "Civ VI AI gets +24% Science/Culture/Faith, +60% Production/Gold, +2 Combat Strength, +30% unit XP, +2 Warriors, +1 Builder, +1 Settler",
-      5: "Civ VI AI gets +16% Science/Culture/Faith, +40% Production/Gold, +1 Combat Strength, +20% unit XP, +1 Warrior, +1 Builder",
-      4: "base Civ VI Prince rules (built-in AI gets +8% Science/Culture/Faith, +20% Production/Gold, +10% unit XP)",
+      ScoreToSettle: "Settles wide and adds districts, wonders, and population for the highest score at the turn limit.",
     };
     const playerTip = (p) => {
       const name = String(p.name || "");
@@ -1722,10 +1730,19 @@
       if (!players.length) return null;
       const table = el("table", "tour-bench");
       const head = el("tr");
-      ["Level-Player-Version", "", "Wins", "Tables", "Seats", "Wins a seat"].forEach((name) => {
+      const STANDINGS_HEADS = [
+        ["Level-Player-Version", "Difficulty bonus tier (Lv 4 Prince to Lv 8 Deity), AI player or strategy name, and mod build version"],
+        ["", "Whether this row is a CIVVIS AI strategy or Civilization VI\u2019s own / modded AI"],
+        ["Wins", "Total games won by this player in this tournament"],
+        ["Tables", "Number of distinct matches where this player appeared in at least one seat"],
+        ["Seats", "Total seats played across all tables (multiple seats in one game each count separately)"],
+        ["Wins a seat", "Wins divided by total seats played \u2014 compares players fairly when one side holds multiple seats per table"],
+      ];
+      STANDINGS_HEADS.forEach(([name, tip]) => {
         const th = el("th", "", name);
         th.scope = "col";
         if (!name) th.setAttribute("aria-label", "Maker");
+        th.title = tip;
         head.append(th);
       });
       const thead = el("thead");
@@ -2457,6 +2474,7 @@
       const tr = el("tr", "is-now");
       const name = el("th", "", "On by default now");
       name.scope = "row";
+      name.title = "Current default CIVVIS ruleset active on main in new games";
       const moves = el("td", "sp-moves");
       tr.append(el("td", "", ""), name, el("td", "is-num", ""), el("td", "is-num", ""), el("td", "is-num sp-on", num(now.on)), moves, el("td"), el("td"), el("td"));
       return { tr, extra: change(moves, now) };
@@ -2468,6 +2486,7 @@
     const emptyText = el("span");
     const emptyReset = el("button", "", "Clear filter");
     emptyReset.type = "button";
+    emptyReset.title = "Clear the search query to show all self-play tournaments in this tab";
     emptyReset.addEventListener("click", () => {
       if (searchInput) { searchInput.value = ""; searchInput.focus(); }
       fill(activeScope);
@@ -2588,8 +2607,14 @@
       const head = laneBox.querySelector("thead tr");
       const aimsTh = el("th", "", "Aims for");
       aimsTh.scope = "col";
+      aimsTh.title = "Victory path or strategy goal assigned to each CIVVIS seat at the start of the game";
       head.append(aimsTh);
-      for (const [label] of columns) { const th = el("th", "", label); th.scope = "col"; head.append(th); }
+      for (const [label] of columns) {
+        const th = el("th", "", label);
+        th.scope = "col";
+        th.title = "Win rate by assigned goal in games with " + label.toLowerCase() + " (dashed line marks equal-odds par of " + parPct + ")";
+        head.append(th);
+      }
       const tbody = laneBox.querySelector("tbody");
       for (const [lane] of dealt.all) {
         const tr = el("tr");

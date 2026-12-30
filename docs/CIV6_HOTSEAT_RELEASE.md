@@ -9,10 +9,13 @@ a player does is made there.
 > **Just want Single Player in Civilization VI?** You do **not** need this
 > desktop download. Subscribe to
 > [CIVVIS AI fix on the Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-> — from version 13 onward, the full CIVVIS AI engine (cities, research, fair
-> deals, and unit movement/combat) runs offline inside Civ VI with no external
-> app required. Use the desktop app described below for **Hot Seat** play or
-> **faster native late-game turns** in Gathering Storm.
+> — normal Civ VI rules (no modded units or balance changes), and from version
+> 13 onward, the full deterministic CIVVIS AI engine (not an LLM — cities,
+> research, fair deals, and every unit move/battle under full fog of war,
+> proven beating Lv 8 Deity with zero AI bonuses) runs 100% offline inside
+> Civ VI with no external app, account, or API key required. Use the optional
+> desktop app described below only for **Hot Seat** play or **faster native
+> late-game turns** in Gathering Storm.
 
 One thing you download and open, and a Hot Seat or Gathering Storm Single Player game of the real Sid Meier's
 Civilization VI in which you play the first seat and CIVVIS plays the other
@@ -75,8 +78,9 @@ copy does not have.
    **CIVVIS bonuses** and keeps each opponent's strategy on reload. Network games
    default to Firaxis.
 
-With CIVVIS AI fix enabled, open **Reports → Global** after a computer opponent
-takes a turn and check the CIVVIS button label:
+With CIVVIS AI fix enabled, open **Reports → Global** (top-right toolbar in
+Civ VI) after a computer opponent takes a turn and check the CIVVIS button
+label:
 - **`CIVVIS ready`** — built-in Single Player engine is loaded and waiting for the first AI opponent turn (reopen after turn 1).
 - **`CIVVIS active`** — the built-in Single Player CIVVIS engine is issuing orders (v13+, no desktop app needed).
 - **`CIVVIS partial`** — one opponent briefly fell back to Civ VI moves with CIVVIS priorities for a turn while other CIVVIS opponents keep using the built-in engine (retries automatically).
