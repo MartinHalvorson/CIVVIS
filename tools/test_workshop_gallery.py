@@ -135,25 +135,30 @@ class WorkshopGalleryTest(unittest.TestCase):
         # Card 5: in-game tools, victory threat alerts, offline Your Elo, and between-turns QoL.
         tools = cards["05-in-game-tools-and-alerts.jpg"]
         for phrase in (
+            "normal Civ VI rules",
             "Leader Portrait Hover",
             "Show CIVVIS strategies",
             "Lv 4 (Prince, no bonuses) CIVVIS MoonshotMaven",
             "Built-In Victory Threat Alerts",
             "Culture Victory",
+            "Top-right · Reports",
             "Your Elo",
             "Win 1720 / Loss 1390",
             "Victory/Defeat screens",
             "win/loss stakes",
             "Reports → Global",
+            "top-right toolbar",
             "Quick Deals",
             "pushes back on runaway leaders",
-            "Flicker-free, silent between-turns",
-            "no map flashes or unit sounds",
+            "Smooth, quiet between-turns",
+            "almost always without map flashes or unit sounds",
+            "Normal Civ VI rules, full fog of war, zero hidden cheats",
             "Faster CIVVIS turns",
             "Hide HUD between turns",
             "CIVVIS last sightings",
         ):
             self.assertIn(phrase, tools)
+        self.assertNotIn("Flicker-free, silent between-turns", tools)
 
         # Card 6: independent AI bonuses ladder matches CivvisBonusOptions.sql verbatim.
         bonus_sql = (ROOT / "tools" / "civ6_control" / "rivals" / "CivvisBonusOptions.sql").read_text(encoding="utf-8")
@@ -168,9 +173,12 @@ class WorkshopGalleryTest(unittest.TestCase):
         for phrase in (
             "Advanced Setup → CIVVIS bonuses",
             "separately from your game difficulty",
+            "Normal Civ VI rules · Human, city-states &amp; stock AI untouched",
             "removes built-in Prince AI yields",
             "Match game difficulty",
             "Best first-game pick",
+            "Why start at 0% bonuses?",
+            "proven beating Lv 8 Deity with 0% bonuses",
             "First time?",
             "+8%",
             "+40%",
