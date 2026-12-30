@@ -233,17 +233,20 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		end
 		local function ask(kind)
 			local action = kind or "DECLARE_FRIENDSHIP";
-			local diploAction = "DIPLOACTION_" .. action;
-			if GameInfo and GameInfo.DiplomaticActions and GameInfo.DiplomaticActions[diploAction] == nil then
-				return false;
+			local present = (not GameInfo or not GameInfo.DiplomaticActions
+					or GameInfo.DiplomaticActions["DIPLOACTION_" .. action] ~= nil)
+				and (kind == nil or not GameInfo or not GameInfo.Alliances
+					or GameInfo.Alliances[kind] ~= nil);
+			local allowed = false;
+			if present then
+				pcall(function()
+					if Players[CivvisSolo.seat]:GetDiplomacy():IsDiplomaticActionValid("DIPLOACTION_" .. action, to, true) ~= true then
+						return;
+					end
+					allowed = true;
+				end);
 			end
-			if kind ~= nil and GameInfo and GameInfo.Alliances and GameInfo.Alliances[kind] == nil then
-				return false;
-			end
-			local ok, valid = pcall(function()
-				return Players[CivvisSolo.seat]:GetDiplomacy():IsDiplomaticActionValid(diploAction, to, true);
-			end);
-			if not ok or valid ~= true then
+			if not allowed then
 				return false;
 			end
 			UI.RequestPlayerOperation(CivvisSolo.seat, PlayerOperations.EXECUTE_SCRIPT,
@@ -312,10 +315,14 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				and GameInfo.DiplomaticActions["DIPLOACTION_DECLARE_FRIENDSHIP"] == nil then
 			return false, "friendship_not_offered";
 		end
-		local validOk, valid = pcall(function()
-			return diplomacy:IsDiplomaticActionValid("DIPLOACTION_DECLARE_FRIENDSHIP", to, true);
+		local allowed = false;
+		pcall(function()
+			if diplomacy:IsDiplomaticActionValid("DIPLOACTION_DECLARE_FRIENDSHIP", to, true) ~= true then
+				return;
+			end
+			allowed = true;
 		end);
-		if not validOk or valid ~= true then
+		if not allowed then
 			return false, "friendship_not_offered";
 		end
 		for _, ask in ipairs((ExposedMembers.CivvisSoloAsks or {})[CivvisSolo.seat] or {}) do

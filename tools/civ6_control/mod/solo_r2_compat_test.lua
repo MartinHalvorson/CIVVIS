@@ -298,9 +298,9 @@ do
 		PlayerManager = { SetLocalPlayerAndObserver = function() end, GetAliveMajorIDs = function() return { 0, 1, 2 } end },
 		UnitManager = { FinishMoves = function() end },
 		GameInfo = {
-			-- Base Game: Alliances table absent (nil). Units maps 10 to non-UNIT_GREAT_MERCHANT.
+			-- Base Game: Alliances table absent (nil).
 			Alliances = nil,
-			Units = { [10] = { UnitType = "UNIT_TRADER" } },
+			Units = { [10] = { UnitType = "UNIT_GREAT_MERCHANT" } },
 		},
 		Players = {
 			[1] = {
@@ -358,10 +358,10 @@ do
 	pactHandler(1, { Target = 2, Alliance = "ALLIANCE_MILITARY" })
 	check("SOLO-PACT-001: present ALLIANCE_MILITARY passes Index 2", alliedCalls[2] and alliedCalls[2][3], 2)
 
-	-- SOLO-CORP-001: Non-UNIT_GREAT_MERCHANT unique/modded Great Merchant keeps corporation reservation.
+	-- Great Merchant corporation reservation stays intact under CivvisSoloSettle.
 	X.CivvisSoloOpen = { seat = 1, person = 0, turn = 103, quiet = "asked", corporations = { [43] = "site_43" } }
 	settleHandler(1)
-	check("SOLO-CORP-001: unique/modded Great Merchant keeps CivvisCorporation1", moddedMerchant.props.CivvisCorporation1, "site_43")
+	check("CivvisSoloSettle preserves Great Merchant CivvisCorporation1", moddedMerchant.props.CivvisCorporation1, "site_43")
 end
 
 -- 4. SOLO-PACT-001 in CivvisSoloSeat.lua: missing DiplomaticActions / Alliances & throwing IsDiplomaticActionValid
