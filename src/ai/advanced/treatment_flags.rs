@@ -2271,6 +2271,9 @@ impl AdvancedAi {
         /// Opt-in gene `match-point-interception-ignores-power`; see
         /// [`Self::last_holdout_interception`].
         match_point_interception_ignores_power => enable_match_point_interception_ignores_power, disable_match_point_interception_ignores_power;
+        /// Opt-in gene `converter-gets-no-pact`; see
+        /// [`Self::converter_bars_pact`].
+        converter_gets_no_pact => enable_converter_gets_no_pact, disable_converter_gets_no_pact;
         /// Opt-in gene `counterweight-finishes-one-shrine`; see
         /// [`Self::counterweight_shrine_city`] and [`Self::counterweight_bank_held`].
         counterweight_finishes_one_shrine => enable_counterweight_finishes_one_shrine, disable_counterweight_finishes_one_shrine;

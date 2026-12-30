@@ -322,9 +322,43 @@ impl AdvancedAi {
             return true;
         }
         self.meets_the_converter_early(g, pid, rival)
+            || (self.refuses_converters() && Self::faith_holds_a_third(g, rival, faith))
             || Self::we_are_the_last_holdout(g, pid, rival)
             || self.faith_at_match_point(g, rival)
             || self.local_conversion_wave(g, pid, rival, faith).is_some()
+    }
+
+    /// `converter-gets-no-pact`: with the gene, or guarding our faith at a
+    /// table.
+    fn refuses_converters(&self) -> bool {
+        self.converter_gets_no_pact || self.guards_its_faith
+    }
+
+    /// `converter-gets-no-pact`: the pact bar for the two alliance offers that
+    /// never asked it, the coalition's and the shield's. A pact outlasts the
+    /// conversions still missing. Of 25 simulated six-player games a Religion
+    /// seat won against five of ours that all answered it at match point, the
+    /// last holdout was its declared friend in 23, its soldiers standing beside
+    /// converters they had no right to condemn; of 34 four-player games it was
+    /// the ally in 13, and in 11 of those it signed after the faith held two of
+    /// the three others.
+    pub(super) fn converter_bars_pact(&self, g: &Game, pid: usize, rival: usize) -> bool {
+        self.refuses_converters() && self.faith_war_v2_bars_pact(g, pid, rival)
+    }
+
+    /// Whether `faith` holds at least a third of the living majors other than
+    /// its founder, ourselves among them: one of three, two of five, three of
+    /// nine. At the first convert the bar gave up friendships over faiths that
+    /// were never going to win; at three fifths it came too late.
+    fn faith_holds_a_third(g: &Game, founder: usize, faith: &str) -> bool {
+        let (mut others, mut holds) = (0, 0);
+        for other in &g.players {
+            if other.alive && other.is_major() && other.id != founder {
+                others += 1;
+                holds += usize::from(g.civ_follows_religion(other.id, faith));
+            }
+        }
+        holds > 0 && holds * 3 >= others
     }
 
     /// Whether a match-point founder's visible spreaders and leaning cities
