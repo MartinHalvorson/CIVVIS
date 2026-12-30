@@ -43,6 +43,20 @@ Steam Workshop subscription, with no external app required.
 | **Built-in tools, victory threat alerts & offline Your Elo** | **Independent AI bonuses (zero-bonus Prince to Deity+2)** |
 | ![Built-in tools, victory threat alerts, and offline Your Elo](workshop_gallery/05-in-game-tools-and-alerts.jpg) | ![Independent AI bonuses from zero-bonus Prince to Deity+2](workshop_gallery/06-independent-ai-bonuses.jpg) |
 
+### Version 19 in Single Player
+
+* Rivals count the policy slots Civ VI shows for their government. When a mod
+  gives a known government other slots, they fill those and no others.
+* Rivals use their policy cards under a government that a mod added.
+* A mod that replaces the trade windows, such as Better Deal Window, no longer
+  lets a trade past the rivals' own price check.
+* When two of a rival's cities work on a project that is done once and one of
+  them finishes it, the other keeps its work instead of losing it.
+* In a late start, rivals spend their Governor titles in one turn, so more of
+  them end their turn without the short switch to their seat: 25 of 42 rival
+  turns in one recorded start, 12 of 42 in version 18.
+* Saves carry over.
+
 ### Version 18 in Single Player
 
 * Rivals think faster. Over 100 rounds on a Standard map a rival's turn took
@@ -720,7 +734,7 @@ preserves the subscription and public visibility. The command only stages
 files. Check the proposed change note and description before submitting.
 
 ```sh
-python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 18. Opponents think faster, most of all on their slowest turns. No more flicker when your only opponent ends its turn. Opponents choose their victory better for the number of players. Saves carry over."
+python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Version 19. Works better with other mods: policy slots and governments that mods add, and fair prices when a mod replaces the trade windows. Cities keep their work on one-time projects. Less map flicker in late starts. Saves carry over."
 python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
