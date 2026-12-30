@@ -228,6 +228,24 @@ impl Cut {
         }
     }
 
+    /// Cut `text` where it stands. A copy would take a second block of its
+    /// size, and the game never gives memory back.
+    fn apply(&self, text: &mut String) {
+        // SAFETY: rows go or are replaced by other text, both as a whole.
+        let bytes = unsafe { text.as_mut_vec() };
+        let Some(mut to) = self.edits.first().map(|edit| edit.start) else {
+            return;
+        };
+        for (i, edit) in self.edits.iter().enumerate() {
+            let next = self.edits.get(i + 1).map_or(bytes.len(), |edit| edit.start);
+            let kept = to + edit.text.len();
+            bytes[to..kept].copy_from_slice(edit.text.as_bytes());
+            bytes.copy_within(edit.end..next, kept);
+            to = kept + next - edit.end;
+        }
+        bytes.truncate(to);
+    }
+
     /// Where a row that names `needle` is now, if there still is one.
     fn row(&self, (start, end): (usize, usize), needle: &str) -> Option<(usize, usize)> {
         let at = self.moved(start);
@@ -447,18 +465,8 @@ impl EventsRead {
         let Some(start) = cut.edits.first().map(|edit| edit.start) else {
             return;
         };
-        let mut suffix = String::with_capacity(cut.moved(self.text.len()) - start);
-        let mut at = start;
-        for edit in &cut.edits {
-            suffix.push_str(&self.text[at..edit.start]);
-            suffix.push_str(&edit.text);
-            at = edit.end;
-        }
-        suffix.push_str(&self.text[at..]);
         let text = std::rc::Rc::make_mut(&mut self.text);
-        text.truncate(start);
-        text.push_str(&suffix);
-        drop(suffix);
+        cut.apply(text);
 
         // Readers can be dormant for several turns. Translate each cursor,
         // including a cursor midway through the retired turn, independently.

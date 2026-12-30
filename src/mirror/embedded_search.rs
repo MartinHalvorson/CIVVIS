@@ -2,24 +2,28 @@
 //!
 //! A turn settles dozens of possible order outcomes, almost all absent. In the
 //! Lua build even the fast native byte search for each one is expensive. Index
-//! only recent appends. The journal and the exact per-reader hits still span
+//! only the turn that is played. The journal and the exact per-reader hits still span
 //! the whole game. An infrequent reader scans its older gap the usual way.
 
 use super::line_hits;
-use std::collections::VecDeque;
 
 type Range = (usize, usize);
 
+/// The newest append is indexed as it comes. The rows of the turn that stand
+/// before it are indexed when a reader asks for them, as those do that settle
+/// the turn's orders on the next one's first board.
 #[derive(Default)]
 pub(super) struct Recent {
-    frames: VecDeque<Frame>,
+    /// Where the turn begins that is still played. The readers that come to
+    /// what is before are few.
+    open: usize,
+    earlier: Option<Frame>,
+    newest: Frame,
 }
 
 impl Recent {
     /// The text was cut, and `moved` tells where a byte went. The newest append
-    /// only moves if the last cut, which ends at `cut`, lies before it. A board
-    /// is most of an append, so its words are not linked again. What is left
-    /// between `through` and there is short, and one index does for it.
+    /// only moves if the last cut, which ends at `cut`, lies before it.
     pub(super) fn follow(
         &mut self,
         raw: &str,
@@ -27,40 +31,25 @@ impl Recent {
         cut: usize,
         moved: impl Fn(usize) -> usize,
     ) {
-        let newest = self.frames.pop_back().filter(|frame| {
-            let start = moved(frame.start);
-            cut <= frame.start && through <= start
-        });
-        self.frames.truncate(1);
-        let mut rest = self.frames.pop_front().unwrap_or_default();
-        let end = newest
-            .as_ref()
-            .map_or(raw.len(), |newest| moved(newest.start));
-        rest.index(&raw[..end], through);
-        self.frames.push_back(rest);
-        if let Some(mut newest) = newest {
-            newest.words = end + (newest.words - newest.start);
-            newest.end = raw.len();
-            newest.start = end;
-            self.frames.push_back(newest);
+        self.open = through;
+        self.earlier = None;
+        let start = moved(self.newest.start);
+        if cut <= self.newest.start && through <= start {
+            self.newest.words = start + (self.newest.words - self.newest.start);
+            self.newest.end = raw.len();
+            self.newest.start = start;
+        } else {
+            self.newest.index(raw, through);
         }
     }
 
     pub(super) fn append(&mut self, raw: &str, from: usize) {
-        // The opening board also settles *every* frame of the preceding
-        // turn. Keep its opening sweep, up to six replans and the new frame
-        // together until retirement replaces the suffix. A longer sequence
-        // remains correct through the ordinary scan of an expired gap.
-        if self.frames.len() == 8 {
-            self.frames.rotate_left(1);
-        } else {
-            self.frames.push_back(Frame::default());
-        }
-        self.frames.back_mut().unwrap().index(raw, from);
+        self.earlier = None;
+        self.newest.index(raw, from);
     }
 
     pub(super) fn hits(
-        &self,
+        &mut self,
         raw: &str,
         mut from: usize,
         needle: &str,
@@ -70,19 +59,23 @@ impl Recent {
         if needle.len() < WHOLE || needle.as_bytes().contains(&b'\n') {
             return line_hits(raw, from, needle, out);
         }
-        for frame in &self.frames {
-            if from < frame.start {
-                from = line_hits(&raw[..frame.start], from, needle, out);
-            }
-            if from < frame.end {
-                frame.hits(raw.as_bytes(), from, needle.as_bytes(), out);
-                from = frame.end;
-            }
+        let start = self.newest.start;
+        if from < self.open.min(start) {
+            from = line_hits(&raw[..self.open.min(start)], from, needle, out);
         }
-        if from < raw.len() {
-            return line_hits(raw, from, needle, out);
+        if from < start {
+            let open = self.open;
+            let earlier = self.earlier.get_or_insert_with(|| {
+                let mut frame = Frame::default();
+                frame.index(&raw[..start], open);
+                frame
+            });
+            earlier.hits(raw.as_bytes(), from, needle.as_bytes(), out);
+            from = start;
         }
-        from
+        self.newest
+            .hits(raw.as_bytes(), from, needle.as_bytes(), out);
+        self.newest.end
     }
 }
 
@@ -287,7 +280,8 @@ fn a_cut_text_is_searched_as_a_fresh_one() {
                 short.replace_range(start..end, "\"state\"");
             }
             index.follow(&short, settled, boards.last().unwrap().1, moved);
-            assert_eq!(index.frames.len(), if whole { 1 } else { 2 });
+            let newest = if whole { settled } else { moved(starts[4]) };
+            assert_eq!(index.newest.start, newest);
             let new = short.len();
             short.push_str("\"order_refused\"\n\"state\" filling\n");
             index.append(&short, new);

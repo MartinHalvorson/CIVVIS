@@ -1156,9 +1156,11 @@ pub fn append_embedded_events(path: &std::path::Path, lines: &str, reset: bool) 
         let text = std::rc::Rc::make_mut(&mut read.text);
         let from = text.len();
         // Settled turns leave the log, so it soon stops growing. Doubling it
-        // would hold twice the room, and the game never gives memory back.
+        // would hold twice the room, and the game never gives memory back. A
+        // move leaves a hole behind, so take what a long game needs at once.
         if text.capacity() - from <= lines.len() {
-            text.reserve_exact(lines.len() + (256 << 10));
+            let long_game = (1536usize << 10).saturating_sub(from);
+            text.reserve_exact(long_game.max(lines.len() + (512 << 10)));
         }
         text.push_str(lines);
         if !lines.is_empty() && !lines.ends_with('\n') {
