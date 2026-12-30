@@ -70,6 +70,20 @@ python3 tools/civvis_collab.py claim <path-or-glob> [<path-or-glob> ...]
 If GitHub does not answer within 15 seconds, the push goes on and the check
 decides.
 
+### Recent work of another PR that you delete
+
+A second required check, `overwrite-guard`, is red when a branch deletes 25 or
+more lines that another PR merged in the last week and the description does not
+name that PR. It is red on a draft too, so the pre-push guard asks it before
+anything leaves your machine and stops the push with the PR's number and
+title. If you did not mean to delete those lines, put them back. If your work
+replaces them, say so with one command, which adds a `Supersedes: #N` line
+above the checklist of this branch's PR, then push again:
+
+```bash
+python3 tools/civvis_collab.py supersedes <number> [<number> ...]
+```
+
 ## Overlap: files versus lines
 
 Two PRs **share a file** whenever they both change it. That is expected and is

@@ -355,6 +355,53 @@ class InstalledHookTests(unittest.TestCase):
         (self.clone / "tools").mkdir(exist_ok=True)
         (self.clone / "tools" / f"{name}.py").write_text(text, encoding="utf-8")
 
+    def with_a_pull_request(self):
+        """`civvis_collab.py` as it is, and a `gh` that knows one pull request;
+        what is returned gives that one its description."""
+        tools = Path(guard.__file__).parent
+        self.with_a_quality_tool((tools / "civvis_collab.py").read_text(encoding="utf-8"),
+                                 "civvis_collab")
+        programs = self.clone.parent / "bin"
+        programs.mkdir()
+        gh = programs / "gh"
+        self.env["PATH"] = f"{programs}{os.pathsep}{self.env['PATH']}"
+
+        def described(text):
+            row = {"number": 9, "body": text}
+            gh.write_text(f"#!/bin/sh\ncat <<'EOF'\n{json.dumps([row])}\nEOF\n", encoding="utf-8")
+            gh.chmod(0o755)
+
+        return described
+
+    @unittest.skipIf(os.name == "nt", "the stand-in for gh is a shell script")
+    def test_recent_work_of_another_deleted_without_a_word_stops_the_push(self):
+        """The guard, the tool and git as they are: `main` gained forty lines in
+        a pull request a moment ago, and this branch deletes them."""
+        described = self.with_a_pull_request()
+        tools = Path(guard.__file__).parent
+        self.with_a_quality_tool((tools / "overwrite_guard.py").read_text(encoding="utf-8"),
+                                 "overwrite_guard")
+        lens = self.clone / "lens.txt"
+        lens.write_text("".join(f"lens line {n}\n" for n in range(40)), encoding="utf-8")
+        self.git("add", "lens.txt", "tools/overwrite_guard.py")
+        self.git("commit", "-q", "-m", "Add the lens panel (#1109)")
+        self.git("push", "-q", "--no-verify", "origin", "HEAD:refs/heads/main")
+        self.git("fetch", "-q", "origin")
+        lens.write_text("another design\n", encoding="utf-8")
+        self.git("commit", "-q", "-am", "Replace the lens panel")
+        claim = "## Ownership claim\n\n- Claimed paths: `lens.txt`\n"
+        described(claim)
+        pushed = self.push(self.BRANCH)
+        self.assertNotEqual(pushed.returncode, 0)
+        self.assertIn(f"CIVVIS PUSH REJECTED: {self.BRANCH}: PR #9 deletes 40 recent lines from #1109 "
+                      "(Add the lens panel (#1109)).", pushed.stderr)
+        self.assertIn("civvis_collab.py supersedes 1109\n", pushed.stderr)
+        self.assertEqual(self.on_remote(self.BRANCH), "")
+        described(f"{claim}\nSupersedes: #1109\n")
+        pushed = self.push(self.BRANCH)
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
+        self.assertNotEqual(self.on_remote(self.BRANCH), "")
+
     def test_a_file_the_pull_request_does_not_claim_stops_the_push(self):
         self.with_a_quality_tool("def claim_refusal(repo, branch, tip):\n"
                                  "    return f'{repo.name} {branch} {tip} is not claimed'\n",
@@ -384,18 +431,10 @@ class InstalledHookTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "the stand-in for gh is a shell script")
     def test_the_tool_itself_answers_the_hook(self):
         """`civvis_collab.py` as it is, and a `gh` that knows one pull request."""
-        tools = Path(guard.__file__).parent
-        self.with_a_quality_tool((tools / "civvis_collab.py").read_text(encoding="utf-8"),
-                                 "civvis_collab")
-        programs = self.clone.parent / "bin"
-        programs.mkdir()
-        gh = programs / "gh"
-        self.env["PATH"] = f"{programs}{os.pathsep}{self.env['PATH']}"
+        described = self.with_a_pull_request()
 
         def claims(paths):
-            row = {"number": 9, "body": f"## Ownership claim\n\n- Claimed paths: {paths}\n"}
-            gh.write_text(f"#!/bin/sh\ncat <<'EOF'\n{json.dumps([row])}\nEOF\n", encoding="utf-8")
-            gh.chmod(0o755)
+            described(f"## Ownership claim\n\n- Claimed paths: {paths}\n")
 
         claims("`other.txt`")
         self.commit("mine")
