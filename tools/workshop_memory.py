@@ -13,7 +13,7 @@ import re
 # Keep a return-value assignment attached to the call in newer packages.
 # A state's encoder is also told how to give the draw back.
 CALL = re.compile(r"(?:local\s+\w+\s*=\s*)?CivvisSolo\.channel\.emit\((?P<kind>\w+),(?P<event>\w+),"
-                  r'\w+\((?P=event),\w+(?:,(?P=kind)=="state"\s*and [\w.]+ or nil)?\),\w+\);')
+                  r'\w+\((?P=event),\w+(?:,(?P=kind)=="state"\s*and [\w.]+ or nil)?\),\w+\)')
 GEOGRAPHY = {"x", "y", "t", "ct", "w", "lk", "rv", "ri", "cf", "cl", "i"}
 
 # Before encoding, so the sight receipt and the actual request describe

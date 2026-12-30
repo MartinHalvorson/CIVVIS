@@ -603,57 +603,90 @@ addEventListener("scroll", hideHudExplain, true);
 // top. then player (civ) victory type"): the turn and the live time the game
 // took, parted by a bar that stands on the card's centre line ("lets use |
 // instead of dot on the turn and time line and have the | centered"); under
-// them which civilization won, how and, after a small "played by", by whom
-// (operator, 2026-12-26: "swap win screen order to civ - victory type (rather
-// than the reverse)"). A table that names no players stops at how, and a game
-// this page did not time whole says its turn alone, with no bar.
+// them which civilization won and how (operator, 2026-12-26: "swap win screen
+// order to civ - victory type (rather than the reverse)"), ending in a small
+// "won by", and the player on a line of their own (operator, 2026-12-30: "lets
+// have the player name all on one line too. "played by" will be the last words
+// of the previous line", then "can change wording to "won by" actually"). A
+// name is never broken: `--name-length` lets the sheet set a long one smaller.
+// A table that names no players stops at how, and a game this page did not
+// time whole says its turn alone, with no bar.
 function watchedResultHeadline(st, winnerIds, verdict) {
   const won = winnerIds.map(id => st.players[id]).filter(Boolean);
   const civs = won.map(player => escapeAttr(player.civ)).join(" + ");
-  const by = won.filter(player => player.player_username || player.ai_username)
-    .map(player => escapeAttr(seatPlayerName(player))).join(" + ");
+  const names = won.filter(player => player.player_username || player.ai_username).map(seatPlayerName);
+  const by = names.map(name => `<span class="winner-name">${escapeAttr(name)}</span>`).join(" + ");
   const took = liveClockResult(), turn = `Turn ${reportedTurn(st)}`;
   const when = took ? `<span>${turn}</span> <span class="winner-bar" aria-hidden="true">|</span> <span>${took}</span>` : turn;
   return `<strong class="winner-title"><span class="winner-turn">${when}</span> ` +
     `<span class="winner-who">${civs} -</span> ` +
     `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))}</span>` +
-    `${by ? ` <span class="winner-by"><small>played by</small> ${by}</span>` : ""}</strong>`;
+    `${by ? ` <small class="winner-by">won by</small> <span class="winner-names" style="--name-length:${
+      Math.max(...names.map(name => name.length))}">${by}</span>` : ""}</strong>`;
 }
 
-// The line under it, over the table: the count to what happens next. Its words
+// The line under it, over the table: the count to what happens next, and to its
+// right what governs the count, Pause and then how long it is (operator,
+// 2026-12-30: "move the end game pause button up to the right of the time
+// countdown", "move the time select dropdown to the right"). The count's words
 // are painted by render() and paintExhibitionCountdown(), app.js.
-function watchedResultCount() {
-  return `<span class="winner-countdown" id="respawn" role="timer"></span>`;
-}
-
-// Everything a watched result can be told, in one row under the table (operator,
-// 2026-12-24: "reorder the end game menu to: one more turn, charts, new game,
-// pause, between game countdown dropdown"). `answers` is what this result has
-// before New game: Last civ standing and Charts after a win, nothing after a draw.
 //
-// Gold is what happens next if nobody chooses ("we should have the "next
-// action" be gold"): New game, or Last civ standing while it is left Always on.
-// Pause is gold beside it whichever that is ("pause can always be gold as that
-// is always an option for us"). It is the simulation's own pause: a paused
-// result stays up, and its count starts again on Unpause.
-function watchedResultMenu(st, answers = "") {
-  return `<span class="winner-actions winner-actions-sim">${answers}
-    <button class="winner-again${playsOnByItself(st) ? "" : " primary"}" id="finale-new-game" onclick="startNewSimulation()"
-      title="Start a new game now.">New game</button>
+// Pause is always gold ("pause can always be gold as that is always an option
+// for us", 2026-12-24). It is the simulation's own pause: a paused result stays
+// up, and its count starts again on Unpause.
+function watchedResultCount() {
+  return `<span class="winner-next"><span class="winner-countdown" id="respawn" role="timer"></span>
     <button class="primary winner-again" id="finale-pause" onclick="toggleSpecPause()"
       title="Keep this result on screen. Nothing happens next until you unpause.">Pause</button>
     ${finaleCountdownChoiceMarkup()}</span>`;
 }
-// Last civ standing, with its Always on inside the same box. The box is drawn
-// round the two, for a checkbox cannot stand inside a button. It was "One more
-// turn" until the operator asked for the name of what it does (2026-12-25:
-// "change the one more turn wording to last civ standing"); the ids and the
-// saved choice keep the old name, so nobody loses their tick.
+
+// Where a watched result can go, in one row under the table (operator,
+// 2026-12-30: "lets have the bottom buttons be: View Map, Charts, Play On, Next
+// Game"). `answers` is what this result has between the first and the last:
+// Charts and Play On after a win, nothing after a draw.
+//
+// Gold is what happens next if nobody chooses (2026-12-24: "we should have the
+// "next action" be gold"): Next Game, or Play On while it is left Always on.
+function watchedResultMenu(st, answers = "") {
+  resultMapHeld = false;
+  return `<span class="winner-actions winner-actions-sim">
+    <button class="winner-again winner-playon" id="finale-map" onclick="viewResultMap(true)"
+      title="Put this result away and look over the finished map. Nothing happens next until you come back.">View Map</button>
+    ${answers}
+    <button class="winner-again${playsOnByItself(st) ? "" : " primary"}" id="finale-new-game" onclick="startNewSimulation()"
+      title="Start the next game now.">Next Game</button></span>
+    <button class="winner-again" id="finale-back" onclick="viewResultMap(false)"
+      title="Show this game’s result again.">Show Result</button>`;
+}
+// View Map puts all of the card away but the button that brings it back, which
+// stands at the top of the map. A count of five seconds is no time to look over
+// a map, so it holds the result with the card's own Pause, as Charts does, and
+// coming back lets it go again if this was what held it. The class is on the
+// card's content, which the next result replaces, so no result opens put away.
+let resultMapHeld = false;
+function viewResultMap(on) {
+  const content = document.querySelector("#winner .winner-content");
+  if (!content || content.classList.contains("viewing-map") === on) return;
+  content.classList.toggle("viewing-map", on);
+  if (on && SPEC && !specPaused) { toggleSpecPause(); resultMapHeld = true; }
+  else if (!on) {
+    if (resultMapHeld && SPEC && specPaused) toggleSpecPause();
+    resultMapHeld = false;
+  }
+  document.getElementById(on ? "finale-back" : "finale-map")?.focus({preventScroll: true});
+}
+// Play On, with its Always on inside the same box. The box is drawn round the
+// two, for a checkbox cannot stand inside a button. It was "One more turn", then
+// "Last civ standing" (2026-12-25), and since 2026-12-30 it says both what it
+// does and until when (operator: "change last civ standing to: Play On: Last
+// Civ Standing", on two lines); the ids and the saved choice keep the first
+// name, so nobody loses their tick.
 function oneMoreTurnMarkup(st) {
-  return `<span class="winner-playon-box${playsOnByItself(st) ? " primary" : ""}" id="play-on-box" role="group" aria-label="Last civ standing">
+  return `<span class="winner-playon-box${playsOnByItself(st) ? " primary" : ""}" id="play-on-box" role="group" aria-label="Play On: Last Civ Standing">
     <button class="winner-again winner-playon" id="play-on-one-more-turn"
       onclick="playOnPastVictory('last_civ_standing', false)"
-      title="Keep this world playing until one civilization owns every city.">Last civ standing<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>`;
+      title="Keep this world playing until one civilization owns every city.">Play On:<small>Last Civ Standing</small></button>${alwaysPlayOnMarkup()}</span>`;
 }
 // The gold moves with Always on, on a card already drawn.
 function markNextAction() {
@@ -662,9 +695,11 @@ function markNextAction() {
   document.getElementById("finale-new-game")?.classList.toggle("primary", !playsOn);
 }
 
-// Always on, inside Last civ standing's box (operator, 2026-12-24: "lets add a
-// "Always on" checkbox to the right of one more turn", "default off but can be
-// turned on", then "move always on cleanly inside the one more turn box").
+// Always on, inside Play On's box (operator, 2026-12-24: "lets add a "Always on"
+// checkbox to the right of one more turn", "default off but can be turned on",
+// then "move always on cleanly inside the one more turn box"), its words on two
+// lines so that it is narrow (2026-12-30: "shorten the width of the always on
+// check box").
 // With it on, the count under a result ends in Last civ standing
 // instead of a new game: the result is still shown for as long as Between
 // games says, so the box can be reached to turn it off again, and then the
@@ -705,7 +740,7 @@ function playsOnByItself(st) {
 }
 function alwaysPlayOnMarkup() {
   return `<label class="winner-always" title="Do this after every game: when the count ends, the same world plays on instead of a new game starting.">` +
-    `<input type="checkbox" id="always-one-more-turn" onchange="chooseAlwaysPlayOn(this.checked)"${alwaysPlayOn ? " checked" : ""}>Always on</label>`;
+    `<input type="checkbox" id="always-one-more-turn" onchange="chooseAlwaysPlayOn(this.checked)"${alwaysPlayOn ? " checked" : ""}><span>Always on</span></label>`;
 }
 function chooseAlwaysPlayOn(on) {
   alwaysPlayOn = on;
