@@ -1479,8 +1479,8 @@ their winner alone. Log loss on who wins other tables, by strengths learned from
 
 That is the mean of 60 draws from 2,666 and 1,650 tables played at one version, whose
 last boards were read by the model fitted to them among others. Counted as much as a win,
-with a strength showing whole, the placings did worse than the wins alone from 180 tables
-on. The published ratings go by wins only.
+with a strength showing whole, the placings did worse than the wins alone in every row.
+The published ratings go by wins only.
 
 A table where somebody has a bonus goes by the published rating. These strengths would
 mislead there: with six players, and one rival holding the bonuses of Emperor to Deity,
