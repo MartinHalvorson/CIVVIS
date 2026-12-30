@@ -55,7 +55,7 @@ if panel == "ActionPanel" and not CivvisWaitListening then
 	LuaEvents.CivvisSoloPlaying.Add(function()
 		if shipped or type(SetEndTurnWaiting) ~= "function" then return; end
 		shipped = SetEndTurnWaiting;
-		function SetEndTurnWaiting(...)
+		SetEndTurnWaiting = function(...)
 			shipped(...);
 			local quiet = ExposedMembers.CivvisSoloWaiting;
 			if quiet then pcall(quiet); end
