@@ -67,7 +67,7 @@ pub enum PaidBy {
     WarWeariness,
     Bankruptcy,
     Difficulty,
-    /// A percentage toward the kind of thing the city is making.
+    /// A Governor's percentage toward the kind of thing the city is making.
     Order,
     /// What a live game of Civilization VI reports beyond what is modeled.
     Host,
@@ -203,9 +203,47 @@ pub(in crate::game) trait Tally {
     fn reach(&mut self, _by: PaidBy, _so_far: f64) {}
     #[inline(always)]
     fn part(&mut self, _by: PaidBy, _paid: f64) {}
+    /// A percentage of what the others come to together, after them.
+    #[inline(always)]
+    fn times(&mut self, _by: PaidBy, _percent: f64) {}
 }
 
 impl Tally for NoNotes {}
+
+/// The percentages toward the build at hand.
+#[derive(Clone, Debug, Default)]
+pub(in crate::game) struct Speeds {
+    /// In one sum.
+    pub(in crate::game) added: Vec<(PaidBy, f64)>,
+    /// In a second one, that multiplies the first.
+    pub(in crate::game) times: Vec<(PaidBy, f64)>,
+}
+
+impl Speeds {
+    /// How many times its Production a city puts into the build, going by the
+    /// sources `counts` names: their two sums, multiplied.
+    pub(in crate::game) fn rates(&self, counts: impl Fn(PaidBy) -> bool) -> (f64, f64) {
+        let of = |list: &[(PaidBy, f64)]| {
+            let counted = list.iter().filter(|(by, _)| counts(*by));
+            1.0 + counted.map(|(_, percent)| percent).sum::<f64>() / 100.0
+        };
+        (of(&self.added), of(&self.times))
+    }
+}
+
+impl Tally for Speeds {
+    fn part(&mut self, by: PaidBy, paid: f64) {
+        if paid.abs() > NOTHING {
+            self.added.push((by, paid));
+        }
+    }
+
+    fn times(&mut self, by: PaidBy, percent: f64) {
+        if percent.abs() > NOTHING {
+            self.times.push((by, percent));
+        }
+    }
+}
 
 /// Who paid what of one number.
 #[derive(Clone, Debug, Default)]

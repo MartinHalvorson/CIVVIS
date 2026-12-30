@@ -495,7 +495,8 @@ Two boundaries worth knowing:
 
 ## Diplomacy
 
-Quick Deals compares every trade the rivals would accept at once. The
+Quick Deals compares every trade the rivals would accept at once, and lists all
+they would sell at the least they would take, however dear. The
 Diplomacy screen (`L`) is the other half: one card per leader with their
 agenda, directional relationship state, grievances in both directions,
 missions, visibility, and the allies who would fight you if you declared war.
@@ -637,11 +638,16 @@ Game.
 ### Continue after victory
 
 At the end of a simulation, the supervisor countdown remains in charge. The
-result screen shows it with **Pause**, which keeps the result up until
-**Unpause**, and with the wait between games. Under the final standings are
-**Charts** and:
+result screen shows it with **Pause** to its right, which keeps the result up
+until **Unpause**, and then the wait between games. Under the final standings
+are, from the left:
 
-- **Last civ standing** (called *One more turn* until December 2026) resumes
+- **View Map** puts the result away so the finished map can be looked over, and
+  holds the count meanwhile. **Show Result** brings it back.
+- **Charts** opens graphs of the whole game, and holds the count until they are
+  closed.
+- **Play On: Last Civ Standing** (called *One more turn*, then *Last civ
+  standing*, until the end of December 2026) resumes
   the same map, seed, and empires with no turn limit until one civilization
   owns every city on the map. Taking every capital is not enough, nor is
   outliving every rival: the cities of city-states and Free Cities count too.
@@ -677,18 +683,19 @@ result screen shows it with **Pause**, which keeps the result up until
   A team left together counts as one civilization. **Restart sim** still ends
   it early. The button is not offered when one civilization already owns every
   city.
-- **Always on**, to the right of **Last civ standing**, does the same after every
+- **Always on**, to the right of **Play On**, does the same after every
   game. It is off until you tick it, and the browser remembers it. The result
   still shows for the time set in **Between games**, the count reads *Last civ
   standing in* instead of *Next game in*, and at zero the same world plays on. Once
   one civilization owns every city, or after a drawn battle, the next game
   starts as usual.
-- While **Last civ standing** is chosen, by the button or by **Always on**, the
+- While **Play On** is chosen, by the button or by **Always on**, the
   standings keep their **NUK** column, the nuclear devices each civilization
   holds. At other times it is one of the first columns a narrow table drops.
+- **Next Game** starts the next world at once.
 
 Leaving the screen alone starts the next world when the count reaches zero;
-**Restart sim** starts one at once.
+**Next Game** and **Restart sim** start one at once.
 
 A human finale retains three ways to keep the same map, seed, and empires from
 the turn on which victory was declared:

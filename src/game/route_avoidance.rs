@@ -79,7 +79,55 @@ impl Game {
         if self.wdist(start, target) <= range || self.formation_movement_locked_by_zoc(uid) {
             return None;
         }
+        // An army on an island asks for a city overseas unit by unit, and each search went
+        // over the whole island: seven in ten of the tiles these searches looked at.
+        if !self.landmass_reaches(start, target, range) {
+            debug_assert_eq!(self.search_dry(uid, start, target, range, max_len), None);
+            return None;
+        }
+        self.search_dry(uid, start, target, range, max_len)
+    }
+
+    /// The steps of the road that the ordinary router last found for `uid` to `target`, if
+    /// [`Self::route_step_dry`] could walk that road too.
+    pub(crate) fn dry_steps_of_last_road(
+        &self,
+        uid: u32,
+        target: Pos,
+        range: i32,
+    ) -> Option<usize> {
+        let unit = self.units.get(&uid)?;
+        let routing = self.routing.borrow();
+        let kept = (routing.paths.iter())
+            .find(|road| (road.unit, road.target, road.range) == (uid, target, range))?;
+        let at = kept.path.iter().position(|tile| *tile == unit.pos)?;
+        let road = kept.path[at..].to_vec();
+        drop(routing);
         let access = self.unit_territory_access(unit);
+        let _memo = self.query_memo();
+        let walks = |step: &[Pos]| {
+            let (from, next) = (step[0], step[1]);
+            self.nbrs(from).contains(&next)
+                && (self.map.get(next)).is_some_and(|tile| !self.rules.is_water(tile))
+                && if from == unit.pos {
+                    self.can_enter_neighbor(uid, from, next)
+                } else {
+                    self.can_path_through_neighbor(uid, next, &access)
+                }
+        };
+        road.windows(2).all(walks).then(|| road.len() - 1)
+    }
+
+    /// The search of [`Self::route_step_dry`].
+    fn search_dry(
+        &self,
+        uid: u32,
+        start: Pos,
+        target: Pos,
+        range: i32,
+        max_len: usize,
+    ) -> Option<(Pos, usize)> {
+        let access = self.unit_territory_access(self.units.get(&uid)?);
         let _memo = self.query_memo();
         // Only ever asked and added to, never walked, so a hashed set visits
         // the same tiles in the same order. As a `BTreeSet` its descents were
@@ -609,3 +657,6 @@ impl RouteReach {
 mod native_dense_visit_tests;
 #[cfg(test)]
 mod route_reach_tests;
+
+#[cfg(test)]
+mod dry_tests;

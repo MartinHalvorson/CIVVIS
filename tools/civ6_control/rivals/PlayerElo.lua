@@ -450,7 +450,7 @@ do
                 .. "[NEWLINE]Stopping here counts as neither a win nor a loss."
         end
         label:SetText(text)
-        label:SetToolTipString(tip .. "[NEWLINE]Reports / Global / CIVVIS / Your Elo")
+        label:SetToolTipString(tip .. "[NEWLINE]Stays offline. Full breakdown: Reports (top-right) / Global / CIVVIS / Your Elo")
         label:SetHide(false)
     end)
     Events.LocalPlayerChanged.Add(hidePauseElo)

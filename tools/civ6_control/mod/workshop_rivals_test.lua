@@ -2322,7 +2322,7 @@ local function checkWarnings()
     for _=1,12 do row:addCity() end
     local check=known(row)
     row.p.cities[1].GetReligion=constant({GetMajorityReligion=constant(2)})
-    local warning="one in six cities follows a rival religion"
+    local warning="one in six cities follows an opposing religion"
     check("DENY_FAITH",false,warning)
     row.p.cities[2].GetReligion=constant({GetMajorityReligion=constant(3)})
     check("DENY_FAITH",true,warning)
@@ -2583,7 +2583,8 @@ local function appReport(mode, prefix)
     end
     shared.CivvisRivalsEngine = nil
     hooks.PartialScreenHooks_OpenReportsList()
-    assert(controls.RivalsButton.text == "CIVVIS AI fix" and controls.RivalsButton.tip == "")
+    assert(controls.RivalsButton.text == "CIVVIS AI fix"
+        and controls.RivalsButton.tip == "Open CIVVIS AI fix status, offline Your Elo, Victory pace, and all 8 strategy playbooks.")
     shared.CivvisAiFixRest = rest
     hooks.PartialScreenHooks_OpenReportsList()
     assert(controls.RivalsButton.text == "CIVVIS app" and not controls.RivalsButton.tip:find("named strategies",1,true))
@@ -2618,7 +2619,8 @@ do
     row.env.ExposedMembers.CivvisRivalsTactics = {competition=true, quick=true}
     local buttons, controls, _, _, _, hooks = reportUI(row)
     hooks.PartialScreenHooks_OpenReportsList()
-    assert(controls.RivalsButton.text == "CIVVIS AI fix" and controls.RivalsButton.tip == "")
+    assert(controls.RivalsButton.text == "CIVVIS AI fix"
+        and controls.RivalsButton.tip == "Open CIVVIS AI fix status, offline Your Elo, Victory pace, and all 8 strategy playbooks.")
     buttons.RivalsButton()
     assert(not controls.Connection.text:find("CIVVIS app") and not controls.Connection.text:find("CIVVIS active"))
 end

@@ -1,6 +1,12 @@
 # Architecture
 
-> **Just want to play against CIVVIS AI in Civilization VI?** Get the free Steam Workshop mod via [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/). This document describes the simulator and AI engine's internal Rust and browser architecture.
+> **Just want to play against CIVVIS AI in Civilization VI?** Subscribe to the
+> free **CIVVIS AI fix** Steam Workshop mod via
+> [Battle CIVVIS AI in Civ 6](https://civvis.ai/battle-civvis-ai-in-civ-6/) —
+> normal Civ VI rules (no modded units or balance changes), fast deterministic
+> AI (not an LLM) running 100% offline inside Single Player, and proven beating
+> Lv 8 Deity with zero AI bonuses. This document describes the simulator and AI
+> engine's internal Rust and browser architecture.
 
 ## Layers
 
@@ -160,12 +166,15 @@ empty. A new source of a yield therefore needs one line after it,
 the box still adds up but names the wrong one. `src/game/stat_sources.rs` gathers the notes and
 its tests hold every box to the figure beside it.
 
-**B PROD** is what the cities make whatever they are building, and **E PROD** what
-goes into the builds at hand (`Game::city_production_rates`): a city with 6 and
-+100% toward ships makes 6 and puts 12 into a Galley. Production that only counts
-toward one kind of build, such as what Envoys to militaristic and industrial
-city-states pay, is in the second and not in the first. A seat sees its own
-civilization taken apart and a rival's figures alone, except for the score.
+**B PROD** is what the cities make with everything that stays as it is, and
+**E PROD** what goes into the builds at hand with what the player has set up for
+them (`Game::city_production_rates`): a city with 6 and a card for +100% toward
+ships makes 6 and puts 12 into a Galley. What Envoys, a wonder, a building, a
+belief or the civilization's own ability add toward the build is there to stay, so
+it is in both. Policy cards, the government, Governors, dedications, alliances and
+the World Congress are in the second alone (`stays` in `stat_sources.rs`). A seat
+sees its own civilization taken apart and a rival's figures alone, except for the
+score.
 
 ## Turn lifecycle
 
