@@ -8,131 +8,127 @@
   "ratings": {
     "civ6:deity": {
       "bound": "lower",
-      "elo": 2186.3,
+      "elo": 2169.3,
       "games": 240,
-      "margin95": 43.0,
-      "sd": 21.8,
-      "wins": 147
+      "margin95": 41.0,
+      "sd": 21.1,
+      "wins": 140
     },
     "civ6:emperor": {
       "bound": "lower",
-      "elo": 1742.8,
+      "elo": 1725.3,
       "games": 240,
-      "margin95": 69.0,
-      "sd": 35.3,
-      "wins": 27
+      "margin95": 76.0,
+      "sd": 38.7,
+      "wins": 24
     },
     "civ6:immortal": {
       "bound": "lower",
-      "elo": 2016.6,
+      "elo": 1986.8,
       "games": 240,
-      "margin95": 41.0,
-      "sd": 20.8,
-      "wins": 90
+      "margin95": 50.0,
+      "sd": 25.4,
+      "wins": 80
     },
     "civ6:prince": {
       "bound": "upper",
       "elo": 1000.0,
-      "games": 709,
+      "games": 707,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 0
     },
     "forward": {
       "bound": "lower",
-      "elo": 1895.6,
-      "games": 717,
-      "margin95": 30.0,
-      "sd": 15.5,
-      "wins": 153
+      "elo": 1910.8,
+      "games": 726,
+      "margin95": 28.0,
+      "sd": 14.5,
+      "wins": 169
     },
     "foundry": {
       "bound": "lower",
-      "elo": 1745.0,
-      "games": 707,
-      "margin95": 44.0,
-      "sd": 22.4,
-      "wins": 68
+      "elo": 1768.8,
+      "games": 711,
+      "margin95": 43.0,
+      "sd": 21.8,
+      "wins": 78
     },
     "holy": {
       "bound": "lower",
-      "elo": 1991.1,
-      "games": 720,
+      "elo": 2045.2,
+      "games": 712,
       "margin95": 25.0,
-      "sd": 13.0,
-      "wins": 242
+      "sd": 12.9,
+      "wins": 301
     },
     "jack": {
       "bound": "lower",
-      "elo": 1916.6,
-      "games": 724,
-      "margin95": 28.0,
-      "sd": 14.1,
-      "wins": 171
+      "elo": 1931.0,
+      "games": 716,
+      "margin95": 27.0,
+      "sd": 13.7,
+      "wins": 182
     },
     "moonshot": {
       "bound": "lower",
-      "elo": 1821.5,
-      "games": 720,
-      "margin95": 33.0,
-      "sd": 16.8,
-      "wins": 106
+      "elo": 1802.7,
+      "games": 713,
+      "margin95": 37.0,
+      "sd": 18.9,
+      "wins": 95
     },
     "oldguard": {
       "bound": "upper",
-      "elo": 993.9,
-      "games": 741,
-      "margin95": 11.0,
-      "sd": 5.7,
+      "elo": 993.6,
+      "games": 739,
+      "margin95": 12.0,
+      "sd": 6.2,
       "wins": 0
     },
     "siege": {
       "bound": "lower",
-      "elo": 1803.5,
-      "games": 722,
-      "margin95": 36.0,
-      "sd": 18.4,
-      "wins": 95
+      "elo": 1763.3,
+      "games": 724,
+      "margin95": 40.0,
+      "sd": 20.2,
+      "wins": 77
     },
     "stock": {
       "bound": "upper",
       "elo": 1000.0,
-      "games": 709,
+      "games": 707,
       "margin95": 0.0,
       "sd": 0.0,
       "wins": 0
     },
     "swing": {
       "bound": "lower",
-      "elo": 1977.2,
-      "games": 717,
-      "margin95": 24.0,
-      "sd": 12.0,
-      "wins": 228
+      "elo": 1964.2,
+      "games": 722,
+      "margin95": 26.0,
+      "sd": 13.3,
+      "wins": 215
     },
     "tourist": {
       "bound": "lower",
-      "elo": 1838.6,
-      "games": 728,
-      "margin95": 33.0,
-      "sd": 17.0,
-      "wins": 113
+      "elo": 1769.7,
+      "games": 729,
+      "margin95": 39.0,
+      "sd": 19.8,
+      "wins": 79
     },
     "wheels": {
       "bound": "upper",
-      "elo": 997.1,
-      "games": 715,
+      "elo": 995.9,
+      "games": 721,
       "margin95": 12.0,
-      "sd": 6.1,
+      "sd": 6.2,
       "wins": 0
     }
   },
   "reference": "stock",
   "runs": [
-    {
-      "run": "2026-12-25-1a55947",
-      "tables": 360
-    },
     {
       "run": "2026-12-26-b7b4472",
       "tables": 360
@@ -144,6 +140,10 @@
     {
       "run": "2026-12-28-9b06239",
       "tables": 360
+    },
+    {
+      "run": "2026-12-29-55ab8a8",
+      "tables": 360
     }
   ],
   "setup": "continents6",
@@ -151,10 +151,10 @@
   "tables": 1440,
   "turns": 250,
   "victories": {
-    "culture": 421,
-    "diplomatic": 433,
-    "religious": 293,
-    "science": 293
+    "culture": 267,
+    "diplomatic": 459,
+    "religious": 390,
+    "science": 324
   },
   "victory_conditions": [
     "science",

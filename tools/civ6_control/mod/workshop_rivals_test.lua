@@ -1,17 +1,6 @@
 -- Run from the repository root under lua5.1. Exercise the subscriber payload,
 -- including the actual SQL -> game event mapping, without the desktop app.
-local payload = built -- Python's embedded Lua supplies the build and has no popen.
-if not payload then
-    -- Read the four files from one build, as in workshop_names_test.lua.
-    payload = {}
-    local file = assert(io.popen([[PYTHONPATH=tools python3 -B -c 'from civ6_control.rivals import files
-build = files()
-for name in ("CivvisRivals.lua", "CivvisReport.lua", "CivvisPriorities.sql", "CivvisReport.xml"):
-    assert "\x01" not in build[name]
-    print("\x01" + name + "\n" + build[name])']]))
-    for name, text in file:read("*a"):gmatch("\1(%S+)\n([^\1]*)") do payload[name] = text end
-    file:close()
-end
+local payload = built or dofile("tools/civ6_control/mod_test_payload.lua")("rivals")
 local function source(name)
     local text = assert(payload[name], "missing AI fix file: " .. name)
     assert(#text > 500, "empty AI fix build: " .. name)
@@ -76,12 +65,13 @@ end
 -- Each load still executes the chunk in the current world, creating its own
 -- locals and callbacks. Only the compilation is shared across worlds.
 local run
-local function world(mode, multiplayer, hotseat, network, humanId)
+local function world(mode, multiplayer, hotseat, network, humanId, majorCount)
     local h = {turn=1, mode=mode, off={}, faiths={}, properties={}, open=false, blocked={}, scans=0}
     local players, majors, configs = {}, {}, {}
-    for id = 0, 6 do
-        players[id] = player(id, id == (humanId or 0), id == 6)
-        if id < 6 then majors[#majors+1] = players[id] end
+    majorCount = majorCount or 6
+    for id = 0, majorCount do
+        players[id] = player(id, id == (humanId or 0), id == majorCount)
+        if id < majorCount then majors[#majors+1] = players[id] end
         configs[id] = {GetLeaderTypeName=constant("L"..id), GetCivilizationTypeName=constant("C"..id),
             GetCivilizationDescription=constant("Known empire "..id), GetLeaderName=constant("Leader "..id)}
     end
@@ -217,6 +207,54 @@ do
     local strong, seats = deal(world("strong"), all)
     assert(strong.moonshot == 3 and strong.tourist == 1 and strong.holy == 1)
     assert(seats[1] == "tourist" and seats[2] == "holy")
+    local function seeded(barred, majorCount)
+        local row = world("strong", nil, nil, nil, nil, majorCount)
+        local get = row.env.GameConfiguration.GetValue
+        row.env.GameConfiguration.GetValue = function(key)
+            if key == "GAME_SYNC_RANDOM_SEED" then return 2 end
+            return get(key)
+        end
+        local traits = {}
+        for _, id in ipairs(barred) do
+            traits[#traits + 1] = {LeaderType="L"..id, TraitType="BLOCK"}
+        end
+        row.info.LeaderTraits = rows(traits)
+        row.blocked[1] = {TraitType="BLOCK", GreatPersonClassType="GREAT_PERSON_CLASS_PROPHET"}
+        return row
+    end
+    local trio = {5,1,3}
+    local _, fresh = deal(seeded({}), trio)
+    assert(fresh[3] == "tourist" and fresh[5] == "holy" and fresh[1] == "moonshot")
+    local _, wrap = deal(seeded({5}), trio)
+    assert(wrap[3] == "tourist" and wrap[1] == "holy" and wrap[5] == "moonshot")
+    local noFounder = deal(seeded({1,5}), trio)
+    assert(noFounder.moonshot == 3, "no eligible Science seat leaves the old deal intact")
+    local noRace = seeded({})
+    noRace.off.VICTORY_DIPLOMATIC = true
+    assert(deal(noRace, trio).moonshot == 3)
+    local old = seeded({})
+    for _, id in ipairs(trio) do old.players[id].properties.CivvisRivalsMemory1 = "moonshot|moonshot|38|0" end
+    assert(deal(old, trio).moonshot == 3, "an existing deal survives the change")
+    local seven = {4,7,3,2,6,1,5}
+    local count, freshSeven = deal(seeded({}, 8), seven)
+    assert(count.moonshot == 5 and count.tourist == 1 and count.holy == 1)
+    assert(freshSeven[6] == "tourist" and freshSeven[7] == "holy")
+    local _, wrapped = deal(seeded({7}, 8), seven)
+    assert(wrapped[6] == "tourist" and wrapped[1] == "holy" and wrapped[7] == "moonshot")
+    local earlier = seeded({}, 8)
+    for _, id in ipairs(seven) do
+        local goal = id == 4 and "tourist" or "moonshot"
+        earlier.players[id].properties.CivvisRivalsMemory1 = goal.."|"..goal.."|38|0"
+    end
+    local legacy, prior = deal(earlier, seven)
+    assert(legacy.moonshot == 6 and prior[4] == "tourist" and not legacy.holy)
+    local closed = seeded({}, 8)
+    closed.off.VICTORY_RELIGIOUS = true
+    local _, noReligion = deal(closed, seven)
+    local _, nobody = deal(seeded({1,2,3,4,5,7}, 8), seven)
+    for _, id in ipairs(seven) do
+        assert(noReligion[id] == prior[id] and nobody[id] == prior[id], "keep the original five-seat rotation")
+    end
     local disabled = world("strong")
     disabled.off.VICTORY_DIPLOMATIC = true
     local counts = deal(disabled, all)
@@ -2050,7 +2088,7 @@ local function strategyNames()
     local plain, own = second.tip, me.tip
     local events = load(row)
     assert(me.tip == own and second.tip == plain)
-    assert(first.tip == "Leader 2 / Known empire 2[NEWLINE]CIVVIS ProdMaxxer"..suffix, first.tip)
+    assert(first.tip == "Leader 2 / Known empire 2[NEWLINE]CIVVIS HammerTime"..suffix, first.tip)
     row.players[0].met[1] = 7
     events.DiplomacyMeet(1,0)
     local expected = plain.."[NEWLINE]Lv 8 (Deity) CIVVIS LeapOfFaith"..suffix
@@ -2114,7 +2152,7 @@ local function strategyNames()
     hot.p.properties.CivvisRivalsMemory1 = "tourist|moonshot|48|2"
     local _, human, rival = ribbon(hot, 0, 2, 1)
     local change = load(hot)
-    assert(human.tip == "Leader 2 / Known empire 2" and rival.tip:find("CIVVIS TouristTrap",1,true))
+    assert(human.tip == "Leader 2 / Known empire 2" and rival.tip:find("CIVVIS CultureShock",1,true))
     hot.env.Game.GetLocalPlayer = constant(2)
     hot.players[2].GetMetTurn = hot.players[0].GetMetTurn
     change.LocalPlayerChanged()
@@ -2259,7 +2297,7 @@ local function screen()
     buttons.RivalsButton()
     assert(not ctx.hidden and not controls.Report.hidden, "report and add-in context must both be visible")
     assert(controls.Page.text=="1  /  9" and controls.Title.text=="Victory pace","no spoilers by default")
-    assert(controls.Connection.text=="TouristTrap   /   Waiting", "planning alone is not a game query")
+    assert(controls.Connection.text=="CultureShock   /   Waiting", "planning alone is not a game query")
     -- Bonuses past the difficulty's own are said on every page, and only where there are any.
     assert(controls.Bonuses.text=="", "an ordinary game says nothing of bonuses")
     local given=row.players[1].GetProperty
@@ -2331,7 +2369,7 @@ local function screen()
     assert(row:active(1,"STAGE"))
     buttons.Close()
     buttons.RivalsButton()
-    assert(controls.Connection.text=="TouristTrap   /   Connected")
+    assert(controls.Connection.text=="CultureShock   /   Connected")
     assert(controls.Connection.tip:find("turn 1") and not controls.Connection.tip:find("empire"))
     for _,key in ipairs(keys) do row.off[key]=key~="VICTORY_DIPLOMATIC" end
     buttons.RivalsButton()
@@ -2351,10 +2389,10 @@ local function screen()
     end
     row.off={}
     buttons.Previous()
-    assert(controls.Title.text=="ProdMaxxer" and controls.Status.text=="Industry")
+    assert(controls.Title.text=="HammerTime" and controls.Status.text=="Industry")
     -- The Mac report font draws a box for a right arrow. Use its existing divider.
     assert(controls.Caption.text == "Playbook guide   /   Create Game   /   Choose AI")
-    local expectedBooks = {"ForwardSettle", "JackOfAllTrades", "SiegeTheDay", "SwingVote", "MoonshotMaven", "TouristTrap", "LeapOfFaith"}
+    local expectedBooks = {"ForwardSettle", "JackOfAllTrades", "SiegeTheDay", "SwingVote", "MoonshotMaven", "CultureShock", "LeapOfFaith"}
     for _, name in ipairs(expectedBooks) do
         buttons.Previous()
         assert(controls.Title.text == name and controls.HistoryLabel.text == "COUNTERPLAY" and #controls.History.text > 0, name)
@@ -2598,9 +2636,103 @@ local function ratedWorld(hotseat)
         p.IsHuman, p.GetScore = constant(true), constant(score)
         p.tech.GetScienceYield, p.culture.GetCultureYield = constant(science), constant(culture)
     end
+    -- All that is read of a player, `size` times an ordinary one of Prince by
+    -- this Online turn. Only a player's own cities say what they make.
+    function row:empire(i, size, person)
+        local p, age = self.players[i], math.min(self.turn, 170) / 100
+        local grown = size * age^1.3
+        self:pace(i, 338.5*grown, 57.2*grown, 47*grown)
+        p.IsHuman, p.cities = constant(person == true), {}
+        for n=1,math.floor(6*size*age^0.8+0.5) do
+            p.cities[n] = {GetYield=person and constant(12*age) or function() error("read a private yield") end}
+        end
+        p.stats = {GetMilitaryStrength=constant(230*grown), GetNumTechsResearched=constant(math.floor(26*age*size^0.5)),
+            GetDiplomaticVictoryPoints=constant(math.floor(2*grown)), GetNumProjectsAdvanced=constant(0)}
+        p.culture.GetStaycationers, p.culture.GetTouristsTo = constant(20), constant(math.floor(3*grown))
+    end
+    function row:meet(count, size)
+        for i=1,count or 5 do
+            self.players[0].met[i] = true
+            self:empire(i, size or 1)
+        end
+    end
     row:pace(0, 338.5, 57.2, 47)
     return row
 end
+
+-- The reading has to follow the outcome of the game.
+local function eloFollowsTheGame()
+    local function table_(size, theirs, level, turn)
+        local row = ratedWorld()
+        if level then
+            for i=1,5 do row.env.PlayerConfigurations[i].GetHandicapTypeID=constant(level) end
+        end
+        row.turn = turn or 100
+        row:empire(0, size, true)
+        row:meet(5, theirs)
+        return row
+    end
+    local function read(row)
+        local buttons, c, _, _, events = reportUI(row)
+        buttons.RivalsButton()
+        local now = assert(tonumber(c.Title.text:match("(%d+)$")))
+        local win, loss = c.Summary.text:match("A win makes it (%d+), a loss from here (%d+)%.")
+        return now, assert(tonumber(win)), assert(tonumber(loss)), events, c
+    end
+    local function ended(row, team)
+        local _, _, _, events, c = read(row)
+        events.TeamVictory(team)
+        return assert(tonumber(c.FinalElo.text:match("(%d+)$")))
+    end
+    for _, turn in ipairs({20, 60, 100, 160, 240}) do
+        for _, level in ipairs({-44, -88}) do
+            local last
+            for _, size in ipairs({0.4, 0.7, 1, 1.5, 2.5}) do
+                local now, win, loss = read(table_(size, 1, level, turn))
+                assert(loss <= now and now <= win, "between what a loss and what a win makes it")
+                assert(not last or now > last, "a larger empire at the same table reads higher")
+                local best = level == -88 and 1940 or 1000
+                assert(win >= best, "as well as the best of those beaten")
+                assert(win - loss <= 380 + 10 or win == best, "no game moves anybody further but that")
+                assert(ended(table_(size, 1, level, turn), 10) == win, "the win is worth what the page said")
+                assert(ended(table_(size, 1, level, turn), 11) < now or size < 1, "a loss ends lower")
+                last = now
+            end
+            -- The same empire against stronger and weaker tables.
+            local ahead, level_, behind = read(table_(1, 0.5, level, turn)), read(table_(1, 1, level, turn)), read(table_(1, 2, level, turn))
+            assert(ahead > level_ and level_ > behind, "the others' boards count: turn " .. turn .. ", " .. level .. ": " .. ahead .. ", " .. level_ .. ", " .. behind)
+        end
+        assert(ended(table_(1, 1, -88, turn), 10) > ended(table_(1, 1, -44, turn), 10) + 100, "beating Deity is worth more")
+    end
+    -- The way to a victory counts too, one's own and theirs.
+    local base = read(table_(1, 1, nil, 160))
+    local row = table_(1, 1, nil, 160)
+    row.info.Projects.PROJECT_LAUNCH_MARS_BASE, row.info.Projects.PROJECT_LAUNCH_EARTH_SATELLITE = {Index=10}, {Index=11}
+    row.players[3].stats.GetNumProjectsAdvanced = constant(1)
+    assert(read(row) < base, "a rival's launches")
+    row = table_(1, 1, nil, 160)
+    row.players[0].culture.GetTouristsTo = constant(18)
+    assert(read(row) > base, "one's own tourists")
+    row = table_(1, 1, nil, 160)
+    row.players[3].stats.GetDiplomaticVictoryPoints = constant(18)
+    assert(read(row) < base, "a rival's points in the Congress")
+    -- Rivals out of the game have no chance, and the others are no better off.
+    row = table_(1, 1, nil, 160)
+    for i=1,3 do
+        row.players[i].IsAlive, row.players[i].WasEverAlive = constant(false), constant(true)
+        row.players[i].GetScore = function() error("read the fallen") end
+    end
+    assert(read(row) > base)
+    -- Nobody is told of a player they have not met. The met ones stand for them.
+    row = table_(1, 1, nil, 160)
+    for i=3,5 do
+        row.players[0].met[i] = nil
+        row.players[i].GetScore = function() error("read a private score") end
+        row.players[i].GetStats = function() error("read private figures") end
+    end
+    assert(read(row) == base, "two ordinary rivals met, three more like them")
+end
+eloFollowsTheGame()
 
 local function playerElo()
     local row = ratedWorld()
@@ -2610,63 +2742,61 @@ local function playerElo()
         assert(not ctx.hidden and not c.EloTable.hidden and c.Guide.hidden and c.ClockRows.hidden)
         return tonumber(c.Title.text:match("(%d+)$"))
     end
-    assert(view()==1000 and c.Title.text:find("Your Elo") and c.Status.text:find("Provisional"))
-    assert(c.Summary.text:find("All three measures"))
+    row:empire(0, 1, true)
+    local ordinary = view()
+    assert(math.abs(ordinary-1000)<=120, "an empire like Prince's reads as Prince")
+    assert(c.Title.text:find("Your Elo") and c.Status.text:find("Provisional"))
+    assert(c.Summary.text=="Closest to Prince. You have met nobody to compare with yet. All three measures are in line.")
     assert(c.EloYou.text==c.EloPrince.text and c.EloYou.text=="339[NEWLINE]57[NEWLINE]47")
     assert(c.EloDeity.text=="606[NEWLINE]145[NEWLINE]153" and c.Page.text=="1  /  10")
+    assert(c.Caption.text:find("1,512 recorded games", 1, true))
     buttons.Next()
     assert(c.EloTable.hidden and c.Title.text=="Victory pace" and not c.ClockRows.hidden)
     buttons.Previous()
-    assert(not c.EloTable.hidden and c.Title.tip:find("Culture") and c.Title.tip:find("never uploaded", 1, true))
-    for _, v in ipairs({{400,57.2,47,"Score"}, {338.5,80,47,"Science"}, {338.5,57.2,66,"Culture"}}) do
+    assert(not c.EloTable.hidden and c.Title.tip:find("chance of winning") and c.Title.tip:find("never uploaded", 1, true))
+    for _, v in ipairs({{400,57.2,47,"Score is"}, {338.5,80,47,"Science is"}, {338.5,57.2,66,"Culture is"},
+            {338.5,144.6,153.2,"Science and Culture are"}}) do
         row:pace(0, unpack(v))
-        assert(view()>1000 and c.Summary.text:find(v[4] .. " is your strongest"), "each measure contributes")
+        assert(view()>=ordinary and c.Summary.text:find(v[4] .. " your strongest"), v[4])
     end
-    row:pace(0, 338.5, 144.6, 153.2)
-    assert(view()>1000 and c.Summary.text:find("Science and Culture are your strongest"))
-    row:pace(0, 606, 144.6, 153.2)
-    assert(view()==1940 and view()==1940, "opening twice cannot earn points")
+    row:empire(0, 2, true)
+    local double = view()
+    assert(double>ordinary+100 and view()==double, "opening twice cannot earn points")
     row.info.GameSpeeds[1].CostMultiplier=100
     row.turn=200
-    assert(view()==1940)
+    assert(view()==double, "the same game at another speed")
     row.turn=19
-    assert(not view() and c.Status.text:find("turn 20") and not c.Title.text:find("1940"))
+    assert(not view() and c.Status.text:find("turn 20") and not c.Title.text:find(tostring(double)))
     row.turn=20
-    row:pace(0, 16, 3.2, 2.4)
-    assert(view()==1000 and c.Status.text:find("Early") and c.Caption.text:find("Opening"))
-    row.turn=25
-    row:pace(0, 19.5, 3.5, 3.3)
-    assert(view()==1000, "interpolate opening benchmarks")
-    row.turn=30
-    row:pace(0, 50, 8, 9.8)
-    assert(view()==1940)
-    row.turn=40
-    row:pace(0, 32, 4.3, 4.5)
-    assert(view()==1000)
-    row.turn=50
-    row:pace(0, 41, 4.85, 4.9)
-    assert(view()==1000, "interpolate between checkpoints")
+    assert(view() and c.Status.text:find("Early"))
     row.turn=410
-    row:pace(0, 0, 0, 0)
-    assert(view()==400 and c.Caption.text:find("Projected"))
+    row:empire(0, 0, true)
+    assert(view()==400 and c.Summary.text:find("^Below Prince%."), "nothing left to rate")
 
+    -- The first result stays: EndGameMenu_Shown, opening Reports and One More Turn change nothing.
     row=ratedWorld()
+    row:empire(0, 1, true)
+    row:meet()
     buttons,c,_,ctx,events,lua=reportUI(row)
+    local before = view()
+    buttons.Close()
     events.PlayerDefeat(2)
     assert(c.FinalElo.hidden)
     row.players[2].IsAlive=constant(false)
     row.players[2].WasEverAlive=constant(true)
     events.TeamVictory(10)
-    assert(ctx.hidden and c.FinalElo.parent==row.endPanel and c.FinalElo.text=="Est. Elo    1360")
+    local first = tonumber(c.FinalElo.text:match("^Est%. Elo    (%d+)$"))
+    assert(ctx.hidden and c.FinalElo.parent==row.endPanel and first>before)
     assert(c.FinalElo.tip:find("Victory") and c.FinalElo.tip:find("5 AI opponents"))
-    -- EndGameMenu_Shown, opening Reports and One More Turn keep the first result.
     row.turn=150
-    row:pace(0, 800, 230, 140)
+    row:empire(0, 3, true)
     lua.EndGameMenu_Shown()
-    assert(view()==1360 and c.Status.text:find("Turn 100") and c.EloYou.text==c.EloPrince.text)
+    assert(view()==first and c.Status.text:find("Turn 100") and c.EloYou.text==c.EloPrince.text)
 
     local function finish(setup)
         local r = ratedWorld()
+        r:empire(0, 1, true)
+        r:meet()
         if setup then setup(r) end
         local b, controls, _, _, e, l = reportUI(r)
         if r.winner then l.EndGameMenu_Shown() else e.PlayerDefeat(0) end
@@ -2674,41 +2804,57 @@ local function playerElo()
         assert(controls.FinalElo.hidden==(r.endPanel==nil))
         return tonumber(controls.Title.text:match("(%d+)$")), controls
     end
-    assert(finish()==920, "a defeat alone is a result")
-    local early, result = finish(function(r) r.turn=15 r.winner=10 r:pace(0,50,8,9.8) end)
-    assert(early==1360 and result.Caption.text:find("Result only"), "opening pace cannot change a finished game")
-    assert(finish(function(r)
-        r.winner=12
-        r.env.PlayerManager.GetWasEverAliveMajors=constant({r.players[0],r.players[2]})
-    end)==810, "winner restored on reload, one opponent")
-    assert(finish(function(r)
-        r.winner=10
-        r.endPanel=nil
+    local function deity(r)
         for i=1,5 do r.env.PlayerConfigurations[i].GetHandicapTypeID=constant(-88) end
-    end)==2220, "Reports works without the stock end panel")
-    assert(finish(function(r)
+    end
+    local win = finish(function(r) r.winner=10 end)
+    local lost, result = finish(function(r) r.winner=12 end)
+    assert(lost<win and result.Status.text:find("Defeat") and result.Summary.text:find("5 AI opponents rated at Prince", 1, true))
+    assert(finish(function(r) r.winner=12 r.players[2].tech.GetScienceYield=constant(0) end)>=lost, "a place among the losers")
+    local fallen = finish(function(r) r:empire(0, 0, true) r.players[0].IsAlive=constant(false) end)
+    assert(fallen<lost, "out of the game, whoever wins it")
+    assert(finish(function(r) deity(r) r:empire(0, 0, true) r.players[0].IsAlive=constant(false) end)<1500,
+        "Deity opponents are no credit for being beaten by them")
+    local duel = function(r) r.env.PlayerManager.GetWasEverAliveMajors=constant({r.players[0],r.players[2]}) end
+    assert(finish(function(r) r.winner=10 duel(r) end)<win, "one opponent is less to beat than five")
+    local rating, panel = finish(function(r) r.winner=12 duel(r) end)
+    assert(rating<=lost and panel.Summary.text:find("1 AI opponent rated"), "winner restored on reload")
+    local best = finish(function(r) r.winner=10 r.endPanel=nil deity(r) end)
+    assert(best>win+300, "Reports works without the stock end panel")
+    rating, panel = finish(function(r) r.winner=10 deity(r) r:empire(0, 4, true) end)
+    assert(rating>2044 and panel.Summary.text:find("^Beyond Deity%. 5 AI opponents"))
+    rating, panel = finish(function(r)
         r.winner=10
         r.env.PlayerManager.GetWasEverAliveMajors=constant({r.players[0],r.players[1],r.players[2]})
         r.players[1].properties.CivvisHandicapDifficulty=8
         r.players[2].properties.CivvisHandicapStockLevel=0
         r.players[1].IsHuman=constant(true)
         r.env.ExposedMembers.CivvisSoloSeats={[1]=true}
-    end)==1950, "app seat and split difficulty")
-    local rating, panel=finish(function(r) r.winner=10 r.players[5].GetTeam=constant(10) end)
-    assert(rating==1000 and panel.Status.text:find("Pace only"))
-    rating,panel=finish(function(r) r.winner=10 r.bonuses="ai8" end)
-    assert(rating==1000 and panel.Status.text:find("Pace only"), "never credit an unconfirmed override")
+    end)
+    assert(rating>win and rating<=best and panel.Summary.text:find("Prince to Deity"), "app seat and split difficulty")
+    -- No result counts in a team game or against a level nobody confirmed.
+    local alone
+    for _, odd in ipairs({function(r) r.players[5].GetTeam=constant(10) end, function(r) r.bonuses="ai8" end}) do
+        local won, page = finish(function(r) r.winner=10 odd(r) end)
+        alone = alone or won
+        assert(won==alone and math.abs(won-1000)<=200 and page.Status.text:find("Your empire only"))
+        assert(finish(function(r) r.winner=12 odd(r) end)==won)
+    end
     rating,panel=finish(function(r)
         r.winner=10
         for i=1,5 do r.players[i].properties.CivvisHandicapLevel=6 end
     end)
-    assert(rating==2220 and panel.Summary.text:find("Deity"), "use the last measured level above Deity")
+    assert(rating==best and panel.Summary.text:find("Deity"), "use the last measured level above Deity")
+    -- A late start says nothing of the empire: the opponents' level and the result remain.
     rating,panel=finish(function(r) r.winner=10 r.era=1 end)
-    assert(rating==1360 and panel.Caption.text:find("Result only") and panel.EloTable.hidden and not panel.Guide.hidden)
+    assert(rating>1000 and rating<=1380 and panel.Caption.text:find("Result only") and panel.EloTable.hidden and not panel.Guide.hidden)
+    assert(finish(function(r) r.winner=12 r.era=1 end)<1000)
 
     -- The app borrowed the view when a rival won. Rate the person even
     -- though the local seat at that moment is a computer marked human.
     row=ratedWorld()
+    row:empire(0, 1, true)
+    row:meet()
     row.seat=1
     row.players[1].IsHuman=constant(true)
     row.env.ExposedMembers.CivvisSoloSeats={[1]=true}
@@ -2716,33 +2862,37 @@ local function playerElo()
     buttons,c,_,ctx,events,lua=reportUI(row)
     row.details={}
     lua.InGameTopOptionsMenu_Show()
-    assert(c.PauseElo.text=="Est. Elo    1000", "rate the person while the app borrows the view")
+    assert(c.PauseElo.text=="Est. Elo    "..before, "rate the person while the app borrows the view")
     events.TeamVictory(11)
-    assert(c.FinalElo.text=="Est. Elo    920" and c.FinalElo.tip:find("Defeat"))
+    assert(c.FinalElo.text=="Est. Elo    "..lost and c.FinalElo.tip:find("Defeat"))
     events.LocalPlayerChanged()
     assert(not c.FinalElo.hidden)
 
+    -- Two people in Hot Seat: each has the rating of their own empire.
     row=ratedWorld(true)
     row.env.ExposedMembers.CivvisSoloSeats={[4]=true}
     row.env.ExposedMembers.CivvisSoloOpen={seat=4,person=0}
-    row:pace(4, 606, 144.6, 153.2)
+    row:empire(0, 1, true)
+    row:empire(4, 2, true)
     buttons,c,_,ctx,events,lua=reportUI(row)
-    assert(view()==1000)
+    assert(view()==alone and c.Summary.text:find("Your empire only"))
     events.PlayerDefeat(4)
     assert(c.FinalElo.hidden)
     row.seat=4
     events.LocalPlayerChanged()
-    assert(ctx.hidden and view()==1940)
+    assert(ctx.hidden and view()>alone)
+    local theirs = view()
     events.TeamVictory(14)
-    assert(c.FinalElo.text=="Est. Elo    1940" and c.FinalElo.tip:find("Pace only"))
+    assert(c.FinalElo.text=="Est. Elo    "..theirs and c.FinalElo.tip:find("Your empire only"))
     row.seat=0
     events.LocalPlayerChanged()
-    assert(c.FinalElo.hidden and view()==1000)
+    assert(c.FinalElo.hidden and view()==alone)
 end
 playerElo()
 
 local function pauseElo()
     local row=ratedWorld()
+    row:empire(0, 1, true)
     local buttons,c,_,ctx,events,lua=reportUI(row)
     local pause=lua.InGameTopOptionsMenu_Show
     pause()
@@ -2760,17 +2910,19 @@ local function pauseElo()
         assert(c.PauseElo.text:find("Early Elo") and not c.PauseElo.hidden)
     end
     row.info.GameSpeeds[1].CostMultiplier=50
-    row.turn=32
-    row:pace(0,92,11.2539,9.99219)
+    row.turn=62
+    row:meet()
+    row:empire(0, 2, true)
     pause()
-    assert(ctx.hidden and c.PauseElo.parent==row.details and c.PauseElo.text=="Est. Elo    1520")
-    assert(c.PauseElo.tip:find("Turn 32") and c.PauseElo.tip:find("Your Elo"))
+    local large=tonumber(c.PauseElo.text:match("^Est%. Elo    (%d+)$"))
+    assert(ctx.hidden and c.PauseElo.parent==row.details and large)
+    assert(c.PauseElo.tip:find("Turn 62") and c.PauseElo.tip:find("A win makes it") and c.PauseElo.tip:find("Your Elo"))
     buttons.RivalsButton()
-    assert(c.Title.text=="Your Elo    1520" and c.FinalElo.hidden)
+    assert(c.Title.text=="Your Elo    "..large and c.FinalElo.hidden)
     buttons.Close()
-    row:pace(0,50,5.4,5.3)
+    row:empire(0, 1, true)
     pause()
-    assert(c.PauseElo.text=="Est. Elo    1000", "recheck even on the same turn")
+    assert(tonumber(c.PauseElo.text:match("(%d+)$"))<large, "recheck even on the same turn")
     row.era=1
     pause()
     assert(c.PauseElo.hidden)
@@ -2778,21 +2930,25 @@ local function pauseElo()
     row.players[0].GetScore=nil
     pause()
     assert(c.PauseElo.hidden)
-    row:pace(0,50,5.4,5.3)
+    row:empire(0, 1, true)
+    pause()
+    assert(not c.PauseElo.hidden)
     events.TeamVictory(10)
     pause()
-    assert(c.PauseElo.hidden and c.FinalElo.text=="Est. Elo    1360")
+    assert(c.PauseElo.hidden and c.FinalElo.text:find("^Est%. Elo    %d+$"))
 
     row=ratedWorld(true)
     row.details={}
-    row:pace(4,606,144.6,153.2)
+    row:empire(0, 1, true)
+    row:empire(4, 2, true)
     buttons,c,_,ctx,events,lua=reportUI(row)
     pause=lua.InGameTopOptionsMenu_Show
     pause()
     assert(c.PauseElo.hidden, "unknown handoff state")
     row.cover={IsHidden=constant(true)}
     pause()
-    assert(c.PauseElo.text=="Est. Elo    1000" and not c.PauseElo.hidden)
+    local mine=c.PauseElo.text
+    assert(mine:find("^Est%. Elo    %d+$") and not c.PauseElo.hidden)
     events.LocalPlayerTurnEnd()
     assert(c.PauseElo.hidden)
     row.cover.IsHidden=constant(false)
@@ -2801,7 +2957,7 @@ local function pauseElo()
     row.seat=4
     row.cover.IsHidden=constant(true)
     pause()
-    assert(c.PauseElo.text=="Est. Elo    1940" and not c.PauseElo.hidden)
+    assert(c.PauseElo.text:find("^Est%. Elo    %d+$") and c.PauseElo.text~=mine and not c.PauseElo.hidden)
     events.LocalPlayerChanged()
     assert(c.PauseElo.hidden)
 end

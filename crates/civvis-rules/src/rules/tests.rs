@@ -763,9 +763,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-28: neither does Recommission Reactor.
     // 2026-12-28: Amsterdam is a trade city-state and Seoul a scientific one, and
     // Toronto joins the roster: the Standard Rules seat all three.
+    // 2026-12-29: two speeds of our own, Ultramarathon and Super Ultramarathon.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:34a3a03ab0289365"
+        "fnv1a64:fb142a70e1bc5c9d"
     );
 }
 
@@ -2803,6 +2804,33 @@ fn the_effect_index_covers_every_key_any_spec_declares() {
         checked > 500,
         "expected the shipped ruleset to declare many effects, saw {checked}"
     );
+}
+
+#[test]
+fn the_effect_union_keeps_both_lookup_paths_in_key_order_for_each_live_ruleset() {
+    use crate::setup::BaseRuleset::{Civ6, RiseAndFall, Standard};
+
+    for base in [Standard, RiseAndFall, Civ6] {
+        let rules = Rules::base(base);
+        let index = &rules.effect_index;
+        let mut expected: BTreeSet<_> = rules.tree_effects.keys().copied().collect();
+        for family in [
+            &index.policies,
+            &index.civs,
+            &index.buildings,
+            &index.districts,
+            &index.wonders,
+            &index.beliefs,
+            &index.governors,
+        ] {
+            expected.extend(family.keys().copied());
+        }
+        assert_eq!(index.any.len(), expected.len());
+        for (at, key) in expected.into_iter().enumerate() {
+            assert_eq!(index.any.get_index_key(key), Some((at, key)));
+            assert_eq!(index.any.get_index_key(key.as_str()), Some((at, key)));
+        }
+    }
 }
 
 /// The three namespaced families are ruled out on the selector alone, so

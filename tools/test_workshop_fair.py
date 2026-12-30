@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from civ6_embedded_orders import lua_command  # noqa: E402
 import workshop_fair as fair  # noqa: E402
 
 
@@ -70,7 +71,7 @@ Events = {LocalPlayerTurnBegin={Add=function(f) f() end}}
 Automation = {Log=io.write}
 """
         script = setup + fair.OBSERVER.replace("LAST_SEAT", "2")
-        result = subprocess.run(["lua5.1", "-"], input=script, text=True, capture_output=True, check=True, timeout=10)
+        result = subprocess.run([lua_command(), "-"], input=script, text=True, capture_output=True, check=True, timeout=10)
         text = self.records().splitlines(keepends=True)
         self.assertEqual(result.stdout, "".join(text[3:6]).replace("2 DIFFICULTY_PRINCE 4 nil",
                                                                   "2 DIFFICULTY_PRINCE 4 0"))

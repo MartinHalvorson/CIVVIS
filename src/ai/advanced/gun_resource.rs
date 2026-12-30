@@ -91,6 +91,22 @@ pub(super) fn land_gun(spec: &crate::rules::UnitSpec) -> bool {
         && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
 }
 
+// A resource quote can be the first question asked of each city on a
+// fresh board. Check only guns there, without siting districts or Wonders.
+fn strongest_land_gun(g: &Game, pid: usize) -> f64 {
+    let buildable = g
+        .player_city_ids(pid)
+        .into_iter()
+        .flat_map(|ours| g.matching_trainable_units(pid, ours, land_gun))
+        .map(|(_, spec)| spec.ranged_attack_strength());
+    let fielded = g
+        .units
+        .values()
+        .filter(|unit| unit.owner == pid && land_gun(&g.rules.units[unit.kind]))
+        .map(|unit| g.rules.units[unit.kind].ranged_attack_strength());
+    buildable.chain(fielded).fold(0.0_f64, f64::max)
+}
+
 impl AdvancedAi {
     /// `siege-buys-the-gun-resource`: the strategic resources, as the host
     /// names them (`RESOURCE_NITER`), that no sale may give away: each live
@@ -376,30 +392,16 @@ impl AdvancedAi {
         {
             return Vec::new();
         }
-        // Our best gun now, read as `breakers_matched_to_walls` reads it.
-        let buildable = g
-            .player_city_ids(pid)
-            .into_iter()
-            .flat_map(|ours| g.producible_items(pid, ours))
-            .filter_map(|item| match item {
-                Item::Unit { unit } => {
-                    let spec = &g.rules.units[&unit];
-                    land_gun(spec).then(|| spec.ranged_attack_strength())
-                }
-                _ => None,
-            });
-        let fielded = g
-            .units
-            .values()
-            .filter(|unit| unit.owner == pid && land_gun(&g.rules.units[unit.kind]))
-            .map(|unit| g.rules.units[unit.kind].ranged_attack_strength());
-        let best_now = buildable.chain(fielded).fold(0.0_f64, f64::max);
+        // Most campaigns have no shortfall. Compare guns only for a purchase
+        // or its explanation, and forecast the siege only to size a real ask.
+        let best_now = std::cell::LazyCell::new(|| strongest_land_gun(g, pid));
         let defense = g.city_strength(cid);
         let walls = f64::from(city.wall_hp);
         let health = f64::from(city.hp.max(0));
-        let target_turns = self
-            .breakers_matched_to_walls(g, pid, cid)
-            .map_or(BREAKER_MATCH_DEFAULT_TURNS, |matched| matched.target_turns);
+        let target_turns = std::cell::LazyCell::new(|| {
+            self.breakers_matched_to_walls(g, pid, cid)
+                .map_or(BREAKER_MATCH_DEFAULT_TURNS, |matched| matched.target_turns)
+        });
         let stock_guns = super::objective_board::breaker_guns_wanted(city);
         let player = &g.players[pid];
         let room = g.strategic_stockpile_capacity(pid);
@@ -423,15 +425,6 @@ impl AdvancedAi {
             {
                 continue;
             }
-            let hit = g.expected_city_damage(spec.ranged_attack_strength(), defense);
-            let guns = if self.breakers_match_the_walls {
-                matched_guns(hit, walls, health, target_turns).map(|(guns, _, _)| guns)
-            } else {
-                (hit > BREAKER_MATCH_MIN_HIT).then_some(stock_guns.max(1))
-            };
-            let Some(guns) = guns else {
-                continue;
-            };
             let stock = g.strategic_stockpile(pid, resource);
             let income = g.strategic_resource_rate(pid, resource.as_str());
             let cost = spec.resource_cost.max(0.0);
@@ -448,29 +441,38 @@ impl AdvancedAi {
                     .filter(|item| matches!(item, Item::Unit { unit } if unit == kind))
                     .count();
             let upkeep = have as f64 * fuel;
-            let (amount, minimum, renewal, sized) = if fuel > 0.0
+            let renewal = fuel > 0.0
                 && have > 0
                 && income < upkeep
-                && stock < upkeep * GUN_RESOURCE_FUEL_LOW_TURNS
-            {
+                && stock < upkeep * GUN_RESOURCE_FUEL_LOW_TURNS;
+            let needs_resource = renewal
+                || (stock + income * GUN_RESOURCE_WAIT_TURNS < cost.max(fuel)
+                    && spec.ranged_attack_strength() > *best_now);
+            if !needs_resource {
+                continue;
+            }
+            let hit = g.expected_city_damage(spec.ranged_attack_strength(), defense);
+            let guns = if self.breakers_match_the_walls {
+                matched_guns(hit, walls, health, *target_turns).map(|(guns, _, _)| guns)
+            } else {
+                (hit > BREAKER_MATCH_MIN_HIT).then_some(stock_guns.max(1))
+            };
+            let Some(guns) = guns else {
+                continue;
+            };
+            let (amount, minimum, sized) = if renewal {
                 (
                     upkeep * GUN_RESOURCE_FUEL_TURNS - stock,
                     upkeep * GUN_RESOURCE_FUEL_LOW_TURNS - stock,
-                    true,
                     have,
                 )
-            } else if spec.ranged_attack_strength() > best_now
-                && stock + income * GUN_RESOURCE_WAIT_TURNS < cost.max(fuel)
-            {
+            } else {
                 let gun = cost + fuel * GUN_RESOURCE_FUEL_TURNS;
                 (
                     guns as f64 * gun - stock,
                     cost + fuel * GUN_RESOURCE_FUEL_LOW_TURNS - stock,
-                    false,
                     guns,
                 )
-            } else {
-                continue;
             };
             let limit = (room - stock).max(0.0);
             let amount = amount.min(limit).ceil();
@@ -502,7 +504,7 @@ impl AdvancedAi {
                 "Siege of {}: the {} waits on {}", city.name, want.unit, want.resource_id;
                 "{} {} for {} gun(s) that hit {:.1} a shot against {:.0}, where our best gun now hits {:.1}{}",
                 want.amount, want.resource_id, want.guns, want.hit, defense,
-                g.expected_city_damage(best_now, defense),
+                g.expected_city_damage(*best_now, defense),
                 if want.renewal { "; the fielded guns' fuel runs low" } else { "" };
                 city.pos);
         }

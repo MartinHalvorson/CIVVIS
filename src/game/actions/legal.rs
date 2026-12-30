@@ -1450,11 +1450,15 @@ impl Game {
         }
         if self.active_routes(pid) < self.trade_capacity(pid) {
             for uid in self.player_unit_ids(pid) {
-                // One that a zone of control stopped has no Movement to set out with (`bce110`).
-                if self.units[&uid].kind != "trader" || self.noncombat_action_blocked_by_zoc(uid) {
+                // A zone of control can stop departure too (`bce110`).
+                let unit = &self.units[&uid];
+                if unit.kind != "trader"
+                    || self.noncombat_action_blocked_by_zoc(uid)
+                    || self.ffa_operation_lacks_movement(unit)
+                {
                     continue;
                 }
-                let origin = match self.city_at(self.units[&uid].pos) {
+                let origin = match self.city_at(unit.pos) {
                     Some(cid) if self.cities[&cid].owner == pid => cid,
                     _ => continue,
                 };
@@ -1851,8 +1855,7 @@ impl Game {
                     // peace action against the city-state itself.
                     if !p.is_minor
                         && self.at_war.contains(&pair(pid, o.id))
-                        && !self.emergency_bars_peace(pid, o.id)
-                        && self.peace_available_at(pid, o.id).is_none()
+                        && self.peace_is_open(pid, o.id).is_ok()
                     {
                         if o.is_minor {
                             acts.push(Action::MakePeace { player: o.id });
@@ -2062,6 +2065,9 @@ impl Game {
         payer: usize,
         price: f64,
     ) -> Option<DealItems> {
+        if self.duel_bars_gold() {
+            return None;
+        }
         if (self.league_trade_limits(viewer) || self.lump_quote_viewer == Some(viewer))
             && price.is_finite()
             && price > 0.0
@@ -2144,6 +2150,14 @@ impl Game {
     /// Borders quote and sort it by benefit to the requesting player,
     /// matching Quick Deals' compare-all-counterparties workflow.
     pub fn quick_deals(&self, viewer: usize) -> Vec<QuickDeal> {
+        self.gather_quick_deals(viewer, true)
+    }
+
+    pub(in crate::game) fn gather_quick_deals(
+        &self,
+        viewer: usize,
+        check_ffa_response: bool,
+    ) -> Vec<QuickDeal> {
         if viewer >= self.players.len() || !self.players[viewer].alive {
             return Vec::new();
         }
@@ -2168,6 +2182,20 @@ impl Game {
             return Vec::new();
         }
         let _memo = self.query_memo();
+        if self.duel_bars_gold() {
+            let deals = match self.duel_trades {
+                Some(DuelTrades::CplFfa) => {
+                    let swaps = self.ffa_luxury_swaps(viewer, &partners, check_ffa_response);
+                    if !check_ffa_response {
+                        // Even a seeded refusal belongs to the response.
+                        return Self::sorted_quick_deals(swaps);
+                    }
+                    swaps
+                }
+                _ => Vec::new(),
+            };
+            return self.rank_quick_deals(viewer, deals);
+        }
         let resources: Vec<(Name, &crate::rules::ResourceSpec)> = self
             .rules
             .resources
@@ -2373,10 +2401,18 @@ impl Game {
                 }
             }
         }
+        self.rank_quick_deals(viewer, deals)
+    }
+
+    fn rank_quick_deals(&self, viewer: usize, mut deals: Vec<QuickDeal>) -> Vec<QuickDeal> {
         // `GameOptions::ai_luxury_sale_pct`: every quote stands unless set.
         if self.ai_luxury_sale_pct.is_some() {
             deals.retain(|deal| self.luxury_sale_stands(viewer, deal));
         }
+        Self::sorted_quick_deals(deals)
+    }
+
+    fn sorted_quick_deals(mut deals: Vec<QuickDeal>) -> Vec<QuickDeal> {
         deals.sort_by_shared(|left, right| {
             right
                 .my_value

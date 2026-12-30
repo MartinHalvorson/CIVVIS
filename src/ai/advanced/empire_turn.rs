@@ -86,6 +86,16 @@ impl AdvancedAi {
             self.base.take_turn(g, pid);
             return;
         }
+        let prev_prod_builders = self.base.prod_tiles_call_the_builders;
+        let prev_band_stage = self.base.band_plays_its_stage;
+        let prev_band_bar = self.base.bands_draw_from_the_bar;
+        let prev_band_l3 = self.base.band_plays_at_level_three;
+        if self.large_no_barbarians_planning_game(g) {
+            self.base.prod_tiles_call_the_builders = true;
+            self.base.band_plays_its_stage = true;
+            self.base.bands_draw_from_the_bar = true;
+            self.base.band_plays_at_level_three = true;
+        }
         // `duel-grows-first-then-guards`: no Walls in this turn's builds and
         // purchases; given back in `close_the_turn`.
         let early_walls = self.hold_the_early_walls(g, pid);
@@ -128,6 +138,10 @@ impl AdvancedAi {
         self.move_the_units(g, pid, plan);
         self.settle_the_last_heads(g, pid, plan, openings);
         self.close_the_turn(g, pid, reviews, early_walls);
+        self.base.prod_tiles_call_the_builders = prev_prod_builders;
+        self.base.band_plays_its_stage = prev_band_stage;
+        self.base.bands_draw_from_the_bar = prev_band_bar;
+        self.base.band_plays_at_level_three = prev_band_l3;
     }
 
     // ---- what the turn starts from
@@ -220,9 +234,10 @@ impl AdvancedAi {
         // race takes Science before the turn reads its target. See
         // `advanced/religion_lane_hands_over.rs`.
         self.hand_over_a_lost_religion_lane(g, pid);
-        // `deity-culture-lane-takes-science`: at Deity a Culture seat takes
-        // Science. See `advanced/deity_culture_lane_takes_science.rs`.
-        self.hand_over_the_deity_culture_lane(g);
+        // `deity-culture-lane-takes-science`: at Deity, and at a large table
+        // whose rivals hold a bonus, a Culture seat takes Science. See
+        // `advanced/deity_culture_lane_takes_science.rs`.
+        self.hand_over_the_deity_culture_lane(g, pid);
         // `religion-seat-takes-the-faith-beliefs`: read by the founding in
         // `BasicAi`'s ancillary pass, after any hand-over above.
         self.base.founder_takes_the_faith_beliefs = self.founder_takes_the_faith_beliefs(g);
@@ -565,10 +580,17 @@ impl AdvancedAi {
         // here leave the capital's missing defenders' price. See
         // `advanced/watched_capital_keeps_its_defender_gold.rs`.
         self.note_watched_capital_defender_reserve(g, pid);
-        // `science-gold-buys-the-library`: a standing Campus's next
-        // building, ahead of the tile, the Trader and the backlog Builder.
-        // See `advanced/science_gold_buys_the_library.rs`.
-        self.science_library_purchase(g, pid, plan);
+        // On large No-Barbarians planning boards during early Expansion (< 5
+        // cities), let a Science seat fund its open Trade Route Traders and
+        // worked-tile backlog Builders before spending Gold on Libraries; from
+        // city 5 onward, Gold Libraries accelerate mid-game Science immediately.
+        let defer_early_library_buy = self.defer_early_science_library_buy(g, pid, plan);
+        if !defer_early_library_buy {
+            // `science-gold-buys-the-library`: a standing Campus's next
+            // building, ahead of the tile, the Trader and the backlog Builder.
+            // See `advanced/science_gold_buys_the_library.rs`.
+            self.science_library_purchase(g, pid, plan);
+        }
         // `chokepoint-claim` + `encampment-seals-the-pass`: buy an unowned
         // ring-2/3 frontier mountain pass tile ahead of generic production
         // tiles at peace while keeping emergency defender, upkeep,
@@ -584,6 +606,9 @@ impl AdvancedAi {
         // the queues have not answered. See
         // `advanced/gold_buys_the_backlog_builder.rs`.
         self.backlog_builder_purchase(g, pid, plan);
+        if defer_early_library_buy {
+            self.science_library_purchase(g, pid, plan);
+        }
         held_acropolis_site
     }
 
@@ -1089,7 +1114,7 @@ impl AdvancedAi {
                 || lane.target == Some(VictoryTarget::Domination)
                 // `religion-seat-defends-its-faith`: a Religion seat that
                 // lost the founding race still defends its homeland.
-                || (self.religion_seat_defends_its_faith
+                || (self.religion_seat_defends_its_faith_on(g)
                     && lane.target == Some(VictoryTarget::Religion)))
         {
             // Every other strategy still defends its homeland: a rival's
@@ -1163,6 +1188,9 @@ impl AdvancedAi {
         // Train one home Counterspy when a standing Spaceport has no Spy
         // covering it and Spy capacity is open. See `advanced/home_counterspy.rs`.
         self.claim_queue_for_spaceport_guard(g, pid, plan);
+        // Train Spaceport-denial Spies on planning seats when Spy-routing
+        // denial genes are active and `science-denial-trains-spies` is off.
+        self.claim_planning_space_denial_spy(g, pid, plan);
         // `plaza-serves-the-scientist-2`: the Science Plaza's next tier
         // building (the Intelligence Agency's Spy slot and level) under
         // the same displacement rule. Exact no-op while the gene is off.
@@ -1589,5 +1617,100 @@ impl AdvancedAi {
             let _ = g.apply(pid, &Action::EndTurn);
         }
         self.battlefront_frame = None;
+    }
+
+    pub(super) fn defer_early_science_library_buy(
+        &self,
+        g: &Game,
+        pid: usize,
+        plan: &StrategicPlan,
+    ) -> bool {
+        self.large_no_barbarians_planning_game(g)
+            && self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && plan.strategy == GrandStrategy::Expansion
+            && g.player_city_ids(pid).len() < 5
+    }
+}
+
+#[cfg(test)]
+mod science_research_reservation_tests {
+    use super::*;
+
+    #[test]
+    fn specialized_science_reserves_campus_buildings_on_large_nobarb_below_desired_cities() {
+        let mut g = Game::new_full(6, 74, 46, 914_501, 250, 0, false);
+        g.barb_pid = None;
+        g.game_speed = crate::setup::GameSpeed::Online;
+        g.turn = 110;
+        g.victory_conditions.science = true;
+        g.players[0].techs.insert(crate::name!("writing"));
+        g.players[0].techs.insert(crate::name!("education"));
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+            tile.resource = None;
+        }
+        let mut cids = Vec::new();
+        for idx in 0..6 {
+            let cid = g.found_city_for(0, (6 + idx * 6, 12), None);
+            let city = g.cities.get_mut(&cid).unwrap();
+            city.pop = 7;
+            city.queue.clear();
+            cids.push(cid);
+        }
+        crate::game::install_test_district(&mut g, cids[0], "campus");
+        g.cities
+            .get_mut(&cids[0])
+            .unwrap()
+            .buildings
+            .push(crate::name!("library"));
+        g.board_written();
+
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Science,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 13,
+            assessed_turn: g.turn,
+        };
+        let lane = Lane {
+            target: Some(VictoryTarget::Science),
+            specialized: true,
+            delegating: false,
+        };
+        let war = WarQueues {
+            confirmed_defense: None,
+            frontier_wall: None,
+            wall_breakers: Vec::new(),
+        };
+        ai.reserve_queues_for_the_plan(&mut g, 0, &plan, lane, &war);
+        assert_eq!(
+            g.cities[&cids[0]].queue.first(),
+            Some(&Item::Building {
+                building: crate::name!("university"),
+            }),
+            "specialized Science must reserve University even below 13 desired_cities pre-Rocketry"
+        );
+
+        // Library Gold deferral holds only below 5 cities during Expansion and
+        // stays off on Barbarian boards and frozen rivals.
+        let exp_plan = StrategicPlan {
+            strategy: GrandStrategy::Expansion,
+            ..plan
+        };
+        assert!(!ai.defer_early_science_library_buy(&g, 0, &exp_plan));
+        for cid in cids.drain(4..) {
+            g.cities.remove(&cid);
+        }
+        assert!(ai.defer_early_science_library_buy(&g, 0, &exp_plan));
+        let mut barb_g = g.clone();
+        barb_g.barb_pid = Some(99);
+        assert!(!ai.defer_early_science_library_buy(&barb_g, 0, &exp_plan));
+        let mut frozen = ai;
+        frozen.set_rival_rules_frozen();
+        assert!(!frozen.defer_early_science_library_buy(&g, 0, &exp_plan));
     }
 }

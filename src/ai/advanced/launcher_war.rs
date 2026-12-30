@@ -87,9 +87,13 @@ impl AdvancedAi {
         })
     }
 
+    pub(super) fn war_raids_the_pads_on(&self, g: &Game) -> bool {
+        self.war_raids_the_pads || self.large_no_barbarians_planning_game(g)
+    }
+
     /// `war-raids-the-pads`: plan and apply this frame's pad raids. Returns
     /// the raiders, which the ordinary unit loop must leave alone. Nothing
-    /// with the gene off.
+    /// with the gene off (outside large No-Barbarians planning boards).
     pub(crate) fn plan_pad_raids(
         &mut self,
         g: &mut Game,
@@ -98,7 +102,7 @@ impl AdvancedAi {
         reserved: &BTreeSet<u32>,
     ) -> BTreeSet<u32> {
         let mut raiders = BTreeSet::new();
-        if !self.war_raids_the_pads {
+        if !self.war_raids_the_pads_on(g) {
             return raiders;
         }
         let racers: Vec<usize> = self

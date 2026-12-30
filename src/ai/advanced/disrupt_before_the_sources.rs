@@ -41,12 +41,17 @@ use super::*;
 pub(crate) const DISRUPT_FROM_STAGES: usize = 1;
 
 impl AdvancedAi {
+    fn disrupt_before_the_sources_active(&self, g: &Game) -> bool {
+        self.disrupt_before_the_sources || self.large_no_barbarians_planning_game(g)
+    }
+
     /// `disrupt-before-the-sources`: whether `spy`'s Gain Sources training
-    /// step yields to Disrupt Rocketry: the gene is on, the Spy stands in a
-    /// city of one of `racers` or `threats` that has landed
-    /// [`DISRUPT_FROM_STAGES`] space projects or more, and the disruption is
-    /// offered there (`racer_spy_disrupt_offered`). Always `false` with the
-    /// gene off.
+    /// step yields to Disrupt Rocketry: the gene is on (or auto-armed on large
+    /// No-Barbarians planning boards), the Spy stands in a city of one of
+    /// `racers` or `threats` that has landed [`DISRUPT_FROM_STAGES`] space
+    /// projects or more, and the disruption is offered there
+    /// (`racer_spy_disrupt_offered`). Always `false` with the gene off outside
+    /// large No-Barbarians planning boards.
     pub(super) fn training_yields_to_the_disrupt(
         &self,
         g: &Game,
@@ -55,7 +60,7 @@ impl AdvancedAi {
         racers: &BTreeSet<usize>,
         threats: &BTreeSet<usize>,
     ) -> bool {
-        if !self.disrupt_before_the_sources {
+        if !self.disrupt_before_the_sources_active(g) {
             return false;
         }
         let Some(owner) = g
@@ -71,8 +76,9 @@ impl AdvancedAi {
             return false;
         }
         (racers.contains(&owner) || threats.contains(&owner))
-            // `disrupt-waits-for-the-match-point` raises the floor.
-            && Self::science_denial_stages(g, owner) >= self.disrupt_from_stages()
+            // `disrupt-waits-for-the-match-point` raises the floor unless
+            // `disrupt-from-the-first-landing` is active on this board.
+            && Self::science_denial_stages(g, owner) >= self.disrupt_from_stages_on(g)
             && Self::racer_spy_disrupt_offered(g, spy, legal)
     }
 
@@ -81,7 +87,10 @@ impl AdvancedAi {
     /// 25.4% to 49.6%. Once Mars lands the expedition can beat that delay.
     /// Check this before the seen-pad order as well as the training step.
     pub(super) fn spy_prepares_before_mars(&self, g: &Game, spy: u32, legal: &[Action]) -> bool {
-        if !self.disrupt_before_the_sources || self.lane_lost || !g.victory_conditions.science {
+        if !self.disrupt_before_the_sources_active(g)
+            || self.lane_lost
+            || !g.victory_conditions.science
+        {
             return false;
         }
         let (Some(sources), Some(disrupt)) = (
@@ -544,5 +553,104 @@ mod tests {
             .unwrap()
             .success = Some(0.9);
         assert!(!ai.native_culture_spy_prepares(&g, spy, 1, &legal));
+    }
+
+    #[test]
+    fn large_nobarb_auto_arms_disrupt_before_the_sources_with_parity() {
+        let make_board = |barb: bool| {
+            let mut options = crate::game::GameOptions::new(8, 76, 48, 41_837, 250, 0);
+            options.barbarians = barb;
+            let mut g = Game::new_with(options);
+            for pid in 0..2 {
+                let settler = g
+                    .player_unit_ids(pid)
+                    .into_iter()
+                    .find(|uid| g.units[uid].kind == "settler")
+                    .expect("fixture settler");
+                let pos = g.units[&settler].pos;
+                g.found_city_for(pid, pos, None);
+                for uid in g.player_unit_ids(pid) {
+                    g.remove_unit(uid);
+                }
+            }
+            g.current = 0;
+            g.turn = 150;
+            g.at_war.clear();
+            g.record_contact(0, 1);
+            let capital = g.player_city_ids(1)[0];
+            let centre = g.cities[&capital].pos;
+            g.players[0].explored.insert(centre);
+            g.players[1].techs.insert(crate::name!("rocketry"));
+            g.players[1]
+                .science_projects
+                .insert("launch_earth_satellite".to_string());
+            let pad = g
+                .wdisk(centre, 1)
+                .into_iter()
+                .find(|pos| {
+                    *pos != centre
+                        && g.map
+                            .get(*pos)
+                            .is_some_and(|tile| tile.district.is_none() && !g.rules.is_water(tile))
+                })
+                .expect("free pad tile");
+            let tile = g.map.tiles.get_mut(&pad).unwrap();
+            tile.owner_city = Some(capital);
+            tile.district = Some(crate::name!("spaceport"));
+            tile.pillaged = false;
+            tile.improvement = None;
+            g.cities
+                .get_mut(&capital)
+                .unwrap()
+                .districts
+                .insert(crate::name!("spaceport"), pad);
+            g.players[0].explored.insert(pad);
+            let spy = g.next_id;
+            g.next_id += 1;
+            g.spies.insert(
+                spy,
+                crate::game::Spy {
+                    id: spy,
+                    owner: 0,
+                    level: 0,
+                    promotions: Default::default(),
+                    city: Some(capital),
+                    ready_turn: g.turn,
+                    mission: None,
+                    sources_city: None,
+                    sources_until: 0,
+                    captured_by: None,
+                },
+            );
+            let legal = g.legal_spy_actions(0, spy);
+            (g, spy, legal)
+        };
+        let (g, spy, legal) = make_board(false);
+        let (with_barbs, barb_spy, barb_legal) = make_board(true);
+        let racers = BTreeSet::from([1]);
+        let ai = AdvancedAi::new();
+        assert!(!ai.disrupt_before_the_sources);
+        assert!(
+            ai.training_yields_to_the_disrupt(&g, spy, &legal, &racers, &BTreeSet::new()),
+            "large No-Barbarians planning seat runs Disrupt Rocketry ahead of Gain Sources"
+        );
+
+        assert!(
+            !ai.training_yields_to_the_disrupt(
+                &with_barbs,
+                barb_spy,
+                &barb_legal,
+                &racers,
+                &BTreeSet::new()
+            ),
+            "Barbarian board preserves opt-in parity"
+        );
+
+        let mut frozen = ai;
+        frozen.set_rival_rules_frozen();
+        assert!(
+            !frozen.training_yields_to_the_disrupt(&g, spy, &legal, &racers, &BTreeSet::new()),
+            "frozen rival preserves opt-in parity"
+        );
     }
 }

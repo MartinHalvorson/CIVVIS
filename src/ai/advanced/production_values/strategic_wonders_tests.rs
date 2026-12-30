@@ -151,3 +151,55 @@ fn pyramids_oracle_and_forbidden_city_price_board_state_and_skip_conquest() {
     assert!(fc_sci > 0.0, "Forbidden City must be priced on Science");
     assert_eq!(fc_conq, 0.0, "Forbidden City stays 0.0 on Conquest");
 }
+
+#[test]
+fn bbg_hagia_sophia_prices_empire_shrines_and_meenakshi_prices_woods_rainforest_faith() {
+    let mut g = Game::new_with(crate::game::GameOptions {
+        base_ruleset: crate::setup::BaseRuleset::Bbg,
+        barbarians: false,
+        ..crate::game::GameOptions::new(2, 24, 16, 44_302, 250, 0)
+    });
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    let c1 = g.found_city_for(0, (6, 6), None);
+    let c2 = g.found_city_for(0, (14, 6), None);
+    let ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+
+    let hagia = g.rules.wonders["hagia_sophia"].clone();
+    let hagia_before = ai.strategic_wonder_value(&g, 0, c1, &hagia, GrandStrategy::Science);
+    for cid in [c1, c2] {
+        crate::game::install_test_district(&mut g, cid, "holy_site");
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("shrine"));
+    }
+    let hagia_after = ai.strategic_wonder_value(&g, 0, c1, &hagia, GrandStrategy::Science);
+    let hagia_frozen = frozen.strategic_wonder_value(&g, 0, c1, &hagia, GrandStrategy::Science);
+    assert!(
+        hagia_after > hagia_before + 100.0,
+        "BBG Hagia Sophia prices +2 Science per Shrine ({hagia_after} vs {hagia_before})"
+    );
+    assert_eq!(
+        hagia_frozen, hagia_before,
+        "frozen rival preserves legacy Hagia Sophia valuation"
+    );
+
+    let meenakshi = g.rules.wonders["meenakshi_temple"].clone();
+    let meenakshi_bare = ai.strategic_wonder_value(&g, 0, c1, &meenakshi, GrandStrategy::Religion);
+    let tiles: Vec<Pos> = g.cities[&c1].owned_tiles.iter().copied().take(5).collect();
+    for pos in tiles {
+        g.map.tiles.get_mut(&pos).unwrap().feature = Some(crate::name!("forest"));
+    }
+    let meenakshi_woods = ai.strategic_wonder_value(&g, 0, c1, &meenakshi, GrandStrategy::Religion);
+    assert!(
+        meenakshi_woods > meenakshi_bare + 50.0,
+        "BBG Meenakshi Temple prices empire Woods/Rainforest Faith ({meenakshi_woods} vs {meenakshi_bare})"
+    );
+}

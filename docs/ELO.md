@@ -55,15 +55,16 @@ fresh tables (`--log` to a new file).
 
 Every page uses the same **Level-Player-Version** format. The name shows
 which bonuses a player gets, who made the AI and which version played.
-The Religion specialist keeps the same `holy` rating record under its new
-name, `LeapOfFaith`.
+Renamed strategies keep their full rating records (`LeapOfFaith` was formerly
+`HolyRoller`, `CultureShock` was `TouristTrap`, and `HammerTime` was
+`ProdMaxxer`).
 
 - **Level**: the one whose AI bonuses the player gets, `Lv 4 (Prince)` for
   none, so for every person and every CIVVIS agent given none. The two steps
   past Deity are `Lv 9 (Deity+1)` and `Lv 10 (Deity+2)`. A mod's bonuses of its
   own are not in it; they are stars on the Scale of Cheating.
-- **Player**: who made it and which AI it is: `Firaxis`, `RHAI`, `CIVVIS
-  LeapOfFaith`, and `Human` or `Centaur` with their name.
+- **Player**: who made it and which AI it is: `Firaxis`, `RHAI` (RomanHoliday's
+  AI Rework), `CIVVIS LeapOfFaith`, and `Human` or `Centaur` with their name.
 - **Version**: a mod's own; for CIVVIS a date in eight digits, `20261224` or
   `20270105` (operator 2026-12-24: "lets use 20261224 instead of 26-12-24"). A
   live game shows the day of the build playing it. A rating shows the day of
@@ -230,7 +231,7 @@ was about 35).
 
 | Entrant | 2026-11-11 | 2026-11-21 |
 |---|---|---|
-| `tourist` TouristTrap | 1178 | 1291 |
+| `tourist` CultureShock | 1178 | 1291 |
 | `holy` LeapOfFaith | 1128 | 1247 |
 | `jack` JackOfAllTrades | 1211 | 1143 |
 | `forward` ForwardSettle | 1202 | 1138 |
@@ -386,7 +387,7 @@ The earlier runs, each fitted alone, had put JackOfAllTrades between 1136 and
 | `forward` ForwardSettle | 1140 ±19 | 1668 ±93 |
 | `swing` SwingVote | 1065 ±22 | 1658 ±95 |
 | `jack` JackOfAllTrades | 1156 ±19 | 1657 ±93 |
-| `tourist` TouristTrap | 1277 ±20 | 1582 ±99 |
+| `tourist` CultureShock | 1277 ±20 | 1582 ±99 |
 | `moonshot` MoonshotMaven | 1076 ±22 | 1480 ±97 |
 | `siege` SiegeTheDay | 1078 ±22 | 1374 ±96 |
 | Emperor (rung) | 1535 ±28 | 1514 ±117 |
@@ -410,13 +411,13 @@ pool tables, where Rome's had won 328 of 960.
 | Entrant | Every victory, 12-22 | 12-25 | Diplomacy off, 12-22 | 12-25 |
 |---|---|---|---|---|
 | `holy` LeapOfFaith | 1826 ±95 | 1563 ±110 | 1979 | 1645 ±151 |
-| `tourist` TouristTrap | 1582 ±99 | 1563 ±117 | 1798 | 1688 ±157 |
+| `tourist` CultureShock | 1582 ±99 | 1563 ±117 | 1798 | 1688 ±157 |
 | `forward` ForwardSettle | 1668 ±93 | 1553 ±112 | 1697 | 1676 ±150 |
 | `jack` JackOfAllTrades | 1657 ±93 | 1531 ±115 | 1708 | 1653 ±153 |
 | `siege` SiegeTheDay | 1374 ±96 | 1508 ±115 | 1679 | 1603 ±151 |
 | `swing` SwingVote | 1658 ±95 | 1445 ±116 | 1710 | 1622 ±153 |
 | `moonshot` MoonshotMaven | 1480 ±97 | 1305 ±122 | 1774 | 1401 ±159 |
-| `foundry` ProdMaxxer | | 1300 ±115 | | 1386 ±153 |
+| `foundry` HammerTime | | 1300 ±115 | | 1386 ±153 |
 | King (rung) | 1169 ±141 | 1321 ±135 | 1206 | 1318 ±188 |
 | Emperor (rung) | 1514 ±117 | 1613 ±130 | 1626 | 1667 ±159 |
 | Immortal (rung) | 1670 ±97 | 1766 ±122 | 1904 | 1854 ±155 |
@@ -436,8 +437,8 @@ duel opens (#9665, #9641, #9677). The upper rungs are rated in every setup now.
 | `holy` LeapOfFaith | 1981 → 1699 | 1844 → 1732 | 1674 → 1748 | 1382 → 1495 | 1372 → 1744 |
 | `swing` SwingVote | 1753 → 1689 | 1647 → 1621 | 1671 → 1735 | 1457 → 1527 | 1820 → 1594 |
 | `siege` SiegeTheDay | 1631 → 1603 | 1639 → 1628 | 1591 → 1655 | 1169 → 1505 | 1180 → 1733 |
-| `tourist` TouristTrap | 1832 → 1720 | 1776 → 1707 | 1841 → 1720 | 1296 → 1334 | 1759 → 1708 |
-| `foundry` ProdMaxxer | 1395 | 1490 | 1475 | 1276 | 1224 |
+| `tourist` CultureShock | 1832 → 1720 | 1776 → 1707 | 1841 → 1720 | 1296 → 1334 | 1759 → 1708 |
+| `foundry` HammerTime | 1395 | 1490 | 1475 | 1276 | 1224 |
 | `moonshot` MoonshotMaven | 1782 → 1481 | 1703 → 1530 | 1720 → 1408 | 1291 → 1154 | 1443 → 1281 |
 | Emperor (rung) | 1586 | 1548 | 1351 | 1582 | 1728 |
 | Immortal (rung) | 1749 | 1829 | 1689 | 1738 | 1823 |
@@ -460,14 +461,14 @@ together with the run above, so an arrow here goes from one run to two:
 
 | Entrant | Four players, every victory | Diplomacy off | Duel, every victory | Duel, Religion off |
 |---|---|---|---|---|
-| `tourist` TouristTrap | 1563 → 1614 | 1688 → 1649 | 1334 → 1245 | 1708 → 1745 |
+| `tourist` CultureShock | 1563 → 1614 | 1688 → 1649 | 1334 → 1245 | 1708 → 1745 |
 | `holy` LeapOfFaith | 1563 → 1591 | 1645 → 1621 | 1495 → 1432 | 1744 → 1752 |
 | `jack` JackOfAllTrades | 1531 → 1580 | 1653 → 1628 | 1557 → 1536 | 1765 → 1747 |
 | `forward` ForwardSettle | 1553 → 1575 | 1676 → 1641 | 1492 → 1502 | 1746 → 1754 |
 | `siege` SiegeTheDay | 1508 → 1536 | 1603 → 1574 | 1505 → 1427 | 1733 → 1751 |
 | `swing` SwingVote | 1445 → 1530 | 1622 → 1595 | 1527 → 1493 | 1594 → 1555 |
 | `moonshot` MoonshotMaven | 1305 → 1422 | 1401 → 1496 | 1154 → 1106 | 1281 → 1253 |
-| `foundry` ProdMaxxer | 1300 → 1351 | 1386 → 1381 | 1276 → 1268 | 1224 → 1230 |
+| `foundry` HammerTime | 1300 → 1351 | 1386 → 1381 | 1276 → 1268 | 1224 → 1230 |
 
 The margins are 71 to 115, so the first five of a column are level.
 MoonshotMaven gained the most with four players, where it may now leave for
@@ -495,25 +496,25 @@ runs, so an arrow goes from two runs to three:
 
 | Entrant | Four players, every victory | Diplomacy off | Duel, every victory | Duel, Religion off |
 |---|---|---|---|---|
-| `tourist` TouristTrap | 1614 → 1586 | 1649 → 1609 | 1245 → 1321 | 1745 → 1758 |
+| `tourist` CultureShock | 1614 → 1586 | 1649 → 1609 | 1245 → 1321 | 1745 → 1758 |
 | `holy` LeapOfFaith | 1591 → 1581 | 1621 → 1606 | 1432 → 1448 | 1752 → 1743 |
 | `forward` ForwardSettle | 1575 → 1573 | 1641 → 1614 | 1502 → 1534 | 1754 → 1744 |
 | `jack` JackOfAllTrades | 1580 → 1567 | 1628 → 1601 | 1536 → 1549 | 1747 → 1748 |
 | `swing` SwingVote | 1530 → 1566 | 1595 → 1580 | 1493 → 1505 | 1555 → 1520 |
 | `siege` SiegeTheDay | 1536 → 1520 | 1574 → 1565 | 1427 → 1441 | 1751 → 1733 |
 | `moonshot` MoonshotMaven | 1422 → 1481 | 1496 → 1521 | 1106 → 1176 | 1253 → 1350 |
-| `foundry` ProdMaxxer | 1351 → 1401 | 1381 → 1405 | 1268 → 1276 | 1230 → 1248 |
+| `foundry` HammerTime | 1351 → 1401 | 1381 → 1405 | 1268 → 1276 | 1230 → 1248 |
 
 The margins are 64 to 97, from 71 to 115 before. The first five with four
 players are within 20 of each other, so they are level. MoonshotMaven and
-ProdMaxxer, the two last, came nearer in all four columns.
+HammerTime, the two last, came nearer in all four columns.
 
 With six players the ratings are still lower bounds that every table raises, and
 only the order counts. With every victory open SwingVote leads (1939), then
-JackOfAllTrades (1880), LeapOfFaith (1866), TouristTrap (1858) and ForwardSettle
-(1852), with margins of 28 to 51. ProdMaxxer is last there but rose the most, by
+JackOfAllTrades (1880), LeapOfFaith (1866), CultureShock (1858) and ForwardSettle
+(1852), with margins of 28 to 51. HammerTime is last there but rose the most, by
 174 where the others rose by 24 to 105. Where only Religion wins, LeapOfFaith's
-lead on the default player fell from 171 to 145, and ProdMaxxer is second.
+lead on the default player fell from 171 to 145, and HammerTime is second.
 
 None of these games show what was merged later that day: the fight against a
 Culture leader that runs away (#10364), the World Congress votes (#10459,
@@ -526,7 +527,7 @@ The four-player log with all victories open had 926 identical repeat rows
 from the previous run. Each game counts once. The other twelve logs had
 no repeats.
 
-ProdMaxxer's duel opening changed in #10133 and its four-player plan
+HammerTime's duel opening changed in #10133 and its four-player plan
 changed in #9779. The duel and four-player fits exclude 680 and 2,651
 older games respectively that seated the previous version. The six-player
 fits keep all four runs. Each arrow compares the previous published rating
@@ -537,10 +538,10 @@ so the difference alone cannot measure the effect of an opening.
 |---|---|---|---|---|
 | `holy` LeapOfFaith | 1581 → 1566 | 1606 → 1579 | 1448 → 1427 | 1743 → 1689 |
 | `swing` SwingVote | 1566 → 1540 | 1580 → 1525 | 1505 → 1475 | 1520 → 1507 |
-| `tourist` TouristTrap | 1586 → 1525 | 1609 → 1534 | 1321 → 1303 | 1758 → 1706 |
+| `tourist` CultureShock | 1586 → 1525 | 1609 → 1534 | 1321 → 1303 | 1758 → 1706 |
 | `jack` JackOfAllTrades | 1567 → 1518 | 1601 → 1549 | 1549 → 1505 | 1748 → 1690 |
 | `forward` ForwardSettle | 1573 → 1516 | 1614 → 1534 | 1534 → 1492 | 1744 → 1676 |
-| `foundry` ProdMaxxer | 1401 → 1515 | 1405 → 1525 | 1276 → 1505 | 1248 → 1556 |
+| `foundry` HammerTime | 1401 → 1515 | 1405 → 1525 | 1276 → 1505 | 1248 → 1556 |
 | `siege` SiegeTheDay | 1520 → 1468 | 1565 → 1504 | 1441 → 1367 | 1733 → 1670 |
 | `moonshot` MoonshotMaven | 1481 → 1424 | 1521 → 1466 | 1176 → 1163 | 1350 → 1430 |
 
@@ -593,7 +594,7 @@ foretold stands above it, and one that wins fewer stands below.
 
 The first reading (2026-11-29, read against the 6P Continents Online fits;
 442 games with the Diplomatic victory off and 180 with it on in the 7 days).
-Diplo off: LeapOfFaith 1788 ±204 (48 of 181; 1837 in self-play), TouristTrap
+Diplo off: LeapOfFaith 1788 ±204 (48 of 181; 1837 in self-play), CultureShock
 1532 ±303 (1 of 52, all at Deity; 1588) and MoonshotMaven 1467 ±221 (47 of
 209, none of 115 at Deity; 1363). Diplo on: MoonshotMaven 1620 ±254 (75 of
 125; 1418 in self-play) and LeapOfFaith 1528 ±273 (26 of 55; 1920). With the
@@ -648,7 +649,7 @@ Diplomacy sits out every World Congress session unless
 since 2026-12-24 `strategies::build_named` does for every agent of the roster
 but the scripted and frozen ones, so rated tables and the website seat agents
 that vote (operator: "yes"). In every table rated before that, LeapOfFaith,
-MoonshotMaven, TouristTrap and SiegeTheDay never voted, where Civilization VI
+MoonshotMaven, CultureShock and SiegeTheDay never voted, where Civilization VI
 makes every player vote on every proposal: a rating from before and one from
 after are of different games. The first count of this table was made with a
 seat that did not vote, and gave Deity 4% with every victory allowed.
@@ -715,10 +716,10 @@ lists the same CIVVIS AI strategies: the ones an official game can rate
 for. we should only have testable strategies in the elo rankings"). An
 official game seats the live decider on a victory lane or on none, and that
 seat is rated as the roster agent that plays it (`elo_page.TWINS`,
-`ADAPTIVE`): Science is MoonshotMaven, Culture TouristTrap, Religion
+`ADAPTIVE`): Science is MoonshotMaven, Culture CultureShock, Religion
 LeapOfFaith, Diplomacy SwingVote, Domination SiegeTheDay, and no lane
 JackOfAllTrades. Those six are `elo_page.TESTABLE`. The roster's other five,
-ForwardSettle, ProdMaxxer, ByTheBook, OldGuard and TrainingWheels, are genomes
+ForwardSettle, HammerTime, ByTheBook, OldGuard and TrainingWheels, are genomes
 of the simulator alone: no game in Civilization VI seats one, so no game against the
 Firaxis AI can test its Elo, and it has no row in the Elo table and no line on
 the graph, in Firaxis play or in self-play. The record leaves them out of
@@ -1177,7 +1178,7 @@ LeapOfFaith 1578, MoonshotMaven 1604):
 
 | Player | Games | Elo | From |
 |---|---:|---:|---|
-| Dev | 3 | at least 1709 ±411 | four games left unfinished at turns 25-50, ahead of every agent and Prince AI at the table in all four: LeapOfFaith in three (and a Prince AI in one of them), JackOfAllTrades, TouristTrap and SiegeTheDay. Only LeapOfFaith and the Prince AI have a figure in this column, so the game with SiegeTheDay alone says nothing yet. The Deity AI led on score in all four: its head start, left out |
+| Dev | 3 | at least 1709 ±411 | four games left unfinished at turns 25-50, ahead of every agent and Prince AI at the table in all four: LeapOfFaith in three (and a Prince AI in one of them), JackOfAllTrades, CultureShock and SiegeTheDay. Only LeapOfFaith and the Prince AI have a figure in this column, so the game with SiegeTheDay alone says nothing yet. The Deity AI led on score in all four: its head start, left out |
 | dev-48-jackofalltrades (then Dev+JackOfAllTrades) | 1 | at least 1399 ±606 | Dev's game to turn 48, JackOfAllTrades to a Science victory on turn 211 against a Deity and a Prince AI |
 
 ## What the Civilization VI mapping does and does not prove
@@ -1299,7 +1300,7 @@ A world nobody is playing, which is what civvis.ai opens on, is a contest
 between the agents. `Session::deal_watched_table` seats the top of the published
 ranking (`strategies::ranked`, strongest first) in every seat but one, and gives
 that one to a rated deployment agent from below the cut, drawn by the world's
-seed (`strategies::table`). Until 2026-12-24 the cut was final: ProdMaxxer and
+seed (`strategies::table`). Until 2026-12-24 the cut was final: HammerTime and
 SiegeTheDay never sat down at six seats, while JackOfAllTrades and ForwardSettle,
 one player since 2026-12-05, held two. A player under two names is now seated
 once, under the first. The seed also deals the agents round the seats, so none of
@@ -1317,22 +1318,38 @@ What the page shows of it:
 - The standings carry **LEVEL-PLAYER-VERSION** (the player's whole name, below) and **ELO** (the published
   rating) after Watch as and before the start odds. ELO exists only at a table
   with a rated seat.
-- A table whose every major is rated sits down at those ratings, with each
-  one's bootstrap deviation, so the **START** odds differ by seat. A table with
+- At a table whose every major is rated the **START** odds differ by seat. They go by
+  how each agent plays now ("How the agents play now", below), so they need not follow
+  the **ELO** beside them, and the column's help says so. A table with
   one unrated seat (a person, the house fleet) keeps the flat prior for
   everybody: the published ratings share one scale and nothing else is on it.
 - **CIVVIS Arena Stats → Strategies** keeps a win–loss record per handle in
   the viewer's own browser. It is a tally of the games that browser watched, not a
   rating: it moves no number in `data/strategy_elo.json`.
 
+With **CIVVIS default** selected, your rivals use the site's adaptive AI.
+Player stats shows that label for each rival you meet. Hover over the
+name for the seat's individual nickname. If you use **Watch as**
+after auto-play, the agent you chose keeps your seat and its name appears
+there. A star marks a customized strategy. Hover for the full settings.
+Neither the default nor a takeover receives a rating or an Arena record.
+Hiding Level-Player-Version in Display Settings hides the labels too.
+
 A mirrored game of Civilization VI (`civvis play --mirror`, the page beside a
-validation game) is not a watched table and is dealt nobody. LEVEL-PLAYER-VERSION there says
-who is really at each seat: every rival reads **Lv 8 (Deity) Firaxis**, at
-whatever level the host reports (`strategies::civ6_ai_seat_json`), and our own seat reads
-the agent the live decider is playing, **Lv 4 (Prince) CIVVIS SwingVote** for
+validation game) shows the players the host reports. LEVEL-PLAYER-VERSION
+names Firaxis or the installed AI mod at the game's difficulty. When CIVVIS
+AI fix plays a rival, the observer reads that seat's saved assignment. For
+example, **Lv 8 (Deity) CIVVIS LeapOfFaith** keeps its name even if it
+changes goals. Older recordings without assignments keep the mod label.
+The Dev Playtesting mirror uses the victory lane configured for each
+CIVVIS Hot Seat worker. These names travel with the observer's standings
+and stay out of the decision snapshot. On narrow screens the strategy
+appears under the civilization when LEVEL-PLAYER-VERSION runs out of room.
+
+Our own seat reads **Lv 4 (Prince) CIVVIS SwingVote** for
 `--victory diplomatic` (`strategies::live_seat_json`). The names go with the
 victory as they do in Hot Seat and on the ELO tables: MoonshotMaven for
-Science, TouristTrap for Culture, LeapOfFaith for Religion, SwingVote for
+Science, CultureShock for Culture, LeapOfFaith for Religion, SwingVote for
 Diplomacy, SiegeTheDay for Domination, JackOfAllTrades for whichever is open.
 `tools/follow.py` reads
 the lane from the decider's own first record in `why.log` and sends it with
@@ -1345,71 +1362,299 @@ has no ELO column.
   changes no rating: ratings are measured over pool tables and published in
   `data/strategy_elo.json`.
 
-## Game ELO est in Player stats
+## Game Elo
 
-**Game ELO est** beside **NOW** estimates how well each empire is playing
-this game. Prince pace with the same bonuses is 1000. The estimate uses
-only that seat's visible performance and handicap. It never reads a
-player's rating, identity, win chance or eventual result. It changes no
-rating. Two players building the same empire can get different estimates
-if one had extra starting units, yield bonuses or other assistance.
+**Game ELO est** in Player stats says how strongly each player is playing this
+game, on the scale of the ratings above: Prince is 1000. It opens at the
+player's own rating, moves with how the game goes for it, and ends above that
+rating for whoever wins and no higher than it for everybody else. It changes no
+rating.
 
-An Ancient start gets a first reading on turn 10 at Online speed, 14 on
-Quick, 20 on Standard, 30 on Epic and 60 on Marathon. A dash means too
-early, missing figures, an eliminated seat or an unsupported start. Hover
-for details. Each new turn updates a short and a long moving average.
-Gaining ground faster than the benchmark lifts the estimate. A one-turn
-spike has less effect as the game goes on. The browser keeps these averages
-only for the current view. Opening a game partway through, rewinding or
-changing viewpoint starts a fresh estimate from that position.
+### How far one game moves it
 
-### How the estimate was checked
+    Game Elo = own rating + 220 x (chance of winning now - chance at the start)
+                          + 160 x (share of rivals finished ahead of now - at the start)
 
-The [standings code](../web/assets/app_standings.js) compares a weighted
-geometric mean of score (80%), production (10%), military and faith (3%
-each), science and culture (2% each). It adds 20, 15, 80, 6, 4 and 4
-respectively before taking logs to keep small opening numbers stable.
-At each Online turn it interpolates the five benchmark curves, extending
-the last 30 turns' trend beyond turn 180. It compares log output with the
-curve for the seat's handicap, as priced separately by
-[`handicap_elo`](../src/odds.rs). Between packages it interpolates in
-log output. Outside the measured range it credits or deducts the
-difference in handicap points from the nearest benchmark.
+This is the update a rating gets for one game, with a large step, applied to
+the forecast in place of the result. Both terms count what was expected, so an
+upset moves a player further than a favourite's win. When the game ends the
+forecast is the result: the winner has beaten everybody, and the others stand
+in the order of how close to winning each of them was. The rule is the same for
+all of them, with one exception that keeps the promise above: a loser is never
+credited for having expected little.
 
-The Prince-to-Deity gap sets a scale of 944 points, as in the
-[Civ VI report](CIV6_WORKSHOP.md). Departures from 1000 get half weight
-at Online turn 25. The estimate approaches a range of 400 to 2600 and
-rounds to tens. Use it as a reading of development, especially when a
-smaller empire is close to winning a particular victory race.
+No game moves anybody more than 380 points, and most move them far less. 220
+and 160 were chosen, not fitted: they put a 1500 player who wins one of these
+six-player games near 1700, and spread the other five over the 160 below
+their own ratings.
 
-We used the report's 824 six-player Online Continents games from ledger
-`2204c6eb6013987b46f81110217e31954ec43ec3`. Take all Prince through
-Immortal games and the last 100 Deity games in ledger order. Within each
-difficulty, leave every third game out of the curves. For the other 228
-games take the first state per turn, turns 10–180. Each visible Firaxis
-rival contributes its mean log output within two turns of each checkpoint.
-The curves store the exponentiated median, rounded to two decimals. The
-111 left out and the preceding 160 Deity games informed the choice of
-weights. On the 111, the five groups' median rival estimates on turns
-150–180 ranged from 1015 to 1030 after adjusting for bonuses.
+### The forecast
 
-The first 325 Deity games were held out of those choices. At ten-turn
-checkpoints from 30 to 180, pair each eventual CIVVIS win with each loss
-still playing at the same turn. The winning run had the higher estimate
-in 81.4% of comparisons, giving ties half credit. Score alone got 81.3%
-and the report's score, science and culture blend got 74.4%. At turns
-10, 15 and 20 the estimate got only 57.9%. These comparisons reuse games,
-and 48 of the 50 wins were Religious or Diplomatic. This checks how the
-estimate orders runs. Across visible
-seats, 114,170 of 114,757 consecutive updates on turns 101–180 moved by
-at most 10 points. Other speeds, maps, rules and human play remain
-uncalibrated.
+[`src/game_elo.rs`](../src/game_elo.rs) reads the numbers in
+[`data/game_elo.json`](../data/game_elo.json), which
+[`tools/game_elo/fit.py`](../tools/game_elo/fit.py) fits to finished self-play
+games. Of each player it takes the Score, military strength, cities, techs,
+civics, the yields, Diplomatic Victory points, how soon it can win by its
+nearest victory, its rating, and the bonuses of its difficulty. All are read
+against the players still in the game. How much each counts goes from an
+opening's value to an ending's as the nearest victory comes closer. No weight
+is negative, so having more of something never lowers a reading.
+
+The numbers are fitted for each kind of table, because a rating is not worth
+the same at all of them:
+
+| Table | What a point of rating is worth |
+| --- | --- |
+| Two players | 0.9 |
+| Four players | 1.0 |
+| Six players | 1.1 |
+| Eight players | 0.9 |
+| Two players, the other the site's own rival | 1.0 |
+| Four players, the others the site's own rivals | 2.4 |
+| Six players, the others the site's own rivals | 3.3 |
+| Six players, a difficulty's bonuses in play | 2.4 |
+| Six players, no Religious victory | 0.9 |
+
+(1 is the textbook Elo curve.) In the first four rows and the last a point is one of
+how the agents play now, below. In the others it is one of the published rating. A
+table where one player sits down with the site's own rivals, as a person does unless
+they choose others, is a kind of its own, with bonuses or without: read with the other
+tables where somebody has a bonus, the forecast there was a tenth worse. A kind of
+table starts from what all the games say and moves as far as its own games
+push it. Where the turn limit is close and nobody will win before it, the
+Score counts for more and more.
+
+The published clocks are not all as good as each other. Before turn 125 three
+in five religious wins said to be 10 to 20 turns off come about then, and
+after turn 150 one in nine. So a religious win is read as a fifth nearer than
+its clock says, and after turn 75 as a quarter of a turn further off for each
+turn that passes, by at most as many turns as the clock names. A Domination
+win is read as 1.6 times as far off.
+
+The same forecast is the **NOW** column and the odds in a civilization's
+dossier. The Mercy Rule keeps the odds it was measured with
+(`src/odds.rs`).
+
+### How the agents play now
+
+The agents change every day, and a published rating is the mean of the last four
+daily runs, so it follows them days late. With six players at Prince and every
+victory on, LeapOfFaith won 19%, 36%, 58% and 78% of its tables in the runs of
+2026-12-25 to 28, and SwingVote 45%, 41%, 20% and 8%. Their ratings were 1585 and
+1564. Nor does one number say how an agent does with two players and with six, or
+with a victory turned off.
+
+So between agents, where nobody has a bonus, the chances go by
+[`data/strategy_elo_form.json`](../data/strategy_elo_form.json). It has each agent's
+strength at each of the 13 measured kinds of table after the newest run.
+[`tools/game_elo/form.py`](../tools/game_elo/form.py) reads it off the published game
+logs, a day at a time, and `tools/elo_run.py publish` runs that after every refresh. A
+table is read as the kind nearest to it, by its players and then by its victories. No
+page shows these numbers. The **ELO** column is still the published rating, and Game
+Elo still starts from it.
+
+Log loss on tables between agents, by the published rating and by this:
+
+| Online turns | Six players, every victory | | Two players | | Four players | |
+| --- | --- | --- | --- | --- | --- | --- |
+| | rating | now | rating | now | rating | now |
+| 5 to 25 | 1.16 | 1.00 | 0.48 | 0.45 | 0.96 | 0.91 |
+| 25 to 50 | 1.01 | 0.90 | 0.49 | 0.46 | 0.94 | 0.90 |
+| 50 to 75 | 0.84 | 0.80 | 0.45 | 0.45 | 0.88 | 0.86 |
+| 75 to 100 | 0.73 | 0.72 | 0.45 | 0.45 | 0.83 | 0.83 |
+| 100 to 125 | 0.66 | 0.66 | 0.41 | 0.41 | 0.88 | 0.88 |
+| 125 to 150 | 0.73 | 0.73 | 0.32 | 0.33 | 0.81 | 0.81 |
+| 150 and later | 0.74 | 0.73 | 0.25 | 0.26 | 0.68 | 0.68 |
+
+The next rating run (2026-12-29) was played after all of that was fitted. Log loss of
+**START** on its tables, by the ratings and by the strengths of the day before:
+
+| Table | Tables | An even chance | By rating | By this | Change |
+| --- | --- | --- | --- | --- | --- |
+| Four players, every victory | 480 | 1.386 | 1.004 | 0.931 | −0.073 ± 0.016 |
+| Four players, no Diplomatic | 480 | 1.386 | 1.023 | 0.972 | −0.051 ± 0.011 |
+| Six players, every victory | 180 | 1.792 | 1.195 | 0.950 | −0.244 ± 0.044 |
+| Six players, no Diplomatic | 180 | 1.792 | 1.414 | 1.219 | −0.195 ± 0.040 |
+| Six players, no Diplomatic or Religious | 180 | 1.792 | 1.518 | 1.472 | −0.046 ± 0.019 |
+| Six players, Science alone | 180 | 1.792 | 1.522 | 1.435 | −0.087 ± 0.025 |
+| Six players, Culture alone | 180 | 1.792 | 1.523 | 1.433 | −0.090 ± 0.025 |
+| Six players, Religious alone | 180 | 1.792 | 1.636 | 1.454 | −0.182 ± 0.054 |
+| Six players, Diplomatic alone | 180 | 1.792 | 1.484 | 1.418 | −0.066 ± 0.028 |
+| Six players, Domination alone | 180 | 1.792 | 1.518 | 1.499 | −0.018 ± 0.019 |
+| Six players, Score alone | 180 | 1.792 | 1.546 | 1.474 | −0.072 ± 0.016 |
+| Two players, every victory | 540 | 0.693 | 0.474 | 0.434 | −0.040 ± 0.010 |
+| Two players, no Religious | 540 | 0.693 | 0.508 | 0.377 | −0.131 ± 0.008 |
+
+Over all 3,660 tables the change is −0.091 ± 0.006. For Domination alone it could be chance.
+
+The strengths are told from the middle agent, at 1500. The site's own rival plays in no
+rating run and keeps the number the fit gave it on this scale, so it is taken to keep pace
+with the middle agent. Told from `stock`, as they first were, the others rose by 100 to 165
+points at that run and the site's own rival was said to win 21% of the four-player tables
+where it had won 36%. Now it is said to win 37%.
+
+A table has one winner, and one daily run is only some 180 six-player tables of a kind.
+So a rating run also writes down each seat's `finish` ("In self-play", below), and who
+finished ahead of whom behind the winner counts for a quarter of a win, with 0.4 of a
+strength taken to show in it. Runs before 2026-12-29's have no `finish` and count by
+their winners alone. Log loss on who wins other tables, by strengths learned from so many:
+
+| Tables | Six players: wins | and placings | Four players: wins | and placings |
+| --- | --- | --- | --- | --- |
+| 90 | 1.081 | 1.052 | 0.964 | 0.950 |
+| 180 | 1.050 | 1.036 | 0.940 | 0.934 |
+| 360 | 1.033 | 1.026 | 0.926 | 0.926 |
+
+That is the mean of 60 draws from 2,666 and 1,650 tables played at one version, whose
+last boards were read by the model fitted to them among others. Counted as much as a win,
+with a strength showing whole, the placings did worse than the wins alone in every row.
+The published ratings go by wins only.
+
+A table where somebody has a bonus goes by the published rating. These strengths would
+mislead there: with six players, and one rival holding the bonuses of Emperor to Deity,
+SwingVote won 36% of its tables in those four runs and LeapOfFaith 16%.
+
+### A player nobody has rated
+
+A person has no rating. The reading takes them at first to be as strong as
+their rivals, without the rivals' bonuses, and then more and more for the
+agents who hold such an empire against such rivals by that turn (`play` in the
+file), as games with one rated agent among the site's own rivals show it. The
+dossier says which rating that is. Because it is rough, the chances
+are averaged over the ratings it could as well be. The first reading comes on
+turn 10 at Online speed, 14 on Quick, 20 on Standard, 30 on Epic, 60 on
+Marathon, and 250 and 500 at the two speeds above it.
+
+How far a person may be from their rivals before any turn is played is not
+something recorded games can say. It is set to 350 points either way.
+
+"CIVVIS default", the agent in every rival seat unless another is chosen, has
+no published rating. The fit gives it one from the tables it sat at, and a strength
+among agents at four players and at six.
+
+### How it was checked
+
+Every figure here is for games the fit was not shown: a fifth of the games is
+held out at a time. There are 15,255 of them, at two to eight players, with
+and without a difficulty's bonuses, and with every victory but Score turned off
+in some. Only the four numbers for the clocks were chosen on all of them.
+2,499 are tables like a person's: one rated agent among the site's own
+rivals, at every difficulty from Warlord to Deity.
+
+How well the chances foretell the winner, as log loss (lower is better, and 0
+is certainty about the right one). "Before" is the forecast the **NOW** column
+used until 2026-12-29. With the site's own rivals at the table that one took everybody
+for equals:
+
+| Online turns | All, before | All, now | Six players like a person's, before | now |
+| --- | --- | --- | --- | --- |
+| 5 to 25 | 1.27 | 1.07 | 1.73 | 1.35 |
+| 25 to 50 | 1.24 | 0.96 | 1.67 | 0.76 |
+| 50 to 75 | 1.21 | 0.88 | 1.49 | 0.68 |
+| 75 to 100 | 1.14 | 0.83 | 1.28 | 0.68 |
+| 100 to 125 | 1.09 | 0.81 | 1.18 | 0.85 |
+| 125 to 150 | 1.06 | 0.79 | 1.17 | 1.03 |
+| 150 and later | 0.89 | 0.60 | 1.31 | 0.96 |
+
+What the reading says when a game ends, against the formula it replaced (that
+one on 481 of the six-player games):
+
+| At the end of the game | Before | Now |
+| --- | --- | --- |
+| Losers who finish above their own rating | 62% | none |
+| Players rated 1400 to 1600 who finish above 2000 | 16% | none |
+| Winners who finish above their own rating | not measured | all |
+| A winner's average gain | not measured | 178 |
+| A loser's average change | not measured | -47 |
+
+A reading during the game is a fair guess at the final one: for each point it
+stands away from the player's rating, the final one stands 0.86 to 1.07 points
+away on average.
+
+A person's rating is a rougher guess. Agents who sat in a person's place with
+their ratings hidden were placed within 286 points at turns 5 to 25,
+217 at turns 75 to 100 and 189 from turn 150 on (root mean square, six
+players).
+
+With that agent's rating hidden the page still has to say who will win. The log
+loss over all six players was then 1.39 at turns 5 to 25, 0.74 at turns 25 to 50 and
+0.66 at turns 75 to 100. The hidden player's own chance reads high early on: 9% on
+average at turns 5 to 25, where 2% of them won. That is the 350 points either way at
+work. A person may be stronger than any agent that sat there, and these games
+cannot say how many are.
+
+The weakest spots are duels before turn 75, where the board says little more
+than the ratings do, tables of four with the site's own rivals between turns
+75 and 125, and tables without a Diplomatic victory.
+
+### In self-play
+
+Every row of a strategy test (`gene_screen`) carries `finish`: the share of the other
+majors the seat finished ahead of. It is 1 for a win, and otherwise goes by how close
+the last board had each player to winning, which is the place Game Elo counts.
+`tools/deity_gene_screen.py` shows its difference beside the win's, and the Game Elo
+the two add up to (220 for the win, 160 for the finish). A rating run (`strategy_elo`)
+writes the same share for each seat of its tables.
+
+A win says little about five of the six players at a table. How much more the finish
+says, as the number of games it saves: over 5,806 six-player games between agents,
+counting those rated 1400 to 1600, one game told their ratings apart as well by its
+finish as 2.0 games did by who won (95% interval 1.9 to 2.2). Game Elo came to 1.5
+and the place by final Score to 0.4. The finish was read by a model fitted to other games.
+
+This was not shown for a seat that rarely wins. In 1,900 games of one agent among
+stronger house rivals nearly all the wins were one agent's, SwingVote's, and among
+the agents rated above 1300 the finish followed the rating only weakly (correlation
+0.06, against 0.20 for the win). So it counts toward no verdict of the tool.
+
+### Where it does not apply
+
+A later start than the Ancient era, a Tactics arena and a board seen only in
+part get no reading.
+
+### A live game of Civilization VI
+
+A live game of Civilization VI on the page follows the outcome by the same rule, with a
+model of its own ([`civ6.rs`](../src/game_elo/civ6.rs)). It is the one behind
+**Your Elo** in the CIVVIS mod, so the page and the game say the same of the same
+board. [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md#how-the-player-estimate-is-calculated)
+has the 1,512 recorded games it was fitted to and how it does on games it never saw.
+
+- The game's own AI is rated by its level, bonuses and all: 1000 at Prince, 1386 at King,
+  1662 at Emperor, 1866 at Immortal and 1944 at Deity. A level outside those has the
+  nearest one's rating.
+- The seat that plays against it, a person's or our agent's, is read from the empire it
+  built. Winning makes it worth at least the strongest rival it beat.
+- A rival has a reading once our seat has met it. Nobody has one before turn 10 at
+  Online speed, after a later start than the Ancient era, or in a team game.
+- **NOW** is the same forecast's chance of winning. On 58 recorded games it was not
+  shown, at turns 30 to 150, our seat won 48%. The forecast averaged 50% with a log loss
+  of 0.50, and the odds it replaced 13% with 1.30.
+- **START** is how often our agent won the recorded games with as many players at that
+  level: 92% at Prince, 58% at Emperor and 22% at Deity with six. For games left out of
+  it the log loss is 0.43. The difficulty's bonuses, which it went by before, said 12%,
+  1% and 0.1%, a log loss of 1.31 over the same games.
+- **NOW** stays at **START** until our seat has met a rival and turn 10 has come. An
+  empire with nothing beside it says little: the forecast's log loss was 1.2 to 1.9 on
+  such boards with six players before turn 100, and START's 0.5 to 0.6.
+
+### Fitting it again
+
+    python3 tools/game_elo/fit.py games.jsonl.gz ... --write
+    python3 tools/game_elo/fit.py games.jsonl.gz ... --check
+
+The second compares the engine's readings with the fit's own, seat by seat.
+[VERSION_CONTROL.md](VERSION_CONTROL.md) says how to play the games on GitHub's
+runners.
+
+`python3 tools/game_elo/civ6.py` does the same for Civilization VI, for the mod and the
+page at once. It reads recorded games and starts none.
 
 ## Where a person sees it
 
 - The setup panel's **Rival Civ AI Agent** select, under Difficulty, seats every
   rival major with one agent. Each option reads Elo first, then the handle
-  (`1291 - TouristTrap`), then the nearest Civilization VI level and the
+  (`1291 - CultureShock`), then the nearest Civilization VI level and the
   tilt; the note under it is the whole ladder in Elo. `CIVVIS default` is the
   default fleet and changes nothing.
 - The auto-play bar's **Civ AI** select hands your own seat to an agent. It

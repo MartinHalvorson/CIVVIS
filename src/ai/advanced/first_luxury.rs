@@ -98,6 +98,11 @@ pub(crate) const FIRST_COPY_PER_AMENITY: f64 = 20.0;
 /// Revolt-band empire pay hundreds for a tile that cannot fix it.
 pub(crate) const FIRST_COPY_DEFICIT_CAP: f64 = 4.0;
 
+/// Proactive bonus on BBG 7.5.1 for opening the empire's first copy of a
+/// luxury even when no city is Displeased, as long as at least one city sits
+/// below Ecstatic (`+5` Amenities = `+16%` all yields, Happy `+3` = `+8%`).
+pub(crate) const PROACTIVE_BBG_FIRST_COPY_BONUS: f64 = 22.0;
+
 /// The empire's Amenity deficit for one seat-turn.
 ///
 /// `improvement_value_with_appeal` is called once per candidate improvement
@@ -178,7 +183,11 @@ impl AdvancedAi {
         pos: Pos,
         improvement: &str,
     ) -> f64 {
-        if !self.first_luxury_first_2 {
+        let proactive_bbg = self.plays_planning_rules()
+            && g.base_ruleset.uses_bbg()
+            && !self.base.minor
+            && !self.base.barb;
+        if !self.first_luxury_first_2 && !proactive_bbg {
             return 0.0;
         }
         let first_copy = luxury_at(g, pos).is_some_and(|resource| {
@@ -191,16 +200,26 @@ impl AdvancedAi {
         if !first_copy {
             return 0.0;
         }
-        let deficit = self
-            .empire_amenity_deficit(g, pid)
-            .min(FIRST_COPY_DEFICIT_CAP);
-        // `first-luxury-first-2`: a content empire (by the host-calibrated
-        // ledger `Game::city_amenities` carries on a live board) keeps the
-        // shipped flat +14 for its first copy too; only a real shortfall pays.
-        if deficit <= 0.0 {
-            return 0.0;
+        if self.first_luxury_first_2 {
+            let deficit = self
+                .empire_amenity_deficit(g, pid)
+                .min(FIRST_COPY_DEFICIT_CAP);
+            if deficit > 0.0 {
+                return FIRST_COPY_BASE + FIRST_COPY_PER_AMENITY * deficit;
+            }
         }
-        FIRST_COPY_BASE + FIRST_COPY_PER_AMENITY * deficit
+        // Under BBG 7.5.1, Happy (+3) gives +8% ALL yields and Ecstatic (+5)
+        // gives +16% ALL yields. Opening the empire's first copy of a luxury
+        // adds +4 Amenities across 4 cities, out-earning routine farms/mines
+        // whenever any city still sits below Ecstatic.
+        if proactive_bbg
+            && g.player_city_ids(pid)
+                .iter()
+                .any(|cid| g.city_amenity_surplus(&g.cities[cid]) < 5)
+        {
+            return PROACTIVE_BBG_FIRST_COPY_BONUS;
+        }
+        0.0
     }
 
     /// `improvement_value` plus the first-copy premium. With the gene off the
@@ -255,5 +274,72 @@ impl AdvancedAi {
                plain(improvement), plain(resource.as_str());
                "amenity deficit {deficit:.0} across the empire, and a duplicate copy \
                 of a luxury buys no Amenities"; pos);
+    }
+}
+
+#[cfg(test)]
+mod bbg_proactive_tests {
+    use super::*;
+    use crate::game::{Action, GameOptions};
+    use crate::setup::BaseRuleset;
+
+    fn board(ruleset: BaseRuleset) -> (Game, Pos) {
+        let mut opts = GameOptions::new(2, 24, 16, 420_004, 250, 0);
+        opts.base_ruleset = ruleset;
+        let mut g = Game::new_with(opts);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        let cid = g.player_city_ids(0)[0];
+        let lux_pos = g.cities[&cid]
+            .owned_tiles
+            .iter()
+            .copied()
+            .find(|p| *p != g.cities[&cid].pos)
+            .unwrap();
+        let tile = g.map.tiles.get_mut(&lux_pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.hills = false;
+        tile.feature = None;
+        tile.improvement = None;
+        tile.resource = Some(crate::name!("silk"));
+        (g, lux_pos)
+    }
+
+    #[test]
+    fn bbg_proactive_first_luxury_prices_content_empire_toward_ecstatic_with_stock_and_frozen_parity(
+    ) {
+        let (bbg, bbg_pos) = board(BaseRuleset::Bbg);
+        let (gs, gs_pos) = board(BaseRuleset::Civ6);
+
+        let planning = AdvancedAi::new();
+        let frozen = AdvancedAi::legacy();
+
+        // Content BBG city (< 5 surplus) earns proactive first-copy bonus.
+        assert_eq!(
+            planning.first_luxury_premium(&bbg, 0, bbg_pos, "plantation"),
+            PROACTIVE_BBG_FIRST_COPY_BONUS
+        );
+        // Stock GS and frozen legacy stay 0.0 when no city is Displeased.
+        assert_eq!(
+            planning.first_luxury_premium(&gs, 0, gs_pos, "plantation"),
+            0.0
+        );
+        assert_eq!(
+            frozen.first_luxury_premium(&bbg, 0, bbg_pos, "plantation"),
+            0.0
+        );
+
+        // Once every city is already Ecstatic (+5), the proactive bonus drops to 0.
+        let mut ecstatic = bbg;
+        let cid = ecstatic.player_city_ids(0)[0];
+        std::sync::Arc::make_mut(&mut ecstatic.observed_city_amenity_adjustments).insert(cid, 10);
+        assert_eq!(
+            planning.first_luxury_premium(&ecstatic, 0, bbg_pos, "plantation"),
+            0.0
+        );
     }
 }

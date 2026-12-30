@@ -63,6 +63,14 @@ pub(super) fn passage(
         ai.find_the_capital_passage_gold(game, 0, seat)
             .map_or(book, |floor| book.max(floor))
     };
+    // The planner's own purchase goes out at the book's price, and then holds
+    // this lane back from the same rival. Live civvis-t12-20261229T014207Z
+    // offered the coming Science winner 28 Gold from turn 106 to 121, each
+    // time against a quote of 69 to 100.
+    let seats = mirror::host_major_seat_map(state, mirror::modeled_major_player_count(game));
+    raise_passage_ceilings(state.gold, orders, |host| {
+        ai.find_the_capital_passage_gold(game, 0, *seats.get(&host)?)
+    });
     let mut targets =
         border_buy_exploration_targets(snapshot, state, game, &game.sealed_border_owners);
     // `unseen-capital-is-unseen`: the lane asks one rival a cadence, the one
@@ -107,6 +115,25 @@ pub(super) fn passage(
             note_bits.push(why.to_string())
         }
         Some(_) => {}
+    }
+}
+
+/// Lift the ceiling of each passage purchase in the batch to what the passage
+/// to that rival is worth to us, as far as the treasury carries it.
+pub(super) fn raise_passage_ceilings(
+    gold: i64,
+    orders: &mut [Order],
+    worth: impl Fn(usize) -> Option<f64>,
+) {
+    let affordable = (gold - BORDER_BUY_GOLD_RESERVE).min(BORDER_BUY_CEILING_MAX as i64) as i32;
+    for order in orders {
+        if order.kind != "buy" || order.verb.as_deref() != Some("OPEN_BORDERS") {
+            continue;
+        }
+        let host = order.subject.and_then(|host| usize::try_from(host).ok());
+        if let (Some((ceiling, _)), Some(worth)) = (order.pos.as_mut(), host.and_then(&worth)) {
+            *ceiling = (worth.ceil() as i32).min(affordable).max(*ceiling);
+        }
     }
 }
 

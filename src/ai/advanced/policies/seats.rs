@@ -559,6 +559,91 @@ impl AdvancedAi {
         {
             return true;
         }
+        // On large No-Barbarians planning boards under advanced Culture defense
+        // urgency (`>= 0.50` in stock GS, `>= 0.35` in faster BBG 7.5.1), let
+        // `collective_activism`, `grand_opera`, `sports_media`, and
+        // `aesthetics` displace only low-value routine Diplomatic/Economic
+        // filler without ever touching core Science multipliers, high-value
+        // Economic/Diplomatic cards (`ecommerce`, `market_economy`, `new_deal`,
+        // `medina_quarter`, `economic_union`, `town_charters`, `cryptography`,
+        // `merchant_confederation`), loyalty Praetorium, or bankruptcy-drain
+        // cards.
+        let culture_defense_floor = if g.base_ruleset.uses_bbg() {
+            0.35
+        } else {
+            0.50
+        };
+        if self.large_no_barbarians_planning_game(g)
+            && self.culture_defense_urgency(g, now.pid) >= culture_defense_floor
+            && ranks_after
+            && !deck.leads_out_of_the_drain(current)
+            && !deck.answers_an_emergency(current)
+        {
+            if card == "collective_activism"
+                && slot == "diplomatic"
+                && matches!(
+                    current,
+                    "gunboat_diplomacy"
+                        | "communications_office"
+                        | "charismatic_leader"
+                        | "diplomatic_league"
+                        | "containment"
+                )
+            {
+                return true;
+            }
+            if matches!(card, "grand_opera" | "sports_media" | "aesthetics")
+                && slot == "economic"
+                && matches!(
+                    current,
+                    "triangular_trade" | "caravansaries" | "urban_planning"
+                )
+            {
+                return true;
+            }
+        }
+        // Under BBG 7.5.1, Collectivization (+4 Food/+4 Prod domestic routes +
+        // +4 Gold all routes in any government) may displace lower-ranked
+        // trade/economic filler, and Raj (+2 all yields +1 Food/Prod on CS
+        // routes) may displace routine diplomatic filler.
+        if g.base_ruleset.uses_bbg()
+            && self.plays_planning_rules()
+            && ranks_after
+            && !deck.leads_out_of_the_drain(current)
+        {
+            if card == "collectivization"
+                && slot == "economic"
+                && matches!(
+                    current,
+                    "ecommerce"
+                        | "market_economy"
+                        | "triangular_trade"
+                        | "caravansaries"
+                        | "urban_planning"
+                )
+            {
+                return true;
+            }
+            if card == "raj"
+                && slot == "diplomatic"
+                && matches!(
+                    current,
+                    "gunboat_diplomacy"
+                        | "cryptography"
+                        | "charismatic_leader"
+                        | "diplomatic_league"
+                        | "containment"
+                )
+            {
+                return true;
+            }
+            if matches!(card, "resource_management" | "military_command_center")
+                && slot == "military"
+                && matches!(current, "military_research" | "logistics")
+            {
+                return true;
+            }
+        }
         // Late core Science multipliers (`five_year_plan`,
         // `rationalism`) may displace a lower-ranked ordinary
         // Economic filler card (such as Ecommerce, Market

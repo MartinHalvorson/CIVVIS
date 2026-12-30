@@ -168,6 +168,57 @@ impl AdvancedAi {
             })
             .map(|(_, value, city)| (value, city))
     }
+
+    /// Native-board Trader transfer (`Action::TransferTrader`) to a safe city
+    /// that can open an international Tourism route to an uncovered major
+    /// rival when `from` cannot reach any uncovered rival. Mirrors
+    /// [`Self::native_culture_trade_origin`] for simulated boards.
+    pub(super) fn trader_transfers_for_culture_market(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        from: u32,
+        strategy: GrandStrategy,
+    ) -> Option<u32> {
+        if !self.plays_planning_rules()
+            || !self.culture_routes_reach_every_rival
+            || self.lane_lost
+            || self.base.minor
+            || self.base.barb
+            || g.host_unit_facts.contains_key(&uid)
+            || self.decision_objective(strategy) != GrandStrategy::Culture
+            || g.tourism_per_turn(pid) < CULTURE_ROUTE_TOURISM_FLOOR
+        {
+            return None;
+        }
+        // Current origin already reaches an uncovered rival: depart from here.
+        if self.culture_route_claim(g, pid, from, strategy).is_some() {
+            return None;
+        }
+        g.player_city_ids(pid)
+            .into_iter()
+            .filter(|&cid| cid != from)
+            .filter(|&cid| {
+                let city = &g.cities[&cid];
+                city.hp >= 200
+                    && !(city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
+                    && g.can_transfer_trader(pid, uid, cid)
+            })
+            .filter_map(|cid| {
+                let (value, dest) = self.culture_route_claim(g, pid, cid, strategy)?;
+                let owner = g.cities.get(&dest)?.owner;
+                value
+                    .is_finite()
+                    .then_some((g.domestic_tourists(owner), value, cid))
+            })
+            .max_by(|a, b| {
+                a.0.cmp(&b.0)
+                    .then_with(|| a.1.total_cmp(&b.1))
+                    .then_with(|| b.2.cmp(&a.2))
+            })
+            .map(|(_, _, cid)| cid)
+    }
 }
 
 #[cfg(test)]

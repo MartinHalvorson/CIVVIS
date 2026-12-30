@@ -778,3 +778,134 @@ fn planning_spares_industrial_buildings_from_space_person_logistics_and_runs_ada
         "frozen adaptive chair preserves pre-fix idle queue"
     );
 }
+
+#[test]
+fn pre_industrial_science_catches_up_monument_and_late_large_empire_builds_museum() {
+    let (mut g, ranked) = crate::ai::industrial_zones::tests::producer_empire("SCICUL", 94_215, 6);
+    g.turn = 85;
+    g.players[0].techs.insert(crate::name!("education"));
+    g.players[0].civics.insert(crate::name!("drama_poetry"));
+    g.players[0].civics.insert(crate::name!("humanism"));
+    for &id in &ranked {
+        if !g.city_has_district_family(&g.cities[&id], crate::name!("campus")) {
+            crate::game::install_test_district(&mut g, id, "campus");
+        }
+        let city = g.cities.get_mut(&id).unwrap();
+        city.pop = 6;
+        city.buildings
+            .extend([crate::name!("library"), crate::name!("university")]);
+        city.queue.clear();
+    }
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_victory_drive();
+    ai.maintain_science_drive(&g, 0);
+    let p = plan();
+
+    // Pre-Industrialization (`!crg_open`): idle queues stay free for BasicAi's
+    // core Commercial Hubs, Industrial Zones, Workshops, and defense.
+    let target = ranked[1];
+    g.cities
+        .get_mut(&target)
+        .unwrap()
+        .buildings
+        .retain(|b| *b != "monument");
+    for &id in &ranked {
+        if id != target {
+            g.cities.get_mut(&id).unwrap().queue.push(monument());
+        }
+    }
+    ai.claim_queues_for_the_space_people(&mut g, 0, &p);
+    assert!(
+        g.cities[&target].queue.is_empty(),
+        "pre-Industrialization Science idle queue must not be hijacked ahead of core districts: {:?}",
+        g.cities[&target].queue.first()
+    );
+
+    // Post-Class Struggle + Cold War on a 6+ city empire still chasing Space Race /
+    // Globalization: builds Art/Arch Museum before looping CRG.
+    g.turn = 135;
+    g.players[0].techs.insert(crate::name!("industrialization"));
+    g.players[0].civics.insert(crate::name!("class_struggle"));
+    g.players[0].civics.insert(crate::name!("cold_war"));
+    crate::game::install_test_district(&mut g, target, "theater_square");
+    {
+        let city = g.cities.get_mut(&target).unwrap();
+        city.buildings
+            .extend([crate::name!("monument"), crate::name!("amphitheater")]);
+        city.queue.clear();
+    }
+    let modeled: Vec<(u32, i64)> = g
+        .player_city_ids(0)
+        .into_iter()
+        .map(|id| (id, g.city_amenity_surplus(&g.cities[&id])))
+        .collect();
+    for (id, surplus) in modeled {
+        std::sync::Arc::make_mut(&mut g.observed_city_amenity_adjustments).insert(id, 4 - surplus);
+    }
+    ai.claim_queues_for_the_space_people(&mut g, 0, &p);
+    assert!(
+        matches!(
+            g.cities[&target].queue.first(),
+            Some(Item::Building { building })
+                if *building == "art_museum" || *building == "archaeological_museum"
+        ),
+        "6+ city Science empire chasing Globalization builds Museum when Culture lags: {:?}",
+        g.cities[&target].queue.first()
+    );
+}
+
+#[test]
+fn large_no_barbarians_board_banks_space_people_before_pad_with_parity() {
+    let (mut g, state) = before_pad("scientist", "carl_sagan", 0.0);
+    // Expand the fixture board dimensions and major count to match a large
+    // No-Barbarians planning table.
+    let mut big = Game::new_full(6, 74, 46, 91_215, 250, 0, false);
+    big.barb_pid = None;
+    big.turn = g.turn;
+    big.victory_conditions = g.victory_conditions;
+    big.players[0] = g.players[0].clone();
+    let big_state = crate::mirror::StateSnapshot {
+        turn: big.turn,
+        great_person_costs: state.great_person_costs.clone(),
+        great_person_offers: state.great_person_offers.clone(),
+        ..Default::default()
+    };
+
+    // Adaptive (`victory_target = None`) planning seat with
+    // `space-people-call-the-projects` OFF still banks earned Sagan before pad.
+    let adaptive = AdvancedAi {
+        victory_planning: true,
+        plan: Some(plan()),
+        ..Default::default()
+    };
+    assert!(!adaptive.space_people_call_the_projects);
+    let mut live = big.clone();
+    adaptive.native_plan_for_space_people(&mut live, &big_state);
+    assert!(
+        live.live_great_person_offer_blocker(0, "scientist")
+            .is_none(),
+        "large No-Barbarians Adaptive Science seat lifts Spaceport blocker to bank earned Sagan"
+    );
+
+    // Parity: frozen rivals, barbarian-on boards, and small boards stay inert
+    // when the opt-in gene is off.
+    let mut frozen = adaptive.clone();
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = big.clone();
+    frozen.native_plan_for_space_people(&mut frozen_g, &big_state);
+    assert!(frozen_g
+        .live_great_person_offer_blocker(0, "scientist")
+        .is_some());
+
+    let mut with_barbs = big.clone();
+    with_barbs.barb_pid = Some(5);
+    adaptive.native_plan_for_space_people(&mut with_barbs, &big_state);
+    assert!(with_barbs
+        .live_great_person_offer_blocker(0, "scientist")
+        .is_some());
+
+    let mut small_ai = AdvancedAi::targeting(VictoryTarget::Science);
+    small_ai.disable_space_people_call_the_projects();
+    small_ai.native_plan_for_space_people(&mut g, &state);
+    assert!(g.live_great_person_offer_blocker(0, "scientist").is_some());
+}

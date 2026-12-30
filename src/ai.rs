@@ -1,6 +1,7 @@
 //! Scripted AIs (mirrors civvis/ai/). BasicAi reads full state (no fog) —
 //! sparring partner, not a fair-play agent.
 pub mod decision_ranker;
+pub mod ffa_tactics;
 pub mod finishing;
 pub mod player;
 use crate::fast_map::{FastMap, FastSet};
@@ -2931,6 +2932,10 @@ pub struct BasicAi {
     /// the Advanced seat for its delegated call; `None` by default. See
     /// `AdvancedAi::goal_project`.
     pub(crate) goal_project: Option<&'static str>,
+    /// Lent on large No-Barbarians planning boards for Religion-goal seats so
+    /// delegated fallback Wonder selection skips off-lane Wonders and lets
+    /// developed Holy Site cities fall through to `holy_site_prayers`.
+    pub(crate) filter_religion_fallback_wonders: bool,
     /// `pingala-runway-reads-the-rate`: the spared Governor's runway
     /// (`pingala_loyalty_runway`) is compared with the turns until the city
     /// flips at its measured Loyalty rate, where [`Self::loyalty_emergency`]
@@ -3448,13 +3453,22 @@ impl BasicAi {
         let latest_allowed_era = earliest_incomplete_era
             .map(|era| era.saturating_add(RESEARCH_ERA_WINDOW.saturating_sub(1)));
 
-        g.available_techs(pid)
-            .into_iter()
-            .filter(|tech| {
-                latest_allowed_era
-                    .is_none_or(|era| g.rules.techs.get(tech).is_some_and(|spec| spec.era <= era))
-            })
-            .collect()
+        let in_window = |tech: &Name| {
+            latest_allowed_era
+                .is_none_or(|era| g.rules.techs.get(tech).is_some_and(|spec| spec.era <= era))
+        };
+        let mut open = g.available_techs(pid);
+        if AdvancedAi::host_answers_research(g, pid) {
+            // A technology the live host hides, or another mod took out, is
+            // never researched and holds the window where it is. With nothing
+            // in it that the host offers, take what it does offer.
+            open.retain(|tech| AdvancedAi::host_offers_research(g, pid, *tech));
+            if !open.iter().any(in_window) {
+                return open;
+            }
+        }
+        open.retain(in_window);
+        open
     }
 
     fn civic_step_toward(g: &Game, avail: &[Name], goal: Option<&str>) -> Option<Name> {
@@ -4324,6 +4338,7 @@ impl BasicAi {
             digs_one_museum: false,
             dig_museums_wanted: 0,
             goal_project: None,
+            filter_religion_fallback_wonders: false,
             pingala_runway_reads_the_rate: false,
             pressed_site_sends_the_governor: false,
             founder_takes_the_faith_beliefs: false,

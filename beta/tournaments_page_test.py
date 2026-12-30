@@ -621,7 +621,7 @@ class TournamentsPage(unittest.TestCase):
             "civvis-t13-20261208T010000Z": seated("HolyRoller", "TouristTrap", "Firaxis AI", winner="TouristTrap"),
             "civvis-t13-20261208T020000Z": seated("LeapOfFaith", "SiegeTheDay", "Real Strategy", winner="Real Strategy"),
             "civvis-t13-20261208T030000Z": seated("SiegeTheDay", "LeapOfFaith", "Real Strategy", winner="Real Strategy"),
-            "civvis-t13-20261208T040000Z": seated("LeapOfFaith", "TouristTrap", "AI+", winner=None),
+            "civvis-t13-20261208T040000Z": seated("LeapOfFaith", "CultureShock", "AI+", winner=None),
         }
         asked = []
         record = tournaments_page.record(rows, [spec], ["Rome"],
@@ -631,7 +631,7 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual([(p["name"], p["kind"], p["wins"], p["games"], p["seats"], p["share"])
                           for p in view["players"]["players"]], [
             ("Lv 4 (Prince) Real Strategy", "ai", 2, 2, 8, 25.0),
-            ("Lv 4 (Prince) CIVVIS TouristTrap 20261208", "civvis", 1, 1, 1, 100.0),
+            ("Lv 4 (Prince) CIVVIS CultureShock 20261208", "civvis", 1, 1, 1, 100.0),
             ("Lv 4 (Prince) CIVVIS LeapOfFaith 20261208", "civvis", 0, 3, 3, 0.0),
             ("Lv 4 (Prince) CIVVIS SiegeTheDay 20261208", "civvis", 0, 2, 2, 0.0),
             ("Lv 4 (Prince) Firaxis", "ai", 0, 1, 4, 0.0),
@@ -1368,6 +1368,9 @@ class TournamentsPage(unittest.TestCase):
         self.assertIn("""    "tournaments": "charts/tournaments",\n""", verify)
         self.assertIn("""    "auto-tourneys": "tournaments",\n""", verify)
         self.assertIn("""    "experiments": "tournaments",\n""", verify)
+        self.assertIn("ten-player CPL (Civilization Players League) free-for-alls", PAGE)
+        self.assertIn("RomanHoliday&#8217;s AI Rework", PAGE)
+        self.assertIn('button.title = "Expand or hide the exact AI rules turned on, turned off, or upgraded in this tournament";', PAGE)
 
 
 #: Open every kind of game under the benchmark, whose card is drawn then,
@@ -1725,7 +1728,10 @@ class Drawn(unittest.TestCase):
         self.assertEqual(drawn["names"][:3], ["Lv 4 (Prince) CIVVIS LeapOfFaith Religion", "Lv 4 (Prince) CIVVIS MoonshotMaven Science", "Lv 4 (Prince) Firaxis"])
         self.assertEqual(set(drawn["cheat"]), {"(none)"})
         self.assertEqual(drawn["unsure"], ["±240", "±240"])
-        self.assertEqual(drawn["more"], [["Elo over time", "../elo-rankings/#elo-over-time"]])
+        self.assertEqual(drawn["more"], [
+            ["Elo over time", "../elo-rankings/#elo-over-time"],
+            ["Play in Civ VI →", "../../battle-civvis-ai-in-civ-6/"],
+        ])
         # One table: every row runs from the player and the scale through
         # the four kinds of game, a column each, and in this column's width
         # the four stand side by side: nothing scrolls, and nothing spills
@@ -2016,7 +2022,29 @@ class Drawn(unittest.TestCase):
             heads = self.dev.evaluate("""[...document.querySelectorAll("#bench table.res-rates")].flatMap((table) =>
               [...table.tHead.rows[1].cells].map((th) => getComputedStyle(th).textAlign))""")
             self.assertEqual(heads, ["right"] * 16, width)
+            deity_tip = self.dev.evaluate("document.querySelector('#res-rates-on tbody tr td').title")
+            self.assertIn("+40% Science/Culture/Faith, +100% Production/Gold, +4 Combat Strength, +50% unit XP", deity_tip, width)
         self.assertEqual(self.dev.console, [])
+
+    def test_player_standings_and_self_play_lanes_have_playbook_and_bonus_tooltips(self):
+        page = (ROOT / "beta" / "tournaments.html").read_text(encoding="utf-8")
+        for key in ("LeapOfFaith", "CultureShock", "MoonshotMaven", "SwingVote", "SiegeTheDay", "JackOfAllTrades", "ForwardSettle", "HammerTime"):
+            self.assertIn(f"{key}: ", page)
+        self.assertIn("const playerTip = (p) =>", page)
+        self.assertIn("if (tip) playerCell.title = tip;", page)
+        self.assertIn("if (LANE_TIPS[lane]) th.title = LANE_TIPS[lane];", page)
+        self.assertIn("RomanHoliday\\u2019s AI Rework (RHAI) v3.2.8 gives its AI extra Amenities", page)
+        self.assertIn("standard RomanHoliday\\u2019s AI Rework (RHAI) builds also add +1\\u2605 extra AI-only bonuses", page)
+        lane_tips = self.dev.evaluate(
+            "[...document.querySelectorAll('[data-lanes] tbody th')].map((th) => [th.textContent, th.title])"
+        )
+        if lane_tips:
+            for label, tip in lane_tips:
+                self.assertTrue(tip, f"missing tooltip on lane {label!r}")
+        for col in ("Tournament", "Games", "Rules", "On by default", "Rules changed", "Setup", "Wall time"):
+            self.assertRegex(page, rf'<th scope="col"[^>]*title="[^"]+">{re.escape(col)}</th>')
+        self.assertRegex(page, r'<summary title="[^"]+">Earlier changes</summary>')
+        self.assertEqual(len(re.findall(r'<th scope="col" rowspan="2" title="[^"]+">AI level</th>', page)), 4)
 
 
 if __name__ == "__main__":

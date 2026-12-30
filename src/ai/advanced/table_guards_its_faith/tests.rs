@@ -191,3 +191,128 @@ fn a_seat_with_only_stronger_rivals_keeps_the_later_answer() {
         assert_eq!(ai.answers_the_faith_of(&g, 0, 1), majors <= SMALL_TABLE);
     }
 }
+
+/// Seat 0 of a live board with `faith-war-at-match-point-2`, told `table`, once
+/// it has opened. Seat 1 founded the religion; seat `person` is the person's.
+fn told(g: &mut Game, table: &str, person: Option<usize>) -> AdvancedAi {
+    Arc::make_mut(&mut g.host_observed).insert((4, 8));
+    g.human_seats = person.into_iter().collect();
+    g.turn = 1;
+    let mut ai = AdvancedAi::new();
+    ai.enable_adaptive_early_victory();
+    ai.enable_faith_war_at_match_point_2();
+    crate::strategies::sit_at(&mut ai, table).unwrap();
+    ai.choose_early_victory(g, 0);
+    ai.reads_the_table(g, 0);
+    ai
+}
+
+#[test]
+fn with_the_gene_a_table_leaves_its_own_crusade_alone() {
+    let ours = "jack:me,holy,tourist,swing";
+    let mut g = level_board(5);
+    // The founder is LeapOfFaith's; the person sits elsewhere and may be unmet.
+    for person in [Some(4), None] {
+        let ai = told(&mut g, ours, person);
+        assert!(ai.is_our_tables_faith(&g, 1));
+        assert!(!ai.answers_the_faith_of(&g, 0, 1));
+        assert!(!ai.faith_war_v2_bars_pact(&g, 0, 1));
+    }
+    // The person's own religion is answered, by a met founder at once.
+    let ai = told(&mut g, ours, Some(1));
+    assert!(ai.answers_the_faith_of(&g, 0, 1));
+    assert!(ai.faith_war_v2_bars_pact(&g, 0, 1));
+}
+
+#[test]
+fn with_the_gene_a_strangers_faith_is_still_answered() {
+    let mut g = level_board(5);
+    for (table, why) in [
+        ("jack:me,holy", "Civilization VI plays the other rivals"),
+        ("jack:me", "alone at the table"),
+        (
+            "tourist:me,swing,siege,moonshot",
+            "nobody plays for Religion",
+        ),
+    ] {
+        let ai = told(&mut g, table, Some(4));
+        assert!(!ai.is_our_tables_faith(&g, 1), "{why}");
+        assert!(ai.answers_the_faith_of(&g, 0, 1), "{why}");
+    }
+}
+
+#[test]
+fn a_small_table_that_met_the_persons_faith_still_spares_its_own_crusade() {
+    // Seat 1 plays for Religion beside us; the person in seat 3 founded one too,
+    // which is what makes a live seat answer a faith without the gene.
+    let mut g = level_board(4);
+    g.players[3].religion = Some("Islam".into());
+    let mut ai = told(&mut g, "jack:me,holy,tourist", Some(3));
+    ai.disable_faith_war_at_match_point_2();
+    assert!(ai.fights_the_converter());
+    assert!(ai.answers_the_faith_of(&g, 0, 3), "the person's");
+    assert!(!ai.answers_the_faith_of(&g, 0, 1), "our own table's");
+}
+
+#[test]
+fn a_table_reads_no_threat_in_its_own_crusade() {
+    let mut g = level_board(5);
+    // The founder and two others follow the religion: 60% of the civilizations.
+    for pid in 1..4 {
+        let city = g.player_city_ids(pid)[0];
+        let city = g.cities.get_mut(&city).unwrap();
+        city.atheist_pressure = 0.0;
+        city.pressure.insert(THEIRS.into(), 600.0);
+    }
+    let table = "jack:me,holy,tourist,swing";
+    let religion = (GrandStrategy::Religion, 60);
+    let ai = told(&mut g, table, Some(4));
+    assert_ne!(ai.rival_pressure(&g, 1).0, GrandStrategy::Religion);
+    // The person's religion counts, and so does a stranger's.
+    let ai = told(&mut g, table, Some(1));
+    assert_eq!(ai.rival_pressure(&g, 1), religion);
+    let ai = told(&mut g, "jack:me", Some(4));
+    assert_eq!(ai.rival_pressure(&g, 1), religion);
+    // The rival that plays for it goes on reading the race.
+    let mut ai = told(&mut g, "holy:me,jack,tourist,swing", Some(4));
+    ai.victory_target = Some(VictoryTarget::Religion);
+    assert_eq!(ai.rival_pressure(&g, 1), religion);
+}
+
+#[test]
+fn large_no_barbarians_board_skips_handicap_only_early_converter_pact_bar() {
+    let mut g = Game::new_full(6, 74, 46, 731_002, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    for pid in 0..6 {
+        if g.player_city_ids(pid).is_empty() {
+            let x = 6 + (pid as i32) * 10;
+            g.found_city_for(pid, (x, 12), None);
+        }
+    }
+    for other in 1..6 {
+        g.record_contact(0, other);
+    }
+    g.difficulty = "immortal".into();
+    g.handicap_exempt = (0..6).filter(|&pid| pid != 1).collect();
+
+    let mut ai = AdvancedAi::new();
+    ai.guards_its_faith = true;
+    assert!(
+        !ai.meets_the_converter_early(&g, 0, 1),
+        "large No-Barbarians planning seat skips handicap-only early converter bar"
+    );
+
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.meets_the_converter_early(&g, 0, 1),
+        "frozen rival preserves legacy handicap early-converter bar"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert!(
+        ai.meets_the_converter_early(&with_barbs, 0, 1),
+        "Barbarian-active board preserves legacy handicap early-converter bar"
+    );
+}

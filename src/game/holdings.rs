@@ -162,6 +162,11 @@ impl Game {
     /// a Great Merchant, after what it traded away. What a city-state or a deal
     /// brings is not among them.
     pub(super) fn luxuries_of_their_own(&self, seat: usize) -> Vec<Name> {
+        self.exportable_luxuries(seat).kinds().collect()
+    }
+
+    /// The same count before collapsing each kind to a single entry.
+    pub(super) fn exportable_luxuries(&self, seat: usize) -> Copies {
         let land = self.connected_resources(seat);
         let luxuries = land.0.iter().filter(|(kind, _)| self.is_luxury(*kind));
         let mut own = Copies(luxuries.copied().collect());
@@ -174,7 +179,7 @@ impl Game {
             }
         }
         own.0.retain(|&(_, copies)| copies > 0);
-        own.kinds().collect()
+        own
     }
 
     /// What each running deal of the seat takes from it, and what it brings.

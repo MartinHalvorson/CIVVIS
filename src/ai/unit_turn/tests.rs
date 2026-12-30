@@ -1,6 +1,64 @@
 use super::*;
 use std::sync::Arc;
 
+#[test]
+fn an_unseen_builder_cannot_steer_a_later_ffa_patrol() {
+    let mut g = Game::new_full(2, 24, 16, 14_233, 80, 0, false);
+    g.duel_trades = Some(crate::game::DuelTrades::CplFfa);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.map.clear_rivers();
+    for t in g.map.tiles.values_mut() {
+        *t = crate::world::Tile::new(t.pos);
+        t.terrain = crate::name!("plains");
+    }
+    let home = (6, 7);
+    g.place_city(0, home, None);
+    g.current = 0;
+    let patrol = |mut world: Game, hidden: bool| {
+        if hidden {
+            world.spawn_test_unit("builder", 1, (17, 7));
+            assert!(!world.player_can_see(0, (17, 7)));
+        }
+        let uid = world.spawn_test_unit("archer", 0, home);
+        let mut view = world.player_decision_view(0);
+        assert_eq!(scouting_index(&view, 0, uid), 0);
+        assert!(view.player_unit_ids(1).is_empty());
+        let mut ai = BasicAi::new();
+        let posts = ai.build_patrol_posts(&view, 0, uid);
+        assert!(posts.len() >= 2);
+        assert!(ai.patrol_step(&mut view, 0, uid));
+        assert_eq!(view.units[&uid].pos, posts[0]);
+        (uid, view.units[&uid].pos)
+    };
+    let (first, a) = patrol(g.clone(), false);
+    let (second, b) = patrol(g, true);
+    assert_eq!(second, first + 1);
+    assert_eq!(a, b);
+}
+
+#[test]
+fn ffa_scouts_share_the_roster_and_other_profiles_keep_their_offsets() {
+    use crate::game::DuelTrades;
+    let mut g = Game::new_full(2, 24, 16, 32_883, 80, 0, false);
+    let i = g.player_unit_ids(0).len();
+    let a = g.spawn_test_unit("scout", 0, (8, 7));
+    g.spawn_test_unit("archer", 1, (18, 7));
+    let b = g.spawn_test_unit("scout", 0, (9, 7));
+    for profile in [None, Some(DuelTrades::Ppl), Some(DuelTrades::RoyalRumble)] {
+        g.duel_trades = profile;
+        assert_eq!(scouting_index(&g, 0, b), b as usize);
+    }
+    g.duel_trades = Some(DuelTrades::CplFfa);
+    assert_eq!(scouting_index(&g, 0, a), i);
+    assert_eq!(scouting_index(&g, 0, b), i + 1);
+    g.remove_unit(a);
+    assert_eq!(scouting_index(&g, 0, b), i);
+    Arc::make_mut(&mut g.host_observed).insert((8, 7));
+    assert_eq!(scouting_index(&g, 0, b), b as usize);
+}
+
 /// Classify every plot from the rules, without the neutral shortcut or
 /// either of the precomputed sets of places a hostile can reach.
 fn check_healing_targets(g: &Game, pid: usize, envelopes: Arc<AttackEnvelopes>) {

@@ -244,3 +244,83 @@ fn the_surge_window_is_bounded_by_the_horizon_and_the_clock() {
     assert_eq!(AdvancedAi::air_surge_missing_techs(&game, 0), 0);
     assert!(ai.air_surge_open(&game, 0));
 }
+
+#[test]
+fn cold_and_no_front_wars_do_not_bloat_non_domination_army_or_recovery() {
+    let (mut game, _capital, home) = empire_with_a_capital(71_106);
+    game.turn = 100;
+    let mut far_sites: Vec<Pos> = game
+        .map
+        .tiles
+        .iter()
+        .filter(|(position, tile)| {
+            game.wdist(**position, home) >= 15
+                && game.rules.is_passable(tile)
+                && !game.rules.is_water(tile)
+        })
+        .map(|(position, _)| *position)
+        .collect();
+    far_sites.sort_unstable();
+    let muster = far_sites[0];
+    game.found_city_for(1, muster, None);
+    for step in 0..4 {
+        game.spawn_test_unit("warrior", 0, anchor_at(&game, home, 1 + step));
+    }
+    for _ in 0..40 {
+        game.spawn_test_unit("warrior", 1, muster);
+    }
+
+    // A non-Domination planning seat in a cold war (no enemy military near
+    // home, no threatened city) keeps the shipped target without wartime bloat
+    // and stays out of empire-wide power-gap Recovery.
+    let mut religion = AdvancedAi::targeting(VictoryTarget::Religion);
+    religion.enable_army_target_weighs_the_enemy();
+    religion.enable_recovery_reads_the_war();
+    assert_eq!(
+        religion.enemy_weighted_army_target(&game, 0, 10),
+        10,
+        "cold war on non-Domination planning seat holds shipped target without bloat"
+    );
+    assert_ne!(
+        religion.assess(&game, 0).strategy,
+        GrandStrategy::Recovery,
+        "cold war with no visible enemy near home keeps Religion out of Recovery"
+    );
+
+    // Marking the rival as a no-front war (e.g. Culture Embargo war) removes
+    // its power entirely from enemy_weighted_army_target.
+    religion.culture_leader_war = Some(1);
+    assert_eq!(
+        religion.enemy_weighted_army_target(&game, 0, 10),
+        10,
+        "no-front war rival does not scale army target"
+    );
+    religion.culture_leader_war = None;
+
+    // Once an enemy military unit approaches within 10 tiles in vision, full
+    // wartime scaling and Recovery defense engage immediately (while solvent).
+    let near = anchor_at(&game, home, 5);
+    game.players[0].explored.insert(near);
+    game.spawn_test_unit("warrior", 1, near);
+    // Spawn a friendly scout nearby so `near` is inside live player vision.
+    game.spawn_test_unit("scout", 0, anchor_at(&game, home, 4));
+    game.players[0].gold_per_turn = 10.0;
+    assert_eq!(
+        religion.enemy_weighted_army_target(&game, 0, 10),
+        20,
+        "visible enemy near home restores full 2x wartime army ceiling when solvent"
+    );
+    assert_eq!(
+        religion.assess(&game, 0).strategy,
+        GrandStrategy::Recovery,
+        "visible outmatching enemy near home triggers Recovery immediately"
+    );
+
+    // Running a Gold deficit prevents enemy-weighted scaling past shipped floor.
+    game.players[0].gold_per_turn = -5.0;
+    assert_eq!(
+        religion.enemy_weighted_army_target(&game, 0, 10),
+        10,
+        "insolvent planning seat never inflates army target past shipped floor"
+    );
+}

@@ -119,22 +119,31 @@ impl AdvancedAi {
     /// The lane whose Monument claim this seat plays: Culture with
     /// `culture-seat-monuments` (or `-2`), Science with
     /// `science-seat-monuments`, or adaptive/Diplomatic with
-    /// `adaptive-and-diplomat-monuments`. `None` otherwise.
+    /// `adaptive-and-diplomat-monuments`. On large No-Barbarians planning
+    /// boards, every lane claims early Monuments so no seat lags the civic
+    /// tree (tier-2/3/4 Governments, Spy slots, and domestic tourists). `None`
+    /// otherwise.
     fn culture_monument_lane(&self, g: &Game) -> Option<MonumentClaimLane> {
-        if !(self.culture_seat_monuments
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        if !(large_nobarb
+            || self.culture_seat_monuments
             || self.science_seat_monuments
             || self.adaptive_and_diplomat_monuments)
         {
             return None;
         }
         match self.active_victory_target(g) {
-            Some(VictoryTarget::Culture) if self.culture_seat_monuments => {
+            Some(VictoryTarget::Culture) if self.culture_seat_monuments || large_nobarb => {
                 Some(MonumentClaimLane::Culture)
             }
-            Some(VictoryTarget::Science) if self.science_seat_monuments => {
+            Some(VictoryTarget::Science)
+                if self.science_seat_monuments
+                    || large_nobarb
+                    || (self.plays_planning_rules() && self.adaptive_and_diplomat_monuments) =>
+            {
                 Some(MonumentClaimLane::Science)
             }
-            _ if self.adaptive_or_diplomat_monument_active(g) => {
+            _ if self.adaptive_or_diplomat_monument_active(g) || large_nobarb => {
                 Some(MonumentClaimLane::AdaptiveOrDiplomat)
             }
             _ => None,
@@ -152,6 +161,7 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
         let science_like = matches!(
             self.culture_monument_lane(g)?,
             MonumentClaimLane::Science | MonumentClaimLane::AdaptiveOrDiplomat
@@ -166,7 +176,7 @@ impl AdvancedAi {
             || g.player_city_ids(pid).len() < min_cities
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-            || (science_like && Self::monument_city_under_arms(g, pid, city.pos))
+            || ((science_like || large_nobarb) && Self::monument_city_under_arms(g, pid, city.pos))
         {
             return None;
         }
@@ -225,7 +235,7 @@ impl AdvancedAi {
             MonumentClaimLane::Science | MonumentClaimLane::AdaptiveOrDiplomat
         );
         let at_major_war = g.at_war_with_a_major(pid);
-        if at_major_war && !science_like {
+        if at_major_war && !science_like && !self.large_no_barbarians_planning_game(g) {
             return;
         }
         for cid in g.player_city_ids(pid) {

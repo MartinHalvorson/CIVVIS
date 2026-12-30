@@ -214,3 +214,214 @@ fn spaceport_guard_training_stands_down_when_idle_spy_or_guard_exists_or_builder
     ai.claim_queue_for_spaceport_guard(&mut g, 0, &plan);
     assert_eq!(g.cities[&cities[HOME]].queue.first(), Some(&builder));
 }
+
+#[test]
+fn planning_space_denial_trains_spy_for_seen_rival_pad_and_respects_flags() {
+    let (mut g, mut ai, plan, cities, _) = board(&[]);
+    g.players[0]
+        .civics
+        .insert(crate::name!("diplomatic_service"));
+    g.players[0].civics.insert(crate::name!("nationalism"));
+    // Place an explored Spaceport in the rival's city.
+    let rival_pad = (15, 8);
+    spaceport(&mut g, cities[RIVAL], rival_pad);
+    g.players[0].explored.insert(rival_pad);
+    g.cities.get_mut(&cities[HOME]).unwrap().queue = vec![Item::Building {
+        building: crate::name!("monument"),
+    }];
+    g.cities.get_mut(&cities[PAD]).unwrap().queue = vec![Item::Project {
+        project: crate::name!("launch_moon_landing"),
+    }];
+
+    // Without any Spy-routing denial flag armed, bare controller stays silent.
+    assert_eq!(ai.planning_space_denial_spy_target(&g, 0, &plan), 0);
+    ai.claim_planning_space_denial_spy(&mut g, 0, &plan);
+    assert_eq!(
+        g.cities[&cities[HOME]].queue.first(),
+        Some(&Item::Building {
+            building: crate::name!("monument"),
+        })
+    );
+
+    // With `racer-keeps-the-spies` armed (as on Default and Live) and
+    // `science-denial-trains-spies` off, planning seat trains a denial Spy in
+    // HOME while leaving PAD's launch untouched, and holds it committed.
+    ai.enable_racer_keeps_the_spies();
+    assert!(ai.planning_space_denial_spy_target(&g, 0, &plan) >= 2);
+    ai.claim_planning_space_denial_spy(&mut g, 0, &plan);
+    let spy_item = Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    assert_eq!(g.cities[&cities[HOME]].queue.first(), Some(&spy_item));
+    assert_eq!(
+        g.cities[&cities[PAD]].queue.first(),
+        Some(&Item::Project {
+            project: crate::name!("launch_moon_landing"),
+        })
+    );
+    assert!(ai.denial_spy_queue_committed(&g, 0, cities[HOME], &plan, &spy_item));
+
+    // In Recovery, planning Spaceport-denial Spy training stands down.
+    let mut rec_plan = plan.clone();
+    rec_plan.strategy = GrandStrategy::Recovery;
+    assert_eq!(ai.planning_space_denial_spy_target(&g, 0, &rec_plan), 0);
+}
+
+#[test]
+fn planning_space_denial_skips_industrial_pre_pad_and_unlaunched_religion_rush() {
+    let (mut g, mut ai, plan, cities, _) = board(&[]);
+    g.players[0]
+        .civics
+        .insert(crate::name!("diplomatic_service"));
+    g.players[0].civics.insert(crate::name!("nationalism"));
+    ai.enable_racer_keeps_the_spies();
+    ai.enable_denial_spies_fill_every_slot_3();
+    for tech in [
+        "pottery",
+        "mining",
+        "writing",
+        "archery",
+        "irrigation",
+        "masonry",
+    ] {
+        g.players[1].techs.insert(Name::new(tech));
+    }
+
+    // Industrial era with no rival Spaceport or launch does not hijack queues
+    // even when denial-spies-fill-every-slot-3 is enabled.
+    g.world_era = 4;
+    assert_eq!(ai.planning_space_denial_spy_target(&g, 0, &plan), 0);
+
+    // Atomic era with a tech-leading rival trains at most one proactive Spy.
+    g.world_era = 6;
+    assert_eq!(ai.planning_space_denial_spy_target(&g, 0, &plan), 1);
+
+    // Religion seat skips Spaceport-denial Spy training until a rival actually
+    // completes a space launch, so it never derails a Religious Victory rush.
+    let rival_pad = (15, 8);
+    spaceport(&mut g, cities[RIVAL], rival_pad);
+    g.players[0].explored.insert(rival_pad);
+    let mut rel_ai = AdvancedAi::targeting(VictoryTarget::Religion);
+    rel_ai.enable_racer_keeps_the_spies();
+    let mut rel_plan = plan;
+    rel_plan.strategy = GrandStrategy::Religion;
+    assert_eq!(rel_ai.planning_space_denial_spy_target(&g, 0, &rel_plan), 0);
+
+    g.players[1]
+        .science_projects
+        .insert("launch_earth_satellite".to_string());
+    assert!(rel_ai.planning_space_denial_spy_target(&g, 0, &rel_plan) >= 2);
+}
+
+#[test]
+fn large_nobarb_guards_second_spaceport_with_three_spies_and_during_committed_recovery() {
+    let mut g = Game::new_full(6, 74, 46, 414_401, 300, 0, false);
+    g.barb_pid = None;
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.barb_camps.clear();
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.resource = None;
+        tile.hills = false;
+    }
+    let home = g.found_city_for(0, (3, 8), None);
+    let pad = g.found_city_for(0, (8, 8), None);
+    let rival = g.found_city_for(1, (14, 8), None);
+    let pad2 = g.found_city_for(0, (3, 14), None);
+    g.current = 0;
+    g.turn = 130;
+    g.record_contact(0, 1);
+    for cid in [home, pad, pad2, rival] {
+        g.players[0].explored.insert(g.cities[&cid].pos);
+    }
+    spaceport(&mut g, pad, (9, 8));
+    spaceport(&mut g, pad2, (4, 14));
+    let cities = [home, pad, rival];
+    let _ = [spy(&mut g, pad), spy(&mut g, home), spy(&mut g, home)];
+    g.cities.get_mut(&pad2).unwrap().queue = vec![Item::Project {
+        project: crate::name!("terrestrial_laser_station"),
+    }];
+    g.players[0]
+        .science_projects
+        .insert("exoplanet_expedition".to_string());
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    };
+
+    // 1. With 3 Spies and 2 pads on a large No-Barbarians board, a second Spy
+    //    is posted to the uncovered second Spaceport (never pulling the guard
+    //    already standing on PAD).
+    let racers = BTreeSet::new();
+    let post = ai
+        .spaceport_guard_post(&g, 0, &plan, &racers)
+        .expect("second Spaceport claims a second Counterspy at 3+ Spies");
+    assert_eq!(post.1, pad2);
+    assert_ne!(
+        g.spies[&post.0].city,
+        Some(cities[PAD]),
+        "must not pull the existing Counterspy off Spaceport #1"
+    );
+
+    // 2. Committed Space Race seat keeps guarding during Recovery turns.
+    let mut rec_plan = plan.clone();
+    rec_plan.strategy = GrandStrategy::Recovery;
+    assert_eq!(
+        ai.spaceport_guard_post(&g, 0, &rec_plan, &racers)
+            .map(|(_, city)| city),
+        Some(pad2)
+    );
+
+    // 3. When both pads hold a Spy at 3+ Spies, both spies run Counterspy in
+    //    `diplomacy::manage_spies` instead of the second leaving abroad.
+    let spy_ids: Vec<u32> = g.spies.keys().copied().collect();
+    g.spies.get_mut(&spy_ids[1]).unwrap().city = Some(pad2);
+    let mut dip_g = g.clone();
+    let mut dip_ai = ai.clone();
+    dip_ai.advanced_spies(&mut dip_g, 0, &rec_plan);
+    assert_eq!(
+        dip_g.spies[&spy_ids[0]]
+            .mission
+            .as_ref()
+            .map(|m| m.kind.as_str()),
+        Some("counterspy")
+    );
+    assert_eq!(
+        dip_g.spies[&spy_ids[1]]
+            .mission
+            .as_ref()
+            .map(|m| m.kind.as_str()),
+        Some("counterspy"),
+        "second Spaceport Counterspy stays on counterspy duty"
+    );
+
+    // 4. With only 2 Spies total, keep the 1-pad cap so offensive disruption is
+    //    not starved; Barbarian and frozen rivals keep the legacy 1-pad cap too.
+    let mut two_spy_g = g.clone();
+    two_spy_g.spies.remove(&spy_ids[2]);
+    two_spy_g.spies.get_mut(&spy_ids[1]).unwrap().city = Some(cities[HOME]);
+    assert_eq!(two_spy_g.spy_agents(0), 2);
+    assert_eq!(
+        ai.spaceport_guard_post(&two_spy_g, 0, &plan, &racers),
+        None,
+        "2 Spies keeps the 1-pad cap to preserve an offensive Spy"
+    );
+
+    let mut barb_g = g.clone();
+    barb_g.spies.get_mut(&spy_ids[1]).unwrap().city = Some(cities[HOME]);
+    barb_g.barb_pid = Some(99);
+    assert_eq!(ai.spaceport_guard_post(&barb_g, 0, &plan, &racers), None);
+
+    let mut frozen = ai;
+    frozen.set_rival_rules_frozen();
+    g.spies.get_mut(&spy_ids[1]).unwrap().city = Some(cities[HOME]);
+    assert_eq!(frozen.spaceport_guard_post(&g, 0, &plan, &racers), None);
+}

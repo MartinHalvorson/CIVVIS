@@ -7,8 +7,24 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>Civ AI Interpretability · CIVVIS.ai</title>
-<meta name="description" content="How a CIVVIS AI agent decides: deterministic written rules (not an LLM), every step of one turn in order, and how switching individual rules on or off affects wins.">
+<meta name="description" content="How CIVVIS AI decides: deterministic written rules (not an LLM), every step of one turn in order, and how toggling each rule affects wins.">
 <link rel="canonical" href="https://civvis.ai/charts/civ-ai-interpretability/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Civ AI Interpretability — How CIVVIS Decides",
+  "url": "https://civvis.ai/charts/civ-ai-interpretability/",
+  "description": "How CIVVIS AI decides using deterministic written rules (not an LLM): every step of a Civilization VI turn in order, grand strategy postures across a game, and win-rate impact of toggling each rule on or off.",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "author": {
+    "@type": "Organization",
+    "name": "CIVVIS.ai",
+    "url": "https://civvis.ai/home/"
+  }
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
   .reading .intro:not(.read) ~ *, .reading main:not(.read) ~ * { opacity: 0; }
@@ -74,6 +90,7 @@
   }
 
   * { box-sizing: border-box; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   html { background: var(--bg); scrollbar-gutter: stable; }
   body {
     min-width: 0;
@@ -390,6 +407,7 @@
   .site-menu {
     position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
     display: none; gap: 5px; width: max-content; min-width: 100%; padding: 7px;
+    overscroll-behavior: contain;
     border: 1px solid var(--border-strong); border-radius: 8px;
     background: linear-gradient(180deg, #1d2736 0%, #161e2b 100%);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -419,6 +437,13 @@
     .site-nav { gap: 8px 6px; }
     .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }
     .site-menu { gap: 8px; }
+    .utility-lists { padding: 0; }
+    .utility-lists li + li { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .utility-list { min-height: 36px; box-sizing: border-box; padding: 6px 8px; }
+  }
+  @media (pointer: coarse) and (min-width: 760px) {
+    .utility-lists { grid-auto-flow: column; }
+    .utility-lists li + li { border-top: 0; border-left: 1px solid rgba(255, 255, 255, 0.08); }
   }
 
   .intro { max-width: 860px; margin: 22px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.65; }
@@ -456,7 +481,7 @@
   .int-tile { min-width: 0; padding: 11px 13px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, transparent 50%), var(--panel-raised); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
   .int-tile b { display: block; color: #fff; font-size: clamp(20px, 2.6vw, 27px); font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .int-tile span { display: block; color: var(--text); font-size: 12.5px; font-weight: 600; }
-  .int-tile small { display: block; margin-top: 2px; color: var(--faint); font-size: 11.5px; line-height: 1.4; }
+  .int-tile small { display: block; margin-top: 2px; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
 
   /* One turn. The five kinds of step are the strip's key and its reading
      order at once: a card each, numbered, with how many steps are of it. */
@@ -473,7 +498,7 @@
   .int-kind-head i { width: 12px; height: 12px; border-radius: 3px; flex: none; }
   .int-kind-count { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .int-kind-count b { color: #fff; font-size: 17px; font-weight: 700; }
-  .int-kind-say { display: block; margin-top: 3px; color: var(--faint); font-size: 11.5px; line-height: 1.4; }
+  .int-kind-say { display: block; margin-top: 3px; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
   /* The strip: a square a step, in the order the turn takes them, wrapped
      like a line of text. Pointing at a kind's card leaves its steps lit. */
   .int-strip { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 12px; }
@@ -487,10 +512,12 @@
   .int-ends { display: flex; justify-content: space-between; margin: 4px 0 0; color: var(--faint); font-size: 11.5px; }
   .int-strip-note { max-width: 900px; margin: 8px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
   .int-strip-note code, .rank-sub code, .rank-note code, .int-kind-sub code { color: var(--text); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .int-steps { columns: 3 260px; column-gap: 22px; margin: 8px 0 0; padding-left: 34px; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .int-steps li { break-inside: avoid; padding: 1px 0; }
-  .int-steps li i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; }
-  .int-steps a { color: var(--text); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; text-decoration: none; overflow-wrap: anywhere; }
+  .int-steps { columns: 3 260px; column-gap: 24px; margin: 8px 0 0; padding: 0; list-style: none; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .int-steps li { display: grid; grid-template-columns: 28px 8px minmax(0, 1fr); gap: 6px; align-items: baseline; break-inside: avoid; padding: 2px 0; }
+  .int-steps li[hidden] { display: none; }
+  .int-steps li::before { content: attr(data-n); text-align: right; color: var(--faint); }
+  .int-steps li i { display: inline-block; width: 8px; height: 8px; margin-top: 4px; border-radius: 2px; align-self: start; }
+  .int-steps a { color: var(--text); font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; text-decoration: none; overflow-wrap: anywhere; }
   .int-steps a:hover, .int-steps a:focus-visible { color: var(--accent); text-decoration: underline; }
   .int-steps a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 
@@ -499,13 +526,12 @@
   .res-control { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .res-control[hidden] { display: none; }
   .res-control > span { color: var(--faint); font-size: 12px; }
-  .res-seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; background: rgba(16, 22, 31, 0.55); }
+  .res-seg { display: inline-flex; flex-wrap: wrap; gap: 1px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; background: var(--border-strong); }
   .res-seg button {
-    min-height: 28px; padding: 0 10px; border: 0; border-left: 1px solid var(--border-strong); white-space: nowrap;
-    background: transparent; color: var(--muted); font: 600 12.5px/1 var(--sans); cursor: pointer;
+    flex: 1 0 auto; min-height: 28px; padding: 0 10px; border: 0; white-space: nowrap;
+    background: #10161f; color: var(--muted); font: 600 12.5px/1 var(--sans); cursor: pointer;
     transition: background-color 120ms ease, color 120ms ease;
   }
-  .res-seg button:first-child { border-left: 0; }
   .res-seg button:hover { background: var(--panel-raised); color: #fff; }
   .res-seg button[aria-pressed="true"] { background: linear-gradient(180deg, var(--action-hover) 0%, var(--action-bg) 100%); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14); }
   .res-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -570,6 +596,8 @@
   .int-apart-figures b { color: #46c598; font-weight: 700; }
   .int-apart-figures em { color: #e2a43b; font-style: normal; font-weight: 700; }
   .int-more { min-height: 28px; margin: 8px 0 0; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--panel-raised); color: var(--accent); font: 600 12px/1 var(--sans); cursor: pointer; }
+  .int-more:hover, .int-more:focus-visible { border-color: var(--accent); color: #fff; }
+  .int-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .int-more[hidden] { display: none; }
   .int-subject.is-unclear .int-subject-range { background: var(--muted); opacity: 0.4; }
   .int-subject.is-unclear .int-subject-dot { border-color: var(--muted); background: var(--panel); }
@@ -584,11 +612,12 @@
   }
   @media (max-width: 759px) {
     .int-subject, .int-subject-scale { grid-template-columns: minmax(0, 1fr) auto; }
-    .int-subject { padding-top: 5px; padding-bottom: 3px; }
+    .int-subject { row-gap: 4px; padding-top: 5px; padding-bottom: 5px; }
     .int-subject-track { grid-column: 1 / -1; grid-row: 2; height: 17px; align-self: auto; }
     .int-subject > small, .int-subject-scale > :nth-child(1), .int-subject-scale > :nth-child(n + 3) { display: none; }
     .int-subject-scale > span:nth-child(2) { grid-column: 1 / -1; }
     .int-apart, .int-aparts .int-subject-scale, .int-aparts.is-three .int-apart, .int-aparts.is-three .int-subject-scale { grid-template-columns: minmax(0, 1fr) auto; }
+    .int-apart { row-gap: 6px; padding-top: 8px; padding-bottom: 8px; }
     .int-aparts.is-three .int-apart-figures { font-size: 11.5px; }
   }
   .int-margin { margin-left: 5px; color: var(--faint); font-size: 11.5px; }
@@ -666,6 +695,7 @@
   }
   .res-details { margin-top: 10px; }
   .res-details summary { color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .res-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
   .int-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 26px; margin-top: 6px; }
   @media (max-width: 899px) { .int-lists { grid-template-columns: minmax(0, 1fr); } }
   /* A phone has no room for a rule's words beside its figures: the rule
@@ -687,6 +717,12 @@
   }
   .int-search::placeholder { color: var(--faint); }
   .int-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .int-tool-btn {
+    min-height: 28px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    background: var(--panel-raised); color: var(--accent); font: 600 12px/1 var(--sans); cursor: pointer;
+  }
+  .int-tool-btn:hover { color: #fff; border-color: var(--accent); }
+  .int-tool-btn:focus-visible { color: #fff; border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; }
   .int-tools-meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
   /* One tooltip for every chart: the value first, then what it is. */
@@ -732,7 +768,10 @@
   }
   .site-foot p { margin: 0; padding: 12px 0 36px; border-top: 1px solid rgba(102, 192, 244, 0.08); color: var(--faint); font-size: 12px; line-height: 1.55; }
   @media (pointer: coarse) {
-    .fine > summary, .res-details summary { padding: 7px 0; }
+    .fine > summary, .res-details summary { padding: 9px 0; }
+    .res-seg button, .int-search, .int-subject, .int-tool-btn { min-height: 36px; box-sizing: border-box; }
+    .int-more, .int-aim, .foot-link { min-height: 36px; }
+    .int-cta, .int-steps a { display: inline-flex; align-items: center; min-height: 36px; }
   }
 </style>
 </head>
@@ -786,12 +825,20 @@
         const fit = () => {
           const menu = folder.lastElementChild;
           menu.style.left = "";
+          menu.style.maxHeight = "";
+          menu.style.overflowY = "";
           const past = menu.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
           const room = folder.getBoundingClientRect().left - 8;
           if (past > 0) menu.style.left = `${-Math.ceil(Math.min(past, Math.max(room, 0)))}px`;
+          const below = window.innerHeight - menu.getBoundingClientRect().top - 10;
+          if (below > 120 && menu.scrollHeight > below) {
+            menu.style.maxHeight = `${Math.floor(below)}px`;
+            menu.style.overflowY = "auto";
+          }
         };
         folder.addEventListener("pointerenter", fit);
         folder.addEventListener("focusin", fit);
+        window.addEventListener("resize", () => { if (folder.classList.contains("is-open")) fit(); });
         folder.firstElementChild.addEventListener("click", (event) => {
           if (matchMedia("(hover: hover)").matches || folder.classList.contains("is-open")) return;
           event.preventDefault();
@@ -800,6 +847,11 @@
         });
         document.addEventListener("click", (event) => {
           if (!folder.contains(event.target)) folder.classList.remove("is-open");
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !folder.classList.contains("is-open")) return;
+          folder.classList.remove("is-open");
+          if (folder.contains(document.activeElement)) document.activeElement.blur();
         });
         folder.addEventListener("keydown", (event) => {
           if (event.key !== "Escape") return;
@@ -832,7 +884,7 @@
       </div>
       <!-- The home page's own form, opened by its name: it needs no GitHub
            account, and this page needs no script for it. -->
-      <a class="utility-link" href="../../home/#report">
+      <a class="utility-link" href="../../home/#report" title="File a feature idea or bug report directly — no GitHub account required">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2C6.5 2 2 5.9 2 10.7c0 2.8 1.5 5.3 3.9 6.9L5 22l4.6-2.4c.8.2 1.6.3 2.4.3 5.5 0 10-3.9 10-8.7S17.5 2 12 2zm-1 4.5h2v6h-2v-6zm0 7.5h2v2h-2v-2z"/></svg>
         Suggest Feature / Report Issue
       </a>
@@ -877,11 +929,11 @@
         <ol class="int-kinds" id="int-kinds" aria-label="The five kinds of step, in the order a turn reaches them"></ol>
         <div class="int-strip" id="int-strip" role="img"></div>
         <details class="res-details">
-          <summary>Every step as a list</summary>
+          <summary title="Expand the full ordered list of every decision step executed during one AI turn">Every step as a list</summary>
           <div class="int-tools" id="int-steps-tools"></div>
           <ol class="int-steps" id="int-steps"></ol>
         </details>
-        <details class="fine">
+        <details class="fine" title="Read how each turn step is categorized and ordered from the source code">
           <summary>How it is counted</summary>
           <p class="int-strip-note">
             A step is sorted by what its name says it does: one named <code>claim_&#8230;</code> asks for a city&#8217;s queue,
@@ -891,7 +943,7 @@
         </details>
         <div class="rank-note">
           <p>
-            <a href="https://civvis.ai/github/blob/main/src/ai/advanced.rs" target="_blank" rel="noreferrer">The turn in the source</a> ·
+            <a href="https://civvis.ai/github/blob/main/src/ai/advanced/empire_turn.rs" target="_blank" rel="noreferrer">The turn in the source</a> ·
             <a href="https://civvis.ai/github/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noreferrer">How the simulator and its agents are laid out</a> ·
             <a href="../../debugger">Watch it decide, turn by turn, in the AI Debugger</a> ·
             <a href="../../battle-civvis-ai-in-civ-6/">Battle this AI in Civ VI (free Steam mod)</a>
@@ -914,7 +966,7 @@
             <div class="res-seg" id="int-rules"></div>
           </div>
         </div>
-        <p class="res-counted" id="int-counted"></p>
+        <p class="res-counted" id="int-counted" aria-live="polite"></p>
         <div class="int-pair">
           <div class="res-kind">
             <h3 class="res-kind-title">What the turn is for</h3>
@@ -937,10 +989,10 @@
           <ul class="res-legend" id="int-aims-key" aria-label="Victories"></ul>
           <div class="int-aims" id="int-aims"></div>
           <details class="res-details">
-            <summary>The same as a table</summary>
+            <summary title="Open the table comparing each target victory&#8217;s win rate and 95% confidence interval">The same as a table</summary>
             <div class="res-scroll">
               <table class="rank-table" id="int-aims-table">
-                <thead><tr><th scope="col">Aiming for</th><th scope="col">Players</th><th scope="col">Won</th><th scope="col">Win rate</th><th scope="col">95% range</th></tr></thead>
+                <thead><tr><th scope="col" title="Victory path the AI seat committed to pursuing">Aiming for</th><th scope="col" title="Number of AI seats in this tournament batch that targeted this victory">Players</th><th scope="col" title="How many of those seats won the game">Won</th><th scope="col" title="Share of seats that won (equal-odds par in a 6-player match is 16.7%)">Win rate</th><th scope="col" title="95% statistical confidence interval around the observed win rate">95% range</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -953,12 +1005,12 @@
           <ul class="res-legend" id="int-smalls-key" aria-label="What the player aims for"></ul>
           <div class="int-smalls" id="int-smalls"></div>
         </div>
-        <details class="fine">
+        <details class="fine" title="Read the self-play tournament settings and how AI postures are tracked">
           <summary>How it is counted</summary>
           <p class="rank-note" id="int-plans-note"></p>
           <p class="rank-note">
             One tournament batch of self-play: six players a game, a Continents map, Online speed, 250 turns.
-            A player aims for one of the six victories, told which or left to choose. Some are told to build up Production first, then play for Science.
+            A player aims for one of the six victories, told which or left to choose. Some (HammerTime) build up Production first, then commit to an open victory (most often Science).
             Six players share a game, so an even share of the wins is one in six.
           </p>
         </details>
@@ -966,7 +1018,8 @@
           <p>
             <a href="https://civvis.ai/github/blob/main/data/interpretability/self_play_plans.json" target="_blank" rel="noreferrer">The counts</a> ·
             <a href="https://civvis.ai/github/blob/main/src/ai/advanced/victory_portfolio.rs" target="_blank" rel="noreferrer">How the AI forecasts its victory</a> ·
-            <a href="../win-analytics/">Who wins, how and when: Win Analytics</a>
+            <a href="../win-analytics/">Who wins, how and when: Win Analytics</a> ·
+            <a href="../../battle-civvis-ai-in-civ-6/#strategies">Meet all 8 AI strategies</a>
           </p>
         </div>
       </section>
@@ -993,7 +1046,7 @@
           <div class="res-plot" id="int-genes-plot"></div>
           <div class="res-scroll" id="int-genes-matches" hidden>
             <table class="rank-table int-rules" id="int-genes-filtered">
-              <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it helps</th><th scope="col">On now</th></tr></thead>
+              <thead><tr><th scope="col" title="Individual deterministic AI rule (“gene”) tested by toggling it on vs. off">Rule</th><th scope="col" title="Change in win rate (in percentage points) when this rule is turned on versus off; positive means more wins">Win-rate points</th><th scope="col" title="Statistical confidence that this rule truly adds wins rather than random noise">Sure it helps</th><th scope="col" title="Whether this rule is currently enabled by default in CIVVIS">On now</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -1004,7 +1057,7 @@
             <p class="int-kind-sub" id="int-genes-best-say"></p>
             <div class="res-scroll">
               <table class="rank-table int-rules" id="int-genes-best">
-                <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it helps</th><th scope="col">On now</th></tr></thead>
+                <thead><tr><th scope="col" title="Individual deterministic AI rule (“gene”) tested by toggling it on vs. off">Rule</th><th scope="col" title="Win-rate gain (in percentage points) with this rule switched on versus off">Win-rate points</th><th scope="col" title="Statistical confidence that this rule truly helps CIVVIS win">Sure it helps</th><th scope="col" title="Whether this rule is currently enabled by default in CIVVIS">On now</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -1014,7 +1067,7 @@
             <p class="int-kind-sub" id="int-genes-worst-say"></p>
             <div class="res-scroll">
               <table class="rank-table int-rules" id="int-genes-worst">
-                <thead><tr><th scope="col">Rule</th><th scope="col">Win-rate points</th><th scope="col">Sure it hurts</th><th scope="col">On now</th></tr></thead>
+                <thead><tr><th scope="col" title="Individual deterministic AI rule (“gene”) tested by toggling it on vs. off">Rule</th><th scope="col" title="Win-rate loss (in percentage points) with this rule switched on versus off">Win-rate points</th><th scope="col" title="Statistical confidence that this rule truly reduces wins rather than random noise">Sure it hurts</th><th scope="col" title="Whether this rule is currently enabled by default in CIVVIS (hurtful rules are normally kept off)">On now</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -1028,10 +1081,10 @@
           <div class="int-aparts" id="int-apart"></div>
           <button type="button" class="int-more" id="int-apart-more" hidden></button>
         </div>
-        <details class="fine">
+        <details class="fine" title="Read how rule win-rate effects, 95% confidence margins, and tournament randomization work">
           <summary>How it is counted</summary>
           <p class="rank-note">
-            The difference is in percentage points of win rate over the newest 200,000 games, and ± is its 95% range (wider where batches disagree). For a single victory-rules filter it uses the last week&#8217;s batches, weighted by their precision. <span id="int-genes-bar"></span> Because active rules were selected partly from these same games, a rule that barely clears zero may have a smaller true effect. Each group&#8217;s score is the unweighted average across all its current rules (both on and off; removed rules are excluded). The latest three batches propose turning rules on or off whenever the evidence clears a 95% margin. A helpful rule can still be off if another version is active or it is held off by hand; rules that hurt wins stay listed while switched off as a record of what was tried. In a tournament each player gets a random mix: default-on rules are active for about three players in four, and other rules for about one in four. These games pit six CIVVIS AIs against each other at Prince with no bonuses, whereas real Civ VI games pit one CIVVIS AI against five Firaxis AIs (often at Deity), so a rule that wins here may not win there.
+            The difference is in percentage points of win rate over the newest 200,000 games, and ± is its 95% range (wider where batches disagree). For a single victory-rules filter it uses the last week&#8217;s batches, weighted by their precision. <span id="int-genes-bar"></span> Because active rules were selected partly from these same games, a rule that barely clears zero may have a smaller true effect. Each group&#8217;s score is the unweighted average across all its current rules (both on and off; removed rules are excluded). The latest three batches propose turning rules on or off whenever the evidence clears a 95% margin. A helpful rule can still be off if another version is active or it is held off by hand; rules that hurt wins stay listed while switched off as a record of what was tried. In a tournament each player gets a random mix: default-on rules are active for about three players in four, and other rules for about one in four. These games pit CIVVIS AIs against each other at Prince with no bonuses (six-player standard games, plus ten-player CPL (Civilization Players League) free-for-alls since Dec 29, 2026, adjusted for table size), whereas real Civ VI games pit one CIVVIS AI against five Firaxis AIs (often at Deity), so a rule that wins here may not win there.
           </p>
         </details>
         <div class="rank-note">
@@ -1142,7 +1195,7 @@
     if (turn) tiles.push([fmt(turn.steps.length), "steps in a turn", "the same order, every turn"]);
     if (genes) tiles.push([fmt(genes.rows.length), "rules", "each can be switched on or off"]);
     if (genes) tiles.push([fmt(genes.on), "rules switched on", "the best combination tested so far"]);
-    if (genes && genes.seats) tiles.push([fmt(genes.seats), "AI players in the largest test of a rule", "six in each self-play game, at Prince"]);
+    if (genes && genes.seats) tiles.push([fmt(genes.seats), "AI players in the largest test of a rule", "in Prince self-play games (no bonuses)"]);
     for (const [figure, name, say] of tiles) {
       const tile = el("div", "int-tile");
       tile.append(el("b", "", figure), el("span", "", name), el("small", "", say));
@@ -1191,8 +1244,14 @@
         if (stepsBuilt) return;
         stepsBuilt = true;
         const frag = document.createDocumentFragment();
-        steps.forEach((step) => {
-          const item = el("li"), link = el("a", "", step[0]);
+        steps.forEach((step, i) => {
+          const item = el("li"), link = el("a");
+          item.dataset.n = (i + 1) + ".";
+          const parts = String(step[0]).split("_");
+          parts.forEach((part, idx) => {
+            link.append(idx < parts.length - 1 ? part + "_" : part);
+            if (idx < parts.length - 1) link.append(el("wbr"));
+          });
           if (PATH.test(String(step[1]))) { link.href = REPO + "src/ai/" + step[1]; link.target = "_blank"; link.rel = "noreferrer"; }
           item.append(el("i", "k-" + step[2]), link);
           frag.append(item);
@@ -1212,6 +1271,7 @@
       stepSearch.placeholder = "Filter " + fmt(steps.length) + " steps…";
       stepSearch.setAttribute("aria-label", "Filter turn steps by name or file");
       const stepMeta = el("span", "int-tools-meta", fmt(steps.length) + " shown");
+      stepMeta.setAttribute("aria-live", "polite");
       stepSearch.addEventListener("input", () => {
         buildStepsList();
         const q = stepSearch.value.trim().toLowerCase();
@@ -1253,6 +1313,17 @@
     const VICTORY = { science: "Science", culture: "Culture", diplomatic: "Diplomatic", religious: "Religious", domination: "Domination", score: "Score" };
     const AIMS = ["civvis", "science", "culture", "diplomatic", "religious", "domination", "score", "production"];
     const AIM = { all: "Every player", civvis: "Its own choice", science: "Science", culture: "Culture", diplomatic: "Diplomatic", religious: "Religious", domination: "Domination", score: "Score", production: "Production" };
+    const AIM_TIPS = {
+      all: "All CIVVIS seats in the batch across every strategy.",
+      civvis: "JackOfAllTrades / ForwardSettle — chooses the most open victory path dynamically.",
+      science: "MoonshotMaven — prioritizes Campuses, industry, and Spaceports.",
+      culture: "CultureShock — builds Theater Squares and Great Works to push Tourism.",
+      diplomatic: "SwingVote — courts city-states, banks Favor, and contests World Congress.",
+      religious: "LeapOfFaith — races for a Great Prophet and sends coordinated Apostle waves.",
+      domination: "SiegeTheDay — builds a combined field army and late air power for capitals.",
+      score: "Pushes empire score (cities, population, districts, wonders) to the turn limit.",
+      production: "HammerTime — builds an Industrial Zone core first, then commits to an open victory.",
+    };
     // The sets of victories a batch's games are dealt, by what is off.
     const RULES = { none: "Every victory", diplomatic: "Diplomatic off", "diplomatic+religious": "Diplomatic and Religious off" };
     const MEASURE = { cities: "Cities", science: "Science a turn", culture: "Culture a turn", military: "Military strength" };
@@ -1288,6 +1359,7 @@
         const button = el("button", "", AIM[a]);
         button.type = "button";
         button.dataset.target = a;
+        if (AIM_TIPS[a]) button.title = AIM_TIPS[a];
         seg.append(button);
       }
       for (const list of ["int-posture-key", "int-through-key"]) {
@@ -1527,10 +1599,16 @@
       const ringed = el("li");
       if (past) ringed.append(el("i", "int-was-key"), "The games begun " + day(past.began));
       $("int-aims-key").append(ringed);
+      const RULE_TIPS = {
+        none: "Games where every Civilization VI victory condition is enabled",
+        diplomatic: "Games with Diplomatic victory turned off (so Diplomatic seats pivot toward Science or other open victories)",
+        "diplomatic+religious": "Games with both Diplomatic and Religious victories turned off (mainly Science, Culture, and Domination races)",
+      };
       for (const r of rules) {
         const button = el("button", "", RULES[r]);
         button.type = "button";
         button.dataset.rule = r;
+        if (RULE_TIPS[r]) button.title = RULE_TIPS[r];
         $("int-rules").append(button);
       }
       $("int-rules-control").hidden = rules.length < 2;
@@ -1936,10 +2014,17 @@
       statusSeg.setAttribute("aria-label", "Show rules that are on, or off");
       const statusChoices = [["all", "All"], ["on", "On"], ["off", "Off"]];
       if (SETS.length > 1 && pooled.some((r) => turns(prices.get(r[0])))) statusChoices.push(["conflict", "Depends on the victories"]);
+      const STATUS_TIPS = {
+        all: "Show all tested AI rules (both enabled and disabled)",
+        on: "Show only AI rules currently enabled by default in CIVVIS",
+        off: "Show only AI rules currently turned off by default",
+        conflict: "Show AI rules that help under one victory ruleset but hurt under another",
+      };
       for (const [id, label] of statusChoices) {
         const b = el("button", "", label);
         b.type = "button";
         b.dataset.status = id;
+        if (STATUS_TIPS[id]) b.title = STATUS_TIPS[id];
         b.setAttribute("aria-pressed", String(gState.status === id));
         statusSeg.append(b);
       }
@@ -1948,17 +2033,23 @@
       gSearch.placeholder = "Search " + fmt(rows.length) + " rules…";
       gSearch.setAttribute("aria-label", "Search rules by name or description");
       const gSort = el("select", "int-search");
+      gSort.title = "Choose how to order matching rules";
       gSort.setAttribute("aria-label", "Sort matching rules");
       for (const [val, label] of [["pos", "Most positive"], ["neg", "Most negative"], ["abs", "Largest either way"], ["cert", "Most certain"], ["az", "A–Z"]]) {
         const opt = el("option", "", label);
         opt.value = val;
         gSort.append(opt);
       }
-      const gMoreBtn = el("button", "res-seg-btn", "");
+      const gMoreBtn = el("button", "int-tool-btn", "");
       gMoreBtn.type = "button";
+      gMoreBtn.title = "Expand or collapse the full list of matching rules";
       gMoreBtn.hidden = true;
-      gMoreBtn.style.cssText = "min-height:28px;padding:0 10px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--accent);font:600 12px/1 var(--sans);cursor:pointer;";
+      const gResetBtn = el("button", "int-tool-btn", "Reset filters");
+      gResetBtn.type = "button";
+      gResetBtn.title = "Clear all rule status, topic, and keyword filters";
+      gResetBtn.hidden = true;
       const gMeta = el("span", "int-tools-meta", "");
+      gMeta.setAttribute("aria-live", "polite");
       let genePlotCache = null;
       const updateGeneFilter = () => {
         const active = rows.filter(matchesRow);
@@ -1971,12 +2062,13 @@
         const limit = gState.showAll ? sorted.length : 40;
         const shown = sorted.slice(0, limit);
         gMeta.textContent = filtering
-          ? (sorted.length > shown.length ? "Showing " + fmt(shown.length) + " of " + fmt(sorted.length) + " matching" : fmt(sorted.length) + " of " + fmt(rows.length) + " rules")
+          ? (!sorted.length ? "No rules match these filters." : sorted.length > shown.length ? "Showing " + fmt(shown.length) + " of " + fmt(sorted.length) + " matching" : fmt(sorted.length) + " of " + fmt(rows.length) + " rules")
           : "";
-        if (gState.subject >= 0) gMeta.textContent += " · " + genes.subjects[gState.subject];
-        else if (gState.subject === -2) gMeta.textContent += " · Other";
+        if (sorted.length && gState.subject >= 0) gMeta.textContent += " · " + genes.subjects[gState.subject];
+        else if (sorted.length && gState.subject === -2) gMeta.textContent += " · Other";
         gMoreBtn.hidden = !filtering || sorted.length <= 40;
         if (!gMoreBtn.hidden) gMoreBtn.textContent = gState.showAll ? "Show top 40" : "Show all " + fmt(sorted.length);
+        gResetBtn.hidden = !filtering;
         const matchBox = $("int-genes-matches");
         matchBox.hidden = !filtering || !sorted.length;
         if (filtering && sorted.length) table("int-genes-filtered", shown, gState.sort === "neg");
@@ -2006,7 +2098,17 @@
       gSearch.addEventListener("input", () => { gState.query = gSearch.value.trim().toLowerCase(); gState.showAll = false; updateGeneFilter(); });
       gSort.addEventListener("change", () => { gState.sort = gSort.value; updateGeneFilter(); });
       gMoreBtn.addEventListener("click", () => { gState.showAll = !gState.showAll; updateGeneFilter(); });
-      gTools.append(statusSeg, gSearch, gSort, gMoreBtn, gMeta);
+      gResetBtn.addEventListener("click", () => {
+        gState.status = "all";
+        gState.subject = -1;
+        gState.query = "";
+        gState.showAll = false;
+        gSearch.value = "";
+        for (const x of statusSeg.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x.dataset.status === "all"));
+        for (const x of $("int-subjects").querySelectorAll("button")) x.setAttribute("aria-pressed", "false");
+        updateGeneFilter();
+      });
+      gTools.append(statusSeg, gSearch, gSort, gMoreBtn, gResetBtn, gMeta);
       // What a kind of rule is worth: the plain average of its rules, with an
       // empirical random-effects SE that accounts for between-rule spread
       // rather than treating diverse rules as draws from one point value.

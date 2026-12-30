@@ -7,7 +7,7 @@ as well as fetch one. Versions 5 to 8 went up this way. Nothing here signs in, a
 password, makes a new item or changes who can see one.
 
     python3 tools/civ6_control/workshop.py vdf OUT --item 3859997201 --public-beta --note "Version 9. ..."
-    python3 tools/civ6_control/workshop.py verify OUT/content --play --after THE_LIVE_BUILD
+    python3 tools/civ6_control/workshop.py verify OUT/content --play --after THE_LIVE_BUILD/content > OUT/games.json
     python3 tools/workshop_trial.py OUT/content --map-size MAPSIZE_HUGE --turns 5 --clock 1 --live-rules --reload --check-handoffs > OUT/handoffs.json
     python3 tools/civ6_control/workshop_upload.py site OUT --build ID      # compares the site, without Steam
     python3 tools/civ6_control/workshop_upload.py check OUT --build ID     # asks Steam, changes nothing
@@ -21,7 +21,8 @@ An upload stops before it sends anything if
 
 * the game and strategy sources, roster, settings or deals differ from the stamped site build;
 * the files are not that build, or are not a newer version than Steam's copy on this computer;
-* the packaged single-player handoffs fail their Lua 5.1 privacy and restoration checks;
+* packaged Lua fails the Single Player handoff, diplomacy, policy or camp guard checks;
+* OUT/games.json does not show these files going on with saves of the version players have now;
 * the item belongs to another account, is not public, or has another title;
 * Civ VI is open or reserved (Steam counts this session as the game running);
 * this build was sent before: `OUT/upload-ID.json` says when. If a session ends without an
@@ -47,6 +48,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import civ6_env as env  # noqa: E402
 from civ6_control import gamelock, rivals, solo, steam_workshop  # noqa: E402
+from civ6_embedded_orders import lua_command  # noqa: E402
 
 SITE = "https://www.civvis.ai/civvis.wasm"
 PARITY = Path(__file__).resolve().parents[1] / "workshop_parity.mjs"
@@ -162,10 +164,11 @@ def site_parity(new: dict, wasm: Path | None = None) -> dict:
 
 
 def check_handoffs(new: dict) -> None:
-    """Exercise the staged scripts, including the notification panel import."""
+    """Exercise the scripts and agent code that the subscriber will receive."""
     root = ET.fromstring(new["files"][rivals.MANIFEST])
     registered = {node.text for node in root.findall("Files/File")}
     imports = [("ImportFiles", name) for name in solo.PANELS]
+    imports.extend(("ImportFiles", f"{name}.lua") for name in (solo.ADAPTER, solo.BODY))
     for action, name in [*imports, ("AddGameplayScripts", "CivvisSolo.lua"),
                          ("AddUserInterfaces", "CivvisSoloMark.xml")]:
         actions = root.findall(f"InGameActions/{action}")
@@ -174,24 +177,54 @@ def check_handoffs(new: dict) -> None:
                 f"missing handoff registration for {name}")
     require("CivvisSoloMark.lua" in registered, "missing handoff controller")
     content = new["stage"] / "content"
-    test = Path(__file__).resolve().parent / "mod" / "solo_seat_test.lua"
-    require(contents(content) == new["files"], "the files changed before the handoff test")
+    tests = Path(__file__).resolve().parent / "mod"
+    lua = lua_command()
+    for label, script, args, marker in (
+        ("handoff", "solo_seat_test.lua", ["--handoff"], b"solo_seat_test: packaged handoffs ok"),
+        ("policy", "policy_deck_repair_test.lua", ["--staged"], b"policy_deck_repair_test: packaged policies ok"),
+        ("clan", "solo_clans_test.lua", [], b"Clan defender, raid, scout, conversion, mode and seat checks passed"),
+    ):
+        require(contents(content) == new["files"], f"the files changed before the {label} test")
+        try:
+            # Lua fixtures find their siblings by splitting arg[0] on "/".
+            result = subprocess.run([lua, (tests / script).as_posix(), *args, content.as_posix()], check=True,
+                                    capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError) as error:
+            detail = getattr(error, "stderr", None)
+            reason = detail.decode(errors="replace").strip() if detail else str(error)
+            raise Refused(f"packaged {label} test failed: {reason}") from error
+        # The policy fixture prints the host's decision log before its verdict.
+        output = result.stdout.strip()
+        if label == "policy":
+            output = output.rpartition(b"\n")[2]
+        require(output == marker, f"packaged {label} test did not finish")
+    require(contents(content) == new["files"], "the files changed during the controller tests")
+
+
+def file_hashes(new: dict) -> dict[str, str]:
+    return {name: hashlib.sha256(body.encode()).hexdigest() for name, body in new["files"].items()}
+
+
+def checked_saves(new: dict, live_build: str) -> str:
+    """Steam changes the mod in the middle of a campaign: these exact files must have gone on with saves of the
+    version that players have now, and not only with those of some earlier release."""
     try:
-        result = subprocess.run(["lua5.1", test, "--handoff", content], check=True,
-                                capture_output=True, timeout=30)
-    except (OSError, subprocess.SubprocessError) as error:
-        detail = getattr(error, "stderr", None)
-        reason = detail.decode(errors="replace").strip() if detail else str(error)
-        raise Refused(f"packaged handoff test failed: {reason}") from error
-    require(result.stdout.strip() == b"solo_seat_test: packaged handoffs ok",
-            "packaged handoff test did not finish")
-    require(contents(content) == new["files"], "the files changed during the handoff test")
+        body = (new["stage"] / "games.json").read_bytes()
+        found = json.loads(body)
+        played = found["played"]
+        tested, older = found["payload_sha256"], played["older_build"]
+        counts = [played[key] for key in ("games", "older_saves", "restored_strategies")]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise Refused("need games.json from workshop.py verify OUT/content --play --after THE_LIVE_BUILD/content") from error
+    require(tested == file_hashes(new), "games.json is about other files than these")
+    require(older == live_build, f"games.json went on with saves of build {older}, and players have {live_build}")
+    require(all(type(count) is int and count > 0 for count in counts), "games.json shows no save of the live version")
+    return hashlib.sha256(body).hexdigest()
 
 
 def checked_trial(new: dict) -> str:
     """Bind the fresh game and reload to the exact files Steam would send."""
-    hashes = {k: hashlib.sha256(v.encode()).hexdigest() for k, v in new["files"].items()}
-    payload = json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()
+    payload = json.dumps(file_hashes(new), sort_keys=True, separators=(",", ":")).encode()
     digest = hashlib.sha256(payload).hexdigest()
     try:
         body = (new["stage"] / "handoffs.json").read_bytes()
@@ -211,12 +244,14 @@ def checked_trial(new: dict) -> str:
         seats = game.get("seats")
         require(isinstance(seats, list) and seats and seats == trial["seats"] == proof.get("seats")
                 and proof.get("yields") is yields and proof.get("same_frame") is True
-                and type(game.get("turns")) is int and type(proof.get("restored")) is int
-                and game["turns"] == proof["restored"] >= len(seats),
+                and all(type(n) is int and n >= 0
+                        for n in (game.get("turns"), proof.get("restored"), proof.get("without_switch")))
+                and game["turns"] == proof["restored"] + proof["without_switch"] >= len(seats),
                 "incomplete handoff coverage")
         if trace:
             require(game["turns"] == trial["turns"] and proof.get("normal_playback") is True
                     and type(proof.get("mixer_writes")) is int and proof["mixer_writes"] == 0
+                    and type(proof.get("production_closes")) is int and proof["production_closes"] == 0
                     and type(proof.get("checked_frames")) is int and proof["checked_frames"] >= len(seats),
                     "incomplete handoff mixer coverage")
     return hashlib.sha256(body).hexdigest()
@@ -484,15 +519,15 @@ def upload(client, new: dict, *, live_copy: Path | None = None) -> dict:
     checked_site(new, proof)
     check_handoffs(new)
     trial = checked_trial(new)
+    saves = checked_saves(new, rivals.build_id(before))
     require(contents(new["stage"] / "content") == new["files"], "the files changed before submission")
     note = receipt(new)
     try:
         with note.open("x", encoding="utf-8") as out:
             json.dump({**report(new, live), "parity": proof, "handoffs_sha256": trial,
-                       "replaces": rivals.build_id(before),
+                       "games_sha256": saves, "replaces": rivals.build_id(before),
                        "started": int(time.time()),
-                       "sha256": {name: hashlib.sha256(body.encode()).hexdigest()
-                                  for name, body in new["files"].items()}}, out, indent=2)
+                       "sha256": file_hashes(new)}, out, indent=2)
     except FileExistsError:
         raise Refused(f"{note} says this build was sent already") from None
     answer = client.update(new["stage"] / "content", new["description"], new["note"])

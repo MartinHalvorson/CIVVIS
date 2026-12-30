@@ -53,8 +53,10 @@ review flags visible and withhold affected pairs from the score.
 
 | CIVVIS game | What it runs | Difference from Premier League 4v4 |
 |---|---|---|
-| [Standard AI self-play](../src/bin/gene_screen.rs) | Six independent players on Small Continents, nine city-states, Online speed, all six victories, Deity barbarians | A fixed FFA benchmark. Changing its rules would break comparisons with past results. |
+| [AI self-play tournament](GENE_SCREEN.md#-two-tables-70-cpl-free-for-all-30-standard-operator-2026-12-29), 70% of games | Ten independent players on a Large league map under CPL practice rules and FFA trade terms, 15 city-states, simultaneous turns, no barbarians | Every seat for itself: no teams, draft or timer. |
+| [AI self-play tournament](../src/bin/gene_screen.rs), 30% of games | Six independent players on Small Continents, nine city-states, Online speed, all six victories, Deity barbarians | The fixed FFA benchmark every batch before 2026-12-29 played alone. |
 | [8P League 4v4](../web/assets/app_setup.js) in the simulator | Two teams of four, no difficulty bonuses, CPL practice rules and a random flat map from nine choices | Watched games use simultaneous planning. A human plays sequentially. CPL drafts its map and uses a competitive timer. |
+| [Private FFA practice](CPL_FFA.md) | Ten independent players on a Large map. Swap one controller on an identical opening with FFA trade rules. | Tests the simulator against nine independent rivals. No human timer or team score. |
 | [Paired scrimmage](CPL_SCRIMMAGE.md) | The same starts with the agents swapped between games | Simulator planning and fixed resolution order. Keep both games together. |
 | [Private Firaxis lab](CIV6_LAB.md#private-cpl-practice-against-rhai) | The mod pack, nine draftable maps and bonus-free RHAI. Four seats add the CIVVIS controller in one game. All eight use RHAI alone in the control. | The private Mac host [limits Expanded art](CPL_ART.md), has run AI seats serially in observed games and has no human timer. Its [conduct checks](CPL_CONDUCT.md) cover selected restrictions. |
 | [Simultaneous BBG teams](#trying-the-settings) | Each AI plans before seeing opponents move. The engine applies orders in seat order. | Enables several [competitive AI restrictions](#match-rules-and-fair-play). It cannot reproduce a live race to move first. |

@@ -17,6 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from civ6_control import install, solo  # noqa: E402
 
+LUA = shutil.which("lua5.1")
+
 
 class InstalledScriptSizeTest(unittest.TestCase):
     """Civ VI silently dropped a 1,050,464-byte agent (G86, pin 2ddcd5889)."""
@@ -84,9 +86,13 @@ class InstalledScriptSizeTest(unittest.TestCase):
         inner functions and the reach of each local variable, and then the names of the
         local variables, in order."""
         kept, names, at = [], [], 12
+        # Lua 5.1 stores string lengths as size_t. A 32-bit Lua can run on 64-bit Windows.
+        size_t = chunk[8]
+        assert size_t in (4, 8)
 
         def take(size: int) -> bytes:
             nonlocal at
+            assert at + size <= len(chunk), "truncated Lua 5.1 chunk"
             at += size
             return chunk[at - size:at]
 
@@ -94,7 +100,7 @@ class InstalledScriptSizeTest(unittest.TestCase):
             return int.from_bytes(take(4), "little")
 
         def text() -> bytes:
-            return take(int.from_bytes(take(8), "little"))
+            return take(int.from_bytes(take(size_t), "little"))
 
         def function() -> None:
             text(), take(8)  # the source's name, the first and the last line
@@ -116,14 +122,37 @@ class InstalledScriptSizeTest(unittest.TestCase):
         assert at == len(chunk), "read a Lua 5.1 chunk wrongly"
         return kept, names
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    def test_chunk_string_sizes_follow_the_lua_build(self):
+        # A single RETURN, no constants or nested functions and one named local.
+        instruction = b"\x1e\x00\x80\x00"
+        zero, one = bytes(4), (1).to_bytes(4, "little")
+        for width in (4, 8):
+            with self.subTest(size_t=width):
+                header = b"\x1bLua\x51\x00\x01\x04" + bytes([width, 4, 8, 0])
+                prefix = bytes(width) + zero * 2 + bytes([0, 0, 2, 2])
+                code = one + instruction + zero * 3
+                debug = one + (2).to_bytes(width, "little") + b"x\0" + zero + one + zero
+                kept, names = self._without_lines(header + prefix + code + debug)
+                self.assertEqual(kept, [prefix[-4:], instruction, zero + one])
+                self.assertEqual(names, [b"x\0"])
+
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_single_player_body_compiles_identically(self) -> None:
         import subprocess
 
         def compile_body(text):
-            return subprocess.check_output(
-                ["lua5.1", "-e", 'io.write(string.dump(assert(loadstring(io.read("*a"),"@CivvisSoloBody.lua"))))'],
-                input=text.encode("utf-8"))
+            # stdout in text mode adds a carriage return before 0x0a on Windows.
+            # A single added byte can corrupt every subsequent size in the chunk.
+            program = '''
+local code = assert(loadstring(io.read("*a"), "@CivvisSoloBody.lua"))
+local out = assert(io.open("body.luac", "wb"))
+assert(out:write(string.dump(code)))
+assert(out:close())
+'''
+            with tempfile.TemporaryDirectory() as folder:
+                subprocess.run([os.path.abspath(LUA), "-e", program], cwd=folder,
+                               input=text.encode("utf-8"), check=True)
+                return (Path(folder) / "body.luac").read_bytes()
 
         source = (install.MOD_SOURCE / "CivvisControlAgent.lua").read_text(encoding="utf-8")
         (whole, long), (packed, short) = (self._without_lines(compile_body(text))
@@ -292,14 +321,14 @@ class ProtectedInstallTest(unittest.TestCase):
         their_units = rivals.split("local theirUnits = {};", 1)[1].split(
             "rivals[#rivals + 1] = {", 1
         )[0]
-        gate = 'if name ~= "UNIT_SPY" and CivvisUnitVisible(pid, unit) then'
+        gate = 'if name == "UNIT_SPY" or name == "?" then return; end'
 
         self.assertIn("local name = unitTypeName(unit);", their_units)
-        self.assertIn(gate, their_units)
-        self.assertLess(
-            their_units.index(gate),
-            their_units.index("theirUnits[#theirUnits + 1]"),
-        )
+        sight = "local seen, ux, uy = CivvisUnitVisible(pid, unit);"
+        self.assertLess(their_units.index(gate), their_units.index(sight))
+        self.assertLess(their_units.index(sight), their_units.index("if seen then"))
+        self.assertLess(their_units.index("if seen then"), their_units.index("theirUnits[#theirUnits + 1]"))
+        self.assertIn("x = ux, y = uy, kind = name", their_units)
 
     def test_state_export_keeps_completed_strategic_projects_out_of_city_queues(self) -> None:
         """A fresh mirror needs player history, not just the current queue.
@@ -3569,11 +3598,11 @@ class HotseatPersonBoardInstallTest(unittest.TestCase):
         self.assertEqual(xml, (install.MOD_SOURCE / "CivvisPersonBoard.xml").read_text())
         self.assertEqual(ET.fromstring(xml).tag, "Context")
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_dev_playtesting_shares_empire_totals_but_keeps_the_persons_map(self) -> None:
         import subprocess
 
-        asked = dict(self.TABLE, HotseatPersonBoard=True)
+        asked = dict(self.TABLE, HotseatPersonBoard=True, HotseatSeatLanes={"1": "science", "2": "culture"})
         other = self.install(dict(asked, HotseatPersonName="guest"))
         self.assertNotIn("function CivvisK.mirrorStandings", (other / self.FILES[0]).read_text())
         out = self.install(dict(asked, HotseatPersonName="Dev"))
@@ -3607,6 +3636,7 @@ local function check(frame)
     assert(report[1] == "mirror_standings" and board[1] == "state")
     assert(report[2].frame == frame and board[2].frame == frame and report[2].turn == 12)
     assert(report[2].rows[2].production == 2 * production and report[2].rows[2].cities == 2)
+    assert(report[2].rows[2].hotseat_lane == "science" and not report[2].rows[1].hotseat_lane)
     assert(#board[2].rivals == 0 and board[2].rows == nil)
     assert(not p.publish(0, "unchanged"))
 end
@@ -3614,8 +3644,8 @@ check(0)
 production = 31.5
 check(1)
 """
-        subprocess.run(["lua5.1", "-"], input=(out / self.FILES[0]).read_text() + "\n" + probe,
-                       text=True, check=True)
+        code = (out / self.FILES[0]).read_text(encoding="utf-8") + "\n" + probe
+        subprocess.run([LUA, "-"], input=code.encode("utf-8"), check=True)
 
     def test_the_script_holds_no_call_that_plays(self) -> None:
         # What it may call is in mod/person_board_test.lua (it is handed

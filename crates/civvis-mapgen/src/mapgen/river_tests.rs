@@ -180,9 +180,10 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 60] = [
     (1013, FLAT, MapScript::MobiusStrip, 0x0bde_9ca7_16ec_a618),
     (31337, GLOBE, MapScript::MobiusStrip, 0xb8b2_4d49_b5e0_8254),
     // Zones cut from a flat world of the type: gates on land, both, and at sea.
-    (1013, PORTALS, MapScript::Lakes, 0xb46b_e524_4a0d_d687),
-    (1013, PORTALS, MapScript::Continents, 0x0174_18cc_af70_1884),
-    (1013, PORTALS, MapScript::Islands, 0x0409_c108_6c4b_8194),
+    // Round since 2026-12-29.
+    (1013, PORTALS, MapScript::Lakes, 0x882e_da31_a300_41fa),
+    (1013, PORTALS, MapScript::Continents, 0xa31a_a663_e5ee_c8dc),
+    (1013, PORTALS, MapScript::Islands, 0xa8c8_2b1f_185a_38f4),
     (1013, GLOBE, MapScript::RichHighlands, 0x03dc_c35e_11ca_f289),
     (777, FLAT, MapScript::RichHighlands, 0x162f_8e31_8cd9_5399),
     (
@@ -262,7 +263,7 @@ fn the_same_seed_generates_the_same_world_on_every_platform() {
     assert!(floodplains.iter().flatten().count() > 100);
     assert_eq!(
         format!("{:016x}", digest_of(&floodplains)),
-        "26dc9fba1402236e",
+        "0de835608d6c4fe6",
         "a river floods other ground than every platform agreed on"
     );
     assert!(thaw.iter().flatten().flatten().count() > 100);
@@ -3859,28 +3860,40 @@ fn generated_cliffs_are_mirrored_shore_edges_on_flat_and_planet_maps() {
 }
 
 #[test]
-fn generated_floodplains_always_border_a_river() {
+fn generated_floodplains_are_flat_and_border_a_river() {
     let rules = Rules::embedded();
-    for (index, script) in ROLLED_TYPES
-        .into_iter()
-        .chain(FIXED_GEOGRAPHY_TYPES)
-        .enumerate()
-    {
-        let mut rng = Rng::new(73_200 + index as u64);
-        let (world, _) =
-            generate_with_script(&rules, 42, 28, 4, 5, 2, 3, script, FLAT, POLED, &mut rng);
-        for (position, tile) in &world.tiles {
-            if matches!(
-                tile.feature.as_deref(),
-                Some("floodplains" | "grassland_floodplains" | "plains_floodplains")
-            ) {
+    // Check the finished maps. The river pass runs before wonders,
+    // resources and starting positions can change the surrounding terrain.
+    for topology in [FLAT, GLOBE] {
+        let mut checked = 0;
+        for (index, script) in ROLLED_TYPES
+            .into_iter()
+            .chain(FIXED_GEOGRAPHY_TYPES)
+            .enumerate()
+        {
+            let mut rng = Rng::new(73_200 + index as u64);
+            let (world, _) = generate_with_script(
+                &rules, 42, 28, 4, 5, 2, 3, script, topology, POLED, &mut rng,
+            );
+            for (position, tile) in &world.tiles {
+                let Some(feature) = tile.feature.as_deref() else {
+                    continue;
+                };
+                if !feature.ends_with("floodplains") {
+                    continue;
+                }
+                checked += 1;
+                assert!(
+                    !tile.hills,
+                    "{topology:?} {script:?} placed {feature} on hills at {position:?}",
+                );
                 assert!(
                     tile.has_river(),
-                    "{script:?} placed {} at {position:?} without a bordering river",
-                    tile.feature.as_deref().unwrap(),
+                    "{topology:?} {script:?} placed {feature} at {position:?} without a bordering river",
                 );
             }
         }
+        assert!(checked > 0, "{topology:?} did not exercise any floodplains");
     }
 }
 

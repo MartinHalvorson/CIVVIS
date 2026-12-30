@@ -867,7 +867,7 @@ class Scoreboard(unittest.TestCase):
     Dev+HolyRoller")."""
 
     NAMES = {"holy": {"name": "LeapOfFaith", "tilt": "Religion"}, "siege": {"name": "SiegeTheDay", "tilt": "Domination"},
-             "tourist": {"name": "TouristTrap", "tilt": "Culture"}}
+             "tourist": {"name": "CultureShock", "tilt": "Culture"}}
     games = staticmethod(Verified.games)
 
     @staticmethod
@@ -1027,6 +1027,13 @@ class Scoreboard(unittest.TestCase):
         self.assertEqual(later["rhai-5-fair"]["bound"], "")
         self.assertNotIn("matchup", later["rhai-5-fair"])
         self.assertGreater(later["rhai-5-fair"]["elo"], later["rhai-fair"]["elo"])
+
+    def test_older_tournament_handles_match_the_current_roster(self):
+        roster = elo_page.ranks.roster(ROOT)
+        for old, key in (("ProdMaxxer", "foundry"), ("TouristTrap", "tourist"), ("HolyRoller", "holy")):
+            current = roster[key]["name"]
+            self.assertEqual(elo_page.tournament_handle(old), current)
+            self.assertEqual(elo_page.tournament_handle(current), current)
 
     def test_a_table_of_two_of_ours_and_four_ais_is_read_from_who_sat_and_who_won(self):
         spec = {"start": "civvis-t13-", "prefix": "civvis-t13-", "indefinite": True, "by_player": True,
@@ -1236,7 +1243,7 @@ class Scoreboard(unittest.TestCase):
             ("centaur", "dev-54-holy", 0))}, {
             ("agent", "holy", 0): ("Lv 4 (Prince) CIVVIS LeapOfFaith", {"elo": "20261201"}),
             ("agent", "siege", 1): ("Lv 5 (King) CIVVIS SiegeTheDay", {"elo": "20261201"}),
-            ("agent", "tourist", 0): ("Lv 4 (Prince) CIVVIS TouristTrap", {}),
+            ("agent", "tourist", 0): ("Lv 4 (Prince) CIVVIS CultureShock", {}),
             ("mod", "rhai-5", 1): ("Lv 4 (Prince) RHAI v5.222 Beta", {}),
             ("person", "dev", 0): ("Lv 4 (Prince) Human Dev", {}),
             ("centaur", "dev-54-holy", 0): ("Lv 4 (Prince) Centaur dev-54-leapoffaith", {"elo": "20261201"})})
@@ -1336,12 +1343,15 @@ class Scoreboard(unittest.TestCase):
             (0, "GAMESPEED_STANDARD"), ("54", "gamespeed_online"))], [54, 54, 54, 54, 54, 75, 55, 1, 0, 54])
         for turn, speed in ((None, None), (True, None), (-1, None), ("soon", None), (54, "GAMESPEED_SOMETHING")):
             self.assertIsNone(elo_page.online_turn(turn, speed), (turn, speed))
-        # The table is the engine's own (`GameSpeed::cost_percent`).
+        # The table is the engine's own (`GameSpeed::cost_percent`), which has
+        # two longer speeds besides that Civilization VI does not play.
         setup = (ROOT / "crates/civvis-rules/src/setup.rs").read_text(encoding="utf-8")
         body = setup[setup.index("pub const fn cost_percent"):]
         body = body[:body.index("}")]
         engine = {f"GAMESPEED_{name.upper()}": int(n) for name, n in re.findall(r"Self::(\w+) => (\d+)", body)}
-        self.assertEqual(engine, elo_page.SPEED_COST_PERCENT)
+        self.assertEqual({speed: engine.get(speed) for speed in elo_page.SPEED_COST_PERCENT}, elo_page.SPEED_COST_PERCENT)
+        self.assertEqual(set(engine) - set(elo_page.SPEED_COST_PERCENT),
+                         {"GAMESPEED_ULTRAMARATHON", "GAMESPEED_SUPERULTRAMARATHON"})
         # A line's handover turn is counted at Online speed for its name; a
         # game at another speed stands in none of the four categories, which
         # are Online's (`research_page.rate_table`), so the board holds
@@ -1434,11 +1444,11 @@ class Testable(unittest.TestCase):
     in the simulator alone, and no Elo table lists one."""
 
     #: The roster on 2026-12-23: the six a Civilization VI seat is rated as,
-    #: and the five of the simulator alone. ProdMaxxer joined after the last
+    #: and the five of the simulator alone. HammerTime joined after the last
     #: rating run, so the published fits do not have to know it yet.
     SEATED = {"moonshot", "tourist", "holy", "swing", "siege", "jack"}
     SIMULATOR = {"forward": "ForwardSettle", "stock": "ByTheBook", "oldguard": "OldGuard", "wheels": "TrainingWheels",
-                 "foundry": "ProdMaxxer"}
+                 "foundry": "HammerTime"}
     UNRATED = set()
 
     def test_the_testable_strategies_are_the_ones_a_civilization_vi_seat_is_rated_as(self):
@@ -2027,6 +2037,25 @@ class TheLevelsAreToldApart(unittest.TestCase):
         # by our agents' self-play ratings, so one player has two figures.
         self.assertEqual(PAGE.count(". The table above has its own."), 1)
         self.assertEqual(PAGE.count("Two scales, not to be compared: "), 2)
+
+    def test_elo_history_legend_and_table_include_playbooks_and_level_bonuses(self):
+        for key in ("holy", "tourist", "moonshot", "swing", "siege", "jack", "forward", "foundry"):
+            self.assertIn(f"{key}: ", PAGE)
+        self.assertIn("const lineNote = (line) =>", PAGE)
+        self.assertIn('li.title = line.name + (note ? " \\u2014 " + note : "") + " Hover to preview, click to pin.";', PAGE)
+        self.assertIn('if (note) th.title = line.name + " \\u2014 " + note;', PAGE)
+        self.assertIn('title="Expand every plotted rating snapshot and date as a full table">Every point as a table</summary>', PAGE)
+        self.assertIn('<details class="fine" id="elo-over-time-fine" title="Read how simulator self-play and Civilization VI Firaxis benchmark ratings are fit">', PAGE)
+
+    def test_structured_search_metadata_is_valid_json_ld(self):
+        block = re.search(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', PAGE, re.S)
+        self.assertIsNotNone(block, "ELO Rankings should expose Schema.org Dataset JSON-LD")
+        data = json.loads(block.group(1))
+        self.assertEqual(data.get("@context"), "https://schema.org")
+        self.assertEqual(data.get("@type"), "Dataset")
+        self.assertEqual(data.get("url"), "https://civvis.ai/charts/elo-rankings/")
+        self.assertTrue(data.get("isAccessibleForFree"))
+        self.assertIn("RomanHoliday's AI Rework (RHAI)", data.get("description", ""))
 
 
 if __name__ == "__main__":

@@ -47,6 +47,8 @@ class WorkshopGalleryTest(unittest.TestCase):
                 "02-three-step-setup.jpg",
                 "03-eight-strategies.jpg",
                 "04-real-civ6-and-simulator.jpg",
+                "05-in-game-tools-and-alerts.jpg",
+                "06-independent-ai-bonuses.jpg",
             ],
         )
 
@@ -59,6 +61,7 @@ class WorkshopGalleryTest(unittest.TestCase):
             "Fog of war",
             "Zero hidden cheats",
             "RHAI",
+            "extra AI-only bonuses",
             "CIVVIS AI fix",
             "Windows · macOS · Linux / Steam Deck",
         ):
@@ -67,16 +70,23 @@ class WorkshopGalleryTest(unittest.TestCase):
         # Card 2: exact in-game menu labels from CivvisSetup.sql & Workshop.txt.
         setup = cards["02-three-step-setup.jpg"]
         for phrase in (
+            "let Steam finish downloading",
             "Single Player → Create Game",
             "Choose AI",
             "CIVVIS - civvis.ai lineup",
+            '<span class="box">✓</span><span>Show CIVVIS strategies',
             "Computer",
             "CIVVIS bonuses",
             "Lv 4 (Prince) - No bonuses",
+            "CIVVIS open playbooks",
+            "Hide HUD between turns",
             "Reports → Global",
+            "CIVVIS ready",
             "CIVVIS active",
             "Additional Content → Mods",
-            "RHAI, Real Strategy, AI+",
+            "RomanHoliday’s AI Rework / RHAI, Real Strategy, AI+",
+            "Victory threat alerts",
+            "grid-template-columns: repeat(2, minmax(0, 1fr))",
         ):
             self.assertIn(phrase, setup)
 
@@ -90,11 +100,66 @@ class WorkshopGalleryTest(unittest.TestCase):
         roster = cards["03-eight-strategies.jpg"]
         for name in sql_strategies:
             self.assertIn(name, roster)
+        self.assertIn("founding new cities wherever another city pays back its cost", roster)
+        self.assertNotIn("aggressive Settlers", roster)
+        self.assertIn("Science, Culture, Religion, Diplomacy, and Domination", roster)
+        for former in ("(was ProdMaxxer)", "(was TouristTrap)", "(was HolyRoller)"):
+            self.assertIn(former, roster)
 
         # Card 4: connects real Civ VI verification with live browser simulator.
         proof = cards["04-real-civ6-and-simulator.jpg"]
-        for phrase in ("Verified in Real Civ VI", "Try Live in Browser", "AI Debugger", "civvis.ai"):
+        for phrase in ("Tested in Our Simulator", "Verified in Real Civ VI", "Try Live in Browser", "AI Debugger", "civvis.ai"):
             self.assertIn(phrase, proof)
+
+        # Card 5: in-game tools, victory threat alerts, offline Your Elo, and between-turns QoL.
+        tools = cards["05-in-game-tools-and-alerts.jpg"]
+        for phrase in (
+            "Leader Portrait Hover",
+            "Show CIVVIS strategies",
+            "MoonshotMaven",
+            "Built-In Victory Threat Alerts",
+            "Culture Victory",
+            "Your Elo",
+            "Win 1720 / Loss 1390",
+            "Victory/Defeat screens",
+            "win/loss stakes",
+            "Reports → Global",
+            "Quick Deals",
+            "pushes back on runaway leaders",
+            "Flicker-free, silent between-turns",
+            "no map flashes or unit sounds",
+            "Faster CIVVIS turns",
+            "Hide HUD between turns",
+            "CIVVIS last sightings",
+        ):
+            self.assertIn(phrase, tools)
+
+        # Card 6: independent AI bonuses ladder matches CivvisBonusOptions.sql verbatim.
+        bonus_sql = (ROOT / "tools" / "civ6_control" / "rivals" / "CivvisBonusOptions.sql").read_text(encoding="utf-8")
+        sql_bonuses = re.findall(
+            r"\('CivvisBonusLevels',\s*'(?:fair4|ai4|ai5|ai6|ai7|ai8|lv9|lv10)',\s*'([^']+)'",
+            bonus_sql,
+        )
+        self.assertEqual(len(sql_bonuses), 8)
+        bonuses = cards["06-independent-ai-bonuses.jpg"]
+        for label in sql_bonuses:
+            self.assertIn(label, bonuses)
+        for phrase in (
+            "Advanced Setup → CIVVIS bonuses",
+            "separately from your game difficulty",
+            "removes built-in Prince AI yields",
+            "Match game difficulty",
+            "Best first-game pick",
+            "First time?",
+            "+8%",
+            "+40%",
+            "+100%",
+            "+56%",
+            "+140%",
+            "civvis.ai/charts/elo-rankings",
+        ):
+            self.assertIn(phrase, bonuses)
+        self.assertNotIn("hidden Prince AI", bonuses)
 
         # Single naming rule across all cards (matching Workshop.txt: no legacy Rivals wording).
         for filename, html_text in cards.items():
@@ -108,6 +173,14 @@ class WorkshopGalleryTest(unittest.TestCase):
             self.assertGreater(len(data), 10_000, filename)
             self.assertLessEqual(len(data), gallery.MAX_BYTES, filename)
             self.assertEqual(jpeg_dimensions(data), (gallery.WIDTH, gallery.HEIGHT), filename)
+
+        battle_card = ROOT / "beta" / "assets" / "battle-civ6-card.jpg"
+        self.assertTrue(battle_card.is_file(), f"missing {battle_card}")
+        self.assertEqual(
+            battle_card.read_bytes(),
+            (gallery.OUT_DIR / "01-how-civvis-works.jpg").read_bytes(),
+            "beta/assets/battle-civ6-card.jpg must stay synced with 01-how-civvis-works.jpg",
+        )
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workshop_planner as release  # noqa: E402
-from test_workshop_planner import blob, section  # noqa: E402
+from test_workshop_planner import LUA, blob, section  # noqa: E402
 
 
 class SearchBuild(unittest.TestCase):
@@ -44,9 +44,9 @@ class SearchBuild(unittest.TestCase):
         self.assertEqual(release.search_helpers(pages), ["memcmp"])
         self.assertFalse(any(marker.decode() in page for page in pages.values()))
 
-    @unittest.skipUnless(shutil.which("lua5.1"), "needs Lua 5.1")
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
     def test_memcmp_uses_only_the_first_differing_byte_within_the_slice(self):
-        subprocess.run(["lua5.1", "-e", """
+        subprocess.run([LUA, "-e", """
             M,X = {},{}
             dofile("Memory.lua")
             dofile("Natives.lua")
@@ -71,5 +71,61 @@ class SearchBuild(unittest.TestCase):
                     end
                 end
                 for n=1,32 do assert(X.memcmp(m,a,128-n,n)==0) end
+            end
+        """], cwd=release.planner.HERE, check=True)
+
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
+    def test_aligned_memcmp_stops_on_the_first_different_word(self):
+        subprocess.run([LUA, "-e", """
+            M,X = {},{}
+            dofile("Natives.lua")
+            -- Two long equal prefixes end in one word with two differences.
+            -- Neither an out-of-range byte nor the next word may decide a tail.
+            local function check(words,tail,expected)
+                local seen = {}
+                local m = setmetatable({}, {__index=function(_,i)
+                    assert(i%1==0 and not seen[i])
+                    seen[i] = true
+                    local offset = i%1024
+                    assert(offset<=words, "read past the unequal word")
+                    if offset<words then return 4294967295 end
+                    return i<1024 and 0x01ff3040 or 0xff013040
+                end})
+                assert(X.memcmp(m,0,4096,words*4+tail)==expected)
+                assert((seen[words] or false)==(tail>0))
+                assert((seen[1024+words] or false)==(tail>0))
+            end
+            for _,words in ipairs{0,1,63,256} do
+                for tail=0,2 do check(words,tail,0) end
+                for _,tail in ipairs{3,4,5,1200} do check(words,tail,254) end
+            end
+        """], cwd=release.planner.HERE, check=True)
+
+    @unittest.skipUnless(LUA, "needs Lua 5.1")
+    def test_memcmp_preserves_every_signed_byte_difference_after_an_equal_prefix(self):
+        subprocess.run([LUA, "-e", """
+            M,X = {},{}
+            dofile("Memory.lua")
+            dofile("Natives.lua")
+            -- The last word ends at the memory boundary. Equal low bytes
+            -- are nonzero and later bytes differ in the opposite direction.
+            local m = setmetatable({}, {__index=function() error("past memory") end})
+            for i=0,7 do m[i]=4294967295 end
+            for offset=0,3 do
+                for i=0,3 do
+                    local a,b = offset,24
+                    for j=0,7 do
+                        M.store8(m,a+j,255-j)
+                        M.store8(m,b+j,255-j)
+                    end
+                    if i<3 then M.store8(m,a+5+i,0) end
+                    for d=1,255 do
+                        M.store8(m,a+4+i,255)
+                        M.store8(m,b+4+i,255-d)
+                        assert(X.memcmp(m,a,b,4+i)==0)
+                        assert(X.memcmp(m,a,b,8)==d)
+                        assert(X.memcmp(m,b,a,8)==4294967296-d)
+                    end
+                end
             end
         """], cwd=release.planner.HERE, check=True)

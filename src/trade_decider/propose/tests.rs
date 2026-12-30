@@ -72,6 +72,53 @@ fn a_payment_is_lump_when_it_can_be_and_the_fewest_gold_a_turn_otherwise() {
 }
 
 #[test]
+fn equally_valuable_spares_start_with_one_the_buyer_can_take() {
+    let mut seat = ottoman();
+    seat.luxuries = [
+        ("RESOURCE_AMBER".to_string(), 3),
+        ("RESOURCE_IVORY".to_string(), 3),
+    ]
+    .into();
+    let mut buyer = seen(OTTOMAN_T32, 3);
+    buyer.tradeable_luxuries = Some(vec!["RESOURCE_TEA".to_string()]);
+    let swap = |buyer: &StateRival, skip: &str| {
+        propose_where(
+            &seat,
+            std::slice::from_ref(buyer),
+            &ottoman_table(),
+            &none(),
+            false,
+            |_, terms| {
+                terms.get == [luxury("RESOURCE_TEA")]
+                    && terms.give.len() == 1
+                    && terms.give[0].class.as_deref() == Some("luxury")
+                    && terms.give[0].name.as_deref() != Some(skip)
+            },
+        )
+        .expect("swap a spare for Tea")
+    };
+    buyer.our_tradeable_resources = None;
+    let original = swap(&buyer, "");
+    assert_eq!(original.terms.give, [luxury("RESOURCE_AMBER")]);
+    buyer.our_tradeable_resources = Some(
+        [
+            ("RESOURCE_AMBER".to_string(), 0),
+            ("RESOURCE_IVORY".to_string(), 1),
+        ]
+        .into(),
+    );
+    let listed = swap(&buyer, "");
+    assert_eq!(listed.terms.give, [luxury("RESOURCE_IVORY")]);
+    assert_eq!(listed.gain, original.gain);
+    // The controller can hide an item promised elsewhere. An unlisted
+    // spare remains available when the other terms have been refused.
+    assert_eq!(swap(&buyer, "RESOURCE_IVORY").terms, original.terms);
+    let menu = buyer.our_tradeable_resources.as_mut().unwrap();
+    menu.insert("RESOURCE_AMBER".to_string(), 1);
+    assert_eq!(swap(&buyer, "").terms, original.terms);
+}
+
+#[test]
 fn the_ottomans_ask_canada_for_its_furs_with_what_they_can_pay_and_canada_takes_it() {
     // Two Displeased cities and no luxury: a new type is worth about 137
     // Gold to the Ottomans. Canada, a CIVVIS seat, offers Furs; the person
@@ -459,6 +506,39 @@ fn passage_already_held_is_not_asked_and_passage_already_granted_is_not_offered(
         "ours are already open to them: {all:?}"
     );
     assert!(all.iter().any(|terms| terms.get == vec![passage()]));
+}
+
+#[test]
+fn denunciation_closes_passage_but_keeps_the_luxury_ask() {
+    let seat = ottoman_culture();
+    let mut partner = seen(OTTOMAN_T32, 3);
+    partner.enforces_borders = Some(true);
+    partner.open_borders_granted = Some(false);
+    let sale = EngineOffer::GrantPassage(20);
+    for state in [None, Some("DIPLO_STATE_UNFRIENDLY")] {
+        partner.diplomatic_state = state.map(str::to_owned);
+        let all = candidates(&seat, &partner, &History::default());
+        assert!(all.iter().any(passage_swap));
+        assert!(sale.terms(&seat, &partner).is_some());
+    }
+
+    partner.diplomatic_state = Some("DIPLO_STATE_DENOUNCED".into());
+    let all = candidates(&seat, &partner, &History::default());
+    assert!(all
+        .iter()
+        .all(|terms| { !terms.give.contains(&passage()) && !terms.get.contains(&passage()) }));
+    assert!(sale.terms(&seat, &partner).is_none());
+
+    let mut rivals = rivals(OTTOMAN_T32);
+    for rival in &mut rivals {
+        rival.diplomatic_state = partner.diplomatic_state.clone();
+    }
+    let next = propose(&seat, &rivals, &ottoman_table(), &none(), false)
+        .expect("still ask Canada for Furs");
+    assert!(
+        next.terms.get.contains(&luxury("RESOURCE_FURS")),
+        "{next:?}"
+    );
 }
 
 #[test]

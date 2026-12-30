@@ -535,6 +535,46 @@ impl AdvancedAi {
             })
     }
 
+    /// Whether `pid` currently grants Open Borders to `rival` or shares an
+    /// active Trade Route with `rival`, directly amplifying `rival`'s Tourism
+    /// against us (+25% Open Borders / +25% to +75% Trade Route).
+    fn active_tourism_ties_with(g: &Game, pid: usize, rival: usize) -> bool {
+        if g.enforces_borders(pid) && g.has_open_borders(rival, pid) {
+            return true;
+        }
+        g.routes.iter().any(|route| {
+            let dest_owner = g.cities.get(&route.dest).map(|city| city.owner);
+            (route.owner == pid && dest_owner == Some(rival))
+                || (route.owner == rival && dest_owner == Some(pid))
+        })
+    }
+
+    /// Whether `rival` has a visible military unit poised within `radius`
+    /// tiles of any city of ours (strictly public/visible information).
+    fn rival_has_visible_army_near_us(g: &Game, pid: usize, rival: usize, radius: i32) -> bool {
+        let our_cities: Vec<Pos> = g
+            .player_city_ids(pid)
+            .into_iter()
+            .map(|cid| g.cities[&cid].pos)
+            .collect();
+        if our_cities.is_empty() {
+            return false;
+        }
+        let visible = g.player_vision_frame(pid);
+        g.units.values().any(|unit| {
+            unit.owner == rival
+                && g.sees(&visible, unit.pos)
+                && g.unit_visible_to(unit.id, pid)
+                && g.rules
+                    .units
+                    .get(unit.kind)
+                    .is_some_and(|spec| spec.class == "military")
+                && our_cities
+                    .iter()
+                    .any(|home| g.wdist(*home, unit.pos) <= radius)
+        })
+    }
+
     /// A distant or land-blocked Culture runaway on a multi-rival (3+ major)
     /// board: declaring a no-siege embargo war immediately severs Open Borders
     /// (-25%) and Trade Routes (-25% to -75%) and lets us condemn their Rock
@@ -547,40 +587,83 @@ impl AdvancedAi {
             || !g.has_met(pid, rival)
             || g.same_team(pid, rival)
             || !self.campaign_target_legal(g, pid, rival)
-            || self.planned_threatened_city(g, pid).is_some()
         {
             return false;
         }
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
         let blocked = self.culture_embargo_unlocated_or_blocked(g, pid, rival);
         let far = !blocked && Self::culture_embargo_far_across_map(g, pid, rival);
-        if !blocked && !far {
-            return false;
-        }
         let living_majors = g.players.iter().filter(|p| p.alive && p.is_major()).count();
         if living_majors < 3 {
             return false;
         }
         let my_power = g.military_power(pid);
-        let outgunned_in_active_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && other.is_major()
-                && g.is_at_war(pid, other.id)
-                && g.military_power(other.id) > my_power * 1.5
-        });
-        if outgunned_in_active_war {
-            return false;
-        }
         let progress = self.rival_culture_progress(g, rival);
+        let foreign = g.foreign_tourists(rival);
         if self.active_victory_target(g) == Some(VictoryTarget::Culture)
             && progress <= self.rival_culture_progress(g, pid)
         {
             return false;
         }
+        // On large No-Barbarians planning boards, an embargo war against an
+        // unlocated, land-blocked, or far-across-the-map Culture runaway
+        // (`>= 70%`, `>= 15` tourists) adds zero border risk to an unrelated
+        // war or threatened city, so do not let another front veto severing
+        // their Tourism multipliers (Series 5 Game 4 p2 vs unlocated Mapuche).
+        let zero_risk_remote_embargo =
+            large_nobarb && (blocked || far) && progress >= 70 && foreign >= 15;
+        if !zero_risk_remote_embargo {
+            if self.planned_threatened_city(g, pid).is_some() {
+                return false;
+            }
+            let outgunned_in_active_war = g.players.iter().any(|other| {
+                other.id != pid
+                    && other.alive
+                    && other.is_major()
+                    && g.is_at_war(pid, other.id)
+                    && g.military_power(other.id) > my_power * 1.5
+            });
+            if outgunned_in_active_war {
+                return false;
+            }
+        }
+        let safe_city_gap = |min_dist: i32| {
+            let rival_cities = g.player_city_ids(rival);
+            let our_cities = g.player_city_ids(pid);
+            !rival_cities.is_empty()
+                && !our_cities.is_empty()
+                && rival_cities.iter().all(|rcid| {
+                    our_cities
+                        .iter()
+                        .all(|ocid| g.wdist(g.cities[ocid].pos, g.cities[rcid].pos) >= min_dist)
+                })
+        };
+        let active_tourism_embargo = large_nobarb
+            && !blocked
+            && !far
+            && progress >= 65
+            && foreign >= 15
+            && Self::active_tourism_ties_with(g, pid, rival)
+            && !Self::rival_has_visible_army_near_us(g, pid, rival, 6);
+        let imminent_match_point = !blocked
+            && !far
+            && foreign >= 15
+            && ((progress >= 85
+                && (my_power >= 0.70 * g.military_power(rival) || safe_city_gap(12)))
+                || (large_nobarb
+                    && progress >= 80
+                    && safe_city_gap(8)
+                    && !Self::rival_has_visible_army_near_us(g, pid, rival, 6)));
+        if !blocked && !far && !imminent_match_point && !active_tourism_embargo {
+            return false;
+        }
         let min_progress = if blocked { 65 } else { 75 };
-        (self.urgent_victory_threat(g, rival)
-            && progress >= super::culture_strategy::CULTURE_THREAT_PRESSURE)
-            || (progress >= min_progress && g.foreign_tourists(rival) >= 15)
+        zero_risk_remote_embargo
+            || active_tourism_embargo
+            || imminent_match_point
+            || (self.urgent_victory_threat(g, rival)
+                && progress >= super::culture_strategy::CULTURE_THREAT_PRESSURE)
+            || (progress >= min_progress && foreign >= 15)
     }
 
     /// `culture-counter-declares`: a culture rival at match point, at peace
@@ -635,8 +718,12 @@ impl AdvancedAi {
             "no city of theirs is located"
         } else if !self.rival_reachable_by_land(g, pid, rival) {
             "no land road reaches their cities"
-        } else {
+        } else if Self::culture_embargo_far_across_map(g, pid, rival) {
             "their cities sit far across the map"
+        } else if Self::active_tourism_ties_with(g, pid, rival) {
+            "our Open Borders or trade routes are feeding their Tourism"
+        } else {
+            "their Culture victory is imminent and no army of theirs stands at our border"
         };
         if declares {
             think!(self.journal(), Military, Strategy,
@@ -1148,8 +1235,22 @@ impl AdvancedAi {
         let Some(theirs) = Self::rival_production_reading(g, target) else {
             return true;
         };
+        let large_planning_board = self.plays_planning_rules()
+            && g.map.width >= 80
+            && g.players
+                .iter()
+                .filter(|player| player.alive && player.is_major())
+                .count()
+                >= 6;
+        if large_planning_board
+            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
+            && g.military_power(pid)
+                >= DECLARATION_EDGE_RATIO * self.steady_rival_power(g, target).max(1.0)
+        {
+            return true;
+        }
         let ours = crate::ai::BasicAi::seat_production_per_turn(g, pid);
-        if self.parity_reads_the_front {
+        if self.parity_reads_the_front || large_planning_board {
             if let Some(front) = Self::rival_front_production(g, pid, target, objective, theirs) {
                 if ours >= DECLARATION_PRODUCTION_PARITY * front.production {
                     if ours < DECLARATION_PRODUCTION_PARITY * theirs {

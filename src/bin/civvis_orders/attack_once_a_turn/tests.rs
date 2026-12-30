@@ -241,14 +241,14 @@ fn reconcile(
     previous: &mut PendingOrders,
     now: &mirror::StateSnapshot,
     events: &str,
-) -> DiscardedStrikes {
+) -> DiscardedOrders {
     let path = std::env::temp_dir().join(format!(
         "civvis-queued-strike-{}-{:?}.jsonl",
         std::process::id(),
         std::thread::current().id()
     ));
     std::fs::write(&path, format!("{{\"kind\":\"state\",\"turn\":87,\"frame\":0}}\n{events}\n{{\"kind\":\"state\",\"turn\":87,\"frame\":1}}\n")).unwrap();
-    let mut canceled = DiscardedStrikes::default();
+    let mut canceled = DiscardedOrders::default();
     attacks.release_discarded(previous, now, &path, &mut canceled);
     std::fs::remove_file(path).unwrap();
     canceled
@@ -381,11 +381,20 @@ fn replan_shot(
     events: &str,
     alter: impl FnOnce(&mut Vec<PendingOrders>, &mut mirror::StateSnapshot),
 ) -> (usize, Vec<String>) {
+    replan_shot_on(events, alter, |_, _, _| {})
+}
+
+fn replan_shot_on(
+    events: &str,
+    alter: impl FnOnce(&mut Vec<PendingOrders>, &mut mirror::StateSnapshot),
+    retry: impl FnOnce(&HostMoveRefusals, &mirror::StateSnapshot, &mut Vec<Order>),
+) -> (usize, Vec<String>) {
     let mut before = mirror::StateSnapshot {
         turn: 183,
         units: vec![mirror::StateUnit {
             id: SUB,
             kind: "UNIT_NUCLEAR_SUBMARINE".into(),
+            class: Some("PROMOTION_CLASS_NAVAL_RAIDER".into()),
             x: 4,
             y: 33,
             moves: 5.0,
@@ -432,7 +441,7 @@ fn replan_shot(
     ));
     std::fs::write(&path, format!("{{\"kind\":\"state\",\"turn\":183,\"frame\":0}}\n{events}\n{{\"kind\":\"state\",\"turn\":183,\"frame\":1}}\n")).unwrap();
     let original = pending.last().unwrap().orders.clone();
-    let mut canceled = DiscardedStrikes::default();
+    let mut canceled = DiscardedOrders::default();
     moves.resume_firing_move(&mut pending, &now, &path, &mut canceled);
     let mut checks = Vec::new();
     canceled.append_untried(183, &mut checks);
@@ -452,6 +461,7 @@ fn replan_shot(
     }
     std::fs::remove_file(path).unwrap();
     let mut replanned = submarine();
+    retry(&moves, &now, &mut replanned);
     moves.suppress_same_turn_replays(&mut replanned, &now, &mut ours);
     (pending.last().unwrap().orders.len(), shown(&replanned))
 }
@@ -461,6 +471,89 @@ fn a_stopped_approach_needs_its_walk_before_the_planner_can_fire() {
     let (pending, sent) = replan_shot(STALLED, |_, _| {});
     assert_eq!(sent, shown(&submarine()));
     assert_eq!(pending, 1, "the canceled shot did not fire");
+}
+
+fn coast(plots: &[(i32, i32)]) -> mirror::Snapshot {
+    mirror::Snapshot::from_chunks(&[mirror::TilesChunk {
+        width: 60,
+        height: 38,
+        turn: 183,
+        chunk: 1,
+        plots: plots
+            .iter()
+            .map(|&(x, y)| {
+                serde_json::from_value(serde_json::json!({"x":x,"y":y,"t":"TERRAIN_COAST"}))
+                    .unwrap()
+            })
+            .collect(),
+    }])
+}
+
+#[test]
+fn a_stalled_ship_does_not_repeat_a_blind_approach_or_fire_from_out_of_range() {
+    let fog = coast(&[(6, 33), (8, 29)]);
+    let other = || order(SUB + 1, "FORTIFY", None);
+    let (pending, sent) = replan_shot_on(
+        STALLED,
+        |_, _| {},
+        |moves, now, orders| {
+            orders.insert(1, other());
+            assert_eq!(
+                moves.hold_uncharted_retries(orders, now, &fog, offset_distance),
+                1
+            );
+        },
+    );
+    assert_eq!(pending, 1);
+    assert_eq!(sent, shown(&[other()]));
+}
+
+#[test]
+fn a_stall_is_not_a_ban_on_the_plot_the_ship_or_a_first_attempt() {
+    let fog = coast(&[(6, 33), (8, 29)]);
+    let known = coast(&[(6, 33), (8, 29), (7, 31)]);
+    let blank = coast(&[]);
+    let (_, sent) = replan_shot_on(
+        STALLED,
+        |_, _| {},
+        |moves, now, orders| {
+            let first = HostMoveRefusals::default();
+            assert_eq!(
+                first.hold_uncharted_retries(orders, now, &fog, offset_distance),
+                0
+            );
+            assert_eq!(
+                moves.hold_uncharted_retries(orders, now, &blank, offset_distance),
+                0
+            );
+            assert_eq!(
+                moves.hold_uncharted_retries(orders, now, &known, offset_distance),
+                0
+            );
+            // Map wrapping can put the target in range from here.
+            assert_eq!(moves.hold_uncharted_retries(orders, now, &fog, |_, _| 2), 0);
+            for change in 0..7 {
+                let mut plan = submarine();
+                let mut state = now.clone();
+                match change {
+                    0 => state.turn += 1,
+                    1 => state.units[0].x += 1,
+                    2 => plan[0].pos = Some((8, 31)),
+                    3 => plan[1].pos = Some((8, 30)),
+                    4 => plan.reverse(),
+                    5 => plan.push(order(SUB, "MOVE_TO", Some((7, 31)))),
+                    _ => plan.truncate(1),
+                }
+                let original = shown(&plan);
+                assert_eq!(
+                    moves.hold_uncharted_retries(&mut plan, &state, &fog, offset_distance),
+                    0
+                );
+                assert_eq!(shown(&plan), original);
+            }
+        },
+    );
+    assert_eq!(sent, shown(&submarine()));
 }
 
 #[test]

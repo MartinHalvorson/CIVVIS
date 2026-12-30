@@ -258,7 +258,7 @@ ELO".
 There are three buttons now, one to a row with the name and New Game on one
 line (half the panel cut the new names short): **2P Pangaea Duel New Game**,
 **4P Mirror Planet New Game** and **6P Continents New Game**. The first two start a mirror world
-(`duel_pangaea`, `mirror_planet`; `src/mapgen/mirror_world.rs`): one sector of a
+(`duel_pangaea`, `mirror_planet`; `crates/civvis-mapgen/src/mapgen/mirror_world.rs`): one sector of a
 globe is rolled and reflected onto the rest, so every seat opens on the same
 ground, and the mirrors between the seats are drawn as borders of mountain or
 sea with a few passes through them. A new seed is a new board; on any one
@@ -272,7 +272,7 @@ A fourth button follows the planets: **4P Tetrahedron New Game** (operator
 2026-12-02: "4p tetrahedron (this can be after planets in the ordering)", "4P
 Triangular Pyramid map, sharp edges", "All 4 players get the same board each
 time", "Each triangle sometimes mirrors though reflective"). Its world
-(`tetrahedron`; `src/mapgen/mirror_world/faces.rs`) is a solid with four flat
+(`tetrahedron`; `crates/civvis-mapgen/src/mapgen/mirror_world/faces.rs`) is a solid with four flat
 faces, one for each civilization, and every face is the same board: one is
 rolled and the solid's own symmetries carry it onto the other three. A world
 draws how alike its faces are. In half of them a face is free ground; in the
@@ -280,7 +280,7 @@ rest each face is also its own mirror image down the middle, or the same six
 ways round. The six edges are the borders, each a ridge of mountains or a
 channel of sea with a pass at its middle and sometimes more; one world in four
 is all channels. The button sets World shape to Tetrahedron, a shape any other
-map type can be laid out on too (`src/sphere.rs` cuts the same lattice from
+map type can be laid out on too (`crates/civvis-foundation/src/sphere.rs` cuts the same lattice from
 either solid), and the page draws it with flat faces and sharp edges
 (`web/assets/app_solid.js`). A set world's own shape does not outlive it: after
 a Tetrahedron, 6P Continents is a planet again.
@@ -296,7 +296,7 @@ say (`MapScript::menu_group`, published as each type's `group` and as
 Comp holds the worlds where "every player [is] playing the exact same map",
 which lets each see how the others played the same ground. Besides the two
 mirror planets it has **Mirror Tennis Ball** (`mirror_tennis_ball`;
-`src/mapgen/mirror_world/lobes.rs`; operator: "a version of tennis ball can
+`crates/civvis-mapgen/src/mapgen/mirror_world/lobes.rs`; operator: "a version of tennis ball can
 appear in comp too"). A Tennis Ball's seam has half-turn symmetries, and with
 the seam laid round one of the globe's sets of half-turn axes the lattice has
 them too. One half of one lobe is rolled and the other three halves are that
@@ -307,7 +307,7 @@ globe for its size, so the middle of each waist is a tile, where a city-state
 can stand equally near both civilizations of the lobe.
 
 Comp also has **Mirror Continents** (`mirror_continents`;
-`src/mapgen/mirror_world/continents.rs`; operator, 2026-12-06: "balanced 4p map
+`crates/civvis-mapgen/src/mapgen/mirror_world/continents.rs`; operator, 2026-12-06: "balanced 4p map
 design - planet world, 4 identical landmasses equally apart (can calculate with
 4P... triangle pyramid on the globe). all players start on the same spot on the
 continent. small goodie islands between each two players and a big goodie
@@ -359,7 +359,7 @@ than a normal map because of the mobius strip setup"). The twist joins the two
 sides into one: once round the band is the back of it, behind where the walk
 began, and twice round is home. So the ground is a sheet two laps long, one
 side and then the other, walled north and south at the band's edge, and it
-wraps east to west like any flat world (`Topology::Mobius` in `src/world.rs`,
+wraps east to west like any flat world (`Topology::Mobius` in `crates/civvis-world/src/world.rs`,
 which measures adjacency, distance and sight as a cylinder does). Behind column
 `c` is column `c + width / 2`, upside down, and the only way there is round.
 The sheet is the flat map half as wide again and as much shorter as keeps its
@@ -607,7 +607,7 @@ that was loaded from a save starts with new agents, because a save carries the
 world and not the agents.
 
 Why: walked on civvis.ai/test on 2026-11-21 (build `2e641775a`, four seats,
-TouristTrap in the seat). A game played from turn 10 to turn 40, walked back
+CultureShock in the seat). A game played from turn 10 to turn 40, walked back
 to turn 10 and played to turn 40 again parted from the first on turn 14. Walked
 back to turn 25 of the second and played on, it parted on turn 26, the very
 next turn. Two walks back to the same turn agreed with each other turn for
@@ -2761,7 +2761,7 @@ strategy again. Like Branch, they leave time as it is. At 12 worlds open the
 best that fit are made and the page says how many were left out; with no
 strategy left without a world, or no room, both wait, and their titles say
 why. On the real engine (civvis.ai/test, 10 strategies rated, 11-26) Branch
-Next Best from A (TouristTrap) on turn 1 made C with JackOfAllTrades, and
+Next Best from A (CultureShock) on turn 1 made C with JackOfAllTrades, and
 Branch 5 Next Best then made ForwardSettle, SiegeTheDay, MoonshotMaven,
 SwingVote and ByTheBook, in that order.
 

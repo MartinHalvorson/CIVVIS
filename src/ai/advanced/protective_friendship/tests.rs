@@ -197,6 +197,24 @@ fn the_founder_whose_faith_leads_the_race_is_not_befriended() {
     assert_eq!(first_offer(&ai, &game), Some(2));
 }
 
+/// `friendship-spares-the-converter`: told its table, a rival may befriend the
+/// founder that plays for Religion beside it, and still not the person.
+#[test]
+fn the_founder_our_own_table_plays_for_is_befriended() {
+    for (person, asked) in [(1, 2), (2, 1)] {
+        let mut game = three_majors();
+        found_faith(&mut game, 2, "Christianity", &[2]);
+        game.human_seats = [person].into();
+        let mut ai = AdvancedAi::new();
+        ai.enable_adaptive_early_victory();
+        ai.enable_befriend_the_strongest();
+        ai.enable_friendship_spares_the_converter();
+        crate::strategies::sit_at(&mut ai, "jack:me,holy").unwrap();
+        ai.choose_early_victory(&game, 0);
+        assert_eq!(first_offer(&ai, &game), Some(asked), "person {person}");
+    }
+}
+
 /// `friendship-spares-the-converter`: a trailing faith that already holds
 /// a city of ours is passed over too, so with the leader also passed over
 /// nobody is asked.
@@ -640,4 +658,157 @@ fn the_other_team_cannot_buy_a_pact_but_can_still_trade() {
     assert!(value(&g, &offer) < 0.0);
     g.record_contact(0, 4);
     assert!(value(&g, &offer) > 0.0, "a second front is possible");
+}
+
+#[test]
+fn large_nobarb_peaceful_seats_befriend_weaker_rivals_despite_stronger_only_gene_with_parity() {
+    use crate::ai::advanced::VictoryTarget;
+
+    let mut g = Game::new_full(6, 74, 46, 7_935, 250, 0, false);
+    g.barb_pid = None;
+    g.units.clear();
+    g.record_contact(0, 1);
+    g.spawn_test_unit("knight", 0, (10, 10));
+    g.spawn_test_unit("knight", 0, (11, 10));
+    g.spawn_test_unit("warrior", 1, (20, 10));
+    assert!(g.military_power(1) < g.military_power(0));
+    g.turn = 30;
+    g.current = 0;
+
+    // Peaceful Culture seat on large No-Barbarians board offers friendship
+    // to a weaker neighbor even with `friendship-only-with-the-stronger` ON.
+    let mut cul = AdvancedAi::targeting(VictoryTarget::Culture);
+    cul.enable_befriend_the_strongest();
+    cul.enable_friendship_only_with_the_stronger();
+    let mut live_g = g.clone();
+    cul.propose_protective_friendship(&mut live_g, 0);
+    assert!(
+        live_g
+            .pending_deals
+            .iter()
+            .any(|deal| deal.from == 0 && deal.to == 1 && deal.friendship),
+        "large No-Barbarians Culture seat befriends peaceful weaker rival"
+    );
+
+    // Domination seat still blocks weaker rivals.
+    let mut dom = AdvancedAi::targeting(VictoryTarget::Domination);
+    dom.enable_befriend_the_strongest();
+    dom.enable_friendship_only_with_the_stronger();
+    let mut dom_g = g.clone();
+    dom.propose_protective_friendship(&mut dom_g, 0);
+    assert!(dom_g.pending_deals.is_empty());
+
+    // Frozen rival and Barbarian-on board keep the stronger-only block.
+    let mut frozen = cul.clone();
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = g.clone();
+    frozen.propose_protective_friendship(&mut frozen_g, 0);
+    assert!(frozen_g.pending_deals.is_empty());
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(5);
+    cul.propose_protective_friendship(&mut with_barbs, 0);
+    assert!(with_barbs.pending_deals.is_empty());
+
+    // Without explicit opt-in flags, large No-Barbarians planning seats
+    // auto-arm protective friendships, and a Domination seat in Recovery or
+    // answering Science can also befriend a weaker neighbor.
+    let plain_sci = AdvancedAi::targeting(VictoryTarget::Science);
+    assert!(!plain_sci.befriend_the_strongest);
+    let mut plain_g = g.clone();
+    plain_sci.propose_protective_friendship(&mut plain_g, 0);
+    assert!(
+        plain_g
+            .pending_deals
+            .iter()
+            .any(|deal| deal.from == 0 && deal.to == 1 && deal.friendship),
+        "large No-Barbarians Science seat auto-arms protective friendships"
+    );
+
+    let mut dom_rec = AdvancedAi::targeting(VictoryTarget::Domination);
+    dom_rec.enable_friendship_only_with_the_stronger();
+    dom_rec.plan = Some(crate::ai::StrategicPlan {
+        strategy: crate::ai::GrandStrategy::Recovery,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    });
+    let mut dom_rec_g = g.clone();
+    dom_rec.propose_protective_friendship(&mut dom_rec_g, 0);
+    assert!(
+        dom_rec_g
+            .pending_deals
+            .iter()
+            .any(|deal| deal.from == 0 && deal.to == 1 && deal.friendship),
+        "Domination seat in Recovery befriends a weaker neighbor on large No-Barbarians board"
+    );
+
+    let mut frozen_plain = plain_sci;
+    frozen_plain.set_rival_rules_frozen();
+    let mut frozen_plain_g = g.clone();
+    frozen_plain.propose_protective_friendship(&mut frozen_plain_g, 0);
+    assert!(frozen_plain_g.pending_deals.is_empty());
+}
+
+#[test]
+fn large_nobarb_peaceful_seats_use_every_turn_cadence_and_befriend_unactionable_non_culture_racers()
+{
+    use crate::ai::advanced::VictoryTarget;
+
+    let mut g = Game::new_full(6, 74, 46, 7_936, 250, 0, false);
+    g.barb_pid = None;
+    g.units.clear();
+    g.record_contact(0, 1);
+    // Rival 1 is stronger than seat 0 (cannot clear 1.2x launcher bar) and has
+    // crossed the 45% race ceiling without being an urgent victory threat
+    // (10/20 DVP -> 50% Diplomacy progress, non-Culture, not yet urgent).
+    g.spawn_test_unit("warrior", 0, (10, 10));
+    g.spawn_test_unit("knight", 1, (20, 10));
+    g.spawn_test_unit("knight", 1, (21, 10));
+    g.players[1].dvp = 10;
+    // Off the 3-turn cadence (`31 % 3 != 0`).
+    g.turn = 31;
+    g.current = 0;
+
+    let mut sci = AdvancedAi::targeting(VictoryTarget::Science);
+    sci.enable_befriend_the_strongest();
+    sci.enable_friendship_ends_at_the_race();
+    assert!(sci.friend_is_racing(&g, 1));
+    assert!(!sci.urgent_victory_threat(&g, 1));
+
+    let mut live_g = g.clone();
+    sci.propose_protective_friendship(&mut live_g, 0);
+    assert!(
+        live_g
+            .pending_deals
+            .iter()
+            .any(|deal| deal.from == 0 && deal.to == 1 && deal.friendship),
+        "large No-Barbarians peaceful seat asks off-cadence and befriends stronger non-urgent Science racer"
+    );
+
+    // Frozen rival and Barbarian-active board keep both the 3-turn cadence and
+    // the 45% race ceiling block.
+    let mut frozen = sci.clone();
+    frozen.set_rival_rules_frozen();
+    let mut frozen_g = g.clone();
+    frozen_g.turn = 30;
+    frozen.propose_protective_friendship(&mut frozen_g, 0);
+    assert!(frozen_g.pending_deals.is_empty());
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    with_barbs.turn = 30;
+    sci.propose_protective_friendship(&mut with_barbs, 0);
+    assert!(with_barbs.pending_deals.is_empty());
+
+    // Domination seat still withholds friendship from a racing rival.
+    let mut dom = AdvancedAi::targeting(VictoryTarget::Domination);
+    dom.enable_befriend_the_strongest();
+    dom.enable_friendship_ends_at_the_race();
+    let mut dom_g = g.clone();
+    dom_g.turn = 30;
+    dom.propose_protective_friendship(&mut dom_g, 0);
+    assert!(dom_g.pending_deals.is_empty());
 }

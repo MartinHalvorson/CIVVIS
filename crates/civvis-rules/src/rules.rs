@@ -3247,13 +3247,11 @@ impl EffectIndex {
     }
 }
 
-/// Collect the effect keys a family of specs declares.
+/// Collect a whole family before building its lookup tables. Each separate
+/// SpecMap insertion rebuilds both the hash table and the name slots. A
+/// rival loading Standard or Rise and Fall pays for that work in Lua.
 fn effect_key_set<'a>(keys: impl Iterator<Item = &'a String>) -> SpecMap<()> {
-    let mut set = SpecMap::new();
-    for key in keys {
-        set.insert(key.clone(), ());
-    }
-    set
+    keys.map(|key| (Name::new(key), ())).collect()
 }
 
 fn shuffle_strings(values: &mut [Name], rng: &mut Rng) {
@@ -4376,7 +4374,7 @@ fn resolve_modifiers(source: &SpecMap<ModifierSpec>) -> Result<SpecMap<ModifierS
     fn resolve_one(
         name: &str,
         source: &SpecMap<ModifierSpec>,
-        resolved: &mut SpecMap<ModifierSpec>,
+        resolved: &mut BTreeMap<String, ModifierSpec>,
         stack: &mut Vec<String>,
     ) -> Result<ModifierSpec, String> {
         if let Some(spec) = resolved.get(name) {
@@ -4423,11 +4421,11 @@ fn resolve_modifiers(source: &SpecMap<ModifierSpec>) -> Result<SpecMap<ModifierS
         Ok(flat)
     }
 
-    let mut resolved = SpecMap::new();
+    let mut resolved = BTreeMap::new();
     for name in source.keys() {
         resolve_one(name, source, &mut resolved, &mut Vec::new())?;
     }
-    Ok(resolved)
+    Ok(resolved.into())
 }
 
 /// Expand `modifiers: [..]` on any rules object into its local effect map.
@@ -5321,8 +5319,7 @@ impl RuleSheet {
         };
         // The union has to include the trees, which are indexed by effect
         // already, even though no caller asks about them on their own.
-        let mut any = SpecMap::new();
-        for family in [
+        let any: SpecMap<()> = [
             &index.policies,
             &index.civs,
             &index.buildings,
@@ -5330,14 +5327,12 @@ impl RuleSheet {
             &index.wonders,
             &index.beliefs,
             &index.governors,
-        ] {
-            for key in family.keys() {
-                any.insert(key.to_string(), ());
-            }
-        }
-        for key in self.tree_effects.keys() {
-            any.insert(key.to_string(), ());
-        }
+        ]
+        .into_iter()
+        .flat_map(|family| family.keys())
+        .chain(self.tree_effects.keys())
+        .map(|&key| (key, ()))
+        .collect();
         // Split the three namespaced families back into the selectors they
         // name. A selector may not itself contain a colon — the modifier
         // compiler rejects that — so the shape of each key is exact.

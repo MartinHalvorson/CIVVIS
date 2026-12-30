@@ -150,10 +150,16 @@ SINGLE_SETUP = "single"
 SINGLE_PLAYER_COMMAND = "single-player"
 SINGLE_STATUS = "single-player.json"
 SINGLE_NOTE = (
-    "Press Play, then start or load a Gathering Storm game in Civ VI. The native engine "
-    "plays up to eleven rivals faster than the in-game script (CIVVIS AI fix v13+ on Steam "
-    "Workshop also runs built-in without this app). Rivals use the game difficulty unless "
-    "you choose separate CIVVIS bonuses with CIVVIS AI fix."
+    "Press Play, then start or load a Gathering Storm game in Civ VI. The native desktop "
+    "engine plays up to eleven CIVVIS opponents faster than the in-game script (for most "
+    "players, CIVVIS AI fix on Steam Workshop already runs offline without this app). "
+    "Opponents match the game difficulty unless you set separate CIVVIS bonuses "
+    "(try Lv 4 with no bonuses first for fair play with zero AI cheats)."
+)
+MINE_NOTE = (
+    "Press Play to open Civ VI's Hot Seat setup screen with your CIVVIS opponent rows "
+    "ready. Choose your own map, leader, speed, and difficulty inside Civ VI, then press "
+    "Confirm Settings and Start Game. CIVVIS seats play fairly with no AI cheats."
 )
 CROWDED_MAP = "Pangaea.lua"
 CROWDED_MAP_SIZE = "MAPSIZE_TINY"
@@ -258,7 +264,7 @@ SEATS = 5
 #: and `AGENT_LANES` have them (the test holds them together). Spelled here so
 #: the window can start without importing the harness.
 AGENTS = {"jack": ("JackOfAllTrades", "civvis"), "holy": ("LeapOfFaith", "religious"),
-          "tourist": ("TouristTrap", "culture"), "moonshot": ("MoonshotMaven", "science"),
+          "tourist": ("CultureShock", "culture"), "moonshot": ("MoonshotMaven", "science"),
           "siege": ("SiegeTheDay", "domination"), "swing": ("SwingVote", "diplomatic")}
 SEAT_KEYS = tuple(AGENTS)
 #: The ELO Rankings page's ratings (`civ6_hotseat.PUBLISHED_ELO`): beside a
@@ -747,6 +753,24 @@ def crowded_note(options: "Options", leaders: dict[str, str] | None = None,
     return text
 
 
+def opponents_note(opponents: str, ratings: dict[str, float] | None = None) -> str:
+    """One short plain-English summary of what the chosen opponent preset seats."""
+    if opponents == "jack":
+        return ("Seats JackOfAllTrades (adaptive all-rounder — pivots to whichever victory "
+                "is most open) with zero AI cheats.")
+    if opponents == "strongest":
+        best = top_civvis_agents(1, ratings)[0]
+        handle, lane = AGENTS[best]
+        lane_word = LANE_WORDS.get(lane, lane)
+        elo = f", Elo {ratings[best]:.0f}" if ratings and best in ratings else ""
+        return (f"Seats the top-rated CIVVIS strategy ({handle}, {lane_word}{elo}) "
+                "in every CIVVIS row with zero AI cheats.")
+    if opponents == "mix":
+        return ("Seats JackOfAllTrades, LeapOfFaith (religion), CultureShock (culture), "
+                "MoonshotMaven (science), and SiegeTheDay (conquest) — zero AI cheats.")
+    return ""
+
+
 @dataclass
 class Options:
     """What the player chose, as the harness is told it."""
@@ -1104,10 +1128,11 @@ RESUME_LOBBY_STEPS = (
 #: A Single Player game, from the main menu.
 SINGLE_STEPS = (
     "Open Single Player. Choose Create Game or Load Game. Saves keep their original bonuses.",
-    "With CIVVIS AI fix, pick your rivals under Choose AI. In Advanced Setup → CIVVIS bonuses, "
-    "keep Match game difficulty or pick a level (from Lv 4 with no bonuses up to Lv 10, in "
-    "the Ancient Era or later eras).",
-    "Press Start Game. To join a game already in progress, save it and load it again.",
+    "With CIVVIS AI fix, pick your lineup under Choose AI. In Advanced Setup → CIVVIS bonuses, "
+    "keep Match game difficulty or pick a level (try Lv 4 with no bonuses first for zero AI "
+    "cheats, or scale up to Lv 10, in the Ancient Era or later eras).",
+    "Press Start Game. After turn 1, check Reports → Global for CIVVIS app (or CIVVIS active). "
+    "To join a game already in progress, save it and load it again.",
 )
 
 VICTORY_LABELS = {
@@ -2851,6 +2876,9 @@ class App:
         self.single_note = tk.Label(parent, text=SINGLE_NOTE, bg=INK, fg=MUTED,
                                     font=self.fonts["small"], anchor="w", justify="left",
                                     wraplength=WIDTH - 80)
+        self.mine_note = tk.Label(parent, text=MINE_NOTE, bg=INK, fg=MUTED,
+                                  font=self.fonts["small"], anchor="w", justify="left",
+                                  wraplength=WIDTH - 80)
         #: Under the note, on a Mac: the engine without this window (start_with_civ.py).
         self.with_civ_box = tk.Frame(parent, bg=INK)
         choice("with_civ", None, "Start by itself with Civ VI from now on", into=self.with_civ_box)
@@ -2869,6 +2897,9 @@ class App:
         heading("CIVVIS PLAYS AS", self.opponents_section)
         for key, label, _agents in OPPONENTS:
             choice("opponents", key, label, into=self.opponents_section)
+        self.opponents_note_label = tk.Label(self.opponents_section, text="", bg=INK, fg=MUTED,
+                                             font=self.fonts["small"], anchor="w", justify="left",
+                                             wraplength=WIDTH - 64)
         self.build_seats(self.opponents_section)
         self.build_crowded_seats(parent)
         # What few players change, one click away: with it open the first
@@ -2891,6 +2922,7 @@ class App:
         self.paint_single()
         self.paint_quick()
         self.paint_crowded()
+        self.paint_mine()
         self.paint_resume()
         self.paint_mods()
         self.paint_more()
@@ -2918,6 +2950,16 @@ class App:
             self.mods_section.pack(after=self.setup_box, fill="x")
             self.more_toggle.pack(fill="x", pady=(8, 0))
         self.fit()
+
+    def paint_mine(self) -> None:
+        want = self.vars["setup"].get() == "mine"
+        showing = bool(self.mine_note.winfo_manager())
+        if want and not showing:
+            self.mine_note.pack(after=self.setup_box, fill="x", padx=(25, 0), pady=(4, 4))
+            self.fit()
+        elif not want and showing:
+            self.mine_note.pack_forget()
+            self.fit()
 
     def build_resume_setup(self, parent) -> None:
         """Guidance and recent Hot Seat saves shown under 'Resume a saved Hot Seat game'."""
@@ -3461,6 +3503,13 @@ class App:
             if unused and size_word:
                 text = f"{text}  (not used on {size_word} map)"
             label.configure(text=text, fg=MUTED if (seat == FIRAXIS or unused) else GOLD)
+        note = opponents_note(self.vars["opponents"].get(), self.seat_ratings)
+        self.opponents_note_label.configure(text=note)
+        note_showing = bool(self.opponents_note_label.winfo_manager())
+        if note and not note_showing:
+            self.opponents_note_label.pack(after=self.marks_holder(EACH), fill="x", padx=(25, 0), pady=(2, 0))
+        elif not note and note_showing:
+            self.opponents_note_label.pack_forget()
         showing = bool(self.seat_frame.winfo_manager())
         if self.vars["opponents"].get() == EACH and not showing:
             # Right under the preset that opened it.
@@ -3576,6 +3625,7 @@ class App:
         self.paint_single()
         self.paint_quick()
         self.paint_crowded()
+        self.paint_mine()
         self.paint_resume()
         self.paint_mods()
         self.paint_seats()
@@ -4115,15 +4165,19 @@ def smoke(report: Path | None, shots: Path | None = None) -> int:
         root.update()
         if app.quick_frame.winfo_ismapped() or app.crowded_frame.winfo_ismapped():
             raise SystemExit("app smoke: the quick/crowded selectors stayed under 'mine'")
+        if not app.mine_note.winfo_ismapped():
+            raise SystemExit("app smoke: the custom Hot Seat setup note did not appear under 'mine'")
         if not app.opponents_section.winfo_ismapped() or app.crowded_seats_section.winfo_ismapped():
             raise SystemExit("app smoke: normal opponents section did not return under 'mine'")
+        if not app.opponents_note_label.winfo_ismapped() or "JackOfAllTrades" not in app.opponents_note_label.cget("text"):
+            raise SystemExit("app smoke: opponent preset description did not appear for default opponents")
         foot_end = app.last_foot_link.winfo_x() + app.last_foot_link.winfo_width()
         if foot_end > app.last_foot_link.master.winfo_width():
             raise SystemExit(f"app smoke: the links along the bottom end at {foot_end}, past the window's edge")
         app.vars["setup"].set(SINGLE_SETUP)
         app.chose()
         root.update()
-        if not app.single_note.winfo_ismapped() or any(part.winfo_ismapped() for part in (
+        if not app.single_note.winfo_ismapped() or app.mine_note.winfo_ismapped() or any(part.winfo_ismapped() for part in (
                 app.mods_section, app.opponents_section, app.more_toggle, app.quick_frame)):
             raise SystemExit("app smoke: Single Player shows choices that only Hot Seat games have")
         if app.with_civ_box.winfo_ismapped() != start_with_civ.available():
@@ -4156,8 +4210,8 @@ def smoke(report: Path | None, shots: Path | None = None) -> int:
         app.session.snapshot = snapshot
         app.draw(derive(snapshot, want))
         root.update()
-        if not app.seat_frame.winfo_ismapped():
-            raise SystemExit("app smoke: the seat picker is not on screen")
+        if not app.seat_frame.winfo_ismapped() or app.opponents_note_label.winfo_ismapped():
+            raise SystemExit("app smoke: the seat picker is not on screen or opponent summary stayed visible")
         drawn.append("seat-picker")
         if shots:
             pictures += shoot(root, shots / f"{len(drawn):02d}-seat-picker.png")

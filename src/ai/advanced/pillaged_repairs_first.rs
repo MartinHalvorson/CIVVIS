@@ -99,6 +99,67 @@ impl AdvancedAi {
             if *repair == "district" && *pos == g.cities[&cid].pos)
     }
 
+    /// Whether `item` is a fast (<= 3 turn) Spaceport or Campus/Science-building
+    /// repair on a planning seat already committed to the Science endgame, in a
+    /// city that is healthy (`hp >= 75%`), not under active siege (no visible
+    /// hostile within [`REPAIR_SAFE_TILES`] of the city or repair site, not
+    /// struck on this or the preceding turn), and not awaiting an anti-air unit
+    /// for active air raids.
+    ///
+    /// Live Series 4 Game 5 (JackOfAllTrades, Qusqu t138-t152): after an early
+    /// nuke stripped 100 wall HP and pillaged Qusqu's Spaceport and Campus,
+    /// residual `wall_hp < max_wall_hp` caused `redirect_unsafe_city_queue_for_defense`
+    /// and `claim_pillaged_repairs` to loop land defenders for 14 straight turns
+    /// with zero enemies nearby, costing the Space Race by 1 turn.
+    pub(super) fn science_endgame_vital_repair(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+    ) -> bool {
+        let science_focused = self.science_endgame_lane_committed(g, pid)
+            || (g.victory_conditions.science
+                && self.active_victory_target(g) == Some(VictoryTarget::Science)
+                && g.players[pid].techs.contains(&crate::name!("rocketry")));
+        if !self.plays_planning_rules() || !self.pillaged_districts_repair_first || !science_focused
+        {
+            return false;
+        }
+        let Item::Repair { repair, pos } = item else {
+            return false;
+        };
+        let is_vital_science = if *repair == "district" {
+            g.map
+                .tiles
+                .get(pos)
+                .and_then(|tile| tile.district)
+                .is_some_and(|district| district == "spaceport" || district == "campus")
+        } else {
+            matches!(repair.as_str(), "library" | "university" | "research_lab")
+        };
+        if !is_vital_science {
+            return false;
+        }
+        let Some(city) = g.cities.get(&cid) else {
+            return false;
+        };
+        if city.owner != pid
+            || city.hp < CITY_MAX_HP * 3 / 4
+            || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 1)
+            || Self::repair_site_threatened(g, pid, *pos)
+            || Self::repair_site_threatened(g, pid, city.pos)
+            || self.bombed_city_anti_air_defence(g, pid, cid).is_some()
+        {
+            return false;
+        }
+        let prod = g.city_yields(cid).production.max(1.0);
+        let remaining =
+            (g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item)).max(0.0);
+        let max_turns = g.game_speed.scale(6.0).max(3.0);
+        remaining <= prod * max_turns
+    }
+
     /// Whether `item` at the head of `cid` is a claimed pillaged repair that
     /// `advanced_production` must let finish instead of overwriting on the same
     /// frame with a fresh high-scoring project or building (Game 4 p5 Sinope
@@ -107,8 +168,9 @@ impl AdvancedAi {
     ///
     /// A ruined City Center repair always holds; a non-center repair yields if
     /// the repair site is threatened or the city is actively under fire so
-    /// siege defense can take over. Always false on frozen/legacy seats or with
-    /// the gene off.
+    /// siege defense can take over (except a fast Science-endgame Spaceport or
+    /// Campus repair in an unbesieged, healthy city). Always false on
+    /// frozen/legacy seats or with the gene off.
     pub(super) fn pillaged_repair_holds(
         &self,
         g: &Game,
@@ -131,13 +193,48 @@ impl AdvancedAi {
         {
             return false;
         }
-        if Self::repairs_the_city_center(g, cid, item) {
+        if Self::repairs_the_city_center(g, cid, item)
+            || self.science_endgame_vital_repair(g, pid, cid, item)
+        {
             return true;
         }
         let city_under_fire = city.hp < CITY_MAX_HP
             || city.wall_hp < g.city_max_wall_hp(city)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 3);
         !city_under_fire && !Self::repair_site_threatened(g, pid, *pos)
+    }
+
+    /// After the Expedition launched, Qusqu had a one-turn Campus repair
+    /// and then a one-turn Library repair. It spent four of its last five
+    /// research turns repairing other districts. Offworld Mission unlocks
+    /// the lasers. Until then, restore Science while it can speed that up.
+    /// The host quotes the district or building, never a separate repair.
+    fn quick_campus_repair(g: &Game, cid: u32, item: &Item) -> bool {
+        let Item::Repair { repair, pos } = item else {
+            return false;
+        };
+        let offer = if *repair == "district" {
+            let Some(district) = g.map.tiles[pos].district else {
+                return false;
+            };
+            if g.district_family(district) != "campus" {
+                return false;
+            }
+            Item::District {
+                district,
+                pos: *pos,
+            }
+        } else {
+            let Some(district) = g.rules.buildings.get(repair).and_then(|spec| spec.district)
+            else {
+                return false;
+            };
+            if g.district_family(district) != "campus" {
+                return false;
+            }
+            Item::Building { building: *repair }
+        };
+        g.host_production_turns(cid, &offer) == Some(1.0)
     }
 
     /// The repair `cid` should produce now. `None` with the gene off, with
@@ -154,6 +251,25 @@ impl AdvancedAi {
         if head.is_some_and(ruin) {
             return None;
         }
+        let prioritize_science = self.plays_planning_rules()
+            && (self.science_endgame_lane_committed(g, pid)
+                || (g.victory_conditions.science
+                    && self.active_victory_target(g) == Some(VictoryTarget::Science)
+                    && g.players[pid].techs.contains(&crate::name!("rocketry"))));
+        // The planning board can already credit the technology under
+        // research. Use the seat's actual remaining cost when available.
+        let needs_lasers = g.host_buildable.contains_key(&cid)
+            && g.players[pid]
+                .science_projects
+                .contains("exoplanet_expedition")
+            && {
+                let tech = crate::name!("offworld_mission");
+                g.host_research_quotes
+                    .get(&pid)
+                    .and_then(|quotes| quotes.get(&tech))
+                    .and_then(|quote| quote.remaining())
+                    .map_or_else(|| !g.players[pid].techs.contains(&tech), |left| left > 0.0)
+            };
         g.producible_repairs(pid, cid)
             .into_iter()
             .filter(|item| match item {
@@ -166,8 +282,27 @@ impl AdvancedAi {
             .min_by(|left, right| {
                 let rank = |item: &Item| match item {
                     item if ruin(item) => 0,
-                    Item::Repair { repair, .. } if *repair == "district" => 1,
-                    _ => 2,
+                    // Fast Campus work joins the Campus priority. The
+                    // launch pad and ruined center keep first claim.
+                    item if needs_lasers && Self::quick_campus_repair(g, cid, item) => 2,
+                    Item::Repair { repair, pos } if prioritize_science && *repair == "district" => {
+                        match g.map.tiles.get(pos).and_then(|t| t.district) {
+                            Some(d) if d == "spaceport" => 1,
+                            Some(d) if d == "campus" => 2,
+                            _ => 3,
+                        }
+                    }
+                    Item::Repair { repair, .. } if *repair == "district" => 3,
+                    Item::Repair { repair, .. }
+                        if prioritize_science
+                            && matches!(
+                                repair.as_str(),
+                                "library" | "university" | "research_lab"
+                            ) =>
+                    {
+                        4
+                    }
+                    _ => 5,
                 };
                 rank(left)
                     .cmp(&rank(right))
@@ -203,15 +338,25 @@ impl AdvancedAi {
                             .get(unit)
                             .is_some_and(|spec| spec.class == "military")
                 );
+                let finishes_now = g.item_cost_for_city(pid, cid, item)
+                    - g.item_invested_production(cid, item)
+                    <= g.city_yields(cid).production;
                 // A ruined city has no health, heals nothing and falls to the
                 // first soldier: only a build that lands this turn goes first.
+                // A fast Science-endgame Spaceport/Campus repair in a healthy,
+                // unbesieged city also goes ahead of routine land defenders
+                // (while respecting a finishing build or active anti-air unit).
                 // Otherwise, a city actively under fire or missing city/wall
                 // health keeps its military defender rather than ping-ponging
                 // with `redirect_unsafe_city_queue_for_defense` over a
                 // non-center district repair.
                 let keeps = if Self::repairs_the_city_center(g, cid, &repair) {
-                    g.item_cost_for_city(pid, cid, item) - g.item_invested_production(cid, item)
-                        <= g.city_yields(cid).production
+                    finishes_now
+                } else if self.science_endgame_vital_repair(g, pid, cid, &repair) {
+                    finishes_now
+                        || self.bombed_city_anti_air_holds(g, pid, cid, item)
+                        || (matches!(item, Item::District { district, .. } if *district == "spaceport")
+                            && self.every_pad_holds_city(g, pid, cid))
                 } else if (city_under_fire && defending)
                     || (self.plays_planning_rules()
                         && matches!(item, Item::District { district, .. } if *district == "spaceport")

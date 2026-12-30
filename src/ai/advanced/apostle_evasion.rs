@@ -448,9 +448,34 @@ impl AdvancedAi {
             })
     }
 
-    /// Find the first legal step of a short, currently safe route to a
-    /// spread position. Require observed terrain throughout, and do not add
-    /// the temporary danger envelope to the ordinary route cache.
+    /// A landing can be unsafe even when no rival Apostle is nearby.
+    /// Try the same bounded search once, after every ordinary march failed.
+    pub(super) fn embarked_spreader_detour(
+        &self,
+        g: &Game,
+        uid: u32,
+        target: Pos,
+        ctx: &super::missionary_field::ReligiousMarchContext,
+    ) -> Option<Pos> {
+        if !self.spreader_steps_out_of_the_apostle
+            || g.host_observed.is_empty()
+            || ctx.field_threats.is_empty()
+            || ctx.field_safe_legal_nbrs.is_empty()
+            || !g.is_embarked(&g.units[&uid])
+        {
+            return None;
+        }
+        let pid = g.units[&uid].owner;
+        self.native_spreader_detour(g, pid, uid, target, 1, |pos| {
+            !Self::religious_tile_in_reach(g, pid, pos, &ctx.field_threats)
+                && Self::theological_tile_is_safe(g, uid, pos, &ctx.apostle.threats)
+        })
+    }
+
+    /// Find the first legal step to a spread position. Require current
+    /// sight for that step. An embarked unit can plan the rest of a
+    /// crossing over terrain previously revealed to its seat. Recheck
+    /// the next step on every decision, outside the ordinary route cache.
     fn native_spreader_detour(
         &self,
         g: &Game,
@@ -490,6 +515,7 @@ impl AdvancedAi {
             return None;
         }
         let budget = (distance + SPREAD_DETOUR_SLACK).min(SPREAD_DETOUR_MAX_STEPS);
+        let embarked = g.is_embarked(unit);
         let passable = g.road_plan_passable(uid);
         let mut best = crate::fast_map::FastMap::default();
         let mut refused = crate::fast_map::FastSet::default();
@@ -524,7 +550,9 @@ impl AdvancedAi {
                 {
                     continue;
                 }
-                if !g.host_observed.contains(&next) || !passable(next) || !safe(next) {
+                let known = g.host_observed.contains(&next)
+                    || (embarked && pos != start && g.players[pid].explored.contains(&next));
+                if !known || !passable(next) || !safe(next) {
                     refused.insert(next);
                     continue;
                 }

@@ -199,8 +199,12 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		if to == CivvisSolo.person() or type(open) ~= "table" then
 			send();
 		else
-			open.words = open.words or {};
-			open.words[#open.words + 1] = send;
+			-- A Delegation or an Embassy for another rival never arrived this way: 30 sent in
+			-- three rounds of a Huge game, none there a turn later, and the same ones sent
+			-- again. They go along when the seat is made local anyway, but do not ask for it.
+			local box = kind == "DENOUNCE" and "words" or "missions";
+			open[box] = open[box] or {};
+			open[box][#open[box] + 1] = send;
 		end
 		return true;
 	end
@@ -265,9 +269,10 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		local diplomacy = Players[CivvisSolo.seat]:GetDiplomacy();
 		local wooed = ExposedMembers.CivvisSoloWooed or {};
 		local last = wooed[CivvisSolo.seat];
-		-- They said yes to that one: once it has run out, the asking begins anew.
+		-- Saying yes clears this leader's refusal count. Keep the date
+		-- so another leader still waits before asking.
 		if last ~= nil and (diplomacy:GetDeclaredFriendshipTurn(to) or -1) >= last.turn then
-			wooed[CivvisSolo.seat], last = nil, nil;
+			last.times = 0;
 		end
 		if last ~= nil and turn >= last.turn and turn - last.turn < 15 * last.times then
 			return false, "friendship_cooldown";
@@ -327,6 +332,22 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		end
 		return true;
 	end
+	-- An abandoned MAKE_DEAL can leave an apparent gift when the
+	-- person next opens this leader's trade screen. Only discard our
+	-- own unsent draft, and only while the exact terms still match.
+	function CivvisSolo.dropAsk(to)
+		local ask = CivvisSolo.asking[to];
+		CivvisSolo.asking[to] = nil;
+		if not ask or ask.sent or not ask.draft then return; end
+		pcall(function()
+			local from, deals = CivvisSolo.seat, CivvisSolo.shipped.DealManager;
+			if deals.HasPendingDeal(from, to) ~= false or deals.HasPendingDeal(to, from) ~= false
+					or CivvisSolo.shipped.DiplomacyManager.FindOpenSessionID(from, to) ~= nil then return; end
+			if ExposedMembers.CivvisSoloTerms(from, to, ask.draft) then
+				deals.ClearWorkingDeal(DealDirection.OUTGOING, from, to);
+			end
+		end);
+	end
 	DiplomacyManager = CivvisSolo.over(DiplomacyManager, {
 		RequestSession = function(from, to, kind, ...)
 			if from ~= CivvisSolo.seat or not CivvisSolo.open() then
@@ -347,7 +368,9 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			if kind == "MAKE_DEAL" then
 				-- Answered at once: the agent has one session at a time, and turned down
 				-- its own second deal of a turn while it waited for this one.
-				CivvisSolo.asking[to] = { beats = 0 };
+				local ask = { beats = 0 };
+				if to == CivvisSolo.person() then ask.draft = ExposedMembers.CivvisSoloTerms(from, to); end
+				CivvisSolo.asking[to] = ask;
 				CivvisSolo.answer();
 			else
 				-- Behind the orders already asked for (CivvisSolo.lua, `CivvisSoloWar`).
@@ -364,7 +387,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				-- (its Gold is spent), so it comes off the table.
 				for to, ask in pairs(CivvisSolo.asking) do
 					if ask.beats > 0 and not ask.sent then
-						CivvisSolo.asking[to] = nil;
+						CivvisSolo.dropAsk(to);
 						ExposedMembers.CivvisSoloMail[to .. ":" .. CivvisSolo.seat] = nil;
 					end
 				end
@@ -424,8 +447,9 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		SendWorkingDeal = function(action, from, to)
 			if from ~= CivvisSolo.seat then return; end
 			local ask = CivvisSolo.asking[to];
-			if ask ~= nil then ask.sent = true; end
 			local P = DealProposalAction;
+			if ask and ask.draft and action == P.CLOSED then CivvisSolo.dropAsk(to); end
+			if ask ~= nil then ask.sent = true; end
 			local offers = action == P.PROPOSED or action == P.ADJUSTED;
 			if to == CivvisSolo.person() then
 				if offers then CivvisSolo.say(to, "MAKE_DEAL"); end
@@ -462,8 +486,17 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		if CivvisSolo.isPeaceDeal(items) or CivvisSolo.isAllianceDeal(items) then return true; end
 		local aid = #items > 0;
 		for _, term in ipairs(items) do
-			if term.from == to then return true; end
-			aid = aid and term.kind == DealItemTypes.GOLD and (term.duration or 0) == 0 and (term.amount or 0) > 0;
+			local positive = (tonumber(term.amount) or 0) > 0;
+			if term.from == to then
+				-- A quantity clamped to zero buys nothing. Agreements,
+				-- cities and Great Works do not need an amount.
+				local counted = term.kind == DealItemTypes.GOLD or term.kind == DealItemTypes.FAVOR
+					or term.kind == DealItemTypes.RESOURCES;
+				if not counted or positive then return true; end
+				aid = false;
+			else
+				aid = aid and term.kind == DealItemTypes.GOLD and (term.duration or 0) == 0 and positive;
+			end
 		end
 		return aid and CivvisSolo.aidTarget(to);
 	end
@@ -494,7 +527,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				pcall(CivvisOnDiplomacyStatement, CivvisSolo.seat, to, { SessionID = CivvisSolo.ASK, StatementType = CivvisSolo.ASK });
 			end
 			if ask.sent or ask.beats > 100 then
-				CivvisSolo.asking[to] = nil;
+				CivvisSolo.dropAsk(to);
 				if CivvisTrade.sessions[to] ~= nil then CivvisTrade.close(CivvisSolo.seat, to, "solo_asked"); end
 			end
 		end
@@ -535,6 +568,7 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 		if pid ~= CivvisSolo.seat or not CivvisSolo.played then return; end
 		CivvisSolo.played, CivvisSolo.ending = false, true;
 		for _, f in ipairs(CivvisSolo.done) do pcall(f); end
+		for to in pairs(CivvisSolo.asking) do CivvisSolo.dropAsk(to); end
 		CivvisSolo.ending = false;
 	end);
 	-- The frame clock (CivvisSoloMark.lua) while this seat's turn is open. The core
@@ -546,7 +580,10 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- solo-20261224T052741Z t17-t19). The gameplay side says which fights are over.
 	CivvisSolo.beats = 0;
 	LuaEvents.CivvisControlPeek.Add(function()
-		if not CivvisSolo.open() then CivvisSolo.asking = {}; return; end
+		if not CivvisSolo.open() then
+			for to in pairs(CivvisSolo.asking) do CivvisSolo.dropAsk(to); end
+			return;
+		end
 		CivvisSolo.answer();
 		if CivvisFrames == nil then return; end
 		CivvisSolo.beats = CivvisSolo.beats + 1;

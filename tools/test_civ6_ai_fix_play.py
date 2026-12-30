@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import civ6_env as env  # noqa: E402
-from civ6_control import workshop  # noqa: E402
+from civ6_control import rivals, workshop  # noqa: E402
 from civ6_control.rivals import play, verify  # noqa: E402
 
 SCHEMA = """
@@ -219,10 +219,16 @@ class Outcome(unittest.TestCase):
 
     def test_reloads_with_no_old_strategy_cannot_prove_an_upgrade(self) -> None:
         fine = {"counts": {order: 1 for order in play.ORDERS}, "problems": []}
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        before, scripts = Path(folder.name), {"CivvisRivals.lua": "-- older\n", "a.sql": "-- rows\n"}
+        for name, text in scripts.items():
+            (before / name).write_bytes(text.encode())
         with self.assertRaisesRegex(ValueError, "no rival read a strategy"):
-            self.outcome(fine, before=Path("old"))
+            self.outcome(fine, before=before)
         old = {"counts": {**fine["counts"], "restored": 2}, "problems": []}
-        report = self.outcome(old, before=Path("old"))
+        report = self.outcome(old, before=before)
+        self.assertEqual(report["older_build"], rivals.build_id(scripts))
         self.assertEqual(report["older_saves"], len(play.RULESETS))
         self.assertEqual(report["restored_strategies"], 2)
 
@@ -394,6 +400,9 @@ end
             self.assertTrue(shown.CivvisLastSeen.Visible and shown.CivvisLastSeen.Enabled)
             self.assertIs(shown.CivvisLastSeen.Value, last)
             self.assertIs(g.settings.CIVVIS_LAST_SEEN, last)
+            self.assertTrue(shown.CivvisHideHUD.Visible and shown.CivvisHideHUD.Enabled)
+            self.assertIs(shown.CivvisHideHUD.Value, False)
+            self.assertIs(g.settings.CIVVIS_HIDE_HUD, False)
             return shown
 
         values = ("ai1", "ai2", "ai3", "fair4", "ai4", "ai5", "ai6", "ai7", "ai8", "lv9", "lv10")
@@ -407,6 +416,7 @@ end
                     g.settings = lua.table_from({"WORLD_BUILDER": False, "GAME_START_ERA": numbers[era], "RULESET": rules})
                     params = g.create()
                     self.assertEqual(g.settings.CIVVIS_LINEUP, "site" if local else "firaxis")
+                    self.assertIs(g.settings.CIVVIS_SHOW_STRATEGIES, True if local else None)
                     self.assertEqual(bool(params.CivvisBonuses), local and era in verify.START_ERAS)
                     g.connected = not local
                     for choice in ("site", "mixed", "split"):
@@ -414,17 +424,17 @@ end
                         self.assertEqual(g.settings.CIVVIS_LINEUP, choice)
                         expected = {which, "CivvisShowStrategies", "CivvisOpenBook"} if local else {which}
                         if lobby == "single":
-                            expected |= {"CivvisQuickTurns", "CivvisLiveRules", "CivvisLastSeen"}
+                            expected |= {"CivvisQuickTurns", "CivvisLiveRules", "CivvisLastSeen", "CivvisHideHUD"}
                         if era in verify.START_ERAS:
                             expected.add("CivvisBonuses")
                         self.assertEqual(set(params), expected, (lobby, rules, era, choice))
                         if local:
                             box = params.CivvisShowStrategies
                             self.assertTrue(box.Visible and box.Enabled)
-                            self.assertIs(box.Value, False)
-                            g.menu.SetParameterValue(g.menu, box, True)
-                            self.assertIs(g.refresh().CivvisShowStrategies.Value, True)
-                            self.assertIs(g.settings.CIVVIS_SHOW_STRATEGIES, True)
+                            self.assertIs(box.Value, True)
+                            g.menu.SetParameterValue(g.menu, box, False)
+                            self.assertIs(g.refresh().CivvisShowStrategies.Value, False)
+                            self.assertIs(g.settings.CIVVIS_SHOW_STRATEGIES, False)
                             self.assertIs(g.settings.CIVVIS_OPEN_BOOK, False)
                         if lobby == "single":
                             g.menu.SetParameterValue(g.menu, check_switches(False, True).CivvisLastSeen, True)

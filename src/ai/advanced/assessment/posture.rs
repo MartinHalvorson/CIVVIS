@@ -211,10 +211,24 @@ impl AdvancedAi {
         // posture. The comparison is useful for an adaptive seat, but a
         // targeted seat can remain below a wartime rival for the whole race;
         // only a city-level threat should interrupt its research lane.
+        // Under planning rules, non-Domination lanes (Culture, Religion, and
+        // adaptive Science/Religion drivers) likewise keep their lane out of
+        // empire-wide power-gap Recovery while the war is cold at home (no
+        // threatened city, no recent city attack, and no visible enemy military
+        // unit within 10 tiles of any owned city).
+        let cold_non_domination_war = self.plays_planning_rules()
+            && threatened_city.is_none()
+            && (matches!(
+                field.active_victory_target,
+                Some(VictoryTarget::Culture | VictoryTarget::Religion)
+            ) || (field.active_victory_target.is_none()
+                && (self.science_drive_active() || g.players[pid].religion.is_some())))
+            && !self.home_war_contact_within(g, pid, 10, 6);
         let power_gap = my_power * 1.25 < recovery_opponent_power
             && !recovery_is_stale
             && !field.raid_only_war
-            && !field.science_targeted();
+            && !field.science_targeted()
+            && !cold_non_domination_war;
         // `recovery-needs-the-deficit`: a threatened city puts a war into
         // Recovery only while the army is short of
         // `RECOVERY_THREAT_POWER_RATIO` times the strongest opponent; above
@@ -320,7 +334,7 @@ impl AdvancedAi {
             // `culture-core-ends-expansion`: the same for an assigned
             // Culture lane at its core of cities. False with the gene
             // off. See `advanced/culture_core_ends_expansion.rs`.
-            && !self.culture_core_ends_expansion_for(Some(target), held)
+            && !self.culture_core_ends_expansion_on(g, Some(target), held)
             // `stalled-expansion-hands-over-the-lane`: a lane whose city
             // count has not risen for the stall window, with a core in
             // hand, follows the lane; the Settlers read the same city

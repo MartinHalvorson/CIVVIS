@@ -58,6 +58,31 @@ impl AdvancedAi {
             && self.victory_target != Some(VictoryTarget::Religion)
     }
 
+    /// Whether a religion `rival` founded is the one our own table plays for: this
+    /// seat was told its table, one at it plays for Religion, and every computer
+    /// seat is of that table. Where Civilization VI plays some of the rivals itself
+    /// a founder may be one of those, so there it is nobody's.
+    pub(super) fn is_our_tables_faith(&self, g: &Game, rival: usize) -> bool {
+        let told = self.table_seats.len();
+        if !self.table_has_one_faith || told < 2 || g.is_human_seat(rival) {
+            return false;
+        }
+        let majors = || g.players.iter().filter(|p| p.is_major());
+        let people = majors().filter(|p| g.is_human_seat(p.id)).count();
+        // A person is known for one only once met, and there is always one.
+        majors().count() - people.max(1) <= told
+    }
+
+    /// The same, asked of a religion by its name.
+    pub(super) fn our_table_plays_for(&self, g: &Game, faith: &str) -> bool {
+        let founded = |p: &&crate::game::Player| p.religion.as_deref() == Some(faith);
+        self.table_has_one_faith
+            && g.players
+                .iter()
+                .find(founded)
+                .is_some_and(|founder| self.is_our_tables_faith(g, founder.id))
+    }
+
     /// Whether `rival` is the person beside such a table and has founded a
     /// religion. The seats answer it as they do a stronger founder's
     /// ([`AdvancedAi::meets_the_converter_early`]).

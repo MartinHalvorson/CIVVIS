@@ -318,3 +318,51 @@ fn resorts_keep_their_tourism_value_when_gold_is_the_source() {
         assert_eq!(score(&game), base);
     }
 }
+
+#[test]
+fn planning_builder_prices_city_park_amenity_housing_and_adjacent_appeal() {
+    use crate::setup::BaseRuleset;
+
+    let mut g = Game::new_with(crate::game::GameOptions {
+        base_ruleset: BaseRuleset::Bbg,
+        barbarians: false,
+        ..crate::game::GameOptions::new(2, 24, 16, 27_141, 250, 0)
+    });
+    for unit in g.player_unit_ids(0) {
+        g.remove_unit(unit);
+    }
+    let home = (10, 8);
+    let cid = g.found_city_for(0, home, None);
+    let site = g.nbrs(home)[0];
+    for &p in &g.cities[&cid].owned_tiles.clone() {
+        let tile = g.map.tiles.get_mut(&p).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    g.cities.get_mut(&cid).unwrap().pop = 8;
+    g.board_written();
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    let mut frozen = ai.clone();
+    frozen.rival_rules_frozen = true;
+
+    let live_sci = ai.improvement_value(&g, 0, site, "city_park", GrandStrategy::Science);
+    let frozen_sci = frozen.improvement_value(&g, 0, site, "city_park", GrandStrategy::Science);
+    assert!(
+        live_sci > frozen_sci + 15.0,
+        "BBG City Park (+1 Amenity, +2 Housing) should earn extra planning value over frozen yields-only pricing: live={live_sci}, frozen={frozen_sci}"
+    );
+
+    let culture_ai = AdvancedAi::targeting(VictoryTarget::Culture);
+    let mut frozen_cul = culture_ai.clone();
+    frozen_cul.rival_rules_frozen = true;
+    let live_cul = culture_ai.improvement_value(&g, 0, site, "city_park", GrandStrategy::Culture);
+    let frozen_cul = frozen_cul.improvement_value(&g, 0, site, "city_park", GrandStrategy::Culture);
+    assert!(
+        live_cul > frozen_cul + 25.0,
+        "BBG City Park on Culture also prices +2 adjacent Appeal on owned land neighbors: live={live_cul}, frozen={frozen_cul}"
+    );
+}

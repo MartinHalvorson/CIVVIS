@@ -66,8 +66,10 @@
 use super::civilian_safety::{BarbarianReach, REACH_SCAN_RADIUS};
 use super::settler_fallback_takes_seen_ground::Ground;
 use super::settling::SettlerDecisionCache;
+#[cfg(test)]
+use super::VictoryTarget;
 use super::{
-    AdvancedAi, SettlerWalkCosts, SiteForecast, VictoryTarget, EARLY_SETTLER_HOME_RADIUS,
+    AdvancedAi, SettlerWalkCosts, SiteForecast, EARLY_SETTLER_HOME_RADIUS,
     SETTLEMENT_GLOBAL_PREFILTER_LIMIT, SETTLER_STEP_RISK_LIMIT,
 };
 use crate::ai::BasicAi;
@@ -169,7 +171,7 @@ impl AdvancedAi {
     /// contract's bounded twenty-turn exception: a colony that holds for a
     /// while can still be better than a Settler standing still forever.
     fn science_targeted(&self, g: &Game) -> bool {
-        self.active_victory_target(g) == Some(VictoryTarget::Science)
+        self.science_judges_loyalty(g)
     }
 
     /// Apply the exhaustion lane's Loyalty floor, with the stricter Science
@@ -255,6 +257,18 @@ impl AdvancedAi {
     /// nearer home would have passed. The forecast is the judge; this is the
     /// cheap sieve that keeps its retries for plots that can pass.
     pub(super) fn inside_rival_sphere(g: &Game, pid: usize, site: Pos) -> bool {
+        Self::rival_sphere_margin(g, pid, site, 0)
+    }
+
+    /// Strict inner rival sphere (`rival <= 9 && rival + 2 <= own`): excludes
+    /// contested midline plots (`rival == own` or `rival + 1 == own`) so a
+    /// Science seat lets its actual Loyalty forecast decide balanced border
+    /// sites rather than handing every equidistant plot to neighbours.
+    pub(super) fn deep_inside_rival_sphere(g: &Game, pid: usize, site: Pos) -> bool {
+        Self::rival_sphere_margin(g, pid, site, 2)
+    }
+
+    fn rival_sphere_margin(g: &Game, pid: usize, site: Pos, margin: i32) -> bool {
         let mut nearest_rival: Option<i32> = None;
         let mut nearest_own: Option<i32> = None;
         for city in g.cities.values() {
@@ -266,7 +280,7 @@ impl AdvancedAi {
             }
         }
         match (nearest_rival, nearest_own) {
-            (Some(rival), Some(own)) => rival <= 9 && rival <= own,
+            (Some(rival), Some(own)) => rival <= 9 && rival + margin <= own,
             (Some(rival), None) => rival <= 9,
             _ => false,
         }
@@ -748,9 +762,15 @@ impl AdvancedAi {
             }
             if defer_loyalty {
                 risk_passed.retain(|&pos| {
+                    let blocked_sphere = if self.plays_planning_rules() {
+                        g.native_settlement_pressure(pid, pos).is_none()
+                            && cache.deep_inside_rival_sphere(g, pid, pos)
+                    } else {
+                        cache.inside_rival_sphere(g, pid, pos)
+                    };
                     self.exhaustion_site_unpriceable_cached(g, pid, cache, pos)
                         .is_none()
-                        && !(science_targeted && cache.inside_rival_sphere(g, pid, pos))
+                        && !(science_targeted && blocked_sphere)
                 });
             } else if live_fallback_loyalty {
                 risk_passed.retain(|&pos| {

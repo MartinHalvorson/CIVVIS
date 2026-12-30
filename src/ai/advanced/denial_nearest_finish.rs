@@ -86,10 +86,16 @@ pub(crate) const ENGINE_CLOCK_WINDOW: u32 = 5;
 pub(crate) const ENGINE_CLOCK_MIN_TOURISTS: i64 = 20;
 
 impl AdvancedAi {
+    /// Whether `denial-nearest-finish` is active on `g`: explicitly armed, or
+    /// auto-armed on large No-Barbarians planning games.
+    pub(super) fn denial_nearest_finish_on(&self, g: &Game) -> bool {
+        self.denial_nearest_finish || self.large_no_barbarians_planning_game(g)
+    }
+
     /// One reading per living rival per turn: its foreign tourists and the
     /// largest domestic count among the others, which it must pass.
     pub(super) fn record_culture_curves(&mut self, g: &Game, pid: usize) {
-        if !self.denial_nearest_finish {
+        if !self.denial_nearest_finish_on(g) {
             return;
         }
         let living: Vec<usize> = g
@@ -282,7 +288,7 @@ impl AdvancedAi {
         g: &Game,
         rival: usize,
     ) -> Option<VictoryFocus> {
-        if !self.denial_nearest_finish
+        if !self.denial_nearest_finish_on(g)
             || self.active_victory_target(g) != Some(VictoryTarget::Domination)
             || !Self::victory_strategy_enabled(g, GrandStrategy::Culture)
         {
@@ -515,5 +521,30 @@ mod tests {
         tourists(&mut g, [0, 27, 0], [26, 142, 100]);
         std::sync::Arc::make_mut(&mut g.observed_tourism_per_turn).insert(2, 103.0);
         assert!(ai.culture_surge(&g, 1), "a quarter of the bar is a surge");
+    }
+
+    #[test]
+    fn large_no_barbarians_planning_auto_arms_denial_and_campaign_breach() {
+        let mut g = Game::new_full(6, 74, 46, 9304, 250, 0, false);
+        assert!(g.barb_pid.is_none());
+        let ai = AdvancedAi::targeting(VictoryTarget::Domination);
+        assert!(ai.denial_nearest_finish_on(&g));
+        assert!(ai.denial_spies_cover_every_racer_on(&g));
+        assert!(ai.capital_campaign_router_on(&g));
+        assert!(ai.breach_assault_on(&g));
+
+        // Frozen rivals and barbarian-enabled boards remain opt-in.
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        assert!(!frozen.denial_nearest_finish_on(&g));
+        assert!(!frozen.denial_spies_cover_every_racer_on(&g));
+        assert!(!frozen.capital_campaign_router_on(&g));
+        assert!(!frozen.breach_assault_on(&g));
+
+        g.barb_pid = Some(6);
+        assert!(!ai.denial_nearest_finish_on(&g));
+        assert!(!ai.denial_spies_cover_every_racer_on(&g));
+        assert!(!ai.capital_campaign_router_on(&g));
+        assert!(!ai.breach_assault_on(&g));
     }
 }

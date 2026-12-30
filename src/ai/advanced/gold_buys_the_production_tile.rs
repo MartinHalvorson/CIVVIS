@@ -36,6 +36,11 @@
 //! the citizen would leave, too. In 20261214T073309Z turn 19, the apparent
 //! upgrade would replace 2 Food and 3 Gold. It went unworked for ten turns.
 //! Keep richer tiles and visible resources eligible.
+//!
+//! A second check asks if the city already has room for two citizens on
+//! equally productive land. At Chengdu on turn 29 of 20261229T042750Z,
+//! three unused 2 Food, 2 Production plots were already inside the border.
+//! A fourth cost 45 Gold and went unworked for the following ten turns.
 
 use super::*;
 
@@ -51,17 +56,80 @@ const PRODUCTION_TILE_ATTACK_MEMORY: u32 = 4;
 /// One candidate: (production, food, cheaper-first price, city, tile).
 type Candidate = (i64, i64, i64, u32, Pos);
 
-/// An observed city may keep the citizen on the better Food tile. Only
-/// screen the bare minimum purchase. A richer tile or a resource can pay
-/// for the land even if the governor waits to assign a worker.
+/// Leave a spare for growth. If the host has already left two such plots
+/// idle, a third is unlikely to change the governor's assignment. At least
+/// one must be out of reach of every other city that could take it over.
+fn has_spare_production_tiles(g: &Game, cid: u32, worked: &[Pos], offer: Yields) -> bool {
+    use crate::game::CITY_WORK_RANGE;
+
+    let city = &g.cities[&cid];
+    let mut first = None;
+    let mut exclusive = false;
+    for &pos in &city.owned_tiles {
+        if pos == city.pos
+            || Some(pos) == first
+            || !g.host_observed.contains(&pos)
+            || worked.contains(&pos)
+            || g.wdist_capped(city.pos, pos, CITY_WORK_RANGE) > CITY_WORK_RANGE
+        {
+            continue;
+        }
+        let tile = &g.map.tiles[&pos];
+        if tile.owner_city != Some(cid)
+            || tile.district.is_some()
+            || tile.wonder.is_some()
+            || tile.is_a_building_site()
+            || tile.pillaged
+            || tile.improvement.is_some_and(|imp| {
+                imp == "national_park"
+                    || g.rules
+                        .improvements
+                        .get(imp)
+                        .is_none_or(|spec| spec.effects.get("unworkable").is_some_and(|&v| v > 0.0))
+            })
+            || tile.flooded
+            || tile.submerged
+            || g.rules.is_water(tile)
+            || !g.rules.is_passable(tile)
+            || g.unit_ids_at(pos)
+                .iter()
+                .any(|id| g.units[id].owner != city.owner)
+        {
+            continue;
+        }
+        let idle = g.workable_tile_yields(pos);
+        if idle.food < offer.food
+            || idle.production < offer.production
+            || idle.gold < offer.gold
+            || idle.science < offer.science
+            || idle.culture < offer.culture
+            || idle.faith < offer.faith
+        {
+            continue;
+        }
+        exclusive = exclusive
+            || !g.cities.values().any(|other| {
+                other.owner == city.owner
+                    && other.pos != city.pos
+                    && g.wdist_capped(other.pos, pos, CITY_WORK_RANGE) <= CITY_WORK_RANGE
+            });
+        if exclusive && first.is_some() {
+            return true;
+        }
+        first.get_or_insert(pos);
+    }
+    false
+}
+
+/// An observed city may keep the citizen on the better Food tile. A
+/// richer tile or a resource can pay for the land even if the governor
+/// waits to assign a worker.
 fn plain_tile_lacks_upgrade(g: &Game, pid: usize, cid: u32, pos: Pos) -> bool {
     let Some(worked) = g.observed_city_worked_tiles.get(&cid) else {
         return false;
     };
     let tile = g.workable_tile_yields(pos);
-    if tile.food >= 2.0
-        || tile.production > PRODUCTION_TILE_MIN_PRODUCTION
-        || tile.gold > 0.0
+    if tile.gold > 0.0
         || tile.science > 0.0
         || tile.culture > 0.0
         || tile.faith > 0.0
@@ -70,6 +138,19 @@ fn plain_tile_lacks_upgrade(g: &Game, pid: usize, cid: u32, pos: Pos) -> bool {
             .as_deref()
             .is_some_and(|res| g.resource_visible_to(pid, res))
     {
+        return false;
+    }
+    // The common 1/2, 2/2 and 1/3 plots. Keep exceptional yields and
+    // purchases outside the host's sight on their existing path.
+    if tile.food >= 1.0
+        && tile.production >= PRODUCTION_TILE_MIN_PRODUCTION
+        && tile.food + tile.production <= 4.0
+        && g.host_observed.contains(&pos)
+        && has_spare_production_tiles(g, cid, worked, tile)
+    {
+        return true;
+    }
+    if tile.food >= 2.0 || tile.production > PRODUCTION_TILE_MIN_PRODUCTION {
         return false;
     }
     // With less than one Housing left, growth runs at a quarter rate

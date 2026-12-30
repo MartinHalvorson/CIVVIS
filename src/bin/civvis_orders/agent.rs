@@ -315,7 +315,7 @@ pub(super) fn forceable_live_treatments() -> String {
     civvis::ai::gene_ledger::forceable_treatments().join(", ")
 }
 
-/// Reconstruct the exact live genome for each decision. The default retains
+/// Construct the live genome at startup. The default retains
 /// `enable_live_bridge` verbatim; an explicit arm begins from the same
 /// universe and asks the ledger to leave only validated named rows on.
 pub(super) fn configure_live_bridge(
@@ -329,6 +329,14 @@ pub(super) fn configure_live_bridge(
         ai.enable_live_bridge_universe();
         ai.apply_gene_ledger_with_forced_live(forced_on);
     }
+    withhold_live_treatments(ai, withheld)
+}
+
+/// Explicit controls come last, both at startup and on each decision.
+pub(super) fn withhold_live_treatments(
+    ai: &mut civvis::ai::AdvancedAi,
+    withheld: &[String],
+) -> Result<(), String> {
     for treatment in withheld {
         withhold_live_treatment(ai, treatment)?;
     }
