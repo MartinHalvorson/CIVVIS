@@ -112,6 +112,7 @@ fn the_search_finds_what_following_every_trader_finds() {
     };
     let (mut paid, mut out_of_reach, mut past_a_post) = (0, 0, 0);
     let (mut longer, mut through) = (0, 0);
+    let (mut untouched, mut other_ways) = (0, 0);
     for board in 0..60 {
         let sea = 15 + 10 * (board % 5);
         let mut ground: Vec<u8> = (0..game.map.tiles.len())
@@ -159,7 +160,11 @@ fn the_search_finds_what_following_every_trader_finds() {
             };
             let range = TraderRange { water, posts };
             for (_, origin) in &homes {
-                let found = game.cities_a_trader_reaches(&ground, &trips, &least, *origin, &range);
+                let search =
+                    |ground: &[u8], trips: &Trips, least: &[[u8; 2]], range: &TraderRange| {
+                        game.cities_a_trader_reaches(ground, trips, least, *origin, range)
+                    };
+                let (found, read) = search(&ground, &trips, &least, &range);
                 let plain = plain_search(&game, &ground, &trips, *origin, &range);
                 assert_eq!(found, plain, "board {board}, {water:?}, {origin:?}");
                 paid += found.values().filter(|way| way.share > 0).count();
@@ -168,14 +173,78 @@ fn the_search_finds_what_following_every_trader_finds() {
                     .filter(|(dest, way)| way.tiles.len() as i32 > game.wdist(*origin, **dest))
                     .count();
                 out_of_reach += homes.len() - 1 - found.len();
-                let bare = game.cities_a_trader_reaches(&ground, &trips, &least, *origin, &without);
+                let (bare, _) = search(&ground, &trips, &least, &without);
                 past_a_post += usize::from(bare != found);
-                let round = Trips::new();
-                let round = game.cities_a_trader_reaches(&ground, &round, &least, *origin, &range);
+                let (round, _) = search(&ground, &Trips::new(), &least, &range);
                 through += usize::from(round != found);
+                // Whatever becomes of tiles it did not read, it finds the same.
+                let mut after = ground.clone();
+                for _ in 0..1 + roll(3) {
+                    let (at, like) = (roll(after.len() as u64), roll(after.len() as u64));
+                    if ground[at as usize] & CITY == 0 {
+                        after[at as usize] = ground[like as usize] & !CITY;
+                    }
+                }
+                let least_after = Game::least_of_use(&after, &to_a_city);
+                let same = |at: usize| {
+                    (ground[at] == after[at] || !read.ground.contains(at))
+                        && (least[at] == least_after[at] || !read.least.contains(at))
+                };
+                let (again, _) = search(&after, &trips, &least_after, &range);
+                if (0..ground.len()).all(same) {
+                    assert_eq!(found, again, "board {board}, {water:?}, {origin:?}");
+                    untouched += 1;
+                } else {
+                    other_ways += usize::from(found != again);
+                }
             }
         }
     }
     assert!(paid > 1_000 && out_of_reach > 1_000 && past_a_post > 100 && longer > 1_000);
     assert!(through > 100, "{through}");
+    assert!(
+        untouched > 100 && other_ways > 100,
+        "{untouched} {other_ways}"
+    );
+}
+
+/// Roads far from every way leave a search standing, one on the way does not,
+/// and a write that names no tile makes it read them all again.
+#[test]
+fn a_search_is_kept_until_a_tile_it_read_is_another() {
+    let mut game = Game::new_full(2, 64, 30, 742_201, 250, 0, false);
+    game.units.clear();
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.wonder = None;
+        tile.district = None;
+        tile.road = 0;
+    }
+    let at = |x, y| crate::hex::offset_to_axial(x, y);
+    game.place_city(0, at(5, 14), None);
+    game.place_city(1, at(15, 14), None);
+    game.place_city(1, at(45, 14), None);
+    let (from, to) = (at(5, 14), at(15, 14));
+    let way = |game: &Game| game.trade_route_way(0, from, to).unwrap();
+    let fresh = |game: &Game| way(&game.clone());
+    let first = way(&game);
+
+    game.map.tiles.get_mut(&at(45, 10)).unwrap().road = 5;
+    assert!(Arc::ptr_eq(&first.tiles, &way(&game).tiles));
+    for tile in game.map.tiles.values_mut() {
+        tile.resource = None;
+    }
+    assert!(Arc::ptr_eq(&first.tiles, &way(&game).tiles));
+    assert_eq!(first, fresh(&game));
+
+    let crossed = first.tiles[4];
+    game.map.tiles.get_mut(&crossed).unwrap().terrain = crate::name!("mountain");
+    let around = way(&game);
+    assert!(!around.tiles.contains(&crossed));
+    assert_eq!(around, fresh(&game));
+
+    game.place_city(1, at(30, 14), None);
+    assert_eq!(way(&game), fresh(&game));
 }

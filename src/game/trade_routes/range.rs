@@ -17,6 +17,7 @@
 
 use super::super::movement::Tunnels;
 use super::super::*;
+use crate::world::TileBits;
 
 /// `TRADE_ROUTE_BASE_RANGE` and `TRADE_ROUTE_LAND_RANGE_REFUEL`.
 const LAND_RANGE: u8 = 15;
@@ -91,13 +92,33 @@ type TradeWays = Arc<BTreeMap<Pos, Way>>;
 /// By tile index, the tiles that tunnels lead to from there.
 type Trips = BTreeMap<usize, Vec<usize>>;
 
-/// The cities each origin reaches and the ways there, kept until the ground a
-/// route crosses is another. Tiles are written on nearly every order, and
-/// hardly ever so.
+/// The tiles a search asked about. It asks nothing else of the map, so while
+/// these read the same it would find the same again.
+#[derive(Clone)]
+struct TilesRead {
+    /// Those whose ground it read.
+    ground: TileBits,
+    /// Those it asked only what is of use there.
+    least: TileBits,
+}
+
+/// What a search found, for the range it was worked out for.
+#[derive(Clone)]
+struct Reach {
+    range: TraderRange,
+    cities: TradeWays,
+    read: Arc<TilesRead>,
+}
+
+/// The cities each origin reaches and the ways there, kept until a tile that
+/// the search read is another. Tiles are written on nearly every order, hardly
+/// ever so that a route finds something else there, and then mostly far away.
 #[derive(Clone, Default)]
 pub(in crate::game) struct TradeReaches {
     /// `TileGrid::state_id` when `ground` was last brought up to date.
     state: u64,
+    /// The grid whose tile indices these are.
+    grid: Option<Arc<Vec<u32>>>,
     /// By tile index, the bits above.
     ground: Vec<u8>,
     /// The tunnels of that state, and where they lead.
@@ -105,10 +126,16 @@ pub(in crate::game) struct TradeReaches {
     trips: Trips,
     /// By tile index, the fewest steps to a city; empty until asked for.
     to_a_city: Vec<u8>,
-    /// [`Game::least_of_use`] of these; empty until asked for.
+    /// [`Game::least_of_use`] of these, and whether it has to be asked again.
     least: Vec<[u8; 2]>,
-    /// By player and origin: the range it was worked out for, and the cities.
-    kept: crate::fast_map::FastMap<(usize, Pos), (TraderRange, TradeWays)>,
+    least_is_old: bool,
+    /// By player and origin.
+    kept: crate::fast_map::FastMap<(usize, Pos), Reach>,
+}
+
+fn share_a_tile(some: &TileBits, others: &TileBits) -> bool {
+    let mut words = some.words().iter().zip(others.words());
+    words.any(|(some, others)| some & others != 0)
 }
 
 impl Game {
@@ -156,23 +183,36 @@ impl Game {
             trips,
             to_a_city,
             least,
+            least_is_old,
             kept,
             ..
         } = &mut *reaches;
-        if let Some((of, cities)) = kept.get(&(pid, origin)) {
-            if *of == range {
-                return Arc::clone(cities);
+        if *least_is_old {
+            if to_a_city.is_empty() {
+                *to_a_city = self.steps_to_a_city(ground, trips);
+            }
+            let now = Self::least_of_use(ground, to_a_city);
+            let mut changed = TileBits::with_capacity(now.len());
+            (0..now.len())
+                .filter(|&at| least.get(at) != Some(&now[at]))
+                .for_each(|at| changed.insert(at));
+            kept.retain(|_, reach| !share_a_tile(&reach.read.least, &changed));
+            *least = now;
+            *least_is_old = false;
+        }
+        if let Some(reach) = kept.get(&(pid, origin)) {
+            if reach.range == range {
+                return Arc::clone(&reach.cities);
             }
         }
-        if to_a_city.is_empty() {
-            *to_a_city = self.steps_to_a_city(ground, trips);
-        }
-        if least.is_empty() {
-            *least = Self::least_of_use(ground, to_a_city);
-        }
-        let cities = self.cities_a_trader_reaches(ground, trips, least, origin, &range);
-        let cities = Arc::new(cities);
-        kept.insert((pid, origin), (range, Arc::clone(&cities)));
+        let (cities, read) = self.cities_a_trader_reaches(ground, trips, least, origin, &range);
+        let (cities, read) = (Arc::new(cities), Arc::new(read));
+        let reach = Reach {
+            range,
+            cities: Arc::clone(&cities),
+            read,
+        };
+        kept.insert((pid, origin), reach);
         cities
     }
 
@@ -345,47 +385,61 @@ impl Game {
         }
     }
 
-    /// Read again the tiles written since the last look, and forget every
-    /// reach if a route finds something else on one of them.
+    /// Read again the tiles written since the last look, and forget the
+    /// searches that read one on which a route finds something else now.
     fn read_trade_ground(&self, reaches: &mut TradeReaches) {
         let tiles = &self.map.tiles;
+        let grid = tiles.slot_arc();
+        let same_grid = reaches.ground.len() == tiles.len()
+            && (reaches.grid.as_ref()).is_some_and(|read| Arc::ptr_eq(read, grid));
+        if !same_grid {
+            *reaches = TradeReaches {
+                grid: Some(Arc::clone(grid)),
+                ground: vec![u8::MAX; tiles.len()],
+                least_is_old: true,
+                ..TradeReaches::default()
+            };
+        }
         let TradeReaches {
             state,
             ground,
             tunnels,
             trips,
             to_a_city,
-            least,
+            least_is_old,
             kept,
+            ..
         } = reaches;
         let written = tiles.single_writes_since_state(*state);
-        if ground.len() == tiles.len() && written.is_some_and(|written| written.is_empty()) {
+        if written.is_some_and(|written| written.is_empty()) {
             return;
         }
-        let mut read = |index: usize, ground: &mut Vec<u8>| {
+        let mut changed: Option<TileBits> = None;
+        let mut read = |index: usize| {
             let found = self.trade_ground(index);
-            if ground[index] != found {
-                if (ground[index] ^ found) & CITY != 0 {
-                    to_a_city.clear();
-                }
-                ground[index] = found;
-                least.clear();
-                kept.clear();
+            let other = ground[index] ^ found;
+            if other == 0 {
+                return;
             }
+            ground[index] = found;
+            if other & CITY != 0 {
+                to_a_city.clear();
+            }
+            // A road or felled woods change what a step costs and no more.
+            *least_is_old |= other & (CITY | WATER | MEETS | OPEN | PORTAL) != 0;
+            changed
+                .get_or_insert_with(|| TileBits::with_capacity(tiles.len()))
+                .insert(index);
         };
         match written {
-            Some(written) if ground.len() == tiles.len() => {
-                for index in written.iter().filter_map(|&(_, _, at)| tiles.index_of(at?)) {
-                    read(index, ground);
-                }
-            }
-            _ => {
-                ground.clear();
-                ground.resize(tiles.len(), u8::MAX);
-                for index in 0..tiles.len() {
-                    read(index, ground);
-                }
-            }
+            Some(written) => written
+                .iter()
+                .filter_map(|&(_, _, at)| tiles.index_of(at?))
+                .for_each(&mut read),
+            None => (0..tiles.len()).for_each(&mut read),
+        }
+        if let Some(changed) = changed {
+            kept.retain(|_, reach| !share_a_tile(&reach.read.ground, &changed));
         }
         *state = tiles.state_id();
         let now = self.tunnels();
@@ -395,7 +449,7 @@ impl Game {
             if *trips != lead {
                 *trips = lead;
                 to_a_city.clear();
-                least.clear();
+                *least_is_old = true;
                 kept.clear();
             }
             *tunnels = now;
@@ -518,6 +572,8 @@ impl Game {
     /// A Trader is let go where it has fewer tiles left than are of use. It
     /// would find nothing, and nor would any it kept from the tile, which has
     /// less. Where one has been, only one with more left is of use after it.
+    ///
+    /// With them the tiles it read, which are all it knows of the map.
     fn cities_a_trader_reaches(
         &self,
         ground: &[u8],
@@ -525,13 +581,18 @@ impl Game {
         least: &[[u8; 2]],
         origin: Pos,
         range: &TraderRange,
-    ) -> BTreeMap<Pos, Way> {
+    ) -> (BTreeMap<Pos, Way>, TilesRead) {
         let tiles = &self.map.tiles;
+        let mut read = TilesRead {
+            ground: TileBits::with_capacity(ground.len()),
+            least: TileBits::with_capacity(ground.len()),
+        };
         let index_of = |pos: Pos| tiles.index_of(pos).expect("a city stands on the map");
         let posts = range.posts.iter().map(|id| index_of(self.cities[id].pos));
         let posts: Vec<usize> = posts.collect();
         let mut least = least.to_vec();
         let origin = index_of(origin);
+        read.ground.insert(origin);
         let neighbors = self.map.cached_neighbor_indices();
         let mut cities = BTreeMap::new();
         // Each tile a Trader stood on, and which of these it came from.
@@ -584,9 +645,11 @@ impl Game {
                 let mut step = |at: usize, trip: u32| {
                     // Who changes here between land and water has no more left
                     // than who does not, so this answers for both.
+                    read.least.insert(at);
                     if left < least[at][by] {
                         return;
                     }
+                    read.ground.insert(at);
                     let found = ground[at];
                     let pile = &mut piles[(spent + step_cost(found)) % (DEAREST + 1)];
                     // The better way comes first, as a step costs the same
@@ -627,7 +690,7 @@ impl Game {
             }
             spent += 1;
         }
-        cities
+        (cities, read)
     }
 }
 
