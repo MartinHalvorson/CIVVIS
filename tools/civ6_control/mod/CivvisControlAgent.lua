@@ -2230,6 +2230,7 @@ local function survey()
 		-- A computer player's seat, with the bonuses the difficulty gives it. `is_human`
 		-- cannot say so: the seat counts as a person's while its turn is open.
 		computer = cfg.SoloSeat == true or nil,
+		lines_up_titles = cfg.SoloSeat == true and CivvisTitles ~= nil or nil,
 		civ = (pid ~= nil and pid >= 0) and try(function()
 			return PlayerConfigurations[pid]:GetCivilizationTypeName();
 		end, "?") or "?",
@@ -38686,16 +38687,17 @@ end;
 
 -- A rival's Governor Titles are spent one behind the other. Civ VI takes a new
 -- Governor's promotion only once the appointment is in (`CanEarnPromotion`,
--- GovernorDetailsPanel.lua), and the plan orders both at once. What was refused used to
--- wait for the next look at the board, about three titles a turn. A late start brings a
--- dozen, and while one is unspent the rival's turn ends by the switch, which blinks on the
--- map (CivvisSoloMark.lua, `governed`): the first 30 rival turns of a Standard map from
--- the Information Era (film18, 2026-12-30).
+-- GovernorDetailsPanel.lua:189), so the engine used to send one title for each look at the
+-- board, two or three a turn. A late start brings ten, and while one is unspent the
+-- rival's turn ends by the switch, which blinks on the map (CivvisSoloMark.lua,
+-- `governed`): the first 30 rival turns of a Standard map from the Information Era
+-- (film18, 2026-12-30).
 --
--- So they are taken out of the batch and sent one at a time, each when the one before it
--- is counted as spent (`GetGovernorPointsSpent`) and an appointed Governor has a city. A
--- promotion refused then is refused for good (another mod can change what it needs) and
--- costs no wait. A request Civ VI never carries out holds the turn for a second.
+-- `lines_up_titles` in the seat's export tells the engine to send them all. They are taken
+-- out of the batch and go out one at a time, each when the one before it is counted as
+-- spent (`GetGovernorPointsSpent`) and an appointed Governor has a city. A promotion
+-- refused then is refused for good (another mod can change what it needs) and costs no
+-- wait. A request Civ VI never carries out holds the turn for a second.
 CivvisTitles = { rows = {} };
 CivvisTitles.spent = function(player)
 	return try(function() return player:GetGovernors():GetGovernorPointsSpent(); end);

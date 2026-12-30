@@ -2917,6 +2917,10 @@ pub struct Seat {
     /// it the difficulty's bonuses. Every other seat we play is a person's.
     #[serde(default)]
     pub computer: bool,
+    /// The mod sends this seat's Governor Titles one behind the other (`CivvisTitles`,
+    /// CivvisControlAgent.lua), so a batch may hold several. An older mod does not say so.
+    #[serde(default)]
+    pub lines_up_titles: bool,
     #[serde(default)]
     pub speed: String,
     /// The era the game opened in, `ERA_INFORMATION`: what it gives lasts all game long
