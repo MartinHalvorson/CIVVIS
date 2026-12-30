@@ -3827,4 +3827,3 @@ fn flat_map_national_park_does_not_wrap_across_east_west_wall() {
         "flat-map west-border diamond must not wrap to x=width-1"
     );
 }
-
