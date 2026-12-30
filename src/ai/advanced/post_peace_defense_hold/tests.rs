@@ -700,3 +700,70 @@ fn post_peace_defender_gold_reserve_blocks_idle_trader_and_keeps_frozen_parity()
         "frozen rival chair preserves pre-fix zero reserve"
     );
 }
+
+#[test]
+fn a_large_nobarb_table_never_holds_settlers_and_other_boards_still_do() {
+    let mut g = Game::new_full(8, 84, 54, 731_303, 250, 0, false);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    for tile in g.map.tiles.values_mut() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+    }
+    let mut our_cities = Vec::new();
+    for i in 0..4 {
+        our_cities.push(g.found_city_for(0, (6 + i * 5, 10), None));
+    }
+    g.found_city_for(1, (10, 18), None);
+    for pid in 2..8 {
+        g.found_city_for(pid, (4 + pid as i32 * 8, 22), None);
+    }
+    for other in 1..8 {
+        g.record_contact(0, other);
+    }
+    g.turn = 60;
+    // Strong neighbor under active post-peace hold.
+    for dy in 0..6 {
+        g.spawn_test_unit("man_at_arms", 1, (10, 18 + dy));
+    }
+    for &cid in &our_cities {
+        let pos = g.cities[&cid].pos;
+        g.spawn_test_unit("archer", 0, pos);
+    }
+    g.board_written();
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.post_peace_hold_until = g.turn + 10;
+
+    // The hold itself is open: a stronger neighbour, open cities, a treaty.
+    assert!(ai.post_peace_defense_hold_threat(&g, 0).is_some());
+    assert!(
+        !ai.post_peace_holds_extra_settlers(&g, 0),
+        "the ten-player table settles on beside a stronger neighbour"
+    );
+
+    // Nor does a Recovery plan that names a threatened city.
+    let mut plan = ai.assess(&g, 0);
+    plan.strategy = GrandStrategy::Recovery;
+    plan.threatened_city = Some(our_cities[1]);
+    assert!(!ai.recovery_holds_settlers(&g, &plan));
+
+    // Frozen rival and Barbarian-active boards preserve pre-fix hold.
+    let mut frozen = ai.clone();
+    frozen.set_rival_rules_frozen();
+    assert!(
+        frozen.post_peace_holds_extra_settlers(&g, 0),
+        "frozen rival keeps pre-fix post-peace Settler hold"
+    );
+    assert!(frozen.recovery_holds_settlers(&g, &plan));
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(8);
+    assert!(
+        ai.post_peace_holds_extra_settlers(&with_barbs, 0),
+        "Barbarian-active board keeps pre-fix post-peace Settler hold"
+    );
+    assert!(ai.recovery_holds_settlers(&with_barbs, &plan));
+    plan.threatened_city = None;
+    assert!(!ai.recovery_holds_settlers(&with_barbs, &plan));
+}

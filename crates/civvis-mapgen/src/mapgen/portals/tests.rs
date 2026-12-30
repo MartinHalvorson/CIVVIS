@@ -40,6 +40,12 @@ fn world(rules: &Rules, script: MapScript, count: usize, seed: u64) -> (WorldMap
     )
 }
 
+/// How far apart two tiles are as the crow flies, squared.
+fn crow(a: Pos, b: Pos) -> i32 {
+    let (q, r) = (b.0 - a.0, b.1 - a.1);
+    q * q + q * r + r * r
+}
+
 fn distances(
     world: &WorldMap,
     start: Pos,
@@ -118,7 +124,14 @@ fn portals_lay_out_every_map_with_a_usable_gate_between_every_pair() {
             assert_eq!(first.len(), per_zone, "{case}");
             assert!((1..count).all(|zone| alike(zone) == first), "{case}");
 
+            // The walk from one settler to another through the middle of a gate
+            // between them, told by which gate of the first zone it is.
             let radius = zones[0].radius;
+            let far = |gate: usize| {
+                let tiles = &zones[0].gates[gate].tiles;
+                hex::distance(zones[0].center, tiles[tiles.len() / 2])
+            };
+            let walk = |gate: usize| far(gate) + 1 + far(count - 2 - gate);
             let water = |p: Pos| rules.is_water(&map.tiles[&p]);
             let walking = distances(&map, starts[0], |_, p| {
                 !water(p) && rules.is_passable(&map.tiles[&p])
@@ -134,10 +147,18 @@ fn portals_lay_out_every_map_with_a_usable_gate_between_every_pair() {
                 assert_eq!(starts[i], zone.center, "{case}");
                 assert_eq!(zone.gates.len(), count - 1, "{case}");
                 if i > 0 {
-                    assert_eq!(
-                        map.distance(starts[0], zone.center),
-                        2 * radius + 1,
-                        "{case}"
+                    // Nobody is much nearer than anybody else, and no shortcut
+                    // through a third zone is worth the walk.
+                    let apart = map.distance(starts[0], zone.center);
+                    assert!(
+                        (walk(i - 1) - 4..=walk(i - 1)).contains(&apart),
+                        "{case}: zone {} is {apart} away and {} through its gate",
+                        i + 1,
+                        walk(i - 1)
+                    );
+                    assert!(
+                        (7 * radius / 4 - 2..=2 * radius + 1).contains(&apart),
+                        "{case}: {apart} at radius {radius}"
                     );
                     assert!(wading.contains_key(&zone.center), "{case}: zone {}", i + 1);
                 }
@@ -161,7 +182,11 @@ fn portals_lay_out_every_map_with_a_usable_gate_between_every_pair() {
                     for (&p, &q) in gate.tiles.iter().zip(&back.tiles) {
                         assert!(used.insert(p));
                         assert_eq!((water(p), water(q)), (at_sea, at_sea), "{case}");
-                        assert_eq!(hex::distance(zone.center, p), radius);
+                        // On the rim: it is ground, and one more step out is not.
+                        assert!(crow(zone.center, p) <= zone.core);
+                        assert!(hex::neighbors(p)
+                            .iter()
+                            .any(|&n| crow(zone.center, n) > zone.core));
                         assert!(map.neighbors(p).contains(&q));
                         assert_eq!(map.distance(p, q), 1);
                         assert_eq!(map.step(p, map.direction_to(p, q).unwrap()), Some(q));
@@ -172,7 +197,7 @@ fn portals_lay_out_every_map_with_a_usable_gate_between_every_pair() {
                         *all += 1;
                         if !at_sea {
                             // Nobody needs a ship to use a gate that is on land.
-                            assert_eq!(walking[&zones[gate.to - 1].center], 2 * radius + 1);
+                            assert!(walking[&zones[gate.to - 1].center] <= walk(gate.to - 2));
                         }
                     }
                 }
@@ -214,6 +239,42 @@ fn portals_zones_are_made_of_the_map_that_was_chosen() {
     assert!((35..80).contains(&of("continents")), "{shares:?}");
     assert!(of("islands") < of("continents"), "{shares:?}");
     assert!(of("water_world") <= 25, "{shares:?}");
+}
+
+/// A zone is round: every tile within its circle is on it and none past it,
+/// and it holds about the share of the map a zone was given before.
+#[test]
+fn portals_zones_are_round_and_keep_their_size() {
+    let rules = Rules::embedded();
+    for count in [2, 4, 6, 8, 12, 20] {
+        let (map, _) = world(&rules, MapScript::Continents, count, 11);
+        let zone = &map.portal_zones().unwrap()[0];
+        let board: BTreeSet<Pos> = map
+            .tiles
+            .keys()
+            .copied()
+            .filter(|&p| hex::distance(p, zone.center) <= zone.radius)
+            .collect();
+        let circle: BTreeSet<Pos> = hex::disk(zone.center, zone.radius + 2)
+            .into_iter()
+            .filter(|&p| crow(zone.center, p) <= zone.core)
+            .collect();
+        assert_eq!(board, circle, "{count}");
+        // The outline is nowhere more than a tile nearer than anywhere else.
+        let rim = board.iter().filter(|&&p| {
+            map.neighbors(p).len() < 6 || { hex::neighbors(p).iter().any(|n| !board.contains(n)) }
+        });
+        let nearest = rim.map(|&p| crow(zone.center, p)).min().unwrap();
+        let (near, far) = (f64::from(nearest).sqrt(), f64::from(zone.core).sqrt());
+        assert!(far - near < 1.0, "{count}: {near:.1} to {far:.1}");
+        let size = MapSize::for_players(count);
+        let share = (size.width * size.height) as f64 / count as f64;
+        let held = board.len() as f64 / share;
+        assert!(
+            (0.9..1.1).contains(&held),
+            "{count}: {held:.2} of its share"
+        );
+    }
 }
 
 #[test]

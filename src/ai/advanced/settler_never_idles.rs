@@ -66,8 +66,10 @@
 use super::civilian_safety::{BarbarianReach, REACH_SCAN_RADIUS};
 use super::settler_fallback_takes_seen_ground::Ground;
 use super::settling::SettlerDecisionCache;
+#[cfg(test)]
+use super::VictoryTarget;
 use super::{
-    AdvancedAi, SettlerWalkCosts, SiteForecast, VictoryTarget, EARLY_SETTLER_HOME_RADIUS,
+    AdvancedAi, SettlerWalkCosts, SiteForecast, EARLY_SETTLER_HOME_RADIUS,
     SETTLEMENT_GLOBAL_PREFILTER_LIMIT, SETTLER_STEP_RISK_LIMIT,
 };
 use crate::ai::BasicAi;
@@ -169,7 +171,7 @@ impl AdvancedAi {
     /// contract's bounded twenty-turn exception: a colony that holds for a
     /// while can still be better than a Settler standing still forever.
     fn science_targeted(&self, g: &Game) -> bool {
-        self.active_victory_target(g) == Some(VictoryTarget::Science)
+        self.science_judges_loyalty(g)
     }
 
     /// Apply the exhaustion lane's Loyalty floor, with the stricter Science

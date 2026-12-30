@@ -123,6 +123,30 @@ fn the_leading_science_rival_is_charted_until_every_city_is_seen() {
     );
 }
 
+/// The lanes that chart nobody still pay to see the racer's cities.
+#[test]
+fn a_diplomacy_and_a_religion_seat_pay_for_the_passage_alone() {
+    let (mut game, sites) = racer();
+    let price = Some(super::super::find_the_capital::FIND_CAPITAL_PASSAGE_GOLD);
+    let mut early = game.clone();
+    early.turn = 60;
+    for target in [VictoryTarget::Diplomacy, VictoryTarget::Religion] {
+        let on = seat(target, true);
+        assert_eq!(on.find_the_capital_passage_gold(&game, 0, 1), price);
+        assert_eq!(on.denial_racer(&game, 0), None, "{target:?} charts nobody");
+        assert!(!on.lane_charts_the_water(&game, 0), "{target:?}");
+        assert_eq!(on.find_the_capital_passage_gold(&early, 0, 1), None);
+        let off = seat(target, false);
+        assert_eq!(off.find_the_capital_passage_gold(&game, 0, 1), None);
+    }
+    game.players[0].explored.extend(sites);
+    assert_eq!(
+        seat(VictoryTarget::Diplomacy, true).find_the_capital_passage_gold(&game, 0, 1),
+        None,
+        "every city seen"
+    );
+}
+
 #[test]
 fn the_gap_and_the_water_parts_act_for_the_racer() {
     let (mut game, sites) = racer();

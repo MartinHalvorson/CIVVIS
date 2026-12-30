@@ -119,7 +119,7 @@ impl AdvancedAi {
             self.force_focus_target(g, pid, &force.units, &frame.objective_enemies, plan);
         let local_strength_ratio =
             self.local_strength_ratio(g, pid, &force.units, &frame.hostile_seats, objective);
-        force.rally = self.force_rally(frame, kind, objective, medoid, force.rally);
+        force.rally = self.force_rally(frame, kind, objective, medoid);
         let stand = Stand {
             key: force.objective_key,
             units: &force.units,
@@ -175,7 +175,6 @@ impl AdvancedAi {
         kind: Option<ObjectiveKind>,
         objective: Pos,
         medoid: Pos,
-        prior: Pos,
     ) -> Pos {
         let Some(ObjectiveKind::Siege | ObjectiveKind::Defend | ObjectiveKind::Relieve) = kind
         else {
@@ -183,12 +182,7 @@ impl AdvancedAi {
         };
         let &Frame { g, pid, .. } = frame;
         let siege = kind == Some(ObjectiveKind::Siege);
-        let fresh = self.far_side(g, pid, objective, medoid, &frame.visible, siege);
-        if siege && self.siege_rally_holds {
-            self.held_siege_rally(g, pid, objective, medoid, &frame.visible, prior, fresh)
-        } else {
-            fresh
-        }
+        self.far_side(g, pid, objective, medoid, &frame.visible, siege)
     }
 
     /// Whether the focus target is a unit one blow from death or a city a

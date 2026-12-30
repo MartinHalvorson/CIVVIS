@@ -276,3 +276,98 @@ fn every_named_lane_reserves_only_a_safe_repayable_idle_investment() {
         "a launch city's project priority is preserved"
     );
 }
+
+#[test]
+fn large_nobarb_reserves_adaptive_workshop_and_coal_power_plant_with_parity() {
+    let make_board = |barb: bool| {
+        let mut options = crate::game::GameOptions::new(8, 76, 48, 5_417, 250, 0);
+        options.barbarians = barb;
+        let mut game = Game::new_with(options);
+        game.game_speed = crate::setup::GameSpeed::Online;
+        let settler = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        let cid = game.player_city_ids(0)[0];
+        game.turn = 100;
+        game.players[0].techs.extend([
+            crate::name!("apprenticeship"),
+            crate::name!("industrialization"),
+        ]);
+        game.cities.get_mut(&cid).unwrap().pop = 8;
+        let iz_pos = install_test_district(&mut game, cid, "industrial_zone");
+        // Give the Industrial Zone a strong mine ring so Coal Power Plant repays its cost.
+        for nbr in game.nbrs(iz_pos) {
+            if let Some(tile) = game.map.tiles.get_mut(&nbr) {
+                if !game.rules.is_water(tile) && tile.district.is_none() {
+                    tile.hills = true;
+                    tile.improvement = Some(crate::name!("mine"));
+                }
+            }
+        }
+        game.board_written();
+        (game, cid)
+    };
+    let (mut game, cid) = make_board(false);
+    let (with_barbs, barb_cid) = make_board(true);
+    let workshop = Item::Building {
+        building: crate::name!("workshop"),
+    };
+    let coal_plant = Item::Building {
+        building: crate::name!("coal_power_plant"),
+    };
+    let adaptive = AdvancedAi::new();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 8,
+        assessed_turn: game.turn,
+    };
+    assert_eq!(
+        adaptive.profitable_industrial_foundation(&game, 0, cid, &plan),
+        Some(workshop.clone()),
+        "large No-Barbarians adaptive seat reserves repayable Workshop"
+    );
+
+    assert_eq!(
+        adaptive.profitable_industrial_foundation(&with_barbs, 0, barb_cid, &plan),
+        None,
+        "Barbarian board preserves adaptive parity"
+    );
+
+    let mut frozen = adaptive.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.profitable_industrial_foundation(&game, 0, cid, &plan),
+        None,
+        "frozen rival preserves adaptive parity"
+    );
+
+    // Once Workshop + Factory stand and Coal is stocked, Coal Power Plant
+    // qualifies via its Industrial Zone adjacency production.
+    game.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .extend([crate::name!("workshop"), crate::name!("factory")]);
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("coal"), 0.0);
+    assert_eq!(
+        adaptive.profitable_industrial_foundation(&game, 0, cid, &plan),
+        None,
+        "Coal Power Plant waits when empire has no Coal"
+    );
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("coal"), 10.0);
+    assert_eq!(
+        adaptive.profitable_industrial_foundation(&game, 0, cid, &plan),
+        Some(coal_plant),
+        "Coal Power Plant with positive IZ adjacency and Coal is reserved on large No-Barbarians"
+    );
+}

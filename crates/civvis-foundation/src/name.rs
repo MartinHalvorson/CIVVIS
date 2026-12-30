@@ -50,7 +50,13 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// run into it. Exceeding it is a panic rather than a fallback, because a
 /// silent second identity for the same text would break every equality test in
 /// the engine.
+#[cfg(not(all(target_arch = "wasm32", feature = "embedded-orders")))]
 const CAPACITY: usize = 1 << 15;
+/// The planner inside Civilization VI plays the shipped rulesets, whose names
+/// and those of a recorded game come to 2,700. Every rival has a memory of its
+/// own there, and in it a slot is 96 bytes, used or not.
+#[cfg(all(target_arch = "wasm32", feature = "embedded-orders"))]
+const CAPACITY: usize = 1 << 13;
 const _: () = assert!(CAPACITY <= u16::MAX as usize);
 
 #[derive(Clone, Copy)]

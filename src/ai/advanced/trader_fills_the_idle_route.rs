@@ -75,7 +75,7 @@ impl AdvancedAi {
         cid: u32,
         plan: &StrategicPlan,
     ) -> Option<(Item, f64)> {
-        if !self.trader_fills_the_idle_route
+        if !(self.trader_fills_the_idle_route || self.large_no_barbarians_planning_game(g))
             || self.recovery_siege_holds_peacetime_claims(g, pid, plan)
         {
             return None;
@@ -138,7 +138,9 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         settler_turns: f64,
     ) -> Option<f64> {
-        if !self.trader_fills_the_idle_route || !settler_turns.is_finite() {
+        if !(self.trader_fills_the_idle_route || self.large_no_barbarians_planning_game(g))
+            || !settler_turns.is_finite()
+        {
             return None;
         }
         let head = g.cities[&cid].queue.first()?;
@@ -291,7 +293,9 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.trader_fills_the_idle_route || Self::empty_trade_slots(g, pid, None) <= 0 {
+        if !(self.trader_fills_the_idle_route || self.large_no_barbarians_planning_game(g))
+            || Self::empty_trade_slots(g, pid, None) <= 0
+        {
             return;
         }
         let at_major_war = g.at_war_with_a_major(pid);
@@ -423,5 +427,74 @@ mod under_fire_tests {
             ai.idle_route_trader_item(&g, 0, cid, &plan).is_some(),
             "undamaged safe city may still be claimed for an empty trade slot"
         );
+    }
+
+    #[test]
+    fn large_no_barbarians_board_arms_idle_route_trader_with_parity() {
+        let mut g = Game::new_full(6, 74, 46, 811_202, 250, 0, false);
+        assert!(g.barb_pid.is_none());
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .expect("starting settler");
+        g.apply(0, &Action::FoundCity { unit: settler })
+            .expect("found capital");
+        let cid = g.player_city_ids(0)[0];
+        let cap_pos = g.cities[&cid].pos;
+        let second_pos = g
+            .map
+            .tiles
+            .iter()
+            .filter(|(pos, tile)| {
+                (5..=10).contains(&g.wdist(**pos, cap_pos))
+                    && tile.owner_city.is_none()
+                    && g.rules.is_passable(tile)
+                    && !g.rules.is_water(tile)
+            })
+            .map(|(pos, _)| *pos)
+            .min()
+            .expect("second city site near capital");
+        let second = g.spawn_test_unit("settler", 0, second_pos);
+        g.current = 0;
+        g.apply(0, &Action::FoundCity { unit: second })
+            .expect("found second city");
+        for uid in g.player_unit_ids(0) {
+            g.remove_unit(uid);
+        }
+        g.players[0].civics.insert(crate::name!("foreign_trade"));
+        g.turn = 60;
+        g.cities.get_mut(&cid).unwrap().pop = 6;
+        g.cities
+            .get_mut(&cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("workshop"));
+        g.cities.get_mut(&cid).unwrap().queue.clear();
+        let plan = StrategicPlan {
+            strategy: GrandStrategy::Expansion,
+            target_player: None,
+            target_city: None,
+            threatened_city: None,
+            desired_cities: 6,
+            assessed_turn: g.turn,
+        };
+        let mut ai = AdvancedAi::new();
+        ai.victory_planning = true;
+        assert!(!ai.trader_fills_the_idle_route);
+        assert!(
+            ai.idle_route_trader_item(&g, 0, cid, &plan).is_some(),
+            "large No-Barbarians planning seat auto-arms idle-route Trader claim"
+        );
+
+        let mut frozen = ai.clone();
+        frozen.set_rival_rules_frozen();
+        assert!(frozen.idle_route_trader_item(&g, 0, cid, &plan).is_none());
+
+        let mut with_barbs = g.clone();
+        with_barbs.barb_pid = Some(6);
+        assert!(ai
+            .idle_route_trader_item(&with_barbs, 0, cid, &plan)
+            .is_none());
     }
 }

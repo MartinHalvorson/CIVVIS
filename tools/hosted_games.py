@@ -159,6 +159,9 @@ PROGRAMS = {
     # The stretches that `--list` prints (`elo_run.py play --hosted`).
     "strategy_elo": Program(("src/bin/strategy_elo.rs",), ("--list", "--one-seat"),
                             ELO_SECONDS_A_TABLE, by_seed=True),
+    # The same tables, read as they go: what the Game Elo is fitted on.
+    "odds_export": Program(("src/bin/odds_export.rs",), ("--replay",), ELO_SECONDS_A_TABLE,
+                           by_seed=True),
 }
 
 

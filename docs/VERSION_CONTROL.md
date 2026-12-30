@@ -570,7 +570,7 @@ what its tests do not reach is not built. `--only` switches every other test
 off for the length of the build (`tools/harness_share.py` says how, and it is
 how the gate builds its two shares), so the build holds the tests of the
 files and directories you name and no other. Each from nothing on one gate
-runner (#7734): the tests of `src/rules/tests.rs` built in 44 s and 3.6 GB,
+runner (#7734): the tests of `crates/civvis-rules/src/rules/tests.rs` built in 44 s and 3.6 GB,
 of `src/game/victory_conditions.rs` in 78 s and 4.3 GB, of
 `src/ai/advanced/tests/settling_tests.rs` in 141 s and 5.5 GB, of
 `src/server/tests.rs` in 160 s and 5.9 GB, where every test is 442 s and one
@@ -1103,9 +1103,11 @@ python3 tools/deity_gene_screen.py run --hosted --work-dir ~/my_test \
     --profile rhai-5-live --genes <tag> --games 200
 python3 tools/hosted_games.py play -- <gene_screen's arguments> --out rows.jsonl
 python3 tools/hosted_games.py play --program clock_export --runs shapes.txt
+python3 tools/hosted_games.py play --program odds_export --runs tables.txt
 ```
 
-The last one plays the games a study of the victory clocks reads, and takes a
+The last two play the games a study of the victory clocks reads and the ones
+the win odds and Game Elo are fitted on (`--controller roster`). They take a
 list of runs: one run's arguments on each line of the file, each with its own
 `--out`, all in one batch (`--runs` works for `gene_screen` too).
 

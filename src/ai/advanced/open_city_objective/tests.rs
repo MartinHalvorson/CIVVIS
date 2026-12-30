@@ -271,3 +271,62 @@ fn a_score_seat_takes_the_open_city_and_other_targets_do_not() {
     score.enable_open_city_is_the_objective();
     assert_eq!(score.open_city_take_best(&peace, 0), None, "at peace");
 }
+
+#[test]
+fn large_nobarb_board_auto_arms_open_city_is_the_objective() {
+    let make_board = |barb: bool| {
+        let mut g = Game::new_full(6, 74, 46, 515_777, 250, 0, barb);
+        for tile in g.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.feature = None;
+            tile.hills = false;
+        }
+        for pid in 0..6 {
+            let pos = g.units[&g.player_unit_ids(pid)[0]].pos;
+            g.found_city_for(pid, pos, None);
+            if pid > 0 {
+                g.record_contact(0, pid);
+            }
+        }
+        g.at_war.insert((0, 1));
+        let open = g.player_city_ids(1)[0];
+        let at = g.cities[&open].pos;
+        g.cities.get_mut(&open).unwrap().wall_hp = 0;
+        let ring: Vec<crate::Pos> = g
+            .wdisk(at, 2)
+            .into_iter()
+            .filter(|pos| g.wdist(*pos, at) == 2 && g.unit_ids_at(*pos).is_empty())
+            .take(3)
+            .collect();
+        for pos in ring {
+            g.spawn_test_unit("swordsman", 0, pos);
+        }
+        g.board_written();
+        (g, open)
+    };
+
+    let dom = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert!(!dom.open_city_is_the_objective);
+
+    let (nobarb, open) = make_board(false);
+    assert_eq!(
+        dom.open_city_take_of(&nobarb, 0, 1).map(|take| take.city),
+        Some(open),
+        "large No-Barbarians planning Domination seat auto-arms open-city-is-the-objective"
+    );
+
+    let (barb_g, _) = make_board(true);
+    assert_eq!(
+        dom.open_city_take_of(&barb_g, 0, 1),
+        None,
+        "Barbarian board keeps open-city-is-the-objective opt-in"
+    );
+
+    let mut frozen = AdvancedAi::targeting(VictoryTarget::Domination);
+    frozen.set_rival_rules_frozen();
+    assert_eq!(
+        frozen.open_city_take_of(&nobarb, 0, 1),
+        None,
+        "frozen rival keeps open-city-is-the-objective opt-in"
+    );
+}

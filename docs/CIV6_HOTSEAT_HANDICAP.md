@@ -1,10 +1,10 @@
 # AI bonus levels for real CIVVIS Hot Seat games
 
 > **Playing in Civilization VI with the Steam Workshop mod?** You do **not**
-> need any command below. Subscribe to **CIVVIS AI fix**, pick your rival
-> lineup under **Choose AI**, and set the rival bonus tier in **Advanced Setup
-> → CIVVIS bonuses** (from no bonuses on Prince/Lv 4 up to Deity Lv 8 and
-> beyond to Lv 10). See the [Battle CIVVIS AI in Civ 6 setup guide](https://civvis.ai/battle-civvis-ai-in-civ-6/)
+> need any command below. Subscribe to **CIVVIS AI fix**, pick your opponent
+> lineup under **Choose AI**, and set the opponent bonus tier in **Advanced
+> Setup → CIVVIS bonuses** (from no bonuses on Prince/Lv 4 up to Deity Lv 8 and
+> beyond to Lv 10). See the [Battle CIVVIS AI in Civ 6 bonus guide](https://civvis.ai/battle-civvis-ai-in-civ-6/#bonus-levels)
 > or [CIV6_WORKSHOP.md](CIV6_WORKSHOP.md#choosing-an-ai-difficulty). The
 > sections below document the command-line flags used by maintainers and
 > automated test harnesses.

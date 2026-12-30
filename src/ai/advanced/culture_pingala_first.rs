@@ -76,6 +76,11 @@
 //! | Emperor | 116 | +3% (z 3.9) | +2% (z 1.3) | 57 to 64 |
 //! | Deity | 40 | +4% (z 2.3) | 0% | 3 to 3 |
 //!
+//! On 2026-12-29 it was played again at Deity on 300 fresh maps a table, over
+//! the live Science seat's rules: 139 to 152 wins against RHAI v5 for a seat
+//! with Emperor's bonuses, and 25 to 19 against Firaxis rivals without one. It
+//! stays off.
+//!
 //! Two other seats were tried and left out. Religion seats (160 maps) gained
 //! 20% Science at t100 and won 65 games against 68; Diplomacy seats against
 //! RHAI v5 (111 maps) gained 10% and won 70 against 67.
@@ -91,7 +96,7 @@ const PINGALA_LOYALTY_RUNWAY_STANDARD: u32 = 12;
 
 impl AdvancedAi {
     fn culture_seat_titles_pingala_first(&self, g: &Game) -> bool {
-        self.culture_seat_appoints_pingala_first
+        (self.culture_seat_appoints_pingala_first || self.large_no_barbarians_planning_game(g))
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
     }
 
@@ -110,7 +115,7 @@ impl AdvancedAi {
         // `domination-seat-appoints-pingala-first` keeps its Pingala seated
         // the same way. See `advanced/domination_governors.rs`.
         let runway = g.standard_duration(PINGALA_LOYALTY_RUNWAY_STANDARD) as f64;
-        if self.culture_keeps_pingala_home
+        if (self.culture_keeps_pingala_home || self.large_no_barbarians_planning_game(g))
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
         {
             return Some((Self::curator_governor(g), runway));

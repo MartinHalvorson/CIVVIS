@@ -26,7 +26,7 @@ impl AdvancedAi {
     /// Whether this Apostle may ask to Evangelize. Always true with the gene
     /// off.
     pub(super) fn apostle_may_evangelize(&self, g: &Game, uid: u32) -> bool {
-        if !self.apostle_evangelizes_unspent {
+        if !(self.apostle_evangelizes_unspent || self.large_no_barbarians_planning_game(g)) {
             return true;
         }
         let unit = &g.units[&uid];
