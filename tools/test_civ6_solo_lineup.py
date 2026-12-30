@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 import tempfile
@@ -197,6 +198,27 @@ class ChooseAI(unittest.TestCase):
             plans = ["workshop:jack", "civvis", "science"]
             settings = worker.live_profiles(Path("/bin"), Path("/game"), plans)
         self.assertEqual(settings, {"civvis": ["shared"], "science": ["shared", "for-science"]})
+
+    def test_the_packaged_planner_is_compared_with_the_lists_it_carries(self):
+        import civ6_embedded_orders as worker
+
+        hotseat = solo.hotseat
+        listed = hotseat.force_tags(hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as folder:
+            own = Path(folder) / "force-on"
+            own.write_text("a-rule-of-this-host", encoding="utf-8")
+            run = Path(folder) / "run"
+            run.mkdir()
+            with mock.patch.object(hotseat, "LOCAL_FORCE_FILE", own), \
+                    mock.patch.dict(os.environ, {"CIVVIS_WITH": "another", "CIVVIS_LANE_FORCE": "0"}), \
+                    mock.patch.object(hotseat, "armed_treatments", side_effect=lambda binary, wanted, run: {
+                        "with": wanted, "forced": wanted, "dropped": [], "note": ""}), \
+                    mock.patch.object(hotseat.lane_force, "armed",
+                                      side_effect=lambda binary, with_, without, adds, run: (adds, [])):
+                settings = worker.live_profiles(Path("/bin/none"), run, ["civvis", "science"])
+        self.assertEqual(settings["civvis"][:len(listed)], listed)
+        self.assertFalse({"a-rule-of-this-host", "another"} & {*settings["civvis"], *settings["science"]})
+        self.assertGreater(len(settings["science"]), len(settings["civvis"]))
 
     def test_the_deployment_openings_reach_their_workers(self):
         source = (Path(__file__).resolve().parents[1] / "src/strategies.rs").read_text(encoding="utf-8")

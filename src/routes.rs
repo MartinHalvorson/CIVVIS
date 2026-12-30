@@ -408,7 +408,14 @@ pub fn save(session: &Session, out: &mut Vec<u8>) -> bool {
     if let Some(standings) = session.mirror_standings() {
         return crate::protocol::write_mirror_save(&session.game, standings, out).is_ok();
     }
-    crate::protocol::write_save(&session.game, session.rival_strategy_name(), out).is_ok()
+    let memories = session.saved_ai_memories();
+    crate::protocol::write_save_with_memories(
+        &session.game,
+        session.rival_strategy_name(),
+        &memories,
+        out,
+    )
+    .is_ok()
 }
 
 /// `POST /pace` — apply the game-side portion of a pace update.
@@ -641,7 +648,11 @@ pub fn load_uploaded(session: &mut Session, parsed: &Value) -> Result<(), String
     } else {
         Err("load needs a game".to_string())
     };
-    let crate::protocol::Saved { game, rivals } = loaded?;
+    let crate::protocol::Saved {
+        game,
+        rivals,
+        ai_memories,
+    } = loaded?;
     let active = crate::mods::active_names();
     if game.mods != active {
         return Err(format!(
@@ -684,7 +695,14 @@ pub fn load_uploaded(session: &mut Session, parsed: &Value) -> Result<(), String
         next.set_spectator_paused(true);
         next
     } else {
-        Session::from_save(params, crate::protocol::Saved { game, rivals })
+        Session::from_save(
+            params,
+            crate::protocol::Saved {
+                game,
+                rivals,
+                ai_memories,
+            },
+        )
     };
     *session = next;
     Ok(())

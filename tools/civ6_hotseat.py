@@ -902,6 +902,8 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
             "HotseatWatchBudget": WATCH_BUDGET,
             "HotseatWatchMinPace": WATCH_MIN_PACE,
             "HotseatWatchRound": not getattr(args, "no_watch_round", False),
+            # One CIVVIS window on screen, the list of the turn so far.
+            "HotseatWatchOneWindow": not getattr(args, "watch_all_panels", False),
             "HotseatCover": False,
             "HotseatCoverTimer": False,
             "HotseatCoverSound": "all",
@@ -1051,9 +1053,11 @@ def watch_note(args: argparse.Namespace, config: dict) -> str | None:
     return (f"watch: every CIVVIS seat's turn is played one action at a time, about "
             f"{config['HotseatWatchPace']:g} s each (a seat's turn kept near "
             f"{config['HotseatWatchBudget']:g} s), from that seat's own view, the camera on "
-            f"each action and every action named; policy changes show what was swapped"
-            + ("; each round ends with every seat's turn side by side"
-               if config.get("HotseatWatchRound") else "") + extra)
+            f"each action and every action named"
+            + (" in one CIVVIS window" if config.get("HotseatWatchOneWindow") else
+               "; policy changes show what was swapped"
+               + ("; each round ends with every seat's turn side by side"
+                  if config.get("HotseatWatchRound") else "")) + extra)
 
 
 # --------------------------------------------------------------- the decider
@@ -1220,6 +1224,10 @@ LARGE_TABLE_PLAYERS = 8
 #: file here (`science.txt` for `moonshot`) plays its genes on top of the rest.
 LANE_FORCE_DIR = DEPLOY_DIR / "lane-force-on"
 LOCAL_FORCE_FILE = Path.home() / ".civvis-live-force-on"
+#: What a package of the planner arms, as `args.environ` of `live_genome`: the checkout's
+#: own lists, which `src/bin/civvis_orders/embedded.rs` compiles in, whatever this host
+#: arms or turns off for its own games.
+PACKAGED_LISTS = {"CIVVIS_WITH_FILE": str(LIVE_FORCE_FILE), lane_force.SWITCH: "1"}
 #: The ladder's mod arms (`civ6_play.TREE_MOD_ARMS_FILE`, the same file from a checkout).
 MOD_ARMS_FILE = DEPLOY_DIR / "live-mod-arms.txt" if FROZEN else play.TREE_MOD_ARMS_FILE
 #: In the run directory: what the seats were armed with, for `--attach`.
@@ -1498,13 +1506,15 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
     log and kept in the run directory (`GENOME_RECORD`); `args.treatments` is
     then the `--with` list for every seat's worker and the mod's keys."""
     cached: dict | None = None
+    # A check of the packaged planner names its lists here (`PACKAGED_LISTS`).
+    environ = getattr(args, "environ", None)
     cache_path = run_dir.parent / GENOME_PROBE_CACHE
     cache_key: str | None = None
     if getattr(args, "genome", "live") == "stock":
         record = {"genome": "stock", "source": "--genome stock", "listed": 0, "hotseat": [],
                   "with": [], "without": [], "forced": [], "dropped": [], "note": ""}
     else:
-        wanted, source = live_treatments()
+        wanted, source = live_treatments(environ)
         if roster:
             wanted = list(dict.fromkeys([*wanted, *roster]))
             source += " + Single Player roster"
@@ -1523,7 +1533,7 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
             wanted = [tag for tag in wanted if tag not in withheld]
             extra = [tag for tag in extra if tag not in withheld]
             source = f"{source} - deploy/large-table-force-off.txt ({len(withheld)})"
-        cache_key = _genome_probe_key(binary, wanted, without)
+        cache_key = _genome_probe_key(binary, wanted, without, environ=environ)
         if cache_key is not None:
             cached = _read_genome_cache(cache_path, cache_key)
         if cached is not None:
@@ -1569,7 +1579,7 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log, *, r
             lane_logs.append(line)
             log(line)
 
-        record["lane_forced"] = lane_genome(binary, record["with"], record_lane_log)
+        record["lane_forced"] = lane_genome(binary, record["with"], record_lane_log, environ=environ)
         if cache_key is not None and not record["note"]:
             _write_genome_cache(cache_path, cache_key, {
                 "with": record["with"],
@@ -2507,7 +2517,16 @@ def set_difficulties(run_dir: Path, bounds: tuple, difficulties: list[str], log:
     return False
 
 
-def start_game(run_dir: Path, bounds: tuple, log: Log, attempts: int = 10) -> bool:
+#: How long a press of START GAME on a loaded save is given before the room is
+#: read again. A save keeps the staging room up while it loads: on 2026-12-29 ten
+#: presses 6 s apart never started one, and one press left alone did
+#: (Series 5 game 8, from turn 40).
+SAVE_START_WAIT = 40.0
+SAVE_START_ATTEMPTS = 6
+
+
+def start_game(run_dir: Path, bounds: tuple, log: Log, attempts: int = 10,
+               wait: float = 6.0) -> bool:
     """Press START GAME (the orb above its label) and see the staging room go.
 
     Gone is something read, never something not read. Live 2026-11-27
@@ -2539,7 +2558,7 @@ def start_game(run_dir: Path, bounds: tuple, log: Log, attempts: int = 10) -> bo
         x, y = label[0]["x"], label[0]["y"]
         click(log, (x, y) if pressed % 2 else (x, y - int(0.02 * h)))
         pressed += 1
-        time.sleep(6.0)
+        time.sleep(wait)
     _, rows = read_screen(run_dir, "start-final", bounds)
     return bool(rows and pressed) and not find(rows, "STAGING ROOM") \
         and not find(rows, "START GAME")
@@ -3198,7 +3217,7 @@ def set_up_game(run_dir: Path, args: argparse.Namespace, log: Log) -> bool:
         if len(kinds) != args.players or any(k not in ("host", "player") for k in kinds):
             log(f"[setup] ⚠ the save does not read as {args.players} hotseat humans; "
                 "the CIVVIS seats are the seats after yours")
-        if not start_game(run_dir, bounds, log):
+        if not start_game(run_dir, bounds, log, attempts=SAVE_START_ATTEMPTS, wait=SAVE_START_WAIT):
             log("[setup] START GAME did not start the saved game")
             return failed("start")
         log("[setup] saved game starting")
@@ -6711,6 +6730,7 @@ def follow_installed_game(args: argparse.Namespace, config: dict) -> None:
     args.watch = (config.get("HotseatWatchPace") or WATCH_PACE
                   if config.get("HotseatWatch") is True else None)
     args.no_watch_round = config.get("HotseatWatchRound") is False
+    args.watch_all_panels = args.watch is not None and config.get("HotseatWatchOneWindow") is not True
     args.person_board = config.get("HotseatPersonBoard") is True
 
 

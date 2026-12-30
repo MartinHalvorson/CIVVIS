@@ -19,11 +19,17 @@ python3 tools/hotseat_watch.py ~/civvis-civ6-runs/hotseat/<tag>
 
 ## What is on screen
 
+**One CIVVIS window** (since 2026-12-29), on the right under the score panel:
+the turn and the leader, which CIVVIS player it is, and the turn so far, newest
+last: `Policies: out Agoge; in God King`, `Uruk builds Settler`, `Scout moves 3
+tiles`. The game's own yield icons are on in every CIVVIS seat's turn.
+
+`--watch-all-panels` adds the four other panels:
+
 | Where | What |
 |---|---|
 | Top, under the game's bar | Whose turn: `Turn 23 · Hammurabi of Babylon · CIVVIS 2 (holy)`, the stripe in that civ's colour |
 | Bottom centre | The action happening now: `Archer fires on Barbarian Spearman`, `Settler heads for Uruk`, `Warrior moves 3 tiles`, with `action 4 of 11` under it |
-| Left | The seat's turn so far, newest last |
 | Centre, as a card | A change of policies or government: what went **out** and what came **in**, by name. A policy put in an empty slot shows "(an empty slot)" under out; one taken out shows "(left empty)" under in. The card is as tall as its longer column |
 | Top centre, at the end of a round | **Every seat's turn side by side**, yours included: research, civic, government, policies in and out, cities founded, what each city started building, wars declared and peace made, envoys sent, pantheon and religion founded, gold and faith spent, units moved / new / lost (a Settler that founds, a Builder's last charge: used) |
 
@@ -36,12 +42,12 @@ camera on the city where there is one. Then the units, one at a time: the
 camera goes to the unit and the caption names the action. The order goes out
 a moment later, and the next unit waits until this one has finished moving.
 
-During your own turn the list on the left fills in the same words: what you
+During your own turn the list on the right fills in the same words: what you
 researched, built, slotted and spent, and each unit you moved. The board is
 read once a second (`HotseatWatchMine`). So a turn reads the same for you and
 for every CIVVIS seat, on screen and in the log.
 
-The side-by-side panel ("sync") reads your turn and each CIVVIS seat's turn
+The side-by-side panel ("sync", with `--watch-all-panels`; the log always has it) reads your turn and each CIVVIS seat's turn
 the same way, from the board at the turn's start and end. It appears when your
 next turn begins, or, with nobody at the Mac, when the first seat of the next
 round begins. `--no-watch-round` turns it off.
