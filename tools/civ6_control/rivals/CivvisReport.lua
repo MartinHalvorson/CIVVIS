@@ -7,7 +7,7 @@ if not civvisGame or not localGame then
         ExposedMembers.CivvisRivalsBeyond = nil
         ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = nil, nil
         ExposedMembers.CivvisRivalsWars, ExposedMembers.CivvisRivalsOriginal = nil, nil
-        ExposedMembers.CivvisRivalsGovernments = nil
+        ExposedMembers.CivvisRivalsGovernments, ExposedMembers.CivvisRivalsGovernors = nil, nil
         ExposedMembers.CivvisRivalsCards = nil
         ExposedMembers.CivvisRivalsCities = nil
         ExposedMembers.CivvisRivalsEarning = nil
