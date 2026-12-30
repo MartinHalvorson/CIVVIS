@@ -1343,6 +1343,24 @@ X.CivvisSoloSpeak = function(me)
 	local turn, offered = Game.GetCurrentGameTurn(), false;
 	telling, showing, hearer = {}, nil, me;
 	for seat = 0, 62 do
+		if (X.CivvisSoloSeats or listed)[seat] then
+			pcall(function()
+				local mePlayer, seatPlayer = Players[me], Players[seat];
+				local mDiplo = mePlayer and mePlayer.GetDiplomacy and mePlayer:GetDiplomacy();
+				local sDiplo = seatPlayer and seatPlayer.GetDiplomacy and seatPlayer:GetDiplomacy();
+				local alliedNow = (mDiplo and mDiplo.GetAllianceType and (tonumber(mDiplo:GetAllianceType(seat)) or -1) >= 0)
+					or (sDiplo and sDiplo.GetAllianceType and (tonumber(sDiplo:GetAllianceType(me)) or -1) >= 0);
+				if alliedNow then
+					local allied = X.CivvisSoloAllied;
+					local saved = mePlayer and mePlayer.GetProperty and mePlayer:GetProperty("CivvisSoloAllied1_" .. seat);
+					if (type(allied) == "table" and allied[seat] ~= nil) or (type(saved) == "string" and saved ~= "") then
+						if type(allied) == "table" then allied[seat] = nil; end
+						UI.RequestPlayerOperation(me, PlayerOperations.EXECUTE_SCRIPT,
+							{ OnStart = "CivvisSoloHeard", Target = seat, Turn = turn, Kind = "ALLIANCE" });
+					end
+				end
+			end);
+		end
 		local ask = word(seat, me, turn);
 		if ask ~= nil then
 			local peace = ask.kind == "MAKE_DEAL" and isPeaceDeal(ask.items);
@@ -1361,6 +1379,10 @@ X.CivvisSoloSpeak = function(me)
 					local prev = allied[seat];
 					if prev == nil or prev.turn ~= turn then
 						allied[seat] = { turn = turn, times = (prev ~= nil and prev.times or 0) + 1 };
+						if (X.CivvisSoloSeats or listed)[seat] then
+							pcall(UI.RequestPlayerOperation, me, PlayerOperations.EXECUTE_SCRIPT,
+								{ OnStart = "CivvisSoloHeard", Target = seat, Turn = turn, Kind = "ALLIANCE" });
+						end
 					end
 				end
 			end
@@ -1522,7 +1544,10 @@ end
 local homeless = {};
 if GameInfo and GameInfo.GovernorsCannotAssign then
 	for row in GameInfo.GovernorsCannotAssign() do
-		if row.CannotAssign then homeless[GameInfo.Governors[row.GovernorType].Index] = true; end
+		if row.CannotAssign then
+			local gov = GameInfo.Governors and GameInfo.Governors[row.GovernorType];
+			if gov and gov.Index ~= nil then homeless[gov.Index] = true; end
+		end
 	end
 end
 local function governed(seat)
@@ -1542,8 +1567,9 @@ local function governed(seat)
 	if title and type(list) ~= "table" then return false; end
 	for _, governor in ipairs(list or {}) do
 		local kind = governor:GetType();
-		if title and governors:CanPromoteGovernor(GameInfo.Governors[kind].Hash) ~= false then return false; end
-		if governor:GetAssignedCity() == nil and not homeless[kind] then
+		local row = GameInfo and GameInfo.Governors and GameInfo.Governors[kind];
+		if title and (not row or row.Hash == nil or governors:CanPromoteGovernor(row.Hash) ~= false) then return false; end
+		if governor:GetAssignedCity() == nil and not (homeless[kind] or (row and homeless[row.Index])) then
 			-- GovernorDetailsPanel.lua:89 disables assignment while a
 			-- spy has neutralized this Governor. Check again next turn.
 			if not (governor:GetNeutralizedTurns() > 0) then return false; end
@@ -2162,9 +2188,11 @@ end
 -- Restore the spacing between different leaders as well as the waiting
 -- period for the one who asked. A pre-update save has no such history.
 local function loadFriendships(list)
-	local player = Players[Game.GetLocalPlayer()];
+	local me = Game.GetLocalPlayer();
+	local player = Players[me];
 	if not player or not player.GetProperty then return; end
-	local now, heard = Game.GetCurrentGameTurn(), {};
+	local diplo = player.GetDiplomacy and player:GetDiplomacy();
+	local now, heard, allied = Game.GetCurrentGameTurn(), {}, {};
 	for _, seat in ipairs(list) do
 		local saved = player:GetProperty("CivvisSoloFriend1_" .. seat);
 		if type(saved) == "string" then
@@ -2174,8 +2202,20 @@ local function loadFriendships(list)
 				heard[seat] = { turn = turn, times = times };
 			end
 		end
+		local savedAlly = player:GetProperty("CivvisSoloAllied1_" .. seat);
+		if type(savedAlly) == "string" then
+			local turn, times = savedAlly:match("^(%d+)|(%d+)$");
+			turn, times = tonumber(turn), tonumber(times);
+			local sDiplo = Players[seat] and Players[seat].GetDiplomacy and Players[seat]:GetDiplomacy();
+			local activeAlliance = (diplo and diplo.GetAllianceType and (tonumber(diplo:GetAllianceType(seat)) or -1) >= 0)
+				or (sDiplo and sDiplo.GetAllianceType and (tonumber(sDiplo:GetAllianceType(me)) or -1) >= 0);
+			if not activeAlliance and turn and turn <= now and times > 0 and times <= turn + 1 then
+				allied[seat] = { turn = turn, times = times };
+			end
+		end
 	end
 	X.CivvisSoloWooed = heard;
+	X.CivvisSoloAllied = allied;
 end
 local function start()
 	planLoad, X.CivvisSoloPlans, X.CivvisSoloApp = nil, nil, nil;
