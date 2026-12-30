@@ -926,6 +926,13 @@ local function loadWatch(config, world, shared)
 		rawset(t, name, event)
 		return event
 	end })
+	env.UILens = { CreateLensLayerHash = function(name) return "layer " .. name end,
+		IsLayerOn = function(layer) return world.layers ~= nil and world.layers[layer] == true end,
+		ToggleLayerOn = function(layer)
+			world.layers = world.layers or {}
+			world.layers[layer] = true
+			world.layersOn = (world.layersOn or 0) + 1
+		end }
 	env.ContextPtr = {
 		SetHide = function(_, hide) ctx.hidden = hide end,
 		SetUpdate = function(_, handler) ctx.update = handler end,
@@ -1447,6 +1454,28 @@ do
 	check("B8 every record is flushed", w.logs[#w.logs]:find('"kind":"watch_flush"', 1, true) ~= nil, true)
 	check("B8 the run is named", rec.run, "watch-test")
 	check("B8 …and the context", rec.ctx, "watch")
+end
+
+-- B8b. The yield icons: on through a CIVVIS seat's turn, put back after the
+-- seat change that drops them, and never touched in the person's own turn.
+do
+	local world = peopleWorld()
+	local w = loadWatch(PEOPLE, world)
+	local ICONS = "layer Yield_Icons"
+	local function turnOf(pid)
+		world.localPid, world.layers = pid, {}
+		w.reg.events.LocalPlayerTurnBegin()
+		for _ = 1, 4 do w.ctx.update(0.3) end
+		return world.layers[ICONS] == true
+	end
+	check("B8b no icons in the person's turn", turnOf(0), false)
+	check("B8b icons in a CIVVIS seat's turn", turnOf(1), true)
+	check("B8b …turned on once, not every frame", world.layersOn, 1)
+	check("B8b …and again after the next seat change", turnOf(2), true)
+	world.layers = {}
+	for _ = 1, 4 do w.ctx.update(0.3) end
+	check("B8b …and after a lens dropped them inside the turn", world.layers[ICONS], true)
+	check("B8b the person's next turn is theirs", turnOf(0), false)
 end
 
 -- B9. Armed only under the key: without it the context hides itself and
