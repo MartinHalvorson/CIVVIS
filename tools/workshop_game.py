@@ -25,7 +25,7 @@ import re
 from typing import Iterable
 
 START = re.compile(r"open seat=(\d+) turn=(\d+) human=true")
-DONE = re.compile(r"close human=false seat=(\d+) turn=(\d+) why=agent presses=(\d+)")
+DONE = re.compile(r"close human=false seat=(\d+) turn=(\d+) why=agent presses=(\d+)( quiet)?")
 DECIDED = re.compile(r"decided seat=(\d+) turn=(\d+) frame=(\d+) seen=(\d+) applied=(\d+) refused=(\d+)(?: queued=(\d+))?")
 QUEUE = re.compile(r"queue seat=(\d+) turn=(\d+) queued=(\d+) applied=(\d+) refused=(\d+) released=(\d+)")
 TIME = re.compile(r"time seat=(\d+) turn=(\d+) looks=(\d+)"
@@ -61,7 +61,7 @@ def inspect(lines: Iterable[str], module: str, seats: list[int], turns: int, *,
     live_rules = None
     current = last = None
     complete: dict[int, set[int]] = {}
-    batches = replans = seen = applied = refused = 0
+    batches = replans = seen = applied = refused = quiet = 0
     push_counts: dict[tuple[int, int], int] = {}
     outcomes: dict[tuple[int, int], tuple[int, int, int]] = {}
     times: dict[tuple[int, int], tuple[float, ...]] = {}
@@ -151,8 +151,11 @@ def inspect(lines: Iterable[str], module: str, seats: list[int], turns: int, *,
         elif message.startswith("close "):
             match = DONE.fullmatch(message)
             require(match and last is not None, "no decision or abnormal handoff")
-            seat, turn, presses = map(int, match.groups())
-            require(current == (seat, turn) and presses > 0, "wrong or unfinished handoff")
+            seat, turn, presses = map(int, match.groups()[:3])
+            # A turn ends with End Turn, or by itself once the mod has let the
+            # seat go (`quietly`, CivvisSoloMark.lua). Anything else cut it short.
+            require(current == (seat, turn) and (presses > 0) != bool(match[4]), "wrong or unfinished handoff")
+            quiet += bool(match[4])
             complete.setdefault(turn, set()).add(seat)
             current = last = None
 
@@ -166,7 +169,7 @@ def inspect(lines: Iterable[str], module: str, seats: list[int], turns: int, *,
         if sum(outcomes.get(key, ())) != pushed:
             raise ValueError(f"missing queue outcomes for seat {key[0]} turn {key[1]}")
     return dict(module=module, seats=sorted(seats), first=min(complete), last=max(complete),
-                turns=len(complete) * len(seats), decisions=batches, replans=replans,
+                turns=len(complete) * len(seats), without_switch=quiet, decisions=batches, replans=replans,
                 seen=seen, reported_applied=applied, refused=refused,
                 queued=sum(push_counts.values()) if has_queue else None,
                 queue_applied=sum(row[0] for row in outcomes.values()) if has_queue else None,

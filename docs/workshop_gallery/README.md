@@ -17,7 +17,7 @@ how to start in 3 steps, and all 8 built-in strategies at a glance.
 
 ![Eight distinct strategies](03-eight-strategies.jpg)
 
-## 4. Trained in our simulator, verified in real Civilization VI
+## 4. Tested in our simulator, verified in real Civilization VI
 
 ![Real Civ VI and live browser simulator](04-real-civ6-and-simulator.jpg)
 

@@ -81,6 +81,7 @@ pub(super) fn play_game_with_target(
         .zip(thread_cpu_seconds())
         .map(|(from, to)| to - from);
     let closed = table.closed_victories();
+    let finish = civvis::game_elo::finishes(&world);
     let mut rows = Vec::new();
     for (index, &seat) in seating.majors.iter().enumerate() {
         if table.pinned_lane(index).is_some() {
@@ -89,7 +90,12 @@ pub(super) fn play_game_with_target(
         let genome = table.genome_on_the_row(index);
         let mut row = row_for_seat(&world, game, seed, seat, genome, secs);
         row.cpu_secs = cpu_secs;
+        row.finish = finish.get(&seat).copied();
         row.victories_off = closed.clone();
+        if profile.cpl {
+            row.table = tables::CPL.to_string();
+            row.table_map = world.map_script.id().to_string();
+        }
         row.difficulty = table.difficulty.clone();
         row.host_only_off = std::mem::take(&mut host_only_off[index]);
         readings.write_onto(&mut row, &world, seat);
@@ -207,6 +213,12 @@ impl<'a> Table<'a> {
 
     fn world(&self) -> Game {
         let (profile, seed) = (self.profile, self.seed);
+        if profile.cpl {
+            let mut world = tables::cpl_world(seed);
+            world.native_competitions = profile.native_competitions;
+            test_setup(&mut world);
+            return world;
+        }
         let victories = profile
             .victory_mask
             .as_ref()
@@ -348,7 +360,14 @@ impl<'a> Table<'a> {
         if self.profile.seat_pace {
             ai.set_seat_city_pace();
         }
-        self.target(index).give(&mut ai);
+        let plan = self.target(index);
+        if let Some(tags) = LANE_GENES.get().and_then(|lanes| lanes.get(plan.as_str())) {
+            give_genes(tags, &mut ai);
+        }
+        plan.give(&mut ai);
+        if let Some(&permille) = AUTO_ARMS_OFF.get() {
+            ai.set_auto_arms_off(auto_arm_key(self.seed, index), permille);
+        }
         if ASSIGNED_LANES_STAY.get().is_some() {
             ai.set_keeps_its_assignment();
         }
@@ -389,7 +408,16 @@ impl<'a> Table<'a> {
     }
 
     fn target(&self, index: usize) -> SeatPlan {
-        replay::target_for(self.seed, index, &self.profile.target_mix, self.change)
+        let mix = &self.profile.target_mix;
+        if self.change.is_none() && ONE_OF_EACH_LANE.get().is_some() {
+            let measured =
+                |seat: usize| self.rival_chair(seat).is_none() && self.pinned_lane(seat).is_none();
+            if measured(index) {
+                let rank = (0..index).filter(|&seat| measured(seat)).count();
+                return lane_in_turn(self.seed, rank, mix);
+            }
+        }
+        replay::target_for(self.seed, index, mix, self.change)
     }
 
     /// Play the game to its end and say what the rival chairs did in it.
@@ -421,6 +449,10 @@ impl<'a> Table<'a> {
                     FIRAXIS_RATES
                 },
             });
+        if profile.cpl {
+            tables::run_cpl(world, ais, |game: &Game| readings.note(game));
+            return record;
+        }
         let seats = std::mem::take(ais);
         *ais = if profile.rival_war_pace.is_some() || profile.rival_walls.is_some() {
             let paced: Vec<rival_war_pace::PacedSeat> = seats
@@ -691,6 +723,12 @@ mod tests {
             };
             let (whole, left) = (play(None), play(Some(10)));
             assert!(whole.iter().any(|row| row.win), "Score ends the whole one");
+            for rows in [&whole, &left] {
+                let finish: Vec<f64> = rows.iter().map(|row| row.finish.unwrap()).collect();
+                let pairs = finish.iter().sum::<f64>();
+                assert!((pairs - 2.0).abs() < 0.01, "half of all pairs: {finish:?}");
+                assert!(rows.iter().all(|row| !row.win || row.finish == Some(1.0)));
+            }
             for (whole, left) in whole.iter().zip(&left) {
                 assert_eq!(left.turn, 10);
                 assert!(!left.win && left.victory.is_empty());

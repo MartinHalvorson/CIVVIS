@@ -731,6 +731,7 @@ impl AdvancedAi {
             priorities
         };
         if apostle_led
+            && !self.missionaries_outrank_the_apostle_fund(g, missionaries, missionary_cap)
             && !home_under_pressure
             && !match_point_defense
             && !Self::religious_veto_spends(veto.as_ref())
@@ -741,7 +742,14 @@ impl AdvancedAi {
             self.base.bank_faith_for_apostle = true;
             return;
         }
-        let max_buys = if large_map
+        let large_nobarb = self.large_no_barbarians_planning_game(g);
+        let max_buys = if large_nobarb
+            && offensive
+            && self.active_victory_target(g) == Some(VictoryTarget::Religion)
+            && deep_bank
+        {
+            3
+        } else if large_map
             && offensive
             && self.active_victory_target(g) == Some(VictoryTarget::Religion)
             && deep_bank
@@ -750,12 +758,9 @@ impl AdvancedAi {
         } else {
             1
         };
+        let apostle_price = self.religion_seat_apostle_price(g, pid, &religion);
         let apostle_only_second_buy = !inquisitor_corps_short
-            && (apostle_led
-                || (g.religions_founded() > 1
-                    && self
-                        .religion_seat_apostle_price(g, pid, &religion)
-                        .is_some()));
+            && (apostle_led || (g.religions_founded() > 1 && apostle_price.is_some()));
         let mut buys = 0usize;
         let mut bought_cities = BTreeSet::new();
         let mut missionaries = missionaries;
@@ -765,10 +770,20 @@ impl AdvancedAi {
         while buys < max_buys {
             let mut bought_any = false;
             'priority: for unit in priorities {
-                // On a Large-map 2nd purchase in the same turn, never bleed
+                // On a Large-map 2nd+ purchase in the same turn, never bleed
                 // leftover Apostle-save Faith into a fragile Missionary when
                 // rival religions are active and a Temple can field Apostles.
-                if buys > 0 && apostle_only_second_buy && *unit != "apostle" {
+                // On large No-Barbarians planning boards with a deep bank, once
+                // every available Temple city has been checked for an Apostle,
+                // allow an extra Missionary in an open Shrine city only when
+                // remaining Faith still covers a full Apostle plus reserve.
+                let surplus_missionary_keeps_apostle =
+                    large_nobarb && deep_bank && *unit == "missionary" && apostle_price.is_some();
+                if buys > 0
+                    && apostle_only_second_buy
+                    && *unit != "apostle"
+                    && !surplus_missionary_keeps_apostle
+                {
                     continue;
                 }
                 let cap = match *unit {
@@ -802,7 +817,11 @@ impl AdvancedAi {
                 };
                 // See `founder_purchase_order`: the Holy City first under
                 // `founder-defends-its-cities`.
-                let cities = self.founder_purchase_order(g, pid);
+                let mut cities = self.founder_purchase_order(g, pid);
+                // See `advanced/large_table_missions.rs`.
+                if offensive && !home_under_pressure {
+                    self.buy_spreaders_beside_the_work(g, pid, &religion, &mut cities);
+                }
                 for cid in cities {
                     if bought_cities.contains(&cid) {
                         continue;
@@ -840,7 +859,12 @@ impl AdvancedAi {
                         };
                         spec.cost * 2.0
                     };
-                    if g.players[pid].faith + f64::EPSILON < price + reserve {
+                    let min_faith = if buys > 0 && surplus_missionary_keeps_apostle {
+                        price + reserve + apostle_price.unwrap_or(0.0)
+                    } else {
+                        price + reserve
+                    };
+                    if g.players[pid].faith + f64::EPSILON < min_faith {
                         continue;
                     }
                     let bought = g.apply(

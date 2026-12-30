@@ -187,6 +187,11 @@ impl AdvancedAi {
         if own_cities.is_empty() {
             return false;
         }
+        let approach_radius = if self.large_no_barbarians_planning_game(g) {
+            5
+        } else {
+            7
+        };
         let ours = g.military_power(pid).max(1.0);
         let visible = g.player_vision_frame(pid);
         g.players.iter().any(|rival| {
@@ -208,7 +213,9 @@ impl AdvancedAi {
                         && g.rules.units[unit.kind].is_land_soldier()
                         && g.sees(&visible, unit.pos)
                         && g.unit_visible_to(unit.id, pid)
-                        && own_cities.iter().any(|own| g.wdist(*own, unit.pos) <= 7)
+                        && own_cities
+                            .iter()
+                            .any(|own| g.wdist(*own, unit.pos) <= approach_radius)
                 })
                 .take(2)
                 .count();
@@ -380,11 +387,23 @@ impl AdvancedAi {
             .iter()
             .filter(|cid| g.cities[cid].queue.first() == Some(&item))
             .count();
-        if held + training >= OPENING_ARCHERS {
+        let at_war = g.at_war_with_a_major(pid);
+        let large_nobarb_non_deity =
+            self.large_no_barbarians_planning_game(g) && !self.outgunned_by_the_difficulty(g, pid);
+        let target_archers = if large_nobarb_non_deity {
+            if at_war {
+                3
+            } else {
+                2
+            }
+        } else {
+            OPENING_ARCHERS
+        };
+        if held + training >= target_archers {
             return;
         }
         let peaceful_prophet_race = self.plays_planning_rules()
-            && !g.at_war_with_a_major(pid)
+            && !at_war
             && self.active_victory_target(g) == Some(super::VictoryTarget::Religion)
             && g.players[pid].religion.is_none();
         let longest = f64::from(g.standard_duration(ARCHER_MAX_BUILD_STANDARD));
@@ -395,6 +414,26 @@ impl AdvancedAi {
                 let kept = g.cities[cid].queue.first().is_some_and(|head| {
                     *head == item
                         || matches!(head, Item::Unit { unit } if *unit == settler)
+                        || (large_nobarb_non_deity
+                            && !at_war
+                            && match head {
+                                Item::District { .. } | Item::Wonder { .. } => true,
+                                Item::Building { building } => matches!(
+                                    building.as_str(),
+                                    "monument"
+                                        | "granary"
+                                        | "water_mill"
+                                        | "walls"
+                                        | "library"
+                                        | "shrine"
+                                        | "market"
+                                        | "amphitheater"
+                                ),
+                                Item::Unit { unit } => {
+                                    matches!(unit.as_str(), "builder" | "trader")
+                                }
+                                _ => false,
+                            })
                         || (peaceful_prophet_race
                             && match head {
                                 Item::District { district, .. } => {
@@ -667,6 +706,97 @@ mod no_barbarians_and_bbg_tests {
                 unit: crate::name!("archer")
             }),
             "active major war overrides the peaceful Prophet-race hold"
+        );
+    }
+
+    #[test]
+    fn large_nobarb_non_deity_opening_archers_preserve_peacetime_economy_and_cap_with_parity() {
+        let mut options = GameOptions::new(6, 74, 46, 41_401, 250, 0);
+        options.difficulty = "immortal".to_string();
+        options.barbarians = false;
+        options.base_ruleset = BaseRuleset::Bbg;
+        options.speed = "online".to_string();
+        let mut g = Game::new_with(options);
+        g.human_seats.insert(0);
+        let settler = g
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .unwrap();
+        g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        for unit in g.player_unit_ids(0) {
+            g.remove_unit(unit);
+        }
+        g.players[0].techs.insert(crate::name!("archery"));
+        g.players[0].techs.insert(crate::name!("writing"));
+        g.turn = 30;
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
+        let city = g.player_city_ids(0)[0];
+        let cap_pos = g.cities[&city].pos;
+        let mut placed = 0;
+        for pos in g.nbrs(cap_pos) {
+            if !g.rules.is_water(&g.map.tiles[&pos]) && placed < 2 {
+                g.spawn_test_unit("swordsman", 1, pos);
+                placed += 1;
+            }
+        }
+        let observed = std::sync::Arc::make_mut(&mut g.observed_military_power);
+        observed.insert(0, 50.0);
+        observed.insert(1, 200.0);
+
+        let mut ai = AdvancedAi::new();
+        ai.victory_planning = true;
+        ai.enable_outgunned_seat_opens_armed();
+
+        // Peacetime Monument is preserved on large No-Barbarians Immortal board.
+        let monument = Item::Building {
+            building: crate::name!("monument"),
+        };
+        g.cities.get_mut(&city).unwrap().queue = vec![monument.clone()];
+        ai.claim_opening_archer(&mut g, 0);
+        assert_eq!(
+            g.cities[&city].queue.first(),
+            Some(&monument),
+            "peacetime Monument must not be overwritten by opening Archer on large No-Barbarians Immortal board"
+        );
+
+        // Idle queue claims Archers up to 2 at peace, not a 3rd.
+        g.cities.get_mut(&city).unwrap().queue.clear();
+        ai.claim_opening_archer(&mut g, 0);
+        assert_eq!(
+            g.cities[&city].queue.first(),
+            Some(&Item::Unit {
+                unit: crate::name!("archer")
+            }),
+            "idle queue still claims peacetime opening Archer when < 2 held"
+        );
+        g.cities.get_mut(&city).unwrap().queue.clear();
+        g.spawn_test_unit("archer", 0, cap_pos);
+        g.spawn_test_unit("archer", 0, cap_pos);
+        ai.claim_opening_archer(&mut g, 0);
+        assert!(
+            g.cities[&city].queue.is_empty(),
+            "peacetime large No-Barbarians Immortal board caps opening Archers at 2"
+        );
+
+        // Active major war overrides Monument and scales cap to 3 (not 4).
+        g.at_war.insert((0, 1));
+        g.cities.get_mut(&city).unwrap().queue = vec![monument];
+        ai.claim_opening_archer(&mut g, 0);
+        assert_eq!(
+            g.cities[&city].queue.first(),
+            Some(&Item::Unit {
+                unit: crate::name!("archer")
+            }),
+            "active war overrides peacetime Monument up to 3 Archers"
+        );
+        g.cities.get_mut(&city).unwrap().queue.clear();
+        g.spawn_test_unit("archer", 0, cap_pos);
+        ai.claim_opening_archer(&mut g, 0);
+        assert!(
+            g.cities[&city].queue.is_empty(),
+            "wartime large No-Barbarians Immortal board caps opening Archers at 3"
         );
     }
 }

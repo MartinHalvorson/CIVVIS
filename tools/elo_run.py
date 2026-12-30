@@ -39,6 +39,7 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import hosted_games  # noqa: E402
 import strategy_elo_history as history  # noqa: E402
+from game_elo import form  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RATER = "target/release/strategy_elo"
@@ -182,6 +183,7 @@ def main(argv: list[str]) -> int:
         subprocess.run([str(ROOT / RATER), *step], cwd=ROOT, check=True)
     if args.command == "publish":
         history.main(["", "append"])
+        form.main([])
         return history.main(["", "check"])
     return 0
 

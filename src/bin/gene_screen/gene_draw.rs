@@ -106,7 +106,7 @@ impl GeneDraw {
                 draw_genome(
                     run.start_seed,
                     game,
-                    players,
+                    profile.draw_stride.max(players),
                     seat,
                     probabilities,
                     &self.families,

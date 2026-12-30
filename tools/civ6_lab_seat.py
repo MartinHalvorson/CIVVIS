@@ -4,7 +4,9 @@
     python3 tools/civ6_lab_seat.py d1 --bin ../base/target/release/civvis_orders --label base
     python3 tools/civ6_lab_seat.py d1 --bin ./target/release/civvis_orders --label change
 
-Both games start on turn one. See docs/CIV6_LAB.md. These are private experiments.
+Add `--victories-off VICTORY_DIPLOMATIC` to both for the roadmap's Deity target.
+Both games start on turn one. civ6_lab_series.py plays a hundred such starts.
+See docs/CIV6_LAB.md. These are private experiments.
 """
 
 from __future__ import annotations
@@ -32,10 +34,24 @@ from _common import sha256_file
 from civ6_control import watch
 
 
+#: Why a sound game was given up: somebody else came first. civ6_lab_series.py plays it again.
+HALTED, SEAT_NEEDED = "operator halt", "another game needs the seat"
+
+
 def name(text: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,48}", text):
         raise argparse.ArgumentTypeError("use letters, digits, underscores and hyphens, starting with a letter or digit")
     return text
+
+
+def victories_off(text: str) -> list[str]:
+    """Civ VI's own names. The ladder ignores a name it does not know, but a
+    pinned game must not quietly play under other rules than it was asked to."""
+    off = play.parse_victories_off(text)
+    named = [part for part in text.split(",") if part.strip()]
+    if len(off) != len(named) or len(off) == len(play.VICTORY_TYPES):
+        raise argparse.ArgumentTypeError(f"choose from {', '.join(play.VICTORY_TYPES)}, and leave one on")
+    return off
 
 
 def stop_worker(worker: subprocess.Popen) -> None:
@@ -119,9 +135,12 @@ class Seat(lab.Game):
         # The menu skips the size picker. Its handler sets this explicitly
         # (Base/Assets/UI/FrontEnd/GameSetupLogic.lua:791-815).
         self.majors, self.minors = play.MAP_SIZE_DEFAULTS[self.args.map_size]
-        self.setup["GameValues"] = {"CITY_STATE_COUNT": self.minors}
-        self.report = dict(start=args.start, label=args.label, leader=args.leader, victory=args.victory, until=args.until,
-                           checkout=brain.local_revision(lab.HERE.parent), binary_sha256=sha256_file(binary),
+        # The victories are plain settings here, as in a lab job. The seat's own
+        # reading of Game.IsVictoryEnabled then has to agree on all six.
+        off = self.args.victories_off = list(getattr(args, "victories_off", None) or [])
+        self.setup["GameValues"] = {"CITY_STATE_COUNT": self.minors, **dict.fromkeys(off, False)}
+        self.report = dict(start=args.start, label=args.label, leader=args.leader, victory=args.victory,
+                           victories_off=off, until=args.until, checkout=brain.local_revision(lab.HERE.parent), binary_sha256=sha256_file(binary),
                            forced=self.args.civvis_with, setup=self.setup, seat=None, outcome=None, turns=0, applied=0,
                            verified=0, failed=0, verified_by_kind={}, failed_by_kind={}, policy_loaded=None, valid=False)
         if player_profile:
@@ -164,7 +183,8 @@ class Seat(lab.Game):
             # A paired stock game needs affirmative confirmation of no rivals.
             wanted = dict(local_player=0, is_human=True, players=self.majors, city_states=self.minors, rival_mods=[],
                           leader=self.args.leader, max_turns=self.args.max_turns, order_queue=True,
-                          victories={v.removeprefix("VICTORY_").lower(): True for v in play.VICTORY_TYPES},
+                          victories={v.removeprefix("VICTORY_").lower(): v not in self.args.victories_off
+                                     for v in play.VICTORY_TYPES},
                           map_seed=self.setup["MapSeed"], game_seed=self.setup["GameSeed"])
             drift = [f"{key}={event.get(key)} (asked for {value})" for key, value in wanted.items()
                      if event.get(key) != value]
@@ -235,11 +255,11 @@ class Seat(lab.Game):
         if self.fault:
             raise RuntimeError(self.fault)
         if lab.gamelock.operator_halt_description():
-            raise RuntimeError("operator halt")
+            raise RuntimeError(HALTED)
         if time.monotonic() >= self.next_check:
             self.next_check = time.monotonic() + 8
             if None in lab.open_games().values() or lab.hold_seat():
-                raise RuntimeError("another game needs the seat")
+                raise RuntimeError(SEAT_NEEDED)
 
     def result(self, turn: int) -> str | None:
         outcome = self.report["outcome"]
@@ -314,6 +334,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--label", required=True, type=name, help="one result directory per build and start")
     ap.add_argument("--leader", default=play.ROMAN_LEADER)
     ap.add_argument("--victory", choices=play.VICTORY_LANES, default="civvis")
+    ap.add_argument("--victories-off", type=victories_off, default=[], metavar="VICTORY_A,VICTORY_B",
+                    help="victories nobody can win in this game (default: all six stay on)")
     ap.add_argument("--player-profile", action="store_true",
                     help="use the player game's lane for a packaged comparison (default: live lab policy)")
     ap.add_argument("--until", type=int, default=250)
@@ -323,6 +345,8 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("the lab starts the macOS build of the game")
     if args.home < 1 or not 1 <= args.until <= 250:
         ap.error("choose a positive home and a turn from 1 to 250")
+    if climb.LANE_VICTORIES.get(args.victory) in args.victories_off:
+        ap.error(f"the {args.victory} victory is off in this game")
     if not args.bin.is_file() or not os.access(args.bin, os.X_OK):
         ap.error("--bin needs an executable file")
     lab.require_notice(Path.home() / lab.OPTIONS)

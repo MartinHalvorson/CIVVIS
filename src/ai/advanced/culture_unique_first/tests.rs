@@ -162,3 +162,60 @@ fn charges_on_hand_or_a_distant_civic_queue_nothing() {
         "the charges on hand cover it"
     );
 }
+
+#[test]
+fn large_no_barbarians_board_arms_unique_first_for_culture_and_adaptive_with_parity() {
+    let mut g = Game::new_full(6, 74, 46, 51_006, 250, 0, false);
+    assert!(g.barb_pid.is_none());
+    g.players[0].civ = "Sweden".to_string();
+    let monarchy = g
+        .rules
+        .governments
+        .iter()
+        .find(|(_, spec)| {
+            spec.slots.military + spec.slots.economic + spec.slots.diplomatic + spec.slots.wildcard
+                >= UNIQUE_FIRST_SLOTS
+        })
+        .map(|(name, _)| *name)
+        .expect("a six-slot government");
+    g.players[0].government = Some(monarchy.as_str().to_string());
+
+    let culture = culture_ai(false);
+    assert!(!culture.culture_road_takes_the_unique_first);
+    assert_eq!(
+        culture.unique_first_goal(&g, 0),
+        Some("nationalism"),
+        "Culture seat auto-arms unique-first on large No-Barbarians board"
+    );
+
+    let mut adaptive = AdvancedAi::new();
+    adaptive.plan = Some(StrategicPlan {
+        strategy: GrandStrategy::Culture,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: g.turn,
+    });
+    assert_eq!(
+        adaptive.unique_first_goal(&g, 0),
+        Some("nationalism"),
+        "Adaptive seat pursuing Culture auto-arms unique-first on large No-Barbarians board"
+    );
+
+    let mut frozen = culture.clone();
+    frozen.rival_rules_frozen = true;
+    assert_eq!(
+        frozen.unique_first_goal(&g, 0),
+        None,
+        "frozen rival keeps explicit opt-in parity"
+    );
+
+    let mut with_barbs = g.clone();
+    with_barbs.barb_pid = Some(6);
+    assert_eq!(
+        culture.unique_first_goal(&with_barbs, 0),
+        None,
+        "Barbarian-active board keeps explicit opt-in parity"
+    );
+}

@@ -166,12 +166,15 @@ mod settler_fates;
 mod sha256;
 #[path = "gene_screen/starting_land.rs"]
 mod starting_land;
+#[path = "gene_screen/tables.rs"]
+mod tables;
 #[path = "gene_screen/unit_ledger.rs"]
 mod unit_ledger;
 use gene_draw::GeneDraw;
 use one_game::{play_game, play_game_with_target};
 use options::{refuse, Run};
 use play::Session;
+use tables::{TableMix, Tables};
 #[cfg(test)]
 #[path = "gene_screen/war_gate_tests.rs"]
 mod war_gate_tests;
@@ -207,6 +210,40 @@ static HOST_ONLY_KEEP: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 /// the rival chairs do not. `--live-genome` cannot ask that: a `random` chair
 /// plays the measured seats' own list, so both sides get what it adds.
 static SEAT_GENES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+/// `--lane-genes FILE` (2026-12-29): the genes a measured seat of each lane
+/// plays over its genome, a JSON object of lane to tags, as a filmed seat adds
+/// those of `deploy/lane-force-on/<lane>.txt`. [`SEAT_GENES`] is one list for
+/// every seat.
+static LANE_GENES: std::sync::OnceLock<BTreeMap<String, Vec<String>>> = std::sync::OnceLock::new();
+
+/// `--one-of-each-lane` (2026-12-29): the measured seats of a game play the
+/// victories of `--target-mix` in turn, in an order drawn from the seed, as a
+/// filmed table seats one of each strategy. Without it each seat draws its own,
+/// and 24 games in 25 of five seats and five lanes miss a lane.
+static ONE_OF_EACH_LANE: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+/// `--auto-arms-off PERMILLE` (2026-12-29): how many in a thousand of the rules
+/// a large game without Barbarians arms by itself each measured seat leaves off
+/// ([`AdvancedAi::set_auto_arms_off`]). They are no genes, so a row does not
+/// name them: the seat's key is [`auto_arm_key`].
+static AUTO_ARMS_OFF: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+fn auto_arm_key(seed: u64, index: usize) -> u64 {
+    seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        .wrapping_add((index as u64).wrapping_mul(0xD1B5_4A32_D192_ED03))
+}
+
+/// The lane of the `rank`th measured seat of game `seed`: `mix` in an order
+/// drawn from the seed, and again from its start past the last lane.
+fn lane_in_turn(seed: u64, rank: usize, mix: &[SeatPlan]) -> SeatPlan {
+    let mut order: Vec<usize> = (0..mix.len()).collect();
+    let mut rng = Rng::new(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x51ED_270B_9F6C_A1D3);
+    for last in (1..order.len()).rev() {
+        order.swap(last, rng.below(last + 1));
+    }
+    mix[order[rank % mix.len()]]
+}
 
 fn give_genes(tags: &[String], ai: &mut AdvancedAi) {
     for gene in tags.iter().filter_map(|tag| civvis::ai::gene(tag)) {
@@ -620,13 +657,12 @@ impl VictoryMask {
     /// by the closed lanes joined with `+` — what the header pre-registers.
     fn games_by_mask(
         &self,
-        start_seed: u64,
-        games: usize,
+        seeds: impl IntoIterator<Item = u64>,
         victories: civvis::game::VictoryConditions,
     ) -> BTreeMap<String, usize> {
         let mut counts = BTreeMap::new();
-        for game in 0..games {
-            let key = mask_key(&self.closed(start_seed + game as u64, victories));
+        for seed in seeds {
+            let key = mask_key(&self.closed(seed, victories));
             *counts.entry(key).or_default() += 1;
         }
         counts
@@ -2072,6 +2108,14 @@ struct Row {
     score_share: f64,
     /// 1 = highest score among majors.
     rank: usize,
+    /// ⭐ The share of the other majors this seat finished ahead of: 1 for a win,
+    /// then by how close to winning the last board had each
+    /// ([`civvis::game_elo::finish`]). A game tells about twice as much about how
+    /// well a seat played this way as by its win alone (docs/ELO.md, "In self-play").
+    /// `None` in rows written before 2026-12-29 and in a game that ended with no
+    /// winner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    finish: Option<f64>,
     cities: usize,
     alive: bool,
     /// Whole-game wall seconds; every seat of one game carries the same value.
@@ -2565,6 +2609,13 @@ struct Row {
     /// standard row is byte for byte what it was.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     victories_off: Vec<String>,
+    /// ⭐ `cpl` for a seat of the ten-seat table a mixed batch deals
+    /// (`--table-mix`), with the map it was dealt. Empty, and absent, at the
+    /// standard table and in every file from before 2026-12-29.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    table: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    table_map: String,
     /// ⭐ The difficulty rung the majors played in this seat's game
     /// (`--difficulty`, or the draw of `--difficulty-rotate`). Every seat of
     /// one game carries the same rung. Empty in every file written before
@@ -2928,6 +2979,16 @@ struct Header {
     /// `genome` does not say it. See [`SEAT_GENES`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     seat_genes: Vec<String>,
+    /// What `--lane-genes` gave the measured seats of each lane over their
+    /// genome, which the rows' `genome` does not say either.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    lane_genes: BTreeMap<String, Vec<String>>,
+    /// `--one-of-each-lane`. See [`ONE_OF_EACH_LANE`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    one_of_each_lane: bool,
+    /// `--auto-arms-off`, and 0 without it. See [`AUTO_ARMS_OFF`].
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    auto_arms_off: u32,
     /// ⭐ The gene FAMILIES: every versioned gene with its versions, in
     /// version order, base first (`war-economy`, `war-economy-2`, …). A seat
     /// plays at most one version of a family, so the screen can say whether
@@ -2987,6 +3048,15 @@ struct Header {
     /// in every file written before 2026-08-25.
     #[serde(default)]
     victory_mask: String,
+    /// ⭐ THE TABLES OF A MIXED BATCH (`--table-mix`, [`tables`]): the mix as
+    /// asked for, and what each table is and how many games it was dealt.
+    /// `players`, `map` and the other legs above are the standard table's.
+    /// Empty, and absent, in a batch of standard games alone. Not a shape leg:
+    /// the ledger reads a mixed batch as the screen it now is.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    table_mix: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    tables: BTreeMap<String, tables::TableTerms>,
     /// The games this segment pre-registered per mask, keyed by the closed
     /// lanes joined with `+` — derived from the seed window before the first
     /// game, so a stopped batch's intended split is on record. Empty when
@@ -3496,9 +3566,16 @@ fn seat_from_bits(genes: &[Gene], genome: &[bool], live_order: bool) -> Advanced
     ai
 }
 
+#[derive(Clone)]
 struct Profile {
+    /// The ten-seat CPL table of a mixed batch ([`tables`]), not the standard
+    /// one.
+    cpl: bool,
     target_mix: Vec<SeatPlan>,
     players: usize,
+    /// How far apart two games' genome draws start: the seats of the batch's
+    /// largest table.
+    draw_stride: usize,
     width: i32,
     height: i32,
     turns: u32,
@@ -3851,6 +3928,7 @@ fn row_for_seat(
             0.0
         },
         rank,
+        finish: None,
         cities: game.player_city_ids(seat).len(),
         alive: game.players[seat].alive,
         secs,
@@ -4008,6 +4086,8 @@ fn row_for_seat(
         unit_turns: None,
         unordered_unit_turns: None,
         victories_off: Vec::new(),
+        table: String::new(),
+        table_map: String::new(),
         difficulty: String::new(),
         rival_mix: String::new(),
         rival_target: String::new(),
@@ -5270,6 +5350,7 @@ fn estimate_costs(
     let width = seats.columns.len();
     // key -> (count of seats with each gene on, compute log, time log)
     let mut games: BTreeMap<GameKey, (Vec<f64>, f64, f64)> = BTreeMap::new();
+    let mut table_of: BTreeMap<GameKey, &str> = BTreeMap::new();
     for ((row, signs), key) in seats.rows.iter().zip(seats.signs()).zip(&seats.clusters) {
         let Some(seconds) = clock.seconds(row) else {
             continue;
@@ -5281,15 +5362,24 @@ fn estimate_costs(
                 seconds.ln(),
             )
         });
+        // A gene costs a seat of ten a tenth of the game's planning and a seat
+        // of six a sixth. Counted in sixths, one percent is the same work at
+        // either table and in every report before the mix.
+        let seat = match header.tables.get(row.table_name()) {
+            Some(terms) => header.players as f64 / terms.players as f64,
+            None => 1.0,
+        };
+        table_of.insert(*key, row.table_name());
         for (count, sign) in game.0.iter_mut().zip(signs) {
             if *sign > 0.0 {
-                *count += 1.0;
+                *count += seat;
             }
         }
     }
     if games.is_empty() {
         return BTreeMap::new();
     }
+    within_tables(&mut games, &table_of);
     let counts: Vec<Vec<f64>> = games.values().map(|game| game.0.clone()).collect();
     let compute_y: Vec<f64> = games.values().map(|game| game.1).collect();
     let time_y: Vec<f64> = games.values().map(|game| game.2).collect();
@@ -5319,6 +5409,39 @@ fn estimate_costs(
             })
         })
         .collect()
+}
+
+/// Take each table's own average out of its games' counts and timings, when a
+/// batch dealt more than one. A CPL game costs about four times a standard one
+/// and seats more of every gene, so the pooled fit would read the size of the
+/// table as the cost of the gene.
+fn within_tables(
+    games: &mut BTreeMap<GameKey, (Vec<f64>, f64, f64)>,
+    table_of: &BTreeMap<GameKey, &str>,
+) {
+    let mut means: BTreeMap<&str, (f64, Vec<f64>, f64, f64)> = BTreeMap::new();
+    for (key, (counts, compute, time)) in games.iter() {
+        let mean = means
+            .entry(table_of[key])
+            .or_insert_with(|| (0.0, vec![0.0; counts.len()], 0.0, 0.0));
+        mean.0 += 1.0;
+        for (sum, count) in mean.1.iter_mut().zip(counts) {
+            *sum += count;
+        }
+        mean.2 += compute;
+        mean.3 += time;
+    }
+    if means.len() < 2 {
+        return;
+    }
+    for (key, (counts, compute, time)) in games.iter_mut() {
+        let (n, count_sums, compute_sum, time_sum) = &means[table_of[key]];
+        for (count, sum) in counts.iter_mut().zip(count_sums) {
+            *count -= sum / n;
+        }
+        *compute -= compute_sum / n;
+        *time -= time_sum / n;
+    }
 }
 
 /// A chronological replication tranche holds about this many seats — whole
@@ -5760,17 +5883,19 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
         header.design
     );
     println!("{}", build_line(header));
+    println!("{}", tables::mix_line(header));
     println!("{}", field_line(header));
     println!("{}", mask_line(header));
     println!("{}", difficulty_line(header));
     println!("{}", rivals_line(header));
     println!("{}", completeness_line(header, estimates.seats));
+    let chance = tables::chance(header, estimates.seats, estimates.games);
     println!(
         "a seat overall: win {:.1}% (chance {:.1}%) · score share {:.1}% (equal share {:.1}%)",
         100.0 * estimates.overall_win,
-        100.0 / header.players as f64,
+        100.0 * chance,
         100.0 * estimates.overall_share,
-        100.0 / header.players as f64
+        100.0 * chance
     );
     if let Some(explained) = estimates.deal_win {
         println!(
@@ -6190,6 +6315,7 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
     edge_ledger::print(&genes, rows);
     print_families(families);
     print_victory_masks(header, rows);
+    tables::print_by_table(header, rows);
     print_difficulty_rungs(header, rows);
     print_rival_mix(header, rows);
 }
@@ -6570,6 +6696,8 @@ fn write_json_summary(path: &str, header: &Header, rows: &[Row], analysis: &Scre
         "drift": drift_meter(rows).map(|meter| meter.json()),
         "victory_masks": mask_report(header, rows).map(|report| report.json()),
         "genes_by_mask": genes_by_mask(header, rows),
+        // ⭐ Each gene at each table of a mixed batch; null without one.
+        "by_table": tables::by_table(header, rows),
         "difficulty": rung_report(header, rows).map(|report| report.json()),
         "rival_mix": rival_report(header, rows).map(|report| report.json()),
         "overall_win": estimates.overall_win,
@@ -6692,6 +6820,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.randomize_civs != found.randomize_civs
                                 || first.victories != found.victories
                                 || first.victory_mask != found.victory_mask
+                                || first.table_mix != found.table_mix
                                 || first.difficulty != found.difficulty
                                 || first.difficulty_rotate != found.difficulty_rotate
                                 || first.barbarian_difficulty != found.barbarian_difficulty
@@ -6718,6 +6847,9 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_no_era_boosts != found.rival_no_era_boosts
                                 || first.seat_cheat_level != found.seat_cheat_level
                                 || first.seat_civ != found.seat_civ
+                                || first.lane_genes != found.lane_genes
+                                || first.one_of_each_lane != found.one_of_each_lane
+                                || first.auto_arms_off != found.auto_arms_off
                                 || first.all_seats != found.all_seats
                                 || first.design != found.design
                                 || first.prior != found.prior
@@ -6928,9 +7060,16 @@ fn ending_census(rows: &[Row]) -> serde_json::Value {
             "religious": share(|row| lost_to(row, "religious")),
             "science": share(|row| lost_to(row, "science")),
         },
-        "by_target": target_census(&played),
+        // A lane's record is read against one seat in six, so it is the
+        // standard table's; `by_table` holds the CPL one's.
+        "by_target": target_census(&at_the_standard_table(&played)),
         "by_mask_target": mask_target_census(&played),
     })
+}
+
+fn at_the_standard_table<'a>(played: &[&'a Row]) -> Vec<&'a Row> {
+    let standard = played.iter().filter(|row| row.at_the_standard_table());
+    standard.copied().collect()
 }
 
 /// ⭐ WHO WINS, BY THE LANE A SEAT WAS DEALT (2026-12-11). Each measured seat
@@ -6982,7 +7121,7 @@ fn mask_target_census(played: &[&Row]) -> serde_json::Value {
         return serde_json::Value::Null;
     }
     let mut by_mask: BTreeMap<String, Vec<&Row>> = BTreeMap::new();
-    for row in played {
+    for row in at_the_standard_table(played) {
         by_mask
             .entry(mask_key(&row.victories_off))
             .or_default()
@@ -7004,12 +7143,18 @@ fn mask_target_census(played: &[&Row]) -> serde_json::Value {
 /// same cluster-aware contrast as `genes` ([`estimate`] on that mask's
 /// games alone), kept to what a pooled per-mask selection needs. `null` for
 /// a batch no mask touched.
+///
+/// The masks are the standard table's. A CPL game leaves every victory open and
+/// is no game of the mask `none`; `by_table` reads it.
 fn genes_by_mask(header: &Header, rows: &[Row]) -> serde_json::Value {
     if rows.iter().all(|row| row.victories_off.is_empty()) {
         return serde_json::Value::Null;
     }
     let mut by_mask: BTreeMap<String, Vec<&Row>> = BTreeMap::new();
-    for row in rows.iter().filter(|row| row.kind == "game") {
+    for row in rows
+        .iter()
+        .filter(|row| row.kind == "game" && row.at_the_standard_table())
+    {
         by_mask
             .entry(mask_key(&row.victories_off))
             .or_default()
@@ -7017,34 +7162,34 @@ fn genes_by_mask(header: &Header, rows: &[Row]) -> serde_json::Value {
     }
     by_mask
         .into_iter()
-        .map(|(mask, rows)| {
-            let estimates = win_table(header, rows);
-            let genes: Vec<serde_json::Value> = estimates
-                .estimates
-                .iter()
-                .map(|e| {
-                    serde_json::json!({
-                        "tag": e.tag,
-                        "n_on": e.n_on,
-                        "n_off": e.n_off,
-                        "win_delta_pp": 100.0 * e.win_delta,
-                        "win_se_pp": 100.0 * e.win_se,
-                        "win_z": e.win_z(),
-                    })
-                })
-                .collect();
-            (
-                mask,
-                serde_json::json!({
-                    "games": estimates.games,
-                    "seats": estimates.seats,
-                    "overall_win": estimates.overall_win,
-                    "genes": genes,
-                }),
-            )
-        })
+        .map(|(mask, rows)| (mask, genes_of(header, &rows)))
         .collect::<serde_json::Map<_, _>>()
         .into()
+}
+
+/// Every gene's win column over `rows` alone.
+fn genes_of(header: &Header, rows: &[&Row]) -> serde_json::Value {
+    let estimates = win_table(header, rows.iter().copied());
+    let genes: Vec<serde_json::Value> = estimates
+        .estimates
+        .iter()
+        .map(|e| {
+            serde_json::json!({
+                "tag": e.tag,
+                "n_on": e.n_on,
+                "n_off": e.n_off,
+                "win_delta_pp": 100.0 * e.win_delta,
+                "win_se_pp": 100.0 * e.win_se,
+                "win_z": e.win_z(),
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "games": estimates.games,
+        "seats": estimates.seats,
+        "overall_win": estimates.overall_win,
+        "genes": genes,
+    })
 }
 
 /// `--analyze --mask KEY`: only the games whose closed lanes are `KEY`
@@ -7052,7 +7197,9 @@ fn genes_by_mask(header: &Header, rows: &[Row]) -> serde_json::Value {
 /// table reads that kind of game alone. Rows that are not games are kept.
 fn rows_in_mask(rows: Vec<Row>, key: &str) -> Vec<Row> {
     rows.into_iter()
-        .filter(|row| row.kind != "game" || mask_key(&row.victories_off) == key)
+        .filter(|row| {
+            row.kind != "game" || row.at_the_standard_table() && mask_key(&row.victories_off) == key
+        })
         .collect()
 }
 
@@ -7369,7 +7516,10 @@ fn subset_win_contrast(
 /// The report, or `None` for a batch no mask touched (no header mask and no
 /// row with a closed lane).
 fn mask_report(header: &Header, rows: &[Row]) -> Option<MaskReport> {
-    let played: Vec<&Row> = rows.iter().filter(|row| row.kind == "game").collect();
+    let played: Vec<&Row> = rows
+        .iter()
+        .filter(|row| row.kind == "game" && row.at_the_standard_table())
+        .collect();
     if header.victory_mask.is_empty() && played.iter().all(|row| row.victories_off.is_empty()) {
         return None;
     }
@@ -8380,7 +8530,11 @@ fn drift_meter(rows: &[Row]) -> Option<DriftMeter> {
 
 fn drift_meter_with(rows: &[Row], ladder_path: &str) -> Option<DriftMeter> {
     let mut first_of_game: BTreeMap<GameKey, &Row> = BTreeMap::new();
-    for row in rows.iter().filter(|row| row.kind == "game") {
+    // The live ladder is the standard table's game, not the league's.
+    for row in rows
+        .iter()
+        .filter(|row| row.kind == "game" && row.at_the_standard_table())
+    {
         first_of_game.entry(row.game_key()).or_insert(row);
     }
     if first_of_game.is_empty() {
@@ -8639,20 +8793,23 @@ fn main() {
     }
 
     let mut profile = Profile::from_args(&args, &genes);
+    let mix = options::table_mix(&args);
     let draw = GeneDraw::from_args(&args, &genes);
     options::set_process_switches(&args);
     // Checked before the output is opened.
     let replay = replay_game.map(|game| {
-        replay::Request::from_args(&args, game, &run, &profile, &draw)
+        let tables = Tables::new(profile.clone(), mix.clone()).unwrap_or_else(|why| refuse(why));
+        replay::Request::from_args(&args, game, &run, tables.at(run.seed(game)), &draw)
             .unwrap_or_else(|error| refuse(format!("gene_screen: {error}")))
     });
     profile.journal_base = text(&args, "--out").unwrap_or_else(|| match &replay {
         Some(request) => request.default_path(run.start_seed),
         None => format!("gene_screen-{}.jsonl", run.start_seed),
     });
+    let tables = Tables::new(profile, mix).unwrap_or_else(|why| refuse(why));
     let append = present(&args, "--append");
-    let out = play::open_output(&profile.journal_base, append, replay.is_some());
-    let session = Session::new(options::target_mix(&args), run, profile, genes, draw);
+    let out = play::open_output(&tables.standard.journal_base, append, replay.is_some());
+    let session = Session::new(options::target_mix(&args), run, tables, genes, draw);
     session.announce();
     match replay {
         Some(request) => session.replay(request, out),
@@ -8803,7 +8960,7 @@ mod tests {
         }
     }
 
-    fn test_header(genes: &[&str]) -> Header {
+    pub(crate) fn test_header(genes: &[&str]) -> Header {
         Header {
             target_mix: civvis::ai::player::TRAINING_TARGETS.to_string(),
             player_contract: String::new(),
@@ -8827,6 +8984,8 @@ mod tests {
             turn_structure: String::new(),
             contested_field_genes: String::new(),
             victory_mask: String::new(),
+            table_mix: String::new(),
+            tables: BTreeMap::new(),
             victory_mask_games: BTreeMap::new(),
             difficulty: String::new(),
             difficulty_rotate: String::new(),
@@ -8863,6 +9022,9 @@ mod tests {
             p_default_on: 0.75,
             deployment_genome: false,
             seat_genes: Vec::new(),
+            lane_genes: BTreeMap::new(),
+            one_of_each_lane: false,
+            auto_arms_off: 0,
             families: Vec::new(),
             build: Build::default(),
             batch: Batch::default(),
@@ -9056,7 +9218,7 @@ mod tests {
         assert_eq!(builders.mahabodhi_built_turn, Some(95));
     }
 
-    fn test_row(game: usize, seat: usize, genome: &str, win: bool) -> Row {
+    pub(crate) fn test_row(game: usize, seat: usize, genome: &str, win: bool) -> Row {
         Row {
             player_target: String::new(),
             victory_portfolio: None,
@@ -9088,6 +9250,7 @@ mod tests {
             score: 0,
             score_share: if win { 0.4 } else { 0.2 },
             rank: 1,
+            finish: None,
             cities: 0,
             alive: true,
             secs: 0.0,
@@ -9188,6 +9351,8 @@ mod tests {
             civics_adopted: 0,
             civics_inspired: 0,
             victories_off: Vec::new(),
+            table: String::new(),
+            table_map: String::new(),
             difficulty: String::new(),
             rival_mix: String::new(),
             rival_target: String::new(),
@@ -10801,7 +10966,7 @@ mod tests {
             "{closed_per_lane:?}"
         );
         assert_eq!(
-            mask.games_by_mask(26_081_900, 1000, all),
+            mask.games_by_mask(26_081_900..26_082_900, all),
             counts,
             "the header pre-registers exactly what the seeds play"
         );
@@ -10875,7 +11040,7 @@ mod tests {
             ])
         );
         assert_eq!(
-            mask.games_by_mask(20_261_009_830_260, 900, all),
+            mask.games_by_mask(20_261_009_830_260..20_261_009_831_160, all),
             counts,
             "the header pre-registers exactly what the seeds play"
         );

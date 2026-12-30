@@ -123,9 +123,18 @@ impl AdvancedAi {
                 .map(|cid| g.cities[&cid].pos)
         };
         match (capital(pid), capital(other)) {
-            (Some(ours), Some(theirs)) => (CULTURE_ALLY_NEAR_BONUS
-                - CULTURE_ALLY_TILE_COST * g.wdist(ours, theirs) as f64)
-                .max(0.0),
+            (Some(ours), Some(theirs)) => {
+                let dist = g.wdist(ours, theirs) as f64;
+                if self.large_no_barbarians_planning_game(g) {
+                    // Keep the nearness preference strictly below the +180
+                    // declared-friendship bonus in `propose_strategic_alliance`
+                    // so Science/Culture seats ask Declared Friends first
+                    // instead of burning cooldowns on closer non-friends.
+                    (140.0 - 5.0 * dist).max(0.0)
+                } else {
+                    (CULTURE_ALLY_NEAR_BONUS - CULTURE_ALLY_TILE_COST * dist).max(0.0)
+                }
+            }
             _ => 0.0,
         }
     }

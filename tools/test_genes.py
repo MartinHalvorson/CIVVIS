@@ -1241,6 +1241,23 @@ class TheDeploymentGenomeFollowsItsRecordedPolicy(unittest.TestCase):
         self.assertIsNone(
             gene_ledger.retained_selection_average([None, None, None], [100, 100, 100]))
 
+    def test_a_mixed_batch_is_read_against_its_own_chance(self):
+        # Seven games of ten seats to three of six: a win is shared by 8.8.
+        data = analysis([{"tag": "a"}], table_mix="cpl:70,standard:30")
+        data.update(games=10_000, seats=88_000)
+        self.assertEqual(gene_ledger.seats_per_game(data), 8.8)
+        self.assertEqual(gene_ledger.wins_per_10k(1 / 8.8 + 0.001, 8.8), 10)
+        row = {"players": 8.8, "win_on": 1 / 8.8 + 0.001, "n_on": 44_000, "source_seats": 88_000}
+        self.assertEqual(gene_ledger.total_seat_batch_wins(row), 5)
+        # It is the screen, and says on its source what it dealt.
+        profile = gene_ledger.profile_of(data)
+        self.assertEqual(profile["table_mix"], "cpl:70,standard:30")
+        self.assertEqual(gene_ledger.shape_of(profile), "standard")
+        plain = analysis([{"tag": "a"}])
+        plain.update(games=10_000, seats=60_000)
+        self.assertEqual(gene_ledger.seats_per_game(plain), 6)
+        self.assertNotIn("table_mix", gene_ledger.profile_of(plain))
+
     def test_retained_selection_uses_unrounded_batch_values_at_the_strict_boundary(self):
         # The printed batch cell rounds +2.9 to +3, but the explicit rule is
         # strictly greater than +3 and must use the measured rate itself.

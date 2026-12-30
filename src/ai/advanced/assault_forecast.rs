@@ -77,7 +77,7 @@ use crate::shared_sort::SharedSort;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
-use super::fight_model::dice::CombatRules;
+use super::fight_model::dice::{blow_scale, CombatRules};
 use super::fight_model::model::{
     Board, CitySpec, Sim, State, Unit, Weights, F_CAPTURES, F_IGNORES_ZOC, F_MELEE,
     F_MOVE_AND_FIRE, F_RANGED, F_SIEGE, F_WALL_SUPPORTED, F_ZOC, IMPASSABLE, MP, NO_CITY, NO_TILE,
@@ -2057,12 +2057,124 @@ fn play_out(
     play_out_inner(posed, extra, seed, rollouts, air_volleys, HORIZON, false, 0)
 }
 
+/// Whether the besieged city is sure to stand for `rounds` turns: no luck of
+/// ours, and no order of our blows, brings its health to nothing.
+///
+/// Every soldier counts as unhurt and beside the city from the turn after it
+/// arrives (`enter`), and lands every attack at the highest roll. Each turn's
+/// blows count at the walls and wounds the city has at the end of that turn,
+/// where they do the most. The city's healing is left out. A rollout never does
+/// better, so where this is true every rollout records no capture.
+fn city_is_sure_to_stand(
+    posed: &Posed,
+    enter: &[u8],
+    air_volleys: &[AirVolley],
+    rounds: u8,
+) -> bool {
+    let (b, c) = (&posed.board, posed.city);
+    let spec = &b.cities[c];
+    let wall_max = i32::from(spec.wall_max);
+    let mut hp = i32::from(posed.state.city_hp[c]);
+    let mut wall = i32::from(posed.state.city_wall[c]);
+    if hp <= 0 || posed.state.city_side[c] == OURS {
+        return false;
+    }
+    let top_roll = b.combat.low + b.combat.faces.saturating_sub(1) as f32;
+    // Each soldier's highest roll on the city, by the 0 to 10 strength the
+    // city's wounds cost it (`Sim::city_strength`).
+    let soldiers: Vec<(u8, &Unit, [i32; 11])> = posed
+        .state
+        .units
+        .iter()
+        .enumerate()
+        .filter(|(i, unit)| unit.side == OURS && enter[*i] < rounds)
+        .map(|(i, unit)| {
+            let at = i * b.cities.len() + c;
+            let strength = if unit.shoots() {
+                b.city_ranged[at]
+            } else {
+                b.city_melee[at]
+            };
+            let blows = std::array::from_fn(|wounds| {
+                let defence = (spec.strength - wounds as f32).max(0.0);
+                let most = blow_scale(strength.max(0.0), defence) * top_roll;
+                (most.round() as i32).clamp(1, crate::game::CITY_BLOW_CAP)
+            });
+            (enter[i], unit, blows)
+        })
+        .collect();
+    let given = posed.state.city_support.get(c).copied().unwrap_or(0);
+    for round in 1..=rounds {
+        let mut help = given;
+        for (k, bit) in [SUPPORT_RAM, SUPPORT_TOWER].into_iter().enumerate() {
+            if posed.support[k] < round {
+                help |= bit;
+            }
+        }
+        if let Some(volley) = air_volleys.get(usize::from(round) - 1) {
+            wall = (wall - i32::from(volley.walls)).max(0);
+            hp = (hp - i32::from(volley.health)).max(1);
+        }
+        // How wounded the city ends the turn depends on the blows, and they on
+        // that. Read them on a city at no health, then once more on the health
+        // it is sure to keep.
+        let (mut left, mut wall_left) = (0, wall);
+        for _ in 0..2 {
+            let wounds = (10.0 - left.clamp(0, 200) as f32 / 20.0).round() as usize;
+            let striking = || soldiers.iter().filter(|(at, ..)| *at < round);
+            // Melee without a Ram or Tower waits for the breach
+            // (`Board::melee_breach_share`), which only the others can open.
+            let helped = |unit: &Unit| !unit.shoots() && unit.has(F_WALL_SUPPORTED) && help != 0;
+            let mut waiting = 0;
+            wall_left = wall;
+            for (_, unit, blows) in striking() {
+                let share = if unit.has(F_SIEGE) || (helped(unit) && help & SUPPORT_RAM != 0) {
+                    1.0
+                } else if unit.shoots() {
+                    0.5
+                } else {
+                    0.15
+                };
+                let off = i32::from(unit.max_attacks) * Game::wall_loss(blows[wounds], share);
+                if unit.shoots() || helped(unit) {
+                    wall_left -= off;
+                } else {
+                    waiting += off;
+                }
+            }
+            let breached = b.melee_breach_share <= 0.0
+                || wall_left.max(0) as f32 <= b.melee_breach_share * wall_max as f32;
+            if breached {
+                wall_left -= waiting;
+            }
+            wall_left = wall_left.max(0);
+            left = hp;
+            for (_, unit, blows) in striking() {
+                let felt = if helped(unit) && help & SUPPORT_TOWER != 0 {
+                    blows[wounds]
+                } else if unit.shoots() || helped(unit) || breached {
+                    Game::city_damage_through_walls(blows[wounds], wall_left, wall_max)
+                } else {
+                    0
+                };
+                left -= i32::from(unit.max_attacks) * felt;
+            }
+            if left <= 0 {
+                return false;
+            }
+        }
+        (hp, wall) = (left, wall_left);
+    }
+    true
+}
+
 /// [`play_out`] restricted to capture probability within `max_round`.
 ///
 /// Callers that read only `within(max_round)` or `p()` skip rounds after
 /// `max_round`, skip city-health accumulation, end a rollout as soon as our
 /// side has neither a living unit on the board nor a pending arrival by
 /// `max_round` (air volleys alone clamp city health at 1 and cannot capture),
+/// play nothing where the city is sure to stand ([`city_is_sure_to_stand`]),
 /// and abort the rollout loop early once `min_captures` is mathematically
 /// unreachable in the remaining runs.
 #[allow(clippy::too_many_arguments)]
@@ -2124,7 +2236,7 @@ fn play_out_inner(
                 && unit.has(F_CAPTURES)
                 && ((enter[i] == 0 && unit.alive()) || enter[i] < max_round_u8)
         });
-        if !any_capturer {
+        if !any_capturer || city_is_sure_to_stand(posed, enter, air_volleys, max_round_u8) {
             return Tally {
                 runs: rollouts,
                 ..Tally::default()

@@ -127,6 +127,35 @@ The pipeline has four cleanly decoupled layers:
      temperature calibration, corpus repeat/dispersion & scripted-war stats,
      and a fail-closed validation quality gate.
 
+### The production ranker keeps to its horizon (2026-12-29)
+
+A payoff in the `early-prod-queue` corpus is what one pinned build is worth
+after 40 turns in which everything else is scripted. It says nothing of a second
+override inside those turns, and Round 5's ranker made one at 30% of its
+decisions. The corpus horizon is now part of the artifact (`horizon_turns`,
+written by the trainer), and after an override the hook leaves every city's
+queue to scripted play for that many turns. An artifact without the field, or
+with 0, plays as before.
+
+One set of weights (112 training maps from seed 98100000, 40 to check on from
+98400000, `--rollout-repeats 3`), played with and without the wait on 96 unseen
+maps a profile:
+
+| The wait against no wait, map by map | `rhai-5-live` | `deity-no-diplo-religion` |
+|---|---:|---:|
+| overrides, share of decisions | 25% to 11% | 11% to 7% |
+| score ratio | **+0.024 (z 3.3)** | -0.013 (z -1.1) |
+| Production at turn 100 | +7.2 (z 2.1) | -1.4 (z -0.4) |
+| cities lost by turn 100 | -0.27 (z -2.4) | -0.02 (z -1.0) |
+| cities founded | -0.60 (z -3.8) | +0.05 (z 0.5) |
+
+So the wait takes back the Settlers the ranker overbuilt on the board it was
+trained for, and changes nothing measurable on the other. **Neither version is
+promoted.** Against scripted play the waiting one reads +0.012 (z 1.5) and +0.011
+(z 0.8), and its training gate fails: it orders pairs of builds barely better
+than the heuristic does (AUC 0.599 against 0.586). A first try with one rollout
+a build and 56 maps never overrode anything.
+
 ## 2. Reproducibility Commands (Round 5)
 
 ```bash

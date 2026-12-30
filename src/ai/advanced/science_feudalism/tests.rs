@@ -201,3 +201,76 @@ fn use_the_host_timer_and_protect_active_cards() {
     }];
     assert!(!ai.builder_window_can_replace(&g, 0, &crate::name!("colonization")));
 }
+
+#[test]
+fn large_no_barbarians_auto_arms_science_and_adaptive_feudalism_with_parity() {
+    let make_board = |barb: bool| {
+        let mut options = crate::game::GameOptions::new(8, 76, 48, 629_091, 250, 0);
+        options.barbarians = barb;
+        let mut g = Game::new_with(options);
+        for uid in g.units.keys().copied().collect::<Vec<_>>() {
+            g.remove_unit(uid);
+        }
+        g.found_city_for(0, (10, 10), None);
+        g.found_city_for(0, (16, 10), None);
+        g.found_city_for(0, (22, 10), None);
+        g.turn = 54;
+        g.current = 0;
+        let player = &mut g.players[0];
+        player.government = Some("classical_republic".into());
+        player.civic = None;
+        player.civics.extend([
+            crate::name!("craftsmanship"),
+            crate::name!("foreign_trade"),
+            crate::name!("early_empire"),
+            crate::name!("state_workforce"),
+            crate::name!("political_philosophy"),
+            crate::name!("mysticism"),
+            crate::name!("games_recreation"),
+            crate::name!("defensive_tactics"),
+        ]);
+        g
+    };
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Expansion,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 10,
+        assessed_turn: 54,
+    };
+
+    let g = make_board(false);
+    let menu = g.available_civics(0);
+
+    // Explicit Science and adaptive seats auto-arm Feudalism without the opt-in flag.
+    let mut sci = AdvancedAi::targeting(VictoryTarget::Science);
+    sci.enable_government_ladder_3();
+    assert!(!sci.science_feudalism_for_builders);
+    assert_eq!(
+        sci.science_feudalism_goal(&g, 0, &plan, &menu),
+        Some("feudalism")
+    );
+    let mut adaptive = AdvancedAi::new();
+    adaptive.enable_government_ladder_3();
+    assert_eq!(
+        adaptive.science_feudalism_goal(&g, 0, &plan, &menu),
+        Some("feudalism")
+    );
+
+    // Non-Science assigned lanes remain untouched.
+    let cult = AdvancedAi::targeting(VictoryTarget::Culture);
+    assert_eq!(cult.science_feudalism_goal(&g, 0, &plan, &menu), None);
+
+    // Parity: Barbarian-active boards and frozen rivals remain opt-in only.
+    let with_barbs = make_board(true);
+    let barb_menu = with_barbs.available_civics(0);
+    assert_eq!(
+        sci.science_feudalism_goal(&with_barbs, 0, &plan, &barb_menu),
+        None
+    );
+    let mut frozen = sci.clone();
+    frozen.set_rival_rules_frozen();
+    assert_eq!(frozen.science_feudalism_goal(&g, 0, &plan, &menu), None);
+}
