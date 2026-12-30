@@ -45,9 +45,10 @@ Steam Workshop subscription, with no external app required.
 
 ### Version 18 in Single Player
 
-* Rivals think faster. On the same saves they took 17% less time on a
-  Standard map around turn 107 and 9% less on a late Huge map. The slowest
-  turns gain the most: a rival no longer plays out a war that no luck could win.
+* Rivals think faster. Over 100 rounds on a Standard map a rival's turn took
+  1.0 s on average, 13% less than in version 17. On the same late saves,
+  Standard and Huge, it took about 7% less. The slowest turns gain the most:
+  a rival no longer plays out a war that no luck could win.
 * A rival ends its turn as soon as Civ VI has carried out its last orders. It
   used to wait 0.16 s first at the median, and now waits half as long.
 * The End Turn button no longer names the rival whose turn it is.
@@ -1133,11 +1134,11 @@ and verify the first steps, links, formatting and version against Change Notes.
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
    from the revision that built the item.
 
-   Steam published **version 17** on [December 29, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
-   The downloaded copy of build `7c3053fe5903` holds 98 files, totaling
-   46,288,317 bytes under Steam manifest `7350010900974364739`. It keeps the
-   version 16 planners and adds only the fixes for rivals' turns. Use the
-   preserved release package for comparison.
+   Steam published **version 18** on [December 30, 2026 UTC](https://steamcommunity.com/sharedfiles/filedetails/changelog/3859997201).
+   The downloaded copy of build `5948bb953ecd` holds 99 files, totaling
+   46,701,623 bytes under Steam manifest `7084886060886372896`. It was built
+   from commit `4b7250796d`, before this branch took in later changes from
+   `main`. Use the preserved release package for comparison.
 
    To check just the files after the build artifacts expire, run this from
    the subscription directory (`steamapps/workshop/content/289070/3859997201`).
@@ -1154,11 +1155,14 @@ and verify the first steps, links, formatting and version against Change Notes.
            raise SystemExit(f"Unexpected entry: {path.name}")
        files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
    encoded = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
-   if hashlib.sha256(encoded).hexdigest() != "9e27d093cbac05fa95eea895c0ea63ad0116fd7313e17097a342d47a3dd91207":
-       raise SystemExit("Files differ from the published version 17")
-   print("Verified all 98 files of version 17 (7c3053fe5903)")
+   if hashlib.sha256(encoded).hexdigest() != "694591cb522ffa42b7cca77167906f2e1028f359060459a73724644bebc0551d":
+       raise SystemExit("Files differ from the published version 18")
+   print("Verified all 99 files of version 18 (5948bb953ecd)")
    PYTHON
    ```
+
+   For **version 17** (build `7c3053fe5903`), use digest
+   `9e27d093cbac05fa95eea895c0ea63ad0116fd7313e17097a342d47a3dd91207`.
 
    For **version 16** (build `26d88ff9b2c8`), use digest
    `215205f3538abcd8ee570cabc1c58baa6409d4e671dbb88cbbdae6e51e872f54`.
