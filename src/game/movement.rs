@@ -1726,7 +1726,7 @@ impl Game {
             exodus_religious: is_religious
                 && unit.kind != names.guru
                 && !owner_player.dedications.is_empty()
-                && self.exodus_of_the_evangelists(unit.owner),
+                && self.dedication_active(unit.owner, "exodus_of_the_evangelists"),
             adjacent_movement,
         };
         if let Some(mut profiles) = profiles.entries() {

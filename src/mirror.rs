@@ -3592,7 +3592,6 @@ const RIVAL_KEYS: &[&str] = &[
     "tradeable_luxuries",
     "luxury_asks_unpriced",
     "our_tradeable_resources",
-    "our_luxury_menu_complete",
     "tradeable_strategics",
     "captives_of_ours",
     "opinion_modifiers",

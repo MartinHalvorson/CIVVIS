@@ -379,34 +379,30 @@ fn refused_offer_items(
     items
 }
 
-/// Can we rule out giving this luxury to this buyer? A complete list
-/// accounts for every luxury on our side of a clean working deal.
+/// Whether offering `name` to `partner` would only repeat a refusal.
 ///
 /// A luxury the host leaves off a buyer's list is one of two things. Copies
 /// other players trade to us are in our count, and the host does not let us
 /// pass them on to anyone. A copy promised in a pending offer is hidden by
-/// the control mod, and the host still takes it. On an incomplete list
-/// a refusal tells them apart. A refused luxury waits until the host lists it
+/// the control mod, and the host still takes it. The refusal tells them
+/// apart, so a refused luxury waits, for every buyer, until the host lists it
 /// again or the refusal is forgotten. On the 296 seat logs of 2026-12-24 this
 /// spares 55 of 89 refused proposals and holds back none of the 163 that were
 /// sent; trusting the list alone would have held back 14 of those.
 ///
 /// A board without the list says nothing about our supply: there only the
-/// same buyer waits for the refusal to expire.
-fn unavailable_luxury(
+/// same buyer waits, for one turn.
+fn repeats_a_refusal(
     refused: &BTreeMap<&str, BTreeSet<usize>>,
     partner: &civvis::mirror::StateRival,
     name: &str,
 ) -> bool {
-    match &partner.our_tradeable_resources {
-        Some(listed) => {
-            (partner.our_luxury_menu_complete || refused.contains_key(name))
-                && listed.get(name).is_none_or(|n| *n <= 0)
-        }
-        None => refused
-            .get(name)
-            .is_some_and(|buyers| buyers.contains(&partner.player)),
-    }
+    refused
+        .get(name)
+        .is_some_and(|buyers| match &partner.our_tradeable_resources {
+            Some(listed) => listed.get(name).is_none_or(|n| *n <= 0),
+            None => buyers.contains(&partner.player),
+        })
 }
 
 /// Counterparts whose `PROPOSE` the host recently refused with `deal_cooldown`
@@ -494,7 +490,7 @@ pub(super) fn propose_order(
                 && !terms.give.iter().any(|item| {
                     item.class.as_deref() == Some("luxury")
                         && item.name.as_deref().is_some_and(|name| {
-                            committed(name) || unavailable_luxury(&refused, partner, name)
+                            committed(name) || repeats_a_refusal(&refused, partner, name)
                         })
                 })
         },
@@ -1404,31 +1400,6 @@ mod tests {
             .unwrap()
             .our_tradeable_resources = Some(BTreeMap::from([("RESOURCE_COCOA".into(), 1)]));
         assert_eq!(proposal(&state, &history), blocked);
-    }
-
-    #[test]
-    fn a_complete_seller_menu_can_rule_out_imported_cocoa_before_the_first_offer() {
-        let mut state = ottoman_with_table();
-        state.luxury_counts = Some(BTreeMap::from([("RESOURCE_COCOA".into(), 2.0)]));
-        let canada = state.rivals.iter().position(|p| p.player == 3).unwrap();
-        let propose = |state: &_| {
-            let (order, _) = propose_order(state, None, &Default::default(), &[]).unwrap();
-            assert_eq!(order.subject, Some(3));
-            order.verb.unwrap()
-        };
-        let swap = "PROPOSE;give=RESOURCE_COCOA=1@30;get=RESOURCE_FURS=1@30";
-        assert_eq!(propose(&state), swap);
-        state.rivals[canada].our_tradeable_resources = Some(BTreeMap::new());
-        assert_eq!(propose(&state), swap, "a promise could hide a spare");
-        state.rivals[canada].our_luxury_menu_complete = true;
-        let buy = propose(&state);
-        assert!(buy.starts_with("PROPOSE;give=GOLD="), "{buy}");
-        assert!(buy.ends_with(";get=RESOURCE_FURS=1@30"));
-        state.rivals[canada].our_tradeable_resources =
-            Some(BTreeMap::from([("RESOURCE_COCOA".into(), 1)]));
-        assert_eq!(propose(&state), swap);
-        state.rivals[canada].our_tradeable_resources = None;
-        assert_eq!(propose(&state), swap, "a missing menu proves nothing");
     }
 
     #[test]

@@ -1764,10 +1764,6 @@ pub struct StateRival {
     /// Missing means unknown. An empty Lua table means nothing is offered.
     #[serde(default, deserialize_with = "map_or_empty_sequence")]
     pub our_tradeable_resources: Option<BTreeMap<String, i64>>,
-    /// The Hot Seat seller menu came from an empty working deal and
-    /// omitted no usable luxury. Older snapshots cannot say that.
-    #[serde(default)]
-    pub our_luxury_menu_complete: bool,
     /// Strategic quantities offered on this met rival's public trade screen.
     /// These are current available offers, not total stockpiles or income.
     /// Unknown API/deal data is `None`; a queried empty catalogue is `Some({})`.

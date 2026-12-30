@@ -1619,7 +1619,9 @@ impl Game {
         // (3 + 4) × 1.15 — where the model made 3.45; and with the Prophet
         // class exhausted the four became "+8 from excess Great Person
         // points" of Faith the model was short by.
-        if !player.dedications.is_empty() && self.exodus_of_the_evangelists(pid) {
+        if !player.dedications.is_empty()
+            && self.dedication_active(pid, "exodus_of_the_evangelists")
+        {
             add_total_slot(6, 4.0);
         }
         // `GREAT_GENERAL_ZHANGYE` and `GREAT_MERCHANT_ZHANGYE`.

@@ -653,10 +653,6 @@ impl Game {
         if self.base_ruleset == BaseRuleset::CplPractice {
             self.expanded_kill_yield(attacker, strength);
         }
-        if self.drums_of_war(attacker.owner) {
-            // PercentDefeatedStrength 80 on Standard, 40 on Online.
-            self.players[attacker.owner].civic_overflow += self.one_time_yield(strength * 0.8);
-        }
         self.pay_leader_for_a_kill(attacker.owner, strength);
         // Runtime contextual `player_units` attachments carrying
         // `ADJUST_UNIT_POST_COMBAT_YIELD` keys (separate from static unit,

@@ -9,9 +9,9 @@
 //!
 //! Poland (`TRAIT_LEADER_LITHUANIAN_UNION`,
 //! `TRAIT_CIVILIZATION_GOLDEN_LIBERTY`): every Relic pays 2 Culture, 2 Faith and
-//! 4 Gold more. One Military slot becomes a Wildcard, from Early Empire in
-//! the league. An Encampment or a Fort claims the unowned land around it,
-//! as Fishing Boats do for the Maori, a Pasture for Australia and a Mine for Gaul.
+//! 4 Gold more; one Military policy slot is a Wildcard slot; and an Encampment
+//! or a Fort claims the unowned land around it, as Fishing Boats do for the
+//! Maori, a Pasture for Australia and a Mine for Gaul.
 //!
 //! Sundiata Keita (`TRAIT_LEADER_SUNDIATA_KEITA`, not Mansa Musa): every Great Work of
 //! Writing pays 4 Gold and 2 Production more, and Great People cost 20% less Gold.
@@ -137,15 +137,7 @@ impl Game {
         pid: usize,
         slots: &mut crate::rules::PolicySlots,
     ) {
-        // BBG sql/DLC_Poland/dlc_poland.sql:34 puts the civic requirement
-        // on the slot modifier alone. Both culture bombs stay active.
-        if slots.military > 0
-            && self.golden_liberty(pid)
-            && (!self.base_ruleset.uses_bbg()
-                || self.players[pid]
-                    .civics
-                    .contains(&crate::name!("early_empire")))
-        {
+        if slots.military > 0 && self.golden_liberty(pid) {
             slots.military -= 1;
             slots.wildcard += 1;
         }

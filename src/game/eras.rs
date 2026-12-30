@@ -21,8 +21,6 @@
 
 use super::*;
 
-mod league;
-
 #[cfg(test)]
 mod premier_tests;
 

@@ -1,19 +1,9 @@
 use super::*;
 
-mod portugal;
-
 /// `civ`'s city, a second one of its own, and one of Rome's, on one continent
 /// of dry grass.
 fn three_cities(civ: &str) -> (Game, u32, u32, u32) {
-    three_cities_with(civ, BaseRuleset::Civ6)
-}
-
-fn three_cities_with(civ: &str, base_ruleset: BaseRuleset) -> (Game, u32, u32, u32) {
-    let mut g = Game::new_with(GameOptions {
-        base_ruleset,
-        barbarians: false,
-        ..GameOptions::new(2, 40, 24, 86_941, 200, 0)
-    });
+    let mut g = Game::new_full(2, 40, 24, 86_941, 200, 0, false);
     for pid in 0..2 {
         for unit in g.player_unit_ids(pid) {
             g.remove_unit(unit);

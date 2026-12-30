@@ -527,14 +527,6 @@ impl Game {
             }
             return;
         }
-        if let Some(item) = self.cheapest_building_in(pid, cid, family) {
-            self.complete_item(pid, cid, &item);
-        }
-    }
-
-    /// Use the city's production menu so a grant respects prerequisites,
-    /// civilization replacements and buildings that already stand.
-    pub(super) fn cheapest_building_in(&self, pid: usize, cid: u32, family: Name) -> Option<Item> {
         let mut choices: Vec<(f64, Name)> = self
             .rules
             .buildings
@@ -546,10 +538,13 @@ impl Game {
             .map(|(name, spec)| (spec.cost, Name::new(name)))
             .collect();
         choices.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        choices.into_iter().find_map(|(_, building)| {
+        let gift = choices.into_iter().find_map(|(_, building)| {
             let item = Item::Building { building };
             self.can_produce(pid, cid, &item).then_some(item)
-        })
+        });
+        if let Some(item) = gift {
+            self.complete_item(pid, cid, &item);
+        }
     }
 
     /// `BBG_BABYLON_FREE_EUREKA_LIBRARY`: a random Eureka from each Library.

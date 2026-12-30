@@ -5343,16 +5343,8 @@ impl Game {
             }
         }
         if has_pen {
-            let districts = self.working_specialty_districts(city) as f64;
-            // BBG 7.5.1 modifies DISTRICTCULTURE and adds DISTRICTGOLD.
-            if self.base_ruleset.uses_bbg() {
-                ys.culture += 2.0 * districts;
-                ys.gold += districts;
-            } else {
-                ys.culture += districts;
-            }
+            ys.culture += self.working_specialty_districts(city) as f64;
         }
-        ys.production += self.drums_production(city);
         if has_free_inquiry {
             let commercial_hub = names.commercial_hub;
             let harbor = names.harbor;

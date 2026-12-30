@@ -22,8 +22,7 @@ enum RouteTrait {
     Satrapies,
     /// Aksumite Legacy: half a Faith abroad for each resource of the origin.
     Aksum,
-    /// Casa da Índia augments six yields in stock and three at separate
-    /// milestones in BBG.
+    /// Casa da Índia: half as much again of all six yields abroad.
     CasaDaIndia,
     /// Cleopatra: 4 Gold abroad. A foreign route to her pays its sender 2 Food
     /// and her 2 Gold.
@@ -65,28 +64,12 @@ impl RouteTrait {
         })
     }
 
-    /// `EFFECT_ADJUST_PLAYER_INTERNATIONAL_TRADE_ROUTE_YIELD_MODIFIER`.
-    /// The receiving player's own research governs the bonus at that end.
-    fn pay_abroad(self, game: &Game, pid: usize, mut yields: Yields) -> Yields {
+    /// `ADJUST_PLAYER_INTERNATIONAL_TRADE_ROUTE_YIELD_MODIFIER`, on all six.
+    fn abroad_pct(self) -> f64 {
         match self {
-            Self::CasaDaIndia if game.base_ruleset.uses_bbg() => {
-                // BBG 7.5.1 sql/NFP/new_bbg_nfp_portugal.sql replaces
-                // TRAIT_INTERNATIONAL_TRADE_GAIN_ALL_YIELDS.
-                let owner = &game.players[pid];
-                if owner.techs.contains(&crate::name!("cartography")) {
-                    yields.gold *= 1.5;
-                }
-                if owner.techs.contains(&crate::name!("education")) {
-                    yields.science *= 1.5;
-                }
-                if owner.civics.contains(&crate::name!("medieval_faires")) {
-                    yields.culture *= 1.5;
-                }
-                yields
-            }
-            Self::CasaDaIndia => with_percent(yields, 50.0),
-            Self::Tokugawa => with_percent(yields, -25.0),
-            _ => yields,
+            Self::CasaDaIndia => 50.0,
+            Self::Tokugawa => -25.0,
+            _ => 0.0,
         }
     }
 
@@ -129,29 +112,6 @@ fn with_percent(yields: Yields, pct: f64) -> Yields {
 }
 
 impl Game {
-    pub(super) fn joao_trade_routes(&self, pid: usize) -> i64 {
-        if !self.owns_civ_unique(pid, "Portugal")
-            || self
-                .observed_leader_types
-                .get(&pid)
-                .is_some_and(|leader| leader != "LEADER_JOAO_III")
-        {
-            return 0;
-        }
-        // BBG_GRANT_TRADE_ROUTE_ON_* is permanent and runs once for
-        // each world era entered, including the starting era.
-        if self.base_ruleset.uses_bbg() {
-            return 1 + self.world_era.saturating_sub(self.start_era) as i64;
-        }
-        // TRAIT_JOAO_TRADE_ROUTE_ON_MEET grants a permanent slot per major.
-        // civvis-t11-20261208T225622Z has one on t15 before Foreign Trade.
-        self.players[pid]
-            .met
-            .iter()
-            .filter(|&&other| other != pid && self.players.get(other).is_some_and(Player::is_major))
-            .count() as i64
-    }
-
     /// `TRAIT_SATRAPIES_POLITICAL_PHILOSOPHY_TRADE_ROUTE`: Persia has a Trade
     /// Route more with Political Philosophy.
     pub(super) fn satrapies_trade_routes(&self, pid: usize) -> i64 {
@@ -366,7 +326,7 @@ impl Game {
         if domestic {
             paid
         } else {
-            row.pay_abroad(self, origin.owner, paid)
+            with_percent(paid, row.abroad_pct())
         }
     }
 
@@ -389,10 +349,8 @@ impl Game {
     /// of its own owner. `GameCore_XP2.dll` multiplies the two (`adf63c`), as
     /// it does those of a sender (`adf1cc`).
     pub(in crate::game) fn with_arrival_percents(&self, pid: usize, paid: Yields) -> Yields {
-        let paid = self
-            .route_trait(pid)
-            .map_or(paid, |row| row.pay_abroad(self, pid, paid));
-        with_percent(paid, self.letters_of_marque_pct(pid))
+        let abroad = self.route_trait(pid).map_or(0.0, RouteTrait::abroad_pct);
+        with_percent(with_percent(paid, abroad), self.letters_of_marque_pct(pid))
     }
 
     /// What a city of `pid` is paid for each foreign route that reaches it.

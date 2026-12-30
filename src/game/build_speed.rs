@@ -278,14 +278,8 @@ impl BuildSpeed<'_> {
         }
         // COMMEMORATION_MILITARY_GA_PRODUCTION: 15, support units too.
         // (POLICY_TO_ARMS_GA_PRODUCTION's 25 is Dramatic Ages' card.)
-        if is_military || spec.class == "support" {
-            if game.dedication_active(pid, "to_arms") {
-                self.add(15.0);
-            }
-            // BBG Drums uses the same modifier with an explicit EndEra.
-            if game.drums_of_war(pid) && game.unit_era(unit.as_str()) <= 7 {
-                self.add(15.0);
-            }
+        if (is_military || spec.class == "support") && game.dedication_active(pid, "to_arms") {
+            self.add(15.0);
         }
         if unit == "settler" {
             self.add_cards(crate::name!("settler_production_pct"));
