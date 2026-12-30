@@ -6716,3 +6716,43 @@ class SimulatorOnboardingGuidesTest(unittest.TestCase):
             '<label class="game-stats-log" title="Switch vertical yield axes to a logarithmic scale so early-game and late-game growth are both easy to read">',
             moments,
         )
+
+    def test_simulator_menus_trade_filters_and_final_standings_headers_have_tooltips(self):
+        page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
+        standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        self.assertIn(
+            '<th scope="col" class="final-civ" title="Civilization (badge shows its map color; highlighted row marks the winner)">Civ</th>',
+            standings,
+        )
+        self.assertIn(
+            '<th scope="col" class="final-player" title="Bonus level, AI maker/strategy, and version date (hover any row to read its playbook and bonus details)">Level-Player-Version</th>',
+            standings,
+        )
+        for control_id in (
+            "fd-resume",
+            "fd-save",
+            "fd-settings",
+            "fd-sound",
+            "fd-exit",
+            "fd-intro-go",
+            "fd-back",
+            "site-pick-cancel",
+            "phone-pause",
+            "map-area-reset",
+            "map-area-cancel",
+            "map-area-apply",
+            "livepause-button",
+        ):
+            with self.subTest(control=control_id):
+                self.assertRegex(page, rf'id="{re.escape(control_id)}"[^>]+title="[^"]+"')
+        for filt in ("all", "sell", "buy", "luxury", "strategic", "great_work"):
+            with self.subTest(trade_filter=filt):
+                self.assertRegex(page, rf'data-filter="{filt}"[^>]+title="[^"]+"')
+        self.assertRegex(page, r'<th scope="col" title="[^"]+">Team</th>')
+        self.assertRegex(page, r'<th scope="col" title="[^"]+">Civ — leader</th>')
+        self.assertRegex(page, r'<label title="[^"]+"><input type="radio" name="game-elo-source" value="forecast"')
+        self.assertRegex(page, r'<label title="[^"]+"><input type="radio" name="game-elo-source" value="performance"')
+        for guide_cls in ("watch", "play"):
+            block = page.split(f'<details class="sim-guide {guide_cls}">', 1)[1].split("</details>", 1)[0]
+            for link in re.findall(r"<a\b[^>]*>", block):
+                self.assertIn('title="', link)
